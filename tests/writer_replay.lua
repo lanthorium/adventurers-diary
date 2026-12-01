@@ -99,6 +99,42 @@ Check(Contains(named.main, "I handed in “Surveying the Ridge” to Sella Marsh
 Check(Contains(handIns.main, "I handed in “The Watch Reports” and “Supplies for the Watch” to Sella Marsh at The Crossroads."),
     "two visits to the same recipient within the stop read as one paragraph: " .. handIns.main)
 
+T.Section("Ordinary outing scenes use recorded connections")
+for _, example in ipairs({
+    { activity = "travel", words = "I flew to The Barrens. I then took the boat to Stranglethorn Vale.",
+        separate = "I flew to The Barrens.\n\nI took the boat to Stranglethorn Vale." },
+    { activity = "gathering", words = "I picked Peacebloom at Red Rocks. I also picked Silverleaf.",
+        separate = "I gathered herbs at Red Rocks." },
+    { activity = "combat", words = "I healed Mira Reed during a fight at Red Rocks. I shielded Mira Reed in another fight.",
+        separate = "I healed Mira Reed.\n\nI shielded Mira Reed." },
+}) do
+    local joined = Fixtures.ActivityScene(root, T.mock, example.activity)
+    local separate = Fixtures.ActivityScene(root, T.mock, example.activity, "separate")
+    CopyMatchesReading(joined.main, joined.readings[1], example.activity .. " Copy follows the dated reading")
+    if joined.expanded then
+        CopyMatchesReading(joined.expanded, joined.readings[2], "expanded Copy follows the dated reading")
+    end
+    Check(Contains(joined.main, example.words), example.activity .. " writes one grounded scene: " .. joined.main)
+    Check(Contains(separate.main, example.separate) and not Contains(separate.main, example.words),
+        example.activity .. " needs a recorded connection before it shares a scene: " .. separate.main)
+    local noted = Fixtures.ActivityScene(root, T.mock, example.activity, "note")
+    Check(Contains(noted.main, "I stopped to fix my boot.") and not Contains(noted.main, example.words),
+        "a note between the events breaks the " .. example.activity .. " scene")
+end
+local interleaved = Fixtures.ActivityScene(root, T.mock, "gathering", "interleaved")
+Check(Contains(interleaved.main, "I picked Peacebloom at Red Rocks.\n\nI reached level 13.\n\nI picked Silverleaf at Red Rocks."),
+    "a milestone between harvests keeps the diary in order: " .. interleaved.main)
+local harvestFight = Fixtures.ActivityScene(root, T.mock, "gathering", "gatheringFight")
+Eq(select(2, harvestFight.main:gsub("Silverleaf", "")), 1, "the combat-linked harvest appears once in the main diary")
+Check(Contains(harvestFight.main, "\n\nI picked Silverleaf."), "the combat-linked harvest keeps its own paragraph")
+local routineFight = Fixtures.ActivityScene(root, T.mock, "combat", "routine")
+Check(Contains(routineFight.main, "I fought briefly at Red Rocks."),
+    "a recorded combat stop can lead even without a retained deed: " .. routineFight.main)
+local settledFight = Fixtures.ActivityScene(root, T.mock, "combat", "settled")
+Check(Contains(settledFight.main, "I healed Mira Reed during a fight at Red Rocks.\n\nYour note\n"
+    .. "I used my last bandage after that.\n\nI shielded Mira Reed in another fight."),
+    "a note added after settlement follows its own fight: " .. settledFight.main)
+
 T.Section("Partial quest progress is linked only when read during combat")
 local linked, late = Fixtures.PartialProgress(root, T.mock)
 for _, result in ipairs({ linked, late }) do

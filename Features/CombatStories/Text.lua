@@ -55,6 +55,45 @@ local JOURNAL_DEEDS = {
     dispel = { L["I removed a harmful effect from %s."], L["%1$s removed a harmful effect from %2$s."] },
 }
 
+local LOCAL_AID = {
+    heal = { L["I healed %1$s during a fight %2$s.##zone"], L["I healed %s in another fight."] },
+    absorb = { L["I shielded %1$s during a fight %2$s.##zone"], L["I shielded %s in another fight."] },
+    dispel = { L["I removed a harmful effect from %1$s during a fight %2$s.##zone"],
+        L["I removed a harmful effect from %s in another fight."] },
+}
+local LOCAL_KILL = {
+    L["I killed %1$s that had gone for %2$s during a fight %3$s.##zone"],
+    L["In another fight, I killed %1$s that had gone for %2$s."],
+}
+local LOCAL_PARTY_KILL = {
+    L["I brought down %1$s %3$s with %2$s in the party.##zone"],
+    L["In another fight, I brought down %1$s with %2$s in the party."],
+}
+
+local function LocalDeed(fight, fact)
+    if fact.actor or not fact.at or fact.at < fight.started or fact.at > fight.ended then return end
+    local place, target = Text.Narrative.Place(fight), Name(fact.recipient)
+    if not (place and target) then return end
+    local forms = LOCAL_AID[fact.action]
+    local lead, follow
+    if forms then
+        lead, follow = Fmt(forms[1], target, place), Fmt(forms[2], target)
+    elseif fact.action == "kill" then
+        local enemy = Text.KillerName(fact)
+        if not enemy then return end
+        forms = fact.grouped and LOCAL_PARTY_KILL or LOCAL_KILL
+        local foe = Text.Written(enemy)
+        lead, follow = Fmt(forms[1], foe, target, place), Fmt(forms[2], foe, target)
+    else
+        return
+    end
+    local source = { record = fight, collection = "aids", match = { at = fact.at, recipient = fact.recipient, action = fact.action },
+        fields = { "$record.started", "$record.ended", "$record.result", "$record.mapID", "$record.subZone",
+            "at", "recipient", "action", "actor", "grouped", "name", "npcID", "bare", "rank" } }
+    return { record = fight, recipient = fact.recipient, lead = lead, follow = follow, source = source,
+        predicate = fact.action == "kill" and "combat.killed" or "combat.aided" }
+end
+
 local function JournalAid(fact)
     local target, actor = Name(fact.recipient), Name(fact.actor)
     if not target or (fact.actor and not actor) then return end
@@ -296,6 +335,11 @@ local function Composition(group, scope, journey)
                 event.routineKill = ordinary and not fact.actor and not fact.substantial and event.groupedKill and "owner"
                 event.backgroundKill = canFocus and not (fact.actor or fact.substantial) and BackgroundKill(fact)
                 event.ownerKill = event.backgroundKill or nil
+                if scope.kind == "day" and ordinary and #group.quests == 0 and not fight.instanceID
+                    and fight.result == "left" and fight.started and fight.ended and Real(fight)
+                    and not (fact.returned or fact.recipientFell) then
+                    event.localDeed = LocalDeed(fight, fact)
+                end
                 Person(fact.actor)
                 if fact.actor then
                     local foe = fact.action == "kill" and Text.KillerName(fact)

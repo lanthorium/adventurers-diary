@@ -433,6 +433,44 @@ local RUN = {
     skinning = { L["I did some skinning %s.##zone"], L["I did some skinning."] },
 }
 
+local NAMED_RUN = {
+    mining = { CONTEST.mining.elsewhere, L["I also mined %s."] },
+    herbalism = { CONTEST.herbalism.elsewhere, L["I also picked %s."] },
+    skinning = { L["I skinned %1$s %2$s.##zone"], L["I also skinned %s."] },
+}
+
+local function NamedRun(entry, journey, first, second)
+    local from, to = first.gatheredAt, second.gatheredAt
+    if not (from and to and from < to and to - from <= 90 and first.site and second.site and first.site ~= second.site
+        and type(first.subject) == "string" and first.subject ~= "" and type(second.subject) == "string"
+        and second.subject ~= "" and first.subject ~= second.subject)
+        or first.encounter or second.encounter or first.duringCombat or second.duringCombat then return end
+    local narrative = Text.Narrative
+    local stop = narrative.RecordedStop(journey, first, from, second, to)
+    local place = stop and narrative.Place(first)
+    if not place or #ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, from, to + 1) > 0 then return end
+    local form = NAMED_RUN[first.skill]
+    local opening = Fmt(form[1], Text.Written(first.subject), place)
+    local ending = Fmt(form[2], Text.Written(second.subject))
+    local fields = { "gatheredAt", "skill", "outcome", "subject", "mapID", "subZone" }
+    local claims = {
+        narrative.Claim("gathering.harvested", "recorded-harvest-at-stop", from, opening,
+            { { record = first, fields = fields } }),
+        narrative.Claim("gathering.harvested", "later-recorded-harvest-at-stop", to, ending,
+            { { record = second, fields = fields } }),
+    }
+    local series = "gathering-run:" .. first.diaryRecordID
+    local standalone = Fmt(form[1], Text.Written(second.subject), place)
+    local follow = { at = to, series = series, text = standalone, record = second,
+        claims = { narrative.Claim("gathering.harvested", "recorded-harvest-at-stop", to, standalone, claims[2].sources) } }
+    local words = opening .. " " .. ending
+    return words, claims, {
+        { at = from, series = series, text = opening, record = first, claims = { claims[1] },
+            pair = { next = follow, text = words, claims = claims } },
+        follow,
+    }
+end
+
 local function Runs(e)
     local groups, starts = {}, {}
     if e.kind ~= "day" then return starts end
@@ -453,7 +491,7 @@ local function Runs(e)
     return starts
 end
 
-local function Episode(e, lead, fights, add, run)
+local function Episode(e, lead, fights, add, run, journey)
     local link = lead == e.gatheringStory and e.gatheringLink or nil
     local priority = G.StoryScore(lead, link)
     if priority == 0 and not (run or lead.outcome == "gathered" and lead.subject and ns.JourneyID(lead.diaryRecordID)) then return end
@@ -488,13 +526,20 @@ local function Episode(e, lead, fights, add, run)
             records, evidence = { lead }, {}
             words = FightHarvest(lead)
         elseif type(run) == "table" then
-            local form = RUN[lead.skill]
-            local where = Text.Narrative.Place(lead)
-            words = where and Fmt(form[1], where) or form[2]
-            local fields = { "gatheredAt", "skill", "outcome", "mapID", "subZone", "zone" }
-            evidence = { run }
-            claims = { Text.Narrative.Claim("gathering.activity", "recorded-gathering-run", lead.gatheredAt or lead.t, words,
-                { { record = lead, fields = fields }, { record = run, fields = fields } }) }
+            if not (HarvestEncounter(run, fights) or FightAfterHarvest(run, fights, e)) then
+                words, claims, events = NamedRun(e, journey, lead, run)
+            end
+            if words then
+                records[#records + 1] = run
+            else
+                evidence = { run }
+                local form = RUN[lead.skill]
+                local where = Text.Narrative.Place(lead)
+                words = where and Fmt(form[1], where) or form[2]
+                local fields = { "gatheredAt", "skill", "outcome", "mapID", "subZone", "zone" }
+                claims = { Text.Narrative.Claim("gathering.activity", "recorded-gathering-run", lead.gatheredAt or lead.t, words,
+                    { { record = lead, fields = fields }, { record = run, fields = fields } }) }
+            end
             priority = 50
         else
             local situation = G.Encounter(lead)
@@ -776,11 +821,11 @@ local function Episodes(e, journey, add)
     local lead = e.gatheringStory or G.Lead(e.gathering, nil, G.StoryScore)
     local fights = journey and ns.CombatStories.List(journey) or e.combatEncounters or {}
     local runs = Runs(e)
-    if lead then Episode(e, lead, fights, add, runs[lead]) end
+    if lead then Episode(e, lead, fights, add, runs[lead], journey) end
     for _, rec in ipairs(e.gathering or {}) do
         if rec ~= lead and rec.outcome == "gathered" and (runs[rec] or type(rec.subject) == "string" and rec.subject ~= "")
             and not (rec.custom or rec.customOf or rec.inserted) then
-            Episode(e, rec, fights, add, runs[rec])
+            Episode(e, rec, fights, add, runs[rec], journey)
         end
     end
 end

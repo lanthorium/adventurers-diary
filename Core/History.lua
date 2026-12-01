@@ -374,6 +374,7 @@ local nameScopes = { members = true, participants = true, players = true, roster
 local duelLast = { won = true, lost = true, fled = true, they_fled = true }
 local encounterConfirmation = { ENCOUNTER_END = true, BOSS_KILL = true }
 local observedReasons = { busy = true, depleted = true, witnessed = true }
+local combatActions = { heal = true, absorb = true, dispel = true, kill = true }
 
 local function SnapshotScalar(value, kind, key, suppressName)
     if kind == "number" then return value > -math.huge and value < math.huge and value or nil end
@@ -381,6 +382,7 @@ local function SnapshotScalar(value, kind, key, suppressName)
     if kind ~= "string" then return end
     if (key == "last" and duelLast[value]) or (key == "confirmation" and encounterConfirmation[value]) then return value end
     if key == "reason" and observedReasons[value] then return value end
+    if key == "action" and combatActions[value] then return value end
     if (label[key] and not (suppressName and key == "name")) or key == "itemGUID" or key == "petIdentity" then
         return Word(value)
     end

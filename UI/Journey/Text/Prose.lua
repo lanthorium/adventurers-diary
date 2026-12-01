@@ -182,19 +182,21 @@ end
 -- The destination belongs to the time of arrival.
 local function Trips(e)
     local list = {}
-    local function Add(trips, words, unknown)
+    local function Add(trips, words, unknown, continuation)
         for _, trip in ipairs(trips or {}) do
             local at = trip.to or e.from or 0
             if (not e.from or at >= e.from) and (not e.to or at < e.to) then
                 local name = trip.mapID1 ~= trip.mapID2 and MapName(trip.mapID2)
                 local arrival = name and { mapID = trip.mapID2, name = name, t = at, transport = true } or nil
-                local line = name and Fmt(words, ns.ZoneIn(trip.mapID2, name, "to")) or unknown
-                list[#list + 1] = { text = line, at = at, arrival = arrival, order = #list + 1, record = trip }
+                local destination = name and ns.ZoneIn(trip.mapID2, name, "to")
+                local line = destination and Fmt(words, destination) or unknown
+                list[#list + 1] = { text = line, at = at, arrival = arrival, order = #list + 1, record = trip,
+                    continuation = destination and Fmt(continuation, destination) }
             end
         end
     end
-    Add(e.flights, L["I flew %s.##zone"], L["I took a flight."])
-    Add(e.boats, L["I took the boat %s.##zone"], L["I took a boat."])
+    Add(e.flights, L["I flew %s.##zone"], L["I took a flight."], L["I then flew %s.##zone"])
+    Add(e.boats, L["I took the boat %s.##zone"], L["I took a boat."], L["I then took the boat %s.##zone"])
     table.sort(list, Narrative.Earlier)
     return list
 end
@@ -1174,7 +1176,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             local primary = plan.episodes[phase]
             if id and (hidden[id] or ((not primary or primary.outingMilestone) and #plan.hidden[phase] == 0)) then
                 reading = ComposePassage(phase, now, index, {}, plan.claimed, arrival, plan.crossing,
-                    false, false, plan.options[phase], nil, plan.companyIntroduced, plan.companyScope)
+                    false, false, plan.options[phase], nil, plan.companyIntroduced, plan.companyScope, journey)
                 if #reading.lines > 0 then
                     local same
                     if not hidden[id] and reading.origin then
@@ -1447,7 +1449,8 @@ local function Transport(e, add, told, hasStory)
             local claim = Narrative.Claim("route.travelled", "recorded-transport", trip.at, trip.text, {
                 { record = record, fields = { "kind", "from", "to", "mapID1", "mapID2" } },
             }, { mode = record.kind, origin = record.mapID1, destination = record.mapID2 })
-            add(trip.text, "time", trip.at, trip.arrival, { record }, nil, { claim })
+            local beat = add(trip.text, "time", trip.at, trip.arrival, { record }, nil, { claim })
+            if e.kind == "day" then beat.transport = trip end
             told[trip.record] = trip.arrival or true
         end
         arrival = trip.arrival
@@ -1474,8 +1477,10 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local beats, condensed, fallback = {}, {}, nil
     local function Context(line, key, at, arrival, records, people, claims)
         if not line then return end
-        beats[#beats + 1] = { text = line, key = key, at = at or e.from or 0, order = -1000 + #beats,
+        local beat = { text = line, key = key, at = at or e.from or 0, order = -1000 + #beats,
             arrival = arrival, records = records, people = people, claims = claims }
+        beats[#beats + 1] = beat
+        return beat
     end
 
     local told, transportArrival, mainStop, companyPeople = {}, nil, nil, {}
@@ -1558,16 +1563,22 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
                 local fields = { "kind", "from", "mapID", "subZone" }
                 if predicate == "route.stopped" then
                     mainStop = source
-                    if e.kind == "day" and source.from >= e.from and source.to <= e.to
-                        and ns.JourneyRecap.MainActivity(source) == "resting" then
+                    if e.kind == "day" and source.from >= e.from and source.to <= e.to then
+                        local activity = ns.JourneyRecap.MainActivity(source)
                         local where = PassagePlace(source.mapID, source.subZone, "at")
-                        if where then
+                        if where and activity == "resting" then
                             line, predicate = Fmt(L["I rested %s.##zone"], where), "route.rested"
+                        elseif where and activity == "fighting" then
+                            local words = source.act.combat < 120 and L["I fought briefly %s.##zone"] or L["I fought %s.##zone"]
+                            line, predicate = Fmt(words, where), "route.fought"
+                        end
+                        if predicate ~= "route.stopped" then
                             fields[#fields + 1] = "to"
+                            fields[#fields + 1] = "act"
                         end
                     end
                 end
-                if predicate == "route.questing" or predicate == "route.rested" then fields[#fields + 1] = "act" end
+                if predicate == "route.questing" then fields[#fields + 1] = "act" end
                 claims = { Narrative.Claim(predicate, "recorded-route-place", at or e.from, line,
                     { { record = source, fields = fields } }, { map = source.mapID, subzone = source.subZone }) }
             end

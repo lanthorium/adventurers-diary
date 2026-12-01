@@ -144,11 +144,13 @@ local function Protected(beat, owner)
     return beat.manuallyChosen or beat.authored or HasNote(beat, owner)
 end
 
-local function SameStop(journey, first, from, last, to)
+function Narrative.RecordedStop(journey, first, from, last, to)
     if not (journey and first.mapID and first.subZone and first.subZone ~= ""
         and first.mapID == last.mapID and first.subZone == last.subZone) then return end
     local seg = ns.Journey.At(journey, from)
-    return seg and seg.kind == "stop" and seg.mapID == first.mapID and seg.subZone == first.subZone and to <= seg.to
+    if seg and seg.kind == "stop" and seg.mapID == first.mapID and seg.subZone == first.subZone and to <= seg.to then
+        return seg
+    end
 end
 
 -- A cluster of confirmed personal hand-ins can share one sentence. Keep
@@ -167,7 +169,7 @@ local function HandInBatch(beats, index, owner, journey)
             or Protected(next, owner) then break end
         local elapsed = next.at - first.at
         if elapsed > HAND_IN_WINDOW and not (owner and a.recipient and elapsed <= STOP_SCENE_WINDOW
-            and SameStop(journey, a.handIn, first.at, b.handIn, next.at)
+            and Narrative.RecordedStop(journey, a.handIn, first.at, b.handIn, next.at)
             and #ns.JournalMemories.EncounterNotes(owner, first.at, next.at + 1) == 0) then break end
         group[#group + 1], titles[#titles + 1] = next, b.quoted
         ids[b.id], seen[b.title] = true, true
@@ -528,6 +530,7 @@ local function Scenes(beats, details, detailClaims, owner)
                 scene.noteAnchor, scene.separateFromArrival = first.noteAnchor, true
             end
             scene.fatal = first == last and first.fact.fatal or nil
+            scene.localDeed = first == last and first.fact.localDeed and #lead.events == 1 and first.fact.localDeed or nil
             scene.objectiveCompletion = first == last and first.fact.objectiveCompletion or nil
             scene.questItem = last.fact.itemScene and last.fact.itemScene.record
             scene.questProgress = progress and { id = progress.id, cycle = progress.cycle,
@@ -590,6 +593,29 @@ local function RewordClaim(claim, words)
     return Narrative.Claim(claim.predicate, claim.form, claim.at, words, claim.sources, claim.arguments)
 end
 
+-- Transport records can share a paragraph at a recorded transfer. For combat,
+-- each deed still belongs to its own encounter even when both share one stop.
+local function ContinueActivity(first, next, owner, journey)
+    if not (owner and journey and next) then return end
+    local a, b = first.transport, next.transport
+    local transport = a and b and a.arrival and b.continuation and a.record.mapID2 == b.record.mapID1
+        and type(a.record.to) == "number" and type(b.record.from) == "number" and b.record.from < next.at
+        and b.record.from >= a.record.to and b.record.from - a.record.to <= STOP_SCENE_WINDOW
+    local one, two = first.localDeed, next.localDeed
+    local combat = one and two and one.recipient == two.recipient and one.record ~= two.record
+        and two.record.started > one.record.ended and two.record.started - one.record.ended <= STOP_SCENE_WINDOW
+        and Narrative.RecordedStop(journey, one.record, one.record.started, two.record, two.record.ended)
+    if not (transport or combat) or Protected(first, owner) or Protected(next, owner)
+        or #ns.JournalMemories.EncounterNotes(owner, first.at, next.at + 1) > 0 then return end
+    if transport then
+        return first.text .. " " .. b.continuation, { first.claims[1], RewordClaim(next.claims[1], b.continuation) }
+    end
+    return one.lead .. " " .. two.follow, {
+        Narrative.Claim(one.predicate, "local-fight-deed", one.record.ended, one.lead, { one.source }),
+        Narrative.Claim(two.predicate, "later-local-fight-deed", two.record.ended, two.follow, { two.source }),
+    }
+end
+
 local function CloseQuestStop(group, next, line, claims, owner, journey)
     local last = group[#group]
     if not (owner and journey and next and line) then return end
@@ -602,7 +628,7 @@ local function CloseQuestStop(group, next, line, claims, owner, journey)
     local record = quest.record
     if record.custom or record.customOf or record.inserted or record.t ~= (handIn.endAt or handIn.at)
         or level.at < record.t or level.at - record.t > STOP_SCENE_WINDOW
-        or not SameStop(journey, record, record.t, milestone.pin, level.at)
+        or not Narrative.RecordedStop(journey, record, record.t, milestone.pin, level.at)
         or Protected(next, owner) then return end
     for _, beat in ipairs(group) do
         if beat.researchPassage or Protected(beat, owner) then return end
@@ -709,6 +735,13 @@ function Narrative.Compose(beats, owner, context, journey)
                 end
                 group[2], i = next, i + 1
                 if beat.questProgress and beat.questProgress.preferOutcome then primary = next end
+            end
+        end
+        if #group == 1 and not opening and line == beat.text then
+            local continuation, evidence = ContinueActivity(beat, beats[i], owner, journey)
+            if continuation then
+                line, claims = continuation, evidence
+                group[2], i = beats[i], i + 1
             end
         end
         if #group < MAX_GROUP then

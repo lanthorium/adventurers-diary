@@ -114,6 +114,86 @@ function Fixtures.QuestStopScenes(root, mock, addonRoot)
     return named, pair
 end
 
+function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
+    local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+    local F = dofile(root .. "/tests/fixtures.lua")
+    local result, readings = Capture(mock, function()
+        mock.Reset()
+        local start = os.time({ year = 2026, month = 11, day = 25, hour = 14 })
+        mock.now, mock.mapID, mock.zone, mock.subZone = start, 1412, "Mulgore", "Red Rocks"
+        mock.mapNames[1434] = "Stranglethorn Vale"
+        mock.SetUnit("player", F.Like(F.SELF, { level = 12 }))
+        local ns = mock.LoadAddon(addonRoot or root)
+        mock.fire("ADDON_LOADED", ns.addonName)
+        ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
+        mock.fire("PLAYER_LOGIN")
+        local j = ns.Journey.Begin(ns.ownGUID, start, 12, 1412)
+        local where = { mapID = 1412, subZone = "Red Rocks" }
+        local separated = variant == "separate"
+        local function Stop(from, to)
+            return { kind = "stop", from = start + from, to = start + to, seconds = to - from,
+                mapID = where.mapID, subZone = where.subZone, x = 0.5, y = 0.5, r = 20,
+                levelFrom = 12, levelTo = 12, diaryRecordID = ns.NewJourneyID() }
+        end
+        if activity == "travel" then
+            j.segments = {
+                { kind = "flight", from = start, to = start + 50, mapID1 = 1412, mapID2 = 1413,
+                    x1 = 0.5, y1 = 0.5, x2 = 0.5, y2 = 0.5, diaryRecordID = ns.NewJourneyID() },
+                { kind = "boat", from = start + 70, to = start + 120, mapID1 = separated and 1437 or 1413, mapID2 = 1434,
+                    x1 = 0.5, y1 = 0.5, x2 = 0.5, y2 = 0.5, diaryRecordID = ns.NewJourneyID() },
+            }
+        else
+            j.segments = separated and { Stop(0, 60), Stop(70, 145) } or { Stop(0, 145) }
+            if activity == "gathering" then
+                for i, subject in ipairs({ "Peacebloom", "Silverleaf" }) do
+                    local at = start + i * 40
+                    local harvest = ns.Journey.Append(j, "gathering", { t = at, gatheredAt = at, skill = "herbalism",
+                        outcome = "gathered", site = subject, subject = subject, subZone = where.subZone }, where)
+                    if variant == "gatheringFight" and i == 2 then
+                        local fight = ns.Journey.Append(j, "combatEncounters", { t = at - 5, started = at - 5, ended = at + 5,
+                            result = "left", subZone = where.subZone }, where)
+                        harvest.harvestFight = fight.diaryRecordID
+                    end
+                end
+            elseif variant == "routine" then
+                j.segments[1].act = { combat = 45 }
+            else
+                local companion = F.Player{ guid = "Player-4707-00000708", "Mira", "Reed", fullName = true }
+                ns.Characters.Observe(companion.guid, { first = "Mira", surname = "Reed" })
+                if variant == "settled" then ns.Diary.Add(companion.guid, { quiet = true }) end
+                for i, action in ipairs({ "heal", "absorb" }) do
+                    local at = start + i * 40
+                    ns.Journey.Append(j, "combatEncounters", { t = at - 5, started = at - 5, ended = at + 5,
+                        result = "left", subZone = where.subZone,
+                        aids = { { at = at, recipient = companion.guid, action = action, substantial = true } } }, where)
+                end
+            end
+        end
+        j.sittings = ns.Sittings.Lines({ { from = start, to = start + 149 } })
+        mock.now = start + 150
+        if variant == "note" then
+            ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "scene-fixture-note", at = start + 63 }, "I stopped to fix my boot.")
+        elseif variant == "interleaved" then
+            j.levels[13] = { at = start + 60 }
+        elseif variant == "settled" then
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            local fight = ns.CombatStories.List(j)[1]
+            ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "fight:" .. fight.diaryRecordID, at = fight.ended },
+                "I used my last bandage after that.")
+        end
+        ns.Journey.Touch()
+        local main, page = Copy(ns, start, false)
+        local expanded
+        for _, item in ipairs(page.items) do
+            if item.chapterKey == "outing-details" then expanded = Copy(ns, start, true); break end
+        end
+        return { label = activity, main = main, expanded = expanded }
+    end)
+    result.readings = readings
+    return result
+end
+
 function Fixtures.Run(root, mock, addonRoot)
     mock = mock or dofile(root .. "/tests/wowmock.lua")
     local Wetlands = dofile(root .. "/tests/fixtures/WetlandsCopy.lua")
@@ -139,10 +219,13 @@ if here then
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
+    for _, activity in ipairs({ "travel", "gathering", "combat" }) do
+        results[#results + 1] = Fixtures.ActivityScene(root, mock, activity, nil, arg[1])
+    end
     io.write("# Dated diary readings\n\n")
     for _, result in ipairs(results) do
-        io.write("## ", result.label, "\n\n", result.main, "\n\n",
-            "### Expanded Copy\n\n", result.expanded, "\n\n")
+        io.write("## ", result.label, "\n\n", result.main, "\n\n")
+        if result.expanded then io.write("### Expanded Copy\n\n", result.expanded, "\n\n") end
     end
 end
 
