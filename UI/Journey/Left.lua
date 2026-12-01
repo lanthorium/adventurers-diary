@@ -309,7 +309,7 @@ local function ChapterTitle(piece, includeTime)
 end
 
 local function ChapterLabel(piece)
-    return YourDiary.BookText.Title(piece, piece.me or ns.ownGUID) or ChapterTitle(piece, true)
+    return (not piece.estimateSlice and YourDiary.BookText.Title(piece, piece.me or ns.ownGUID)) or ChapterTitle(piece, true)
 end
 
 function YourDiary.RevealPassageAt(entry, chapterIndex, at, atTop)
@@ -736,10 +736,11 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont)
     local outing = chapter or scope
     local Days = ns.JourneyDays
     local book = YourDiary.BookText
-    local coverage = chapter and chapter.kind == "day" and book.Coverage(chapter, page.ctx, fights)
+    local coverage = chapter and chapter.kind == "day" and not chapter.estimateSlice and book.Coverage(chapter, page.ctx, fights)
     local phases, plan, _, _, published = OutingPlan(outing, chapter, now, fights, coverage)
     local detailScope = table.concat({ ns.ownGUID or "", outing.kind,
         outing.kind == "day" and 0 or outing.week or outing.level or 0, (chapter and Days.OutingRef(chapter)) or outing.from or 0 }, ":")
+    if chapter and chapter.estimateSlice then detailScope = detailScope .. ":" .. chapter.from end
     local expanded = page.outingDetails == detailScope
     local routine, seenPeople, related, hasDetails = {}, {}, {}, false
     local noteActions, deferredNotes, episodeLinks = {}, {}, {}
@@ -770,7 +771,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont)
         local deaths = ns.Journey.DeathHistory and ns.Journey.DeathHistory(owner, phase.from, phase.to) or {}
         if published and published[phase] then
             story = book.Project(story, published[phase], phase, plan.options and plan.options[phase])
-        elseif chapter then
+        elseif chapter and not chapter.estimateSlice then
             story = book.DraftStory(chapter, story, phase)
         end
         local candidates = story.stories or (story.id and { story } or {})
@@ -951,7 +952,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont)
                 readKey = "chapter-date:" .. phase.from, readBlock = "chapter-date", readAt = phase.from, readPassage = phaseRef })
             previousDay = day
         end
-        if chapter then
+        if chapter and not chapter.estimateSlice then
             local low, high = ns.ChronicleBridge.EstimatedLevels(owner, phase.from, phase.to)
             if low then
                 local label = EstimatedLabel(low, high)
@@ -1340,6 +1341,7 @@ local function EntryItems(recap, now, fights)
             local title, aside = Text.Title(e, now), Text.Current(e)
             if e.estimateLow then
                 title, aside = Text.Upper(EstimatedLabel(e.estimateLow, e.estimateHigh)), ns.UI.Format.DayMonth(e.day, now)
+                if e.stageAt then aside = Fmt(L["%1$s, %2$s"], aside, ns.UI.Format.Clock(e.from)) end
             end
             Add({ title = title, aside = aside, paraph = i, entry = i,
                 faces = e.faces, e = e, open = open, height = open and ENTRY.title or ENTRY.closed,
@@ -1402,7 +1404,8 @@ local function EntryItems(recap, now, fights)
                     chapterKey = "related-back", action = YourDiary.ReturnToOuting })
             end
             if chapter then
-                local publishedTitle, titleSupport = YourDiary.BookText.Title(chapter, page.ctx.me)
+                local publishedTitle, titleSupport
+                if not chapter.estimateSlice then publishedTitle, titleSupport = YourDiary.BookText.Title(chapter, page.ctx.me) end
                 local place, _, named = ChapterTitle(chapter, false)
                 if (publishedTitle or named) and not chapter.multiDate then
                     local time = ns.UI.Format.Clock(chapter.from)
@@ -1570,8 +1573,12 @@ local function EntryItems(recap, now, fights)
                     end
                 end
             end
-            if YourDiary.MemoryItems then AddMemories(YourDiary.MemoryItems(page, e)) end
-            if YourDiary.OutingKeepsakeItems then AddMemories(YourDiary.OutingKeepsakeItems(page, e)) end
+            -- Whole-chapter notes and excerpts belong to the Date chapter.
+            -- The stage already reads encounter notes in its own time window.
+            if not e.stageAt then
+                if YourDiary.MemoryItems then AddMemories(YourDiary.MemoryItems(page, e)) end
+                if YourDiary.OutingKeepsakeItems then AddMemories(YourDiary.OutingKeepsakeItems(page, e)) end
+            end
             if chapter or lateSittings then
                 for _, detail in ipairs(details) do Add(detail) end
             end

@@ -58,7 +58,7 @@ end
 
 -- Estimates are private, dated annotations on an archive. The route and its
 -- level-up records continue to carry only observations.
-function Bridge.EstimatedLevels(owner, from, to)
+function Bridge.EstimateSpans(owner, from, to)
     if not Enabled(owner) then return end
     local archive = Archive(owner)
     if not archive or type(archive.levelEstimates) ~= "table" then return end
@@ -67,17 +67,25 @@ function Bridge.EstimatedLevels(owner, from, to)
     local cap = route and PositiveInteger(route.startLevel) or ns.Journey.MaxLevel()
     if first and to > first then return end
     local since = Since()
-    local low, high
+    local spans = {}
     for _, span in ipairs(archive.levelEstimates) do
         if type(span) == "table" then
             local start, finish = PositiveInteger(span.from), PositiveInteger(span.to)
             local floor, ceiling = PositiveInteger(span.low), PositiveInteger(span.high)
             if start and finish and start < finish and start < to and finish > from
                 and (not since or start > since) and floor and ceiling and floor <= ceiling and ceiling <= cap then
-                low = math.min(low or floor, floor)
-                high = math.max(high or ceiling, ceiling)
+                spans[#spans + 1] = { from = start, to = finish, low = floor, high = ceiling }
             end
         end
+    end
+    return spans
+end
+
+function Bridge.EstimatedLevels(owner, from, to)
+    local low, high
+    for _, span in ipairs(Bridge.EstimateSpans(owner, from, to) or {}) do
+        low = math.min(low or span.low, span.low)
+        high = math.max(high or span.high, span.high)
     end
     return low, high
 end

@@ -255,6 +255,7 @@ ns.db.chronicleArchive = { [owner] = {
         { id = 179, t = start, title = "A duplicate turn-in" },
         { id = 799, title = "No Date" },
         { id = 703, t = early - 60, title = "An Undated Errand" },
+        { id = 704, t = early - 40, title = "The Threshold" },
     },
     areaSeen = { ["area:The Hills:Fir Hollow"] = early - 55, ["area:The Hills:Creek Bend"] = start - 60 },
     library = { ["A weathered book"] = early - 30, [longBook] = early - 25 },
@@ -276,6 +277,19 @@ Diary.ToggleOrder()
 local estimatedEntry = estimatedPage.recap.entries[estimatedPage.open]
 Check(not estimatedPage.daily and estimatedEntry.day == beforeToggle.day,
     "switching to Level keeps the early date open in the Level reader")
+local firstStage, secondStage = estimatedPage.recap.entries[1], estimatedPage.recap.entries[2]
+Eq(firstStage.estimateHigh, 3, "the opening day's first estimate becomes a separate stage")
+Eq(secondStage.estimateLow, 3, "the next stage reuses the saved level range")
+Eq(estimatedEntry, secondStage, "opening a later hand-in selects the stage containing it")
+Diary.OpenLevel(1)
+local firstDetails = Read("Notes and details") or Read("Show details")
+if firstDetails then firstDetails.action() end
+Check(not Read("The Threshold") and not Read("An Earlier Lantern"), "the first stage excludes turn-ins at or after its boundary")
+Check(Diary.TurnChapter(1) and estimatedPage.recap.entries[estimatedPage.open] == secondStage,
+    "turning forward opens the next same-day stage")
+local secondDetails = Read("Notes and details") or Read("Show details")
+if secondDetails then secondDetails.action() end
+Check(Read("The Threshold"), "the transition hand-in belongs to the stage that starts at its timestamp")
 Eq(ns.JourneyDays.OutingRef(estimatedEntry.outings[estimatedPage.piece]), beforeRef,
     "the early chapter is the same reading in both orders")
 local estimatedRubric = estimatedPage.items[estimatedPage.rubrics[estimatedPage.open]]
@@ -285,7 +299,7 @@ Check(Read("An Earlier Lantern") or Read("The Hills"), "Level view renders the a
 Check(Diary.OpenOutingAt(early) and not estimatedPage.daily, "opening an archived reading from Level stays in Level order")
 ns.Touch()
 ns.UI.RefreshJourneyPage(false)
-Check(not estimatedPage.daily and estimatedPage.recap.entries[estimatedPage.open].day == beforeToggle.day,
+Check(not estimatedPage.daily and estimatedPage.recap.entries[estimatedPage.open].stageAt == secondStage.stageAt,
     "an update keeps the same estimated date in Level order")
 local firstRecorded = 1
 while estimatedPage.recap.entries[firstRecorded].kind == "day" do firstRecorded = firstRecorded + 1 end
@@ -299,6 +313,7 @@ Diary.ToggleOrder()
 Check(estimatedPage.daily and estimatedPage.recap.entries[estimatedPage.open].day == beforeToggle.day,
     "the early reading can switch back to Date view")
 Diary.ToggleOrder()
+Eq(estimatedPage.recap.entries[estimatedPage.open].stageAt, secondStage.stageAt, "returning from Date keeps the same stage")
 ns.SetSetting("useChronicle", false)
 Check(not estimatedPage.daily and not estimatedPage.recap.estimatedDates, "disabling Chronicle removes estimates from Level")
 ns.SetSetting("useChronicle", true)

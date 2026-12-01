@@ -1158,3 +1158,31 @@ function Days.Prepare(index, entry, j, ctx)
     end
     return entry
 end
+
+-- A stage borrows the dated chapter's references but reads only the
+-- evidence inside its half-open estimate window.
+function Days.EstimatedStage(index, day, span, j, ctx)
+    j = j or EMPTY_ROUTE
+    local from, to = math.max(day.from, span.from), math.min(day.to, span.to)
+    local stage = setmetatable({ from = from, to = to, stageAt = span.from, outings = {}, pieces = {},
+        chapterDates = {}, estimateLow = span.low, estimateHigh = span.high }, { __index = day })
+    Days.Prepare(index, day, j, ctx)
+    for k, outing in ipairs(day.outings) do
+        local dated = Days.ChapterDate(day, outing)
+        local first, last = math.max(from, dated.from), math.min(to, dated.to)
+        local original = day.pieces[k]
+        if first < last and original then
+            local sliced = Days.ReadingSlice(original, original, j, ctx, first, last, true)
+            if #(sliced.chronicle or {}) > 0 then
+                local reading = {}
+                for key, value in pairs(sliced) do reading[key] = value end
+                reading.ref, reading.outingAliases = outing.ref, original.outingAliases
+                reading.estimateSlice, reading.multiDate, reading.passages = true, nil, false
+                local n = #stage.outings + 1
+                stage.outings[n], stage.pieces[n] = outing, reading
+                stage.chapterDates[outing] = { from = first, to = last, index = n }
+            end
+        end
+    end
+    if #stage.outings > 0 then return stage end
+end
