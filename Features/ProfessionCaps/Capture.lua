@@ -92,7 +92,10 @@ end
 ns.On("SKILL_LINES_CHANGED", SkillsChanged)
 ns.On("CHAT_MSG_SKILL", SkillsChanged)
 ns.On("SD_WORLD_SETTLED", function() settled = true; ReadSkills() end)
-ns.On("PLAYER_LEAVING_WORLD", function() skills, skillsDue, settled = nil, nil, nil end)
+ns.On("PLAYER_LEAVING_WORLD", function()
+    if skillsDue then ReadSkills() end
+    skills, settled = nil, nil
+end)
 ns.On("SD_SETTING_CHANGED", function(_, key)
     if key == "keepRoute" then skills, skillsDue = nil, nil end
 end)

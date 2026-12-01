@@ -782,6 +782,39 @@ Eq(fallback.profession, "Alchemy", "the existing record receives the readable pr
 Eq(fallback.skillLine, 171, "the existing record receives the readable skill line")
 Eq(fallback.t, observedLearning, "the original learning time is retained")
 
+Section("a craft can match recipe details that become readable at completion")
+Step(60)
+local lateRecipe = { name = "Minor Elixir" }
+recipes[77754] = lateRecipe
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77754)
+lateRecipe.itemID, lateRecipe.skill, lateRecipe.id = 90074, "Alchemy", 171
+Craft(90074, Link(90074, "Minor Elixir"), 1)
+Eq(Last().recipeID, 77754, "a matching result completes the begun recipe context")
+Eq(Last().profession, "Alchemy", "the completed craft has its observed profession")
+Eq(Last().skillLine, 171, "the completed craft has its observed skill line")
+
+Section("world transitions preserve a same-route confirmed craft receipt")
+Step(60)
+local beforeTravel = Count()
+local firstBrew = Link(90075, "Lesser Elixir")
+mock.subZone = "Red Rocks"
+mock.fire("CHAT_MSG_LOOT", "You create: " .. firstBrew .. ".")
+mock.fire("PLAYER_LEAVING_WORLD")
+mock.subZone = "The Golden Plains"
+mock.fire("PLAYER_ENTERING_WORLD")
+Step(3)
+Eq(Count(), beforeTravel + 1, "the confirmed craft survives loading before the receipt timer")
+Eq(Last().subZone, "Red Rocks", "the pending receipt retains its original location")
+
+local secondBrew = Link(90076, "Golden Elixir")
+mock.fire("CHAT_MSG_LOOT", "You create: " .. secondBrew .. "x2.")
+mock.fire("PLAYER_LEAVING_WORLD")
+mock.fire("PLAYER_ENTERING_WORLD")
+Craft(90076, secondBrew, 2)
+Step(3)
+Eq(Count(), beforeTravel + 2, "a result around the transition consumes the pending receipt")
+Eq(Last().quantity, 2, "the same output is not counted twice")
+
 Section("logout saves confirmed craft receipts still waiting for a matching result")
 Step(60)
 local beforeLogout = Count()

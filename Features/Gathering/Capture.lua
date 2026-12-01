@@ -404,9 +404,10 @@ local function Snapshot(opened)
     for slot = 1, ReadNumber(GetNumLootItems()) or 0 do
         local sources = { GetLootSourceInfo(slot) }
         local link = ReadText(GetLootSlotLink(slot))
-        local id = link and tonumber(link:match("item:(%d+)"))
+        local itemID = link and tonumber(link:match("item:(%d+)"))
+        local previous = slots[slot]
+        local id = itemID or previous and previous.id
         if id then
-            local previous = slots[slot]
             local amount = 0
             if previous and previous.id ~= id then
                 unrelated[previous.id], unrelated[id] = true, true
@@ -418,7 +419,7 @@ local function Snapshot(opened)
                 elseif not (guid and n and n > 0) then unreadable[id] = true
                 else amount = amount + n end
             end
-            if amount > 0 and not (unreadable[id] or unrelated[id]) then
+            if itemID and amount > 0 and not (unreadable[id] or unrelated[id]) then
                 amount = previous and math.max(previous.count, amount) or amount
                 slots[slot] = { id = id, count = amount, quality = SlotQuality(slot) or (previous and previous.quality) }
             end
@@ -547,6 +548,9 @@ end
 
 ns.On("LOOT_READY", OpenLoot)
 ns.On("LOOT_OPENED", OpenLoot)
+ns.On("LOOT_SLOT_CHANGED", function()
+    if loot and loot == pending and not loot.closed then Snapshot(false) end
+end)
 ns.On("LOOT_CLOSED", function()
     local now = ns.Now()
     fishingUntil = nil

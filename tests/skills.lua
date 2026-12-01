@@ -207,3 +207,16 @@ Check(story and story.relatedAt == r.skillCaps[2].t and story.text:find("225", 1
 raised.skillLine = MINING
 local independent = ns.UI.JourneyText.PlanOuting(later, r).episodes[later]
 Check(independent and not independent.relatedAt, "an equal rank on a different profession supplies no earlier chapter")
+
+Section("a signaled cap is settled before leaving the world")
+mock.fire("PLAYER_ENTERING_WORLD")
+Skill(1, "Mining", 299, 300, MINING)
+mock.RunTimers()
+local beforeLeaving = #j.skillCaps
+Skill(1, "Mining", 300, 300, MINING)
+mock.fire("SKILL_LINES_CHANGED")
+mock.fire("PLAYER_LEAVING_WORLD")
+mock.fire("PLAYER_ENTERING_WORLD")
+mock.RunTimers()
+Eq(#j.skillCaps, beforeLeaving + 1, "the pending read records the cap once across loading")
+Eq(j.skillCaps[#j.skillCaps].rank, 300, "the cap retains the readable rank")

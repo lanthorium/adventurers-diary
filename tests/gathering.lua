@@ -987,3 +987,28 @@ Eq(Material(newHarvest, 2770), nil, "the same receipt cannot credit the next cas
 Receive(ORE, nil, 313)
 mock.fire("LOOT_CLOSED")
 Eq(Material(newHarvest, 2770).count, 1, "the next cast receives its own ore")
+
+Section("an unreadable loot link cannot hide a contradictory gathering source")
+local unreadable = BeginVein("offer-hidden-item-source", firstVein, 1750)
+Offer({ { link = ORE, sources = { firstVein, 1 } } })
+Receive(ORE, nil, 314)
+Offer({ { link = mock.secret(ORE), sources = { nextVein, 1 } } }, "LOOT_OPENED")
+mock.fire("LOOT_CLOSED")
+Eq(Material(unreadable, 2770), nil, "the readable contradictory source disqualifies the early receipt")
+
+Section("a changed gathering slot cannot credit the old source")
+local changedOffer = BeginVein("offer-source-changed", firstVein, 1960)
+Offer({ { link = ORE, sources = { firstVein, 1 } } }, "LOOT_OPENED")
+mock.loot[1].sources = { nextVein, 1 }
+mock.fire("LOOT_SLOT_CHANGED", 1)
+Receive(ORE, nil, 315)
+mock.fire("LOOT_CLOSED")
+Eq(Material(changedOffer, 2770), nil, "changing to a different source invalidates the slot")
+
+local sameSource = BeginVein("offer-same-source-count-changed", firstVein, 2200)
+Offer({ { link = ORE, sources = { firstVein, 1 } } }, "LOOT_OPENED")
+mock.loot[1].sources[2] = 2
+mock.fire("LOOT_SLOT_CHANGED", 1)
+Receive(ORE, 2, 316)
+mock.fire("LOOT_CLOSED")
+Eq(Material(sameSource, 2770).count, 2, "a compatible slot change retains source and supplies the updated quantity")

@@ -693,3 +693,65 @@ Eq(#list, beforeTail + 1, "a replay cannot fund the next cast")
 LootLine(nil, 651)
 mock.fire("LOOT_CLOSED")
 Eq(#list, beforeTail + 2, "the new cast has its own catch")
+
+Section("an early receipt and clear wait for the full fishing snapshot")
+Step(10)
+mock.subZone = "Stony Inlet"
+local beforeEarlyClear = #list
+CastReady()
+LootLine(nil, 656)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Eq(#list, beforeEarlyClear, "READY does not commit the catch before OPENED can contradict it")
+mock.loot[1].sources[1] = "Creature-0-1-1412-9-180662-000000010"
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeEarlyClear, "a contradiction excludes the staged catch")
+
+Section("a changed fishing slot cannot credit the old source")
+Step(10)
+Cast()
+mock.loot[1].sources[1] = pool
+mock.fire("LOOT_SLOT_CHANGED", 1)
+LootLine(nil, 657)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeEarlyClear, "an identified source change removes the original offer")
+
+Section("a known bobber can hold an early receipt while its count is unreadable")
+Step(10)
+_G.IsFishingLoot = function() return mock.secret(true) end
+CastReady(nil, bobber, mock.secret(1))
+LootLine(nil, 658)
+mock.loot[1].sources[2] = 1
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+_G.IsFishingLoot = nil
+Eq(#list, beforeEarlyClear + 1, "the exact bobber and cleared quantity verify the early receipt")
+Eq(list[#list].quantity, 1, "the receipt is recorded once")
+
+Section("a timely READY receipt survives a delayed matching open or close")
+for i, event in ipairs({ "LOOT_OPENED", "LOOT_CLOSED" }) do
+    Step(10)
+    mock.subZone = i == 1 and "Alder Inlet" or "Willow Inlet"
+    local beforeDelay = #list
+    CastReady()
+    LootLine(nil, 659 + i)
+    mock.fire("LOOT_SLOT_CLEARED", 1)
+    Step(3)
+    mock.fire(event, true, false)
+    if event == "LOOT_OPENED" then mock.fire("LOOT_CLOSED") end
+    Eq(#list, beforeDelay + 1, "a timely receipt and clear survive waiting for " .. event)
+end
+
+Section("waiting for a final snapshot does not extend an unmatched receipt's grace")
+Step(10)
+local beforeExpired = #list
+CastReady()
+LootLine(2, 662)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Step(3)
+mock.loot[1].sources[2] = 2
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeExpired, "late quantity alone cannot revive an unmatched receipt")

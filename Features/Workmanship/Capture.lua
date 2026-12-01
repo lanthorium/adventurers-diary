@@ -40,10 +40,10 @@ local function Level()
     return Positive(UnitLevel("player"))
 end
 
-local function Reset()
+local function Reset(keepCraftReceipts)
     begun, fish, fishLoot, bandage = nil, nil, nil, nil
-    receipts, echo = {}, {}
-    seenSignals, learning, enchants = {}, {}, {}
+    if not keepCraftReceipts then receipts, echo, seenSignals = {}, {}, {} end
+    learning, enchants = {}, {}
     generation = generation + 1
 end
 
@@ -75,7 +75,17 @@ end
 -- begun recipe while it could still be producing this particular item.
 local function Context(itemID, now)
     if not begun or now - begun.t > CRAFT_WINDOW or (begun.stopped and now - begun.stopped > ECHO_WINDOW) then return end
-    local recipe = begun.recipe or Recipe(begun.id, true)
+    local recipe = begun.recipe
+    if not (recipe and recipe.output and recipe.name and recipe.profession and recipe.skillLine) then
+        local details = Recipe(begun.id, true)
+        if not recipe then
+            recipe = details
+        elseif details and (not recipe.output or not details.output or details.output == recipe.output) then
+            for _, key in ipairs({ "output", "name", "profession", "skillLine" }) do
+                recipe[key] = recipe[key] or details[key]
+            end
+        end
+    end
     if not recipe then return end
     begun.recipe = recipe
     if recipe.output == itemID then
@@ -319,11 +329,20 @@ local function ResolveCatch(j, itemID)
         elseif rec.itemID == itemID and rec.quantity <= taken then
             taken = taken - rec.quantity
             table.remove(fishLoot.pending, i)
+            fishLoot.matched[#fishLoot.matched + 1] = rec
+        end
+    end
+    fishLoot.taken[itemID] = taken
+    -- Reserve timely matches while READY is still provisional. OPENED can
+    -- reject the whole window, even after both pickup signals have arrived.
+    if (fishLoot.opened or fishLoot.closed) and #fishLoot.matched > 0 then
+        local matched = fishLoot.matched
+        fishLoot.matched = {}
+        for _, rec in ipairs(matched) do
             local kept = Write(j, "fish", rec)
             Work.FishingReceipt(j, fishLoot.cast, kept)
         end
     end
-    fishLoot.taken[itemID] = taken
 end
 
 local function FishingLoot(event, _, isFromItem)
@@ -333,18 +352,21 @@ local function FishingLoot(event, _, isFromItem)
     local j = Live()
     if not (j and fish and GetNumLootItems and GetLootSlotLink) then return end
     local now = ns.Now()
-    if now - fish.t > 30 or (fish.stopped and now - fish.stopped > ECHO_WINDOW) then return end
-    local nativeFishing = ns.Gathering.VerifiedFishingWindow()
-    local verified = nativeFishing
-    local ready = nativeFishing and event == "LOOT_READY"
+    if fishLoot then
+        if now - fishLoot.t > 120 then return end
+    elseif now - fish.t > 30 or (fish.stopped and now - fish.stopped > ECHO_WINDOW) then
+        return
+    end
+    local verified = ns.Gathering.VerifiedFishingWindow()
+    local opened = event == "LOOT_OPENED" or fishLoot and fishLoot.opened
     local slots, source = {}, fishLoot and fishLoot.source
     local numSlots = Positive(GetNumLootItems()) or 0
-    local incomplete = numSlots == 0
+    local incomplete, hasOffer = numSlots == 0, false
     for slot = 1, numSlots do
         local link = Word(GetLootSlotLink(slot))
         local itemID = Work.ItemID(link)
         local previous = fishLoot and fishLoot.slots[slot]
-        if itemID or previous or ready then
+        if itemID or previous or not opened then
             if previous and previous.itemID and itemID and previous.itemID ~= itemID then
                 fishLoot = { rejected = true }
                 return
@@ -366,16 +388,18 @@ local function FishingLoot(event, _, isFromItem)
             -- source. Keep readable offers while waiting for verification.
             if itemID and count and (verified or not unreadableSource) then
                 slots[slot] = { itemID = itemID, count = count }
-            elseif ready then
+                hasOffer = true
+            elseif not opened then
                 slots[slot] = { itemID = itemID }
                 incomplete = true
             end
         end
     end
-    local provisional = ready and incomplete
-    if not fishLoot and not provisional and not next(slots) then return end
-    fishLoot = fishLoot or { slots = {}, t = now, cast = fish.cast, where = fish.where, taken = {}, pending = {} }
-    fishLoot.source, fishLoot.verified, fishLoot.provisional = source, fishLoot.verified or verified, provisional
+    verified = verified or fishLoot and fishLoot.verified
+    local provisional = not opened and verified and incomplete
+    if not (fishLoot or provisional or hasOffer) then return end
+    fishLoot = fishLoot or { slots = {}, t = now, cast = fish.cast, where = fish.where, taken = {}, pending = {}, matched = {} }
+    fishLoot.source, fishLoot.verified, fishLoot.provisional, fishLoot.opened = source, verified, provisional, opened
     -- OPENED can complete a provisional snapshot even after a slot cleared.
     -- Credit newly visible units only for the same verified item and source.
     for slot, item in pairs(slots) do
@@ -396,13 +420,20 @@ local function FishingLoot(event, _, isFromItem)
 end
 ns.On("LOOT_READY", FishingLoot)
 ns.On("LOOT_OPENED", FishingLoot)
+ns.On("LOOT_SLOT_CHANGED", function(event)
+    if fishLoot and not fishLoot.closed then FishingLoot(event) end
+end)
 
 ns.On("LOOT_CLOSED", function()
+    local j = Live()
     if not fishLoot or fishLoot.closed then return end
     -- Self loot lines can arrive just after the loot window closes.
     if fishLoot.verified then
         fishLoot.closed, fishLoot.provisional = ns.Now(), nil
         fish = nil
+        if j then
+            for id in pairs(fishLoot.taken) do ResolveCatch(j, id) end
+        end
     else
         fishLoot = nil
     end
@@ -452,7 +483,7 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, _, line)
             missing = true
         end
     end
-    -- An incomplete, natively verified READY can expose the item after its
+    -- A verified but incomplete READY can expose the item after its
     -- receipt. A matching slot must still clear before we record the catch.
     local provisional = possible <= 0 and missing
     if possible <= 0 and not provisional then return end
@@ -559,11 +590,15 @@ ns.On("PLAYER_LEAVING_WORLD", function()
     if j then Work.SeparateFishing(j) end
 end)
 
-local function Loading()
+local function Loading(keepCraftReceipts)
     equippedReady = false
-    Reset()
+    Reset(keepCraftReceipts)
 end
-ns.On("PLAYER_ENTERING_WORLD", Loading)
+ns.On("PLAYER_ENTERING_WORLD", function()
+    -- Keep confirmed receipts and their matching result signals only when
+    -- loading into the same route. Their timers still settle the original craft.
+    Loading(Live() ~= nil)
+end)
 ns.On("PLAYER_LOGOUT", function()
     local j = Live()
     if j then
