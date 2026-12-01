@@ -1,14 +1,18 @@
 # Quest diary passages
 
-Compile the reviewed JSONL records from Eastern Kingdoms, Kalimdor, Endgame and Special Quests together. The compiler uses canonical quest IDs across all four inputs, reports conflicting IDs with file and line information and emits one Lua catalog. The addon ships with an empty catalog until a reviewed collection is imported.
+Compile the approved runtime JSONL inputs together. The compiler uses canonical quest IDs across partitions, reports conflicting IDs with file and line information and emits one Lua catalog.
+
+The shipped [Northshire catalog](Northshire-71139.jsonl) is a reviewed subset of the Eastern Kingdoms research. The research inventory links the IDs and titles to the 30 November Forever snapshot for `1.60.1.71139`. The quest and recipient records linked in the JSONL include published player confirmations of availability and hand-ins. The diary requires a recorded hand-in on build `71139` to the verified recipient. The abbey passage also requires an Elwynn Forest map observation. The source notes distinguish catalog provenance from player observations, whose client builds are not stated.
+
+Rebuild the shipped subset from the repository root.
 
 ```sh
-node Dev/QuestPassages/compile.mjs GAME_BUILD Features/Quests/PassageData.lua EK.jsonl Kalimdor.jsonl Endgame.jsonl Special.jsonl
+node Dev/QuestPassages/compile.mjs 71139 Features/Quests/PassageData.lua Dev/QuestPassages/Northshire-71139.jsonl
 luajit Dev/Locale/extract.lua
 luajit tests/run.lua
 ```
 
-Replace `GAME_BUILD` with the exact numeric client build verified against the source snapshot. Node.js is needed only to prepare a catalog. The addon reads its local Lua data and uses the normal localization lookup for authored prose. The original JSONL remains the place to retain the encyclopedia, literary drafts, graph, review and provenance.
+When adding more approved inputs, use the exact numeric client build checked against the source snapshot. Node.js is needed only to prepare a catalog. The addon reads its local Lua data and uses the normal localization lookup for authored prose. The original JSONL remains the place to retain the encyclopedia, literary drafts, graph, review and provenance.
 
 ## Runtime fields
 

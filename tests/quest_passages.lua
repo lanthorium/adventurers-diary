@@ -57,6 +57,7 @@ local draftHandIn = Record(bell, 100, later + 1, "The Ferry Bell", 69893)
 local generic = assert(Plan(draftHandIn))
 Check(not generic.researchPassage and generic.text ~= draftProse, "a draft is unavailable to the writer")
 
+local shippedCatalog = ns.QuestPassageData
 assert(loadfile(root .. "/tests/fixtures/QuestPassages.lua"))("social_diary", ns)
 
 T.Section("conditions choose one passage and require recorded evidence")
@@ -118,10 +119,10 @@ StaticPopup_Show = function(...)
     return dialog
 end
 
-local function Copy()
+local function Copy(at)
     ns.UI.ShowJournal(nil, "journey")
     ns.UI.RefreshJourneyPage(false)
-    Check(Diary.OpenOutingAt(later), "the recorded quest opens its dated outing")
+    Check(Diary.OpenOutingAt(at or later), "the recorded quest opens its dated outing")
     local page = ns.UI.JourneyPage()
     local action = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
     action.action()
@@ -150,3 +151,71 @@ ns.QuestPassageData.passages[ending][1].prose = "I have a different story to tel
 Eq(Copy(), copied, "a later wording change leaves the settled diary intact")
 Check(ns.History.EraseRevision(owner, ns.History.Ref(learned, "questEpisodes")), "the earlier clue is erased")
 Eq(Plan(withClue).text, genericEnding, "an erased source cannot support a new version")
+
+T.Section("the Northshire catalog uses native quest hand-ins and the dated Copy action")
+ns.QuestPassageData = shippedCatalog
+local northshire = os.time({ year = 2026, month = 11, day = 29, hour = 10 })
+local northshireStop = Stop(northshire)
+northshireStop.mapID, northshireStop.subZone = 1429, "Northshire Valley"
+journey.segments[#journey.segments + 1] = northshireStop
+journey.sittings = ns.Sittings.Lines({ { from = day, to = day + 600 }, sitting,
+    { from = northshire, to = northshire + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() } })
+mock.now, mock.mapID, mock.zone, mock.subZone = northshire, 1429, "Elwynn Forest", "Northshire Valley"
+mock.position = { x = 0.48, y = 0.42 }
+mock.mapNames[1429], mock.mapNames[1436] = "Elwynn Forest", "Westfall"
+local report = { id = 197, name = "Marshal McBride" }
+local deputy = { id = 823, name = "Deputy Willem" }
+local cases = {
+    { id = 783, title = "A Threat Within", npc = report, words = "I reported to Marshal McBride at Northshire Abbey." },
+    { id = 7, title = "Kobold Camp Cleanup", npc = report,
+        words = "I finished Marshal McBride’s assignment against the Northshire kobolds." },
+    { id = 18, title = "Brotherhood of Thieves", npc = deputy,
+        words = "I handed Deputy Willem the red bandanas he’d asked for." },
+}
+local selectedQuest
+_G.GetQuestID = function() return selectedQuest and selectedQuest.id end
+C_QuestLog = setmetatable({
+    GetTitleForQuestID = function(id)
+        if selectedQuest and selectedQuest.id == id then return selectedQuest.title end
+    end,
+}, { __index = C_QuestLog })
+local function HandIn(scenario, build, npc)
+    selectedQuest = scenario
+    _G.GetBuildInfo = function() return "1.60.1", build, "Nov 25 2026", 16001 end
+    mock.now = mock.now + 30
+    mock.SetUnit("questnpc", npc and {
+        name = { npc.name }, guid = ("Creature-0-0-0-0-%d-00000001"):format(npc.id), isPlayer = false,
+    })
+    mock.fire("QUEST_COMPLETE")
+    mock.fire("QUEST_TURNED_IN", scenario.id, 50, 0)
+    local record = journey.questEpisodes[#journey.questEpisodes]
+    Eq(record.questID, scenario.id, "the native hand-in captures the quest ID")
+    Eq(record.handInNpcID, npc and npc.id, "the reward dialog supplies the exact recipient")
+    return record
+end
+for _, scenario in ipairs(cases) do
+    local record = HandIn(scenario, "71139", scenario.npc)
+    Eq(record.gameBuild, 71139, "the recorded build matches the verified catalog")
+    Eq(record.mapID, 1429, "the native hand-in captures the Elwynn Forest map")
+    Eq(Plan(record).text, scenario.words, "the normal writer selects the verified passage")
+end
+local northshireCopy = Copy(northshire)
+for _, scenario in ipairs(cases) do
+    local start = northshireCopy:find(scenario.words, 1, true)
+    Check(start and not northshireCopy:find(scenario.words, start + 1, true),
+        "the main Copy reads each distinct hand-in once: " .. scenario.title)
+end
+
+T.Section("unproven Northshire hand-ins use the ordinary diary writer")
+local scenario = cases[1]
+for _, contrast in ipairs({
+    { build = "71140", npc = report },
+    { build = "71139", npc = deputy },
+    { build = "71139" },
+    { build = "71139", npc = report, mapID = 1436 },
+}) do
+    mock.mapID = contrast.mapID or 1429
+    local option = Plan(HandIn(scenario, contrast.build, contrast.npc))
+    Check(option and not option.researchPassage and option.text ~= scenario.words,
+        "a build, recipient or required map without matching evidence uses generic wording")
+end

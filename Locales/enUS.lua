@@ -883,6 +883,13 @@ ns.Locale.Add("enUS", {
     ["Chain begun %s"] = "Chain begun %s",
     ["%1$s, a chain of %2$d quest|%1$s, a chain of %2$d quests##plural"] = "%1$s, a chain of %2$d quest|%1$s, a chain of %2$d quests",
     ["%s chain finished|%s chains finished##plural"] = "%s chain finished|%s chains finished",
+    -- Features/Quests/PassageData.lua
+    ["Kobold Camp Cleanup"] = "Kobold Camp Cleanup",
+    ["Brotherhood of Thieves"] = "Brotherhood of Thieves",
+    ["A Threat Within"] = "A Threat Within",
+    ["I finished Marshal McBride’s assignment against the Northshire kobolds."] = "I finished Marshal McBride’s assignment against the Northshire kobolds.",
+    ["I handed Deputy Willem the red bandanas he’d asked for."] = "I handed Deputy Willem the red bandanas he’d asked for.",
+    ["I reported to Marshal McBride at Northshire Abbey."] = "I reported to Marshal McBride at Northshire Abbey.",
     -- Features/Quests/Text.lua
     ["I made progress on “%s”."] = "I made progress on “%s”.",
     ["“%s” was no longer in my quest log."] = "“%s” was no longer in my quest log.",
