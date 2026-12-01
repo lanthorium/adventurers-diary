@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [4.3.0]
+
+This Update gives _Your Diary_ a page for Arathi Basin matches and more room for your own notes. Each day's outings tell a clearer story of where you went and who was there.
+
 ### Shiny new Things
 
 - _Your Diary_ maps Arathi Basin fights, deaths and base changes
@@ -32,8 +36,8 @@
 - _Your Diary_ and _People_ remember drinks shared during a rest
 - _Your Diary_ remembers returned gestures, shared laughter, dances and cheers
 - _Your Diary_ remembers company on the road, in the air and aboard ferries
-- _Your Diary_ can remember a quest hand-in together when nearby party members also share hand-ins. Switch it off in _Recording_.
-- Mark a moment in _Your Diary_ and add a note later.
+- _Your Diary_ remembers nearby party members' quest hand-ins when both players opt in
+- Mark a moment in _Your Diary_ and add a note later
 
 ### Changes
 
@@ -47,11 +51,11 @@
 - _Your Diary_ and _People_ open with milestones and turning points
 - _Your Diary_ connects entries when companions continue alongside you
 - _Your Diary_ names companions in more outing stories
-- _Your Diary_ remembers when you regrouped before a quest hand-in and who received it.
+- _Your Diary_ remembers who regrouped for a quest hand-in and who received it
 
 ### Fixes
 
-- _Your Diary_ recognizes Dalaran as a capital city
+- _Your Diary_ recognises Dalaran as a capital city
 - Dungeon outcomes are recorded even when the loot list fills
 - Fixed a loading error in merchant recording
 - Map trails keep their turns and reach the edge of cropped maps
@@ -64,7 +68,7 @@
 - _Your Diary_ now tells the outing shown on its maps
 - _Witnesses_ distinguish sustained watching from confirmed help during fights
 - _People_ keeps ambiguous names separate and forgets their match references
-- _Your Diary_ no longer mistakes quest items the whole group loots for evaluating quest item drop luck
+- _Your Diary_ excludes quest items everyone loots from drop-luck estimates
 
 ## [4.2.4]
 
