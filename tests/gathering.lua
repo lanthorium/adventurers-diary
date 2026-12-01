@@ -1012,3 +1012,37 @@ mock.fire("LOOT_SLOT_CHANGED", 1)
 Receive(ORE, 2, 316)
 mock.fire("LOOT_CLOSED")
 Eq(Material(sameSource, 2770).count, 2, "a compatible slot change retains source and supplies the updated quantity")
+
+Section("an opened gathering slot can get its receipt before the quantity becomes readable")
+local delayedAmount = BeginVein("offer-hidden-amount", firstVein, 2400)
+Offer({ { link = ORE, sources = { firstVein, mock.secret(1) } } }, "LOOT_OPENED")
+Receive(ORE, nil, 317)
+Eq(Material(delayedAmount, 2770), nil, "the receipt remains uncredited while quantity is unreadable")
+mock.loot[1].sources[2] = 1
+mock.fire("LOOT_SLOT_CHANGED", 1)
+local delayedCopper = Material(delayedAmount, 2770)
+Eq(delayedCopper and delayedCopper.count, 1, "the readable quantity verifies the original receipt")
+Receive(ORE, nil, 317)
+mock.fire("LOOT_CLOSED")
+Eq(Material(delayedAmount, 2770).count, 1, "a replay cannot spend the original receipt again")
+
+local differentSource = BeginVein("offer-hidden-amount-contradicted", firstVein, 2580)
+Offer({ { link = ORE, sources = { firstVein, mock.secret(1) } } }, "LOOT_OPENED")
+Receive(ORE, nil, 318)
+mock.loot[1] = { link = mock.secret(ORE), sources = { nextVein, 1 } }
+mock.fire("LOOT_SLOT_CHANGED", 1)
+mock.loot[1] = { link = ORE, sources = { firstVein, 1 } }
+mock.fire("LOOT_SLOT_CHANGED", 1)
+mock.fire("LOOT_CLOSED")
+Eq(Material(differentSource, 2770), nil, "a contradicted slot cannot reinstate the original receipt")
+
+local brieflyHidden = BeginVein("offer-hidden-amount-then-slot", firstVein, 2740)
+Offer({ { link = ORE, sources = { firstVein, mock.secret(1) } } }, "LOOT_OPENED")
+mock.loot[1] = { link = mock.secret(ORE), sources = {} }
+mock.fire("LOOT_SLOT_CHANGED", 1)
+Receive(ORE, nil, 319)
+mock.loot[1] = { link = ORE, sources = { firstVein, 1 } }
+mock.fire("LOOT_SLOT_CHANGED", 1)
+mock.fire("LOOT_CLOSED")
+local recovered = Material(brieflyHidden, 2770)
+Eq(recovered and recovered.count, 1, "a briefly unreadable slot can still verify its pending receipt")

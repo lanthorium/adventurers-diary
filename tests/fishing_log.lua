@@ -755,3 +755,57 @@ mock.loot[1].sources[2] = 2
 mock.fire("LOOT_OPENED", true, false)
 mock.fire("LOOT_CLOSED")
 Eq(#list, beforeExpired, "late quantity alone cannot revive an unmatched receipt")
+
+Section("late pool verification keeps early evidence from a compatible slot")
+for i, missingCount in ipairs({ true, false }) do
+    Step(10)
+    mock.subZone = missingCount and "Birch Inlet" or "Juniper Inlet"
+    local beforePool = #list
+    local fishingFlag = false
+    _G.IsFishingLoot = function() return fishingFlag end
+    CastReady(nil, pool, missingCount and mock.secret(1) or 1)
+    LootLine(nil, 663 + i)
+    if not missingCount then
+        mock.fire("LOOT_SLOT_CLEARED", 1)
+        Step(3)
+    end
+    Eq(#list, beforePool, "a compatible slot remains uncredited while fishing is unverified")
+    fishingFlag = true
+    mock.loot[1].sources[2] = 1
+    mock.fire("LOOT_OPENED", true, false)
+    if missingCount then mock.fire("LOOT_SLOT_CLEARED", 1) end
+    mock.fire("LOOT_CLOSED")
+    Eq(#list, beforePool + 1, "verification keeps the earlier evidence for the same pool")
+    Eq(list[#list].quantity, 1, "a later verification records the receipt once")
+end
+_G.IsFishingLoot = nil
+
+Section("a slot changing from an outdoor chest cannot credit the old chest")
+local beforeChangedChest, beforeChangedCatch = #ns.Gathering.List(journey), #list
+local fishingFlag = false
+_G.IsFishingLoot = function() return fishingFlag end
+mock.SetUnit("softinteract", { name = { "Sealed Chest" }, guid = pool })
+for i, verifiedChange in ipairs({ true, false }) do
+    Step(10)
+    fishingFlag = false
+    CastReady(nil, pool, 1, rare)
+    mock.fire("LOOT_OPENED", true, false)
+    fishingFlag = verifiedChange
+    mock.loot[1].sources[1] = bobber
+    if not verifiedChange then mock.loot[1].link = mock.secret(rare) end
+    mock.fire("LOOT_SLOT_CHANGED", 1)
+    LootLine(nil, 665 + i, rare)
+    mock.fire("LOOT_SLOT_CLEARED", 1)
+    mock.fire("LOOT_CLOSED")
+    Eq(#ns.Gathering.List(journey), beforeChangedChest, "the old chest gets no receipt after a source change")
+    Eq(#list, beforeChangedCatch, "a different source cannot credit the provisional fishing slot either")
+end
+Step(10)
+CastReady(nil, pool, 1, rare)
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CHANGED", 1)
+LootLine(nil, 668, rare)
+mock.fire("LOOT_CLOSED")
+Eq(#ns.Gathering.List(journey), beforeChangedChest + 1, "an unchanged chest still receives its verified outdoor loot")
+_G.IsFishingLoot = nil
+mock.SetUnit("softinteract", nil)

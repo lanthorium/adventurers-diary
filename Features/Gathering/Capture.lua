@@ -400,7 +400,7 @@ local function Snapshot(opened)
     -- OPENED can confirm or contradict their source.
     local slots, unrelated = a.lootSlots or {}, a.unrelatedLoot or {}
     a.lootSlots, a.unrelatedLoot = slots, unrelated
-    local offered, unreadable = {}, {}
+    local offered, unreadable, incomplete = {}, {}, {}
     for slot = 1, ReadNumber(GetNumLootItems()) or 0 do
         local sources = { GetLootSourceInfo(slot) }
         local link = ReadText(GetLootSlotLink(slot))
@@ -408,7 +408,7 @@ local function Snapshot(opened)
         local previous = slots[slot]
         local id = itemID or previous and previous.id
         if id then
-            local amount = 0
+            local amount, countMissing = 0, false
             if previous and previous.id ~= id then
                 unrelated[previous.id], unrelated[id] = true, true
             end
@@ -416,24 +416,32 @@ local function Snapshot(opened)
             for i = 1, #sources, 2 do
                 local guid, n = ReadText(sources[i]), ReadNumber(sources[i + 1])
                 if guid and guid ~= a.sourceGUID then unrelated[id] = true
-                elseif not (guid and n and n > 0) then unreadable[id] = true
+                elseif not (guid and n and n > 0) then
+                    unreadable[id] = true
+                    if guid and not n then incomplete[id], countMissing = true, true end
                 else amount = amount + n end
             end
             if itemID and amount > 0 and not (unreadable[id] or unrelated[id]) then
-                amount = previous and math.max(previous.count, amount) or amount
+                amount = previous and math.max(previous.count or 0, amount) or amount
                 slots[slot] = { id = id, count = amount, quality = SlotQuality(slot) or (previous and previous.quality) }
+            elseif itemID and countMissing and not (previous or unrelated[id]) then
+                slots[slot] = { id = id }
             end
         end
     end
     for _, slot in pairs(slots) do
         local id = slot.id
-        if not (unreadable[id] or unrelated[id]) then
-            local item = offered[id] or { count = 0 }
-            item.count, item.quality = item.count + slot.count, item.quality or slot.quality
-            offered[id] = item
+        if not unrelated[id] then
+            if not slot.count then
+                incomplete[id] = true
+            elseif not unreadable[id] then
+                local item = offered[id] or { count = 0 }
+                item.count, item.quality = item.count + slot.count, item.quality or slot.quality
+                offered[id] = item
+            end
         end
     end
-    a.offers, a.opened = offered, a.opened or opened
+    a.offers, a.incompleteLoot, a.opened = offered, incomplete, a.opened or opened
     if not a.receipts then a.receipts, a.ready = {}, now end
     loot = a
     if a.opened then ReconcileHarvestReceipts(a) end
@@ -443,13 +451,16 @@ end
 -- the items from an observed creature or chest window and wait for the
 -- player's own receipt. Gathering owns its matched offers. Fishing owns
 -- the bobber and verified fishing windows, including pools.
+local function OutdoorSource(guid, gatheringSource)
+    return guid ~= gatheringSource and (ns.NpcID(guid) or (Suitable("mining", guid) and SourceID(guid) ~= 35591))
+end
+
 local function OutdoorOffer(slot, gatheringSource)
     local sources = { GetLootSourceInfo(slot) }
     local count, source = 0, nil
     for i = 1, #sources, 2 do
         local guid, n = ReadText(sources[i]), ReadNumber(sources[i + 1])
-        if guid == gatheringSource
-            or not (n and n > 0 and (ns.NpcID(guid) or (Suitable("mining", guid) and SourceID(guid) ~= 35591))) then return end
+        if not (n and n > 0 and OutdoorSource(guid, gatheringSource)) then return end
         if source ~= nil and source ~= guid then source = false else source = guid end
         count = count + n
     end
@@ -465,7 +476,7 @@ local function SnapshotWorld()
         and (not pending.outcome or pending.outcome == "gathered")
         and now - (pending.completed or pending.t) <= (pending.completed and LOOT_READY or CAST_TIMEOUT)
     local gatheringSource = active and pending.sourceGUID or nil
-    local offers, ambiguous = {}, {}
+    local offers, ambiguous, slots = {}, {}, {}
     for slot = 1, ReadNumber(GetNumLootItems()) or 0 do
         local link = ReadText(GetLootSlotLink(slot))
         local id = link and tonumber(link:match("item:(%d+)"))
@@ -474,6 +485,7 @@ local function SnapshotWorld()
             if count then
                 local quality = ItemQuality(id, link, SlotQuality(slot))
                 if quality == nil or G.RareQuality(quality) then
+                    slots[slot] = { id = id, source = source }
                     local offer = offers[id] or { count = 0, source = source, quality = quality }
                     if offer.source ~= source then offer.source = nil end
                     offer.count = offer.count + count
@@ -490,6 +502,7 @@ local function SnapshotWorld()
     local at = Place()
     at.j, at.t, at.level = j, now, ReadNumber(UnitLevel("player"))
     at.ready, at.offers, at.receipts, at.records = now, offers, {}, {}
+    at.slots, at.gatheringSource = slots, gatheringSource
     for _, unit in ipairs({ "softinteract", "target", "mouseover" }) do
         local source = ReadText(UnitGUID(unit))
         if source then
@@ -510,7 +523,7 @@ local function DiscardProvisionalLoot()
     -- This window had no exact harvest offer. Discard its evidence without
     -- closing the cast, which may still have its own window to come.
     loot.lootSlots, loot.unrelatedLoot, loot.offers, loot.receipts = nil, nil, nil, nil
-    loot.ready, loot.opened = nil, nil
+    loot.ready, loot.opened, loot.incompleteLoot = nil, nil, nil
     loot = nil
 end
 
@@ -523,23 +536,29 @@ local function SaveWorldPickup(window, id, item)
     item.count = 0
 end
 
+local function ObserveFishingFlag()
+    if IsFishingLoot and ns.Plain(IsFishingLoot()) == true then fishingUntil = ns.Now() + LOOT_WAIT end
+    return G.VerifiedFishingWindow()
+end
+
+local function RejectOutdoorAndHarvestLoot()
+    DiscardProvisionalLoot()
+    if pending and pending == loot then pending.lootInvalid = true end
+    loot, worldLoot = nil, nil
+end
+
 local function OpenLoot(event, _, fromItem)
     if loot and loot.closed then loot = nil end
     local opened = event == "LOOT_OPENED"
     if opened and G.HarvestLootSource() then harvestLoot.open = true end
     local fromContainer = opened and ns.Plain(fromItem) == true
-    local now = ns.Now()
     -- READY and OPENED describe the same window. A later unreadable or
     -- false flag does not turn verified fishing loot into outdoor loot.
     if fromContainer then
         fishingUntil = nil
-    elseif IsFishingLoot and ns.Plain(IsFishingLoot()) == true then
-        fishingUntil = now + LOOT_WAIT
     end
-    if fromContainer or G.VerifiedFishingWindow() then
-        DiscardProvisionalLoot()
-        if pending and pending == loot then pending.lootInvalid = true end
-        loot, worldLoot = nil, nil
+    if fromContainer or ObserveFishingFlag() then
+        RejectOutdoorAndHarvestLoot()
         return
     end
     Snapshot(opened)
@@ -548,8 +567,28 @@ end
 
 ns.On("LOOT_READY", OpenLoot)
 ns.On("LOOT_OPENED", OpenLoot)
-ns.On("LOOT_SLOT_CHANGED", function()
+ns.On("LOOT_SLOT_CHANGED", function(_, index)
+    local outdoor = worldLoot and not worldLoot.closed and worldLoot
+    if (outdoor or loot and not loot.closed) and ObserveFishingFlag() then
+        RejectOutdoorAndHarvestLoot()
+        return
+    end
     if loot and loot == pending and not loot.closed then Snapshot(false) end
+    index = ReadNumber(index)
+    local previous = outdoor and index and outdoor.slots[index]
+    if not previous then return end
+    local link = ReadText(GetLootSlotLink(index))
+    local id = link and tonumber(link:match("item:(%d+)"))
+    local changed = id and id ~= previous.id
+    local sources = { GetLootSourceInfo(index) }
+    for i = 1, #sources, 2 do
+        local guid = ReadText(sources[i])
+        if guid and (not OutdoorSource(guid, outdoor.gatheringSource) or previous.source and previous.source ~= guid) then
+            changed = true
+            break
+        end
+    end
+    if changed then outdoor.offers[previous.id], outdoor.receipts[previous.id] = nil, nil end
 end)
 ns.On("LOOT_CLOSED", function()
     local now = ns.Now()
@@ -628,10 +667,14 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, player, line)
     local id = link and tonumber(link:match("item:(%d+)"))
     if not id then return end
     line = ReadNumber(line)
-    local a = HasOffer(loot, j, id, now) and loot or HasOffer(worldLoot, j, id, now) and worldLoot
-    -- An early receipt can wait for an exact match in OPENED. It
-    -- belongs to this window and counts only if that item's source agrees.
-    if not a and LiveLoot(loot, j, now) and not (loot.opened or loot.closed or loot.unrelatedLoot[id]) then
+    local a
+    local active = LiveLoot(loot, j, now)
+    local possible = active and not (loot.closed or loot.unrelatedLoot[id])
+    if active and (loot.offers[id] or possible and loot.incompleteLoot[id]) then
+        a = loot
+    elseif HasOffer(worldLoot, j, id, now) then
+        a = worldLoot
+    elseif possible and not loot.opened then
         a = loot
     end
     if not a then return end

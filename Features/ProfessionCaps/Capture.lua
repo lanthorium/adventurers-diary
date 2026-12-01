@@ -54,12 +54,12 @@ local function Professions()
     return list
 end
 
-local function ReadSkills()
-    skillsDue = nil
+local function ReadSkills(capsOnly)
+    if not capsOnly then skillsDue = nil end
     local j = ns.Journey.Kept()
     local now = j and Professions()
     if not now then
-        skills = nil
+        if not capsOnly then skills = nil end
         return
     end
     if skills then
@@ -71,17 +71,22 @@ local function ReadSkills()
                     ns.Debug("profession cap: %s %d", tostring(cap.name), cap.rank)
                     ProfessionCaps.FinalizeMastery(j, cap, s)
                 end
-            else
+                skills[line] = s
+            elseif not capsOnly then
                 ProfessionCaps.RecordLimit(j, line, skills[line], s, ns.Now())
             end
         end
     end
     -- An unreadable profession loses its own baseline for the next scan.
-    skills = now
+    if not capsOnly then skills = now end
 end
 
 local function SkillsChanged()
-    if not settled or skillsDue then return end
+    if not settled then return end
+    -- A cap can be readable now and replaced by a higher limit before the
+    -- deferred read. Remember only that proven transition immediately.
+    if skills then ReadSkills(true) end
+    if skillsDue then return end
     local reading = {}
     skillsDue = reading
     ns.After(SKILLS.settle, function()
