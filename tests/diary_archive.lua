@@ -7,9 +7,13 @@ local function Date(year, month, day)
     return os.time({ year = year, month = month, day = day, hour = 12 })
 end
 local first, second, latest = Date(2025, 12, 23), Date(2026, 11, 18), Date(2026, 11, 19)
+local alterac, dalaran = Date(2026, 11, 12), Date(2026, 11, 13)
+local zephras, zephrasFlight, childMap = Date(2026, 11, 14), Date(2026, 11, 15), Date(2026, 11, 16)
 local overnight, winter = first + 12 * 3600 - 30, Date(2025, 12, 24)
 local route = ns.Journey.Begin(me, first, 12, 1412)
 mock.mapNames[1412], mock.mapNames[1413] = "Mulgore", "The Barrens"
+mock.mapNames[1416], mock.mapNames[2521], mock.mapNames[2665] = "Alterac Mountains", "Zephras Isle", "Zephras Isle"
+mock.mapNames[2000] = "A Mulgore sub-map"
 local firstPlace, secondPlace, latestPlace = "Lone Pine", "Stone Bridge", "Old Watchtower"
 local function Stop(at, mapID, name)
     return { kind = "stop", from = at, to = at + 90, seconds = 90, mapID = mapID,
@@ -17,18 +21,21 @@ local function Stop(at, mapID, name)
 end
 route.segments = {
     Stop(first, 1412, firstPlace), Stop(overnight, 1412, "Lantern Trail"),
-    Stop(winter, 1413, "Snowy Camp"), Stop(second, 1413, secondPlace),
+    Stop(winter, 1413, "Snowy Camp"), Stop(alterac, 1416, "A Mountain Pass"), Stop(dalaran, 1416, "The Eventide"),
+    Stop(zephras, 2521, "A Wind Terrace"), Stop(zephrasFlight, 2665, "A Landing"), Stop(second, 1413, secondPlace),
     Stop(second + 1200, 1412, "Quiet Ridge"), Stop(latest, 1412, latestPlace),
 }
 route.sittings = ns.Sittings.Lines({
     { from = first, to = first + 90 }, { from = overnight, to = overnight + 90 },
-    { from = winter, to = winter + 90 }, { from = second, to = second + 90 },
+    { from = winter, to = winter + 90 }, { from = alterac, to = alterac + 90 }, { from = dalaran, to = dalaran + 90 },
+    { from = zephras, to = zephras + 90 }, { from = zephrasFlight, to = zephrasFlight + 90 }, { from = second, to = second + 90 },
     { from = second + 1200, to = second + 1290 }, { from = latest, to = latest + 90 },
 })
 mock.now = latest + 600
 local saved = "I waited by the watchtower."
 Check(Memories.SetEncounterNote(me, { ref = "fixture:watchtower", at = latest + 60, mapID = 1412 }, saved),
     "save a memory through the durable note store")
+Check(Memories.SetNote(me, childMap, 2000, "I stopped here."), "a saved date can retain a raw child map")
 ns.Journey.Touch()
 ns.UI.ShowJournal(nil, "journey")
 Check(Diary.OpenOutingAt(second), "start reading the middle date")
@@ -66,7 +73,8 @@ Eq(archive.selected.day, ns.DayStart(second), "the archive starts on the open da
 Check(archive.details and #archive.details.chapters == 2, "the left page lists both playable chapters")
 Eq(archive.chapterSummary and archive.chapterSummary:GetText(), "2 chapters — Last opened chapter 1",
     "the header shows the selected date's actual chapter bookmark and count")
-Check(not (archive.placeArt and archive.placeArt:IsShown()), "an unillustrated zone has a plain preview")
+Check(archive.placeArt:IsShown() and archive.placeArt:GetTexture():find("the-barrens", 1, true),
+    "the Barrens has its own illustration")
 local nextPassageID = ns.db.meta.nextJourneyID
 Check(SelectCell(latest), "the monthly calendar exposes the next recorded date")
 Eq(ns.db.meta.nextJourneyID, nextPassageID, "previewing the date does not allocate saved passage IDs")
@@ -78,6 +86,20 @@ Check(archive.placeArt:GetWidth() >= archive.left:GetWidth() - 8, "the drawing s
 Check(archive.placeArt:GetTexture():find("mulgore", 1, true), "the subzone uses its parent map's artwork")
 Eq(ReadingDay(), ns.DayStart(second), "browsing does not move the reader")
 Check(archive.details.chapters[1].title:find(latestPlace, 1, true), "the chapter uses its real location")
+
+T.Section("shared, alternate and saved map IDs resolve to the right illustration")
+Check(SelectCell(alterac) and archive.placeArt:GetTexture():find("alterac-mountains", 1, true),
+    "a mountain pass uses Alterac artwork")
+Check(SelectCell(dalaran) and archive.placeArt:GetTexture():find("dalaran", 1, true),
+    "the Eventide uses outdoor Dalaran artwork on the same game map")
+Check(SelectCell(zephras) and archive.placeArt:GetTexture():find("zephras-isle", 1, true),
+    "Zephras Isle has artwork on its regular map ID")
+local islandArt = archive.placeArt:GetTexture()
+Check(SelectCell(zephrasFlight), "the alternate island map has an entry")
+Eq(archive.placeArt:GetTexture(), islandArt, "both Zephras Isle map IDs share one illustration")
+Check(SelectCell(childMap) and archive.placeArt:GetTexture():find("mulgore", 1, true),
+    "a saved child map inherits its parent zone's illustration")
+Check(SelectCell(latest), "restore the last selected date for the filter tests")
 
 T.Section("Date and location search, saved memories and years use the same archive")
 local function Search(text)
@@ -100,7 +122,7 @@ archive.clear:Click()
 Eq(archive.search:GetText(), "", "clear returns to browsing the archive")
 Eq(archive.selected.day, ns.DayStart(latest), "clearing a query recovers the last picked date")
 archive.saved:Click()
-Eq(#archive.list.data, 1, "saved memories filter uses the stored note")
+Eq(#archive.list.data, 2, "saved memories filter uses the stored notes")
 Eq(archive.list.data[1].day, ns.DayStart(latest), "the filtered result is the noted day")
 archive.saved:Click()
 archive.modeButtons.year:Click()
@@ -122,8 +144,8 @@ Check(archive.right:IsShown(), "turning away and back resumes the archive")
 Eq(archive.state.mode, "list", "the list remains the chosen view")
 Eq(archive.search:GetText(), "snowy camp", "the query survives the ribbon turn")
 Eq(archive.selected.day, ns.DayStart(winter), "the same matching date remains selected")
-Check(not archive.placeArt:IsShown() and archive.placeArt:GetTexture() == nil,
-    "an unsupported map keeps the preview plain")
+Check(archive.placeArt:IsShown() and archive.placeArt:GetTexture():find("the-barrens", 1, true),
+    "the archive restores its illustration with the selected date")
 Eq(#archive.details.chapters, 2, "the date indexes both the continued and the new chapter")
 archive.continue:Click()
 Eq(ReadingDay(), ns.DayStart(winter), "Continue uses the day's own preferred chapter")

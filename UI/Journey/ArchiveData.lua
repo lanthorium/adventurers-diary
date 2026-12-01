@@ -99,12 +99,12 @@ function ArchiveData.Build(index, owner, now, previous)
             end
         end
         local zone = MapName(mapID)
-        local kind = "location"
-        if instances and instances.names[place] then kind = "dungeon"
-        elseif mapID and ns.CapitalMap(mapID, place, zone) then kind = "capital" end
+        local dungeon = instances and instances.names[place]
+        local capital = not dungeon and mapID and ns.CapitalMap(mapID, place, zone) or nil
         local row = {
             entry = entry, day = day, index = i, year = clock.year, month = clock.month, dayOfMonth = clock.day,
-            place = place, mapID = mapID, kind = kind, count = #entry.outings + #(entry.continuations or {}),
+            place = place, mapID = mapID, capital = capital, kind = dungeon and "dungeon" or capital and "capital" or "location",
+            count = #entry.outings + #(entry.continuations or {}),
             saved = savedDays[day] == true,
             shortPlace = zone and place and #zone < #place and zone or nil,
             continuation = entry.continuations and entry.continuations[1], note = encounterWords[day],

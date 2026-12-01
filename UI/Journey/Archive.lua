@@ -323,7 +323,11 @@ end
 
 local function DrawPreview(archive, row, details, bookmarked)
     archive.hero:SetShown(row ~= nil)
-    local art = row and row.kind ~= "dungeon" and Style.JOURNAL_ART.chapterPlaces[row.mapID] or nil
+    local art
+    if row and row.kind ~= "dungeon" and row.mapID then
+        local places = Style.JOURNAL_ART.chapterPlaces
+        art = places[row.capital] or places[row.mapID] or places[ns.ZoneOf(row.mapID)]
+    end
     local loaded = archive.placeArt:SetTexture(art)
     local illustrated = art ~= nil and loaded ~= false
     archive.placeArt:SetShown(illustrated)
