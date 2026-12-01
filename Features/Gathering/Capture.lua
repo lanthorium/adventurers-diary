@@ -492,6 +492,28 @@ local function SnapshotWorld()
     worldLoot = at
 end
 
+function G.VerifiedFishingWindow()
+    return fishingUntil ~= nil and ns.Now() <= fishingUntil
+end
+
+local function DiscardProvisionalLoot()
+    if not loot or next(loot.lootSlots) then return end
+    -- This window had no exact harvest offer. Discard its evidence without
+    -- closing the cast, which may still have its own window to come.
+    loot.lootSlots, loot.unrelatedLoot, loot.offers, loot.receipts = nil, nil, nil, nil
+    loot.ready, loot.opened = nil, nil
+    loot = nil
+end
+
+local function SaveWorldPickup(window, id, item)
+    local offer = window.offers[id]
+    local source = offer.source or false
+    local record = window.records[source] or G.Loot(window.j, window, offer.name)
+    window.records[source] = record
+    G.Yield(window.j, record, id, item.name, item.link, item.count, item.quality)
+    item.count = 0
+end
+
 local function OpenLoot(event, _, fromItem)
     if loot and loot.closed then loot = nil end
     local opened = event == "LOOT_OPENED"
@@ -505,7 +527,8 @@ local function OpenLoot(event, _, fromItem)
     elseif IsFishingLoot and ns.Plain(IsFishingLoot()) == true then
         fishingUntil = now + LOOT_WAIT
     end
-    if fromContainer or (fishingUntil and now <= fishingUntil) then
+    if fromContainer or G.VerifiedFishingWindow() then
+        DiscardProvisionalLoot()
         if pending and pending == loot then pending.lootInvalid = true end
         loot, worldLoot = nil, nil
         return
@@ -520,8 +543,16 @@ ns.On("LOOT_CLOSED", function()
     local now = ns.Now()
     fishingUntil = nil
     if harvestLoot and harvestLoot.open then harvestLoot = nil end
+    DiscardProvisionalLoot()
     if loot then loot.closed = now end
-    if worldLoot then worldLoot.closed = now end
+    if worldLoot then
+        if worldLoot.deferred and worldLoot.j == Live() then
+            for id, item in pairs(worldLoot.receipts) do
+                if item.count > 0 then SaveWorldPickup(worldLoot, id, item) end
+            end
+        end
+        worldLoot.closed, worldLoot.deferred = now, nil
+    end
 end)
 
 local function LiveLoot(a, j, now)
@@ -614,10 +645,10 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, player, line)
     if amount <= 0 or not AcceptOwnReceipt(line, now) then return end
     item.total, item.count = item.total + amount, item.count + amount
     a.receipts[id] = item
-    local source = wanted.source or false
-    local record = a.records[source] or G.Loot(j, a, wanted.name)
-    a.records[source] = record
-    G.Yield(j, record, id, item.name, item.link, amount, item.quality)
+    -- If the same slot might still prove to be fishing loot, settle this
+    -- receipt only if the window closes without that classification.
+    a.deferred = a.deferred or ns.Workmanship.PendingFishingItem(id, wanted.source)
+    if not a.deferred then SaveWorldPickup(a, id, item) end
 end)
 
 ns.On("PARTY_KILL", function(_, attacker, victim)

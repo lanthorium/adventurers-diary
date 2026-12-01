@@ -12,13 +12,18 @@ local bobber = "GameObject-0-1-1412-9-35591-000000001"
 local serial = 0
 mock.subZone = "Stonewater Pier"
 
-local function CastReady(log, source, count, item)
+local function StartCast(log)
     serial = serial + 1
     local id = "Cast-fishing-" .. serial
     mock.fire("UNIT_SPELLCAST_CHANNEL_START", "player", id, 7620)
     if log then log:Fire("TFL_FISHING_CAST", serial, mock.now, id) end
     mock.fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", id, 7620)
-    mock.loot = { { link = item or fish, sources = { source or bobber, count or 1 } } }
+end
+
+local function CastReady(log, source, count, item)
+    StartCast(log)
+    local sources = source == false and {} or { source or bobber, count or 1 }
+    mock.loot = { { link = item or fish, sources = sources } }
     mock.fire("LOOT_READY", true)
 end
 
@@ -463,6 +468,96 @@ mock.fire("LOOT_OPENED", true, false)
 LootLine(nil, 621, rare)
 mock.fire("LOOT_CLOSED")
 Eq(#ns.Gathering.List(journey), outside + 1, "ordinary rare outdoor loot still has its own record")
+
+Section("a verified fishing pool survives a temporary loss of the fishing flag")
+Step(10)
+mock.subZone = "Rushes"
+local pool = "GameObject-0-1-1412-9-180662-000000008"
+local beforeFlag = #list
+verified = true
+_G.IsFishingLoot = function() return verified end
+CastReady(nil, pool, 1, rare)
+verified = false
+mock.loot[1].sources[2] = 2
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+LootLine(2, 640, rare)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeFlag + 1, "the already verified pool keeps its catch after the flag flickers")
+Eq(list[#list].quantity, 2, "the matching pool still accepts the final slot count")
+Eq(#ns.Gathering.List(journey), outside + 1, "the verified catch never appears as outdoor loot")
+
+Section("a late fishing flag classifies an early receipt exactly once")
+Step(10)
+mock.subZone = "Reed Pool"
+local beforeLate = #list
+CastReady(nil, pool, 1, rare)
+LootLine(nil, 641, rare)
+Eq(#ns.Gathering.List(journey), outside + 1, "the ambiguous early receipt has no outdoor record yet")
+Eq(#list, beforeLate, "the early receipt alone cannot verify a catch")
+verified = true
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Eq(#list, beforeLate + 1, "verified fishing receives the receipt observed before the flag")
+Eq(list[#list].itemID, 90081, "fishing keeps the item from the original receipt")
+mock.fire("LOOT_CLOSED")
+LootLine(nil, 641, rare)
+Eq(list[#list].quantity, 1, "a replay after the window closes does not add a catch")
+Eq(#ns.Gathering.List(journey), outside + 1, "the verified item has no second outdoor record")
+
+Section("ordinary outdoor loot can settle after a nearby fishing cast")
+Step(10)
+verified = false
+CastReady(nil, pool, 1, rare)
+LootLine(nil, 642, rare)
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+_G.IsFishingLoot = nil
+Eq(#list, beforeLate + 1, "an unverified outdoor object does not become a catch")
+Eq(#ns.Gathering.List(journey), outside + 2, "the early receipt still settles as ordinary loot")
+
+Section("a late fishing flag recovers a pickup whose source was initially missing")
+Step(10)
+mock.subZone = "Stony Bank"
+local beforeHiddenSource = #list
+_G.IsFishingLoot = function() return verified end
+_G.GetLootSlotInfo = function() return nil, "Sunken Keepsake", 1 end
+CastReady(nil, false, nil, rare)
+LootLine(nil, 643, rare)
+Eq(#list, beforeHiddenSource, "a source-less slot has no catch before verification")
+verified = true
+mock.loot[1].sources = { pool, 1 }
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+_G.IsFishingLoot, _G.GetLootSlotInfo = nil, nil
+Eq(#list, beforeHiddenSource + 1, "the verified pool recovers the early source-less receipt")
+Eq(list[#list].itemID, 90081, "fishing keeps the item identified in the provisional slot")
+Eq(#ns.Gathering.List(journey), outside + 2, "the early source-less receipt creates no outdoor record")
+
+Section("an unreadable neighboring slot does not discard an early rare fishing receipt")
+Step(10)
+mock.subZone = "Salt Quay"
+local beforePartial = #list
+verified = false
+_G.IsFishingLoot = function() return verified end
+StartCast()
+mock.loot = { { link = rare, sources = { pool, 1 } }, { link = fish, sources = {} } }
+mock.fire("LOOT_READY", true)
+LootLine(nil, 644, rare)
+Eq(#ns.Gathering.List(journey), outside + 2, "the readable slot stays provisional despite its unreadable neighbor")
+verified = true
+mock.loot[2].sources = { pool, 1 }
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforePartial + 1, "the now-verified pool records the early receipt")
+LootLine(nil, 644, rare)
+_G.IsFishingLoot = nil
+Eq(#list, beforePartial + 1, "a replay creates no second catch")
+Eq(list[#list].quantity, 1, "a replay does not add another unit to the catch")
+Eq(#ns.Gathering.List(journey), outside + 2, "a replay cannot duplicate a catch as outdoor loot")
 
 Section("ordinary confirmed fishing belongs in the chapter with its waters")
 local at = mock.now

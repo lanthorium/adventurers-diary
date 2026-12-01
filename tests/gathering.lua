@@ -945,3 +945,21 @@ Eq(Material(recorded, 2770).count, 1, "replaying a receipt after reopening canno
 Receive(ORE, nil, 309)
 Eq(Material(nextWindow, 2770).count, 2, "a separately identified receipt still matches the new window")
 mock.fire("LOOT_CLOSED")
+
+Section("an unrelated window can close before the gathering offer opens")
+local trackedVein = "GameObject-0-10-0-22-1731-104"
+local chest = "GameObject-0-10-0-22-1732-01"
+local keepsake = "|cff0070dd|Hitem:99003|h[Old Keepsake]|h|r"
+local stillGathering = BeginVein("offer-after-unrelated-closure", trackedVein, 1100)
+Offer({ { link = keepsake, sources = { chest, 1 } } })
+Offer({ { link = keepsake, sources = { chest, 1 } } }, "LOOT_OPENED")
+Receive(keepsake, nil, 310)
+Eq(Last().skill, "loot", "the unrelated chest has its own outdoor record")
+mock.fire("LOOT_CLOSED")
+mock.now = mock.now + 1
+Offer({ { link = ORE, sources = { trackedVein, 1 } } })
+Offer({ { link = ORE, sources = { trackedVein, 1 } } }, "LOOT_OPENED")
+Receive(ORE, nil, 311)
+mock.fire("LOOT_CLOSED")
+local copper = Material(stillGathering, 2770)
+Eq(copper and copper.count, 1, "the same cast still receives the separately verified ore")

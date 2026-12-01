@@ -306,6 +306,7 @@ ns.On("UNIT_SPELLCAST_CHANNEL_STOP", function(_, unit, cast)
 end)
 
 local function ResolveCatch(j, itemID)
+    if not fishLoot.verified then return end
     local taken = fishLoot.taken[itemID] or 0
     for i = #fishLoot.pending, 1, -1 do
         local rec = fishLoot.pending[i]
@@ -328,7 +329,7 @@ local function FishingLoot(_, _, isFromItem)
     if not (j and fish and GetNumLootItems and GetLootSlotLink) then return end
     local now = ns.Now()
     if now - fish.t > 30 or (fish.stopped and now - fish.stopped > ECHO_WINDOW) then return end
-    local verified = IsFishingLoot and ns.Plain(IsFishingLoot()) == true
+    local verified = ns.Gathering.VerifiedFishingWindow()
     local slots, source = {}, fishLoot and fishLoot.source
     for slot = 1, Positive(GetNumLootItems()) or 0 do
         local link = Word(GetLootSlotLink(slot))
@@ -341,20 +342,24 @@ local function FishingLoot(_, _, isFromItem)
             local guid = Word(raw)
             local object = guid and tonumber(guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
             count = Positive(count)
-            if (guid and not object) or ns.Plain(other) ~= nil or (source and guid and source ~= guid)
-                or not (verified or object == BOBBER and count and not ns.IsSecret(other)) then
+            if (guid and not object) or ns.Plain(other) ~= nil or (source and guid and source ~= guid) then
                 fishLoot = nil
                 return
             end
             if not count and GetLootSlotInfo then count = Positive(select(3, GetLootSlotInfo(slot))) end
-            if not count then fishLoot = nil; return end
+            local unreadableSource = ns.IsSecret(other)
+            if object == BOBBER and not unreadableSource then verified = true end
             source = guid or source
-            slots[slot] = { itemID = itemID, count = count }
+            -- A partial READY can expose the item and quantity before the
+            -- source. Keep readable offers while waiting for verification.
+            if count and (verified or not unreadableSource) then
+                slots[slot] = { itemID = itemID, count = count }
+            end
         end
     end
-    if not next(slots) then return end
+    if not fishLoot and not next(slots) then return end
     fishLoot = fishLoot or { slots = {}, t = now, cast = fish.cast, where = fish.where, taken = {}, pending = {} }
-    fishLoot.source = source
+    fishLoot.source, fishLoot.verified = source, fishLoot.verified or verified
     -- OPENED can complete a provisional snapshot even after a slot cleared.
     -- Credit newly visible units only for the same verified item and source.
     for slot, item in pairs(slots) do
@@ -366,20 +371,21 @@ local function FishingLoot(_, _, isFromItem)
                 if previous.cleared then
                     local id = item.itemID
                     fishLoot.taken[id] = (fishLoot.taken[id] or 0) + extra
-                    ResolveCatch(j, id)
                 end
             end
         else
             fishLoot.slots[slot] = item
         end
     end
+    for id in pairs(fishLoot.taken) do ResolveCatch(j, id) end
 end
 ns.On("LOOT_READY", FishingLoot)
 ns.On("LOOT_OPENED", FishingLoot)
 
 ns.On("LOOT_CLOSED", function()
     -- Self loot lines can arrive just after the loot window closes.
-    if fishLoot then fishLoot.closed = ns.Now() end
+    if fishLoot and fishLoot.verified then fishLoot.closed = ns.Now()
+    else fishLoot = nil end
     fish = nil
 end)
 
@@ -387,6 +393,16 @@ local function FishLive()
     local now = ns.Now()
     return fishLoot and (not fishLoot.closed or now - fishLoot.closed <= ECHO_WINDOW)
         and now - fishLoot.t <= 120
+end
+
+function Work.PendingFishingItem(itemID, source)
+    if not (source and FishLive() and not fishLoot.verified and not fishLoot.closed and fishLoot.source == source) then
+        return false
+    end
+    for _, slot in pairs(fishLoot.slots) do
+        if slot.itemID == itemID then return true end
+    end
+    return false
 end
 
 ns.On("LOOT_SLOT_CLEARED", function(_, slot)
