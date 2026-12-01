@@ -12,7 +12,6 @@ ignore:
   - .github
   - .impeccable.md
   - AGENTS.md
-  - Art/sd_logo.jpg
   - Art/Cartography
   - CONTRIBUTING.md
   - DESCRIPTION.md

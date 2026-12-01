@@ -1,4 +1,4 @@
-# Social Diary book and weather art
+# Adventurer’s Diary book and weather art
 
 The open book uses the same leather, sewn rag-paper leaves, thread, dog-ear,
 spine and cloth bookmark in every climate. Weather deposits are separate
@@ -9,25 +9,16 @@ fibers, thread, and dog-ear come from the original spread.
 
 ## Rebuild the existing book
 
-The worn book was built in the 26 November 2026 session
-`01a21838-f1d5-7b00-bbf1-70c7f4bd3db5`. Its generation notes
-`social-diary-sewn-book-prompts.md` and `social-diary-nine-patch-4k-detail.png`
-(the latter is a preview) are in that session's visualizations directory.
-The unshaped parchment source is `Art/Journal/parchment.tga` at `515fb56`.
-Use the shipped, shaped parchment as the input for any new weather coats.
+Use the shipped, shaped parchment as the input for new weather coats.
+For a rebuild from the original paintings, use the local masters under `Dev/ArtSources/book/`.
 
-The table records the original outputs under that session's
-`generated_images` directory. Exact historical builds also remain available
-from Git, including parchment, spine, bookmark and the former tab plaque
-at `6139223`.
-
-| TGA | Generated PNG UUID after `exec-` | Source crop | Output dimensions and channels |
+| TGA | Master PNG | Source crop | Output dimensions and channels |
 | --- | --- | --- | --- |
-| `parchment` | `4ef32472-0d65-46f0-aa3d-4545a458e2f9` | Entire alpha-cutout spread | 2048 × 1024 RGBA |
-| `leather` | `19bda387-1863-4039-a566-19137617ad71` | Entire board | 2048 × 1024 RGB |
-| `plaque` | `d6abc01d-6dd6-40d0-bdb6-411c063cecd2` | `2172x376+0+172` | 1024 × 256 RGBA |
-| `spine` | `ac8b3167-9e05-4d25-9872-de40b9154135` | `254x2172+234+0` | 128 × 1024 RGBA |
-| `bookmark` | `24613b9a-bef6-46b9-9ca5-b6ad37a7d668` | `400x984+162+1188` | 128 × 256 RGBA |
+| `parchment` | `parchment.png` | Entire alpha-cutout spread | 2048 × 1024 RGBA |
+| `leather` | `leather.png` | Entire board | 2048 × 1024 RGB |
+| `plaque` | `plaque.png` | `2172x376+0+172` | 1024 × 256 RGBA |
+| `spine` | `spine.png` | `254x2172+234+0` | 128 × 1024 RGBA |
+| `bookmark` | `bookmark.png` | `400x984+162+1188` | 128 × 256 RGBA |
 
 ImageMagick conversion uses `-crop <crop> +repage` when specified,
 then `-resize <dimensions>!`, `-depth 8`, `-type TrueColorAlpha` for RGBA
@@ -47,8 +38,8 @@ burgundy bookmark had a slanted torn end with two distinguishable threads.
 
 ### Shape the leaf outlines
 
-Take the unshaped 2048 × 1024 spread from `515fb56`. With Python and Pillow,
-apply the inset curves to its four outer margins.
+Use the unshaped 2048 × 1024 spread prepared from `parchment.png`. With
+Python and Pillow, apply the inset curves to its four outer margins.
 
 ```powershell
 python Dev/shape_diary_paper.py <unshaped-parchment.tga> Art/Journal/parchment.tga --contact-shadow Art/Journal/paper-shadow.tga
@@ -74,82 +65,30 @@ right. The renderer tints the leather using each section's ribbon dye. Both
 cells extend beneath the top edge of the leaves and are readable on either
 faction's backing board.
 
-## Rebuild the weather textures
-
-Use the six material PNGs in the weather source archive, or use the original
-`exec-<uuid>.png` files in the 29 November 2026 generation session
-`01a2280c-89bb-7913-8f93-9210a66ea856`. Rename the outputs as shown.
-The input files are independent flat material samples. The clear sample
-normalizes color and texture between generations.
-
-| Input | Generated PNG UUID after `exec-` |
-| --- | --- |
-| `clear.png` | `7a839611-b0b6-4772-a44b-51a0562281ac` |
-| `rain.png` | `3ae2661d-7549-479e-b7b8-f4d9c63950b5` |
-| `frost.png` | `ecaab9f5-98de-4024-b540-38870f8c2266` |
-| `snow.png` | `08d52207-cc3d-4967-bc4c-808a6dfb8879` |
-| `sandstorm.png` | `305ee4d2-0943-4f47-9f8d-2f09051835a6` |
-| `miscellaneous.png` | `b0bc0a8a-c37e-41a8-9c82-386aed7574d8` |
+## Rebuild the shared weather masks
 
 Run from the addon root with Python, Pillow and NumPy.
 
 ```powershell
-python Dev/bake_diary_weather.py <directory-of-source-pngs>
+python Dev/bake_diary_weather.py
 ```
 
-To compare a rebuild without overwriting the shipped textures, copy
-`parchment.tga` into a staging directory and pass that directory in `--art`.
-The script writes uncompressed top-left 8-bit-per-channel RGBA TGAs.
-The spread coats are 1024 × 512, the backing-board coats are 512 × 256,
-and the five exposure masks are 256 × 256. The fixed frost-fern mask is
-512 × 256. Both spot masks are 64 × 64.
-The baker subtracts the clear swatch from each donor. The spread coat
-uses the original paper color, grain and alpha cutout. It preserves the
-paper's luminance in the reading field except for localized wet darkening,
-which is limited to keep the writing readable.
-The backing coat uses translucent reflected color, so the material and
-hardware of either faction's board show through at every level.
-The baker generates the exposure and spot masks, including the branching
-frost pattern. Identical inputs and dependency versions produce identical
-output.
-
-### Prompts for replacement donors
-
-Use ImageGen in landscape 2:1 for the paper donors. Ask for a straight-on
-flat material swatch of one continuous sheet of pale light flax rag paper,
-edge to edge. Keep the middle 84% by 88% quiet and readable. Ask for subtle
-paper fibers and broad faint mottling. Exclude text, binding, silhouettes,
-borders, center seam, folds, perspective, tabletop, objects, illustrations
-and central shadows. Give each variant the corresponding direction.
-
-- **Clear** uses warm ivory and honey beige with very faint golden bleaching by the top edge.
-- **Rain** adds subdued blue-gray slate at the outside corners and irregular soft water tide marks low at the edge.
-- **Frost** adds silver-blue light and delicate frost-fern traces at the upper outside corners.
-- **Snow** adds small irregular deposits of fresh powdered snow, thin warm-white grains with very soft silver-blue shadows caught in the upper and outer paper fibers. Keep the shapes distinct from frost ferns.
-- **Sandstorm** adds fine ochre dust at the bottom and outer edges, with a suggestion of wind-combed grains and subdued color.
-- **Miscellaneous** adds restrained sage-gray diffused wash and cloudy paper marbling at the outer corners.
-
-Check alpha in every output. Read the result at the diary's normal scale
-on both faction boards, with small muted labels and page controls visible. Reuse `D:\texlive\2025\bin\windows\texluajit.exe tests/run.lua paper_grain`
-on this workstation, or `luajit tests/run.lua paper_grain` elsewhere.
+This writes the shared 1024 × 512 board outline and two 64 × 64 settled
+spot masks. Use `--art` to direct the output to a staging directory. The
+older flat material swatches are in
+`Dev/ArtSources/weather/social-diary-weather-sources.zip` and
+`Dev/ArtSources/weather/material-originals/`.
 
 ## Rebuild the full-exposure finishes
 
-Use the six PNGs in `parchment-weather-sources.zip` in the 29 November 2026
-visualization output `01a2280c-89bb-7913-8f93-9210a66ea856`. Archive SHA-256
+Extract the local archive `Dev/ArtSources/weather/parchment-weather-sources.zip`.
+Archive SHA-256
 `7ba4953a32ea211c1f535296d34b5bdb33773d8b3a81f567600b905543263bd3`.
-These are the two parchment leaves cropped from the previously generated
-plates. To reproduce the crop from the original files, resize each to
+The baker reads `dry.png`, `rain.png` and `miscellaneous.png`. Each donor
+shows both parchment leaves. To reproduce a crop from
+`Dev/ArtSources/weather/parchment-originals/`, resize each painting to
 928 × 624 with Lanczos and crop from (28, 40) to (900, 608). In the
 872 × 568 result, the seam is at x = 362.
-
-| Cropped source | Original ImageGen PNG UUID after `exec-` |
-| --- | --- |
-| `rain.png` | `6c4b583f-ab6e-4610-8dbe-006095f6589f` |
-| `snow.png` | `5aea5e9c-7daf-4e47-bb2b-e6efcc3db491` |
-| `frost.png` | `ade55430-8197-4260-8e1f-bb69ff589fc7` |
-| `sandstorm.png` | `540b4e9e-2527-4f08-91a3-5a852b5dea2f` |
-| `miscellaneous.png` | `05352cb0-3f7b-4f40-bf1e-0e880e7936b9` |
 
 For new donors, use `dry.png` as the ImageGen edit target. Generate one
 large orthographic image of the two blank leaves per weather. Keep the
@@ -235,18 +174,19 @@ The baker builds transparent surface overlays from the same material
 recipes for every faction and decade. The cover and index stock share
 one overlay in book coordinates. Snow adds the separately anchored tab
 caps. For donor-based finishes, the three painted stitches sample a
-strip of the board coat over the dry thread within the leaf atlas. The map
+strip of the material overlay over the dry thread within the leaf atlas. The map
 has its own overlay, with deposits gathering along its folds. These
 overlays use seeded grain and authored frost branches. To rebuild them,
 the gutter atlases, and the reveal masks without the parchment
 donors, omit the source argument.
 
-For a staging build, copy `board-outline.tga` and
-`weather-frost-ferns.tga` into the output folder and use `--art`. Include
-`parchment.tga` when baking the leaf finishes as well.
+For a staging build, copy `board-outline.tga` and `parchment.tga` into the
+output folder and pass it with `--art`. The frost branches are generated
+during the bake.
 
-The baker also writes a 512 × 256 two-stage mask atlas per weather and a
-1024 × 512 map atlas with three populated cells. The map cells contain the
+The baker also writes 512 × 256 two-stage masks for rain, frost, snow and
+mist. Sand uses its own continuous buildup. Each weather has a 1024 × 512
+map atlas with three populated cells. The map cells contain the
 same style of weather in sheet coordinates, with folds at the sheet mesh's
 crease positions. The map atlas puts the reveal directly in the texture's
 alpha so each crop stays registered to its own bent facet.

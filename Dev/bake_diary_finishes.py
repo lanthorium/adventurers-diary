@@ -9,7 +9,7 @@ from PIL import Image, ImageFilter
 from bake_diary_rime import bake_frost_board, frost_paper
 from bake_diary_sand import bake_sand_drifts, bake_sand_gusts, bake_sand_gutter, bake_sand_paper
 from bake_diary_snow import bake_snow_board, bake_snow_gutter, bake_snow_tabs, snow_paper
-from bake_diary_weather import COVER_SIZE, SIZE, coordinates, linear_rgb, save_rgba, smoothstep, srgb
+from bake_diary_weather import COVER_SIZE, SIZE, coordinates, frost_ferns, linear_rgb, save_rgba, smoothstep, srgb
 
 
 PARCHMENT = (872, 568)
@@ -191,22 +191,20 @@ def bake_overlays(output):
         # Keep sampling one texel inside the antialiased book-edge cut.
         outline = image.getchannel("A").resize(COVER_SIZE, Image.Resampling.BOX)
         outline = outline.point(lambda alpha: 255 if alpha == 255 else 0)
-    with Image.open(output / "weather-frost-ferns.tga") as image:
-        ferns = image.getchannel("A")
-
-    stage_ferns = ferns.resize((256, 256), Image.Resampling.LANCZOS)
+    stage_ferns = frost_ferns().resize((256, 256), Image.Resampling.LANCZOS)
     board = {}
-    for name in FINISHES:
+    for name, grade in FINISHES.items():
         if name == "frost":
             bake_frost_board(output)
         elif name == "snow":
             bake_snow_board(output)
-        else:
+        elif grade is not None:
             rgb, alpha = authored_overlay(name)
-            if FINISHES[name] is not None:
-                board[name] = rgb, alpha
-            save_rgba(output / f"weather-cover-finish-{name}.tga", rgb, alpha * 255, outline=outline)
-        bake_stages(output, name, stage_ferns)
+            board[name] = rgb, alpha
+            if name == "miscellaneous":
+                save_rgba(output / f"weather-cover-finish-{name}.tga", rgb, alpha * 255, outline=outline)
+        if name != "sandstorm":
+            bake_stages(output, name, stage_ferns)
         bake_sheet(output, name, *authored_overlay(name, sheet=True))
     bake_sand_gutter(output, STITCH_POSITIONS, load_parchment(output))
     bake_sand_gusts(output)
@@ -324,7 +322,7 @@ def bake_paper(output, sources, board):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", nargs="?", type=Path,
-                        help="directory with dry.png and five parchment PNGs, omit to rebuild overlays only")
+                        help="directory with dry.png, rain.png, and miscellaneous.png; omit to rebuild overlays only")
     parser.add_argument("--art", type=Path, default=Path(__file__).resolve().parents[1] / "Art" / "Journal")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--sand-only", action="store_true", help="rebuild the sand film, gutter, drifts, and gusts")

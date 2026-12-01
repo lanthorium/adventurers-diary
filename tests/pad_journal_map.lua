@@ -99,7 +99,32 @@ Eq(page.dateIndex, 2, "a newer day without coordinates does not open before a ma
 Eq(#page.visits, 3, "the day follows the archive's out-and-back itinerary")
 local atlas = page.adventure
 Check(atlas:IsShown() and atlas.geography.mapID == 947 and atlas.pins[2]:IsShown(),
-    "the cross-continent outing opens on one chart")
+    "the cross-continent day opens on one chart")
+Eq(atlas.last, 3, "the dated chart includes the later sitting")
+Eq(page.zone:GetText(), ns.UI.Format.DayLabel(page.day, page.now), "the overview heading names the selected day")
+Eq(page.earlier:GetText(), "Previous day", "the navigation describes the date change")
+Eq(page.later:GetText(), "Next day", "the navigation describes the date change")
+local times = { start, between.from, returned.from }
+local drawn = {}
+for i, at in ipairs(times) do
+    local clock = ns.UI.Format.Clock(at)
+    local pin = atlas.pins[i]
+    Check(pin:IsShown() and pin.time:IsShown(), "each visible visit prints its time on the map")
+    Eq(pin.time:GetText(), clock, "the pin uses the recorded arrival time")
+    Eq(pin.number:GetText(), tostring(i), "the numbered stops follow the full day's order")
+    local anchor = pin.recorded.points[1].args
+    local x, y = anchor[3], -anchor[4]
+    local right, bottom = x + pin:GetWidth(), y + pin:GetHeight()
+    Check(x >= 0 and y >= 0 and right <= atlas:GetWidth() and bottom <= atlas:GetHeight(),
+        "timestamps stay within the chart frame")
+    for _, prior in ipairs(drawn) do
+        Check(right <= prior[1] or x >= prior[3] or bottom <= prior[2] or y >= prior[4],
+            "time labels from nearby visits have separate hit areas")
+    end
+    drawn[i] = { x, y, right, bottom }
+    Check(Row(function(item) return item.key == page.visits[i].key end).item.text:find(clock, 1, true) == 1,
+        "the itinerary starts each visit with the same timestamp")
+end
 local atlasAt = atlas.recorded.points[1].args
 Check(atlasAt[1] == page.right and atlasAt[3] >= 0
     and atlasAt[3] + atlas:GetWidth() <= page.right:GetWidth(), "the chart must fit within the right leaf")
@@ -140,8 +165,19 @@ Eq(activeArt.SetTexture[1], mapIcons, "the selected stop uses the original gold 
 Eq(activeArt.SetTexCoord[1], 0.25, "the selected stop uses the second cell")
 Eq(quietArt.SetTexture[1], mapIcons, "other stops use the original bronze medallion")
 Eq(quietArt.SetTexCoord[1], 0, "the normal stop uses the first cell")
-Eq(atlas.last, 2, "the later sitting is outside the first outing")
 Check(not page.world:IsShown(), "the world action is hidden without OpenMap")
+local Bridge = ns.UI.OpenMap
+local available, show = Bridge.Available, Bridge.Show
+Bridge.Available = function() return true end
+Bridge.Show = function(visits, first, last)
+    Eq(first, 1, "the world map starts with the day's first visit")
+    Eq(visits[last].from, returned.from, "the world map includes the later sitting from the day")
+    return true
+end
+ns.Fire("SD_DIARY_CHANGED")
+Check(page.world:IsShown(), "the world action is available when OpenMap is ready")
+page.world:Click()
+Bridge.Available, Bridge.Show = available, show
 atlas.scripts.OnMouseWheel(atlas, 2)
 Check(atlas.zoom > atlas.fitZoom, "the mouse wheel zooms the whole outing")
 local oldX = atlas.cx
@@ -152,7 +188,8 @@ atlas.scripts.OnUpdate(atlas)
 atlas.scripts.OnMouseUp(atlas, "LeftButton")
 Check(atlas.cx < oldX and not atlas.scripts.OnUpdate, "dragging moves the map and releasing stops the drag")
 page.fit:Click()
-Eq(atlas.zoom, atlas.fitZoom, "Fit outing brings both coasts back into view")
+Eq(page.fit:GetText(), "Fit day", "the map action describes the whole day's scope")
+Eq(atlas.zoom, atlas.fitZoom, "Fit day brings the full route back into view")
 atlas.pins[1]:Click()
 Eq(page.plate.mapID, home, "the day begins on the departure map")
 page.key:Click()
@@ -191,8 +228,9 @@ Eq(page.plate.mapID, away, "the middle visit turns to a second zone")
 Eq(page.plate.data.roads[1], between, "the middle map uses only that recorded road")
 
 Section("the itinerary, map marks and text share the same evidence")
-local item = Row(function(row) return row.text == story end)
-Check(item, "the road note is on the visit's itinerary")
+local noteLabel = ns.Fmt(ns.L["%1$s, %2$s"], ns.UI.Format.Clock(note.t), story)
+local item = Row(function(row) return row.text == noteLabel end)
+Check(item, "the road note and its time are together in the day's itinerary")
 local mark
 for _, m in ipairs(page.plate:Marks()) do
     if m.what == "travelnote" then mark = m.frame end
@@ -201,7 +239,7 @@ Check(mark and mark.action, "the existing note mark can select the matching stor
 mark.scripts.OnMouseUp(mark, "LeftButton")
 Check(page.moment and (page.moment.travelnote.customOf or page.moment.travelnote) == note,
     "clicking the mark selects the recorded note")
-Check(Row(function(row) return row.text == story end).item.current, "the story row indicates the selection")
+Check(Row(function(row) return row.text == noteLabel end).item.current, "the story row indicates the selection")
 Check(page.plate:InView(page.moment.x, page.moment.y), "the selected moment is in view")
 page.plate:ZoomAt(-1)
 local zoom = page.plate.look.goal.f
@@ -239,10 +277,14 @@ Check(not page.browsing and page.moment and page.moment.travelnote,
 page.date:Click()
 page.date:Click()
 Check(not page.browsing and page.visitIndex == 2, "leaving the date index keeps the itinerary")
+page.date:Click()
+Row(function(row) return row.key == "day:" .. day end):Click()
+Check(not page.browsing and page.visitIndex == 2 and page.moment, "choosing the current day keeps the selected place")
 page.earlier:Click()
 Eq(page.plate.data.roads[1], earlier, "the previous date shows its own route")
+Check(page.zone:GetText():find(ns.UI.Format.Clock(earlier.from), 1, true), "a single visit shows its recorded time")
 page.later:Click()
-Check(atlas:IsShown() and atlas.first == 1, "the next date starts with its first outing")
+Check(atlas:IsShown() and atlas.first == 1 and atlas.last == 3, "the next date shows all of its visits")
 page.later:Click()
 Check(page.empty:IsShown() and not page.plate:IsShown(), "a date without coordinates has an honest empty map")
 page.date:Click()

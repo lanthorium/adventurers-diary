@@ -2,8 +2,9 @@
 local _, ns = ...
 local C, U, L = ns.Cartography, ns.UI.Cartography, ns.L
 local Style, UI = ns.Style, ns.UI
-local W, H, INSET = 132, 88, 3
+local W, H, INSET = 180, 88, 3
 local SAMPLE_MAP, SAMPLE_GRID = 1453, 14 -- Stormwind, with larger cells for the thumbnail
+local SAMPLE_CROP = { 236, 208, 596, 384 } -- central streets and canals in the reference art
 
 local function Place(texture, x, y, right, bottom)
     texture:SetPoint("TOPLEFT", x, -y)
@@ -20,30 +21,57 @@ local function FlatMap(button)
     }
 end
 
-local function DrawNative(K, paint, engine, style, box, layer, pieces, cells)
+-- Automatic shows the two possible treatments on one continuous map.
+local function CompilePreview(id, box, compile)
+    if id ~= "auto" then return compile(id, box) end
+    local left, top, right, bottom = unpack(box.window)
+    local seam, half = (left + right) / 2, box.w / 2
+    local ivory = compile("ivory", {
+        x = box.x, y = box.y, w = half, h = box.h, window = { left, top, seam, bottom },
+    })
+    local blocks = compile("blocks", {
+        x = box.x + half, y = box.y, w = half, h = box.h, window = { seam, top, right, bottom },
+    })
+    if not (ivory and blocks) then return nil end
+    for _, piece in ipairs(blocks) do ivory[#ivory + 1] = piece end
+    return ivory
+end
+
+local function DrawNative(K, paint, engine, id, box, layer, pieces, cells, pack)
+    local width, height = pack.width, pack.height
     if layer then
-        local scale = math.min(box.w / layer.layerWidth, box.h / layer.layerHeight)
-        local w, h = layer.layerWidth * scale, layer.layerHeight * scale
+        local fullW, fullH = layer.layerWidth, layer.layerHeight
+        local left, top, right, bottom = unpack(box.window)
+        local window = { left * fullW, top * fullH, right * fullW, bottom * fullH }
+        local cropW, cropH = window[3] - window[1], window[4] - window[2]
+        local scale = math.min(box.w / cropW, box.h / cropH)
+        local w, h = cropW * scale, cropH * scale
         local x, y = box.x + (box.w - w) / 2, box.y + (box.h - h) / 2
         local tiles, explored = K.Pool("BORDER", 1), K.Pool("BORDER", 2)
-        local count, _, loaded = UI.MapArt.Print(layer, pieces, 0, x, y, w, { 1, 1, 1 }, K, tiles, explored)
+        local count, _, loaded = UI.MapArt.Print(layer, pieces, window, x, y, w, { 1, 1, 1 }, K, tiles, explored)
         if count > 0 and loaded then
-            box = { x = x, y = y, w = w, h = h }
+            box = { x = x, y = y, w = w, h = h, window = box.window }
+            width, height = fullW, fullH
         else
             tiles:Begin(); tiles:Finish()
             explored:Begin(); explored:Finish()
         end
     end
-    local map, snapshot = U.Paint.NativeSource(cells, style, box.w, box.h, SAMPLE_GRID)
-    local plan = engine:BuildNative(map, snapshot, style, style == "blocks" and 1 or 12)
-    local compiled = U.Paint.Compile(map, plan, K, box)
+    local compiled = CompilePreview(id, box, function(style, tile)
+        local map, snapshot = U.Paint.NativeSource(cells, style, width, height, SAMPLE_GRID)
+        local plan = engine:BuildNative(map, snapshot, style, style == "blocks" and 1 or 6)
+        return U.Paint.Compile(map, plan, K, tile)
+    end)
     if compiled then paint:Draw(compiled) end
+    return box
 end
 
 local function DrawPreviews(options)
     local pack = C.Packs.ordered[1]
     local points = C.Fixtures.crowded
     local prepared = U.Client.HasArtwork(pack) and C.FromPoints(points, pack.width, pack.height)
+    local left, top, right, bottom = unpack(SAMPLE_CROP)
+    local window = { left / pack.width, top / pack.height, right / pack.width, bottom / pack.height }
     local ok, layer, pieces = pcall(UI.MapArt.For, SAMPLE_MAP, false)
     if not ok then layer, pieces = nil, nil end
     local cells = {}
@@ -57,21 +85,29 @@ local function DrawPreviews(options)
     local engine = C.Engine.New()
     for id, button in pairs(options) do
         local K = FlatMap(button)
-        local box = { x = INSET, y = INSET, w = W, h = H }
+        local box = { x = INSET, y = INSET, w = W, h = H, window = window }
         local ground = button:CreateTexture(nil, "BORDER")
         ground:SetColorTexture(0.69, 0.62, 0.46, 1)
         Place(ground, box.x, box.y, box.x + box.w, box.y + box.h)
         ground:Show()
 
         local paint = U.Paint.New(K)
-        local style = U.NativeStyle(id)
         local compiled
         if prepared then
-            local _
-            _, compiled = U.Paint.Prepare(engine, pack, prepared, style, K, box)
+            compiled = CompilePreview(id, box, function(style, tile)
+                local _, regions = U.Paint.Prepare(engine, pack, prepared, style, K, tile)
+                return regions
+            end)
         end
         if not (compiled and paint:Draw(compiled)) then
-            DrawNative(K, paint, engine, style, box, layer, pieces, cells)
+            box = DrawNative(K, paint, engine, id, box, layer, pieces, cells, pack)
+        end
+        if id == "auto" then
+            local seam = button:CreateTexture(nil, "OVERLAY")
+            seam:SetColorTexture(Style.PAPER[1], Style.PAPER[2], Style.PAPER[3], 0.9)
+            local mid = box.x + box.w / 2
+            Place(seam, mid - 0.5, box.y, mid + 0.5, box.y + box.h)
+            seam:Show()
         end
     end
 end

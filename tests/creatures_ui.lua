@@ -69,8 +69,8 @@ ns.SetSetting("flatSheets", false)
 boss.portrait = 40839
 ns.Fire("SD_CREATURE_HISTORY_CHANGED", boss.key)
 Eq(page.portrait.recorded.calls.SetTexture[1], boss.portrait, "the native encounter portrait is missing")
-Check(page.portrait:GetWidth() == page.portraitPhoto:GetWidth()
-    and page.portrait:GetHeight() == page.portraitPhoto:GetHeight(), "file art fills the rectangular frame opening")
+Check(page.portrait:GetWidth() < page.portraitCard:GetWidth()
+    and page.portrait:GetWidth() == page.portrait:GetHeight(), "file art sits in a square opening inside the mount")
 boss.portrait = nil
 ns.Fire("SD_CREATURE_HISTORY_CHANGED", boss.key)
 Eq(draws[234], 1, "the recent generated portrait is reused after showing recorded art")

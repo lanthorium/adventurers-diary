@@ -34,9 +34,9 @@ local function Step(seconds)
     mock.RunTimers()
 end
 
-local function Read(records, from, to)
+local function Read(records, from, to, flights)
     local outing = { kind = "day", at = from, from = from, to = to, seconds = to - from, workmanship = records,
-        stops = {}, fights = {}, people = {} }
+        stops = {}, fights = {}, people = {}, flights = flights }
     local text = ns.UI.JourneyText
     local plan = text.PlanOuting(outing, journey)
     return table.concat(text.OutingStory(outing, to, nil, plan).lines, "\n")
@@ -288,3 +288,61 @@ local copied = mock.popups[#mock.popups].EditBox.text
 Has(copied, "I won the fishing contest", "copy includes the journal's confirmed result")
 local _, copies = copied:gsub("I won the fishing contest", "")
 Eq(copies, 1, "copy tells the result once")
+
+Section("a verified fishing window need not expose the bobber GUID")
+local before = #list
+_G.IsFishingLoot = function() return true end
+_G.GetLootSlotInfo = function() return nil, "Raw Longjaw Mud Snapper", 1 end
+Step(10)
+mock.subZone = "Reed Pool"
+Cast(nil, "GameObject-0-1-1412-9-180662-000000001")
+Loot()
+Eq(#list, before + 1, "a fishing-pool object can supply a confirmed catch")
+Step(10)
+Cast(nil, "Creature-0-1-1412-9-35591-000000001")
+Loot()
+Eq(#list, before + 1, "an identified corpse still cannot supply a catch")
+Step(10)
+Cast(nil, "GameObject-0-1-1412-9-180662-000000001")
+mock.fire("LOOT_OPENED", true, true)
+Loot()
+Eq(#list, before + 1, "an item container invalidates the fishing window")
+Step(10)
+mock.subZone = "Stony Bank"
+Cast(nil, "GameObject-0-1-1412-9-180662-000000001")
+mock.loot[1].sources = {}
+mock.fire("LOOT_READY", true)
+mock.fire("LOOT_OPENED", true, false)
+Loot()
+Eq(#list, before + 2, "the fishing flag and actual self-loot can confirm an unreadable source")
+Step(10)
+mock.subZone = "Rushes"
+Cast(nil)
+local unopened = "|cffffffff|Hitem:6291::::::::|h[Raw Brilliant Smallfish]|h|r"
+mock.loot[2] = { link = unopened, sources = { bobber, 1 } }
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 2)
+mock.fire("LOOT_CLOSED")
+mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. unopened .. ".")
+Eq(#list, before + 3, "a taken slot first visible at LOOT_OPENED supplies its own catch")
+Eq(list[#list].itemID, 6291, "the catch names the taken slot rather than the earlier partial view")
+_G.IsFishingLoot, _G.GetLootSlotInfo = nil, nil
+
+Section("ordinary confirmed fishing belongs in the chapter with its waters")
+local at = mock.now
+local function Ordinary(when, place, map)
+    return { kind = "fish", t = when, itemID = fishID, link = fish, quantity = 1,
+        quality = 1, subZone = place, mapID = map }
+end
+local quiet = { Ordinary(at, "Stonewater Pier", 1412), Ordinary(at + 10, "Stonewater Pier", 1412),
+    Ordinary(at + 125, "Salt Quay", 1445) }
+local reading = Read(quiet, at - 5, at + 145, { { from = at + 20, to = at + 100,
+    kind = "flight", mapID1 = 1412, mapID2 = 1445 } })
+Has(reading, "I fished at Stonewater Pier.", "the main passage names the first fishing stop")
+Has(reading, "I fished at Salt Quay.", "the main passage names the later fishing stop")
+Eq(select(2, reading:gsub("I fished at Stonewater Pier", "")), 1, "a run of catches gives one sentence at the same stop")
+Lacks(Read({}, at, at + 1), "I fished", "travel without fishing evidence never supplies fishing prose")
+quiet[2].first = true
+reading = Read(quiet, at - 5, at + 145)
+Has(reading, "I fished at Stonewater Pier. I caught my first recorded Raw Longjaw Mud Snapper.",
+    "a first catch adds to the visit without displacing its place and activity")

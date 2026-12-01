@@ -144,7 +144,7 @@ local function Moment(c, s, guid)
     elseif key == "group" or key == "session" then
         local session = item.session
         local p = session.participants and session.participants[guid]
-        local seconds = p and p.seconds or ns.Sessions.Duration(session)
+        local seconds = p and p.seconds
         m.kind, m.session = "session", session
         m.met = First(s, session.startedAt)
         m.tip = function(_, now)

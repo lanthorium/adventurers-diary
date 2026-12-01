@@ -20,7 +20,7 @@ local INDEX_TEXT_INSET = 7
 local HEADER_GAP, RANK_GAP, NOTE_GAP, HISTORY_GAP = 12, 4, 5, 8
 -- Use the portrait camera with a little extra distance for the whole head.
 local MODEL = { zoom = 1, distance = 1.14, timeout = 1.5 }
-local DEVELOP = { warmupFrames = 2, duration = 0.24 }
+local DEVELOP = { warmupFrames = 2, veilDuration = 0.36, colorStart = 0.14, duration = 0.52, startTone = 0.90 }
 local ICON, GAP = 34, 7
 local SCROLLBAR_SPACE = ns.UI.SCROLLBAR_WIDTH + 2
 local ROW_WIDTH = CONTENT.RIGHT_W - SCROLLBAR_SPACE
@@ -548,7 +548,8 @@ local function BuildPortrait(parent)
     local imageY = inset + (imageSize - h) / 2
     card:SetSize(w, h)
     local flat = ns.Setting("flatSheets") == true
-    local mount, seed, angle = MOUNTS[1], nil, 0
+    local mount, seed = MOUNTS[1], nil
+    local liveSize = imageSize
 
     local function Place(texture, x, y, width, height)
         local left, top = x - width / 2, y - height / 2
@@ -558,21 +559,15 @@ local function BuildPortrait(parent)
         end
     end
 
-    local function Exposure(texture)
+    local function PlaceFileArt(texture)
         Place(texture, 0, imageY, imageSize, imageSize)
     end
 
-    local function CenterInExposure(region, size)
+    local function PlaceLiveExposure(region)
         local x, y = plane.Screen(0, imageY)
         region:ClearAllPoints()
         region:SetPoint("CENTER", card, "CENTER", x, y)
-        region:SetSize(size, size)
-    end
-
-    local function ModelViewport(model)
-        -- The widget cannot turn. Fit its square inside the tilted exposure.
-        local size = imageSize / (math.cos(angle) + math.abs(math.sin(angle)))
-        CenterInExposure(model, size)
+        region:SetSize(liveSize, liveSize)
     end
 
     local art = Style.JOURNAL_ART
@@ -619,8 +614,11 @@ local function BuildPortrait(parent)
     development:SetFrameLevel(card:GetFrameLevel() + 2)
     development:Hide()
     local emulsion = development:CreateTexture(nil, "BACKGROUND")
-    emulsion:SetColorTexture(0.93, 0.86, 0.71, 1)
+    emulsion:SetColorTexture(0.97, 0.92, 0.81, 1)
     emulsion:Hide()
+    local haze = development:CreateTexture(nil, "BACKGROUND", nil, 1)
+    Style.Shade(haze, "VERTICAL", 0.96, 0.89, 0.73, 0.52, 0.02)
+    haze:Hide()
 
     -- Generated 2D faces keep the game's round crop on their own layer.
     local circle, iconMask = Style.Art("circle")
@@ -631,16 +629,44 @@ local function BuildPortrait(parent)
         end
     end
 
+    local function ToneMethod(region)
+        local ok, method = pcall(function() return region.SetDesaturation end)
+        if ok and type(method) == "function" then return method end
+    end
+
+    local photoTone = ToneMethod(photo)
+    local modelTone, tone = nil, 0
+    local function SetFilmTone(strength)
+        if not modelTone or tone == strength then return end
+        local model = page.portraitModel
+        if not pcall(modelTone, model, strength) or not pcall(photoTone, photo, strength) then
+            pcall(modelTone, model, 0)
+            pcall(photoTone, photo, 0)
+            modelTone, strength = nil, 0
+        end
+        tone = strength
+    end
+
     function page.SetPortraitCover(covered)
         development:SetScript("OnUpdate", nil)
         development:SetAlpha(1)
+        SetFilmTone(0)
+        modelTone = nil
         emulsion:SetShown(covered)
+        haze:SetShown(covered and not flat)
         local picture = page.portrait
         development:SetShown(covered or (picture:GetParent() == development and picture:IsShown()))
     end
 
+    local function Progress(elapsed, duration)
+        local t = math.max(0, math.min(1, elapsed / duration))
+        return t * t * (3 - 2 * t)
+    end
+
     function page.DevelopPortrait()
         local warmup, elapsed = DEVELOP.warmupFrames, 0
+        modelTone = photoTone and ToneMethod(page.portraitModel)
+        if not flat then SetFilmTone(DEVELOP.startTone) end
         development:SetScript("OnUpdate", function(self, dt)
             if warmup > 0 then
                 warmup = warmup - 1
@@ -651,8 +677,10 @@ local function BuildPortrait(parent)
                 page.portrait:Hide()
                 page.SetPortraitCover(false)
             else
-                local t = elapsed / DEVELOP.duration
-                self:SetAlpha(1 - t * t * (3 - 2 * t))
+                -- The image gains definition while the color is still developing.
+                self:SetAlpha(1 - Progress(elapsed, DEVELOP.veilDuration))
+                local color = Progress(elapsed - DEVELOP.colorStart, DEVELOP.duration - DEVELOP.colorStart)
+                SetFilmTone(DEVELOP.startTone * (1 - color))
             end
         end)
     end
@@ -698,18 +726,22 @@ local function BuildPortrait(parent)
 
     local function Layout()
         local canTurn = not flat and stock.SetVertexOffset ~= nil
-        angle = canTurn and math.rad(mount.tilt + ((seed or 0) % 11 - 5) * 0.1) or 0
+        local angle = canTurn and math.rad(mount.tilt + ((seed or 0) % 11 - 5) * 0.1) or 0
         plane.Set(angle, 0, 0, canTurn)
+        -- The model viewport is upright. Give the image and its cover the same
+        -- square so the model cannot cut off inside the scenery or spill onto the mount.
+        liveSize = imageSize / (math.cos(angle) + math.abs(math.sin(angle)))
         card:SetPoint("TOPLEFT", parent, "TOPLEFT", mount.x, -mount.y)
         Place(shadow, 0.8, 1.5, w, h)
         Place(stock, 0, 0, w, h)
-        Exposure(photo)
-        Exposure(emulsion)
-        if iconMask then CenterInExposure(iconMask, imageSize) end
+        PlaceLiveExposure(photo)
+        PlaceLiveExposure(emulsion)
+        PlaceLiveExposure(haze)
+        if iconMask then PlaceLiveExposure(iconMask) end
         local file = page.filePortrait or page.portrait
-        if file then Exposure(file) end
-        for _, slot in ipairs(page.portraitCache or {}) do Exposure(slot.texture) end
-        if page.portraitModel then ModelViewport(page.portraitModel) end
+        if file then PlaceFileArt(file) end
+        for _, slot in ipairs(page.portraitCache or {}) do PlaceLiveExposure(slot.texture) end
+        if page.portraitModel then PlaceLiveExposure(page.portraitModel) end
         Fasten()
     end
 
@@ -722,8 +754,12 @@ local function BuildPortrait(parent)
     end
     function page.NewPortrait(generated)
         local picture = (generated and development or card):CreateTexture(nil, "ARTWORK")
-        Exposure(picture)
-        if generated and iconMask then picture:AddMaskTexture(iconMask) end
+        if generated then
+            PlaceLiveExposure(picture)
+            if iconMask then picture:AddMaskTexture(iconMask) end
+        else
+            PlaceFileArt(picture)
+        end
         picture:Hide()
         return picture
     end
@@ -738,13 +774,15 @@ local function BuildPortrait(parent)
         model:EnableMouseWheel(false)
         model:SetFrameLevel(card:GetFrameLevel() + 1)
         pcall(function() model:SetKeepModelOnHide(true) end)
-        ModelViewport(model)
+        PlaceLiveExposure(model)
         return model
     end
     function page.LayoutPortrait()
         local nextFlat = ns.Setting("flatSheets") == true
         if nextFlat == flat then return end
         flat = nextFlat
+        if flat then SetFilmTone(0) end
+        haze:SetShown(not flat and emulsion:IsShown())
         Layout()
         PaintPhoto()
     end

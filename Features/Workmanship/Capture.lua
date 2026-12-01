@@ -284,9 +284,8 @@ Optional("LEARNED_SPELL_IN_SKILL_LINE", function(_, id, _, guild)
     if ns.Plain(guild) == false then Learned(id, false) end
 end)
 
--- Fishing requires both a fishing channel and our own loot receipt from
--- a fishing bobber. Loot from a corpse or a pool with unreadable identity
--- is left as ordinary loot.
+-- Fishing requires a fishing channel and our own receipt for a cleared
+-- slot. Pools can use a different object or omit the bobber GUID entirely.
 local FISHING = { [7620] = true, [7731] = true, [7732] = true, [18248] = true, [131474] = true }
 local BOBBER = 35591
 
@@ -310,29 +309,38 @@ local function FishingLoot(_, _, isFromItem)
     if fishLoot and fishLoot.closed then fishLoot = nil end
     if ns.Plain(isFromItem) == true then fishLoot = nil; return end
     if not Live() or not fish
-        or not (GetNumLootItems and GetLootSlotLink and GetLootSourceInfo) then return end
+        or not (GetNumLootItems and GetLootSlotLink) then return end
     local now = ns.Now()
     if now - fish.t > 30 or (fish.stopped and now - fish.stopped > ECHO_WINDOW) then return end
-    local slots, source = {}, nil
+    local verified = IsFishingLoot and ns.Plain(IsFishingLoot()) == true
+    local slots, source = {}, fishLoot and fishLoot.source
     for slot = 1, Positive(GetNumLootItems()) or 0 do
         local link = Word(GetLootSlotLink(slot))
         local itemID = Work.ItemID(link)
         if itemID then
-            local raw, count, other = GetLootSourceInfo(slot)
+            local raw, count, other
+            if GetLootSourceInfo then raw, count, other = GetLootSourceInfo(slot) end
             local guid = Word(raw)
+            local object = guid and tonumber(guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
             count = Positive(count)
-            if not guid or not count or ns.IsSecret(other) or other ~= nil
-                or tonumber(guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")) ~= BOBBER
-                or (source and source ~= guid) then
+            if (guid and not object) or ns.Plain(other) ~= nil or (source and guid and source ~= guid)
+                or not (verified or object == BOBBER and count and not ns.IsSecret(other)) then
                 fishLoot = nil
                 return
             end
-            source = guid
+            if not count and GetLootSlotInfo then count = Positive(select(3, GetLootSlotInfo(slot))) end
+            if not count then fishLoot = nil; return end
+            source = guid or source
             slots[slot] = { itemID = itemID, count = count }
         end
     end
-    if source and not fishLoot then
-        fishLoot = { slots = slots, t = now, cast = fish.cast, where = fish.where, taken = {}, pending = {} }
+    if not next(slots) then return end
+    fishLoot = fishLoot or { slots = {}, seen = {}, t = now, cast = fish.cast, where = fish.where, taken = {}, pending = {} }
+    fishLoot.source = source
+    -- OPENED can expose slots missing from READY. A slot already seen may
+    -- have cleared between the two notifications and must not be rearmed.
+    for slot, item in pairs(slots) do
+        if not fishLoot.seen[slot] then fishLoot.slots[slot], fishLoot.seen[slot] = item, true end
     end
 end
 ns.On("LOOT_READY", FishingLoot)

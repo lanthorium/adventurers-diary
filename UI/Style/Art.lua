@@ -19,7 +19,6 @@ Style.JOURNAL_ART = {
     paperShadow = journalArt .. "paper-shadow.tga",
     spine = journalArt .. "spine.tga",
     bookmark = journalArt .. "bookmark.tga",
-    chapter = journalArt .. "chapter.tga",
     mapEdge = journalArt .. "map-edge.tga",
     mapFeather = journalArt .. "map-feather.tga",
     mapClipped = journalArt .. "map-clipped.tga",

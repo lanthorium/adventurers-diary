@@ -31,6 +31,22 @@ end
 
 Section("clickable Cartography previews are reachable by controller")
 ns.UI.ShowSettings("cartography")
+local pane = ns.UI.SettingsPage().panes.cartography
+local sharedCrop, samples = nil, 0
+for _, region in ipairs(mock.frames) do
+    local parent = region:GetParent()
+    local file = region:GetTexture()
+    if region.frameType == "Texture" and region:IsShown() and parent and parent:GetParent() == pane
+        and (file == pack.assets.original.path or file == pack.assets.draft.path)
+        and parent:GetText() ~= U.StyleName("auto") then
+        local uv = table.concat(region.recorded.calls.SetTexCoord, ":", 1, 4)
+        Check(region.recorded.calls.SetTexCoord[1] > 0.2, "the prepared previews zoom past the western border")
+        Eq(uv, sharedCrop or uv, "all three style samples use the same prepared map crop")
+        sharedCrop = uv
+        samples = samples + 1
+    end
+end
+Eq(samples, 3, "all three named styles draw a close-up with prepared art")
 local settings = Pad.Scope("settings")
 Check(settings.focus:Focus("nav:cartography", "nav"), "focus reaches Cartography")
 Press("PAD1")

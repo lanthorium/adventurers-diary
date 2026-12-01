@@ -29,6 +29,7 @@ _G.SetPortraitTextureFromCreatureDisplayID = function(texture, id)
 end
 
 Section("a generated face is rendered without an opaque portrait texture")
+mock.textureDesaturation = true
 UI.ShowJournal(nil, "creatures")
 local page = creatures.Page()
 local model = page.portraitModel
@@ -52,9 +53,8 @@ local photo = page.portraitPhoto
 Check(photo and photo:IsShown(), "a ready creature model appears on the field print")
 Eq(photo:GetTexture(), Backdrop("badlands"), "Desolace is drawn as dry rocky country")
 Check(not photo.recorded.calls.AddMaskTexture, "the field exposure is rectangular")
-Check(model:GetWidth() < photo:GetWidth() and model:GetHeight() < photo:GetHeight(),
-    "the 3D viewport fits inside the tilted exposure")
-local photoPoint, modelPoint = photo.recorded.points[1], model.recorded.points[1]
+Eq(model:GetWidth(), photo:GetWidth(), "the model fills the exposure to both side edges")
+Eq(model:GetHeight(), photo:GetHeight(), "the model fills the exposure to the top and bottom edges")
 local function Bend(region)
     local corner = region.recorded.calls.SetVertexOffset
     return corner and corner[2] or 0
@@ -73,26 +73,47 @@ local function Fasteners()
     end
     return shown
 end
-local firstBend, firstPosition = Bend(photo), Position()
-Check(firstBend ~= 0, "the first field photo is tilted")
-Eq(modelPoint.point, photoPoint.point, "the model and exposure are anchored at the same center")
-Check(math.abs(modelPoint.args[3] - photoPoint.args[3]) < 0.001
-    and math.abs(modelPoint.args[4] - photoPoint.args[4]) < 0.001,
-    "the opening and model share their center")
+local function SharesExposure(region)
+    local p, opening = region.recorded.points[1], photo.recorded.points[1]
+    return region:GetWidth() == photo:GetWidth() and region:GetHeight() == photo:GetHeight()
+        and p.point == opening.point and p.args[1] == opening.args[1] and p.args[2] == opening.args[2]
+        and p.args[3] == opening.args[3] and p.args[4] == opening.args[4] and Bend(region) == 0
+end
+Check(Bend(photo) == 0 and SharesExposure(model), "the opening and the model share the same upright rectangle")
+local cover, haze
+for _, region in ipairs(mock.frames) do
+    if region:GetParent() == developing and region.recorded.calls.SetColorTexture then
+        if region.recorded.calls.SetGradient then haze = region else cover = region end
+    end
+end
+Check(cover and SharesExposure(cover), "the developing cover fills that same rectangle")
+local function Tone()
+    return model.model.SetDesaturation and model.model.SetDesaturation[1]
+end
+Check(Tone() and Tone() > 0.75, "a ready model begins with its color muted")
+Eq(Tone(), photo.recorded.calls.SetDesaturation[1], "the model and scenery use the same tone")
+Check(haze and SharesExposure(haze) and haze:IsShown(), "the soft haze stays inside the exposure")
 Check(model:GetFrameLevel() < developing:GetFrameLevel()
     and developing:GetFrameLevel() < page.portraitFasteners:GetFrameLevel(),
     "the developing exposure covers the model and leaves the fastenings in front")
 Render(0.10)
 Render(0.10)
 Eq(developing:GetAlpha(), 1, "two frame updates leave the model fully covered")
-Render(0.08)
-Check(developing:GetAlpha() > 0 and developing:GetAlpha() < 1, "the print develops gradually")
+Render(0.12)
+Check(developing:GetAlpha() > 0 and developing:GetAlpha() < 1 and Tone() > 0.75,
+    "the image emerges softly before color returns")
 local midway = developing:GetAlpha()
 model:GetScript("OnModelLoaded")(model)
 Eq(developing:GetAlpha(), midway, "a repeated ready event does not restart the fade")
+Render(0.25)
+Check(developing:GetAlpha() == 0 and Tone() > 0 and Tone() < 0.75,
+    "the paper haze clears before the resolving color reaches full strength")
+Eq(Tone(), photo.recorded.calls.SetDesaturation[1], "the scene develops with the creature")
 Render(0.20)
-Check(not developing:IsShown() and not developing:GetScript("OnUpdate"),
+Check(not developing:IsShown() and not haze:IsShown() and not developing:GetScript("OnUpdate"),
     "the developed print clears its cover and stops updating")
+Eq(Tone(), 0, "the finished model returns to full color")
+Eq(photo.recorded.calls.SetDesaturation[1], 0, "the finished scenery returns to full color")
 local brass, tape, pocket = ns.Style.JOURNAL_ART.photoClip, ns.Style.JOURNAL_ART.photoTape, ns.Style.JOURNAL_ART.photoCorner
 Check(Fasteners()[brass] == 2, "a brass keeper has a contact shadow")
 local stock, keeper
@@ -107,6 +128,8 @@ for _, region in ipairs(mock.frames) do
     end
 end
 Check(stock and stock:IsShown(), "the field photo has its paper frame")
+local firstBend, firstPosition = Bend(stock), Position()
+Check(firstBend ~= 0, "the first field print has a tilted paper mount")
 Check(keeper and math.abs(keeper.recorded.points[1].args[3]) < stock:GetWidth() / 6,
     "the brass keeper sits near the center of the photo's top edge")
 ns.SetSetting("flatSheets", true)
@@ -116,7 +139,8 @@ Eq(model:GetWidth(), photo:GetWidth(), "a square print uses the full viewport")
 Eq(Fasteners()[brass], 1, "flat paper keeps the keeper without its shadow")
 ns.SetSetting("flatSheets", false)
 Check(photo:IsShown(), "restoring paper effects restores the print")
-Eq(Bend(photo), firstBend, "restoring paper effects restores the same tilt")
+Eq(Bend(stock), firstBend, "restoring paper effects restores the same paper tilt")
+Check(SharesExposure(model) and SharesExposure(cover), "the layers still share their bounds after the tilt is restored")
 
 Section("a ready portrait follows the newest encounter with a recorded location")
 local function Observe(row)
@@ -145,8 +169,9 @@ photo.SetTexture = setTexture
 
 Section("a reused portrait separates a late load from the current creature")
 creatures.Select(b.key)
-Check(Bend(photo) ~= 0 and Bend(photo) * firstBend < 0 and Position() ~= firstPosition,
+Check(Bend(stock) * firstBend < 0 and Position() ~= firstPosition,
     "a different creature gets its own position and leans the other way")
+Check(SharesExposure(model) and SharesExposure(cover), "switching mounts keeps the exposure fully covered")
 Eq(Fasteners()[tape], 1, "another creature is held by a strip of tape")
 Eq(model:GetAlpha(), 0, "the previous subject stays hidden during loading")
 Check(not photo:IsShown() and developing:IsShown() and developing:GetAlpha() == 1,
@@ -164,7 +189,8 @@ Check(not photo:IsShown() and not developing:GetScript("OnUpdate"),
     "the generated 2D image ends the developing phase and uses its own background")
 Check(stock:IsShown() and Bend(stock) ~= 0, "the round fallback keeps its tilted paper mount")
 local mask = page.portrait:GetMaskTexture(1)
-Check(mask and mask:GetParent() == developing, "the native 2D fallback keeps its circular crop on the developing layer")
+Check(mask and mask:GetParent() == developing and SharesExposure(mask) and SharesExposure(page.portrait),
+    "the cached portrait and its round crop fit the same opening")
 creatures.Select(a.key)
 creatures.Select(b.key)
 Check(page.portrait:IsShown() and page.portrait.portrait == b.displayID,
@@ -174,13 +200,15 @@ model:GetScript("OnModelLoaded")(model)
 Check(model:GetAlpha() == 1 and page.portrait:IsShown(), "the cached face covers the model during warm-up")
 Render(0.02)
 Render(0.02)
-Render(0.30)
+Render(0.40)
+Check(developing:GetAlpha() == 0, "the cached face has fully dissolved before the color finishes")
+Render(0.20)
 Check(not page.portrait:IsShown(), "the developed model replaces the cached face")
 Eq(photo:GetTexture(), Backdrop("snow"), "a legacy localized zone name can select its backdrop")
 
 Section("file art takes priority over generated portraits")
 creatures.Select(a.key)
-Eq(Bend(photo), firstBend, "a returning creature keeps its tilt")
+Eq(Bend(stock), firstBend, "a returning creature keeps its paper tilt")
 Eq(Position(), firstPosition, "a returning creature keeps its position")
 Check(model:IsShown() and model:GetAlpha() == 1, "the single model can be reused for an earlier creature")
 Render(0.02)
@@ -192,11 +220,13 @@ model:GetScript("OnModelLoaded")(model)
 Render(1)
 Check(not model:IsShown() and page.portrait:IsShown() and not developing:GetScript("OnUpdate"),
     "switching to file art clears any in-progress model fade or late event")
+Eq(Tone(), 0, "interrupting the fade resets the reused model's color")
+Eq(photo.recorded.calls.SetDesaturation[1], 0, "interrupting the fade resets the scenery color")
 Check(not photo:IsShown(), "file art keeps its own background")
 Eq(page.portrait.recorded.calls.SetTexture[1], c.portrait, "recorded art retains its native image")
 Check(not page.portrait.recorded.calls.AddMaskTexture, "file art keeps its rectangular corners")
-Eq(page.portrait:GetWidth(), photo:GetWidth(), "file art fits the photo opening")
-Check(stock:IsShown() and Bend(page.portrait) == Bend(photo), "file art tilts with its paper frame")
+Check(page.portrait:GetWidth() < stock:GetWidth(), "file art fits inside its paper frame")
+Check(stock:IsShown() and Bend(page.portrait) * Bend(stock) > 0, "file art tilts with its paper frame")
 Eq(Fasteners()[pocket], 2, "another creature is held by opposite corner pockets")
 
 Section("a delayed model can appear without falling back")
@@ -217,9 +247,32 @@ creatures.Select(b.key)
 Render(0.01)
 Render(0.01)
 Check(developing:IsShown() and developing:GetAlpha() == 1, "flat paper still covers the first two frame updates")
+Check(Tone() == 0 and not haze:IsShown(), "flat paper skips the haze and the color treatment")
 Render(0.01)
 Check(not developing:IsShown() and not page.portrait:IsShown(), "flat paper uncovers the ready model in one step")
 ns.SetSetting("flatSheets", false)
+
+Section("a client without working model desaturation still develops the print")
+local desaturate = model.SetDesaturation
+function model:SetDesaturation() error("desaturation unavailable") end
+creatures.Select(d.key)
+Render(0.02)
+Render(0.02)
+Render(0.12)
+Check(developing:GetAlpha() > 0 and developing:GetAlpha() < 1 and model:GetAlpha() == 1,
+    "the haze still reveals the 3D model when color effects are unsupported")
+Render(0.50)
+Check(not developing:IsShown() and model:IsShown(), "the fallback effect still finishes")
+model.SetDesaturation = desaturate
+
+mock.rejectTextureDesaturation = true
+creatures.Select(b.key)
+Eq(Tone(), 0, "a rejected scenery tone restores the model's color")
+Render(0.02)
+Render(0.02)
+Render(0.60)
+Check(not developing:IsShown() and model:IsShown(), "the photo still develops when the scenery rejects a color effect")
+mock.rejectTextureDesaturation = nil
 
 Section("an unavailable headshot camera uses the generated headshot")
 function model:SetPortraitZoom() error("headshot camera unavailable") end

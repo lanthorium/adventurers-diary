@@ -130,11 +130,24 @@ local options = {}
 for _, button in ipairs({ pane:GetChildren() }) do
     if button.frameType == "Button" then options[button:GetText()] = button end
 end
-local art = {}
+local art, baseTiles = {}, {}
+local ivoryRight, blocksLeft = -math.huge, math.huge
 for _, region in ipairs(mock.frames) do
     if region.frameType == "Texture" and region:IsShown() then
         local button = region:GetParent()
         art[button] = (art[button] or 0) + 1
+        local texture = region:GetTexture()
+        if type(texture) == "number" and texture >= 145301 and texture <= 145312 then
+            baseTiles[button] = (baseTiles[button] or 0) + 1
+        elseif button == options.Automatic and region.recorded.sublevel == -1 then
+            local colour = region.recorded.calls.SetColorTexture
+            local x = region.recorded.points[1].args[1]
+            if colour[1] > 2 * colour[2] then
+                blocksLeft = math.min(blocksLeft, x)
+            else
+                ivoryRight = math.max(ivoryRight, x + region:GetWidth())
+            end
+        end
     end
 end
 for _, id in ipairs({ "auto", "ivory", "blocks", "finish" }) do
@@ -143,6 +156,8 @@ for _, id in ipairs({ "auto", "ivory", "blocks", "finish" }) do
     Check(button and button:IsShown(), name .. " is a visible button on the settings page")
     if button then
         Check(button:GetHeight() >= 60 and (art[button] or 0) > 4, name .. " has a map thumbnail in its click target")
+        local mapTiles = baseTiles[button] or 0
+        Check(mapTiles > 0 and mapTiles < 12, name .. " shows a close-up of the client map")
         button:Click()
         Eq(C.Store.Preferred(), id, "clicking " .. name .. " immediately saves it")
         Eq(button.current, true, "the choice is marked as current")
@@ -151,6 +166,8 @@ for _, id in ipairs({ "auto", "ivory", "blocks", "finish" }) do
         Eq(U.Review.view, nil, "choosing a style does not create a review sheet")
     end
 end
+Check(ivoryRight > 0 and blocksLeft < math.huge and ivoryRight <= blocksLeft + 0.001,
+    "Automatic shows ivory on the left and painted blocks on the right")
 if options.Automatic and options["Finished Map"] then
     C.Store.SetPreferred("auto")
     Eq(options.Automatic.current, true, "external changes update the selected preview")

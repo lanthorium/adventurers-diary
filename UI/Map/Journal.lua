@@ -1,4 +1,4 @@
--- The Map ribbon follows dated outings through their recorded zone visits.
+-- The Map ribbon follows each day through its recorded zone visits.
 local _, ns = ...
 local J, Pad, Plate = ns.UI.Journal, ns.UI.Pad, ns.UI.JourneyPlate
 local Diary, Format = ns.UI.YourDiary, ns.UI.Format
@@ -62,10 +62,12 @@ end
 
 local function DrawPlate(view, centre)
     local visit = ActiveVisit()
-    local first, last = Route.OutingRange(page.visits, page.visitIndex)
-    local overview = not page.detail and first and first < last
-        and Route.DrawAdventure(page, page.visits, page.visitIndex, MapSlot(), SelectVisit)
-    local fit, separate = Route.FitText(page.visits, page.visitIndex, overview)
+    local count = #page.visits
+    local overview = not page.detail and count > 1
+        and Route.DrawAdventure(page, page.visits, page.visitIndex, MapSlot(), SelectVisit, page.day)
+    local shared = overview or (page.detail and count > 1 and Route.Geography(page.visits, 1, count))
+    local separate = count > 1 and not shared and L["These visits have no shared map."] or nil
+    local fit = shared and L["Fit day"] or L["Fit visit"]
     if not visit or overview then
         if not visit then
             MapSlot()
@@ -107,7 +109,7 @@ local function ChooseDate(index)
     page.moment, page.view, page.detail = nil, nil, nil
 end
 
-local Draw
+local Draw, Browse
 
 local function LayoutHeading(terrainAvailable)
     page.terrain:ForTerrain(terrainAvailable)
@@ -122,10 +124,17 @@ local function MapKey(link)
     local map = overview and page.adventure or page.plate
     local paint = map and map.cartography
     local lines = {}
-    local key = Route.Key(page.visits, page.visitIndex, overview)
+    local key = Route.Key(page.visits, page.visitIndex, overview, true)
     if key ~= "" then lines[#lines + 1] = key end
+    if overview then lines[#lines + 1] = L["Times mark the start of each recorded visit."] end
     if overview and not page.browsing then lines[#lines + 1] = L["The visit list also opens zone maps."] end
-    lines[#lines + 1] = Diary.OutingCaption(paint and paint.available)
+    if overview and paint and paint.available then
+        local Cartography = ns.UI.Cartography
+        lines[#lines + 1] = Fmt(L["Shading shows places from this day (%s)."],
+            Cartography.StyleName(Cartography.NativeStyle(Store.Preferred())))
+    else
+        lines[#lines + 1] = Diary.OutingCaption(paint and paint.available)
+    end
     if not Pad.Input.Active() then lines[#lines + 1] = L["Scroll to zoom. Drag to move."] end
     return Style.TipList(link:GetText(), lines)
 end
@@ -133,10 +142,15 @@ end
 local function ShowDate(index)
     if not page.dates[index] then return end
     local browsing = page.browsing
-    page.browsing, page.itineraryPos = nil, nil
-    ChooseDate(index)
-    Style.PlaySound("pageTurn")
-    Draw(false)
+    if index == page.dateIndex then
+        if not browsing then return end
+        Browse()
+    else
+        page.browsing, page.itineraryPos = nil, nil
+        ChooseDate(index)
+        Style.PlaySound("pageTurn")
+        Draw(false)
+    end
     local focus = Pad.Scope("journalMap").focus
     if browsing and Pad.pressing and focus then focus:Focus("date", "nav") end
 end
@@ -154,34 +168,37 @@ local function Time(at)
     return Format.Clock(at)
 end
 
+local function Timed(at, label)
+    return Fmt(L["%1$s, %2$s"], Time(at), label)
+end
+
 local function Rows(target)
     local rows, reveal = {}, nil
     page.momentRows = {}
-    local function Add(key, label, meta, indent, current, target, action, prompt)
+    local function Add(key, label, indent, current, target, action, prompt)
         local font = indent and FONT.body or FONT.strong
         local width = ROW_TEXT - (indent or 0)
         page.measure:SetFontObject(font)
         page.measure:SetWidth(width)
         page.measure:SetText(label)
-        local height = math.ceil(page.measure:GetStringHeight() or 0) + (meta and 27 or 14)
-        local item = { key = key, text = label, meta = meta, indent = indent or 0, current = current,
+        local height = math.ceil(page.measure:GetStringHeight() or 0) + 14
+        local item = { key = key, text = label, indent = indent or 0, current = current,
             height = math.max(30, height), font = font, action = action, prompt = prompt }
         rows[#rows + 1] = item
         if target then reveal = #rows end
         return item
     end
-    local first, last = Route.OutingRange(page.visits, page.visitIndex)
     for i, visit in ipairs(page.visits) do
         local current = i == page.visitIndex
-        local number = first and first < last and first <= i and i <= last and i - first + 1
-        Add(visit.key, Route.VisitLabel(visit, number), Time(visit.from), nil, current, visit == target,
+        local number = #page.visits > 1 and i
+        Add(visit.key, Timed(visit.from, Route.VisitLabel(visit, number)), nil, current, visit == target,
             function() SelectVisit(i) end, L["Show this visit"])
         if current then
             for k, moment in ipairs(visit.moments) do
                 local title = Route.MomentTitle(moment, page)
                 if title and title ~= "" then
                     local key = visit.key .. ":moment:" .. k
-                    page.momentRows[moment] = Add(key, title, Time(moment.t), 16, moment == page.moment,
+                    page.momentRows[moment] = Add(key, Timed(moment.t, title), 16, moment == page.moment,
                         moment == target, function() SelectVisit(i, moment) end, L["Show on the map"])
                 end
             end
@@ -191,7 +208,7 @@ local function Rows(target)
         rows, reveal = {}, nil
         for i = #page.dates, 1, -1 do
             local entry = page.dates[i]
-            Add("day:" .. entry.day, Format.DayLabel(entry.day, page.now), nil, nil, i == page.dateIndex,
+            Add("day:" .. entry.day, Format.DayLabel(entry.day, page.now), nil, i == page.dateIndex,
                 i == page.dateIndex, function() ShowDate(i) end, L["Show this day"])
         end
     end
@@ -201,8 +218,8 @@ end
 Draw = function(keep, view, centre, reveal)
     local visit = ActiveVisit()
     local hasDate = page.dateIndex ~= nil
+    local day = hasDate and Format.DayLabel(page.day, page.now)
     if hasDate then
-        local day = Format.DayLabel(page.day, page.now)
         page.date:SetText(page.browsing and L["Back to the map"] or day)
         local width = math.min(CONTENT.LEFT_W, page.date.label:GetUnboundedStringWidth() + 2)
         page.date.label:SetWidth(width)
@@ -230,7 +247,7 @@ Draw = function(keep, view, centre, reveal)
     local terrainAvailable = overview and page.adventure.terrainAvailable
         or (not overview and visit and page.plate.outingTerrainAvailable)
     LayoutHeading(terrainAvailable)
-    page.zone:SetText(overview and L["Outing map"] or visit and Zone(visit) or "")
+    page.zone:SetText(overview and day or visit and Timed(page.moment and page.moment.t or visit.from, Zone(visit)) or "")
     page.zone:SetShown(visit ~= nil)
     page.key:SetShown(visit ~= nil)
     page.fit:SetShown(visit ~= nil)
@@ -246,14 +263,14 @@ Draw = function(keep, view, centre, reveal)
     Pad.Refresh()
 end
 
-local function FitOuting(keepView)
+local function FitDay(keepView)
     if not page.separate then page.detail, page.moment = nil, nil end
     page.view = nil
     Draw(true)
     if not keepView and page.adventure and page.adventure:IsShown() then page.adventure:Fit() end
 end
 
-local function Browse()
+Browse = function()
     local view = Look()
     if not page.browsing then page.itineraryPos = page.list.pos end
     page.browsing = not page.browsing or nil
@@ -322,7 +339,7 @@ local function BuildRow(list)
     row.mark = row:CreateTexture(nil, "ARTWORK")
     row.mark:SetSize(2, 16)
     row.mark:SetColorTexture(unpack(Style.RUBRIC))
-    row.words, row.when = Style.Text(row, FONT.strong), Style.Text(row, FONT.faded)
+    row.words = Style.Text(row, FONT.strong)
     row.words:SetJustifyH("LEFT")
     row:SetScript("OnClick", function(self) if self.item then self.item.action() end end)
     return row
@@ -339,10 +356,6 @@ local function PaintRow(row, item)
     row.words:SetFontObject(item.font)
     row.words:SetText(item.text)
     row.words:SetTextColor(unpack(item.current and Style.RUBRIC or Style.INK_STRONG))
-    row.when:ClearAllPoints()
-    row.when:SetPoint("TOPLEFT", row.words, "BOTTOMLEFT", 0, -1)
-    row.when:SetText(item.meta or "")
-    row.when:SetShown(item.meta ~= nil)
 end
 
 local function Build(parent)
@@ -362,10 +375,10 @@ local function Build(parent)
     page.rubric:SetJustifyH("LEFT")
     page.earlier = Style.Link(parent, FONT.body, function() ShowDate(page.dateIndex - 1) end)
     page.earlier:SetPoint("TOPLEFT", CONTENT.LEFT_X, -NAV_TOP)
-    page.earlier:SetText(L["Earlier"])
+    page.earlier:SetText(L["Previous day"])
     page.later = Style.Link(parent, FONT.body, function() ShowDate(page.dateIndex + 1) end)
     page.later:SetPoint("TOPRIGHT", parent, "TOPLEFT", CONTENT.LEFT_X + CONTENT.LEFT_W - 2, -NAV_TOP)
-    page.later:SetText(L["Later"])
+    page.later:SetText(L["Next day"])
     local rule = Style.Rule(parent, CONTENT.LEFT_W)
     rule:SetPoint("TOPLEFT", CONTENT.LEFT_X, -RULE_TOP)
     local height = CONTENT.FOOT - LIST_TOP
@@ -404,9 +417,9 @@ local function Build(parent)
         end
     end)
     page.terrain:SetPoint("RIGHT", page.key, "LEFT", -HEADING_GAP, 0)
-    page.fit = Style.Link(right, FONT.body, function() FitOuting() end)
+    page.fit = Style.Link(right, FONT.body, function() FitDay() end)
     page.world = Style.Link(right, FONT.body, function()
-        Route.ShowOnWorldMap("map", page.visits, page.visitIndex, function() return page.visits end, SelectVisit)
+        Route.ShowOnWorldMap("map", page.visits, page.visitIndex, function() return page.visits end, SelectVisit, true)
     end)
     page.world:SetText(L["Show on world map"])
     page.read = Style.Link(right, FONT.strong, ReadOuting)
@@ -472,8 +485,8 @@ function scope.build(f)
         if link:IsShown() then f:Add(group, { key = key, frame = link, words = link.label, prompt = prompt }) end
     end
     Link("nav", "date", page.date, page.browsing and L["Back to the map"] or L["Choose a date"])
-    Link("nav", "earlier", page.earlier, L["Earlier"])
-    Link("nav", "later", page.later, L["Later"])
+    Link("nav", "earlier", page.earlier, page.earlier:GetText())
+    Link("nav", "later", page.later, page.later:GetText())
     for i, item in ipairs(page.list.data) do
         f:Add("itinerary", { key = item.key, index = i, press = item.action, prompt = item.prompt,
             available = function() return true end, enter = function() end, leave = function() end })
@@ -516,9 +529,8 @@ end
 
 function scope.back()
     if not page.browsing and page.detail and not page.separate then
-        local first, last = Route.OutingRange(page.visits, page.visitIndex)
-        if first and first < last then
-            FitOuting(true)
+        if #page.visits > 1 then
+            FitDay(true)
             if scope.focus then scope.focus:Focus("adventure:" .. page.visitIndex, "adventure") end
             return true
         end

@@ -205,7 +205,11 @@ end
 
 -- Time together (a session's ring): "Together for 1 h 5 min", when.
 function PersonText.TogetherTip(seconds, t, now)
-    local title = (seconds or 0) >= 60 and Fmt(L["Together for %s"], Format.Duration(seconds)) or L["Together"]
+    local title = L["Together"]
+    if seconds and seconds > 0 then
+        local duration = seconds < 60 and Fmt(L["%d s"], seconds) or Format.Duration(seconds)
+        title = Fmt(L["Together for %s"], duration)
+    end
     return title, { When(t, now) }
 end
 

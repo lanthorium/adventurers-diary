@@ -369,6 +369,12 @@ local function NewWidget(frameType, name, parent, template)
         assert(sublevel == nil or (sublevel >= -8 and sublevel <= 7), "Sublevel must be between -8 and 7")
         local child = NewWidget("Texture", n, self, t)
         child.recorded.layer, child.recorded.sublevel = layer, sublevel
+        if M.textureDesaturation then
+            function child:SetDesaturation(strength)
+                if M.rejectTextureDesaturation and strength ~= 0 then error("texture desaturation unavailable") end
+                self.recorded.calls.SetDesaturation = Pack(strength)
+            end
+        end
         return child
     end
     function w:CreateMaskTexture(n) return NewWidget("MaskTexture", n, self) end
@@ -532,7 +538,8 @@ local function NewWidget(frameType, name, parent, template)
             return 100000 + self.display
         end)
         for _, method in ipairs({ "SetFogColor", "SetFogNear", "SetFogFar", "SetFacing", "SetPortraitZoom",
-            "SetCamDistanceScale", "SetViewTranslation", "FreezeAnimation", "SetAnimation", "SetPaused", "SetLight" }) do
+            "SetCamDistanceScale", "SetViewTranslation", "FreezeAnimation", "SetAnimation", "SetPaused", "SetLight",
+            "SetDesaturation" }) do
             Record(method)
         end
         Record("HasAnimation", function(_, id) return id == 0 end)

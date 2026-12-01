@@ -46,6 +46,8 @@ worth reading whether you use an assistant or not.
 - `.impeccable.md` describes the look and feel of the book.
 - `Dev/` holds in-game debug tools (`/sd art`, `/sd journey`, `/sd testdata`).
   They load from the repository but are fenced out of releases.
+- [Artwork sources](Dev/ArtSources.md) lists the editable masters and links
+  to the book, board and weather rebuild instructions.
 
 ### Requirement IDs in comments
 

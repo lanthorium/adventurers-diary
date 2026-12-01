@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Installs a locally numbered build of Social Diary.
+Installs a locally numbered build of Adventurer's Diary.
 
 .DESCRIPTION
 Installs social_diary and its load-on-demand archive companion as siblings
@@ -35,13 +35,14 @@ $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $tocName = 'social_diary.toc'
 $archiveName = 'social_diary_archive'
 $archiveToc = "$archiveName.toc"
+$title = "Adventurer$([char]0x2019)s Diary"
 $versionLine = '^## Version:\s*(\S+)\s*$'
 
 function Get-Version($Lines) {
     $versions = @($Lines | ForEach-Object {
         if ($_ -match $versionLine) { $Matches[1] }
     })
-    if ($versions.Count -ne 1) { throw 'Expected one version in the Social Diary TOC.' }
+    if ($versions.Count -ne 1) { throw "Expected one version in the $title TOC." }
     return $versions[0]
 }
 
@@ -49,7 +50,7 @@ function Get-LoadList($Lines) {
     $Lines | Where-Object { $_ -match '^\s*[^#\s]' } | ForEach-Object { $_.Trim() }
 }
 
-function Get-InstalledToc($Directory, $Toc, $Title) {
+function Get-InstalledToc($Directory, $Toc, $Title, $LegacyTitle) {
     if (-not (Test-Path -LiteralPath $Directory)) { return }
 
     $file = Join-Path $Directory $Toc
@@ -59,7 +60,10 @@ function Get-InstalledToc($Directory, $Toc, $Title) {
         throw "Target must be an installed $Title addon: $Directory"
     }
     $lines = [IO.File]::ReadAllLines($file)
-    if (-not ($lines -match ('^## Title:\s*' + [regex]::Escape($Title) + '\s*$'))) {
+    $titles = @($lines | ForEach-Object {
+        if ($_ -match '^## Title:\s*(\S.*?)\s*$') { $Matches[1] }
+    })
+    if ($titles.Count -ne 1 -or $titles[0] -notin @($Title, $LegacyTitle)) {
         throw "The installed TOC does not identify $Title at $Directory"
     }
     $lines
@@ -118,7 +122,7 @@ $parent = (Resolve-Path -LiteralPath (Split-Path $Target -Parent)).Path
 $Target = Join-Path $parent 'social_diary'
 $archiveTarget = Join-Path $parent $archiveName
 $backups = Join-Path $parent '.social-diary-install-backups'
-if (-not $PSCmdlet.ShouldProcess($parent, 'Install and archive the next locally numbered Social Diary build')) {
+if (-not $PSCmdlet.ShouldProcess($parent, "Install and archive the next locally numbered $title build")) {
     return
 }
 
@@ -132,12 +136,12 @@ try {
     $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
 }
 catch [IO.IOException] {
-    throw "Could not lock the Social Diary installation at $lockPath. $($_.Exception.Message)"
+    throw "Could not lock the $title installation at $lockPath. $($_.Exception.Message)"
 }
 
 try {
-    $oldLines = @(Get-InstalledToc $Target $tocName 'Social Diary')
-    $oldArchiveLines = @(Get-InstalledToc $archiveTarget $archiveToc 'Social Diary Archive')
+    $oldLines = @(Get-InstalledToc $Target $tocName $title 'Social Diary')
+    $oldArchiveLines = @(Get-InstalledToc $archiveTarget $archiveToc "$title Archive" 'Social Diary Archive')
 
     $sourceLines = [IO.File]::ReadAllLines((Join-Path $repo $tocName))
     $upstream = Get-Version $sourceLines
@@ -236,7 +240,7 @@ try {
     $archiveLines = @([IO.File]::ReadAllLines((Join-Path $archiveStage $archiveToc)) | ForEach-Object {
         if ($_ -match $versionLine) { "## Version: $version" } else { $_ }
     })
-    if ((Get-Version $archiveLines) -ne $version) { throw 'Archive TOC version differs from Social Diary.' }
+    if ((Get-Version $archiveLines) -ne $version) { throw "Archive TOC version differs from $title." }
 
     $addons = @(
         @{
@@ -303,7 +307,7 @@ try {
         throw
     }
 
-    Write-Host "Installed Social Diary $version ($commit$dirty) with its archive companion in $parent"
+    Write-Host "Installed $title $version ($commit$dirty) with its archive companion in $parent"
     Write-Host "Release ZIP: $(Join-Path $completed $zipName)"
     if ($oldLines.Count) { Write-Host "Previous installation: $(Join-Path $completed 'previous')" }
     if ($oldArchiveLines.Count) { Write-Host "Previous archive companion: $(Join-Path $completed 'previous-archive')" }

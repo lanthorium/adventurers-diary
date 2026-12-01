@@ -196,3 +196,27 @@ sN.participants[P].near, sN.participants[P].zones = nil, nil
 ns.Touch()
 plate = PP.Pick(P)
 Eq(plate, nil, "an old session alone does not establish a shared place")
+
+Section("the person's plate: time together on the mark")
+
+Fresh()
+P = Person()
+local began = d0 - 13 * 60
+local participant = { since = d0, last = d0 + 25, seconds = 25, near = { { d0, d0 + 25 } } }
+ns.db.sessions = { short = { id = "short", me = SELF, source = "group", startedAt = began,
+    endedAt = d0 + 20 * 60, zones = {}, participants = { [P] = participant } } }
+
+local function TogetherTooltip()
+    ns.Touch()
+    local pick = PP.For(P)
+    local mark = ns.UI.PersonPlate.Moments(pick, ns.People.Stats(P))[1]
+    return mark.tip(mark, d0 + DAY)
+end
+
+local title, lines = TogetherTooltip()
+Eq(title, "Together for 25 s", "a short mark shows the participant's recorded duration")
+Eq(lines[1], "Yesterday at " .. date("%H:%M", began), "the mark still shows when the session began")
+participant.seconds = 5 * 60
+Eq(TogetherTooltip(), "Together for 5 min", "a longer mark still shows minutes")
+participant.seconds = 0
+Eq(TogetherTooltip(), "Together", "a mark with no recorded elapsed time gives only the date")

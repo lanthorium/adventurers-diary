@@ -76,6 +76,10 @@ try {
 
     $firstZip = Join-Path $backups '1.2.3-local.1/social_diary-1.2.3-local.1.zip'
     $firstHash = (Get-FileHash -LiteralPath $firstZip).Hash
+    $newTitle = "Adventurer$([char]0x2019)s Diary"
+    foreach ($toc in 'social_diary.toc', 'social_diary_archive/social_diary_archive.toc') {
+        Write-FixtureFile $toc ([IO.File]::ReadAllText((Join-Path $source $toc)).Replace('Social Diary', $newTitle))
+    }
     Write-FixtureFile 'Core/Addon.lua' '-- second revision'
     & $deploy -Target $target -WithDev
     Assert-ReleaseZip '1.2.3-local.2'
@@ -83,6 +87,9 @@ try {
     if ((Get-FileHash -LiteralPath $firstZip).Hash -ne $firstHash) { throw 'The first ZIP changed' }
     $previous = Join-Path $backups '1.2.3-local.2/previous/Core/Addon.lua'
     if ([IO.File]::ReadAllText($previous) -cne '-- first revision') { throw 'The previous install was not backed up' }
+
+    & $deploy -Target $target
+    Assert-ReleaseZip '1.2.3-local.3'
 
     Write-Host 'Deployment ZIP checks passed.'
 } finally {

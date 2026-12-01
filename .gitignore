@@ -5,7 +5,8 @@ __pycache__/
 # Images bloat history and agents write them all the time (renders, mockups).
 *.png
 
-# Private Stormwind reference pages included only in local installations.
+# Local art masters and private Cartography textures.
+/Dev/ArtSources/
 /Art/Cartography/
 
 # The design trail (PRD, plans, research, mockups) stays local. Only the

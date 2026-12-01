@@ -7,6 +7,7 @@ local Route, MapArt, Plate = UI.YourDiary.RouteMap, UI.MapArt, UI.JourneyPlate
 local Pool, Pad, Format, Trail = UI.Pool, UI.Pad, UI.Format, UI.InkTrail
 local Cartography, Store = UI.Cartography, ns.Cartography.Store
 local PIN, PADDING, ZOOM = 23, 36, 1.35
+local TIME_GAP, TIME_PAD, TIME_HEIGHT = 2, 4, 17
 local DETAIL_SHARE, DETAIL_PIXELS = 0.25, 48
 -- Keep the crop wide enough to subtract nearby map coordinates accurately.
 local PRECISION_SCALE = 2 ^ 24
@@ -319,20 +320,28 @@ local function Wheel(view, delta)
     view:Zoom(delta, cx and x - cx, cy and cy - y)
 end
 
-local function NewPin(view)
+local function NewPin(view, timed)
     local pin = CreateFrame("Button", nil, view.ink)
     pin:EnableMouseWheel(true)
     pin:SetScript("OnMouseWheel", function(_, delta) Wheel(view, delta) end)
     pin:SetScript("OnClick", function() view.select(pin.record.index) end)
     pin.paper = pin:CreateTexture(nil, "BACKGROUND")
-    pin.paper:SetAllPoints()
     Style.Disc(pin.paper, 0.95, 0.88, 0.69, 1)
     pin.fill = pin:CreateTexture(nil, "ARTWORK")
     local hover = pin:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints()
+    Place(pin.paper, pin, 0, 0, PIN, PIN)
+    Place(hover, pin, 0, 0, PIN, PIN)
     Style.Disc(hover, 1, 0.94, 0.71, 0.22)
     pin.number = Style.Text(pin, Style.FONT.small)
-    pin.number:SetPoint("CENTER")
+    pin.number:SetPoint("CENTER", pin, "TOPLEFT", PIN / 2, -PIN / 2)
+    if timed then
+        pin.timePaper = pin:CreateTexture(nil, "ARTWORK")
+        pin.timePaper:SetColorTexture(0.94, 0.85, 0.65, 0.94)
+        pin.timePaper:Show()
+        pin.time = Style.Text(pin, Style.FONT.small)
+        pin.time:SetPoint("CENTER", pin.timePaper)
+        pin.time:Show()
+    end
     Style.Tooltip(pin, function(self)
         return Style.TipList(self.record.name, { Format.Clock(self.record.from) })
     end)
@@ -341,15 +350,18 @@ end
 
 -- When visits share an arrival spot, give each pin room and a short stem
 -- back to the recorded point. The itinerary also reaches off-screen stops.
-local function PinPlace(occupied, x, y, w, h)
+local function PinPlace(occupied, x, y, w, h, width)
     local step = PIN + 2
+    local half = PIN / 2
+    if width > PIN then x = Clamp(x, half, w + half - width) end
     local function Try(dx, dy)
         local u, v = x + dx * step, y + dy * step
-        if u < PIN / 2 or u > w - PIN / 2 or v < PIN / 2 or v > h - PIN / 2 then return end
+        local left, right = u - half, u - half + width
+        if left < 0 or right > w or v < half or v > h - half then return end
         for _, prior in ipairs(occupied) do
-            if math.abs(prior[1] - u) < PIN + 1 and math.abs(prior[2] - v) < PIN + 1 then return end
+            if left < prior[2] + 1 and right > prior[1] - 1 and math.abs(prior[3] - v) < PIN + 1 then return end
         end
-        occupied[#occupied + 1] = { u, v }
+        occupied[#occupied + 1] = { left, right, v }
         return u, v
     end
     local u, v = Try(0, -1)
@@ -401,13 +413,14 @@ local function Paint(view)
         if visible[i] then Ink(view, record, window, At, selected, 1 / shown) end
         local pin = view.pins[i]
         local u, v, x, y
+        local width = record.timeWidth and PIN + TIME_GAP + record.timeWidth or PIN
         if record.x then
             x, y = At(record.x, record.y)
-            if x >= 0 and x <= w and y >= 0 and y <= h then u, v = PinPlace(occupied, x, y, w, h) end
+            if x >= 0 and x <= w and y >= 0 and y <= h then u, v = PinPlace(occupied, x, y, w, h, width) end
         end
         if u then
             if not pin then
-                pin = NewPin(view)
+                pin = NewPin(view, record.clock ~= nil)
                 view.pins[i], changed = pin, true
             end
             pin:SetFrameLevel(view.ink:GetFrameLevel() + 1)
@@ -420,9 +433,14 @@ local function Paint(view)
                 pin.paper:SetShown(not pin.native)
                 pin.number:SetTextColor(Style.MapPinText(selected, pin.native))
             end
-            Place(pin, view, u - PIN / 2, v - PIN / 2, PIN, PIN)
+            Place(pin, view, u - PIN / 2, v - PIN / 2, width, PIN)
             local inset = pin.native and 0 or 1
             Place(pin.fill, pin, inset, inset, PIN - 2 * inset, PIN - 2 * inset)
+            if record.clock then
+                Place(pin.timePaper, pin, PIN + TIME_GAP, (PIN - TIME_HEIGHT) / 2, record.timeWidth, TIME_HEIGHT)
+                pin.time:SetText(record.clock)
+                pin.time:SetTextColor(unpack(selected and Style.RUBRIC or INK))
+            end
             Leader(view, x, y, u, v, colour)
         end
         if pin then
@@ -581,8 +599,9 @@ local function New(parent)
     return view
 end
 
-function Route.DrawAdventure(page, visits, index, slot, selectVisit)
+function Route.DrawAdventure(page, visits, index, slot, selectVisit, day)
     local first, last = Route.OutingRange(visits, index)
+    if day then first, last = 1, #visits end
     local geography = first and first < last and Route.Geography(visits, first, last)
     local records, regions, bounds
     if geography then records, regions, bounds = Project(geography, visits, first, last) end
@@ -592,9 +611,20 @@ function Route.DrawAdventure(page, visits, index, slot, selectVisit)
     end
     local view = page.adventure or New(page.right)
     page.adventure = view
+    if day then
+        if not view.clockMeasure then
+            view.clockMeasure = Style.Text(view, Style.FONT.small)
+            view.clockMeasure:Hide()
+        end
+        for _, record in ipairs(records) do
+            record.clock = Format.Clock(record.from)
+            view.clockMeasure:SetText(record.clock)
+            record.timeWidth = math.ceil(view.clockMeasure:GetUnboundedStringWidth()) + 2 * TIME_PAD
+        end
+    end
     view.onOutingArtwork = nil
     local visit = visits[first]
-    local start = visit.outing and visit.outing.from or visit.from
+    local start = day or visit.outing and visit.outing.from or visit.from
     local keep = view.start == start and view.geography and view.geography.mapID == geography.mapID
         and view.firstMapID == visit.mapID
     view.geography, view.first, view.last, view.index, view.select = geography, first, last, index, selectVisit

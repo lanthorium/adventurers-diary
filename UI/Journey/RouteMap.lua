@@ -505,9 +505,10 @@ function RouteMap.OutingRange(visits, index)
     return first, last
 end
 
-function RouteMap.Key(visits, index, overview)
+function RouteMap.Key(visits, index, overview, day)
     local first, last = index, index
     if overview then first, last = RouteMap.OutingRange(visits, index) end
+    if overview and day then first, last = 1, #visits end
     local hasRoad, hasStop, hasNote = false, false, false
     for i = first, last do
         local visit = visits[i]
@@ -549,9 +550,10 @@ local function VisitLandmarks(visit)
     return Fmt(L["Stops at %1$s and %2$s"], first, last)
 end
 
-function RouteMap.ShowOnWorldMap(view, visits, index, currentVisits, select)
+function RouteMap.ShowOnWorldMap(view, visits, index, currentVisits, select, day)
     local first, last = RouteMap.OutingRange(visits, index)
     if not first then return end
+    if day then first, last = 1, #visits end
     local owner, book, generation = ns.ownGUID, ns.db, ns.wipeGeneration
     local function OnStop(i)
         if owner ~= ns.ownGUID or book ~= ns.db or generation ~= ns.wipeGeneration then return end

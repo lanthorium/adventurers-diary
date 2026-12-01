@@ -5,8 +5,8 @@ cloth, tobacco leather and squared brass. Horde uses oxblood hide, rawhide ties
 and hammered iron. Each decade adds a repair and retains the earlier work.
 The two boards use the same nine-slice layout as the original journal.
 
-The approved source archive is `diary-faction-board-textures.zip` in the
-`diary-faction-boards` visualization output from 29 November 2026. Its SHA-256 is
+The approved source archive is
+`Dev/ArtSources/boards/diary-faction-board-textures.zip`. Its SHA-256 is
 `627b90f067ab38b3235bfd99827dee14cb2ba34386c799947b682d771b0a3641`.
 It contains the four individually generated 1774 by 887 source paintings and
 the fourteen registered stage PNGs. Its `compose_boards.py` can recreate those
@@ -32,10 +32,9 @@ future edits. [ImageMagick's DDS encoder](https://github.com/ImageMagick/ImageMa
 
 The journal applies the shared `Art/Journal/board-outline.tga` alpha mask to
 all nine slices, including the neutral fallback. Its four curves follow the
-painted shoulders in the journal's 928 × 624 layout. Run the weather baker
-described in [DiaryWeather.md](DiaryWeather.md) to regenerate the outline.
-The same baker clips the cover weather coats and settled droplets to that
-silhouette.
+painted shoulders in the journal's 928 × 624 layout. Run
+`python Dev/bake_diary_weather.py` to regenerate the outline. The cover
+weather bakers use the same silhouette. See [DiaryWeather.md](DiaryWeather.md).
 
 Run `python Dev/bake_diary_close.py` to regenerate the diary's close fitting.
 It writes `Art/Journal/journal-close.tga` with four 64 × 64 cells for normal,
