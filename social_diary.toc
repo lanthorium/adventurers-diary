@@ -621,6 +621,7 @@ Features/Classes/Hunter/Card.lua
 Features/Classes/Hunter/Capture.lua
 
 Capture/Menus.lua
+Capture/Portraits.lua
 Capture/Group.lua
 Capture/Instances.lua
 Features/CreatureHistory/Capture.lua

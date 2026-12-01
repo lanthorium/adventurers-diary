@@ -1,0 +1,174 @@
+-- The client's rendered player portraits are session resources. Keep the
+-- first clear view by GUID so a reused unit token cannot change the face.
+local _, ns = ...
+local Portraits = {}
+ns.PersonPortraits = Portraits
+
+local SIZE, CAPACITY = 64, 32
+local VISIBLE = { visible = true }
+local DIRECT = { "target", "focus", "mouseover" }
+local portraits, order, nextSlot = {}, {}, 1
+local bindings = setmetatable({}, { __mode = "k" })
+local live = setmetatable({}, { __mode = "k" })
+local camera, source
+
+local function MakeCamera()
+    local frame = CreateFrame("OffScreenFrame", nil, UIParent)
+    frame:SetSize(SIZE, SIZE)
+    frame:SetPoint("TOPLEFT")
+    frame:SetMaxSnapshots(CAPACITY)
+    local texture = frame:CreateTexture(nil, "ARTWORK")
+    texture:SetAllPoints(frame)
+    texture:Show()
+    frame:Show()
+    return frame, texture
+end
+
+local function Snapshot(guid)
+    local entry = portraits[guid]
+    if not entry then return nil end
+    local ok, valid = pcall(camera.IsSnapshotValid, camera, entry.id)
+    if ok and ns.Plain(valid) == true then return entry.id end
+    portraits[guid] = nil
+end
+
+local function Ready(unit, guid)
+    return ns.PlayerGUIDFromUnit(unit, VISIBLE) == guid
+        and (not IsUnitModelReadyForUI or ns.Plain(IsUnitModelReadyForUI(unit)) == true)
+end
+
+local function Draw(texture, unit)
+    if type(SetPortraitTexture) ~= "function" then return false end
+    texture:SetTexture(nil)
+    texture:SetTexCoord(0, 1, 0, 1)
+    local ok = pcall(SetPortraitTexture, texture, unit, true)
+    return ok and (not texture.IsObjectLoaded or ns.Plain(texture:IsObjectLoaded()) == true)
+end
+
+local function Show(texture, id, unit)
+    local shown
+    if id then
+        texture:SetTexCoord(0, 1, 0, 1)
+        local ok, applied = pcall(camera.ApplySnapshot, camera, texture, id)
+        shown = ok and ns.Plain(applied) == true
+    end
+    live[texture] = nil
+    if not shown and unit then
+        shown = Draw(texture, unit)
+        if shown then live[texture] = unit end
+    end
+    if not shown then texture:SetTexture(nil) end
+    texture:SetShown(shown == true)
+    texture.stock:SetShown(shown ~= true)
+    return shown == true
+end
+
+local function Refresh(guid, id, unit)
+    for texture, who in pairs(bindings) do
+        if who == guid then Show(texture, id, unit) end
+    end
+end
+
+local function Capture(unit, guid)
+    if camera == false then return nil end
+    if camera == nil then
+        local ok, frame, texture = pcall(MakeCamera)
+        camera, source = ok and frame or false, texture
+        if not camera then return end
+    end
+    if not Draw(source, unit) then return end
+    local ok, id = pcall(camera.TakeSnapshot, camera)
+    id = ok and ns.Plain(id) or nil
+    if type(id) ~= "number" then return end
+
+    local old = order[nextSlot]
+    if old and portraits[old.guid] == old then
+        portraits[old.guid] = nil
+        Refresh(old.guid)
+    end
+    local entry = { guid = guid, id = id }
+    portraits[guid], order[nextSlot] = entry, entry
+    nextSlot = nextSlot % CAPACITY + 1
+    return id
+end
+
+function Portraits.Observe(unit, guid)
+    if type(SetPortraitTexture) ~= "function" or not guid or Snapshot(guid) or not Ready(unit, guid) then return end
+    Refresh(guid, Capture(unit, guid), unit)
+end
+
+local function FindUnit(guid)
+    local found = UnitTokenFromGUID and ns.Plain(UnitTokenFromGUID(guid))
+    if type(found) == "string" and Ready(found, guid) then return found end
+    local function Match(unit)
+        if Ready(unit, guid) then return unit end
+    end
+    return ns.Units.Each(DIRECT, Match) or ns.Units.Each(ns.Units.Group(), Match)
+        or ns.Units.Each(ns.Units.Plates, Match)
+end
+
+function Portraits.Bind(texture, guid)
+    guid = ns.SafeGUID(guid)
+    bindings[texture] = guid
+    local id = guid and Snapshot(guid)
+    if id and Show(texture, id) then return end
+    local unit = guid and type(SetPortraitTexture) == "function" and FindUnit(guid)
+    if unit and not id then id = Capture(unit, guid) end
+    Show(texture, id, unit)
+end
+
+ns.On("UNIT_PORTRAIT_UPDATE", function(_, unit)
+    if not ns.ownGUID or type(SetPortraitTexture) ~= "function" then return end
+    unit = ns.Plain(unit)
+    if type(unit) ~= "string" then return end
+    local guid = ns.PlayerGUIDFromUnit(unit, VISIBLE)
+    if not guid then return end
+    if ns.Diary.IsDiary(guid) then
+        Portraits.Observe(unit, guid)
+    elseif not Snapshot(guid) and Ready(unit, guid) then
+        Refresh(guid, nil, unit)
+    end
+end)
+
+-- A live fallback borrows a unit token. Drop it before the token can name
+-- someone else, even if the portrait widget stays open.
+local function CheckLive()
+    for texture, unit in pairs(live) do
+        if ns.PlayerGUIDFromUnit(unit, VISIBLE) ~= bindings[texture] then Show(texture) end
+    end
+end
+
+for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UPDATE_MOUSEOVER_UNIT", "GROUP_ROSTER_UPDATE" }) do
+    ns.On(event, CheckLive)
+end
+
+ns.On("NAME_PLATE_UNIT_REMOVED", function(_, unit)
+    unit = ns.Plain(unit)
+    for texture, token in pairs(live) do
+        if unit == token then Show(texture) end
+    end
+end)
+
+ns.On("PLAYER_LEAVING_WORLD", function()
+    for texture in pairs(live) do Show(texture) end
+end)
+
+ns.RegisterStore("person portraits", function(guid)
+    if guid then
+        portraits[guid] = nil
+        for i = 1, CAPACITY do
+            if order[i] and order[i].guid == guid then order[i] = nil end
+        end
+    else
+        wipe(portraits)
+        wipe(order)
+        nextSlot = 1
+        if camera then pcall(camera.Flush, camera) end
+    end
+    for texture, who in pairs(bindings) do
+        if not guid or who == guid then
+            bindings[texture] = nil
+            Show(texture)
+        end
+    end
+end)

@@ -48,6 +48,7 @@ local function Check(unit)
     local last = seen[guid]
     seen[guid] = now
     ns.Characters.Seen(guid)
+    ns.PersonPortraits.Observe(unit, guid)
     ns.Fire("SD_REUNION", guid, "nearby", last and now - last <= ENCOUNTER_GAP and CONTINUING or nil)
     ns.GearCapture.Consider(unit, guid)
 end
@@ -67,6 +68,7 @@ function Nearby.ScanGroup()
         if guid then
             seen[guid] = now
             ns.Characters.Seen(guid)
+            ns.PersonPortraits.Observe(unit, guid)
         end
     end)
 

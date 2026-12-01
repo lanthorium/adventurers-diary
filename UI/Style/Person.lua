@@ -30,12 +30,13 @@ local function RoundFrame(frame, size, rings, zoom)
     local pad = rings[#rings][1] + 1
     local inner = size - 2 * pad
     local icon = frame:CreateTexture(nil, "ARTWORK")
+    local mask
     if circle and frame.CreateMaskTexture then
         local overhang = (inner * zoom - inner) / 2
         icon:SetPoint("TOPLEFT", pad - overhang, -pad + overhang)
         icon:SetPoint("BOTTOMRIGHT", -pad + overhang, pad - overhang)
 
-        local mask = frame:CreateMaskTexture()
+        mask = frame:CreateMaskTexture()
         mask:SetTexture(circle, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         mask:SetPoint("TOPLEFT", pad, -pad)
         mask:SetPoint("BOTTOMRIGHT", -pad, pad)
@@ -44,23 +45,41 @@ local function RoundFrame(frame, size, rings, zoom)
         icon:SetPoint("TOPLEFT", pad, -pad)
         icon:SetPoint("BOTTOMRIGHT", -pad, pad)
     end
-    return icon
+    return icon, mask
 end
 
--- A round, gold-trimmed portrait: the person's race icon, else class icon.
--- The race icons carry their own rounded frame and padding, hence the zoom.
+-- The native headshot fills the opening. The stock art is zoomed separately
+-- to crop its baked-in borders.
+function Style.PersonFace(parent, stock, mask, sublevel)
+    if not mask then return nil end
+    local face = parent:CreateTexture(nil, "ARTWORK", nil, sublevel)
+    face:SetAllPoints(mask)
+    face:AddMaskTexture(mask)
+    face.stock = stock
+    face:Hide()
+    return face
+end
+
+function Style.SetPersonIcon(stock, face, record)
+    if not (Style.SetRaceIcon(stock, record) or Style.SetClassIcon(stock, record and record.class)) then
+        Style.SetTexture(stock, "book", 0.3, 0.22, 0.12, 1)
+        stock:SetTexCoord(unpack(Style.ICON_CROP))
+    end
+    if face then ns.PersonPortraits.Bind(face, record and record.guid) end
+end
+
+-- A round, gold-trimmed portrait with stock art when no face is available.
 function Style.Portrait(parent, size)
     local portrait = CreateFrame("Frame", nil, parent)
     portrait:SetSize(size, size)
-    portrait.icon = RoundFrame(portrait, size, {
+    local icon, mask = RoundFrame(portrait, size, {
         { 0, { 0, 0, 0 } }, { 2, { 0.72, 0.58, 0.33 } }, { 4, { 0, 0, 0 } }, { 5, { 0.22, 0.15, 0.08 } },
     }, PORTRAIT_ZOOM)
+    portrait.icon = icon
+    portrait.face = Style.PersonFace(portrait, icon, mask, 1)
 
     function portrait:SetCharacter(record)
-        if Style.SetRaceIcon(self.icon, record) then return end
-        if Style.SetClassIcon(self.icon, record and record.class) then return end
-        Style.SetTexture(self.icon, "book", 0.3, 0.22, 0.12, 1)
-        self.icon:SetTexCoord(unpack(Style.ICON_CROP))
+        Style.SetPersonIcon(self.icon, self.face, record)
     end
 
     return portrait

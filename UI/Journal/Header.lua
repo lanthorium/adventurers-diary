@@ -170,6 +170,7 @@ function Header.New(p, list)
         h.mask:SetTexture(circle, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         h.icon:AddMaskTexture(h.mask)
     end
+    h.face = Style.PersonFace(sheet, h.icon, h.mask, 5)
 
     -- The writing: the name whole, what the arc measures with, its letters.
     h.name = Style.Text(sheet, FONT.personName)
@@ -316,10 +317,7 @@ function Header.New(p, list)
     -- written: mixed case), the `who` line and the diary `entry`'s tags;
     -- `editing`, the tags put away for the form.
     function h:Set(record, name, who, entry, editing)
-        if not (Style.SetRaceIcon(self.icon, record) or Style.SetClassIcon(self.icon, record and record.class)) then
-            Style.SetTexture(self.icon, "book", 0.3, 0.22, 0.12, 1)
-            self.icon:SetTexCoord(unpack(Style.ICON_CROP))
-        end
+        Style.SetPersonIcon(self.icon, self.face, record)
 
         self.editing = editing
         Mount(self, editing and p or list)

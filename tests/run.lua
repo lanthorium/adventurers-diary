@@ -174,6 +174,7 @@ local FILES = {
     "together_links",
     "person_plate",
     "person_page",
+    "person_portraits",
     "glimpse",
     "instances",
     "dungeons",
