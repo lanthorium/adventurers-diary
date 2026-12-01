@@ -12,9 +12,21 @@ local ITEM_RETRY = 0.5
 local VISIBLE = { visible = true }
 
 local pending, notifying, nextRequest
+local wearCandidates, observeWear
+local lastWearCheck = setmetatable({}, { __mode = "k" })
 local canInspect = type(CanInspect) == "function" and type(NotifyInspect) == "function"
     and type(GetInventoryItemLink) == "function" and type(ClearInspectPlayer) == "function"
     and type(hooksecurefunc) == "function"
+
+-- A feature can request a narrow check for particular equipped items. The
+-- shared inspect channel still owns scheduling and range validation.
+function Capture.RegisterWearObserver(candidates, observe)
+    wearCandidates, observeWear = candidates, observe
+end
+
+local function Wanted(guid)
+    if wearCandidates then return wearCandidates(guid) end
+end
 
 local function InspectOpen()
     return InspectFrame and InspectFrame:IsShown()
@@ -66,6 +78,10 @@ end
 function Capture.Consider(unit, guid)
     local now = ns.Now()
     if not MayRequest(now) then return end
+    local wanted = Wanted(guid)
+    if not (ns.Diary.IsDiary(guid) or wanted) then return end
+    local last = wanted and lastWearCheck[wanted]
+    if last and now - last < RECHECK_SECONDS then return end
     local history = History.ForPerson(guid)
     if history and now - history[#history].lastSeen < RECHECK_SECONDS then return end
     if ns.Plain(CanInspect(unit)) ~= true then return end
@@ -78,11 +94,11 @@ function Capture.Consider(unit, guid)
     return true
 end
 
--- Revisit visible diary characters on the existing nearby scan. This picks up
--- someone who came into view while another request was using the channel.
+-- Revisit visible diary characters and known recipients on the nearby scan.
+-- This picks up someone who came into view while the channel was busy.
 local scanCursor = 1
 function Capture.ScanVisible()
-    if not MayRequest(ns.Now()) or ns.Diary.Count() == 0 then return end
+    if not MayRequest(ns.Now()) or (ns.Diary.Count() == 0 and not Wanted()) then return end
     local tokens = { "target", "focus", "mouseover" }
     for _, unit in ipairs(ns.Units.Group()) do tokens[#tokens + 1] = unit end
     for _, unit in ipairs(ns.Units.Plates) do tokens[#tokens + 1] = unit end
@@ -92,7 +108,7 @@ function Capture.ScanVisible()
         local index = (scanCursor + offset - 1) % #tokens + 1
         local unit = tokens[index]
         local guid = ns.PlayerGUIDFromUnit(unit, VISIBLE)
-        if guid and ns.Diary.IsDiary(guid) and Capture.Consider(unit, guid) then
+        if guid and Capture.Consider(unit, guid) then
             scanCursor = index + 1
             return
         end
@@ -109,18 +125,38 @@ if canInspect then
     end)
     hooksecurefunc("ClearInspectPlayer", function() pending = nil end)
 
+    local function ObserveWorn(unit, person, wanted, items)
+        if ns.PlayerGUIDFromUnit(unit, VISIBLE) ~= person then return end
+        lastWearCheck[wanted] = ns.Now()
+        for slot, item in pairs(items) do
+            local id = tonumber(item.link:match("|Hitem:(%d+)"))
+            if id and wanted[id] then
+                local copy
+                if C_TooltipInfo and C_TooltipInfo.GetInventoryItem then
+                    local ok, info = pcall(C_TooltipInfo.GetInventoryItem, unit, slot)
+                    info = ok and ns.Plain(info)
+                    local guid = type(info) == "table" and ns.Plain(info.guid)
+                    if type(guid) == "string" and guid:match("^Item%-%w[%w%-]*$") then copy = guid end
+                end
+                observeWear(person, copy, item.link)
+            end
+        end
+    end
+
     local function Complete(request, retry)
         if pending ~= request then return end
-        if InCombat() or not ns.Diary.IsDiary(request.guid)
-            or ns.PlayerGUIDFromUnit(request.unit) ~= request.guid then
+        local diary = ns.Diary.IsDiary(request.guid)
+        local wanted = Wanted(request.guid)
+        if InCombat() or not (diary or wanted) or ns.PlayerGUIDFromUnit(request.unit) ~= request.guid then
             Stop(request)
             return
         end
 
         local items = ReadItems(request.unit)
         if items then
+            if wanted then ObserveWorn(request.unit, request.guid, wanted, items) end
             Stop(request)
-            History.Record(request.guid, items)
+            if diary then History.Record(request.guid, items) end
         elseif retry then
             ns.After(ITEM_RETRY, function() Complete(request, false) end)
         else

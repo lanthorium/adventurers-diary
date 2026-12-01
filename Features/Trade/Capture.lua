@@ -181,6 +181,7 @@ local function Commit()
     -- For whoever cares what was received from whom (SD_TRADE_COMPLETED,
     -- Core/Events.lua), as the trade is stored.
     ns.Fire("SD_TRADE_COMPLETED", guid, c.received, row, next(accepted) and accepted or nil)
+    ns.AutoAdd.Traded(guid, row)
     ns.Debug("trade completed with %s: gave %d item(s) and %dc, got %d item(s) and %dc (%s)",
         ns.Characters.FullName(guid) or guid, c.given and #c.given or 0, c.moneyGiven or 0,
         c.received and #c.received or 0, c.moneyReceived or 0,

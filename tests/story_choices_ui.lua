@@ -60,12 +60,42 @@ for i, row in ipairs(page.items) do
 end
 Manage()
 Check(not Choice("Tell “"), "the alternative stories open only on request")
+local measuredHeight = page.measure.GetStringHeight
+function page.measure:GetStringHeight()
+    local font = self.recorded.calls.SetFontObject[1]
+    if font == ns.Style.FONT.reading and self:GetText():find("The Quiet Watch", 1, true) then
+        return measuredHeight(self) + 32
+    end
+    return measuredHeight(self)
+end
 Click("Edit this passage")
+local function Checklist()
+    local keys = {}
+    for _, row in ipairs(page.items) do
+        if row.storyCheck then keys[#keys + 1] = row.chapterKey end
+    end
+    return table.concat(keys, "|")
+end
+local checklist = Checklist()
+Check(checklist ~= "", "editing shows a checklist of the passage's stories")
+local function Visibility(fragment, checked)
+    local item, index = Choice(fragment)
+    local row = page.entries:RowOf(index)
+    Check(row and row.storyTick:IsShown() and item.storyChecked == checked, "the visibility row shows its box and state")
+    return item, row.recorded.points[1].args[2]
+end
 Click("Tell “The Quiet Watch”")
 Check(Tells("The Quiet Watch"), "the chosen story becomes the prose on the open page")
-Click("Edit this passage")
+Eq(Checklist(), checklist, "choosing a story leaves the checklist open and in order")
+local on, visibleY = Visibility("Hide “The Quiet Watch”", true)
 Click("Hide “The Quiet Watch”")
 Check(not Tells("The Quiet Watch"), "hiding immediately changes the chapter")
+Eq(Checklist(), checklist, "hiding a story keeps its row in place")
+local off, restoredY = Visibility("Restore “The Quiet Watch”", false)
+Eq(off.height, on.height, "the same checklist row height accommodates either action")
+Eq(restoredY, visibleY, "the clicked checkbox stays at the same place on screen when the prose changes height")
+page.measure.GetStringHeight = measuredHeight
+Click("Done")
 local function Details()
     for _, row in ipairs(Diary.EntryItems(page.recap, page.now, page.fights)) do
         if row.chapterKey == "outing-details" then row.action(); return end
@@ -112,6 +142,7 @@ Manage()
 Click("Edit this passage")
 Click("Restore “The Quiet Watch”")
 Check(Tells("The Quiet Watch"), "the hidden story can be found and restored later")
+Click("Done")
 
 mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
 mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
@@ -132,9 +163,14 @@ Check(Tells("The Quiet Watch"), "browsing and backing out preserves the choice")
 Press("PAD1")
 Check(focus:Focus(assert(Choice("Use the diary’s choice")).chapterKey, "left"), "the saved selection can be cleared")
 Press("PAD1")
-Eq(focus:Current().key, anchor, "choosing the automatic account keeps the passage in focus")
-Click("Edit this passage")
-Check(not Choice("Use the diary’s choice"), "automatic selection clears the explicit preference")
+Eq(focus:Current().key, anchor, "clearing an action returns focus to the passage")
+Check(not Choice("Use the diary’s choice") and Checklist() ~= "", "automatic selection leaves the checklist open")
+local quiet = assert(Choice("Hide “The Quiet Watch”"))
+Check(focus:Focus(quiet.chapterKey, "left"), "the gamepad reaches a visibility checkbox")
+Press("PAD1")
+Eq(focus:Current().key, quiet.chapterKey, "the gamepad stays on the checkbox after hiding its story")
+Press("PAD1")
+Eq(focus:Current().key, quiet.chapterKey, "the gamepad stays on the checkbox after restoring its story")
 
 T.Section("removing the last story leaves a way to recover it")
 Click("Done")
@@ -142,12 +178,11 @@ local first = Tells("The Lost Courier") and "The Lost Courier" or "The Quiet Wat
 local second = first == "The Lost Courier" and "The Quiet Watch" or "The Lost Courier"
 Click("Edit this passage")
 Click("Hide “" .. first .. "”")
-Click("Edit this passage")
 Click("Hide “" .. second .. "”")
 Check(not Tells("The Lost Courier") and not Tells("The Quiet Watch"), "the passage can have every story hidden")
-Click("Edit this passage")
 Click("Restore “" .. first .. "”")
 Check(Tells(first), "a hidden chapter retains its restore action")
+Click("Done")
 Press("PAD2")
 Check(page.readHistory and not page.readHistory.manage, "Back returns to the History list")
 Eq(focus:Current().key, "memory:manage-page", "Back restores focus to the management link")
@@ -261,7 +296,6 @@ Check(cast.recovered == nil, "the player choice keeps the captured cast record i
 local remaining = ns.PublishedBook.Draft(ns.ownGUID, castKey)
 Check(remaining and #remaining.parts == 1 and remaining.parts[1] == draft.parts[2],
     "the unrelated passage retains its saved draft")
-Click("Edit this passage")
 Click("Clear resurrection confirmation for Alda Reed")
 Check(Tells(observed) and not Copy():find(confirmed, 1, true), "clearing the confirmation restores the recorded cast")
 
@@ -277,6 +311,5 @@ Check(focus:Focus(confirmRow.chapterKey, "left"), "the controller can reach the 
 Press("PAD1")
 Eq(focus:Current().key, confirmRow.storyAnchor, "confirming returns focus to the original passage")
 Check(Copy():find(confirmed, 1, true), "the explicit choice updates published Copy")
-Click("Edit this passage")
 Click("Clear resurrection confirmation for Alda Reed")
 Check(not Copy():find(confirmed, 1, true), "clearing the choice also updates published Copy")

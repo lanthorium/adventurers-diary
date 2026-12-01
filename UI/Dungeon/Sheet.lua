@@ -235,9 +235,12 @@ local function Placer(view, K)
             return text
         end),
         hit = ns.UI.Pool.New(function()
-            local hit = CreateFrame("Frame", nil, hits)
+            local hit = CreateFrame("Button", nil, hits)
             hit:EnableMouse(true)
             Style.Tooltip(hit, function(self) return self.tip end, "ANCHOR_RIGHT")
+            hit:SetScript("OnClick", function(self)
+                if self.pin then self.pin() end
+            end)
             return hit
         end),
     }
@@ -343,11 +346,36 @@ local function Placer(view, K)
     -- (`what` it marks, "boss", "cross", "level", "find" or "door", kept on
     -- the square with its middle, `padAt`: the pad walks the marks by them,
     -- UI/Dungeon/Pad.lua)
-    function P.Hit(pool, x, y, size, tip, what)
+    function P.Hit(pool, x, y, size, tip, what, pin)
         local hit = pool:Next()
         K.PlaceButton(hit, x - size / 2, y - size / 2, size, size)
-        hit.tip, hit.what = tip, what
+        hit.tip, hit.what, hit.pin = tip, what, pin
         return hit
+    end
+
+    function P.Pin(visit, boss, name, at)
+        local me = visit.me
+        local function ReadingRun()
+            local open = ns.UI.Journal.visit
+            return open and open.from == "journey" and open.id == visit.id
+                and ns.history.instances and ns.history.instances[visit.id] == visit
+        end
+        if not (me and me == ns.ownGUID and visit.id and visit.startedAt and ReadingRun()) then return end
+        local ref = boss.id and tostring(boss.id) or ns.Dungeons.Norm(boss.name)
+        if not ref then return end
+        ref = ("dungeon-boss:%s:%s"):format(visit.id, ref)
+        local note = ns.JournalMemories.GetEncounterNote(me, ref)
+        if ns.dbReadOnly then return nil, note end
+        at = at or visit.startedAt
+        if visit.endedAt and at >= visit.endedAt then at = math.max(visit.startedAt, visit.endedAt - 1) end
+        local function Available() return not ns.dbReadOnly and ReadingRun() end
+        return function()
+            if not (view:IsShown() and view.visit == visit and Available()) or (view.way and view.way.drawing) then return end
+            GameTooltip:Hide()
+            ns.UI.YourDiary.WriteEncounterNote(me, { ref = ref, at = at, boss = name }, function()
+                if view:IsShown() and view.visit == visit then DungeonPage.Refresh() end
+            end, Available)
+        end, note
     end
 
     return P

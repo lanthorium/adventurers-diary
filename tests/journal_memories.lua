@@ -63,12 +63,16 @@ local dialog = mock.popups[#mock.popups]
 dialog.EditBox:SetText("I started out at dawn.")
 Check(mock.AnswerPopup("accept"), "save the day note through the available action")
 Eq(Memories.Get(me, at).note, "I started out at dawn.", "text from the actual input goes into the selected day")
+Item("day:note:card").action()
+Check(Item("day:note").card, "the day note can become a card")
+Check(not Item(tostring(MULGORE) .. ":note").card, "promoting the day leaves the other note alone")
 Item("day:note").action()
 dialog = mock.popups[#mock.popups]
 Eq(dialog.EditBox:GetText(), "I started out at dawn.", "editing opens with the previous words")
 Check(mock.AnswerPopup("alt"), "ask to delete the note")
 Check(mock.AnswerPopup("accept"), "confirm deleting the note")
 Eq(Memories.Get(me, at).note, nil, "the note is deleted")
+Eq(Memories.Get(me, at).card, nil, "deleting the note also clears its card presentation")
 Check(Memories.Get(me, at).kept, "the kept excerpt survives deletion of the note")
 
 T.Section("search retained places, activities, items, dates and written notes")
@@ -564,6 +568,24 @@ Eq(keptOuting.facts[1].title, "The Water Trail", "the excerpt retains a confirme
 Eq(Memories.GetOuting(me, at, another), nil, "the other outing remains separate")
 Check(Memories.SetOutingNote(me, at, start, "Met a squirrel near the tree."), "write a literal outing note")
 Eq(Memories.GetOuting(me, at, start).writtenAt, mock.now, "the note preserves its writing time")
+ns.UI.RefreshJourneyPage(false)
+local cardKey = "outing:" .. start .. ":note:card"
+Check(ClickMemory(cardKey), "the chapter's tools offer to keep the outing note as a card")
+Check(Memories.GetOuting(me, at, start).card, "keeping the note as a card changes its presentation")
+Check(ns.UI.YourDiary.OpenOutingAt(start), "reopen the outing to read its card")
+local writtenCard
+for i, item in ipairs(book.items) do
+    if item.memoryKey == "outing:" .. start .. ":note" then
+        book.entries:Reveal(i)
+        writtenCard = book.entries:RowOf(i)
+        break
+    end
+end
+Check(writtenCard and writtenCard.noteCard:IsShown() and writtenCard.item.text:find("Met a squirrel", 1, true),
+    "the reading chapter renders the card with the authored text")
+ManagePage()
+Check(ClickMemory(cardKey), "the same tool returns the outing card to a note")
+Check(not Memories.GetOuting(me, at, start).card, "returning to a note keeps the same record")
 
 T.Section("later note wording has its own date beside the earlier entry")
 do

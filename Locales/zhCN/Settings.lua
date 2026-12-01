@@ -164,7 +164,7 @@ ns.Locale.Add("zhCN", {
     ["Unlimited"] = "无限制",
     ["Lines can still be lost if they exceed file size limits."] = "若超出文件大小限制，部分行仍可能丢失。",
     ["Sightings"] = "邂逅记录",
-    ["Only works if nameplates are on. Doesn't work in dungeons, raids or battlegrounds."] = "仅当姓名板开启时有效。副本、团队副本和战场中无效。",
+    ["Nameplates help the diary see nearby players. In battlegrounds, only direct sightings count."] = "姓名板能帮助日记留意附近的玩家。在战场中，只记录亲眼见到的玩家。",
     ["Enable sightings in cities - performance warning:"] = "在主城中启用邂逅记录——性能警告：",
     -- UI/Settings/Sections/Shortcuts.lua
     ["Open the journal"] = "打开冒险日记",

@@ -178,6 +178,20 @@ Check(Press("PAD4", sc) and Press("PAD3", sc), "X or Y taken on the table")
 Check(Press("PADLSHOULDER", sc), "a shoulder taken on a map of one floor")
 Check(mark.frame.what ~= nil, "a mark does not say what it is")
 
+local boss
+for _, item in ipairs(items) do if item.what == "boss" then boss = item; break end end
+Check(boss and Scope().focus:Focus(boss.key, "sheet"), "the gamepad reaches a boss")
+Eq(Legend().PAD1, "Pin to this boss", "the gamepad names the action on the boss")
+local popup = StaticPopup_Show
+StaticPopup_Show = function(...)
+    local dialog = popup(...)
+    dialog.EditBox = { SetFocus = function() end, SetText = function() end }
+    return dialog
+end
+Press("PAD1", sc)
+Eq(mock.popups[#mock.popups].which, "SOCIAL_DIARY_JOURNEY_NOTE", "A opens the same note editor as a click")
+StaticPopup_Show = popup
+
 local strip
 for _, item in ipairs(items) do
     if item.key:match("^note:") and not item.item then strip = strip or item end
@@ -251,7 +265,7 @@ end
 local start = DungeonPage.WayStart
 DungeonPage.WayStart = function() error("the pad took the pencil up") end
 for _, item in ipairs(Items("sheet")) do
-    if not (item.person or item.bookmark or item.floor) then
+    if not (item.person or item.bookmark or item.floor or item.pin) then
         Scope().focus:Focus(item.key, "sheet")
         for _, key in ipairs({ "PAD1", "PAD3", "PAD4" }) do Press(key, sc) end
     end

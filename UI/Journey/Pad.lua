@@ -169,6 +169,7 @@ local PROMPT = {
     -- controller"). Worded by /copywriter (11 Nov).
     board = { "PAD1", L["See the board"], main = true },
     story = { "PAD1", L["Back to the match"], main = true },
+    arathiMap = { "PAD1", L["Back to the map"], main = true },
     line = { "PAD1", L["Look along the line"], main = true },
     backLine = { "PAD2", L["Back to the line"] },
     backStory = { "PAD2", L["Back to the match"] },
@@ -388,7 +389,7 @@ function BuildRun(f, page)
         local hit, b, pad = part.frame, part.box, part.pad
         local strip = pad.strip
         local item = {
-            key = pad.key, frame = hit, kind = pad.kind, kept = pad.kept,
+            key = pad.key, frame = hit, kind = pad.kind, kept = pad.kept, prompt = pad.prompt,
             available = function() return hit:IsShown() end,
             center = function() return b.x + b.w / 2, -(b.y + b.h / 2) end,
         }
@@ -996,12 +997,17 @@ function scope.Cross(data)
     local page = Road()
     if not page then return end
     local f = scope.focus
+    if data.chapterKey == "current-match" then
+        YourDiary.OpenItem(data)
+        if f then f:Focus("title", "match") end
+        return
+    end
     if data.personLink or data.itemStory or data.chapterKey == "person-story-return" then
         YourDiary.OpenItem(data)
         return
     end
     if data.chapterKey then
-        local key = page.routeMap and "route-map" or data.storyAnchor or data.chapterKey
+        local key = page.routeMap and "route-map" or data.storyChoice or data.storyAnchor or data.chapterKey
         local choosingDate = page.readHistory and key:match("^day:%d+$")
         YourDiary.OpenItem(data)
         if f and choosingDate and not page.readHistory then
@@ -1015,7 +1021,9 @@ function scope.Cross(data)
                 if item.routeKey and f:Focus(item.routeKey, "left") then return end
             end
         end
-        if f and data.chapterKey ~= "related-back" and not f:Focus(key, "left") then f:Focus("rubric", "left") end
+        if f and data.chapterKey ~= "related-back" and not f:Focus(key, "left") then
+            if not (data.storyAnchor and f:Focus(data.storyAnchor, "left")) then f:Focus("rubric", "left") end
+        end
         return
     end
     -- Stay on the reading page after following these links.
@@ -1406,6 +1414,7 @@ function scope.legend()
     if at.group == "match" then
         local out = {}
         local k = at.kind
+        local onArathi = page and page.mode == "match" and ns.Arathi.Has(ns.Matches.Get(page.matchId))
         if k == "ticket" then
             out[1] = PROMPT.match
         elseif k == "back" then
@@ -1413,16 +1422,16 @@ function scope.legend()
         elseif (k == "row" or k == "hand" or k == "strip") and at.kept then
             out[1] = PROMPT.person
         elseif k == "turn" then
-            out[1] = page and page.mode == "matches" and PROMPT.turnRoll or PROMPT.turnBoard
+            out[1] = at.prompt or (page and page.mode == "matches" and PROMPT.turnRoll or PROMPT.turnBoard)
         elseif k == "stub" then
             out[1] = PROMPT.board
         elseif k == "story" then
-            out[1] = PROMPT.story
+            out[1] = onArathi and PROMPT.arathiMap or PROMPT.story
         elseif k == "line" and (at.marks or 0) > 0 then
             out[1] = PROMPT.line
         end
         if page and page.mode == "match" and page.matchBoard then
-            out[#out + 1] = PROMPT.backStory
+            out[#out + 1] = onArathi and PROMPT.mapBack or PROMPT.backStory
         elseif page and page.mode == "match" and J.MatchStoryReturn(page.matchId) then
             out[#out + 1] = PROMPT.backPersonStory
         else

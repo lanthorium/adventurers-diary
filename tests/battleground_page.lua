@@ -345,7 +345,7 @@ for _, words in ipairs(sayings) do third = third or (words:find("third match aga
 Check(third, "Feivel's third match against you not told")
 
 --------------------------------------------------------------------------
-Section("the Alterac turns over in faces; the lone Arathi is the no-board slip")
+Section("the Alterac turns over in faces; the lone Arathi has a map and a no-board slip")
 
 local av = evening.matches[4]
 YD.OpenMatch(av.id)
@@ -360,6 +360,13 @@ Eq(page.mode .. ":" .. page.matchId, "match:" .. av.id, "turning the board left 
 YD.OpenItem(loneLine)
 Eq(page.mode .. ":" .. tostring(page.matchId), "match:" .. lone.matches[1].id, "the lone match's line does not open it")
 Eq(page.matchBack, nil, "a lone match has a way back to an evening")
+local scoreboard
+for _, part in ipairs(YD.MatchParts()) do
+    if part.pad.key == "stub" then scoreboard = part.frame end
+    Check(part.pad.kind ~= "back", "a lone match has the back link")
+end
+Check(scoreboard, "the older match opens on Arathi's map")
+scoreboard:Click("LeftButton")
 Check(Strips("slip") and not Strips("clip"), "a match with no board not the slip of names")
 local said = Strips("slip").bg.texts[1]:GetText()
 Eq(said, Text.MATCH.unwritten, "the slip's line")

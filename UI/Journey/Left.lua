@@ -88,6 +88,8 @@ end
 -- How tall `text` wraps in `font` across the entries' text width, on a
 -- font string of the page's own that is never shown.
 local NOTE_INSET = 13
+local NOTE_CARD_PAD = 8
+local STORY_CHECK_INSET = 20
 local CHRONICLE_TITLE = Style.FontVariant(FONT.readingTitle, 24)
 local CHRONICLE_DATE = FONT.body
 -- Leave a strip of bare paper between the measure and the scrollbar at the gutter.
@@ -346,20 +348,29 @@ local function StoryChoices(add, chapterKey, phase, phaseRef, story, plan, prefe
         return { anchor = anchor, owner = owner, book = book, generation = generation, id = id }
     end
     local editing = Here(page.storyPicker)
-    local function Row(label, key, action)
-        local row = { text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
+    local function Row(label, key, action, check, alternatives, otherKey)
+        local width = STORY_WIDTH - (check ~= nil and STORY_CHECK_INSET or 0)
+        local height = Measure(FONT.body, label, width)
+        for _, other in ipairs(alternatives or {}) do height = math.max(height, Measure(FONT.body, other, width)) end
+        local row = { text = label, font = FONT.body, height = height + ENTRY.para,
             chapterKey = key, readAt = phase.from, readPassage = phaseRef,
-            storyAnchor = anchor, storyEditing = editing }
-        row.action = function()
-            if ns.db ~= book or ns.wipeGeneration ~= generation or owner ~= ns.ownGUID then return end
-            for _, current in ipairs(page.items) do
-                if current == row then
-                    action()
-                    YourDiary.Rebuild(true)
-                    for index, item in ipairs(page.items) do
-                        if item.chapterKey == anchor then page.entries:Reveal(index); break end
+            storyAnchor = anchor, storyEditing = editing, storyCheck = check ~= nil,
+            storyChecked = check, storyChoice = otherKey or check ~= nil and key }
+        if action then
+            row.action = function()
+                if ns.db ~= book or ns.wipeGeneration ~= generation or owner ~= ns.ownGUID then return end
+                for _, current in ipairs(page.items) do
+                    if current == row then
+                        action()
+                        YourDiary.Rebuild(true)
+                        for index, item in ipairs(page.items) do
+                            if item.chapterKey == (row.storyChoice or anchor) then
+                                page.entries:Reveal(index)
+                                break
+                            end
+                        end
+                        return
                     end
-                    return
                 end
             end
         end
@@ -373,7 +384,6 @@ local function StoryChoices(add, chapterKey, phase, phaseRef, story, plan, prefe
             local chapter = entry and entry.kind == "day" and OpenPieceOf(entry)
             if chapter then YourDiary.BookText.ApplyChoice(chapter, phase, page.ctx, page.fights) end
             page.storyUndo = action == "hide" and State(id) or nil
-            page.storyPicker = nil
         end
     end
     Row(editing and L["Done"] or L["Edit this passage"], anchor, function()
@@ -381,23 +391,43 @@ local function StoryChoices(add, chapterKey, phase, phaseRef, story, plan, prefe
     end)
     local undo = Here(page.storyUndo) and page.storyUndo.id
     for _, option in ipairs(hidden) do
-        if option.id == undo then
+        if not editing and option.id == undo then
             Row(Fmt(L["Undo hiding “%s”"], option.title), anchor .. ":undo", function() Change("restore", undo) end)
             break
         end
     end
     if not editing then return end
     local shown = story.stories or (story.id and { story } or {})
-    for _, option in ipairs(options) do
-        local id = option.id
-        if id ~= story.id then
-            Row(Fmt(L["Tell “%s”"], option.title), anchor .. ":select:" .. id, function() Change("select", id) end)
-            local words = not option.preview and Text.Narrative.Words(option)
-            local preview = option.preview or (words and (words:match("^(.-[.!?])%s") or words))
-            if preview and preview ~= "" and preview ~= option.title then
-                add({ text = preview, font = FONT.small, height = Measure(FONT.small, preview) + ENTRY.para })
+    local checklist, byID, off = {}, {}, {}
+    local function List(list, isHidden)
+        for _, option in ipairs(list) do
+            if option.id and not byID[option.id] then
+                byID[option.id], off[option.id] = true, isHidden
+                checklist[#checklist + 1] = option
             end
         end
+    end
+    List(options)
+    List(hidden, true)
+    List(shown)
+    table.sort(checklist, function(a, b)
+        local left, right = a.at or phase.from, b.at or phase.from
+        if left ~= right then return left < right end
+        return a.id < b.id
+    end)
+    for _, option in ipairs(checklist) do
+        local id, title = option.id, option.title
+        local hide = Fmt(L["Hide “%s” from this chapter"], title)
+        local restore = Fmt(L["Restore “%s”"], title)
+        local action = off[id] and "restore" or "hide"
+        local visibility = anchor .. ":visibility:" .. id
+        Row(off[id] and restore or hide, visibility,
+            function() Change(action, id) end, not off[id], { hide, restore })
+        local tell = Fmt(L["Tell “%s”"], title)
+        local telling = Fmt(L["Telling “%s”"], title)
+        local canTell = not off[id] and story.id ~= id
+        Row(story.id == id and telling or tell, anchor .. ":select:" .. id,
+            canTell and function() Change("select", id) end or nil, nil, { tell, telling }, visibility)
     end
     local selections = preferences and preferences.selected or {}
     local selectedPhase = phaseKey
@@ -427,13 +457,6 @@ local function StoryChoices(add, chapterKey, phase, phaseRef, story, plan, prefe
             elseif label then
                 Row(label, anchor .. ":confirm" .. suffix, function() Change("confirm", id) end)
             end
-            Row(Fmt(L["Hide “%s” from this chapter"], episode.title), anchor .. ":hide" .. suffix, function() Change("hide", id) end)
-        end
-    end
-    for _, option in ipairs(hidden) do
-        local id = option.id
-        if id ~= undo then
-            Row(Fmt(L["Restore “%s”"], option.title), anchor .. ":restore:" .. id, function() Change("restore", id) end)
         end
     end
 end
@@ -469,9 +492,11 @@ local function EncounterNote(add, owner, encounter, font, note)
     local memories = ns.JournalMemories
     note = note or memories.GetEncounterNote(owner, encounter.ref)
     if note and note.note then
-        local words = L["Your note"] .. "\n" .. note.note:gsub("|", "||")
+        local words = (note.card and L["Your card"] or L["Your note"]) .. "\n" .. note.note:gsub("|", "||")
         local hand = NoteHand(words)
-        add({ text = words, note = true, font = hand, height = Measure(hand, words, STORY_WIDTH - NOTE_INSET) + ENTRY.storyGap,
+        local pad = note.card and NOTE_CARD_PAD or 0
+        add({ text = words, note = true, noteCard = note.card, font = hand,
+            height = Measure(hand, words, STORY_WIDTH - NOTE_INSET - 2 * pad) + ENTRY.storyGap + 2 * pad,
             readKey = "encounter-note:" .. encounter.ref, encounter = encounter })
     end
     if owner == ns.ownGUID and not ns.dbReadOnly then
@@ -479,6 +504,18 @@ local function EncounterNote(add, owner, encounter, font, note)
         add({ text = label, font = font, height = Measure(font, label) + ENTRY.para,
             chapterKey = "encounter-note-action:" .. encounter.ref, encounter = encounter,
             action = function() EditEncounterNote(owner, encounter) end })
+        if note and note.note then
+            local label = note.card and L["Show as a note"] or L["Keep as a card"]
+            local book, generation = ns.db, ns.wipeGeneration
+            add({ text = label, font = font, height = Measure(font, label) + ENTRY.para,
+                chapterKey = "encounter-note-card:" .. note.ref, encounter = encounter,
+                action = function()
+                    if book == ns.db and generation == ns.wipeGeneration
+                        and memories.SetEncounterCard(owner, note, not note.card) then
+                        YourDiary.Rebuild(true)
+                    end
+                end })
+        end
         if note and note.placeName then
             label = L["Rename place"]
             add({ text = label, font = font, height = Measure(font, label) + ENTRY.para,
@@ -770,7 +807,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont)
             while savedNotes[noteIndex] and savedNotes[noteIndex].at <= at do
                 local note = savedNotes[noteIndex]
                 noteIndex = noteIndex + 1
-                if not displayed[note.ref] and not hidden[note.ref] and not encounterRefs[note.ref] then
+                if not displayed[note.ref] and (note.card or not hidden[note.ref] and not encounterRefs[note.ref]) then
                     displayed[note.ref] = true
                     local death
                     if note.death then
@@ -781,7 +818,8 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont)
                     local place = note.mapID and ns.MapName(note.mapID) or note.placeName and note.zone
                     local clock = ns.UI.Format.Clock(note.at)
                     if note.marker then clock = Fmt(L["Marked at %s"], clock) end
-                    local anchor = death and DeathWords(death) or (place and Fmt(L["%1$s, %2$s"], clock, place)) or clock
+                    local anchor = note.boss and note.boss:gsub("|", "||")
+                        or death and DeathWords(death) or (place and Fmt(L["%1$s, %2$s"], clock, place)) or clock
                     if note.placeName then
                         local name = note.placeName:gsub("|", "||")
                         anchor = name .. "\n" .. ((place and place ~= note.placeName)
@@ -1231,8 +1269,9 @@ function YourDiary.ManagementItems(page, entry)
             if #choices > 0 then
                 local label = ChapterLabel(phase)
                 if label ~= title then Line(label, FONT.secondary) end
-                for _, line in ipairs(story.lines) do Line(line, FONT.reading) end
+                -- A choice can shorten or lengthen the preview. Keep the controls above it.
                 for _, choice in ipairs(choices) do Add(choice) end
+                for _, line in ipairs(story.lines) do Line(line, FONT.reading) end
             end
         end
     end
@@ -1262,6 +1301,14 @@ local function EntryItems(recap, now, fights)
         item.itemLinks = item.itemLinks or ItemLinks.Existing(item.text)
         items[#items + 1] = item
     end
+    local currentMatch = ns.Arathi.Live()
+    local function CurrentMatchLink()
+        if not currentMatch then return end
+        local label = L["Current match"]
+        Add({ text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
+            chapterKey = "current-match", action = function() YourDiary.OpenMatch(currentMatch.id) end })
+    end
+    if #recap.entries == 0 then CurrentMatchLink() end
     local prologue = not single and Text.Prologue(recap.prologue) or nil
     if prologue then
         Add({ text = prologue, font = FONT.faded, height = Measure(FONT.faded, prologue) + ENTRY.prologue })
@@ -1285,6 +1332,7 @@ local function EntryItems(recap, now, fights)
             rubrics[i] = #items
         end
         if i == page.open then
+            CurrentMatchLink()
             local journal = ns.UI.Journal
             if page.daily and YourDiary.PersonStoryOrigin() then
                 local label = L["Back to their story"]
@@ -1495,10 +1543,13 @@ local function EntryItems(recap, now, fights)
             local function AddMemories(memories)
                 for _, memory in ipairs(memories) do
                     if memory.note or not memory.action then
-                        local font = memory.note and NoteHand(memory.text) or FONT.body
-                        local height = memory.note and Measure(font, memory.text, STORY_WIDTH - NOTE_INSET) + ENTRY.storyGap
-                            or Measure(font, memory.text) + ENTRY.para
-                        Add({ text = memory.text, font = font, note = memory.note, memoryKey = memory.key, height = height })
+                        local text = memory.card and (L["Your card"] .. "\n" .. memory.text) or memory.text
+                        local font = memory.note and NoteHand(text) or FONT.body
+                        local pad = memory.card and NOTE_CARD_PAD or 0
+                        local height = memory.note and Measure(font, text, STORY_WIDTH - NOTE_INSET - 2 * pad)
+                            + ENTRY.storyGap + 2 * pad or Measure(font, text) + ENTRY.para
+                        Add({ text = text, font = font, note = memory.note, noteCard = memory.card,
+                            memoryKey = memory.key, height = height })
                     end
                 end
             end
@@ -1800,6 +1851,9 @@ end
 local function BuildEntryRow(list)
     local row = CreateFrame("Button", nil, list)
 
+    row.noteCard = row:CreateTexture(nil, "BACKGROUND")
+    local ink = Style.INK
+    row.noteCard:SetColorTexture(ink[1], ink[2], ink[3], 0.13)
     row.noteRule = row:CreateTexture(nil, "ARTWORK")
     row.noteRule:SetPoint("TOPLEFT", ENTRY.indent + 1, -2)
     row.noteRule:SetWidth(1)
@@ -2033,7 +2087,16 @@ local function UpdateEntryRow(row, item)
     row.rule:SetShown(isTitle)
     row.aside:SetShown(isTitle)
     row.more:SetShown(false)
-    row.noteRule:SetShown(not not item.note)
+    row.noteRule:SetShown(not not item.note and not item.noteCard)
+    row.noteCard:SetShown(not not item.noteCard)
+    if item.storyCheck and not row.storyTick then
+        row.storyTick = Style.Tick(row)
+        row.storyTick:SetPoint("TOPLEFT", ENTRY.indent, -2)
+    end
+    if row.storyTick then
+        row.storyTick:SetShown(not not item.storyCheck)
+        row.storyTick:SetChecked(item.storyChecked == true)
+    end
     row.text:SetShown(item.text ~= nil)
     row.zone:SetShown(isZone or isSub)
     row.time:SetShown(isZone)
@@ -2155,11 +2218,18 @@ local function UpdateEntryRow(row, item)
         row.lip:SetWidth(math.max(1, nameW))
         Marked(row, item)
     elseif item.text then
-        local inset = item.note and NOTE_INSET or 0
-        row.text:SetPoint("TOPLEFT", ENTRY.indent + inset, -(item.topPad or 0))
-        row.text:SetWidth(STORY_WIDTH - inset)
+        local pad = item.noteCard and NOTE_CARD_PAD or 0
+        local inset = item.note and NOTE_INSET or item.storyCheck and STORY_CHECK_INSET or 0
+        local top = item.topPad or 0
+        row.text:SetPoint("TOPLEFT", ENTRY.indent + inset + pad, -top - pad)
+        row.text:SetWidth(STORY_WIDTH - inset - 2 * pad)
         row.text:SetFontObject(item.font or FONT.body)
         row.text:SetText(item.linked or item.text)
+        if item.noteCard then
+            row.noteCard:ClearAllPoints()
+            row.noteCard:SetPoint("TOPLEFT", row, "TOPLEFT", ENTRY.indent + inset, -top)
+            row.noteCard:SetPoint("BOTTOMRIGHT", row.text, "BOTTOMRIGHT", pad, -pad)
+        end
         if item.note then row.noteRule:SetHeight(math.max(1, row.text:GetStringHeight() - 3)) end
         if item.placeLink or item.passage or item.action then
             local width = math.min(row.text:GetUnboundedStringWidth() or 0, row.text:GetWidth())

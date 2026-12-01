@@ -36,6 +36,8 @@
 --                              "complete", "noboard" or "left"). Fired by
 --                              Capture/Matches.lua; Your Diary and the
 --                              roll-up warning follow it.
+--   SD_MATCH_ARATHI_ACCESS_CHANGED ()  an Arathi match opened or ended live play
+--   SD_MATCH_ARATHI_CHANGED (id)  a recorded base, fight, or death changed
 --   SD_DIARY_CHANGED ()        the user edited or removed diary data: the
 --                              entry form, the settings page's deletes,
 --                              /sd testdata. UI/Journal/Book.lua refreshes the

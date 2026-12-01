@@ -470,6 +470,15 @@ ns.On("SD_TRADE_COMPLETED", function(_, partner, _, row, identities)
     for slot, guid in pairs(identities or {}) do Work.Transfer(j, guid, partner, row, slot) end
 end)
 
+ns.On("PLAYER_LOGIN", function()
+    ns.GearCapture.RegisterWearObserver(function(person)
+        return Work.WantedGear(Journey.Kept(), person)
+    end, function(person, copy, link)
+        local j = Live()
+        if j then Work.ObserveGiftWear(j, person, copy, link, Here(), Level()) end
+    end)
+end)
+
 ns.On("PLAYER_LEAVING_WORLD", function()
     local j = Live()
     if j then Work.SeparateFishing(j) end

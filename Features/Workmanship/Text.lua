@@ -349,6 +349,29 @@ local function FishingActivity(rec)
     })
 end
 
+local function GiftWearEpisode(e, j, rec)
+    local owner = e.me or ns.ownGUID
+    local craft, _, legRef = Work.GiftWearProof(j, rec, owner)
+    if not craft then return end
+    local person = ns.Characters.FullName(rec.recipient)
+    local item = Work.Title(craft, true)
+    if not (person and item) then return end
+    local exact = rec.certainty == "exact"
+    local words = Fmt(exact and L["I saw %1$s wearing the %2$s I’d made."]
+        or L["I saw %1$s wearing gear like the %2$s I’d made and handed them."], Text.Written(person), item)
+    local rule = exact and "observed-wear-of-transferred-craft" or "observed-wear-of-matching-gear"
+    local claim = Text.Narrative.Claim("item.recipientWore", rule, rec.t, words, {
+        { record = rec, fields = { "kind", "t", "recipient", "itemGUID", "craftGUID", "certainty", "itemID", "link" } },
+        { record = craft, fields = craftFields },
+        { ref = legRef, fields = { "itemGUID", "link", "count", "slot" } },
+    }, { item = rec.craftGUID, recipient = rec.recipient, certainty = rec.certainty })
+    local beat = { text = words, claims = { claim }, at = rec.t, item = craft, title = item,
+        itemAction = ns.Upgrades.Story.Action, thread = "item:" .. rec.craftGUID, person = rec.recipient,
+        records = { rec }, priority = 90 }
+    if craft.t < e.from then Text.LinkEarlier(beat, j, "workmanship", craft, rec.t, L["Read when you made it"]) end
+    return Text.Story(beat)
+end
+
 local function WorkEpisodes(e, j, add)
     local linked = {}
     -- The completed trade or first wear may fall on a later outing than
@@ -408,7 +431,11 @@ local function WorkEpisodes(e, j, add)
     local fishing = e.kind == "day" and FishingLeads(e, featured)
     for _, rec in ipairs(e.workmanship or {}) do
         local eligible = rec.t >= e.from and rec.t < e.to and not (rec.inserted or rec.custom or rec.customOf or linked[rec])
-        local title = eligible and Work.Title(rec, rec.kind == "craft")
+        if eligible and rec.kind == "wornGift" then
+            local episode = GiftWearEpisode(e, j, rec)
+            if episode then add(episode) end
+        end
+        local title = eligible and rec.kind ~= "wornGift" and Work.Title(rec, rec.kind == "craft")
         local learning = title and rec.kind == "learn" and rec.recipeID
         if learning then
             local place = RecipePlace(rec)
@@ -481,7 +508,7 @@ local function BriefWork(records, summary)
         end
     end
     for i, rec in ipairs(records) do
-        if not used[i] and (not summary or rec.kind ~= "apply") then
+        if not used[i] and rec.kind ~= "wornGift" and (not summary or rec.kind ~= "apply") then
             indices[#indices + 1], used[i] = i, true
             if #indices >= 3 then break end
         end

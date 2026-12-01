@@ -196,8 +196,11 @@ local CHARACTER_SETTINGS = {
     -- The parcel at login has been torn open: from then on it comes back
     -- torn, the diary's note beside the book (UI/Windows/Intro/Parcel.lua).
     parcelOpened = false,
-    detectSightings = true,  -- SIG-1: passive detection in the open world
+    detectSightings = true,  -- SIG-1: passive detection of nearby players
     autoAdd = false,    -- "Auto-Add Players": the one exception to DIA-1, off until the user asks (Core/AutoAdd.lua)
+    autoAddGroupMinutes = 5,
+    autoAddTradeCount = 0,
+    autoAddSightings = true,
     keepRoute = true,   -- JRN-17: Your Diary keeps the character's own route
     useChronicle = true, -- Use compatible ForeverChronicle history in Your Diary
     peopleSort = "lastMet",  -- the People list's sort, a preference (People.SORTS)

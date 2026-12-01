@@ -11,8 +11,8 @@
 -- client's own "close enough to be drawn" test, and gates everything here
 -- (ns.PlayerGUIDFromUnit's `visible`).
 --
--- Diary entries only. Each event costs a GUID read and a table lookup, which
--- matters: one starting zone produced ~60 players in minutes. M2's sighting
+-- Reunions and last-seen records are for diary entries. Gear capture can also
+-- look for a gift on its known recipient. M2's sighting
 -- pipeline (Capture/Sightings.lua) now listens to the same events for
 -- everyone, deduplicated, frame-budgeted and paused in cities, but runs
 -- beside this file rather than through it until the toast is moved over.
@@ -37,8 +37,12 @@ local function DiaryGUID(unit)
 end
 
 local function Check(unit)
-    local guid = DiaryGUID(unit)
+    local guid = ns.PlayerGUIDFromUnit(unit, VISIBLE)
     if not guid then return end
+    if not ns.Diary.IsDiary(guid) then
+        ns.GearCapture.Consider(unit, guid)
+        return
+    end
 
     local seen, now = ns.db.meta.nearbySeen, ns.Now()
     local last = seen[guid]

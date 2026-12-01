@@ -141,6 +141,7 @@ Core/Instances.lua
 # Battleground matches (Core/Matches.lua has the record); after Instances,
 # as the run's store it mirrors.
 Core/Matches.lua
+Core/Arathi.lua
 # Dungeon Crawler Forever's data (GPL-3.0-or-later, Vendor/DungeonCrawlerForever/
 # VERSION): the table it loads into first, then its files as they ship,
 # then the one reader of them.
@@ -331,6 +332,7 @@ UI/Journey/Empty.lua
 UI/Journey/Run.lua
 UI/Journey/Match.lua
 UI/Journey/MatchStory.lua
+UI/Journey/Arathi.lua
 UI/Journey/Page.lua
 UI/Map/Journal.lua
 UI/Journey/CardSheet.lua

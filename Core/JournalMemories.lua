@@ -155,7 +155,7 @@ function Memories.Outings(me, at)
         local anchor = OutingKey(key) or (type(memory) == "table" and OutingKey(memory.anchor))
         if anchor and type(memory) == "table" then
             out[#out + 1] = { ref = anchor, entryRef = EntryRef(memory.entryRef), note = memory.note, writtenAt = memory.writtenAt,
-                kept = type(memory.kept) == "table" and memory.kept or nil }
+                kept = type(memory.kept) == "table" and memory.kept or nil, card = memory.card == true or nil }
         end
     end
     table.sort(out, function(a, b)
@@ -332,10 +332,22 @@ function Memories.SetEncounterNote(me, encounter, text)
     local record = (text or marker) and { ref = ref, id = existing and existing.id or ns.NewJourneyID(),
         at = existing and existing.at or at, mapID = existing and existing.mapID or mapID,
         note = text, death = encounter.death == true or nil, marker = marker,
+        card = text and existing and existing.card,
+        boss = existing and existing.boss or PlaceName(encounter.boss),
         x = marker and existing.x, y = marker and existing.y,
         subject = marker and existing.subject, zone = marker and existing.zone, subZone = marker and existing.subZone,
         placeName = marker and existing.placeName, placeID = marker and existing.placeID }
     PutEncounterNote(me, ref, record)
+    return true
+end
+
+function Memories.SetEncounterCard(me, note, on)
+    if ns.dbReadOnly or not me or me ~= ns.ownGUID or not (note and note.note)
+        or Memories.GetEncounterNote(me, note.ref) ~= note or (not not note.card) == on then return false end
+    local record = {}
+    for key, value in pairs(note) do record[key] = value end
+    record.card = on and true or nil
+    PutEncounterNote(me, note.ref, record)
     return true
 end
 
@@ -385,7 +397,10 @@ local function Set(me, at, key, field, value, outing)
     if type(memory) ~= "table" then return false end
     if memory[field] == value then return false end
     memory[field] = value
-    if field == "note" then memory.writtenAt = value and ns.Now() or nil end
+    if field == "note" then
+        memory.writtenAt = value and ns.Now() or nil
+        if not value then memory.card = nil end
+    end
     if outing then
         memory.entryRef = EntryRef(outing.id) or memory.entryRef
         if type(key) == "string" then memory.anchor = memory.anchor or outing.anchor end
@@ -439,6 +454,16 @@ function Memories.SetOutingNote(me, at, ref, text, id)
     text = ns.Plain(text)
     if type(text) ~= "string" then return false end
     return SetOuting(me, at, ref, id, "note", ns.Diary.Clean(text, Memories.NOTE_BYTES))
+end
+
+function Memories.SetMemoryCard(me, at, mapID, ref, id, note, on)
+    if ns.dbReadOnly or not me or me ~= ns.ownGUID then return false end
+    local memory
+    if ref then memory = Memories.GetOuting(me, at, ref, id) else memory = Memories.Get(me, at, mapID) end
+    if not (memory and memory.note and memory.note == note) or (memory.card == true) == on then return false end
+    local value = on and true or nil
+    if ref then return SetOuting(me, at, ref, id, "card", value) end
+    return Set(me, at, Scope(mapID), "card", value)
 end
 
 function Memories.Snapshot(entry, mapID)

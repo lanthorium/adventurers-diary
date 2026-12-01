@@ -18,14 +18,14 @@ local cityNames = {}
 local cities = ns.SightingCapture.Cities()
 for i, city in ipairs(cities) do cityNames[city.key] = "City " .. string.char(64 + i) end
 ns.CityName = function(key) return cityNames[key] or CityName(key) end
-local trailingHint = ns.L["Sightings count only while “Notice who passes you in the open world” is on."]
+local trailingHint = ns.Fmt(ns.L["Sightings count only while “%s” is on."], ns.L["Notice nearby players"])
 local units = ns.L["lines"]
 ns.Style.Text = function(...)
     local text = Text(...)
     local GetStringHeight = text.GetStringHeight
     function text:GetStringHeight()
         if self:GetText():find("The first time the diary is written", 1, true) == 1 then return 56 end
-        if self:GetText():find("Off unless you switch it on", 1, true) == 1 then return 90 end
+        if self:GetText() == "People you remove from the diary stay out." then return 90 end
         if self:GetText() == "City F" then return 42 end
         return GetStringHeight(self)
     end
@@ -231,13 +231,34 @@ for _ = 1, 40 do
 end
 Check(reached, "the auto-add switch never landed on")
 Eq(At().kind, "switch", "auto-add's kind")
-Check(tailBottom <= recordingScroll:GetVerticalScroll() + recordingHeight, "the last control's hint follows controller focus")
 local auto = ns.Setting("autoAdd")
 Eq(Prompt(), auto and "Untick" or "Tick", "auto-add's prompt")
 Press("PAD1")
 Eq(ns.Setting("autoAdd"), not auto, "A did not switch auto-add")
+Press("PADDDOWN")
+Eq(At().frame, page.autoAddGroupMinutes.choice, "focus reaches the grouping rule")
+Press("PAD1")
+Eq(Pad.Top().key, "menu", "the grouping rule opens a controller menu")
+Press("PADDDOWN")
+Press("PAD1")
+Eq(ns.Setting("autoAddGroupMinutes"), 10, "the group threshold can be changed with a controller")
+Eq(At().frame, page.autoAddGroupMinutes.choice, "focus returns to the grouping rule")
+Press("PADDDOWN")
+Eq(At().frame, page.autoAddTradeCount.choice, "focus reaches the trade rule")
+Press("PAD1")
+Press("PADDDOWN")
+Press("PAD1")
+Eq(ns.Setting("autoAddTradeCount"), 2, "the trade rule can be enabled with a controller")
+Press("PADDDOWN")
+Eq(At().frame, page.autoAddSightings, "focus reaches the sightings rule")
+Check(tailBottom <= recordingScroll:GetVerticalScroll() + recordingHeight, "the last control's hint follows controller focus")
+Press("PADDUP")
+Press("PADDUP")
+Press("PADDUP")
 Press("PAD1")
 Eq(ns.Setting("autoAdd"), auto, "A again did not switch auto-add back")
+ns.SetSetting("autoAddGroupMinutes", 5)
+ns.SetSetting("autoAddTradeCount", 0)
 ns.SetSetting("detectSightings", true)
 page:Refresh()
 Press("PAD2")

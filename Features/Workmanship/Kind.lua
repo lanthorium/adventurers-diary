@@ -8,6 +8,7 @@ ns.Workmanship = Work
 local LIST, GAP = "workmanship", 120
 local FISHING_VISIT_GAP = 15 * 60
 local fishingTail = setmetatable({}, { __mode = "k" })
+local copies = setmetatable({}, { __mode = "k" })
 
 function Work.List(j)
     return Journey.List(j, LIST)
@@ -29,6 +30,7 @@ local function Forget(j, guid)
         if guid == nil or record.recipient == guid then record.recipient, record.tradeId, record.tradeSlot = nil, nil, nil end
         if guid == nil or record.patient == guid then record.patient = nil end
     end
+    copies[j] = nil
 end
 
 Journey.RegisterList(LIST, {
@@ -37,8 +39,10 @@ Journey.RegisterList(LIST, {
     prune = function(j, now)
         local cutoff = ns.Cutoff(now)
         for _, rec in ipairs(Work.List(j)) do
-            if rec.recipient and (not rec.tradedAt or rec.tradedAt < cutoff) and not ns.Diary.IsDiary(rec.recipient) then
+            local at = rec.kind == "wornGift" and rec.t or rec.tradedAt
+            if rec.recipient and (not at or at < cutoff) and not ns.Diary.IsDiary(rec.recipient) then
                 rec.recipient, rec.tradeId, rec.tradeSlot = nil, nil, nil
+                copies[j] = nil
             end
             if rec.patient and rec.t < cutoff and not ns.Diary.IsDiary(rec.patient) then rec.patient = nil end
         end
@@ -64,21 +68,28 @@ local function SamePlace(rec, where)
     return dx * dx + dy * dy <= 60 * 60
 end
 
-local copies = setmetatable({}, { __mode = "k" })
-
-local function Copies(j, guid)
+local function Copies(j)
     local list = j and j[LIST]
-    if type(list) ~= "table" or not guid then return end
+    if type(list) ~= "table" then return end
     local index = copies[j]
     if not index or index.list ~= list or #list < index.through or list[index.through] ~= index.last then
-        index = { list = list, through = 0, any = {}, crafted = {} }
+        index = { list = list, through = 0, any = {}, crafted = {}, gifts = {}, pending = {}, sightings = {} }
         copies[j] = index
     end
     for i = index.through + 1, #list do
         local rec = list[i]
-        if rec and rec.itemGUID and (rec.kind == "craft" or rec.kind == "enchant") then
+        if rec and rec.kind == "wornGift" and rec.craftGUID then
+            index.sightings[rec.craftGUID] = rec
+        elseif rec and rec.itemGUID and (rec.kind == "craft" or rec.kind == "enchant") then
             index.any[rec.itemGUID] = rec
-            if rec.kind == "craft" then index.crafted[rec.itemGUID] = rec end
+            if rec.kind == "craft" then
+                index.crafted[rec.itemGUID] = rec
+                if rec.itemID and rec.recipient and rec.tradeSlot then
+                    local sameItem = ns.ListFor(ns.ListFor(index.gifts, rec.recipient), rec.itemID)
+                    sameItem[#sameItem + 1] = rec
+                    if not rec.wornGiftAt then ns.ListFor(index.pending, rec.recipient)[rec.itemID] = true end
+                end
+            end
         end
     end
     index.through, index.last = #list, list[#list]
@@ -86,13 +97,19 @@ local function Copies(j, guid)
 end
 
 function Work.Copy(j, guid)
-    local index = Copies(j, guid)
+    local index = guid and Copies(j)
     return index and index.any[guid]
 end
 
 function Work.CraftedCopy(j, guid)
-    local index = Copies(j, guid)
+    local index = guid and Copies(j)
     return index and index.crafted[guid]
+end
+
+function Work.WantedGear(j, person)
+    local index = Copies(j)
+    if not person then return index and next(index.pending) ~= nil end
+    return index and index.pending[person] or nil
 end
 
 function Work.Wear(j, guid, level, at)
@@ -110,6 +127,7 @@ function Work.Transfer(j, guid, partner, row, slot)
     for _, item in ipairs(row.context.given or {}) do
         if item.slot == slot and item.count == 1 and item.itemGUID == guid then
             rec.recipient, rec.tradeId, rec.tradeSlot, rec.tradedAt = partner, row.context.tradeId, slot, row.time
+            copies[j] = nil
             Journey.Revise(j, LIST, rec)
             break
         end
@@ -239,7 +257,7 @@ local function BandageUse(rec)
 end
 
 function Work.Important(rec)
-    if BandageUse(rec) then return false end
+    if BandageUse(rec) or rec.kind == "wornGift" then return false end
     return rec.first or rec.returned or rec.fishingBest or rec.fishingContest
         or (rec.crafts or 0) > 1 or rec.kind == "learn"
         or rec.kind == "enchant"
@@ -247,18 +265,73 @@ function Work.Important(rec)
         or rec.itemGUID ~= nil or (rec.kind == "fish" and (rec.quality or 0) >= 2)
 end
 
-local function TradeRow(j, item)
+local function TradeRow(j, item, owner)
     if not (item.recipient and item.tradeId) then return end
-    local owner = j == Journey.Mine() and ns.ownGUID
+    owner = owner or (j == Journey.Mine() and ns.ownGUID)
     for _, row in ipairs(ns.Interactions.For(item.recipient) or {}) do
         if row.me == owner and row.type == "trade" and row.context and row.context.tradeId == item.tradeId then
             -- Legacy exact trade relations bound only the transaction. New
             -- ones have to retain the original outgoing leg to stay valid.
             if not item.tradeSlot then return row end
             for _, leg in ipairs(row.context.given or {}) do
-                if leg.slot == item.tradeSlot and leg.count == 1 and leg.itemGUID == item.itemGUID then return row end
+                if leg.slot == item.tradeSlot and leg.count == 1 and leg.itemGUID == item.itemGUID then return row, leg end
             end
         end
+    end
+end
+
+local function MatchingLink(leg, link)
+    local key = leg and ns.GearHistory.LinkKey(leg.link)
+    return key and key == ns.GearHistory.LinkKey(link)
+end
+
+function Work.GiftWearProof(j, sight, owner)
+    if sight.custom or sight.customOf or sight.inserted or ns.History.IsErased(owner, ns.History.Ref(sight, LIST)) then return end
+    local craft = sight.recipient and Work.CraftedCopy(j, sight.craftGUID)
+    if not (craft and craft.recipient == sight.recipient and craft.itemID == sight.itemID and craft.tradeSlot
+        and not (craft.custom or craft.customOf or craft.inserted)
+        and craft.tradedAt and sight.t > craft.tradedAt) then return end
+    local trade, leg = TradeRow(j, craft, owner)
+    local ref = trade and ns.History.TradeLineRef(trade, "given", craft.tradeSlot)
+    if not ref or trade.time ~= craft.tradedAt or ns.History.IsErased(owner, ref)
+        or ns.History.IsErased(owner, ns.History.Ref(craft, LIST)) then return end
+    if sight.certainty == "exact" then
+        if sight.itemGUID ~= craft.itemGUID then return end
+    elseif sight.certainty ~= "matching" or not MatchingLink(leg, sight.link) then
+        return
+    end
+    return craft, trade, ref
+end
+
+-- Without a readable equipped copy ID, a link can prove only that the
+-- item is a matching variant. Keep that weaker observation tied to one
+-- unambiguous hand-off, even when earlier gifts have already been seen.
+local function MatchingGift(j, person, itemID, link)
+    local index = Copies(j)
+    local gifts = index and index.gifts[person]
+    local match
+    for _, craft in ipairs(gifts and gifts[itemID] or {}) do
+        local _, leg = TradeRow(j, craft, ns.ownGUID)
+        if MatchingLink(leg, link) then
+            if match then return end
+            match = craft.itemGUID
+        end
+    end
+    return match
+end
+
+function Work.ObserveGiftWear(j, person, itemGUID, link, where, level)
+    local itemID = Work.ItemID(link)
+    local sight = { kind = "wornGift", t = ns.Now(), level = level, recipient = person,
+        itemGUID = itemGUID, craftGUID = itemGUID or MatchingGift(j, person, itemID, link),
+        certainty = itemGUID and "exact" or "matching", itemID = itemID, link = link, name = Work.Name(link) }
+    local craft = Work.GiftWearProof(j, sight, ns.ownGUID)
+    if not craft or craft.wornGiftAt then return end
+    local record = Work.Add(j, sight, where)
+    if record then
+        craft.wornGiftAt = record.t
+        copies[j] = nil
+        Journey.Revise(j, LIST, craft)
     end
 end
 
@@ -294,17 +367,20 @@ local function ItemStory(j, rec, previous)
     local trade = TradeRow(j, work)
     local context = trade and trade.context
     local oneWayTrade = context and not next(context.received or {}) and (context.moneyReceived or 0) == 0
+    local index = work.wornGiftAt and Copies(j)
+    local sight = index and index.sightings[id]
+    local seenWearing = sight and Work.GiftWearProof(j, sight, ns.ownGUID) and sight or nil
     return { item = work, work = work, replacement = replacement, words = Work.StoryWords,
         enchanted = work.kind == "craft" and latest and latest.kind == "enchant" and latest.t >= work.t,
         learned = Work.Learned(j, work.recipeID, work.t, work), trade = trade, person = trade and work.recipient,
-        oneWayTrade = oneWayTrade }
+        oneWayTrade = oneWayTrade, seenWearing = seenWearing }
 end
 
 ns.Upgrades.RegisterStorySource({ resolve = ItemStory, tracks = Work.Copy })
 
 ns.JourneyRecap.RegisterMoment("workmanship", {
     order = 65, list = LIST, field = "work", rank = 4, light = true, outingActivity = true,
-    contextOnly = BandageUse,
+    contextOnly = function(rec) return BandageUse(rec) or (rec.kind == "wornGift" and not rec.recipient) end,
     chapterEvidence = function(rec)
         if rec.kind == "craft" or rec.kind == "enchant" or rec.kind == "fish" then
             return { kind = "profession", key = "profession:" .. (rec.profession or rec.kind),

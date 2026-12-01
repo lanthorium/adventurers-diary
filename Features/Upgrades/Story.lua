@@ -225,6 +225,11 @@ local function Related(source)
             Add("traded", story.trade.time,
                 Fmt(story.oneWayTrade and L["You gave it to %s."] or L["You traded it to %s."], recipient))
         end
+        local sight = story.seenWearing
+        if sight and recipient then
+            Add("seenWearing", sight.t, Fmt(sight.certainty == "exact" and L["You saw %s wearing it."]
+                or L["You saw %s wearing similar gear."], recipient))
+        end
     else
         if rec.tradeId and story.trade and story.trade.context and story.trade.context.tradeId == rec.tradeId then
             Add("received", story.trade.time, L["You received this in a trade."])

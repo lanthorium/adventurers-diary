@@ -429,7 +429,7 @@ local function EmptyText()
     local text = L["Nobody yet."]
     if not ns.Setting("detectSightings") then
         return text .. "\n\n" .. Fmt(L["Sightings are switched off. Turn them back on in the settings, under %1$s: %2$s."],
-            L["Recording"], "|cffffd100" .. L["Notice who passes you in the open world"] .. "|r")
+            L["Recording"], "|cffffd100" .. L["Notice nearby players"] .. "|r")
     end
     text = text .. "\n\n" .. L["Sightings pause in cities and dungeons."]
     local get = C_CVar and C_CVar.GetCVar or GetCVar
@@ -479,7 +479,7 @@ function ns.UI.RefreshNearbyPage()
         items[#items + 1] = { start = d.start, count = d.count, max = max, label = DayLabel(d.start, now) }
     end
     page.hint:SetText(ns.Plural(ns.BufferDays(),
-        L["Everyone you passed in the open world. Kept for %d day.|Everyone you passed in the open world. Kept for %d days.##plural"]))
+        L["People you noticed nearby. Kept for %d day.|People you noticed nearby. Kept for %d days.##plural"]))
     local daysTop = math.max(DAYS_TOP, HINT_TOP + math.ceil(page.hint:GetStringHeight()) + 6)
     if daysTop ~= page.daysTop then
         page.daysTop = daysTop

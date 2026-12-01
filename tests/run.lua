@@ -44,6 +44,7 @@ local FILES = {
     "battlegrounds",
     "matches",
     "match_story",
+    "arathi",
     "battleground_story_ui",
     "battleground_page",
     "dungeon_story",

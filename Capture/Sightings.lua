@@ -19,8 +19,8 @@
 -- OnUpdate drains within a per-frame budget, and the frame is hidden (no
 -- OnUpdate at all) whenever the queue is empty.
 --
--- SIG-5 and SIG-6: in cities and instances the source handlers are
--- unregistered, not ignored, so sighting work there is zero (NFR-1).
+-- SIG-5 and SIG-6: this queue unregisters the source handlers in paused
+-- cities and instances. Capture/Matches.lua handles direct battleground sightings.
 
 local addonName, ns = ...
 

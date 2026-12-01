@@ -34,7 +34,7 @@
 
 local addonName, ns = ...
 
-local Matches = ns.Matches
+local Matches, Arathi = ns.Matches, ns.Arathi
 
 -- (10 Nov, in the client, one Warsong: the PvP restriction lifts the
 -- moment the match is Complete, the GUIDs read 0.5 s after
@@ -177,19 +177,88 @@ local function Gather(force)
 end
 ns._test.MatchGather = Gather
 
+-- Match the open-world sighting cadence without queueing instance reads.
+local SIGHTING_INTERVAL = 60
+local sightingMatch, sighted = nil, {}
+
+ns.RegisterStore("battleground sighting throttle", function(guid)
+    if guid then sighted[guid] = nil else wipe(sighted) end
+end)
+
+ns.On("SD_MATCH_CLOSED", function(_, match)
+    if sightingMatch ~= match.id then return end
+    sightingMatch = nil
+    wipe(sighted)
+end)
+
 -- Another player met in the match: a nameplate, the target, the mouseover.
 -- Enemies come by name (GUID and class are secret, probe 9 Nov).
-local function Unit(unit)
+local function Unit(unit, source)
     local match = Matches.Current()
-    if not match or not unit or not UnitExists(unit) then return end
+    if not match or not unit or P(UnitExists(unit)) ~= true then return end
     if P(UnitIsPlayer(unit)) ~= true then return end
     local first, surname = ns.NameFromUnit(unit)
     if not first then return end
     local guid = ns.SafeGUID(UnitGUID(unit))
     if guid == ns.ownGUID then return end
     local _, class = UnitClass(unit)
-    Seen(match, { guid = guid, name = ns.JoinName(first, surname),
-        side = FactionIndex((UnitFactionGroup(unit))), class = P(class) })
+    local side = FactionIndex((UnitFactionGroup(unit)))
+    Seen(match, { guid = guid, name = ns.JoinName(first, surname), side = side, class = P(class) })
+    -- Roster and scoreboard reads never reach this direct-observation path.
+    if not (guid and ns.Setting("detectSightings") and ns.InBattleground()) then return end
+    if source ~= "plate" and Call(UnitIsVisible, unit) ~= true then return end
+    local hostile = Call(UnitCanAttack, "player", unit)
+    if side ~= nil and match.faction ~= nil then hostile = hostile == true or side ~= match.faction end
+    -- An unreadable reaction must not count toward friendly-sighting auto-add.
+    if type(hostile) ~= "boolean" then return end
+    if sightingMatch ~= match.id then
+        sightingMatch = match.id
+        wipe(sighted)
+    end
+    local now, last = ns.Now(), sighted[guid]
+    if last and now - last.at < SIGHTING_INTERVAL and (not hostile or last.hostile) then return end
+    local character = ns.Characters.ObserveUnit(unit)
+    if character then
+        ns.Sightings.Record(guid, { source = source, level = character.level, hostile = hostile }, ns.Where(), now)
+        sighted[guid] = { at = now, hostile = hostile }
+    end
+end
+
+local function ReadArathi(match)
+    if not Arathi.Has(match) or match.completeAt then return end
+    local api = C_AreaPoiInfo
+    local ids = api and Call(api.GetAreaPOIForMap, Arathi.MAP)
+    local now, changed = ns.Now(), false
+    if type(ids) == "table" then
+        for _, id in ipairs(ids) do
+            id = P(id)
+            local index, state = Arathi.POI(id)
+            if index then
+                local info = Call(api.GetAreaPOIInfo, Arathi.MAP, id)
+                local name = type(info) == "table" and P(info.name)
+                if Arathi.Base(match, now, index, state, name) then changed = true end
+            end
+        end
+    end
+    local sub = Call(GetSubZoneText)
+    local at
+    if match.arathi and sub then
+        for i, base in pairs(match.arathi.bases) do
+            if base.name and base.name == sub then
+                at = i
+                break
+            end
+        end
+    end
+    Arathi.Place(match, now, at)
+    if changed then Arathi.Changed(match) end
+end
+
+local function UpdateArathi()
+    local match = Matches.Current()
+    if not Arathi.Has(match) then return end
+    local info = Here()
+    if info and info.map == match.map then ReadArathi(match) end
 end
 
 --------------------------------------------------------------------------
@@ -456,6 +525,8 @@ local function Open(info)
     end
     if RequestBattlefieldScoreData then pcall(RequestBattlefieldScoreData) end
     Gather(true)
+    ReadArathi(match)
+    if new and Arathi.Has(match) then ns.Fire("SD_MATCH_ARATHI_ACCESS_CHANGED") end
     return match
 end
 
@@ -548,6 +619,7 @@ local function Complete(winner, duration)
     duration = P(duration)
     if type(duration) ~= "number" then duration = Call(C_PvP and C_PvP.GetActiveMatchDuration) end
     Matches.Complete(match, winner, duration, ns.Now())
+    if Arathi.Has(match) then ns.Fire("SD_MATCH_ARATHI_ACCESS_CHANGED") end
     -- The last fight may still be running: it is the match's all the same.
     local okW = pcall(Walk, match)
     if not okW then ns.Debug("The meter could not be read at the end.") end
@@ -579,9 +651,13 @@ end)
 ns.On("PVP_MATCH_COMPLETE", function(_, winner, duration) Complete(winner, duration) end)
 ns.On("UPDATE_BATTLEFIELD_SCORE", function() Gather(false) end)
 ns.On("GROUP_ROSTER_UPDATE", function() Gather(false) end)
-ns.On("NAME_PLATE_UNIT_ADDED", function(_, unit) Unit(unit) end)
-ns.On("PLAYER_TARGET_CHANGED", function() Unit("target") end)
-ns.On("UPDATE_MOUSEOVER_UNIT", function() Unit("mouseover") end)
+ns.On("NAME_PLATE_UNIT_ADDED", function(_, unit) Unit(unit, "plate") end)
+ns.On("PLAYER_TARGET_CHANGED", function() Unit("target", "target") end)
+ns.On("UPDATE_MOUSEOVER_UNIT", function() Unit("mouseover", "mouseover") end)
+for _, event in ipairs({ "AREA_POIS_UPDATED", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
+    ns.On(event, UpdateArathi)
+end
+ns.Every(2, UpdateArathi)
 
 ns.Every(ASK_EVERY, function()
     if not Matches.Current() then return end

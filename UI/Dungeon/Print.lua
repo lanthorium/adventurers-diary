@@ -396,8 +396,11 @@ function DungeonPage.Plan(spec)
     end
 
     -- What happened at each boss, for its tooltip.
-    plan.facts = {}
-    for _, e in ipairs(notes.bosses or {}) do plan.facts[e.boss.name] = DungeonPage.Words.Facts(visit, e) end
+    plan.facts, plan.bossTimes = {}, {}
+    for _, e in ipairs(notes.bosses or {}) do
+        plan.facts[e.boss.name] = DungeonPage.Words.Facts(visit, e)
+        if not e.inferred then plan.bossTimes[e.boss.name] = e.at end
+    end
 
     -- What a fold must not run through: every face as big as a kill's, every
     -- number and the way in.
@@ -1288,7 +1291,19 @@ function DungeonPage.Ink(plan, P, stock)
                 r = mark.face and MEDAL.standing / 2 or STANDING.radius + 1 }
         end
         for _, fact in ipairs(plan.facts[mark.name] or {}) do lines[#lines + 1] = fact end
-        P.Hit(pools.hit, mark.x, mark.y, HOVER, Style.TipList(plan.names[mark.name] or mark.name, lines), "boss")
+        local name = plan.names[mark.name] or mark.name
+        local pin, note
+        if P.Pin then pin, note = P.Pin(plan.visit, mark.boss, name, plan.bossTimes[mark.name]) end
+        if pin then lines[#lines + 1] = note and ns.L["Edit pinned note"] or ns.L["Pin to this boss"] end
+        if note and note.note then
+            lines[#lines + 1] = note.note:gsub("|", "||")
+            local x, y = mark.x + MEDAL.kill / 2, mark.y - MEDAL.kill / 2
+            if not P.Icon(pools.glyph, "note", x, y, 12) then
+                P.Lozenge(pools.glyph, x, y, 6, Style.RUBRIC, 1)
+            end
+        end
+        local hit = P.Hit(pools.hit, mark.x, mark.y, HOVER, Style.TipList(name, lines), "boss", pin)
+        if hit then hit.pinned = note and note.note ~= nil end
     end
     if plan.door then plan.targets.door = { x = plan.door.x, y = plan.door.y, r = 7 } end
     DungeonPage.Step()

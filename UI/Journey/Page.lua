@@ -746,15 +746,19 @@ local function DrawRight()
     -- A battleground's pages (UI/Journey/Match.lua): one match, or the
     -- evening's overview; the match's way back where its session has one.
     local match, session = nil, nil
-    if e and page.mode == "match" then
+    if page.mode == "match" then
         local _, of
         match, of = MatchOf(piece, page.matchId)
+        if not match then
+            local standalone = ns.Matches.Get(page.matchId)
+            if ns.Arathi.Has(standalone) and standalone.me == ns.ownGUID then match = standalone end
+        end
         page.matchBack = of and ns.Matches.HasOverview(of) and of.key or nil
     elseif e and page.mode == "matches" then
         session = SessionOf(piece, page.session)
     end
     if not (match or session) then HideMatch() end
-    if e then
+    if e or match then
         if visit then
             shown = DrawRun(piece, visit)
         elseif match then
@@ -969,6 +973,8 @@ end
 -- for the empty page, by the setting.
 local function State()
     local j = ns.Journey.Mine()
+    local page = YourDiary.page
+    if ns.Arathi.Live() or (page.mode == "match" and ns.Arathi.Has(ns.Matches.Get(page.matchId))) then return "entries" end
     if ns.Journey.Any(j) or Days.HasCards(j) then return "entries" end
     if ns.Journey.DeathHistoryDays and next(ns.Journey.DeathHistoryDays(ns.ownGUID)) then return "entries" end
     if ns.JournalMemories and #ns.JournalMemories.EncounterNotes(ns.ownGUID) > 0 then return "entries" end
@@ -2059,10 +2065,11 @@ function OpenMatch(id, i)
     local page = YourDiary.page
     if not (page and page.recap and id) then return end
     local n, k = SessionHolder(function(p) return MatchOf(p, id) ~= nil end, i or page.open)
-    if not n then return end
+    local match = not n and ns.Matches.Get(id)
+    if not n and not (ns.Arathi.Has(match) and match.me == ns.ownGUID) then return end
     GameTooltip:Hide()
     page.history, page.passageMap, page.routeMap, page.readHistory = nil, nil, nil, nil
-    page.open, page.piece, page.pieceOf = n, k, page.recap.entries[n]
+    if n then page.open, page.piece, page.pieceOf = n, k, page.recap.entries[n] end
     page.mode, page.fullMap, page.runVisit, page.matchId, page.session = "match", nil, nil, id, nil
     -- (a Warsong told by time opens on its story, not the board view it
     -- was left on: UI/Journey/MatchStory.lua)
@@ -2382,6 +2389,20 @@ end
 -- elsewhere changes what the entries say.
 ns.On("SD_DIARY_CHANGED", function()
     if ns.UI.JournalShowing("journey") then ns.UI.RefreshJourneyPage(false) end
+end)
+ns.On("SD_MATCH_ARATHI_CHANGED", function(_, id)
+    local page = YourDiary.page
+    if page and page.mode == "match" and page.matchId == id and not page.matchBoard
+        and ns.UI.JournalShowing("journey") then DrawRight() end
+end)
+local function RefreshArathiAccess()
+    if not ns.UI.JournalShowing("journey") then return end
+    YourDiary.page.readVersion = nil
+    ns.UI.RefreshJourneyPage(false)
+end
+ns.On("SD_MATCH_ARATHI_ACCESS_CHANGED", RefreshArathiAccess)
+ns.On("SD_MATCH_CLOSED", function(_, match)
+    if ns.Arathi.Has(match) then RefreshArathiAccess() end
 end)
 ns.On("SD_SETTING_CHANGED", function(_, key)
     local page = YourDiary.page

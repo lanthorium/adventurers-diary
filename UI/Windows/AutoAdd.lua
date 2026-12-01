@@ -149,7 +149,10 @@ end
 
 -- The switch's `after`: on, and someone is waiting, the sheet asks.
 function Sheet.Offer(on)
-    if not on then return false end
+    if not on then
+        Sheet.Close()
+        return false
+    end
     return Sheet.Open(ns.AutoAdd.Waiting())
 end
 

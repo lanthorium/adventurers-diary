@@ -69,6 +69,26 @@ mock.now = mock.now + 3 * 60
 Tick()
 Check(not ns.Diary.IsDiary(STRANGER.guid), "two short stretches added up")
 
+Section("the grouping rule uses the chosen time and can be switched off")
+T.BlankDiary()
+Group()
+ns.SetSetting("autoAddGroupMinutes", 10)
+Group(PUG)
+mock.now = mock.now + 5 * 60
+Tick()
+Check(not ns.Diary.IsDiary(PUG.guid), "the old fixed threshold added someone before ten minutes")
+mock.now = mock.now + 5 * 60
+Tick()
+Eq(ns.Diary.Get(PUG.guid).addedContext.source, "auto_group", "the chosen time adds the group member")
+Group()
+ns.SetSetting("autoAddGroupMinutes", 0)
+Group(STRANGER)
+mock.now = mock.now + HOUR
+Tick()
+Check(not ns.Diary.IsDiary(STRANGER.guid), "an off rule still added a group member")
+ns.SetSetting("autoAddGroupMinutes", 5)
+Group()
+
 --------------------------------------------------------------------------
 Section("never in a battleground")
 
@@ -131,6 +151,32 @@ Tick()
 Check(not ns.Diary.IsDiary(PUG.guid), "added someone on the ignore list")
 C_FriendList = nil
 
+Section("repeat trades count only confirmed trades with the same person")
+T.BlankDiary()
+ns.db.meta.declined = {}
+ns.SetSetting("autoAddTradeCount", 0)
+mock.trade = { given = {}, received = {}, moneyGiven = 100, moneyReceived = 0 }
+local function Trade(partner, result)
+    mock.SetUnit("NPC", partner)
+    mock.fire("TRADE_SHOW")
+    mock.fire("TRADE_CLOSED")
+    mock.fire("UI_INFO_MESSAGE", result or 251)
+end
+Trade(PUG)
+Check(not ns.Diary.IsDiary(PUG.guid), "the trade rule is off by default")
+ns.SetSetting("autoAddTradeCount", 3)
+Trade(PUG, 250)
+Trade(STRANGER)
+Trade(PUG)
+Check(not ns.Diary.IsDiary(PUG.guid), "a cancellation or someone else's trade counted")
+Trade(PUG)
+local traded = ns.Diary.Get(PUG.guid)
+Eq(traded and traded.addedContext.source, "auto_trade", "the third confirmed trade adds its partner")
+ns.Diary.Remove(PUG.guid, "keep")
+Trade(PUG)
+Check(not ns.Diary.IsDiary(PUG.guid), "the trade rule restored a removed person")
+ns.SetSetting("autoAddTradeCount", 0)
+
 --------------------------------------------------------------------------
 Section("backfill: who is waiting, added only when asked")
 
@@ -148,6 +194,10 @@ ns.Sightings.Record(PUG.guid, { source = "plate" }, MAP, base)
 ns.Sightings.Record(PUG.guid, { source = "plate" }, MAP, base + HOUR)
 ns.AutoAdd.Decline(F.GARRICK.guid)
 
+ns.SetSetting("autoAddSightings", false)
+Eq(#ns.AutoAdd.Waiting(), 0, "an off sightings rule does not offer older faces")
+Eq(ns.AutoAdd.AddWaiting({ STRANGER.guid }), 0, "an older offer respects the current rule")
+ns.SetSetting("autoAddSightings", true)
 local waiting = ns.AutoAdd.Waiting()
 Eq(#waiting, 1, "who is waiting (not the declined, the hostile, or twice seen)")
 Eq(waiting[1], STRANGER.guid, "the one waiting")

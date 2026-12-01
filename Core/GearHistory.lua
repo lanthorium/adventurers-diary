@@ -19,13 +19,17 @@ end
 
 -- Ignore the localized item name and the link's level and specialization
 -- fields. These can change without any change to the item itself.
-local function ItemKey(item)
-    if not item then return nil end
-    local payload = item.link:match("|H(item:[^|]+)|h")
+function History.LinkKey(link)
+    local payload = type(link) == "string" and link:match("|H(item:[^|]+)|h")
+    if not payload then return end
     -- The eight fields through unique ID precede level and specialization.
     local itemFields, modifiers = payload:match(
         "^(item:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*):[^:]*:[^:]*(.*)$")
     return itemFields and itemFields .. modifiers or payload
+end
+
+local function ItemKey(item)
+    return item and History.LinkKey(item.link)
 end
 
 function History.Record(guid, items)

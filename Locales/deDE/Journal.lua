@@ -65,9 +65,9 @@ ns.Locale.Add("deDE", {
     ["Sightings pause in cities and dungeons."] = "In Städten und Dungeons ruhen die Sichtungen.",
     ["Friendly nameplates are off, so only people you target, mouse over or hear in /say are listed."] = "Freundliche Namensplaketten sind aus, also stehen hier nur Leute, die du anvisierst, mit der Maus berührst oder in /sagen hörst.",
     ["%d person|%d people##plural"] = "%d Person|%d Personen",
-    ["Everyone you passed in the open world. Kept for %d day.|Everyone you passed in the open world. Kept for %d days.##plural"] =
-        "Alle, die in der offenen Welt an dir vorbeikamen, bleiben einen Tag hier.|"
-        .. "Alle, die in der offenen Welt an dir vorbeikamen, bleiben %d Tage hier.",
+    ["People you noticed nearby. Kept for %d day.|People you noticed nearby. Kept for %d days.##plural"] =
+        "Wer dir in der Nähe aufgefallen ist, bleibt einen Tag hier.|"
+        .. "Wer dir in der Nähe aufgefallen ist, bleibt %d Tage hier.",
     ["Recently nearby"] = "Kürzlich in der Nähe",
     ["Search names, zones, subzones"] = "Namen, Zonen, Gebiete suchen",
     ["Lvl"] = "Stufe",

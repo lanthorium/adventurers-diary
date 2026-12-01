@@ -297,6 +297,7 @@ function Matches.SetDeathKiller(match, index, killer)
         match.killers = match.killers or {}
         match.killers[index] = killer
         ns.Touch()
+        ns.Arathi.Changed(match)
     end
 end
 
@@ -314,6 +315,7 @@ function Matches.Death(match, now, killer, deathID)
     end
     Matches.SetDeathKiller(match, index, killer)
     ns.Touch()
+    if not killer then ns.Arathi.Changed(match) end
     return index
 end
 
@@ -444,6 +446,7 @@ function Matches.Fight(match, f)
     end
     match.fights[#match.fights + 1] = table.concat({ math.floor(f.t), math.floor(f.dur or 0),
         table.concat(f.us or {}, ","), table.concat(f.them or {}, ","), table.concat(deaths, ",") }, ";")
+    ns.Arathi.Changed(match)
 end
 
 local function Refs(s)

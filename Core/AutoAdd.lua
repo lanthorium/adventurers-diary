@@ -2,18 +2,19 @@
 --
 -- DIA-1 says a character enters the diary because the user said so. This is
 -- the one exception, and the user says so once, by switching it on: from
--- then on two thresholds add people without asking (decided 15 Nov 2026):
+-- then on the enabled rules add people without asking:
 --
---   grouped   in the user's group for GROUP_SECONDS without a break, counted
+--   grouped   in the user's group for the chosen time without a break, counted
 --             from their latest join. Anywhere but a battleground: a
 --             battleground's raid is forty strangers.
 --   seen      sighted on SEEN_TIMES occasions (rows of the sighting store,
 --             one per zone-hour, the count "Seen N times" says) within the
 --             buffer's window, not counting hostile ones: a returning face,
 --             not an enemy passing through.
+--   traded    completed trades with the same person on this character.
 --
 -- Nothing is backfilled without asking: a person is weighed only when
--- something new happens with them (a group tick, a new sighting row). When
+-- something new happens with them (a group tick, a sighting or a trade). When
 -- the setting goes on, the people who already pass the seen rule are
 -- offered once, on a paper sheet (AutoAdd.Waiting, AddWaiting; the sheet is
 -- UI/Windows/AutoAdd.lua's), and added only if the player says so.
@@ -29,7 +30,8 @@ local L, Fmt = ns.L, ns.Fmt
 local AutoAdd = {}
 ns.AutoAdd = AutoAdd
 
-AutoAdd.GROUP_SECONDS = 5 * 60
+AutoAdd.GROUP_MINUTES = { 0, 2, 5, 10, 15, 30 }
+AutoAdd.TRADE_COUNTS = { 0, 2, 3, 5, 10 }
 AutoAdd.SEEN_TIMES = 3
 
 local function On()
@@ -69,17 +71,20 @@ local function Eligible(guid)
 end
 
 -- The chat line is the setting's own, not Diary.Add's: it says why.
-local REASONS = {
-    auto_group = L["after 5 minutes grouped with you"],
-    auto_seen = L["after they were seen near you 3 times"],
-}
-
-local function Add(guid, source)
+local function Add(guid, source, reason)
     local entry, added = ns.Diary.Add(guid, { source = source, quiet = true })
     if not added then return nil end
     ns.Print(Fmt(L["added |cffffffff%1$s|r to the diary automatically %2$s."],
-        ns.Characters.FullName(entry.guid) or entry.guid, REASONS[source]))
+        ns.Characters.FullName(entry.guid) or entry.guid, reason))
     return entry
+end
+
+local function RuleAmount(key, choices)
+    local value = ns.Setting(key)
+    for _, choice in ipairs(choices) do
+        if value == choice then return choice end
+    end
+    return ns.SettingDefault(key)
 end
 
 --------------------------------------------------------------------------
@@ -92,9 +97,11 @@ local function JoinedAt(guid)
     local rows = ns.Interactions.For(guid)
     if not rows then return nil end
     for i = #rows, 1, -1 do
-        local kind = rows[i].type
-        if kind == "group_leave" then return nil end
-        if kind == "group_join" then return rows[i].time end
+        local row = rows[i]
+        if row.me == ns.ownGUID then
+            if row.type == "group_leave" then return nil end
+            if row.type == "group_join" then return row.time end
+        end
     end
     return nil
 end
@@ -103,14 +110,18 @@ end
 -- (Capture/Together.lua); returns how many it added.
 function AutoAdd.CheckGroup(now)
     if not On() or ns.InBattleground() then return 0 end
+    local minutes = RuleAmount("autoAddGroupMinutes", AutoAdd.GROUP_MINUTES)
+    if minutes == 0 then return 0 end
     now = now or ns.Now()
 
     local n = 0
     for guid in pairs(ns.Roster.Members()) do
         guid = Eligible(guid)
         local joined = guid and JoinedAt(guid)
-        if joined and now - joined >= AutoAdd.GROUP_SECONDS and Add(guid, "auto_group") then
-            n = n + 1
+        if joined and now - joined >= minutes * 60 then
+            local reason = minutes == 5 and L["after 5 minutes grouped with you"]
+                or Fmt(L["after %d minutes grouped with you"], minutes)
+            if Add(guid, "auto_group", reason) then n = n + 1 end
         end
     end
     return n
@@ -130,10 +141,33 @@ end
 
 -- After the sighting store wrote a new row for them (Capture/Sightings.lua).
 function AutoAdd.Sighted(guid)
-    if not On() then return nil end
+    if not On() or not ns.Setting("autoAddSightings") then return nil end
     guid = Eligible(guid)
     if not guid or TimesSeen(guid) < AutoAdd.SEEN_TIMES then return nil end
-    return Add(guid, "auto_seen")
+    return Add(guid, "auto_seen", L["after they were seen near you 3 times"])
+end
+
+function AutoAdd.Traded(guid, trade)
+    if not On() or not trade then return end
+    local required = RuleAmount("autoAddTradeCount", AutoAdd.TRADE_COUNTS)
+    if required == 0 then return end
+    guid = Eligible(guid)
+    if not guid then return end
+
+    -- One stored row per completed exchange. The stranger buffer supplies
+    -- the history, so a cancelled trade or another character cannot count.
+    local rows = ns.Interactions.For(guid) or {}
+    local counted = 0
+    for i = #rows, 1, -1 do
+        local row = rows[i]
+        if row.type == "trade" and row.me == ns.ownGUID then
+            counted = counted + 1
+            if counted >= required then
+                Add(guid, "auto_trade", Fmt(L["after trading with you %d times"], required))
+                return
+            end
+        end
+    end
 end
 
 --------------------------------------------------------------------------
@@ -144,6 +178,7 @@ end
 -- pass: the GUIDs, by name so the sheet can say a few.
 function AutoAdd.Waiting()
     local list = {}
+    if not ns.Setting("autoAddSightings") then return list end
     for guid in pairs(ns.history.sightings) do
         guid = Eligible(guid)
         if guid and TimesSeen(guid) >= AutoAdd.SEEN_TIMES then list[#list + 1] = guid end
@@ -160,6 +195,7 @@ end
 -- each: the sheet may have been open while one of them was added or
 -- removed. Returns how many were added.
 function AutoAdd.AddWaiting(list)
+    if not ns.Setting("autoAddSightings") then return 0 end
     local n = 0
     for _, guid in ipairs(list or AutoAdd.Waiting()) do
         guid = Eligible(guid)

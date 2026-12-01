@@ -148,7 +148,7 @@ ns.Locale.Add("ruRU", {
     ["Unlimited"] = "Без ограничений",
     ["Lines can still be lost if they exceed file size limits."] = "Строки всё равно могут пропасть, если превысят предел размера файла.",
     ["Sightings"] = "Замеченные",
-    ["Only works if nameplates are on. Doesn't work in dungeons, raids or battlegrounds."] = "Работает, только если включены индикаторы здоровья. Не работает в подземельях, рейдах и на полях боя.",
+    ["Nameplates help the diary see nearby players. In battlegrounds, only direct sightings count."] = "Индикаторы здоровья помогают дневнику замечать игроков поблизости. На полях боя учитываются только те, кого ты видел лично.",
     ["Enable sightings in cities - performance warning:"] = "Замечать людей в городах (снижает производительность):",
     -- UI/Settings/Sections/Shortcuts.lua
     ["Open the journal"] = "Открыть дневник",

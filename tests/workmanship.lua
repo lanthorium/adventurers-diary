@@ -22,6 +22,20 @@ _G.C_Item.GetItemLinkByGUID = function(guid)
     for _, item in pairs(mock.equipped) do if item.itemGUID == guid then return item.link end end
 end
 _G.C_Item.GetItemSpell = function(id) return "First Aid", id == 1251 and 746 or nil end
+local inspectRequests, wornItem = {}, nil
+_G.CanInspect = function(unit) return UnitExists(unit) end
+_G.CheckInteractDistance = function(unit) return UnitExists(unit) end
+_G.NotifyInspect = function(unit) inspectRequests[#inspectRequests + 1] = unit end
+_G.ClearInspectPlayer = function() end
+_G.GetInventoryItemLink = function(unit, slot)
+    if unit == "player" then return mock.equipped[slot] and mock.equipped[slot].link end
+    return wornItem and slot == 15 and wornItem.link or nil
+end
+_G.hooksecurefunc = function() end
+_G.C_TooltipInfo = _G.C_TooltipInfo or {}
+_G.C_TooltipInfo.GetInventoryItem = function(_, slot)
+    return wornItem and slot == 15 and { id = 2570, guid = wornItem.itemGUID } or nil
+end
 local recipes = { [3275] = { itemID = 1251, name = "Linen Bandage", skill = "First Aid", id = 129 },
     [2387] = { itemID = 2570, name = "Linen Cloak", skill = "Tailoring", id = 197 },
     [6686] = { itemID = 4496, name = "Small Brown Pouch", skill = "Tailoring", id = 197 } }
@@ -630,3 +644,124 @@ Upgrades.Arrived(j, { key = nextKey, link = different, quality = 2 }, { t = mock
 Upgrades.PutOn(j, nextKey, { t = mock.now, level = 18, slot = 15, kind = "piece", was = sameSecond, wasStory = sameID })
 local nextCopy = Upgrades.Confirm(j, nextKey)
 Eq(Upgrades.ItemStory(j, sameTime).replacement, nextCopy, "the exact replacement was lost to the timestamp tie")
+
+Section("a later meeting with the wearer of the exact crafted gift")
+local function HandOff(link, guid, recipient)
+    mock.SetUnit("NPC", recipient)
+    mock.trade = { given = {}, received = {} }
+    mock.fire("TRADE_SHOW")
+    cursor = { itemGUID = guid, link = link }
+    offers[1](nil, "LeftButton", false)
+    mock.trade.given[1] = { name = Work.Name(link), link = link, count = 1 }
+    mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+    mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    mock.fire("UI_INFO_MESSAGE", 251)
+    cursor = nil
+end
+
+Step(61)
+local gift, copyID = Link(2570, "Linen Cloak"), "Item-1-0-156"
+local recipient = F.GARRICK
+Craft(2570, gift, 1, copyID)
+local craft = Last()
+HandOff(gift, copyID, recipient)
+Eq(craft.recipient, recipient.guid, "a completed trade links the gift to its recipient")
+
+Step(61)
+mock.SetUnit("target", F.PUG)
+wornItem = { link = gift, itemGUID = copyID }
+local before = #inspectRequests
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(#inspectRequests, before, "another wearer is not an inspection target for this hand-off")
+
+mock.SetUnit("target", recipient)
+wornItem.itemGUID = "Item-1-0-157"
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(#inspectRequests, before + 1, "the known recipient can be inspected without adding them to the diary")
+mock.fire("INSPECT_READY", recipient.guid)
+Eq(Last(), craft, "an identical link cannot confirm the exact gift is worn")
+Step(4)
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(#inspectRequests, before + 1, "checking the gift does not repeatedly inspect the same recipient")
+
+Step(61)
+wornItem.link, wornItem.itemGUID = Link(2570, "Linen Cloak", 42), nil
+mock.fire("PLAYER_TARGET_CHANGED")
+mock.fire("INSPECT_READY", recipient.guid)
+Eq(Last(), craft, "the same item ID with a different variant is insufficient")
+
+Step(61)
+wornItem.link, wornItem.itemGUID = gift, copyID
+mock.fire("PLAYER_TARGET_CHANGED")
+mock.fire("INSPECT_READY", recipient.guid)
+local seen = Last()
+Check(seen ~= craft and seen.recipient == recipient.guid, "wearing the exact gift is recorded at the later meeting")
+Eq(seen.certainty, "exact", "the observed item ID confirms the exact copy")
+local witness = OutingEpisode(seen.t, seen.t + 1, { seen })
+Check(witness and witness.text:find("I saw ", 1, true) and witness.text:find("Linen Cloak I’d made", 1, true),
+    "the later meeting has its own first-person story")
+Eq(witness.person, recipient.guid, "the story links to the wearer")
+Eq(witness.relatedAt, craft.t, "the later story links back to crafting the item")
+Step(1)
+ns.UI.RefreshJourneyPage(false)
+Check(Upgrades.Story.Open({ craft }), "the original craft can be read after the encounter")
+Check(view.history:IsShown(), "the crafted item's related pages can show the later sighting")
+view.history:Click()
+local pages = ns.UI.YourDiary.MemoryHistory.View()
+local lastCheckpoint = #pages.rows.data
+local laterPage = pages.rows.data[lastCheckpoint]
+Check(laterPage and laterPage.key == "seenWearing" and laterPage.words:find("wearing it", 1, true),
+    "the last item checkpoint links to the confirmed later sighting")
+local laterEntry, laterOuting = Diary.OutingAt(seen.t)
+pages.rows:Reveal(lastCheckpoint)
+pages.rows:RowOf(lastCheckpoint):Click()
+Check(laterEntry and page.open == laterEntry.index and page.piece == laterOuting,
+    "opening the sighting checkpoint reveals its dated outing")
+Check(Diary.ReturnToOuting(), "the reader can return to the item's checkpoints")
+pages.back:Click()
+Check(not ns.GearHistory.ForPerson(recipient.guid), "the focused inspection does not save a stranger's whole outfit")
+
+Step(61)
+mock.fire("PLAYER_TARGET_CHANGED")
+mock.fire("INSPECT_READY", recipient.guid)
+Eq(Last(), seen, "the first confirmed wear does not repeat")
+ns.Characters.Forget(recipient.guid)
+Eq(OutingEpisode(seen.t, seen.t + 1, { seen }), nil, "forgetting the recipient removes the story")
+
+Section("a real hand-off and matching inspect link support a qualified story")
+Step(61)
+local matching, matchingID = Link(4327, "Linen Pants", 23), "Item-1-0-161"
+local ambiguous, firstID, secondID = Link(4327, "Linen Pants"), "Item-1-0-162", "Item-1-0-163"
+recipient = F.PUG
+Craft(4327, ambiguous, 1, firstID)
+HandOff(ambiguous, firstID, recipient)
+Step(61)
+Craft(4327, ambiguous, 1, secondID)
+HandOff(ambiguous, secondID, recipient)
+Step(61)
+mock.SetUnit("target", recipient)
+wornItem = { link = ambiguous }
+local beforeWear = Count()
+mock.fire("PLAYER_TARGET_CHANGED")
+mock.fire("INSPECT_READY", recipient.guid)
+Eq(Count(), beforeWear, "an observed link shared by two gifts cannot be assigned to either")
+
+Step(61)
+Craft(4327, matching, 1, matchingID)
+HandOff(matching, matchingID, recipient)
+Step(61)
+_G.C_TooltipInfo.GetInventoryItem = nil
+wornItem.link = matching:gsub(":10:", ":40:")
+mock.fire("PLAYER_TARGET_CHANGED")
+mock.fire("INSPECT_READY", recipient.guid)
+local matchingWear = Last()
+Check(matchingWear.kind == "wornGift" and matchingWear.itemGUID == nil and matchingWear.craftGUID == matchingID,
+    "the normalized link records the hand-off relationship without inventing the worn copy ID")
+Eq(matchingWear.certainty, "matching", "the stored evidence distinguishes a matching variant")
+local matchingStory = OutingEpisode(matchingWear.t, matchingWear.t + 1, { matchingWear })
+Check(matchingStory and matchingStory.text:find("wearing gear like the Linen Pants I’d made and handed them", 1, true),
+    "the diary distinguishes a matching variant from the crafted copy")
+local giftTrade = ns._test.LatestInteraction(recipient.guid, "trade")
+ns.History.EraseRevision(ns.ownGUID, ns.History.TradeLineRef(giftTrade, "given", 1))
+Eq(OutingEpisode(matchingWear.t, matchingWear.t + 1, { matchingWear }), nil,
+    "erasing the accepted trade item removes the story that depended on it")

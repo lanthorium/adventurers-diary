@@ -846,6 +846,8 @@ end
 function YourDiary.DrawMatch(e, match, back)
     local page = YourDiary.page
     local boardView = page and page.matchBoard == match.id
+    local arathi = ns.Arathi.Has(match)
+    if arathi and not boardView then return YourDiary.DrawArathi(e, match, back) end
     if not boardView and YourDiary.DrawStory and ns.MatchStory and ns.MatchStory.Has(match) then
         local shown = YourDiary.DrawStory(e, match, back)
         if shown then return shown end
@@ -880,7 +882,7 @@ function YourDiary.DrawMatch(e, match, back)
     -- The board view of a Warsong told by time: its way back to the story,
     -- at the top's right end, where the story's stub lay.
     if boardView then
-        local words = YourDiary.STORY_WORDS.backToMatch
+        local words = arathi and ns.L["Back to the map"] or YourDiary.STORY_WORDS.backToMatch
         local w = Measure(bg, words, Style.FRIZ, L.words.link)
         local B = ns.MatchStoryPage.STORY.stub
         local link = LinkWord(bg, words, B.x + B.w - w, MATCH.back.y, false, nil, function()
@@ -929,6 +931,7 @@ function YourDiary.DrawMatch(e, match, back)
     bg.faces[faceKey] = plan.face
     bg.plan = plan
     local bottom = box.y + box.h
+    Words(bg, "rosterRelationship", Style.FRIZ, 11, Style.GRAPHITE, ns.L["Same match"], MATCH.board.x + 5, 113)
 
     -- Every row's hover (its whole row), a diary person's click (their page).
     local B = MATCH.board
@@ -939,6 +942,7 @@ function YourDiary.DrawMatch(e, match, back)
             or { x = box.x + 4, y = at.y - B.lh / 2, w = box.w - 8, h = B.lh }
         local hit = Hit(bg, hb, function(self)
             local title, lines = Text.MatchRowTip(r.p, match)
+            table.insert(lines, 1, ns.L["Same match"])
             if guid then lines[#lines + 1] = Text.MATCH.fromDiary end
             Tip(self, title, lines, guid and Text.MATCH.open or nil)
         end, guid and function()

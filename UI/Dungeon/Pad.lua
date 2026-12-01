@@ -14,8 +14,8 @@
 -- from the sheet's middle, y up, so up is up on the turned sheet too):
 --   the marks on the map (the sheet's hover squares, UI/Dungeon/Sheet.lua's
 --     P.Hit: bosses, deaths, level-ups, firsts found, the way in), each
---     ringed by the pen with its own tooltip. A does nothing: they have no
---     click.
+--     ringed by the pen with its own tooltip. A opens the authored note
+--     on a boss from Your Diary, as a click does. Other marks only show the tooltip.
 --   the notes beside them (UI/Dungeon/Notes.lua's strips, a pair's two each
 --     on its own), outlined as a margin card is (the user's decision 5), the
 --     heading red. A is the strip's click: a person's page where it names
@@ -72,6 +72,8 @@ local PROMPT = {
     floors = { { "PADLSHOULDER", "PADRSHOULDER" }, L["See another floor"], main = false },
     back = { "PAD2", L["Put the map away"] },
     note = { "PAD1", L["Put the note away"], main = true },
+    pin = { "PAD1", L["Pin to this boss"], main = true },
+    editPin = { "PAD1", L["Edit pinned note"], main = true },
 }
 
 -- The slip of prompts on the table: its right end `right` px in from the
@@ -143,8 +145,8 @@ local function AddMarks(f, view)
                 frame = hit, ring = true, what = what,
                 available = function() return hit:IsVisible() end,
                 center = function() return x, y end,
-                -- (no click: the tooltip is all a mark has)
-                press = function() end,
+                pin = hit.pin, pinned = hit.pinned,
+                press = function() if hit.pin then hit.pin() end end,
             })
             if what == "door" then doors = doors or item end
             if what == "boss" then first = first or item end
@@ -314,6 +316,8 @@ function scope.legend()
             out[#out + 1] = PROMPT.floor
         elseif at.bookmark then
             out[#out + 1] = PROMPT.away
+        elseif at.pin then
+            out[#out + 1] = at.pinned and PROMPT.editPin or PROMPT.pin
         end
     end
     local view = Map()

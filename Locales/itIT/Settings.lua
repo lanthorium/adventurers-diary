@@ -150,7 +150,7 @@ ns.Locale.Add("itIT", {
     ["Unlimited"] = "Illimitato",
     ["Lines can still be lost if they exceed file size limits."] = "Le righe possono comunque andare perse se superano i limiti di dimensione del file.",
     ["Sightings"] = "Avvistamenti",
-    ["Only works if nameplates are on. Doesn't work in dungeons, raids or battlegrounds."] = "Funziona solo con le nameplate attive. Non funziona in dungeon, raid o battleground.",
+    ["Nameplates help the diary see nearby players. In battlegrounds, only direct sightings count."] = "Le nameplate aiutano il diario a notare i giocatori vicini. Nei campi di battaglia contano solo gli avvistamenti diretti.",
     ["Enable sightings in cities - performance warning:"] = "Attiva gli avvistamenti nelle città (influisce sulle prestazioni):",
     -- UI/Settings/Sections/Shortcuts.lua
     ["Open the journal"] = "Apri il diario",

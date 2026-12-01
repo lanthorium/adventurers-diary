@@ -27,7 +27,7 @@ ns.Locale.Add("deDE", {
         "Einmal getroffen, zuletzt %2$s|%1$d-mal getroffen, zuletzt %2$s",
 
     -- UI/Journal/Nearby.lua
-    ["Notice who passes you in the open world"] = "Bemerken, wer in der offenen Welt an dir vorbeikommt",
+    ["Notice nearby players"] = "Spieler in deiner Nähe bemerken",
     ["Recording"] = "Aufzeichnung",
 
     -- UI/Journey/Empty.lua
@@ -253,16 +253,13 @@ ns.Locale.Add("deDE", {
     ["Lines can still be lost if they exceed file size limits."] =
         "Zeilen können trotzdem verloren gehen, wenn die Datei zu groß wird.",
     ["Sightings"] = "Sichtungen",
-    ["Only works if nameplates are on. Doesn't work in dungeons, raids or battlegrounds."] =
-        "Nur mit eingeschalteten Namensplaketten. Nicht in Dungeons, Schlachtzügen oder Schlachtfeldern.",
+    ["Nameplates help the diary see nearby players. In battlegrounds, only direct sightings count."] = "Namensplaketten helfen dem Tagebuch, Spieler in deiner Nähe zu bemerken. Auf Schlachtfeldern zählen nur direkte Sichtungen.",
     ["Enable sightings in cities - performance warning:"] = "Sichtungen in Städten (kostet Leistung):",
 
     -- UI/Settings/Sections/Recording.lua: auto-add
     ["Auto-Add Players"] = "Spieler automatisch eintragen",
-    ["Off unless you switch it on. Adds someone after 5 minutes grouped with you without a break (not in battlegrounds), or once they’ve been seen near you 3 separate times. Anyone you remove from the diary stays out."] =
-        "Aus, bis du es einschaltest. Trägt Spieler ein, mit denen du 5 Minuten ohne Pause in einer Gruppe warst (nicht auf Schlachtfeldern) oder die zu drei verschiedenen Zeiten in deiner Nähe waren. Wen du aus dem Tagebuch entfernst, bleibt draußen.",
-    ["Sightings count only while “Notice who passes you in the open world” is on."] =
-        "Sichtungen zählen nur, solange „Bemerken, wer in der offenen Welt an dir vorbeikommt“ eingeschaltet ist.",
+    ["People you remove from the diary stay out."] = "Wen du aus dem Tagebuch entfernst, bleibt draußen.",
+    ["Sightings count only while “%s” is on."] = "Sichtungen zählen nur, wenn „%s“ eingeschaltet ist.",
 
     -- UI/Settings/Sections/Shortcuts.lua
     ["Open the journal"] = "Tagebuch öffnen",

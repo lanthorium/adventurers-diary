@@ -4,6 +4,12 @@
 
 ### Shiny new Things
 
+- _Your Diary_ maps Arathi Basin fights, deaths and base changes
+  - Open your current match straight from _Your Diary_
+- Pin your own dungeon notes to bosses
+- Promote a note to a card in _Your Diary_
+- Choose when grouping or repeated trades add someone to _People_
+- _Your Diary_ remembers seeing gear that matches something you made and gave away
 - _Your Diary_ remembers your first stop at recognised landmarks
 - Landmark returns can recall a drink shared there on an earlier outing
 - _Your Diary_ remembers learning Unending Breath and casting it before a dive
@@ -31,6 +37,7 @@
 
 ### Changes
 
+- Chapter choices stay in place while you decide what to show
 - _Your Diary_ and _Together Diary_ tell memorable moments in the adventurer’s voice
 - _Your Diary_ tells fights, finds and turn-ins in the order they happened
 - _Your Diary_ links related moments within an outing and across chapters

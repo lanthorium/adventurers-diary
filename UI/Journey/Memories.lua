@@ -154,13 +154,13 @@ function YourDiary.RenamePlace(me, mark)
     end, nil, nil, nil, Memories.PLACE_NAME_BYTES)
 end
 
-function YourDiary.WriteEncounterNote(me, encounter, changed)
+function YourDiary.WriteEncounterNote(me, encounter, changed, available)
     if not encounter or not encounter.ref or me ~= ns.ownGUID or ns.dbReadOnly then return end
     local existing = Memories.GetEncounterNote(me, encounter.ref)
     if encounter.marker and existing ~= encounter then return end
     local Current = KeepEncounterEditor(me, encounter.ref, existing)
     local function Set(value)
-        if not Current() then return end
+        if not Current() or (available and not available()) then return end
         if Memories.SetEncounterNote(me, encounter, value) then
             Refresh()
             if changed then changed() end
@@ -168,6 +168,9 @@ function YourDiary.WriteEncounterNote(me, encounter, changed)
     end
     local text = existing and existing.note
     local title, delete = L["Note for this moment"], text and function() Set("") end
+    if encounter.boss then
+        title = (text and L["Edit pinned note"] or L["Pin to this boss"]) .. "\n" .. encounter.boss:gsub("|", "||")
+    end
     local marked = existing and existing.marker
     if marked then
         local when = Fmt(L["%1$s at %2$s##entry time"],
@@ -429,15 +432,26 @@ function YourDiary.MemoryItems(page, entry)
         end
         return label
     end
-    local function Add(text, key, action, note)
-        items[#items + 1] = { text = text, key = key, action = action, note = note }
+    local function Add(text, key, action, note, card)
+        items[#items + 1] = { text = text, key = key, action = action, note = note, card = card }
+    end
+    local function AddAuthored(label, key, memory, edit, map, outing, id)
+        local card, note = memory.card == true, memory.note
+        Add(label, key, edit, true, card)
+        if me ~= ns.ownGUID or ns.dbReadOnly then return end
+        local book, generation = ns.db, ns.wipeGeneration
+        Add(card and L["Show as a note"] or L["Keep as a card"], key .. ":card", function()
+            if book == ns.db and generation == ns.wipeGeneration
+                and Memories.SetMemoryCard(me, day, map, outing, id, note, not card) then Refresh() end
+        end)
     end
     local function OutingNote(ref, id, recorded, offer)
         local key = "outing:" .. Memories.OutingRowRef(ref, id) .. ":note"
         if recorded and recorded.note then
             local label = recorded.note:gsub("|", "||")
             if not offer then label = Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(ref), label) end
-            Add(NoteDate(label, recorded.writtenAt, ref), key, function() Write(me, day, nil, ref, nil, id) end, true)
+            AddAuthored(NoteDate(label, recorded.writtenAt, ref), key, recorded,
+                function() Write(me, day, nil, ref, nil, id) end, nil, ref, id)
         elseif offer then
             Add(L["Write a note for this outing"], key, function() Write(me, day, nil, ref, nil, id) end)
         end
@@ -460,7 +474,7 @@ function YourDiary.MemoryItems(page, entry)
             local note = memory.note:gsub("|", "||")
             local place = id and ns.MapName(id)
             if place and not mapID then note = Fmt(L["%1$s: %2$s##place note"], place, note) end
-            Add(NoteDate(note, memory.writtenAt, day), key .. ":note", function() Write(me, day, id) end, true)
+            AddAuthored(NoteDate(note, memory.writtenAt, day), key .. ":note", memory, function() Write(me, day, id) end, id)
         elseif offer then
             Add(id and L["Write a note for this place"] or L["Write a note for this day"],
                 key .. ":note", function() Write(me, day, id) end)

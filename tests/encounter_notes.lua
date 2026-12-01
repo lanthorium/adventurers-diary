@@ -57,6 +57,29 @@ if authored then
     end
     Check(row and row.noteRule and row.noteRule:IsShown(), "the note has a visible margin rule")
 end
+local promote = Find(function(item) return item.chapterKey == "encounter-note-card:" .. encounter.ref end)
+Check(promote and promote.action, "an authored note offers to keep it as a card")
+promote.action()
+local card = Find(Authored)
+Check(card and card.noteCard, "the note becomes a card in the same chapter")
+Check(card.text:find("I should have taken the other road.", 1, true), "the card keeps the author's words")
+for i, item in ipairs(page.items) do
+    if item == card then
+        page.entries:Reveal(i)
+        local row = page.entries:RowOf(i)
+        Check(row.noteCard:IsShown() and not row.noteRule:IsShown(), "the rendered card has its own paper backing")
+        break
+    end
+end
+Diary.OutingCopyItem(page, page.recap.entries[page.open]).action()
+Check(mock.popups[#mock.popups].EditBox:GetText():find("Your card\nI should have taken the other road.", 1, true),
+    "Copy includes the card's exact authored words")
+ns.InitDB()
+ns.UI.RefreshJourneyPage(false)
+Check(Find(Authored).noteCard, "the card presentation survives reopening the diary")
+local demote = Find(function(item) return item.chapterKey == "encounter-note-card:" .. encounter.ref end)
+demote.action()
+Check(Find(Authored) and not Find(Authored).noteCard, "the card returns to a note without deleting it")
 local accented = "Příště půjdu jinudy."
 Check(Memories.SetEncounterNote(me, encounter, accented), "save accented words as written")
 ns.UI.RefreshJourneyPage(false)

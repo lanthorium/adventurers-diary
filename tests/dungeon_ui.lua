@@ -1506,5 +1506,47 @@ do
     Check(math.abs(x - 116) < 1e-6, "a leg with nothing to go by moved: " .. tostring(x))
 end
 
+Section("a note stays pinned to its boss on this run")
+Page.Close(true)
+local popup = StaticPopup_Show
+StaticPopup_Show = function(...)
+    local dialog = popup(...)
+    dialog.EditBox = { SetFocus = function() end, SetText = function(box, value) box.text = value end,
+        GetText = function(box) return box.text end }
+    return dialog
+end
+Check(ns.UI.OpenVisit(RFK.id, "journey"), "open our run from Your Diary")
+local function Pin(text)
+    for i = 1, view.pools.hit.used do
+        local hit = view.pools.hit[i]
+        if hit.what == "boss" then
+            for _, line in ipairs(hit.tip) do
+                if line[1] == text then return hit end
+            end
+        end
+    end
+end
+local boss = Pin("Pin to this boss")
+Check(boss, "a boss in our recorded run offers an explicit pin action")
+local bossName = boss.tip[1][1]
+boss:Click("LeftButton")
+local pinNote = mock.popups[#mock.popups]
+Check(pinNote and pinNote.which == "SOCIAL_DIARY_JOURNEY_NOTE", "the boss action opens the diary note editor")
+pinNote.EditBox:SetText("The group waited here before we went on.")
+Check(mock.AnswerPopup("accept"), "save the authored note")
+local pinned = Pin("Edit pinned note")
+Check(pinned and pinned.tip[1][1] == bossName, "the authored note stays on the same boss")
+Page.Close(true)
+Check(ns.UI.OpenVisit(RFK.id, "journey"), "reopen the same run")
+pinned = Pin("Edit pinned note")
+Check(pinned and pinned.tip[1][1] == bossName, "reopening the map keeps the same boss pin")
+pinned:Click("LeftButton")
+Eq(mock.popups[#mock.popups].EditBox:GetText(), "The group waited here before we went on.",
+    "editing the pin keeps the exact note text")
+Check(mock.AnswerPopup("alt") and mock.AnswerPopup("accept"), "remove the pin only after confirming deletion")
+Check(not Pin("Edit pinned note"), "deletion removes the pin")
+Page.Close(true)
+StaticPopup_Show = popup
+
 SlashCmdList.SOCIALDIARY("testdata remove")
 ns.UI.CloseJournal()

@@ -9,10 +9,18 @@ local L, Fmt = ns.L, ns.Fmt
 local Style = ns.Style
 local SettingsUI = ns.UI.Settings
 local Kit = SettingsUI.Kit
-local Switch, Number, DependsOn, Saved = Kit.Switch, Kit.Number, Kit.DependsOn, Kit.Saved
+local Switch, Number, Choice, DependsOn, Saved = Kit.Switch, Kit.Number, Kit.Choice, Kit.DependsOn, Kit.Saved
 local INDENT = Kit.INDENT
 
 local MAX_CHAT_LINES = 5000  -- above it, "No maximum" says it better
+
+local function RuleChoices(amounts, text)
+    local choices = {}
+    for _, amount in ipairs(amounts) do
+        choices[#choices + 1] = { key = amount, label = amount == 0 and L["Off"] or Fmt(text, amount) }
+    end
+    return choices
+end
 
 local function BuildRecording(pane, c)
     local page = SettingsUI.page
@@ -46,9 +54,9 @@ local function BuildRecording(pane, c)
     -- and /sd sightings city, so they take effect at once.
     c:Heading(L["Sightings"])
     local Capture = ns.SightingCapture
-    page.detectSightings = Switch(c, L["Notice who passes you in the open world"], "detectSightings", nil,
+    page.detectSightings = Switch(c, L["Notice nearby players"], "detectSightings", nil,
         function(on) Capture.SetEnabled(on) end,
-        L["Only works if nameplates are on. Doesn't work in dungeons, raids or battlegrounds."])
+        L["Nameplates help the diary see nearby players. In battlegrounds, only direct sightings count."])
 
     -- The cities on SIG-5's list, two to a line. Saved, a city on means it
     -- pauses there; ticked here means it notices people there, so that a
@@ -85,13 +93,20 @@ local function BuildRecording(pane, c)
         c:Place(left, height, INDENT, 4)
     end
 
-    -- The one exception to DIA-1 (Core/AutoAdd.lua). Not tied to sightings:
-    -- the group rule works without them, so the hint says which part needs it.
-    -- Switched on, the people already waiting are offered once (UI/Windows/AutoAdd.lua).
     c:Heading(L["People"])
     page.autoAdd = Switch(c, L["Auto-Add Players"], "autoAdd", nil, function(on) ns.UI.AutoAdd.Offer(on) end,
-        L["Off unless you switch it on. Adds someone after 5 minutes grouped with you without a break (not in battlegrounds), or once they’ve been seen near you 3 separate times. Anyone you remove from the diary stays out."])
-    c:Hint(L["Sightings count only while “Notice who passes you in the open world” is on."])
+        L["People you remove from the diary stay out."])
+    page.autoAddGroupMinutes = Choice(c, L["Group members"], "autoAddGroupMinutes",
+        RuleChoices(ns.AutoAdd.GROUP_MINUTES, L["%d minutes together"]), nil, L["Group members"])
+    DependsOn(page.autoAddGroupMinutes, "autoAdd")
+    c:Hint(L["The group must stay together without a break. This rule pauses in battlegrounds."])
+    page.autoAddTradeCount = Choice(c, L["Trade partners"], "autoAddTradeCount",
+        RuleChoices(ns.AutoAdd.TRADE_COUNTS, L["%d completed trades"]), nil, L["Trade partners"])
+    DependsOn(page.autoAddTradeCount, "autoAdd")
+    page.autoAddSightings = Switch(c, L["People seen nearby three times"], "autoAddSightings", nil,
+        function(on) ns.UI.AutoAdd.Offer(on and Saved().autoAdd) end)
+    DependsOn(page.autoAddSightings, "autoAdd")
+    c:Hint(Fmt(L["Sightings count only while “%s” is on."], L["Notice nearby players"]))
 end
 
 SettingsUI.RegisterSection("recording", { order = 10, label = L["Recording"],

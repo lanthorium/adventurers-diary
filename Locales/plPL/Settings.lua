@@ -164,7 +164,7 @@ ns.Locale.Add("plPL", {
     ["Unlimited"] = "Bez limitu",
     ["Lines can still be lost if they exceed file size limits."] = "Po przekroczeniu limitu rozmiaru pliku część wiadomości może zniknąć.",
     ["Sightings"] = "Obserwacje",
-    ["Only works if nameplates are on. Doesn't work in dungeons, raids or battlegrounds."] = "Wymaga tabliczek z nazwami. Nie działa w podziemiach, na rajdach ani na polach bitew.",
+    ["Nameplates help the diary see nearby players. In battlegrounds, only direct sightings count."] = "Tabliczki z nazwami pomagają dziennikowi zauważyć graczy w pobliżu. Na polach bitew liczą się tylko bezpośrednie spotkania.",
     ["Enable sightings in cities - performance warning:"] = "Zapisuj obserwacje w miastach (może obniżyć wydajność)",
     -- UI/Settings/Sections/Shortcuts.lua
     ["Open the journal"] = "Otwórz dziennik",
