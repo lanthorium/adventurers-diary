@@ -1005,6 +1005,9 @@ ns.Locale.Add("enUS", {
     ["I left Pix the felvine seed, the ancient memento and the earthstone ring from Dire Maul."] = "I left Pix the felvine seed, the ancient memento and the earthstone ring from Dire Maul.",
     ["I brought Pix Ysera’s Tear, a Mark of Xavius and Freya’s Sigil."] = "I brought Pix Ysera’s Tear, a Mark of Xavius and Freya’s Sigil.",
     ["I brought Tarindrella the Gnarlpine totems she’d asked for. She hoped their carvings would tell her what had become of the furbolgs."] = "I brought Tarindrella the Gnarlpine totems she’d asked for. She hoped their carvings would tell her what had become of the furbolgs.",
+    -- Features/Quests/Rewards.lua
+    ["For %1$s, I received %2$s."] = "For %1$s, I received %2$s.",
+    ["My reward was %s."] = "My reward was %s.",
     -- Features/Quests/Text.lua
     ["I made progress on “%s”."] = "I made progress on “%s”.",
     ["I failed “%s”."] = "I failed “%s”.",

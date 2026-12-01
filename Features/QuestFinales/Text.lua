@@ -280,7 +280,7 @@ local function ExpandStories(scope, journey, phases, plan, hidden)
                         for _, option in ipairs(plan.options[part]) do
                             local quest = option.quest
                             if quest and quest.turnedIn and handIns[quest.id] == quest.record
-                                and not (quest.finale or quest.companion or quest.witnesses or option.actors
+                                and not (quest.reward or quest.finale or quest.companion or quest.witnesses or option.actors
                                     or option.extraStory or Protected(option)) then
                                 if option.chosen then
                                     background.skip[option] = true

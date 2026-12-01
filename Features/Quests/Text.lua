@@ -510,6 +510,7 @@ local function CanJoin(first, next)
         or a.recipient or b.recipient or a.startedEarlier or b.startedEarlier or a.earlierStep or b.earlierStep then
         return false
     end
+    if a.title == b.title and (a.reward or b.reward) then return false end
     if not (a.finale or b.finale) and (a.place or b.place)
         and (not (a.place and b.place) or a.record.mapID ~= b.record.mapID or a.record.subZone ~= b.record.subZone) then
         return false
@@ -591,7 +592,7 @@ local function FinalePrefix(group, owner)
     local previous, consecutive
     for i, item in ipairs(group) do
         local quest = item.quest
-        if item.manuallyChosen or item.authored or quest.shared
+        if item.manuallyChosen or item.authored or quest.shared or quest.reward
             or item.id and ns.JournalMemories.GetEncounterNote(owner, item.id) then return 0 end
         if previous and quest.title ~= previous.title then return 0 end
         consecutive = not previous or consecutive and LaterPart(previous, quest) and quest.arc.step == previous.arc.step + 1
@@ -729,6 +730,7 @@ local function Episodes(entry, journey, add)
     for _, episode in ipairs(EpisodesOf(entry)) do
         local record = episode.current
         local turnedIn = record.state == "turnedIn"
+        local reward = Text.QuestReward(record)
         local start
         if turnedIn and record.acceptedAt then
             local from = PlayRange(entry, record.t)
@@ -766,7 +768,7 @@ local function Episodes(entry, journey, add)
         local retry = record.retryCount and not (record.custom or record.customOf or record.inserted)
         local batchable = not (finale or start or finishedChain or retry) and (handInPlace or recipient and record.mapID)
         local objectivePlace = episode.metObjectives and Landmark(entry, episode.metObjectives)
-        local standout = recipient or shared or later or earlierStep or finishedChain or record.state == "objectivesMet"
+        local standout = reward or recipient or shared or later or earlierStep or finishedChain or record.state == "objectivesMet"
             or record.state == "failed" or retry and (turnedIn or record.state == "accepted")
             or turnedIn and (start or episode.metObjectives)
         local line, beat, statedStart, statedCompanion, sourceLines, finaleClaims, namedLine
@@ -775,7 +777,7 @@ local function Episodes(entry, journey, add)
                 turnedIn = turnedIn, shared = shared, companion = companionFact, title = title, quoted = quoted,
                 witnesses = witnessNames and witnesses, place = handInPlace, recipient = not finale and recipient or nil,
                 singleWitness = #witnesses == 1 and (not companionFact or companionFact.guid == witnesses[1]) and witnesses[1],
-                startedEarlier = start, earlierStep = earlierStep, finale = finale, record = record }
+                startedEarlier = start, earlierStep = earlierStep, finale = finale, record = record, reward = reward }
         end
         if finale then
             -- The curated ending and the ordinary turn-in are one fact.
@@ -889,7 +891,7 @@ local function Episodes(entry, journey, add)
                 automatic = not not (standout or finale or turnedIn and witnessNames), detailsOnly = not standout and not turnedIn,
                 priority = finale and 61 or start and 57 or standout and 52 or witnessNames and 50 or 46,
                 quest = beat, join = CanJoin, compose = Compose,
-                routineTurnIn = turnedIn and not (recipient or finale or shared or earlierStep or finishedChain or retry),
+                routineTurnIn = turnedIn and not (reward or recipient or finale or shared or earlierStep or finishedChain or retry),
                 supporting = turnedIn and not standout and not finale
                     and (beat.singleWitness and companionFact ~= nil or arc and arc.chapterID ~= nil),
                 relatedAt = chapterFrom or later and later.t,

@@ -260,6 +260,13 @@ local focused = "I was fighting when a River Scout went for Mira Reed. Alder Mos
 local grouped = "I handed in several other quests along the way."
 Eq(CopyBody(packedDay), focused .. "\n\n" .. grouped,
     "main Copy tells both deeds and their quest, and groups routine hand-ins across passages")
+retainedTurnIns[1].moneyReward = 850
+ns.Journey.Revise(outing, "questEpisodes", retainedTurnIns[1])
+Eq(CopyBody(packedDay), focused .. " My reward was 8s 50c.\n\n" .. grouped,
+    "Copy keeps the fighters' credit and describes the player's reward in first person")
+retainedTurnIns[1].moneyReward = nil
+ns.Journey.Revise(outing, "questEpisodes", retainedTurnIns[1])
+CopyBody(packedDay)
 do
     local Diary, Pad = ns.UI.YourDiary, ns.UI.Pad
     local index, passage
@@ -781,9 +788,13 @@ do
             state = "turnedIn", title = title, subZone = where.subZone, acceptedAt = acceptedAt,
             handInNpcID = id + 100, handInNpcName = npc }, where)
     end
-    HandIn(99701, "Ink for the Watch", "Foreman Reed", afternoon + 60, lake, takenAt)
+    local first = HandIn(99701, "Ink for the Watch", "Foreman Reed", afternoon + 60, lake, takenAt)
     local second = HandIn(99702, "The Watchman’s Tally", "Guard Bell", afternoon + 140, lake)
-    HandIn(99703, "The Sealed Parcel", "Marta Flint", afternoon + 475, corner)
+    local unknown = HandIn(99703, "The Sealed Parcel", "Marta Flint", afternoon + 475, corner)
+    first.moneyReward = 1200
+    second.moneyReward = 235
+    second.itemRewards = { { link = "|Hitem:4496|h[Small Brown Pouch]|h", quantity = 1 } }
+    unknown.moneyReward = 0
     ns.Characters.Observe(secondActor, { first = "Bram", surname = "Ash" })
     ns.Sessions.New({ source = "group", startedAt = afternoon + 360, endedAt = afternoon + 550,
         participants = { [secondActor] = { since = afternoon + 360, last = afternoon + 550,
@@ -793,6 +804,11 @@ do
     local combined = "At Lakeshire, I handed in “Ink for the Watch” to Foreman Reed and “The Watchman’s Tally” to Guard Bell."
     local account = CopyBody(afternoon)
     Check(account:find(combined, 1, true), "adjacent hand-ins keep both title and recipient pairings: " .. account)
+    Check(account:find("For “Ink for the Watch”, I received 12s.", 1, true)
+        and account:find("For “The Watchman’s Tally”, I received 2s 35c and Small Brown Pouch.", 1, true),
+        "Copy keeps each verified reward with the right quest: " .. account)
+    Check(not account:find("For “The Sealed Parcel”, I received", 1, true) and not account:find("0c", 1, true),
+        "Copy leaves the unknown or zero reward unstated: " .. account)
     Check(not account:find("earlier that day", 1, true), "the earlier acceptance stays out of the main paragraph")
     Check(account:find("I handed in “The Sealed Parcel” to Marta Flint at Three Corners.", 1, true),
         "a change of place begins its own account: " .. account)
@@ -818,5 +834,6 @@ do
     account = CopyBody(afternoon)
     Check(not account:find(combined, 1, true)
         and account:find("I handed in “The Watchman’s Tally” to Guard Bell at Lakeshire.", 1, true)
+        and account:find("My reward was 2s 35c and Small Brown Pouch.", 1, true)
         and account:find(note, 1, true), "the writer keeps a hand-in with a personal note separate: " .. account)
 end

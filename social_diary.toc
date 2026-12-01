@@ -557,6 +557,7 @@ Features/QuestFinales/Capture.lua
 Features/Quests/Kind.lua
 Features/Quests/Passages.lua
 Features/Quests/PassageData.lua
+Features/Quests/Rewards.lua
 Features/Quests/Text.lua
 Features/Quests/Capture.lua
 Features/ChapterEvidence/Kind.lua

@@ -104,6 +104,12 @@ Settle()
 Eq(Origin(2) and Origin(2).questID, 69101, "the guaranteed reward has the actual quest")
 Eq(Origin(3) and Origin(3).title, "A Light in the Hollow", "the selected reward has the actual quest title")
 Eq(Origin(4), nil, "an earlier failed choice has no quest credit")
+local handIn = j.questEpisodes and j.questEpisodes[#j.questEpisodes]
+local confirmed = {}
+for _, item in ipairs(handIn and handIn.itemRewards or {}) do confirmed[ns.Upgrades.Key(item.link)] = item.quantity end
+Eq(confirmed[ns.Upgrades.Key(reward)], 1, "the landed guaranteed reward is recorded on the exact quest hand-in")
+Eq(confirmed[ns.Upgrades.Key(choice)], 1, "the landed selected reward is recorded on that hand-in")
+Eq(confirmed[ns.Upgrades.Key(rejected)], nil, "the earlier unclaimed choice does not enter the hand-in")
 Put(5, native)
 Bags()
 mock.fire("QUEST_LOOT_RECEIVED", 69102, native, 1)
@@ -114,6 +120,42 @@ mock.fire("PLAYER_EQUIPMENT_CHANGED", 13, true)
 Bags()
 Eq(Story(5).wear.t, mock.now, "a white item in an otherwise empty slot records wear")
 Eq(Story(5).origin.questID, 69102, "moving from bag to equipment keeps the receipt")
+local function SameQuestHandIn(cycle, time)
+    return ns.Journey.Append(j, "questEpisodes", { t = time, questID = 69110, cycle = cycle,
+        title = "The Old Pledge", state = "turnedIn" })
+end
+local firstHandIn = SameQuestHandIn(1, mock.now - 1)
+local secondHandIn = SameQuestHandIn(2, mock.now + 1)
+local repeatReward = Link(68110)
+mock.itemInfo[68110] = { classID = 4, subclassID = 1, equipLoc = "INVTYPE_FINGER" }
+mock.bags[0].size = 19
+Put(18, repeatReward)
+Bags()
+mock.fire("QUEST_LOOT_RECEIVED", 69110, repeatReward, 1)
+Settle()
+Eq(Origin(18) and Origin(18).questID, 69110, "the landed item is still a confirmed quest reward")
+Eq(firstHandIn.itemRewards, nil, "a receipt with two possible cycles stays out of the first hand-in")
+Eq(secondHandIn.itemRewards, nil, "a receipt with two possible cycles stays out of the second hand-in")
+
+Section("native and dialog receipts cannot select between different cycles")
+local firstAt = mock.now
+mock.fire("QUEST_COMPLETE")
+acceptChoice = true
+GetQuestReward(2)
+acceptChoice = false
+mock.RunTimers()
+local previousCycle = j.questEpisodes[#j.questEpisodes]
+mock.now = firstAt + 2
+Put(19, reward)
+Bags()
+mock.now = firstAt + 4
+local laterCycle = ns.Journey.Append(j, "questEpisodes", { t = mock.now, questID = 69101,
+    cycle = ns.NewJourneyID(), title = "A Light in the Hollow", state = "turnedIn" })
+mock.fire("QUEST_LOOT_RECEIVED", 69101, reward, 1)
+Settle()
+Eq(Origin(19) and Origin(19).questID, 69101, "the native and dialog observations still establish quest provenance")
+Eq(previousCycle.itemRewards, nil, "the older dialog date cannot settle the reward's cycle")
+Eq(laterCycle.itemRewards, nil, "the preferred native receipt alone cannot settle the reward's cycle")
 
 Section("vendor and auction stories require transaction evidence")
 mock.fire("MERCHANT_SHOW")

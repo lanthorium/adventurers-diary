@@ -45,12 +45,14 @@ end
 
 local function Note(link, kind, details)
     if not (Live() and held) then return end
-    local key = Upgrades.Key(Word(link))
+    link = Word(link)
+    local key = Upgrades.Key(link)
     if not key then return end
     local now = ns.Now()
     Prune(now)
     local receipt = details or {}
     receipt.kind, receipt.time = kind, receipt.time or now
+    if kind == "quest" then receipt.link = link end
     local here = ns.Where()
     receipt.mapID, receipt.zone, receipt.subZone = here.mapID, here.zone, here.subZone
     local list = receipts[key] or {}
@@ -89,9 +91,14 @@ end
 
 local function Origin(copy)
     local actual, loot, blocked, namedLoot, pushed
+    local firstQuestAt, lastQuestAt
     for _, receipt in ipairs(receipts[copy.key] or {}) do
         if math.abs(receipt.time - copy.time) <= SLACK
             and (receipt.kind == "other" or (receipt.quantity or 1) == (copy.quantity or 1)) then
+            if receipt.kind == "quest" then
+                firstQuestAt = math.min(firstQuestAt or receipt.time, receipt.time)
+                lastQuestAt = math.max(lastQuestAt or receipt.time, receipt.time)
+            end
             if receipt.kind == "other" then
                 blocked = true
             elseif receipt.kind == "lootSlot" then
@@ -122,7 +129,7 @@ local function Origin(copy)
         if not (actual.price or pushed) then return end
     end
     if loot then loot.name = namedLoot and namedLoot.name or nil end
-    return actual or loot
+    return actual or loot, firstQuestAt, lastQuestAt
 end
 
 local function SavedOrigin(source)
@@ -140,7 +147,7 @@ local function Resolve(j, guid, copy)
         copy.resolved = true
         return
     end
-    local source = Origin(copy)
+    local source, firstQuestAt, lastQuestAt = Origin(copy)
     if source then
         for otherGUID, other in pairs(arrivals) do
             if otherGUID ~= guid and other.key == copy.key and math.abs(source.time - other.time) <= SLACK then
@@ -150,6 +157,9 @@ local function Resolve(j, guid, copy)
         end
         if not source.used then
             source.used = true
+            if source.kind == "quest" then
+                ns.Quests.RecordItemReward(j, source, firstQuestAt - SLACK, lastQuestAt + SLACK)
+            end
             if copy.quantity then
                 Upgrades.SaveInventoryOrigin(guid, SavedOrigin(source))
             else

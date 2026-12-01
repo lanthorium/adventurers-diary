@@ -670,6 +670,29 @@ local function CloseQuestStop(group, next, line, claims, owner, journey)
     return line .. " " .. words, joined
 end
 
+local function WithQuestRewards(line, claims, members)
+    local handIns, rewards = 0, nil
+    for _, member in ipairs(members) do
+        local quest = member.quest
+        if quest and quest.turnedIn then
+            handIns = handIns + 1
+            if quest.reward then
+                rewards = rewards or {}
+                rewards[#rewards + 1] = quest
+            end
+        end
+    end
+    if not rewards then return line, claims end
+    local joined = {}
+    AddClaims(joined, claims)
+    for _, quest in ipairs(rewards) do
+        local words, claim = quest.reward(handIns > 1 and quest.quoted or nil)
+        line = line .. " " .. words
+        joined[#joined + 1] = claim
+    end
+    return line, joined
+end
+
 function Narrative.Compose(beats, owner, context, journey)
     for i, beat in ipairs(beats) do beats[i] = Realized(beat, context and context[beat]) end
     local routineDetails, detailClaims = {}, {}
@@ -770,6 +793,7 @@ function Narrative.Compose(beats, owner, context, journey)
                 end
             end
             previousAt = group[#group].endAt or group[#group].at
+            line, claims = WithQuestRewards(line, claims, members)
             paragraphs[#paragraphs + 1] = { text = line, beat = primary or beat, group = members, opening = opening, claims = claims,
                 startAt = (opening or group[1]).at, endAt = previousAt, noteAnchor = beat.noteAnchor }
         end
