@@ -116,7 +116,7 @@ end
 -- Set below, and on the module for the files before this one.
 local OpenLevel, OpenPiece, OpenFull, OpenRun, OpenMatch, OpenMatches, ToggleOrder, ReturnPlace, ToggleRouteMap
 local ToggleHistory, ToggleRouteScope
-local SaveReadingPosition, RefreshCue, DayIndex, ReadingMoment, ResumeChapter
+local SaveReadingPosition, RefreshCue, DayIndex, LevelIndex, ReadingMoment, ResumeChapter
 
 function YourDiary.ArchiveOpen(page)
     local history = page and page.readHistory
@@ -236,7 +236,7 @@ local function ReadingPosition(page, includeLevel)
     local sourceAt, sourceRef
     if storyAt and piece and page.days then
         local entry, k = Days.OutingAt(page.days, storyAt)
-        if entry == e and k == page.piece then
+        if entry and entry.day == e.day and k == page.piece then
             sourceAt, sourceRef = storyAt, Days.ReferenceAt(page.days, storyAt)
         end
     end
@@ -261,6 +261,7 @@ local function ReadingPosition(page, includeLevel)
             focusKey = focus and focus.key, focusGroup = focus and focus.group }
     end
     return { day = e.day, at = dated and dated.from, outingRef = piece and Days.OutingRef(piece),
+        levelOrder = e.estimateLow ~= nil or nil,
         owner = ns.ownGUID, book = BookKey(), store = ns.db, generation = ns.wipeGeneration,
         offset = offset, key = ReadingKey(item), clipped = clipped, fraction = fraction,
         block = item and item.readBlock, blockAt = blockAt, passageRef = item and item.readPassage,
@@ -285,7 +286,7 @@ local function RestoreReading(page, position)
         local j = ns.Journey.For(page.ctx.me)
         local phase = Days.ResolvePassage(chapter, j, page.ctx, ref)
         if not phase and position.sourceRef and position.outingRef ~= chapter.outingRef
-            and Days.ReferenceAt(page.recap, position.sourceAt) == position.sourceRef then
+            and Days.ReferenceAt(DayIndex(page), position.sourceAt) == position.sourceRef then
             phase = PassageAt(chapter, j, page.ctx, position.sourceAt)
         end
         unavailable = not phase
@@ -440,7 +441,16 @@ end
 local function ChapterTarget(page, step)
     local entries = page.recap.entries
     local entry = entries[page.open]
-    if not (page.daily and entry and not page.readHistory and not page.routeMap) then return end
+    if not (entry and not page.readHistory and not page.routeMap) then return end
+    if entry.estimateLow then
+        local k = (page.piece or 0) + step
+        if entry.outings[k] then return page.open, k end
+        local i = page.open + step
+        local target = entries[i]
+        if target then return i, (step < 0 and target.outings and #target.outings) or 1 end
+        return
+    end
+    if not page.daily then return end
     local current = entry.outings[page.piece]
     local index, k = page.open, (page.piece or 0) + step
     while entries[index] do
@@ -563,7 +573,7 @@ local function SyncReadingControls(page, items)
 
     local reading = e ~= nil and not history and not route
     local showTabs = reading or route ~= nil
-    local showOrder = showTabs and #page.levelRecap.entries > 0
+    local showOrder = showTabs and #LevelIndex(page).entries > 0
     local back = daily and L["Back to chapter"] or L["Back to the diary"]
     local historyLabel = history and (history.manage and L["Entries"] or back) or L["Entries"]
 
@@ -607,10 +617,11 @@ local function SyncReadingControls(page, items)
         button:SetShown(target ~= nil)
         button.targetText:SetShown(target ~= nil)
         if target then
-            local chapter, current = target.outings[k], e.outings[page.piece]
-            local isChapter = i == page.open or chapter.multiDate or chapter.focusZone or chapter.focusName
-                or (current and (current.multiDate or current.focusZone or current.focusName))
-            local label = step < 0 and (isChapter and L["Previous chapter"] or L["Previous day"])
+            local chapter, current = target.outings and target.outings[k], e.outings[page.piece]
+            local isChapter = chapter and (i == page.open or chapter.multiDate or chapter.focusZone or chapter.focusName
+                or (current and (current.multiDate or current.focusZone or current.focusName)))
+            if target.estimateLow and i ~= page.open then isChapter = false end
+            local label = not chapter and L["Next level"] or step < 0 and (isChapter and L["Previous chapter"] or L["Previous day"])
                 or (isChapter and L["Next chapter"] or L["Next day"])
             FitLink(button, label, nil, FONT.small)
             button.label:SetWordWrap(true)
@@ -618,7 +629,8 @@ local function SyncReadingControls(page, items)
             button.label:SetWidth(TURN_WIDTH - TURN_PADDING - 4)
             button:SetWidth(TURN_WIDTH)
             button:SetHeight(math.max(18, math.ceil(button.label:GetStringHeight()) + 2))
-            button.target = isChapter and YourDiary.ChapterTitle(YourDiary.PiecesOf(target)[k]) or Format.DayLabel(target.day, page.now)
+            button.target = not chapter and ns.UI.JourneyText.Title(target, page.now)
+                or isChapter and YourDiary.ChapterTitle(YourDiary.PiecesOf(target)[k]) or Format.DayLabel(target.day, page.now)
             button.targetText:SetText(button.target)
             local destinationHeight = math.min(PREVIEW_HEIGHT, math.ceil(button.targetText:GetStringHeight()))
             button:SetHitRectInsets(0, 0, 0, -destinationHeight)
@@ -1040,7 +1052,7 @@ end
 local function SyncRoute(page)
     local route = page.routeMap
     local e = page.recap.entries[page.open]
-    local day = page.daily and e or nil
+    local day = e and e.kind == "day" and e or nil
     local chapter = day and OpenPieceOf(day)
     local sameDay = day and route.day and route.day.day == day.day
     if route.day ~= day or route.version ~= page.readVersion or route.roadVersion ~= page.roadVersion then
@@ -1376,9 +1388,28 @@ DayIndex = function(page)
     return page.days
 end
 
+LevelIndex = function(page)
+    if page.levelOrder then return page.levelOrder end
+    local levels, route = page.levelRecap, ns.Journey.Mine()
+    local bridge, owner = ns.ChronicleBridge, page.ctx.me
+    if not bridge.EstimatedLevels(owner, 0, route and route.startedAt or page.now) then return levels end
+    local entries, estimatedDates = {}, {}
+    for _, day in ipairs(DayIndex(page).entries) do
+        local low, high = bridge.EstimatedLevels(owner, day.from, day.to)
+        if low and #day.outings > 0 then
+            local entry = setmetatable({ index = #entries + 1, estimateLow = low, estimateHigh = high }, { __index = day })
+            entries[#entries + 1], estimatedDates[day.day] = entry, entry
+        end
+    end
+    if #entries == 0 then return levels end
+    for _, entry in ipairs(levels.entries) do entries[#entries + 1] = entry end
+    page.levelOrder = setmetatable({ entries = entries, estimatedDates = estimatedDates }, { __index = levels })
+    return page.levelOrder
+end
+
 local function SetOrder(page, daily)
     page.daily = daily or nil
-    page.recap = daily and DayIndex(page) or page.levelRecap
+    page.recap = daily and DayIndex(page) or LevelIndex(page)
 end
 
 ResumeChapter = function(entry)
@@ -1421,9 +1452,13 @@ end
 
 local function OpenOuting(e, k, at, top)
     local page = YourDiary.page
-    SetOrder(page, true)
+    local current = page.recap and page.recap.entries[page.open]
+    local estimates = current and current.estimateLow and LevelIndex(page).estimatedDates
+    local estimate = estimates and estimates[e.day]
+    SetOrder(page, not estimate)
+    e = estimate or e
     OpenPiece(e.index, k)
-    if top then page.entries:SetOffset(0) end
+    if top then page.entries:SetOffset(estimate and (page.rubrics[e.index] or 1) - 1 or 0) end
     if at then
         YourDiary.RevealPassageAt(e, k, at)
     else
@@ -1636,7 +1671,7 @@ end
 
 
 local function ReturnToLevel(page, from)
-    for i, entry in ipairs(page.levelRecap.entries) do
+    for i, entry in ipairs(LevelIndex(page).entries) do
         if SameEntry(entry, from.levelEntry) then
             SetOrder(page, false)
             OpenPiece(i, from.sittingAt and PieceAt(entry, from.sittingAt))
@@ -1671,6 +1706,10 @@ function YourDiary.ReturnToOuting()
         elseif ReadingScope(from) and OwningIndex(index) then
             local day, k = ResolveReading(index, from)
             if day then
+                local estimates = from.levelOrder and LevelIndex(page).estimatedDates
+                local estimate = estimates and estimates[day.day]
+                SetOrder(page, not estimate)
+                day = estimate or day
                 OpenPiece(day.index, k)
                 if from.map and (not from.passageMap or (k > 0 and Days.PlaceAt(day.outings[k], from.map))) then
                     page.fullView = from.mapView
@@ -1786,7 +1825,7 @@ ReadingMoment = function(page, entry, piece)
         or page.items[(page.entries.offset or 0) + 1]
     local encounter = row and row.encounter
     if encounter then return encounter.at, encounter end
-    local outing = page.daily and entry.outings[page.piece]
+    local outing = entry.outings and entry.outings[page.piece]
     local dated = outing and Days.ChapterDate(entry, outing)
     local at = row and (row.detailAt or row.readSourceAt or row.readAt)
     if dated and (not at or at < dated.from or at >= dated.to) then return dated.from end
@@ -1796,7 +1835,7 @@ end
 ToggleOrder = function()
     local page = YourDiary.page
     local old = page.recap and page.recap.entries[page.open]
-    if not old or #page.levelRecap.entries == 0 then return end
+    if not old or #LevelIndex(page).entries == 0 then return end
     local days = DayIndex(page)
     if #days.entries == 0 then return end
     if page.routeMap then ToggleRouteMap() end
@@ -1805,11 +1844,17 @@ ToggleOrder = function()
     if page.daily then
         SetOrder(page, false)
         if not InTour() and not ns.dbReadOnly then ns.DayReading().byDate = false end
-        local i = #page.recap.entries
-        for k, entry in ipairs(page.recap.entries) do
-            if at and at >= entry.from and at < entry.to then i = k; break end
+        local estimate = page.recap.estimatedDates and page.recap.estimatedDates[old.day]
+        if estimate then
+            OpenPiece(estimate.index, page.piece)
+            if at then YourDiary.RevealPassageAt(estimate, page.piece, at, true) end
+        else
+            local i = #page.recap.entries
+            for k, entry in ipairs(page.recap.entries) do
+                if at and at >= entry.from and at < entry.to then i = k; break end
+            end
+            OpenPiece(i, at and PieceAt(page.recap.entries[i], at))
         end
-        OpenPiece(i, at and PieceAt(page.recap.entries[i], at))
     else
         SetOrder(page, true)
         local reading = ns.DayReading()
@@ -1845,7 +1890,7 @@ function OpenPiece(i, k, passage)
     local pieces = PiecesOf(e)
     if k ~= 0 and not (k and pieces[k]) then k = #pieces > 0 and #pieces or nil end
     page.open, page.piece, page.pieceOf, page.fullMap, page.passageMap = i, k, e, nil, nil
-    if k and k > 0 then RememberChapter(e, k) end
+    if k and k > 0 and not e.estimateLow then RememberChapter(e, k) end
     local piece = OpenPieceOf(e)
     local story = passage and piece and piece.passage
     local mapID = story and story.mapID
@@ -1862,7 +1907,11 @@ end
 
 -- Opens entry `i` at its newest piece: a rubric clicked.
 function OpenLevel(i)
-    OpenPiece(i, YourDiary.page.daily and 0 or nil)
+    local page = YourDiary.page
+    if not (page and page.recap) then return end
+    local entry = page.recap.entries[i]
+    if entry and entry.estimateLow then return YourDiary.OpenChapter(i, ResumeChapter(entry)) end
+    OpenPiece(i, page.daily and 0 or nil)
 end
 
 function YourDiary.OpenChapter(i, k)
@@ -1872,7 +1921,7 @@ function YourDiary.OpenChapter(i, k)
     page.outingTrail = nil
     OpenPiece(i, k)
     if k == 0 then RememberChapter(entry, k) end
-    page.entries:SetOffset(0)
+    page.entries:SetOffset(entry.estimateLow and (page.rubrics[i] or 1) - 1 or 0)
     RevealDatePassage(entry, k)
     SaveReadingPosition()
     Style.PlaySound("pageTurn")
@@ -1931,7 +1980,13 @@ function YourDiary.TurnChapter(step)
     local page = YourDiary.page
     local i, k
     if page and page.recap then i, k = ChapterTarget(page, step) end
-    return i ~= nil and YourDiary.OpenChapter(i, k)
+    if not i then return false end
+    if page.recap.entries[i].kind ~= "day" then
+        OpenPiece(i, k)
+        Style.PlaySound("pageTurn")
+        return true
+    end
+    return YourDiary.OpenChapter(i, k)
 end
 
 -- Where run `id` has its page: entry `i` and the index of its piece that
@@ -2234,7 +2289,8 @@ function ns.UI.RefreshJourneyPage(opening)
     page.keep:SetShown(route and not on)
     if not route then
         FillEmpty(page.empty, state == "on")
-        page.recap, page.levelRecap, page.days, page.history, page.passageMap, page.routeMap = nil, nil, nil, nil, nil, nil
+        page.recap, page.levelRecap, page.levelOrder, page.days = nil, nil, nil, nil
+        page.history, page.passageMap, page.routeMap = nil, nil, nil
         page.readHistory, page.outingTrail, page.memorySearch = nil, nil, nil
         local books = ns.DayReading().books
         if books and not page.tourReading and not InTour() and not ns.dbReadOnly then books[BookKey()] = nil end
@@ -2259,9 +2315,10 @@ function ns.UI.RefreshJourneyPage(opening)
         local oldOuting = old and old.outings and old.outings[page.piece]
         local oldRef = oldOuting and Days.OutingRef(oldOuting)
         page.levelRecap, page.ctx, page.day, page.now, page.days, page.readVersion = recap, ctx, day, now, nil, ns.dataVersion
+        page.levelOrder = nil
         page.roadVersion, page.seenVersion = ns.Journey.version, ns.seenVersion
         local daily = page.daily or (opening and ns.DayReading().byDate == true)
-        SetOrder(page, #recap.entries == 0 or (daily and #DayIndex(page).entries > 0))
+        SetOrder(page, (#recap.entries == 0 and #LevelIndex(page).entries == 0) or (daily and #DayIndex(page).entries > 0))
         page.fights = ns.Journey.FightIndex()
         page.witnesses = ns.Journey.WitnessIndex()
         page.sheets, page.moments, page.chapterRoute, page.phaseRoutes = {}, {}, nil, {}
@@ -2287,10 +2344,15 @@ function ns.UI.RefreshJourneyPage(opening)
                 k = 0
             end
             page.open, page.pieceOf, page.piece = e and e.index, e, k
-        elseif not opening and not page.daily and oldPiece then
+        elseif not opening and not page.daily and old and (oldPiece or old.estimateLow) then
             page.open = MatchEntry(page.recap, old)
             local e = page.recap.entries[page.open]
-            if e then page.piece, page.pieceOf = SameEntry(e, old) and PieceAt(e, oldPiece.from) or nil, e end
+            if e and e.estimateLow then
+                local dated, k = ResolveReading(DayIndex(page), position)
+                page.piece, page.pieceOf = dated and dated.day == e.day and k or ResumeChapter(e), e
+            elseif e then
+                page.piece, page.pieceOf = oldPiece and SameEntry(e, old) and PieceAt(e, oldPiece.from) or nil, e
+            end
         end
         local route = page.routeMap
         if route and route.phase then
@@ -2364,7 +2426,13 @@ function ns.UI.RefreshJourneyPage(opening)
     page.fullView = nil
     local e = page.recap.entries[page.open]
     local resolved, k
-    if page.daily then resolved, k = ResolveReading(page.recap, position) end
+    if page.daily then
+        resolved, k = ResolveReading(page.recap, position)
+    elseif e and e.estimateLow and position and position.levelOrder then
+        local dated
+        dated, k = ResolveReading(DayIndex(page), position)
+        resolved = dated and page.recap.estimatedDates[dated.day]
+    end
     if not missingPage and position and resolved == e and k == page.piece
         and (fromPerson or not (page.routeMap or page.readHistory)) then
         RestoreReading(page, position)

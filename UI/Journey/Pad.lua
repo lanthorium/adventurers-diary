@@ -919,12 +919,14 @@ function scope.build(f)
         end
         return ns.UI.JourneyText.ItemLinks.Choose(page.entries:RowOf(index), data.itemLinks, quests)
     end
+    local entry = page.recap.entries[page.open]
+    local datedReading = page.daily or (entry and entry.estimateLow)
     for index, data in ipairs(page.items) do
         if data.zone then zones = zones + 1 end
         local key
         local tall = page.entries.smooth and data.height and data.height > page.entries.smooth
         local prose = not page.readHistory and not page.routeMap and not data.action
-            and (page.daily or tall) and (data.readKey or (data.note and data.memoryKey and ("memory:" .. data.memoryKey))
+            and (datedReading or tall) and (data.readKey or (data.note and data.memoryKey and ("memory:" .. data.memoryKey))
                 or (tall and data.text and ("long-reading:" .. index)))
         if data.bookPreview and not data.action then prose = "memory:" .. data.memoryKey end
         if data.later then
@@ -1221,7 +1223,8 @@ local function Level(delta, key)
             return true
         end
         if not OnLeft() then return false end
-        if page.daily then
+        local entry = page.recap.entries[page.open]
+        if page.daily or (entry and entry.estimateLow) then
             if YourDiary.TurnChapter(delta) and scope.focus then scope.focus:Focus("rubric", "left") end
             return true
         end

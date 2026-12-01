@@ -727,6 +727,10 @@ local function GroupLevelFights(rows, page, scope, savedNotes)
     return grouped
 end
 
+local function EstimatedLabel(low, high)
+    return low == high and Fmt(L["Estimated level %d"], low) or Fmt(L["Estimated level %1$d–%2$d"], low, high)
+end
+
 local function ReadOuting(scope, chapter, now, fights, add, storyFont)
     local page = YourDiary.page
     local outing = chapter or scope
@@ -950,8 +954,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont)
         if chapter then
             local low, high = ns.ChronicleBridge.EstimatedLevels(owner, phase.from, phase.to)
             if low then
-                local label = low == high and Fmt(L["Estimated level %d"], low)
-                    or Fmt(L["Estimated level %1$d–%2$d"], low, high)
+                local label = EstimatedLabel(low, high)
                 AddPassage({ text = label, font = FONT.small, height = Measure(FONT.small, label) + ENTRY.para,
                     readAt = phase.from, readPassage = phaseRef })
             end
@@ -1334,10 +1337,15 @@ local function EntryItems(recap, now, fights)
             Add({ height = ENTRY.after })
         end
         if open or not single then
-            Add({ title = Text.Title(e, now), aside = Text.Current(e), paraph = i, entry = i,
+            local title, aside = Text.Title(e, now), Text.Current(e)
+            if e.estimateLow then
+                title, aside = Text.Upper(EstimatedLabel(e.estimateLow, e.estimateHigh)), ns.UI.Format.DayMonth(e.day, now)
+            end
+            Add({ title = title, aside = aside, paraph = i, entry = i,
                 faces = e.faces, e = e, open = open, height = open and ENTRY.title or ENTRY.closed,
                 solo = solo and not reading or nil,
-                older = solo and not reading and i > 1 or nil, newer = solo and not reading and i < #recap.entries or nil })
+                older = solo and not reading and (i > 1 or e.estimateLow and (page.piece or 1) > 1) or nil,
+                newer = solo and not reading and (i < #recap.entries or e.estimateLow and (page.piece or 1) < #e.outings) or nil })
             rubrics[i] = #items
         end
         if i == page.open then
@@ -1382,7 +1390,7 @@ local function EntryItems(recap, now, fights)
                 end
             end
             local pieces = PiecesOf(e)
-            local chapter = reading and pieces[page.piece]
+            local chapter = (reading or e.estimateLow) and pieces[page.piece]
             local lateSittings = e.kind ~= "day" and page.mode == "plates"
             local details = (chapter or lateSittings) and {} or items
             local function Detail(item) details[#details + 1] = item end

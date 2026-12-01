@@ -269,6 +269,40 @@ ns.Touch()
 ns.UI.RefreshJourneyPage(false)
 Check(Diary.OpenOutingAt(early), "older Chronicle evidence opens in the normal Date reader")
 Check(Read("Estimated level 1–5"), "Date reading labels the full range of overlapping estimates")
+local estimatedPage = ns.UI.JourneyPage()
+local beforeToggle = estimatedPage.recap.entries[estimatedPage.open]
+local beforeRef = ns.JourneyDays.OutingRef(beforeToggle.outings[estimatedPage.piece])
+Diary.ToggleOrder()
+local estimatedEntry = estimatedPage.recap.entries[estimatedPage.open]
+Check(not estimatedPage.daily and estimatedEntry.day == beforeToggle.day,
+    "switching to Level keeps the early date open in the Level reader")
+Eq(ns.JourneyDays.OutingRef(estimatedEntry.outings[estimatedPage.piece]), beforeRef,
+    "the early chapter is the same reading in both orders")
+local estimatedRubric = estimatedPage.items[estimatedPage.rubrics[estimatedPage.open]]
+Check(estimatedRubric.title:lower():find("estimated level", 1, true) and estimatedRubric.aside,
+    "the Level rubric labels the estimate and distinguishes its date")
+Check(Read("An Earlier Lantern") or Read("The Hills"), "Level view renders the archived chapter's reading")
+Check(Diary.OpenOutingAt(early) and not estimatedPage.daily, "opening an archived reading from Level stays in Level order")
+ns.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(not estimatedPage.daily and estimatedPage.recap.entries[estimatedPage.open].day == beforeToggle.day,
+    "an update keeps the same estimated date in Level order")
+local firstRecorded = 1
+while estimatedPage.recap.entries[firstRecorded].kind == "day" do firstRecorded = firstRecorded + 1 end
+Check(firstRecorded > 1, "archived dates precede recorded entries")
+local lastEstimate = estimatedPage.recap.entries[firstRecorded - 1]
+Diary.OpenChapter(firstRecorded - 1, #lastEstimate.outings)
+Check(Diary.TurnChapter(1) and estimatedPage.recap.entries[estimatedPage.open].kind == "level",
+    "turning forward from the last estimate opens the first recorded level")
+Diary.OpenLevel(estimatedEntry.index)
+Diary.ToggleOrder()
+Check(estimatedPage.daily and estimatedPage.recap.entries[estimatedPage.open].day == beforeToggle.day,
+    "the early reading can switch back to Date view")
+Diary.ToggleOrder()
+ns.SetSetting("useChronicle", false)
+Check(not estimatedPage.daily and not estimatedPage.recap.estimatedDates, "disabling Chronicle removes estimates from Level")
+ns.SetSetting("useChronicle", true)
+Check(estimatedPage.recap.estimatedDates ~= nil, "turning Chronicle on restores Level estimates")
 Check(Diary.OpenOutingAt(later) and not Read("Estimated level"), "recorded routes do not show reconstructed levels")
 Check(Diary.OpenOutingAt(early), "the pre-route reading remains available")
 local archiveHistory = ns.ChronicleBridge.History(owner)
