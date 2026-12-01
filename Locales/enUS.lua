@@ -945,6 +945,7 @@ ns.Locale.Add("enUS", {
     ["Read the quest’s beginning"] = "Read the quest’s beginning",
     ["%1$s, %2$s was nearby for the hand-in of %3$s.|%1$s, %2$s were nearby for the hand-in of %3$s.##plural"] = "%1$s, %2$s was nearby for the hand-in of %3$s.|%1$s, %2$s were nearby for the hand-in of %3$s.",
     ["I took on “%s” earlier that day."] = "I took on “%s” earlier that day.",
+    ["%1$s, I turned in “%2$s”.##zone"] = "%1$s, I turned in “%2$s”.",
     ["I still needed %1$s more for the “%2$s” objective in “%3$s”."] = "I still needed %1$s more for the “%2$s” objective in “%3$s”.",
     ["I still had to finish the “%2$s” objective for “%1$s”."] = "I still had to finish the “%2$s” objective for “%1$s”.",
     -- Features/Rares/Memorable.lua

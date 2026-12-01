@@ -985,7 +985,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             or (scope.outingTo and scope.outingTo ~= scope.to),
     }
     local plan = { episodes = {}, stories = {}, claimed = {}, options = {}, hidden = {},
-        phaseKeys = {}, priorArrivals = {}, companyIntroduced = {}, companyScope = companyScope,
+        phaseKeys = {}, priorArrivals = {}, companyIntroduced = {}, companyScope = companyScope, journey = journey,
         hiddenAccounts = {}, readings = {}, now = now, index = index }
     local visible, available, hiddenRecords, hiddenOutcomes = {}, {}, {}, {}
     for _, phase in ipairs(phases) do
@@ -1213,7 +1213,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             if not reading or #active > 0 or #plan.hidden[phase] > 0 or plan.hiddenAccounts[phase] then
                 reading = ComposePassage(phase, now, index, active, plan.claimed, arrival, plan.crossing,
                     #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
-                    plan.companyIntroduced, plan.companyScope)
+                    plan.companyIntroduced, plan.companyScope, journey)
             end
             plan.readings[phase] = reading
             for _, guid in ipairs(reading.companyPeople or {}) do
@@ -1456,7 +1456,7 @@ local function Transport(e, add, told, hasStory)
 end
 
 ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossing, removed, hiddenAccount, options,
-    background, earlierCompany, companyScope)
+    background, earlierCompany, companyScope, journey)
     local companions = companyScope and companyScope.companions
     local hasStory = false
     for _, beat in ipairs(stories) do
@@ -1622,7 +1622,8 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         end
     end
     local readingOwner = (e.kind == "day" or e.kind == "level" or e.kind == "week") and e.me
-    local paragraphs, routineDetails, routineClaims = Narrative.Compose(beats, readingOwner, sceneContext)
+    local paragraphs, routineDetails, routineClaims = Narrative.Compose(beats, readingOwner, sceneContext,
+        e.kind == "day" and journey or nil)
     local previousAt = -math.huge
     for _, paragraph in ipairs(paragraphs) do
         if travel and travel.activityOpening and #roads > 0 then AddRoadOpening(paragraph, previousAt) end
@@ -1727,7 +1728,7 @@ function Text.OutingStory(e, now, index, plan)
     local active = episode and (not episode.fallback or #stories > 1) and stories or {}
     local reading = plan.readings and now == plan.now and index == plan.index and plan.readings[e]
         or ComposePassage(e, now, index, active, plan.claimed, priorArrival, plan.crossing, removed, hiddenAccount,
-            plan.options and plan.options[e], plan.background, plan.companyIntroduced, plan.companyScope)
+            plan.options and plan.options[e], plan.background, plan.companyIntroduced, plan.companyScope, plan.journey)
     if plan.background and plan.background.skip[episode] then episode = nil end
     reading.stories = stories
     for _, key in ipairs({ "id", "title", "inference", "inferenceState", "sources", "sourceClaims",

@@ -24,6 +24,7 @@ Text.RegisterLines("level-milestone", { at = 31, lines = function() end,
             if place then fields[#fields + 1], fields[#fields + 2] = "mapID", "subZone" end
             add(Text.Story({ at = pin.at, id = "level-milestone:" .. level, title = Fmt(L["Level %d"], level),
                 text = line, priority = 55, automatic = false, outingMilestone = true, records = { pin },
+                levelMilestone = place and { pin = pin, words = Fmt(L["I reached level %d."], level) },
                 claims = { Text.Narrative.Claim("character.leveled", "recorded-level-milestone", pin.at, line,
                     { { record = pin, fields = fields } }, { level = level, map = place and pin.mapID or nil }) } }))
         end

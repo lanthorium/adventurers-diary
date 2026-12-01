@@ -92,6 +92,28 @@ function Fixtures.PartialProgress(root, mock, addonRoot)
     return linked, late
 end
 
+function Fixtures.QuestStopScenes(root, mock, addonRoot)
+    local recipient = { id = 91900, name = "Sella Marsh" }
+    local named = Fixtures.Quest(root, mock, function(ns)
+        local records = ns.Journey.Mine().questEpisodes
+        local handIn = records[#records]
+        assert(handIn.state == "turnedIn")
+        handIn.handInNpcID, handIn.handInNpcName = recipient.id, recipient.name
+        ns.Journey.Touch()
+        ns.UI.RefreshJourneyPage(false)
+    end, addonRoot)
+    named.label = "A named hand-in and a level-up"
+    local pair = Fixtures.Quest(root, mock, function(ns)
+        local journey = ns.Journey.Mine()
+        local at = journey.levels[11].at
+        ns.Quests.TurnIn(journey, 90101, at + 20, "The Watch Reports", 50, 0, recipient)
+        ns.Quests.TurnIn(journey, 90102, at + 50, "Supplies for the Watch", 50, 0, recipient)
+        ns.UI.RefreshJourneyPage(false)
+    end, addonRoot)
+    pair.label = "Two hand-ins to one recipient at a recorded stop"
+    return named, pair
+end
+
 function Fixtures.Run(root, mock, addonRoot)
     mock = mock or dofile(root .. "/tests/wowmock.lua")
     local Wetlands = dofile(root .. "/tests/fixtures/WetlandsCopy.lua")
@@ -116,6 +138,7 @@ if here then
     local mock = dofile(root .. "/tests/wowmock.lua")
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
+    results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
     io.write("# Dated diary readings\n\n")
     for _, result in ipairs(results) do
         io.write("## ", result.label, "\n\n", result.main, "\n\n",

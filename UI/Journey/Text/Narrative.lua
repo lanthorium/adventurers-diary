@@ -8,6 +8,7 @@ local MAX_GROUP = 4
 local HAND_IN_WINDOW = 15
 local NAMED_HAND_IN_WINDOW = 5 * 60
 local ROUTINE_HAND_IN_WINDOW = 90
+local STOP_SCENE_WINDOW = 90
 local REPEATED_FATAL_WINDOW = 10 * 60
 local CROWD_KILLS = 4
 
@@ -143,9 +144,16 @@ local function Protected(beat, owner)
     return beat.manuallyChosen or beat.authored or HasNote(beat, owner)
 end
 
+local function SameStop(journey, first, from, last, to)
+    if not (journey and first.mapID and first.subZone and first.subZone ~= ""
+        and first.mapID == last.mapID and first.subZone == last.subZone) then return end
+    local seg = ns.Journey.At(journey, from)
+    return seg and seg.kind == "stop" and seg.mapID == first.mapID and seg.subZone == first.subZone and to <= seg.to
+end
+
 -- A cluster of confirmed personal hand-ins can share one sentence. Keep
 -- same-titled stages, different landmarks and any intervening beat distinct.
-local function HandInBatch(beats, index, owner)
+local function HandInBatch(beats, index, owner, journey)
     local first = beats[index]
     local a = first and first.quest
     if not (a and a.handIn) or Protected(first, owner) then return end
@@ -153,10 +161,14 @@ local function HandInBatch(beats, index, owner)
     for i = index + 1, math.min(#beats, index + MAX_GROUP - 1) do
         local next = beats[i]
         local b = next.quest
-        if not (b and b.handIn) or next.at - first.at > HAND_IN_WINDOW or ids[b.id] or seen[b.title]
+        if not (b and b.handIn) or ids[b.id] or seen[b.title]
             or a.handIn.mapID ~= b.handIn.mapID or a.handIn.subZone ~= b.handIn.subZone
             or a.handIn.handInNpcID ~= b.handIn.handInNpcID or a.recipient ~= b.recipient
             or Protected(next, owner) then break end
+        local elapsed = next.at - first.at
+        if elapsed > HAND_IN_WINDOW and not (owner and a.recipient and elapsed <= STOP_SCENE_WINDOW
+            and SameStop(journey, a.handIn, first.at, b.handIn, next.at)
+            and #ns.JournalMemories.EncounterNotes(owner, first.at, next.at + 1) == 0) then break end
         group[#group + 1], titles[#titles + 1] = next, b.quoted
         ids[b.id], seen[b.title] = true, true
     end
@@ -187,13 +199,13 @@ end
 
 -- Keep the chronological lead-in when its story beats all belong to the
 -- same hand-in stop. An independent incident still gets its own paragraph.
-local function HandInStory(beats, index, owner)
+local function HandInStory(beats, index, owner, journey)
     local stop = index
     while beats[stop] and beats[stop].questProgress and stop - index < MAX_GROUP
         and not Protected(beats[stop], owner) do
         stop = stop + 1
     end
-    local outcomes, closing, closingClaims = HandInBatch(beats, stop, owner)
+    local outcomes, closing, closingClaims = HandInBatch(beats, stop, owner, journey)
     if not outcomes or stop == index then return outcomes, closing, closingClaims end
     if #outcomes + stop - index > MAX_GROUP then return end
     local group, lines, claims = {}, {}, {}
@@ -572,7 +584,67 @@ local function ItemCompletionPair(first, second, owner)
     end
 end
 
-function Narrative.Compose(beats, owner, context)
+-- A nearby level-up can close a quest stop. Keep story choices, authored
+-- passages and notes intact, and use both records to locate the scene.
+local function RewordClaim(claim, words)
+    return Narrative.Claim(claim.predicate, claim.form, claim.at, words, claim.sources, claim.arguments)
+end
+
+local function CloseQuestStop(group, next, line, claims, owner, journey)
+    local last = group[#group]
+    if not (owner and journey and next and line) then return end
+    -- Both captures use server seconds. Preserve reading order when the clocks tie.
+    local levelFirst = #group == 1 and last.levelMilestone and last.at == next.at
+    local handIn, level = last, next
+    if levelFirst then handIn, level = next, last end
+    local quest, milestone = handIn.quest, level.levelMilestone
+    if not (milestone and quest and quest.turnedIn and quest.place) or handIn.researchPassage then return end
+    local record = quest.record
+    if record.custom or record.customOf or record.inserted or record.t ~= (handIn.endAt or handIn.at)
+        or level.at < record.t or level.at - record.t > STOP_SCENE_WINDOW
+        or not SameStop(journey, record, record.t, milestone.pin, level.at)
+        or Protected(next, owner) then return end
+    for _, beat in ipairs(group) do
+        if beat.researchPassage or Protected(beat, owner) then return end
+        for _, member in ipairs(beat.members or {}) do
+            if member.researchPassage or Protected(member, owner) then return end
+        end
+    end
+    if #ns.JournalMemories.EncounterNotes(owner, group[1].at, next.at + 1) > 0 then return end
+
+    local joined = {}
+    if levelFirst then
+        AddClaims(joined, claims)
+        if quest.withoutPlace then
+            joined[#joined + 1] = RewordClaim(handIn.claims[1], quest.withoutPlace)
+            return line .. " " .. quest.withoutPlace, joined
+        end
+        AddClaims(joined, handIn.claims)
+        return line .. " " .. handIn.text, joined
+    end
+    -- Separate sentences let a later note sit next to its action in the settled book.
+    local located
+    if #group == 1 and quest.stopLead and line == handIn.text then
+        line, joined[1] = quest.stopLead, RewordClaim(claims[1], quest.stopLead)
+        located = true
+    else
+        AddClaims(joined, claims)
+        for _, claim in ipairs(joined) do
+            local args = claim.arguments
+            if claim.predicate == "quest.turned-in" and args and args.quest == record.questID
+                and args.cycle == record.cycle and args.subzone == record.subZone
+                and claim.words:find(quest.place, 1, true) then
+                located = true
+                break
+            end
+        end
+    end
+    local words = located and milestone.words or level.text
+    joined[#joined + 1] = RewordClaim(level.claims[1], words)
+    return line .. " " .. words, joined
+end
+
+function Narrative.Compose(beats, owner, context, journey)
     for i, beat in ipairs(beats) do beats[i] = Realized(beat, context and context[beat]) end
     local routineDetails, detailClaims = {}, {}
     beats = Scenes(beats, routineDetails, detailClaims, owner)
@@ -586,7 +658,7 @@ function Narrative.Compose(beats, owner, context)
             opening, beat = beat, beats[i]
             i = i + 1
         end
-        local group, line, claims = HandInStory(beats, i - 1, owner)
+        local group, line, claims = HandInStory(beats, i - 1, owner, journey)
         if not group then group, line, claims = NamedHandInPair(beat, beats[i], owner, routineDetails, detailClaims) end
         if not group then group, line, claims = FatalPair(beat, beats[i], owner) end
         if not group then group, line, claims = ItemCompletionPair(beat, beats[i], owner) end
@@ -623,7 +695,7 @@ function Narrative.Compose(beats, owner, context)
         end
         local next = beats[i]
         if #group == 1 and next and next.follow and not (HasNote(beat, owner) or HasNote(next, owner)
-            or HandInBatch(beats, i, owner)) then
+            or HandInBatch(beats, i, owner, journey)) then
             local continuation, earlier, setupAt, omittedSetup, continuationClaims, omittedClaims = next.follow(beat)
             if continuation and (not setupAt or setupAt >= (opening and opening.at or previousAt)) then
                 local joined = {}
@@ -637,6 +709,13 @@ function Narrative.Compose(beats, owner, context)
                 end
                 group[2], i = next, i + 1
                 if beat.questProgress and beat.questProgress.preferOutcome then primary = next end
+            end
+        end
+        if #group < MAX_GROUP then
+            local closing, closingClaims = CloseQuestStop(group, beats[i], line, claims, owner, journey)
+            if closing then
+                line, claims = closing, closingClaims
+                group[#group + 1], i = beats[i], i + 1
             end
         end
         if opening then

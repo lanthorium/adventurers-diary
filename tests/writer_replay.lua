@@ -30,7 +30,8 @@ for _, result in ipairs(readings) do
     Eq(Contains(result.main, "turned in"), result.turnedIn, "only a retained turn-in appears in the main Copy")
     Eq(Contains(result.expanded, "turned in"), result.turnedIn, "only a retained turn-in appears in expanded Copy")
     if result.key == "quest" then
-        Check(Contains(result.main, "I reached level 11 at The Crossroads."), "the observed milestone keeps its place")
+        Check(Contains(result.main, "At The Crossroads, I turned in “Surveying the Ridge”. I reached level 11."),
+            "the hand-in and following level-up close the recorded stop together")
         Eq(result.quests[2].encounter, nil, "partial progress observed before combat stays separate")
         Check(Contains(result.main, "Then I died there."), "the observed death belongs to the established fight location")
     else
@@ -60,6 +61,43 @@ for _, result in ipairs(readings) do
         Eq(select(2, result.expanded:gsub("I took on", "")), 1, "expanded Copy tells the quest acceptance once")
     end
 end
+
+T.Section("Only an uninterrupted, unnoted stop shares a hand-in and level paragraph")
+local ending = "I turned in “Surveying the Ridge” at The Crossroads.\n\nI reached level 11 at The Crossroads."
+local interrupted = Fixtures.Quest(root, T.mock, function(ns)
+    local journey = ns.Journey.Mine()
+    local pin = journey.levels[11]
+    local stop = assert(journey.open.c)
+    Check(stop.stop and stop.since < pin.at, "the fixture records a stop around the level-up")
+    stop.since = pin.at
+    ns.Journey.Touch()
+end)
+Check(Contains(interrupted.main, ending), "matching place names alone cannot join the events: " .. interrupted.main)
+local marked = Fixtures.Quest(root, T.mock, function(ns)
+    local pin = ns.Journey.Mine().levels[11]
+    ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "level-milestone:11", at = pin.at }, "I kept the rope offcuts.")
+end)
+Check(Contains(marked.main, ending) and Contains(marked.main, "I kept the rope offcuts."),
+    "an attached note keeps the milestone at its own paragraph")
+local simultaneous = Fixtures.Quest(root, T.mock, function(ns)
+    local journey = ns.Journey.Mine()
+    journey.levels[11].at = journey.questEpisodes[#journey.questEpisodes].t
+    ns.Journey.Touch()
+    ns.UI.RefreshJourneyPage(false)
+end)
+Check(Contains(simultaneous.main, "I reached level 11 at The Crossroads. I turned in “Surveying the Ridge”."),
+    "same-second events share the stop in reading order without stating that one caused the other")
+
+T.Section("A named recipient stays in the scene")
+local named, handIns = Fixtures.QuestStopScenes(root, T.mock)
+for _, result in ipairs({ named, handIns }) do
+    CopyMatchesReading(result.main, result.readings[1], "main Copy follows the dated reading")
+    CopyMatchesReading(result.expanded, result.readings[2], "expanded Copy follows the dated reading")
+end
+Check(Contains(named.main, "I handed in “Surveying the Ridge” to Sella Marsh at The Crossroads. I reached level 11."),
+    "the recipient and location survive as the level closes the scene")
+Check(Contains(handIns.main, "I handed in “The Watch Reports” and “Supplies for the Watch” to Sella Marsh at The Crossroads."),
+    "two visits to the same recipient within the stop read as one paragraph: " .. handIns.main)
 
 T.Section("Partial quest progress is linked only when read during combat")
 local linked, late = Fixtures.PartialProgress(root, T.mock)
@@ -120,19 +158,28 @@ local settled = Fixtures.Quest(root, T.mock, function(ns)
     local ref = AnnotateDeath(ns)
     T.mock.now = T.mock.now + ns.Sittings.GAP + 120
     ns.UI.YourDiary.BookText.Settle(T.mock.now)
-    local found
+    local found, closing
     for _, edition in pairs(ns.PublishedBook.Editions(ns.ownGUID)) do
         for _, part in ipairs(edition.parts) do
             for _, block in ipairs(part.blocks) do
                 if block.key == "event:" .. ref then found = block.text end
+                if Contains(block.text, "I turned in “Surveying the Ridge”. I reached level 11.") then closing = block end
             end
         end
     end
     Eq(found, "I died at Thorn Hill.", "the published paragraph retains its precise encounter key")
+    Check(closing and closing.claimsComplete and #closing.claims == 2,
+        "settlement keeps the hand-in and level-up as two source-backed claims")
+    local records = ns.Journey.Mine().questEpisodes
+    local handIn = records[#records]
+    local questRef = ("quest:%s:%s"):format(handIn.questID, handIn.cycle)
+    ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = questRef, at = handIn.t }, "I kept the rope offcuts.")
     ns.UI.RefreshJourneyPage(false)
 end)
 for i, mode in ipairs({ "main", "expanded" }) do
     CopyMatchesReading(settled[mode], settled.readings[i], mode .. " Copy follows the sealed reading")
     Check(settled[mode]:find("\n\nI died at Thorn Hill.\n\nYour note\n" .. note, 1, true),
         "the sealed event and exact note stay together in " .. mode .. " Copy")
+    Check(Contains(settled[mode], "At The Crossroads, I turned in “Surveying the Ridge”.\n\nYour note\nI kept the rope offcuts.\n\nI reached level 11."),
+        "a later note can sit between the two recorded actions in the sealed paragraph: " .. settled[mode])
 end

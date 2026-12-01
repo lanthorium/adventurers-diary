@@ -960,6 +960,13 @@ local function Episodes(entry, journey, add)
                 or passage or record.custom or record.customOf or record.inserted) then
                 ContinueAtItemStop(candidate, itemScene, handInPlace)
             end
+            if handInPlace and not recipient and not (record.custom or record.customOf or record.inserted)
+                and candidate.claims and #candidate.claims == 1
+                and candidate.claims[1].predicate == "quest.turned-in"
+                and candidate.text == Fmt(L["I turned in %1$s %2$s.##zone"], quoted, handInPlace) then
+                beat.stopLead = Text.Capital(Fmt(L["%1$s, I turned in “%2$s”.##zone"], handInPlace, title))
+                beat.withoutPlace = Fmt(WORDS.turnedIn, title)
+            end
             add(Text.Story(candidate))
             if syncedEarlier then
                 local completion = { id = objectivesID, at = earlierObjectives.t, title = title,
