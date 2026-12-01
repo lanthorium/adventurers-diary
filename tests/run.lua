@@ -83,6 +83,7 @@ local FILES = {
     "questie",
     "quest_lifecycle",
     "quest_passages",
+    "quest_research_chains",
     "chapter_evidence",
     "story_chapters",
     "chapter_periods",

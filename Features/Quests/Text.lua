@@ -633,11 +633,9 @@ local function Compose(group, owner, opening)
 end
 
 local function ApplyPassage(record, candidate, passage, sources, combat)
-    -- Keep a directly witnessed joint deed in its existing first-person
-    -- account. Authored passages can cover the personal hand-in.
-    if not passage or candidate.people then return end
+    if not passage then return end
 
-    if candidate.actors then
+    if candidate.actors and not candidate.people then
         candidate.sources, candidate.sourceClaims = candidate.sources or {}, candidate.sourceClaims or {}
         candidate.sources[#candidate.sources + 1] = candidate.text
         candidate.sourceClaims[#candidate.sources] = candidate.claims
@@ -659,9 +657,18 @@ local function ApplyPassage(record, candidate, passage, sources, combat)
         words, form = table.concat(lines, " "), "research-passage-with-combat"
         arguments.ownKills, arguments.partyKills = combat.own, combat.party
     end
-    candidate.text = words
-    candidate.claims = { Text.Narrative.Claim("quest.authored-passage", form, record.t, words, sources, arguments) }
+    local claim = Text.Narrative.Claim("quest.authored-passage", form, record.t, words, sources, arguments)
     candidate.researchPassage = true
+
+    -- Keep the separately recorded credit for a shared hand-in.
+    if candidate.people then
+        candidate.text = words .. " " .. candidate.text
+        candidate.claims = candidate.claims or {}
+        table.insert(candidate.claims, 1, claim)
+        return
+    end
+
+    candidate.text, candidate.claims = words, { claim }
     if passage.promote then
         candidate.automatic, candidate.priority = true, math.max(candidate.priority, 56)
         candidate.routineTurnIn = nil

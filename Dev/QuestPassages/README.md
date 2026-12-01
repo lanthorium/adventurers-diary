@@ -2,12 +2,16 @@
 
 Compile the approved runtime JSONL inputs together. The compiler uses canonical quest IDs across partitions, reports conflicting IDs with file and line information and emits one Lua catalog.
 
+The approved [four-collection catalog](Verified-71139.jsonl) adds source-checked passages for Eastern Kingdoms, Kalimdor, Endgame and Special Quests. Each passage uses the research manuscript’s quest ID and retains its source trail. The text is limited to what the quest and the recorded hand-in establish. The dwarf fire trial’s brazier hand-in has a fixed object and item outcome, so that passage relies on its recorded quest ID and build. The NPC hand-ins require the recorded recipient.
+
+The approved records cover a subset of the four research collections. Treat a database entry as definition evidence. Where the source only establishes a definition or a witnessed start, distinguish it from a player-observed finish. Keep unreconciled and unverified manuscripts out of the approved inputs. Published player reports can corroborate an interaction without giving the player’s build. The runtime catalog still requires the recorded target build.
+
 The shipped [Northshire catalog](Northshire-71139.jsonl) is a reviewed subset of the Eastern Kingdoms research. The research inventory links the IDs and titles to the 30 November Forever snapshot for `1.60.1.71139`. The quest and recipient records linked in the JSONL include published player confirmations of availability and hand-ins. The diary requires a recorded hand-in on build `71139` to the verified recipient. The abbey passage also requires an Elwynn Forest map observation. The source notes distinguish catalog provenance from player observations, whose client builds are not stated.
 
 Rebuild the shipped subset from the repository root.
 
 ```sh
-node Dev/QuestPassages/compile.mjs 71139 Features/Quests/PassageData.lua Dev/QuestPassages/Northshire-71139.jsonl
+node Dev/QuestPassages/compile.mjs 71139 Features/Quests/PassageData.lua Dev/QuestPassages/Northshire-71139.jsonl Dev/QuestPassages/Verified-71139.jsonl
 luajit Dev/Locale/extract.lua
 luajit tests/run.lua
 ```
@@ -44,7 +48,7 @@ An explicit anchor must be a real, recorded hand-in. A timestamp equal to the an
 
 Arc conclusions require at least one positively required earlier hand-in from a different member of their arc. List every observed step or knowledge prerequisite necessary to support the specific conclusion. An arc record's graph and `completion_conditions` document the research. They do not unlock a passage on their own.
 
-The compiler orders each anchor's candidates by priority, then by the number of distinct conditions and finally by the stable passage and variant IDs. Default priorities are 20 for arc conclusions, 10 for other arc passages and 0 for standalone quest completions. The diary uses the first eligible candidate and continues to use its existing writer when none qualifies or when a directly recorded joint hand-in owns the scene. Standalone entries keep the existing diary's selection rules by default. Arc passages are eligible to lead automatically. Set `promote` explicitly to override that default for a noteworthy quest or a quieter arc variant. One hand-in yields at most one authored passage in the dated diary. The existing book settles the words and their evidence under that outing, including the exact passage and variant IDs. Installing revised data does not silently replace settled words.
+The compiler orders each anchor's candidates by priority, then by the number of distinct conditions and finally by the stable passage and variant IDs. Default priorities are 20 for arc conclusions, 10 for other arc passages and 0 for standalone quest completions. The diary uses the first eligible candidate and continues to use its existing writer when none qualifies. A directly recorded joint hand-in keeps the tailored passage and credits the other adventurer’s participation. Standalone entries keep the existing diary's selection rules by default. Arc passages are eligible to lead automatically. Set `promote` explicitly to override that default for a noteworthy quest or a quieter arc variant. One hand-in yields at most one authored passage in the dated diary. The existing book settles the words and their evidence under that outing, including the exact passage and variant IDs. Installing revised data does not silently replace settled words.
 
 The invented examples in [QuestPassages.jsonl](../../tests/fixtures/QuestPassages.jsonl) show the input format. The engine test opens the normal dated diary and uses its Copy action. To verify the compiler against that fixture, run `node --test Dev/QuestPassages/compile.test.mjs`.
 
