@@ -366,6 +366,7 @@ Register("add", CommandAdd, L["add your target to the diary, or |cffffd100/sd ad
 Register("remember", function() ns.UI.TogglePicker() end, L["open the Remember this picker"])
 Register("mark", function(rest) ns.UI.YourDiary.MarkMoment(rest:lower() == "photo") end,
     L["mark this moment in Your Diary (add |cffffd100photo|r for a screenshot)"])
+Register("portraits", function() ns.PersonPortraits.Export() end, L["export headshots for people in the diary"])
 Register("list", CommandList, L["list diary entries"])
 Register("remove", CommandRemove, L["remove <name> from the diary"])
 Register("sightings", function(rest) Dispatch(groups.sightings, rest) end,

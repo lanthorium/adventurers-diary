@@ -39,6 +39,27 @@ this in _Settings_). Anyone you add is _inked in_ and stays for good.
 _Settings_ → _Interface_ → _Keybinds & Shortcuts_ has keys for the journal and
 for _Remember this_, and macros you can drag onto an action bar.
 
+### Keep headshots after logout (Windows)
+
+The diary remembers a person's first clear in-game headshot when their People
+entry exists and WoW can draw their model. It keeps up to 128 recent headshots
+in memory while you play. A person you have yet to see clearly uses a stock icon.
+
+1. Before leaving WoW, type `/sd portraits`. This takes local screenshots of
+   the headshots ready to save. Leave the game open until the diary confirms
+   that the screenshots were saved.
+2. Exit WoW. Run the importer from your installed addon's `Tools` folder in
+   PowerShell with `pwsh -NoProfile -File .\Import-Portraits.ps1`.
+   From a development checkout, pass `-GameRoot` with the WoW Forever folder
+   that contains `Interface` and `Screenshots`.
+3. Start WoW again. The saved first headshot shows even when the person is away.
+
+The importer reads JPG and PNG screenshots on your computer. It keeps your
+original screenshots and writes only the cropped portraits to `social_diary/Portraits`.
+Include that folder when backing up the diary. Removing a People entry clears
+its portrait reference. Remove the local image files and source screenshots
+separately if you want to erase them from disk as well.
+
 ### Sighting maps
 
 The People journal's _Where you saw them_ sheet offers Ivory Reserves,

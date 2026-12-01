@@ -13,6 +13,7 @@ ignore:
   - .impeccable.md
   - AGENTS.md
   - Art/Cartography
+  - Portraits
   - CONTRIBUTING.md
   - DESCRIPTION.md
   - Dev

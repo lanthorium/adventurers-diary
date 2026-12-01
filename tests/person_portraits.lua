@@ -13,7 +13,11 @@ function CreateFrame(kind, ...)
     local source
     function frame:CreateTexture(...)
         local texture = createTexture(self, ...)
-        function texture:IsObjectLoaded() return self:GetTexture() ~= nil end
+        function texture:IsObjectLoaded()
+            local path = self:GetTexture()
+            if type(path) == "string" and path:match("%.tga$") then return mock.loadedTextures[path] == true end
+            return path ~= nil
+        end
         source = texture
         return texture
     end
@@ -44,8 +48,8 @@ end
 local function Add(unit, player)
     mock.SetUnit(unit, player)
     ns.Characters.ObserveUnit(unit)
-    ns.Diary.Add(player.guid, { quiet = true })
     mock.SetUnit(unit, nil)
+    ns.Diary.Add(player.guid, { quiet = true })
 end
 local function Open(player)
     ns.UI.ShowJournal(player.guid, "people")
@@ -85,6 +89,32 @@ header = Open(stranger)
 Eq(header.face:GetTexture(), "another face", "a nearby encounter works even when only their nameplate is available")
 Eq(header.face:IsShown(), true, "the face stays available when reading about the encounter later")
 
+T.Section("saved companions can keep their portrait beyond the session")
+UIParent:SetSize(1280, 720)
+local screenshots = 0
+function Screenshot() screenshots = screenshots + 1 end
+local entry = ns.Diary.Get(stranger.guid)
+SlashCmdList.SOCIALDIARY("portraits")
+mock.RunTimers()
+Eq(screenshots, 1, "the command captures a contact sheet of the ready portraits")
+Eq(entry.portraitKey, nil, "the entry has no archive reference until the screenshot succeeds")
+mock.fire("SCREENSHOT_FAILED")
+Eq(entry.portraitKey, nil, "a failed screenshot does not assign an archive reference")
+SlashCmdList.SOCIALDIARY("portraits")
+mock.RunTimers()
+mock.fire("SCREENSHOT_SUCCEEDED")
+local key = entry.portraitKey
+Check(type(key) == "string" and #key == 16, "a successful screenshot assigns the entry an opaque portrait key")
+SlashCmdList.SOCIALDIARY("portraits")
+mock.RunTimers()
+mock.fire("SCREENSHOT_SUCCEEDED")
+Eq(entry.portraitKey, key, "retrying an unimported photo keeps the original key")
+local imported = "Interface\\AddOns\\social_diary\\Portraits\\" .. key .. ".tga"
+mock.loadedTextures[imported] = true
+header = Open(stranger)
+Eq(header.face:GetTexture(), imported, "the archived portrait is preferred to the session snapshot")
+mock.loadedTextures[imported] = nil
+
 T.Section("the live face is available when the engine cannot store a snapshot")
 local companion = T.F.Like(T.F.GARRICK, { face = "live face" })
 Add("target", companion)
@@ -103,7 +133,7 @@ Eq(header.face:IsShown(), false, "the stock portrait returns if no snapshot was 
 T.Section("a portrait cache eviction returns the open page to stock art")
 snapshotsAvailable = true
 header = Open(stranger)
-for i = 1, 32 do
+for i = 1, 128 do
     local other = T.F.Like(friend, { guid = ("Player-4620-1000%04d"):format(i) })
     Add("target", other)
     mock.SetUnit("nameplate1", other)
@@ -112,3 +142,43 @@ for i = 1, 32 do
 end
 Eq(header.face:IsShown(), false, "a recycled snapshot is never shown under someone else's name")
 Eq(header.icon:IsShown(), true, "the open page gets the stock portrait on eviction")
+
+T.Section("one export covers more than one sheet of saved companions")
+local before = screenshots
+SlashCmdList.SOCIALDIARY("portraits")
+for sheet = 1, 4 do
+    mock.RunTimers()
+    Eq(screenshots, before + sheet, "each group of 32 portraits gets a screenshot")
+    mock.fire("SCREENSHOT_SUCCEEDED")
+end
+mock.RunTimers()
+Eq(screenshots, before + 4, "export stops after the last sheet")
+local keys, count = {}, 0
+for guid, person in ns.Diary.Each() do
+    if guid ~= stranger.guid and person.portraitKey then
+        keys[person.portraitKey] = true
+        count = count + 1
+    end
+end
+Eq(count, 128, "each person with a snapshot has an archive reference")
+Eq(ns.CountKeys(keys), count, "entries do not share image files")
+
+T.Section("saved portrait references survive logout without a unit or session snapshot")
+mock.fire("PLAYER_LOGOUT")
+ns.InitDB()
+Eq(ns.Diary.Get(stranger.guid).portraitKey, key, "opening SavedVariables restores the portrait key")
+mock.loadedTextures[imported] = true
+header = Open(stranger)
+Eq(header.face:GetTexture(), imported, "the stored archive shows the portrait after the snapshot is gone")
+ns.Diary.Remove(stranger.guid, "keep")
+Add("target", stranger)
+header = Open(stranger)
+Eq(header.face:IsShown(), false, "re-adding a removed entry does not reattach an old portrait file")
+
+T.Section("adding a person in sight captures the face at that encounter")
+local newPerson = T.F.Like(friend, { face = "seen when added" })
+mock.SetUnit("target", newPerson)
+ns.Diary.Add(newPerson.guid, { unit = "target", quiet = true })
+mock.SetUnit("target", nil)
+header = Open(newPerson)
+Eq(header.face:GetTexture(), "seen when added", "an entry added in person carries the first clear headshot")

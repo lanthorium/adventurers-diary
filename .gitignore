@@ -4,6 +4,7 @@ __pycache__/
 
 # Images bloat history and agents write them all the time (renders, mockups).
 *.png
+/Portraits/
 
 # Local art masters and private Cartography textures.
 /Dev/ArtSources/

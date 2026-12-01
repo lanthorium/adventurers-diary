@@ -107,6 +107,7 @@ ns.Locale.Add("enUS", {
     ["add your target to the diary, or |cffffd100/sd add <name>|r"] = "add your target to the diary, or |cffffd100/sd add <name>|r",
     ["open the Remember this picker"] = "open the Remember this picker",
     ["mark this moment in Your Diary (add |cffffd100photo|r for a screenshot)"] = "mark this moment in Your Diary (add |cffffd100photo|r for a screenshot)",
+    ["export headshots for people in the diary"] = "export headshots for people in the diary",
     ["list diary entries"] = "list diary entries",
     ["remove <name> from the diary"] = "remove <name> from the diary",
     ["sighting capture; |cffffd100/sd sightings help|r for more"] = "sighting capture; |cffffd100/sd sightings help|r for more",
@@ -3257,6 +3258,12 @@ ns.Locale.Add("enUS", {
     ["Remember this"] = "Remember this",
     ["Click somebody to add them. Already in the diary opens their entry."] = "Click somebody to add them. Already in the diary opens their entry.",
     ["Nobody to remember right now. Target someone, or interact with them first."] = "Nobody to remember right now. Target someone, or interact with them first.",
+    -- UI/Windows/PortraitExport.lua
+    ["portrait export stopped. Use /sd portraits to try again."] = "portrait export stopped. Use /sd portraits to try again.",
+    ["portrait screenshots saved. Import them before starting WoW again."] = "portrait screenshots saved. Import them before starting WoW again.",
+    ["no portraits are ready to export."] = "no portraits are ready to export.",
+    ["export portraits after combat."] = "export portraits after combat.",
+    ["use JPG or PNG screenshots to export portraits."] = "use JPG or PNG screenshots to export portraits.",
     -- UI/Windows/Reunion/Pad.lua
     ["Move the toast"] = "Move the toast",
     -- UI/Windows/Reunion/Placing.lua

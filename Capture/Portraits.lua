@@ -1,16 +1,43 @@
 -- The client's rendered player portraits are session resources. Keep the
 -- first clear view by GUID so a reused unit token cannot change the face.
-local _, ns = ...
+local addonName, ns = ...
 local Portraits = {}
 ns.PersonPortraits = Portraits
 
-local SIZE, CAPACITY = 64, 32
+local SIZE, CAPACITY = 64, 128
+local ARCHIVE = "Interface\\AddOns\\" .. addonName .. "\\Portraits\\"
 local VISIBLE = { visible = true }
 local DIRECT = { "target", "focus", "mouseover" }
 local portraits, order, nextSlot = {}, {}, 1
 local bindings = setmetatable({}, { __mode = "k" })
 local live = setmetatable({}, { __mode = "k" })
 local camera, source
+local archiveProbe, exporting
+local available = {}
+
+local function ArchiveKey(entry)
+    local key = entry and entry.portraitKey
+    if type(key) == "string" and #key == 16 and key:match("^[0-9a-f]+$") then return key end
+end
+
+local function DrawArchive(texture, key)
+    texture:SetTexture(nil)
+    texture:SetTexCoord(0, 1, 0, 1)
+    if texture.SetBlockingLoadsRequested then texture:SetBlockingLoadsRequested(true) end
+    local accepted = texture:SetTexture(ARCHIVE .. key .. ".tga")
+    if texture.SetBlockingLoadsRequested then texture:SetBlockingLoadsRequested(false) end
+    local loaded = accepted ~= false and (not texture.IsObjectLoaded or ns.Plain(texture:IsObjectLoaded()) == true)
+    available[key] = loaded or nil
+    return loaded
+end
+
+local function HasArchive(entry)
+    local key = ArchiveKey(entry)
+    if not key then return false end
+    if available[key] then return true end
+    archiveProbe = archiveProbe or CreateFrame("Frame"):CreateTexture()
+    return DrawArchive(archiveProbe, key)
+end
 
 local function MakeCamera()
     local frame = CreateFrame("OffScreenFrame", nil, UIParent)
@@ -46,8 +73,9 @@ local function Draw(texture, unit)
 end
 
 local function Show(texture, id, unit)
-    local shown
-    if id then
+    local key = ArchiveKey(ns.Diary.Get(bindings[texture]))
+    local shown = key and DrawArchive(texture, key)
+    if not shown and id then
         texture:SetTexCoord(0, 1, 0, 1)
         local ok, applied = pcall(camera.ApplySnapshot, camera, texture, id)
         shown = ok and ns.Plain(applied) == true
@@ -70,7 +98,7 @@ local function Refresh(guid, id, unit)
 end
 
 local function Capture(unit, guid)
-    if camera == false then return nil end
+    if exporting or camera == false then return nil end
     if camera == nil then
         local ok, frame, texture = pcall(MakeCamera)
         camera, source = ok and frame or false, texture
@@ -94,6 +122,7 @@ end
 
 function Portraits.Observe(unit, guid)
     if type(SetPortraitTexture) ~= "function" or not guid or Snapshot(guid) or not Ready(unit, guid) then return end
+    if HasArchive(ns.Diary.Get(guid)) then return end
     Refresh(guid, Capture(unit, guid), unit)
 end
 
@@ -111,11 +140,39 @@ function Portraits.Bind(texture, guid)
     guid = ns.SafeGUID(guid)
     bindings[texture] = guid
     local id = guid and Snapshot(guid)
-    if id and Show(texture, id) then return end
+    if Show(texture, id) then return end
     local unit = guid and type(SetPortraitTexture) == "function" and FindUnit(guid)
     if unit and not id then id = Capture(unit, guid) end
     Show(texture, id, unit)
 end
+
+-- Take a stable list before the exporter displays anything. Pending keys
+-- are retried under the same name until the local image is available.
+function Portraits.Exportable()
+    local ready = {}
+    for _, entry in ipairs(ns.Diary.List()) do
+        local id = Snapshot(entry.guid)
+        if id and not HasArchive(entry) then
+            ready[#ready + 1] = { entry = entry, id = id, key = ArchiveKey(entry) }
+        end
+    end
+    return ready
+end
+
+function Portraits.SetExporting(on) exporting = on end
+
+function Portraits.ExportImage(texture, item)
+    if ns.Diary.Get(item.entry.guid) ~= item.entry or Snapshot(item.entry.guid) ~= item.id then return false end
+    texture:SetTexCoord(0, 1, 0, 1)
+    local ok, applied = pcall(camera.ApplySnapshot, camera, texture, item.id)
+    return ok and ns.Plain(applied) == true
+end
+
+ns.On("SD_DIARY_ADDED", function(_, guid, unit)
+    unit = ns.Plain(unit)
+    if type(unit) ~= "string" and type(SetPortraitTexture) == "function" then unit = FindUnit(guid) end
+    if unit then Portraits.Observe(unit, guid) end
+end)
 
 ns.On("UNIT_PORTRAIT_UPDATE", function(_, unit)
     if not ns.ownGUID or type(SetPortraitTexture) ~= "function" then return end
@@ -162,6 +219,7 @@ ns.RegisterStore("person portraits", function(guid)
     else
         wipe(portraits)
         wipe(order)
+        wipe(available)
         nextSlot = 1
         if camera then pcall(camera.Flush, camera) end
     end

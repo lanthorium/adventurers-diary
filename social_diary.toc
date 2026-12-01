@@ -622,6 +622,7 @@ Features/Classes/Hunter/Capture.lua
 
 Capture/Menus.lua
 Capture/Portraits.lua
+UI/Windows/PortraitExport.lua
 Capture/Group.lua
 Capture/Instances.lua
 Features/CreatureHistory/Capture.lua
