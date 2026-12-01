@@ -56,6 +56,32 @@ local function Since()
     return PositiveInteger(ns.db.meta and ns.db.meta.chronicleAfter)
 end
 
+-- Estimates are private, dated annotations on an archive. The route and its
+-- level-up records continue to carry only observations.
+function Bridge.EstimatedLevels(owner, from, to)
+    if not Enabled(owner) then return end
+    local archive = Archive(owner)
+    if not archive or type(archive.levelEstimates) ~= "table" then return end
+    local route = ns.Journey.For(owner)
+    local first = route and PositiveInteger(route.startedAt)
+    local cap = route and PositiveInteger(route.startLevel) or ns.Journey.MaxLevel()
+    if first and to > first then return end
+    local since = Since()
+    local low, high
+    for _, span in ipairs(archive.levelEstimates) do
+        if type(span) == "table" then
+            local start, finish = PositiveInteger(span.from), PositiveInteger(span.to)
+            local floor, ceiling = PositiveInteger(span.low), PositiveInteger(span.high)
+            if start and finish and start < finish and start < to and finish > from
+                and (not since or start > since) and floor and ceiling and floor <= ceiling and ceiling <= cap then
+                low = math.min(low or floor, floor)
+                high = math.max(high or ceiling, ceiling)
+            end
+        end
+    end
+    return low, high
+end
+
 local function QuestRow(account, id)
     local row = ns.Plain(account.quests[id])
     if type(row) == "table" and row.id == id then return row end

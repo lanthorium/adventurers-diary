@@ -1946,6 +1946,8 @@ ns.Locale.Add("enUS", {
     ["Recently spotted %s"] = "Recently spotted %s",
     ["Add a note to “%s”"] = "Add a note to “%s”",
     ["Read about %s"] = "Read about %s",
+    ["Estimated level %d"] = "Estimated level %d",
+    ["Estimated level %1$d–%2$d"] = "Estimated level %1$d–%2$d",
     ["%1$s – %2$s"] = "%1$s – %2$s",
     ["A fight with %s"] = "A fight with %s",
     ["Notes and details"] = "Notes and details",

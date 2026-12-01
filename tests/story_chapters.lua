@@ -259,10 +259,18 @@ ns.db.chronicleArchive = { [owner] = {
     areaSeen = { ["area:The Hills:Fir Hollow"] = early - 55, ["area:The Hills:Creek Bend"] = start - 60 },
     library = { ["A weathered book"] = early - 30, [longBook] = early - 25 },
     tales = { ["The Hills:2"] = early - 15 },
+    levelEstimates = {
+        { from = early - 120, to = early - 40, low = 1, high = 3 },
+        { from = early - 40, to = early + 120, low = 3, high = 5 },
+        { from = start, to = later + 10, low = 5, high = 12 },
+    },
 } }
 ns.Touch()
 ns.UI.RefreshJourneyPage(false)
 Check(Diary.OpenOutingAt(early), "older Chronicle evidence opens in the normal Date reader")
+Check(Read("Estimated level 1–5"), "Date reading labels the full range of overlapping estimates")
+Check(Diary.OpenOutingAt(later) and not Read("Estimated level"), "recorded routes do not show reconstructed levels")
+Check(Diary.OpenOutingAt(early), "the pre-route reading remains available")
 local archiveHistory = ns.ChronicleBridge.History(owner)
 local earliestByTitle, counts = {}, {}
 for _, fact in ipairs(archiveHistory.dated) do

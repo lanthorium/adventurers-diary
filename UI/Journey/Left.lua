@@ -947,6 +947,15 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont)
                 readKey = "chapter-date:" .. phase.from, readBlock = "chapter-date", readAt = phase.from, readPassage = phaseRef })
             previousDay = day
         end
+        if chapter then
+            local low, high = ns.ChronicleBridge.EstimatedLevels(owner, phase.from, phase.to)
+            if low then
+                local label = low == high and Fmt(L["Estimated level %d"], low)
+                    or Fmt(L["Estimated level %1$d–%2$d"], low, high)
+                AddPassage({ text = label, font = FONT.small, height = Measure(FONT.small, label) + ENTRY.para,
+                    readAt = phase.from, readPassage = phaseRef })
+            end
+        end
         if chapter and story.chapterFrom and story.chapterTo
             and ns.DayStart(story.chapterFrom) ~= ns.DayStart(story.chapterTo) then
             local label = Fmt(L["%1$s – %2$s"], Text.Day(story.chapterFrom, now), Text.Day(story.chapterTo, now))
