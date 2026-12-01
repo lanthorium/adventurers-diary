@@ -12,20 +12,24 @@ local bobber = "GameObject-0-1-1412-9-35591-000000001"
 local serial = 0
 mock.subZone = "Stonewater Pier"
 
-local function Cast(log, source, count, openedCount)
+local function CastReady(log, source, count, item)
     serial = serial + 1
     local id = "Cast-fishing-" .. serial
     mock.fire("UNIT_SPELLCAST_CHANNEL_START", "player", id, 7620)
     if log then log:Fire("TFL_FISHING_CAST", serial, mock.now, id) end
     mock.fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", id, 7620)
-    mock.loot = { { link = fish, sources = { source or bobber, count or 1 } } }
+    mock.loot = { { link = item or fish, sources = { source or bobber, count or 1 } } }
     mock.fire("LOOT_READY", true)
+end
+
+local function Cast(log, source, count, openedCount)
+    CastReady(log, source, count)
     if openedCount then mock.loot[1].sources[2] = openedCount end
     mock.fire("LOOT_OPENED", true, false)
 end
 
-local function LootLine(count, line)
-    local text = "You receive loot: " .. fish .. (count and ("x" .. count) or "") .. "."
+local function LootLine(count, line, item)
+    local text = "You receive loot: " .. (item or fish) .. (count and ("x" .. count) or "") .. "."
     mock.fire("CHAT_MSG_LOOT", text, "", nil, nil, nil, nil, nil, nil, nil, nil, line)
 end
 
@@ -370,6 +374,95 @@ for i, line in ipairs({ 601, mock.secret(602) }) do
     mock.fire("LOOT_CLOSED")
     Eq(list[#list].quantity, 2, "a separately observed receipt can use the second unit")
 end
+
+Section("fishing reconciles independent loot events in either order")
+local lootOrders = {
+    { name = "clear", clear = true },
+    { name = "receipt", receipt = true },
+    { name = "unidentified receipt", receipt = true, anonymous = true },
+    { name = "clear and receipt", clear = true, receipt = true },
+}
+for i, early in ipairs(lootOrders) do
+    Step(10)
+    mock.subZone = "Pine Pool " .. i
+    local beforeCatch = #list
+    local line = early.anonymous and mock.secret(630 + i) or 630 + i
+    CastReady()
+    if early.clear then mock.fire("LOOT_SLOT_CLEARED", 1) end
+    if early.receipt then LootLine(2, line) end
+    Eq(#list, beforeCatch, "a provisional snapshot cannot prove two units")
+    mock.loot[1].sources[2] = 2
+    mock.fire("LOOT_OPENED", true, false)
+    if not early.receipt then LootLine(2, line) end
+    if not early.clear then mock.fire("LOOT_SLOT_CLEARED", 1) end
+    Eq(#list, beforeCatch + 1, "the fully verified catch survives the early " .. early.name)
+    Eq(list[#list].quantity, 2, "the verified catch retains both units")
+    mock.fire("LOOT_SLOT_CLEARED", 1)
+    LootLine(2, line)
+    mock.fire("LOOT_CLOSED")
+    Eq(list[#list].quantity, 2, "neither clearing nor reporting a caught slot twice adds loot")
+end
+
+Step(10)
+local beforeMismatch = #list
+CastReady()
+LootLine(2, 635)
+mock.loot[1].link = unopened
+mock.loot[1].sources[2] = 2
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeMismatch, "a late slot showing a different item cannot confirm an early receipt")
+
+Section("a provisional anonymous receipt cannot displace one that fits the slot")
+Step(10)
+mock.subZone = "Rushes"
+local beforeFitting = #list
+CastReady()
+LootLine(2)
+LootLine()
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeFitting + 1, "the receipt matching the final slot confirms one catch")
+Eq(list[#list].quantity, 1, "the oversized candidate never borrows a unit")
+
+Section("a verified fishing pool supplies just one record for rare loot")
+Step(10)
+mock.subZone = "Rush Pool"
+local rare = "|cff0070dd|Hitem:90081::::::::|h[Sunken Keepsake]|h|r"
+local outside = #ns.Gathering.List(journey)
+local beforeRare = #list
+_G.IsFishingLoot = function() return true end
+CastReady(nil, "GameObject-0-1-1412-9-180662-000000001", 1, rare)
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+LootLine(nil, 620, rare)
+mock.fire("LOOT_CLOSED")
+_G.IsFishingLoot = nil
+Eq(#list, beforeRare + 1, "the rare pickup is credited to fishing")
+Eq(list[#list].itemID, 90081, "fishing keeps the actual rare item")
+Eq(#ns.Gathering.List(journey), outside, "the same rare fishing receipt cannot become outdoor loot")
+Step(10)
+mock.subZone = "Sedge Pool"
+local verified = true
+_G.IsFishingLoot = function() return verified end
+CastReady(nil, "GameObject-0-1-1412-9-180662-000000003", 1, rare)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+LootLine(nil, 622, rare)
+verified = false
+mock.fire("LOOT_OPENED", true, false)
+LootLine(nil, 622, rare)
+mock.fire("LOOT_CLOSED")
+_G.IsFishingLoot = nil
+Eq(#list, beforeRare + 2, "an early verified pool pickup is retained once")
+Eq(#ns.Gathering.List(journey), outside, "a later snapshot cannot reclassify the open fishing window as outdoor loot")
+mock.loot = { { link = rare, sources = { "GameObject-0-1-1412-9-180662-000000002", 1 } } }
+mock.fire("LOOT_READY", true)
+mock.fire("LOOT_OPENED", true, false)
+LootLine(nil, 621, rare)
+mock.fire("LOOT_CLOSED")
+Eq(#ns.Gathering.List(journey), outside + 1, "ordinary rare outdoor loot still has its own record")
 
 Section("ordinary confirmed fishing belongs in the chapter with its waters")
 local at = mock.now

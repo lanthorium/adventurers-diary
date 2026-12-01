@@ -305,11 +305,27 @@ ns.On("UNIT_SPELLCAST_CHANNEL_STOP", function(_, unit, cast)
     if Word(unit) == "player" and fish and fish.cast == Word(cast) then fish.stopped = ns.Now() end
 end)
 
+local function ResolveCatch(j, itemID)
+    local taken = fishLoot.taken[itemID] or 0
+    for i = #fishLoot.pending, 1, -1 do
+        local rec = fishLoot.pending[i]
+        if ns.Now() - rec.t > ECHO_WINDOW then
+            table.remove(fishLoot.pending, i)
+        elseif rec.itemID == itemID and rec.quantity <= taken then
+            taken = taken - rec.quantity
+            table.remove(fishLoot.pending, i)
+            local kept = Write(j, "fish", rec)
+            Work.FishingReceipt(j, fishLoot.cast, kept)
+        end
+    end
+    fishLoot.taken[itemID] = taken
+end
+
 local function FishingLoot(_, _, isFromItem)
     if fishLoot and fishLoot.closed then fishLoot = nil end
     if ns.Plain(isFromItem) == true then fishLoot = nil; return end
-    if not Live() or not fish
-        or not (GetNumLootItems and GetLootSlotLink) then return end
+    local j = Live()
+    if not (j and fish and GetNumLootItems and GetLootSlotLink) then return end
     local now = ns.Now()
     if now - fish.t > 30 or (fish.stopped and now - fish.stopped > ECHO_WINDOW) then return end
     local verified = IsFishingLoot and ns.Plain(IsFishingLoot()) == true
@@ -318,6 +334,8 @@ local function FishingLoot(_, _, isFromItem)
         local link = Word(GetLootSlotLink(slot))
         local itemID = Work.ItemID(link)
         if itemID then
+            local previous = fishLoot and fishLoot.slots[slot]
+            if previous and previous.itemID ~= itemID then fishLoot = nil; return end
             local raw, count, other
             if GetLootSourceInfo then raw, count, other = GetLootSourceInfo(slot) end
             local guid = Word(raw)
@@ -335,17 +353,24 @@ local function FishingLoot(_, _, isFromItem)
         end
     end
     if not next(slots) then return end
-    fishLoot = fishLoot or { slots = {}, seen = {}, t = now, cast = fish.cast, where = fish.where, taken = {}, pending = {} }
+    fishLoot = fishLoot or { slots = {}, t = now, cast = fish.cast, where = fish.where, taken = {}, pending = {} }
     fishLoot.source = source
-    -- OPENED can expose slots or units missing from READY. Update an
-    -- uncleared slot in place and never rearm a slot that has cleared.
+    -- OPENED can complete a provisional snapshot even after a slot cleared.
+    -- Credit newly visible units only for the same verified item and source.
     for slot, item in pairs(slots) do
         local previous = fishLoot.slots[slot]
         if previous then
-            if previous.itemID ~= item.itemID then fishLoot = nil; return end
-            previous.count = math.max(previous.count, item.count)
-        elseif not fishLoot.seen[slot] then
-            fishLoot.slots[slot], fishLoot.seen[slot] = item, true
+            local extra = item.count - previous.count
+            if extra > 0 then
+                previous.count = item.count
+                if previous.cleared then
+                    local id = item.itemID
+                    fishLoot.taken[id] = (fishLoot.taken[id] or 0) + extra
+                    ResolveCatch(j, id)
+                end
+            end
+        else
+            fishLoot.slots[slot] = item
         end
     end
 end
@@ -364,28 +389,12 @@ local function FishLive()
         and now - fishLoot.t <= 120
 end
 
-local function ResolveCatch(j, itemID)
-    local taken = fishLoot.taken[itemID] or 0
-    for i = #fishLoot.pending, 1, -1 do
-        local rec = fishLoot.pending[i]
-        if ns.Now() - rec.t > ECHO_WINDOW then
-            table.remove(fishLoot.pending, i)
-        elseif rec.itemID == itemID and rec.quantity <= taken then
-            taken = taken - rec.quantity
-            table.remove(fishLoot.pending, i)
-            local kept = Write(j, "fish", rec)
-            Work.FishingReceipt(j, fishLoot.cast, kept)
-        end
-    end
-    fishLoot.taken[itemID] = taken
-end
-
 ns.On("LOOT_SLOT_CLEARED", function(_, slot)
     local j = Live()
     slot = Positive(slot)
     local item = j and slot and FishLive() and fishLoot.slots[slot]
-    if not item then return end
-    fishLoot.slots[slot] = nil
+    if not item or item.cleared then return end
+    item.cleared = true
     fishLoot.taken[item.itemID] = (fishLoot.taken[item.itemID] or 0) + item.count
     ResolveCatch(j, item.itemID)
 end)
@@ -400,19 +409,26 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, _, line)
     if not itemID or not quantity then return end
     local possible = fishLoot.taken[itemID] or 0
     for _, item in pairs(fishLoot.slots) do
-        if item.itemID == itemID then possible = possible + item.count end
+        if item.itemID == itemID and not item.cleared then possible = possible + item.count end
     end
-    if quantity > possible then return end
+    -- A receipt can contain more units than READY has exposed. Keep it only
+    -- if it overlaps a known slot and wait for enough cleared units to agree.
+    if possible <= 0 then return end
     local now = ns.Now()
     line = Positive(line)
     if line then
         if Seen("fishing-receipt:" .. line, now) then return end
     else
-        -- Anonymous receipts can claim only the capacity already visible.
+        -- A provisional aggregate can wait for more units, but it does not
+        -- reserve units already available for a receipt that fits.
+        local waiting = false
         for _, receipt in ipairs(fishLoot.pending) do
-            if receipt.itemID == itemID and now - receipt.t <= ECHO_WINDOW then possible = possible - receipt.quantity end
+            if receipt.itemID == itemID and now - receipt.t <= ECHO_WINDOW then
+                if receipt.quantity <= possible then possible = possible - receipt.quantity
+                else waiting = true end
+            end
         end
-        if quantity > possible then return end
+        if possible <= 0 or (waiting and quantity > possible) then return end
     end
     local rec = Capture(link, itemID, quantity)
     rec.where = fishLoot.where

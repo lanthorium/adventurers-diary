@@ -12,7 +12,8 @@ local FIGHT_WINDOW, NEAR, FOE_DISTANCE = 5, 24, 65
 local AFTER_FIGHT, SAME_NODE_RETURN = 12, 120
 local pending, last, loot, fight, kill = nil, nil, nil, nil, {}
 local finished, deathLink = {}, nil
-local worldLoot
+local worldLoot, fishingUntil
+local ownReceiptLines = {}
 local harvestLoot
 local contestAttempt
 local recent, serial = {}, 0
@@ -373,7 +374,7 @@ local function ReconcileHarvest(a, id, item)
     return true
 end
 
-local function Snapshot()
+local function Snapshot(opened)
     local a = pending
     if not (a and a.sourceGUID and Live() == a.j and GetNumLootItems and GetLootSourceInfo and GetLootSlotLink) then return end
     local now = ns.Now()
@@ -419,9 +420,8 @@ local function Snapshot()
             offered[id] = item
         end
     end
-    a.offers = offered
-    if not next(offered) then return end
-    if not a.receipts then a.receipts, a.ready, a.lines = {}, now, {} end
+    a.offers, a.opened = offered, a.opened or opened
+    if not a.receipts then a.receipts, a.ready = {}, now end
     loot = a
     local changed
     for id, item in pairs(a.receipts) do
@@ -432,8 +432,8 @@ end
 
 -- Ordinary outdoor looting does not have a spellcast to anchor it. Take
 -- the items from an observed creature or chest window and wait for the
--- player's own receipt. Gathering owns its matched offers; fishing owns
--- the bobber. Bags and other item containers cannot supply a world drop.
+-- player's own receipt. Gathering owns its matched offers. Fishing owns
+-- the bobber and verified fishing windows, including pools.
 local function OutdoorOffer(slot, gatheringSource)
     local sources = { GetLootSourceInfo(slot) }
     local count, source = 0, nil
@@ -480,7 +480,7 @@ local function SnapshotWorld()
     if not next(offers) then return end
     local at = Place()
     at.j, at.t, at.level = j, now, ReadNumber(UnitLevel("player"))
-    at.ready, at.offers, at.receipts, at.lines, at.records = now, offers, {}, {}, {}
+    at.ready, at.offers, at.receipts, at.records = now, offers, {}, {}
     for _, unit in ipairs({ "softinteract", "target", "mouseover" }) do
         local source = ReadText(UnitGUID(unit))
         if source then
@@ -494,13 +494,23 @@ end
 
 local function OpenLoot(event, _, fromItem)
     if loot and loot.closed then loot = nil end
-    if event == "LOOT_OPENED" and G.HarvestLootSource() then harvestLoot.open = true end
-    if event == "LOOT_OPENED" and ns.Plain(fromItem) == true then
+    local opened = event == "LOOT_OPENED"
+    if opened and G.HarvestLootSource() then harvestLoot.open = true end
+    local fromContainer = opened and ns.Plain(fromItem) == true
+    local now = ns.Now()
+    -- READY and OPENED describe the same window. A later unreadable or
+    -- false flag does not turn verified fishing loot into outdoor loot.
+    if fromContainer then
+        fishingUntil = nil
+    elseif IsFishingLoot and ns.Plain(IsFishingLoot()) == true then
+        fishingUntil = now + LOOT_WAIT
+    end
+    if fromContainer or (fishingUntil and now <= fishingUntil) then
         if pending and pending == loot then pending.lootInvalid = true end
         loot, worldLoot = nil, nil
         return
     end
-    Snapshot()
+    Snapshot(opened)
     SnapshotWorld()
 end
 
@@ -508,15 +518,31 @@ ns.On("LOOT_READY", OpenLoot)
 ns.On("LOOT_OPENED", OpenLoot)
 ns.On("LOOT_CLOSED", function()
     local now = ns.Now()
+    fishingUntil = nil
     if harvestLoot and harvestLoot.open then harvestLoot = nil end
     if loot then loot.closed = now end
     if worldLoot then worldLoot.closed = now end
 end)
 
-local function HasOffer(a, j, id, now)
-    return a and a.j == j and a.offers[id] and now - a.ready <= LOOT_WAIT
+local function LiveLoot(a, j, now)
+    return a and a.j == j and now - a.ready <= LOOT_WAIT
         and (not a.closed or now - a.closed <= LOOT_TAIL)
         and (not a.outcome or a.outcome == "gathered")
+end
+
+local function HasOffer(a, j, id, now)
+    return LiveLoot(a, j, now) and a.offers[id]
+end
+
+local function AcceptOwnReceipt(line, now)
+    if not line then return true end
+    local prior = ownReceiptLines[line]
+    if prior and now - prior <= LOOT_WAIT + LOOT_TAIL then return false end
+    for id, at in pairs(ownReceiptLines) do
+        if now - at > LOOT_WAIT + LOOT_TAIL then ownReceiptLines[id] = nil end
+    end
+    ownReceiptLines[line] = now
+    return true
 end
 
 -- Raw ore item IDs are independent of the client's language. Bars and
@@ -555,12 +581,16 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, player, line)
     local link = parts and parts[1]
     local id = link and tonumber(link:match("item:(%d+)"))
     if not id then return end
+    line = ReadNumber(line)
     local a = HasOffer(loot, j, id, now) and loot or HasOffer(worldLoot, j, id, now) and worldLoot
+    -- An early receipt can wait for an exact match in OPENED. It
+    -- belongs to this window and counts only if that item's source agrees.
+    if not a and LiveLoot(loot, j, now) and not (loot.opened or loot.closed or loot.unrelatedLoot[id]) then
+        a = loot
+    end
     if not a then return end
     local wanted = a.offers[id]
-    line = ReadNumber(line)
-    if line and a.lines[line] then return end
-    local quality = ItemQuality(id, link, wanted.quality)
+    local quality = ItemQuality(id, link, wanted and wanted.quality)
     if a == worldLoot and not G.RareQuality(quality) then return end
     local item = a.receipts[id] or { total = 0, count = 0, link = link, name = link:match("|h%[(.-)%]|h") }
     item.quality = item.quality or quality
@@ -569,20 +599,19 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, player, line)
     if a ~= worldLoot then
         -- A self-loot line can arrive before OPENED completes the source
         -- snapshot. Preserve its count but credit only the matched offer.
-        if line then
-            a.lines[line] = true
-        elseif item.total >= wanted.count then
-            -- An unidentifiable echo cannot reserve units from a later offer.
-            return
+        if not line then
+            -- With no readable ID, keep one provisional receipt until its
+            -- slot appears, or accept a receipt against known capacity.
+            if wanted and item.total >= wanted.count or not wanted and item.received then return end
         end
+        if not AcceptOwnReceipt(line, now) then return end
         item.received = (item.received or 0) + quantity
         a.receipts[id] = item
         if ReconcileHarvest(a, id, item) and a.record then FlushReceipts(a) end
         return
     end
     local amount = math.min(wanted.count - item.total, quantity)
-    if amount <= 0 then return end
-    if line then a.lines[line] = true end
+    if amount <= 0 or not AcceptOwnReceipt(line, now) then return end
     item.total, item.count = item.total + amount, item.count + amount
     a.receipts[id] = item
     local source = wanted.source or false
@@ -778,7 +807,8 @@ end)
 local function Reset()
     pending, last, loot, fight, kill = nil, nil, nil, nil, {}
     finished, deathLink = {}, nil
-    worldLoot, contestAttempt = nil, nil
+    worldLoot, contestAttempt, fishingUntil = nil, nil, nil
+    ownReceiptLines = {}
     recent, serial = {}, 0
 end
 ns.On("PLAYER_ENTERING_WORLD", Reset)

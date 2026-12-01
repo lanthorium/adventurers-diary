@@ -291,6 +291,7 @@ GetLootSlotInfo = function(slot)
     local row = mock.loot[slot]
     return nil, nil, nil, nil, row and row.quality
 end
+local receiptLine = 5000
 local function LootFrom(x, name, spawn, skill, castID, offers, receipts)
     mock.now = mock.now + 25
     Move(x)
@@ -298,7 +299,10 @@ local function LootFrom(x, name, spawn, skill, castID, offers, receipts)
     Cast(name, castID, skill)
     Complete(castID, skill)
     Offer(offers)
-    for i, receipt in ipairs(receipts) do Receive(receipt[1], receipt[2], 200 + i) end
+    for _, receipt in ipairs(receipts) do
+        receiptLine = receiptLine + 1
+        Receive(receipt[1], receipt[2], receiptLine)
+    end
     mock.fire("LOOT_CLOSED")
     return Last()
 end
@@ -383,6 +387,13 @@ Offer({ { link = BLUE, quality = 3, sources = { CHEST, 1 } }, { link = BLUE, qua
 Receive(BLUE, 2, 234)
 mock.fire("LOOT_CLOSED")
 Eq(#G.List(j), endCount, "ordinary materials, bags, fishing, or unresolved slots created an outdoor rare find")
+IsFishingLoot = function() return true end
+OpenWorld(2800, "GameObject-0-10-0-22-180901-01", "Fishing Pool", BLUE, 3, 1)
+mock.fire("LOOT_OPENED", true, false)
+Receive(BLUE, nil, 235)
+mock.fire("LOOT_CLOSED")
+IsFishingLoot = nil
+Eq(#G.List(j), endCount, "a verified fishing pool's rare loot is not an outdoor-loot record")
 GetLootSlotInfo = lootSlotInfo
 
 Section("a full ordinary harvest leaves room for a notable receipt")
@@ -871,3 +882,66 @@ Eq(mixed.yield[1].count, 1, "a conflicting source cannot reconcile the excess")
 mock.fire("LOOT_CLOSED")
 Offer({ { link = ORE, sources = { smallerVein, 2 } } }, "LOOT_OPENED")
 Eq(mixed.yield[1].count, 1, "an old receipt does not carry into a new window")
+
+local function BeginVein(cast, spawn, x)
+    mock.now = mock.now + 1
+    Node("Copper Vein", spawn, x)
+    Cast("Copper Vein", cast, MINE)
+    Complete(cast, MINE)
+    return Last()
+end
+
+Section("own receipts can precede their slots in the active gathering window")
+mock.now = mock.now + 40 * 60
+local lateVein = "GameObject-0-10-0-22-1731-101"
+local late = BeginVein("offer-empty-ready", lateVein, 610)
+Offer({})
+Receive(ORE, 2)
+Receive(ORE, 2, mock.secret(304))
+Eq(#late.yield, 0, "an early receipt does not prove a source on its own")
+Offer({ { link = ORE, sources = { lateVein, 2 } } }, "LOOT_OPENED")
+Eq(Material(late, 2770) and Material(late, 2770).count, 2, "the opening snapshot matches a receipt held from empty READY")
+Offer({ { link = ORE, sources = { lateVein, 3 } } }, "LOOT_OPENED")
+Eq(Material(late, 2770).count, 2, "a provisional anonymous replay cannot fill later extra capacity")
+mock.fire("LOOT_CLOSED")
+
+local secondVein = "GameObject-0-10-0-22-1731-102"
+local otherSlot = BeginVein("offer-missing-slot", secondVein, 700)
+Offer({ { link = ORE, sources = { secondVein, 1 } } })
+Receive(STONE, 1, 305)
+Receive(STONE, 1, 305)
+Offer({ { link = ORE, sources = { secondVein, 1 } }, { link = STONE, sources = { secondVein, 2 } } }, "LOOT_OPENED")
+Eq(Material(otherSlot, 2835) and Material(otherSlot, 2835).count, 1, "a late slot matches a distinct receipt once")
+Eq(Material(otherSlot, 2770), nil, "the other verified offer does not prove any pickup")
+mock.fire("LOOT_CLOSED")
+
+local closed = BeginVein("offer-close-before-open", secondVein, 800)
+Offer({})
+Receive(ORE, nil, 306)
+mock.fire("LOOT_CLOSED")
+Offer({ { link = ORE, sources = { secondVein, 1 } } }, "LOOT_OPENED")
+Eq(Material(closed, 2770), nil, "a closed provisional window cannot pass its receipt to a fresh opening")
+mock.fire("LOOT_CLOSED")
+
+local openBag = BeginVein("offer-container-before-open", secondVein, 900)
+Offer({})
+Receive(ORE, nil, 307)
+mock.loot = { { link = ORE, sources = { secondVein, 1 } } }
+mock.fire("LOOT_OPENED", true, true)
+mock.fire("LOOT_OPENED", true, false)
+Eq(Material(openBag, 2770), nil, "an item-container opening discards any provisional receipt")
+mock.fire("LOOT_CLOSED")
+
+Section("a readable own receipt can only count in one loot window")
+local replayVein = "GameObject-0-10-0-22-1731-103"
+local recorded = BeginVein("receipt-original-window", replayVein, 1000)
+Offer({ { link = ORE, sources = { replayVein, 1 } } })
+Receive(ORE, nil, 308)
+mock.fire("LOOT_CLOSED")
+local nextWindow = BeginVein("receipt-next-window", replayVein, 1000)
+Offer({ { link = ORE, sources = { replayVein, 1 } } })
+Receive(ORE, nil, 308)
+Eq(Material(recorded, 2770).count, 1, "replaying a receipt after reopening cannot add a second pickup")
+Receive(ORE, nil, 309)
+Eq(Material(nextWindow, 2770).count, 2, "a separately identified receipt still matches the new window")
+mock.fire("LOOT_CLOSED")
