@@ -244,8 +244,58 @@ ns.SetSetting("useChronicle", false)
 Check(not Diary.OutingAt(start + 60), "turning off historical reading removes the sourced chapter")
 ns.SetSetting("useChronicle", true)
 Check(Diary.OpenOutingAt(start + 60), "turning it back on recovers the chapter")
+
+T.Section("a character's archived Chronicle dates read alongside its current history")
+local early = start - 4 * T.DAY
+local longBook = ("An Old Letter "):rep(17) .. "OK"
+ns.db.chronicleArchive = { [owner] = {
+    version = 1,
+    journal = {
+        { id = 701, t = early, title = "An Earlier Lantern", zone = "The Hills" },
+        { id = 179, t = start, title = "A duplicate turn-in" },
+        { id = 799, title = "No Date" },
+        { id = 703, t = early - 60, title = "An Undated Errand" },
+    },
+    areaSeen = { ["area:The Hills:Fir Hollow"] = early - 55, ["area:The Hills:Creek Bend"] = start - 60 },
+    library = { ["A weathered book"] = early - 30, [longBook] = early - 25 },
+    tales = { ["The Hills:2"] = early - 15 },
+} }
+ns.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(early), "older Chronicle evidence opens in the normal Date reader")
+local archiveHistory = ns.ChronicleBridge.History(owner)
+local earliestByTitle, counts = {}, {}
+for _, fact in ipairs(archiveHistory.dated) do
+    counts[fact.title] = (counts[fact.title] or 0) + 1
+    earliestByTitle[fact.title] = earliestByTitle[fact.title] or fact
+end
+Eq(counts["Fir Hollow"], 2, "the older visit and the current visit keep their own dates")
+Eq(earliestByTitle["Fir Hollow"].t, early - 55, "the archived visit keeps its timestamp")
+Eq(counts["Creek Bend"], 1, "an identical archived visit is shown once")
+Check(earliestByTitle["A Wolf Hunt"] and not earliestByTitle["A duplicate turn-in"],
+    "an identical archived quest hand-in keeps the current record")
+Check(earliestByTitle["An Earlier Lantern"] and earliestByTitle["An Undated Errand"] and not earliestByTitle["No Date"],
+    "the archive supplies its own quest titles and requires a date")
+for _, fact in ipairs(archiveHistory.undated) do
+    Check(fact.kind ~= "quest" or fact.questID ~= 703, "a quest with a recovered date loses its undated fallback")
+end
+Check(earliestByTitle["A weathered book"] and earliestByTitle["The Hills"], "the older books and tales keep their dates")
+local longRef = earliestByTitle[longBook].id
+Eq(ns.JournalMemories.OutingRowRef(early - 25, longRef), longRef, "a long archived title still has a durable reference")
+local matches = ns.JournalMemories.Find(ns.UI.JourneyPage().recap, owner, "An Undated Errand", clock.now)
+Eq(matches[1] and matches[1].at, early - 60, "the archived quest is searchable at its recorded time")
+Check(not ns.ChronicleBridge.History(T.F.FRIEND.guid), "another character cannot see the archive")
+local isLoaded = C_AddOns.IsAddOnLoaded
+C_AddOns.IsAddOnLoaded = function() return false end
+Check(ns.ChronicleBridge.Available() and ns.ChronicleBridge.HasHistory(owner), "archived dates work without the live source")
+ns.SetSetting("useChronicle", false)
+Check(not Diary.OutingAt(early), "the Chronicle setting also controls archived history")
+ns.SetSetting("useChronicle", true)
+Check(Diary.OpenOutingAt(early), "archived dates return when re-enabled")
+C_AddOns.IsAddOnLoaded = isLoaded
 ns.WipeData()
 Check(not Diary.OutingAt(start + 60), "a full diary reset does not bring in erased history again")
+Check(not ns.db.chronicleArchive and not Diary.OutingAt(early), "a full diary reset also removes the archive")
 
 T.Section("a passive opening and a decisive match action")
 local text = ns.UI.JourneyText

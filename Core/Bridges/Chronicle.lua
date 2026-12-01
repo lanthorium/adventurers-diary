@@ -26,14 +26,20 @@ local function Sources()
     return account, character, api
 end
 
-function Bridge.Available()
-    return Sources() ~= nil
+-- A local backfill belongs to the selected diary and to its recorded owner.
+local function Archive(owner)
+    local archives = ns.db and ns.db.chronicleArchive
+    local archive = type(archives) == "table" and archives[owner]
+    if type(archive) == "table" and archive.version == 1 and type(archive.journal) == "table" then return archive end
 end
 
-local function ForOwner(owner)
-    if not owner or owner ~= ns.ownGUID or not ns.db or ns.dbReadOnly
-        or ns.Setting("useChronicle") ~= true or ns.Setting("keepRoute") ~= true then return end
-    return Sources()
+function Bridge.Available()
+    return Sources() ~= nil or Archive(ns.ownGUID) ~= nil
+end
+
+local function Enabled(owner)
+    return owner and owner == ns.ownGUID and ns.db and not ns.dbReadOnly
+        and ns.Setting("useChronicle") == true and ns.Setting("keepRoute") == true
 end
 
 local function Text(value, limit)
@@ -87,24 +93,9 @@ local function HasDatedContext(rows, since, place)
     return false
 end
 
--- The dated reader needs at least one fillable day. A reset or an
--- undated-only journal must not displace its usual empty state.
-function Bridge.HasHistory(owner)
-    local account, character = ForOwner(owner)
-    if not account then return false end
-    local since = Since()
-    for _, row in ipairs(character.journal) do
-        if type(row) == "table" and DateAfter(row.t, since) then
-            local id = PositiveInteger(row.id)
-            if id and character.done[id] == true and Title(QuestRow(account, id), id) then return true end
-        end
-    end
-    return HasDatedContext(character.areaSeen, since, true)
-        or HasDatedContext(character.library, since) or HasDatedContext(character.tales, since)
-end
-
 function Bridge.Quest(owner, id)
-    local account, character, api = ForOwner(owner)
+    if not Enabled(owner) then return end
+    local account, character, api = Sources()
     id = PositiveInteger(id)
     if not account or not id then return end
     local q = QuestRow(account, id)
@@ -154,15 +145,83 @@ local function AppendHistory(history, since, source, kind)
     end
 end
 
+local function ArchivedQuest(saved, since)
+    if type(saved) ~= "table" then return end
+    local id, at, title = PositiveInteger(saved.id), DateAfter(saved.t, since), Text(saved.title, 180)
+    if id and at and title then return id, at, title end
+end
+
+local function HasContext(source, since)
+    return HasDatedContext(source.areaSeen, since, true)
+        or HasDatedContext(source.library, since) or HasDatedContext(source.tales, since)
+end
+
+-- The dated reader needs at least one fillable day. A reset or an
+-- undated-only journal must not displace its usual empty state.
+function Bridge.HasHistory(owner)
+    if not Enabled(owner) then return false end
+    local account, character = Sources()
+    local archive, since = Archive(owner), Since()
+    if character then
+        for _, row in ipairs(character.journal) do
+            if type(row) == "table" and DateAfter(row.t, since) then
+                local id = PositiveInteger(row.id)
+                if id and character.done[id] == true and Title(QuestRow(account, id), id) then return true end
+            end
+        end
+        if HasContext(character, since) then return true end
+    end
+    if not archive then return false end
+    for _, row in ipairs(archive.journal) do
+        if ArchivedQuest(row, since) then return true end
+    end
+    return HasContext(archive, since)
+end
+
+local function AppendContext(history, since, source)
+    AppendHistory(history, since, source.areaSeen, "place")
+    AppendHistory(history, since, source.library, "book")
+    AppendHistory(history, since, source.tales, "tale")
+end
+
+local function AppendArchive(dated, since, archive, seenDated)
+    local recovered = {}
+    for _, row in ipairs(archive.journal) do
+        local id, at, title = ArchivedQuest(row, since)
+        if id then
+            recovered[id] = true
+            local key = "chronicle:quest:" .. id .. ":" .. at
+            if not seenDated[key] then
+                seenDated[key] = true
+                dated[#dated + 1] = { kind = "quest", id = key, t = at, questID = id, title = title,
+                    state = "turnedIn", zone = Text(row.zone, 120) }
+            end
+        end
+    end
+    local current, older = {}, {}
+    for _, fact in ipairs(dated) do current[fact.id] = fact.t end
+    AppendContext(older, since, archive)
+    for _, fact in ipairs(older) do
+        if current[fact.id] ~= fact.t then
+            -- Keep the live reference stable if the place or title recurs.
+            fact.id = "chronicle:archive:" .. fact.t .. ":" .. fact.id:sub(11)
+            dated[#dated + 1] = fact
+        end
+    end
+    return recovered
+end
+
 -- Return newly normalized scalar rows. AT belongs to the character's
 -- turn-in, area or library/tale record, never the account's text metadata.
 -- zoneSeen reflects the most recent stay and cannot date a first visit.
 function Bridge.History(owner)
-    local account, character = ForOwner(owner)
-    if not account then return end
+    if not Enabled(owner) then return end
+    local account, character = Sources()
+    local archive = Archive(owner)
+    if not character and not archive then return end
     local dated, undated, seenDated, seenUndated = {}, {}, {}, {}
     local since = Since()
-    for _, saved in ipairs(character.journal) do
+    for _, saved in ipairs(character and character.journal or {}) do
         if type(saved) == "table" then
             local id, at = PositiveInteger(saved.id), PositiveInteger(saved.t)
             if id and character.done[id] == true and (not since or at and at > since) then
@@ -181,10 +240,14 @@ function Bridge.History(owner)
             end
         end
     end
-    AppendHistory(dated, since, character.areaSeen, "place")
-    AppendHistory(dated, since, character.library, "book")
-    AppendHistory(dated, since, character.tales, "tale")
-    if not since then
+    if character then AppendContext(dated, since, character) end
+    if archive then
+        local recovered = AppendArchive(dated, since, archive, seenDated)
+        for i = #undated, 1, -1 do
+            if recovered[undated[i].questID] then table.remove(undated, i) end
+        end
+    end
+    if account and not since then
         local name = Text(PlainCall(UnitName, "player"), 120)
         for rawID in pairs(account.quests) do
             local id = PositiveInteger(rawID)

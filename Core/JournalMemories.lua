@@ -29,6 +29,7 @@ end
 
 local function EntryRef(ref)
     if type(ref) == "string" and (ref:match("^e:[1-9]%d*$")
+        or (#ref <= 280 and ref:match("^chronicle:archive:%d+:%a+:.+$"))
         or (#ref <= 256 and ref:match("^chronicle:%a+:.+$"))) then return ref end
 end
 
