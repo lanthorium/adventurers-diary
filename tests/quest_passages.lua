@@ -168,7 +168,7 @@ local deputy = { id = 823, name = "Deputy Willem" }
 local cases = {
     { id = 783, title = "A Threat Within", npc = report, words = "I reported to Marshal McBride at Northshire Abbey." },
     { id = 7, title = "Kobold Camp Cleanup", npc = report,
-        words = "I finished Marshal McBride’s assignment against the Northshire kobolds." },
+        words = "With ten kobold vermin down, I went to Marshal McBride to finish the job." },
     { id = 18, title = "Brotherhood of Thieves", npc = deputy,
         words = "I handed Deputy Willem the red bandanas he’d asked for." },
 }

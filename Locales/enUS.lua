@@ -887,7 +887,7 @@ ns.Locale.Add("enUS", {
     ["Kobold Camp Cleanup"] = "Kobold Camp Cleanup",
     ["Brotherhood of Thieves"] = "Brotherhood of Thieves",
     ["A Threat Within"] = "A Threat Within",
-    ["I finished Marshal McBride’s assignment against the Northshire kobolds."] = "I finished Marshal McBride’s assignment against the Northshire kobolds.",
+    ["With ten kobold vermin down, I went to Marshal McBride to finish the job."] = "With ten kobold vermin down, I went to Marshal McBride to finish the job.",
     ["I handed Deputy Willem the red bandanas he’d asked for."] = "I handed Deputy Willem the red bandanas he’d asked for.",
     ["I reported to Marshal McBride at Northshire Abbey."] = "I reported to Marshal McBride at Northshire Abbey.",
     -- Features/Quests/Text.lua

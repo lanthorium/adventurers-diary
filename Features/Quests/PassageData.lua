@@ -8,7 +8,7 @@ do
         quests[18] = { build = 71139, title = L["Brotherhood of Thieves"] }
         quests[783] = { build = 71139, title = L["A Threat Within"] }
         passages[7] = {}
-        passages[7][1] = { id = "quest:7:completion", variant = "assignment", required = { { fact = "hand_in_npc", value = 197 } }, prose = L["I finished Marshal McBride’s assignment against the Northshire kobolds."] }
+        passages[7][1] = { id = "quest:7:completion", variant = "assignment", required = { { fact = "hand_in_npc", value = 197 } }, prose = L["With ten kobold vermin down, I went to Marshal McBride to finish the job."] }
         passages[18] = {}
         passages[18][1] = { id = "quest:18:completion", variant = "delivery", required = { { fact = "hand_in_npc", value = 823 } }, prose = L["I handed Deputy Willem the red bandanas he’d asked for."] }
         passages[783] = {}
