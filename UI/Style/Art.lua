@@ -40,7 +40,7 @@ Style.JOURNAL_ART = {
     },
     chapterPlaces = {
         [1412] = journalArt .. "chapter-mulgore.tga",      -- Tauren trail keeper
-        [1417] = journalArt .. "chapter-arathi-highlands.tga", -- Human road surveyor
+        [1417] = journalArt .. "chapter-arathi-panorama.tga", -- Human road surveyor
         [1426] = journalArt .. "chapter-dun-morogh.tga",   -- Dwarven field engraver
     },
 }

@@ -17,7 +17,13 @@ local YEAR_W = math.floor((WIDTH - 2 * GRID_GAP) / 3)
 local ROW_H = 38
 local DAY_FONT = Style.FontVariant(FONT.strong, 15)
 local EXCERPT_FONT = Style.FontVariant(FONT.reading, 17)
+local TITLE_FONT = Style.FontVariant(FONT.readingName, 32)
+local RIBBON_FONT = Style.FontVariant(FONT.readingName, 17)
+local SUMMARY_FONT = Style.FontVariant(FONT.reading, 14)
+local PREVIEW_TOP, PREVIEW_W = 36, CONTENT.LEFT_W
+local RIBBON_W, ART_H = 212, math.floor(PREVIEW_W * 206 / 512 + 0.5)
 local NAVY, IVORY = { 0.13, 0.23, 0.36 }, { 1, 0.94, 0.81 }
+local BRASS, BRASS_EDGE = { 0.76, 0.55, 0.27 }, { 0.31, 0.20, 0.11 }
 local INK, FADED = Style.INK_STRONG, Style.INK_FADED
 local MODES = { "month", "list", "year" }
 local MODE_WORDS = { month = L["Month"], list = L["List"], year = L["Year"] }
@@ -38,6 +44,32 @@ local function Fit(label, text, width)
     if label:GetUnboundedStringWidth() > width then
         label:SetText(Style.FitText(label, text, width, "…"))
     end
+end
+
+local function DateRibbon(parent)
+    local ribbon = CreateFrame("Frame", nil, parent)
+    ribbon:SetSize(RIBBON_W, 26)
+    ribbon:SetPoint("TOP", 0, -1)
+    for i, band in ipairs({ { 24, BRASS_EDGE }, { 22, BRASS }, { 18, NAVY } }) do
+        local height, color = unpack(band)
+        local bar = ribbon:CreateTexture(nil, "BACKGROUND", nil, i)
+        bar:SetSize(RIBBON_W - 24, height)
+        bar:SetPoint("CENTER")
+        bar:SetColorTexture(color[1], color[2], color[3], 1)
+        for _, edge in ipairs({ "LEFT", "RIGHT" }) do
+            local tip = Style.Lozenge(ribbon, "BACKGROUND", height / math.sqrt(2), color, i)
+            tip:SetPoint("CENTER", bar, edge)
+        end
+    end
+    for _, x in ipairs({ 11 - RIBBON_W / 2, RIBBON_W / 2 - 11 }) do
+        Style.Lozenge(ribbon, "ARTWORK", 9, BRASS_EDGE, 0):SetPoint("CENTER", x, 0)
+        Style.Lozenge(ribbon, "ARTWORK", 7, BRASS, 1):SetPoint("CENTER", x, 0)
+        Style.Lozenge(ribbon, "ARTWORK", 4, NAVY, 2):SetPoint("CENTER", x, 0)
+    end
+    local date = Label(ribbon, RIBBON_FONT, "CENTER")
+    date:SetPoint("CENTER")
+    date:SetTextColor(unpack(IVORY))
+    return date
 end
 
 local function Rule(parent, y)
@@ -289,23 +321,51 @@ local function ListItems(archive)
     return items
 end
 
+local function DrawPreview(archive, row, details, bookmarked)
+    archive.hero:SetShown(row ~= nil)
+    local art = row and row.kind ~= "dungeon" and Style.JOURNAL_ART.chapterPlaces[row.mapID] or nil
+    local loaded = archive.placeArt:SetTexture(art)
+    local illustrated = art ~= nil and loaded ~= false
+    archive.placeArt:SetShown(illustrated)
+    if not row then return PREVIEW_TOP end
+
+    local date = Format.DayMonth(row.day, archive.now)
+    local back = Format.DaysBack(row.day, archive.now)
+    if back == 0 or back == 1 then
+        date = Fmt(L["%1$s — %2$s##archive relative date"], date, Format.DayLabel(row.day, archive.now))
+    end
+    Fit(archive.date, date, RIBBON_W - 38)
+    archive.destination:SetText(details.place or "")
+    local n = #details.chapters
+    local summary = n > 0 and ChapterCount(n) or ""
+    if bookmarked then
+        local lastOpened = Fmt(L["Last opened chapter %d"], bookmarked)
+        summary = Fmt(L["%1$s — %2$s##archive chapter summary"], summary, lastOpened)
+    end
+    archive.chapterSummary:SetText(summary)
+    local titleHeight = math.ceil(archive.destination:GetStringHeight())
+    local summaryTop = 34 + titleHeight + (titleHeight > 0 and 5 or 0)
+    archive.chapterSummary:ClearAllPoints()
+    archive.chapterSummary:SetPoint("TOPLEFT", archive.hero, "TOPLEFT", 7, -summaryTop)
+    local textBottom = summaryTop + math.ceil(archive.chapterSummary:GetStringHeight())
+    local height = illustrated and math.max(136, textBottom + 44) or textBottom + 14
+    archive.hero:SetHeight(height)
+    if illustrated then
+        local titleWidth = archive.destination:GetUnboundedStringWidth()
+        archive.placeArt:SetAlpha(titleWidth > PREVIEW_W * 0.79 and 0.49 or 0.83)
+    end
+    return PREVIEW_TOP + height
+end
+
 local function Details(archive)
     local row = Picked(archive)
     archive.selected = row
     archive.selectedKey = row and archive.state.mode ~= "year" and "day:" .. row.day or nil
     local preferred = row and archive.callbacks.preferred and archive.callbacks.preferred(row.entry)
+    local bookmarked = row and Diary.ChapterIndex(row.entry, archive.bookmarks[row.day])
     local details = row and Data.Details(archive.page, archive.catalog, row, preferred)
     archive.details = details
-    archive.date:SetText(row and Format.DayMonth(row.day, archive.now) or "")
-    archive.destination:SetText(details and details.place or "")
-    local art = row and row.kind ~= "dungeon" and Style.JOURNAL_ART.chapterPlaces[row.mapID] or nil
-    local loaded = archive.placeArt:SetTexture(art)
-    local shown = art ~= nil and loaded ~= false
-    archive.placeArt:SetShown(shown)
-    if shown then
-        local titleWidth = archive.destination:GetUnboundedStringWidth()
-        archive.placeArt:SetAlpha(titleWidth > CONTENT.LEFT_W * 0.72 and 0.36 or 0.68)
-    end
+    local excerptTop = DrawPreview(archive, row, details, bookmarked) + 13
     local excerpt = details and details.excerpt
     local content = {}
     if excerpt and excerpt ~= "" then
@@ -315,12 +375,12 @@ local function Details(archive)
     end
     archive.excerpt:SetText(table.concat(content, "\n"))
     archive.excerpt:SetShown(#content > 0)
-    local chapterY = #content > 0 and (131 + 21 * #content) or 132
-    archive.chapterHeading:ClearAllPoints()
-    archive.chapterHeading:SetPoint("TOPLEFT", 0, -chapterY)
+    archive.excerpt:ClearAllPoints()
+    archive.excerpt:SetPoint("TOPLEFT", 0, -excerptTop)
+    local chapterY = excerptTop + (#content > 0 and 21 * #content + 8 or 0)
     archive.chapters:ClearAllPoints()
-    archive.chapters:SetPoint("TOPLEFT", 0, -chapterY - 27)
-    archive.chapters:SetNumRows(math.floor((HEIGHT - chapterY - 77) / ROW_H))
+    archive.chapters:SetPoint("TOPLEFT", 0, -chapterY)
+    archive.chapters:SetNumRows(math.max(1, math.floor((HEIGHT - chapterY - 50) / ROW_H)))
     local items = {}
     for _, chapter in ipairs(details and details.chapters or {}) do
         local link = chapter.continuation
@@ -335,7 +395,6 @@ local function Details(archive)
     end
     archive.chapters:SetData(items, archive.chapterDay == (row and row.day))
     archive.chapterDay = row and row.day
-    archive.chapterHeading:SetShown(#items > 0)
     archive.chapters:SetShown(#items > 0)
     archive.empty:SetShown(not row)
     archive.empty:SetText(#archive.catalog.rows == 0 and L["Nothing has been written here yet."] or L["No entries match."])
@@ -357,27 +416,36 @@ local function Build(page)
 
     archive.back = InkButton(left, L["Back to the diary"], 156, function() archive.callbacks.back() end)
     archive.back:SetPoint("TOPLEFT")
-    archive.date = Label(left, FONT.dayLabel); archive.date:SetPoint("TOPLEFT", 0, -43)
-    archive.placeArt = left:CreateTexture(nil, "BACKGROUND")
-    archive.placeArt:SetPoint("TOPRIGHT", -4, -49)
-    archive.placeArt:SetSize(184, 74)
-    -- Sample the center of the padded textures at the drawing's aspect ratio.
+    local hero = CreateFrame("Frame", nil, left)
+    hero:SetWidth(PREVIEW_W)
+    hero:SetPoint("TOPLEFT", 0, -PREVIEW_TOP)
+    archive.hero = hero
+    archive.date = DateRibbon(hero)
+    archive.placeArt = hero:CreateTexture(nil, "BACKGROUND")
+    -- Let the transparent margin extend past the rule so the drawing sits close to it.
+    archive.placeArt:SetPoint("BOTTOM", 0, -13)
+    archive.placeArt:SetSize(PREVIEW_W, ART_H)
     archive.placeArt:SetTexCoord(0, 1, 25 / 256, 231 / 256)
-    archive.destination = Label(left, FONT.readingName)
-    archive.destination:SetPoint("TOPLEFT", 0, -66)
-    archive.destination:SetWidth(CONTENT.LEFT_W - 8)
+    archive.destination = Label(hero, TITLE_FONT)
+    archive.destination:SetPoint("TOPLEFT", 6, -34)
+    archive.destination:SetWidth(PREVIEW_W - 12)
     archive.destination:SetWordWrap(true)
     archive.destination:SetMaxLines(2)
+    archive.chapterSummary = Label(hero, SUMMARY_FONT)
+    archive.chapterSummary:SetWidth(PREVIEW_W - 14)
+    archive.chapterSummary:SetWordWrap(true)
+    archive.chapterSummary:SetMaxLines(2)
+    local divider = Style.Rule(hero, PREVIEW_W)
+    divider:SetPoint("BOTTOM")
+    Style.Lozenge(divider, "ARTWORK", 7, BRASS_EDGE, 1):SetPoint("CENTER")
+    Style.Lozenge(divider, "ARTWORK", 4, Style.PAPER, 2):SetPoint("CENTER")
     archive.excerpt = Label(left, EXCERPT_FONT)
-    archive.excerpt:SetPoint("TOPLEFT", 0, -127)
     archive.probe = Label(left, EXCERPT_FONT)
     archive.probe:Hide()
     archive.empty = Label(left, FONT.faded)
     archive.empty:SetPoint("TOPLEFT", 0, -53)
     archive.empty:SetWidth(CONTENT.LEFT_W)
     archive.empty:SetWordWrap(true)
-    archive.chapterHeading = Label(left, FONT.dayLabel)
-    archive.chapterHeading:SetText(L["Chapters"])
     archive.chapters = Journal.List(left, ROW_H, 9, BuildRow, UpdateRow, CONTENT.LEFT_W)
     archive.continue = InkButton(left, L["Continue reading"], 150, function() archive:Open() end)
     archive.continue:SetPoint("BOTTOMLEFT", 0, 8)
@@ -488,6 +556,7 @@ function Archive.Show(page, index, seedDay, callbacks)
         archive.Open, archive.Turn, archive.Render = Open, Turn, Render
     end
     archive.callbacks, archive.now = callbacks, page.now or ns.Now()
+    archive.bookmarks = Diary.DateBookmarks()
     local catalog = Data.Build(index, ns.ownGUID, archive.now, archive.catalog)
     if catalog ~= archive.catalog then archive.all = Data.Filter(catalog, "", false) end
     archive.catalog = catalog
