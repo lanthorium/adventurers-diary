@@ -513,6 +513,14 @@ local function Durable(row, ref, listed, previous)
     end
     local people, subjects = {}, {}
     local record = SnapshotValue(raw, nil, row.owner, people, 10, unnamed)
+    -- Only quest item observations use "key" as a known in-game item label.
+    if domain == "questObjectiveObservations" and type(record.changes) == "table" then
+        for i, change in ipairs(record.changes) do
+            if type(change) == "table" and change.kind == "item" and type(raw.changes[i].key) == "string" then
+                change.key = SnapshotValue(raw.changes[i].key, "item", row.owner, people, 1, unnamed)
+            end
+        end
+    end
     for _, subject in ipairs(row.subjects or {}) do
         if subject.kind ~= "person" or ns.Diary.IsDiary(subject.id) then
             if subject.kind == "person" then people[subject.id] = true end

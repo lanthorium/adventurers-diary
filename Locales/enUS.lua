@@ -929,6 +929,7 @@ ns.Locale.Add("enUS", {
     ["%s had that part in their quest log, too."] = "%s had that part in their quest log, too.",
     ["They had that quest in their log, too."] = "They had that quest in their log, too.",
     ["%s had that quest in their log, too."] = "%s had that quest in their log, too.",
+    ["I turned in the quest there."] = "I turned in the quest there.",
     ["I finished the objectives for “%1$s”, then turned it in %2$s.##zone"] = "I finished the objectives for “%1$s”, then turned it in %2$s.",
     ["I finished the objectives for “%s” and turned it in."] = "I finished the objectives for “%s” and turned it in.",
     ["I’d taken it on earlier that day."] = "I’d taken it on earlier that day.",

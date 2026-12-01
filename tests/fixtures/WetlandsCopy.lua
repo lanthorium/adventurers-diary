@@ -156,15 +156,24 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
     end
 
     At(171)
+    local movedHandIn = variant == "movedHandIn"
+    if movedHandIn then mock.subZone = "Greenwarden’s Grove" end
     if variant ~= "noHandIn" and variant ~= "lateNoHandIn" then mock.fire("QUEST_TURNED_IN", QUEST, 0, 0) end
     mock.quests = {}
     mock.RunTimers()
 
     -- A normalized route stop supplies the intended outing bounds. All
     -- roster, fight, kill and quest facts above went through the event hooks.
-    journey.segments = { { kind = "stop", from = start, to = start + 230, seconds = 230,
-        mapID = MAP, subZone = "Saltspray Glen", x = 0.51, y = 0.53, r = 20,
-        levelFrom = 30, levelTo = 30 } }
+    local stop = { kind = "stop", from = start, to = start + 230, seconds = 230,
+        mapID = MAP, subZone = "Saltspray Glen", x = 0.51, y = 0.53, r = 20, levelFrom = 30, levelTo = 30,
+        diaryRecordID = ns.NewJourneyID() }
+    journey.segments = { stop }
+    if movedHandIn then
+        stop.to, stop.seconds = start + 145, 145
+        journey.segments[2] = { kind = "stop", from = start + 160, to = start + 230, seconds = 70,
+            mapID = MAP, subZone = mock.subZone, x = 0.57, y = 0.56, r = 20, levelFrom = 30, levelTo = 30,
+            diaryRecordID = ns.NewJourneyID() }
+    end
     journey.sittings = ns.Sittings.Lines({ { from = start, to = start + 230 } })
     At(240)
     ns.Journey.Touch()

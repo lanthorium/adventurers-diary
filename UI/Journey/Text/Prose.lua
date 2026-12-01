@@ -928,7 +928,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         episode.interestScore = Interest.Score(episode)
         if episode.detailsOnly and not (saved[episode.id] or hidden[episode.id]) then return end
         local quest = episode.quest
-        if quest and quest.afterProgress then
+        if quest and quest.afterProgress and not episode.follow then
             episode.follow = function(previous)
                 local progress = previous.questProgress
                 if progress and progress.id == quest.id and progress.cycle == quest.cycle then

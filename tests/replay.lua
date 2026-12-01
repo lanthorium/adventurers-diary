@@ -164,10 +164,11 @@ T.Section("dense Wetlands outing through Copy")
 local Wetlands = dofile(root .. "/tests/fixtures/WetlandsCopy.lua")
 local wetlands = Wetlands.Run(T.mock, root, root)
 local scene = "A Dark Iron Saboteur went for Mira Reed at Saltspray Glen. Bram Ash brought it down. "
-local work = "I collected Dispatch for “A Dispatch for Menethil” at Saltspray Glen."
-local delivered = "I turned in “A Dispatch for Menethil” at Saltspray Glen."
+local work = "I collected Dispatch for “A Dispatch for Menethil”."
+local workAtPlace = "I collected Dispatch for “A Dispatch for Menethil” at Saltspray Glen."
+local delivered = "I turned in the quest there."
 local _, text = wetlands.main:match("^(.-)\n\n(.*)$")
-Eq(text, scene .. work .. "\n\n" .. delivered,
+Eq(text, scene .. work .. " " .. delivered,
     "the complete copied entry gives both actions and closes on the confirmed hand-in")
 local ownKill = "I brought down a Dark Iron Dwarf with Alder Moss in the party."
 Check(wetlands.expanded:find("Mira Reed brought down a Dark Iron Tunneler.", 1, true)
@@ -192,8 +193,54 @@ Eq(withoutHandIn, scene .. work, "without a hand-in, the scene ends with the rec
 
 local late = Wetlands.Run(T.mock, root, root, "lateObjective")
 local _, laterAccount = late.main:match("^(.-)\n\n(.*)$")
-Eq(laterAccount, scene:match("^(.-) $") .. "\n\n" .. work .. "\n\n" .. delivered,
-    "an acquisition observed outside the fight reads separately before the hand-in")
+Eq(laterAccount, scene:match("^(.-) $") .. "\n\n" .. workAtPlace .. " " .. delivered,
+    "an acquisition observed outside the fight starts a separate quest paragraph")
 Check(late.expanded:find("I took on “A Dispatch for Menethil”.", 1, true)
     and late.expanded:find("I grouped with Alder Moss.", 1, true)
     and late.expanded:find(ownKill, 1, true), "the earlier acceptance, join and routine kill remain in expanded Copy")
+
+local moved = Wetlands.Run(T.mock, root, root, "movedHandIn")
+Check(moved.main:find("I turned in “A Dispatch for Menethil” at Greenwarden’s Grove.", 1, true)
+    and not moved.main:find(delivered, 1, true),
+    "a turn-in at a different stop names its own recorded place")
+
+T.Section("The joined quest paragraph settles with evidence for both sentences")
+local capture = Wetlands.Capture(T.mock, root, root, "lateObjective")
+local ns = capture.ns
+local owner = ns.ownGUID
+T.mock.now = capture.start + 230 + ns.Sittings.GAP + 120
+ns.UI.YourDiary.BookText.Settle(T.mock.now)
+local block
+for _, edition in pairs(ns.PublishedBook.Editions(owner)) do
+    for _, part in ipairs(edition.parts) do
+        for _, saved in ipairs(part.blocks) do
+            if saved.text:find(delivered, 1, true) then block = saved end
+        end
+    end
+end
+Check(block ~= nil, "the joined paragraph settles")
+Check(block.claimsComplete and #block.claims == 2,
+    "both published sentences have evidence (claims: " .. #(block.claims or {}) .. ")")
+if block and block.claims then
+    local itemClaim, handInClaim = block.claims[1], block.claims[2]
+    Eq(itemClaim.predicate, "quest.objectives-met", "the item keeps its objective evidence")
+    Eq(handInClaim.predicate, "quest.turned-in", "the conclusion keeps its separate hand-in evidence")
+    Eq(#handInClaim.sources, #itemClaim.sources + 1, "the contextual wording binds to the item and stop")
+    for i, support in ipairs(itemClaim.sources) do
+        Eq(handInClaim.sources[i + 1].ref, support.ref, "the hand-in has the same preceding evidence")
+    end
+end
+local published = Wetlands.Copy(ns, capture.start, false)
+Eq(published:sub(-#laterAccount), laterAccount, "settling and reading back the outing preserves both paragraphs")
+
+local objective
+for _, record in ipairs(capture.journey.questEpisodes) do
+    if record.state == "objectivesMet" then objective = record; break end
+end
+local note = "I also had a different quest to finish in the harbour."
+local target = { ref = ("quest-objectives:%s:%s"):format(objective.questID, objective.cycle),
+    at = objective.t, mapID = objective.mapID }
+Check(ns.JournalMemories.SetEncounterNote(owner, target, note), "the player can note the objective after publication")
+local annotated = Wetlands.Copy(ns, capture.start, false)
+Check(annotated:find(workAtPlace .. " " .. delivered, 1, true) and annotated:find(note, 1, true),
+    "a later authored note preserves the item and its dependent conclusion together")

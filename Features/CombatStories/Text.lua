@@ -323,12 +323,12 @@ local function Composition(group, scope, journey)
     local objective
     for _, quest in ipairs(group.quests) do
         local title = Text.Written(quest.title)
-        local item, claims
-        if scope.kind == "day" then item, claims = Text.FinalQuestItem(scope, journey, quest) end
+        local item, claims, itemScene
+        if scope.kind == "day" then item, claims, itemScene = Text.FinalQuestItem(scope, journey, quest) end
         local event = Add(item or Fmt(L["I finished the objectives for “%s” during the fight."], title), quest, quest.t)
         objective = event
         event.objectiveCompletion = quest
-        event.claims = claims
+        event.claims, event.itemScene = claims, itemScene
         if item then
             event.fightContext = false
             if claims[1].arguments.subzone then event.placeMention = quest end
@@ -369,6 +369,7 @@ local function Composition(group, scope, journey)
         end
         local where = MatchesStop(stop) and ns.ZoneIn(nil, Text.Written(stop.subZone), "at")
         if where then
+            directed.event.openingStop = stop
             opening = Fmt(L["%1$s went for %2$s %3$s. %4$s brought it down.##zone"],
                 Text.Capital(directed.foe), directed.target, where, directed.actor)
         end
