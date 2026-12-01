@@ -22,11 +22,12 @@ local SettingsUI = ns.UI.Settings
 -- Icons by their file name without the folder, the form the macro API
 -- takes in this era of client. A macro's name is how it is found again
 -- (GetMacroIndexByName), so it stays English on every client; its label is
--- the reader's. Unverified in this build: should a macro
+-- the reader's. The journal's full title is too long for a macro name.
+-- Unverified in this build: should a macro
 -- show a question mark, its file ID is the other form CreateMacro accepts.
 local MACROS = {
-    journal = { name = "Social Diary", body = "/sd", icon = "INV_Misc_Book_09",
-        art = "book", label = L["Open Adventurer’s Diary"] },
+    journal = { name = "Adventurers", legacyName = "Social Diary", body = "/sd", icon = "INV_Misc_Book_09",
+        art = "book", label = L["Open Adventurers Diary"] },
     remember = { name = "Remember This", body = "/sd remember", icon = "INV_Misc_Note_01",
         art = "note", label = L["Remember this"] },
     mark = { name = "Mark This Moment", body = "/sd mark", icon = "INV_Misc_Note_01",
@@ -38,21 +39,43 @@ local MACRO_ORDER = { "journal", "remember", "mark" }
 -- demand).
 local ACCOUNT_MACROS = 120
 
+-- A player can have a macro with the same name for something else.
+local function FindShortcut(name, body)
+    local index = GetMacroIndexByName(name)
+    if not index or index == 0 then return end
+    local _, _, existing = GetMacroInfo(index)
+    existing = ns.Plain(existing)
+    if existing and existing:match("^%s*(.-)%s*$") == body then return index, true end
+    return nil, true
+end
+
 -- Puts one of the diary's macros on the cursor ("journal", the default, or
 -- "remember"), making it first if there is none. Returns true and its
 -- index, or false and why not: "combat" (the client refuses macros and
 -- action bars in a fight) or "full" (no room left in the account's macros,
--- or the client would not make it).
+-- or the client would not make it), or "taken" (the name belongs to an
+-- unrelated shortcut).
 function ns.UI.PickupDiaryMacro(which)
     local macro = MACROS[which or "journal"]
     if InCombatLockdown() then return false, "combat" end
-    local index = GetMacroIndexByName(macro.name)
+    local index, occupied
+    if macro.legacyName then
+        index, occupied = FindShortcut(macro.name, macro.body)
+    else
+        index = GetMacroIndexByName(macro.name)
+    end
     if not index or index == 0 then
         local account = GetNumMacros()
-        if (account or 0) >= (MAX_ACCOUNT_MACROS or ACCOUNT_MACROS) then return false, "full" end
-        local ok, made = pcall(CreateMacro, macro.name, macro.icon, macro.body, nil)
-        if not ok or not made or made == 0 then return false, "full" end
-        index = made
+        if not occupied and (account or 0) < (MAX_ACCOUNT_MACROS or ACCOUNT_MACROS) then
+            local ok, made = pcall(CreateMacro, macro.name, macro.icon, macro.body, nil)
+            if ok and made and made ~= 0 then index = made end
+        end
+        if not index or index == 0 then
+            -- Reuse an old diary shortcut when a new one cannot be made.
+            -- Leave its action-bar slots and the user's macro alone.
+            index = macro.legacyName and FindShortcut(macro.legacyName, macro.body)
+            if not index then return false, occupied and "taken" or "full" end
+        end
     end
     PickupMacro(index)
     return true, index
@@ -61,6 +84,7 @@ end
 local MACRO_SAID = {
     combat = ns.UI.Keys.COMBAT,
     full = L["Your macros are full, so there is no room for it. %s works anywhere, typed in chat."],
+    taken = L["That macro name is already in use. Type %s in chat to open the diary."],
     click = L["Place it in your action bars."],
     -- (the pad in hand: a slot on the controller's bar is where it goes)
     padClick = L["place it with your mouse in a slot on your controller's action bar."],
@@ -126,7 +150,7 @@ local function BookButton(parent, status, which)
         elseif why == "combat" then
             self:SetFight(true)
         else
-            status:SetText(Fmt(MACRO_SAID.full, macro.body))
+            status:SetText(Fmt(MACRO_SAID[why], macro.body))
         end
     end
     button:SetScript("OnDragStart", function(self) Pickup(self, false) end)

@@ -151,7 +151,7 @@ ns.Locale.Add("itIT", {
     ["Suggest Translation"] = "Suggerisci una traduzione",
     ["Go to Language"] = "Vai a Lingua",
     ["Fresh Pages"] = "Pagine nuove",
-    ["Adventurer’s Diary %s is here, with a few new things to find."] = "Adventurer’s Diary %s è arrivato, con qualche novità da scoprire.",
+    ["Adventurers Diary %s is here, with a few new things to find."] = "Adventurers Diary %s è arrivato, con qualche novità da scoprire.",
     ["See what’s new"] = "Scopri le novità",
     ["Old Scoreboards"] = "Vecchi tabelloni",
     ["In %d match, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.|In %d matches, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.##plural"] = "Tra %d partita, i tuoi tabelloni di battleground più vecchi inizieranno a perdere gli sconosciuti. Le persone del tuo diario restano.|Tra %d partite, i tuoi tabelloni di battleground più vecchi inizieranno a perdere gli sconosciuti. Le persone del tuo diario restano.",

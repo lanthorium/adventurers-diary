@@ -63,7 +63,7 @@ native's first look.
   gender per `##context` key ("primer intento", "primera partida").
 - **No middle dots, ever.**
 - Case: sentence case. Month and day names lower-case. Proper names keep
-  their case (*Social Diary*, *Tu diario* for "Your Diary" (?)).
+  their case (*Adventurers Diary*, *Tu diario* for "Your Diary" (?)).
 
 ## Game terms (as the esES client says them; verify in the client)
 | English | Spanish |

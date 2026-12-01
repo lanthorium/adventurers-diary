@@ -675,7 +675,7 @@ function ns.DiaryUnavailable()
     if ns.dbPackedReadFailed or ns.dbMigrationFailed then
         ns.Print(ns.L["couldn’t open your saved diary. Recording is paused. Make a copy of your diary files before updating the addon or restoring a backup."])
     else
-        ns.Print(ns.L["These pages need a newer version of Adventurer’s Diary. Update the addon to open them."])
+        ns.Print(ns.L["These pages need a newer version of Adventurers Diary. Update the addon to open them."])
     end
     return true
 end

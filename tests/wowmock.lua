@@ -1252,6 +1252,10 @@ _G.GetMacroIndexByName = function(name)
     end
     return 0
 end
+_G.GetMacroInfo = function(index)
+    local macro = M.macros[index]
+    if macro then return macro.name, macro.icon, macro.body end
+end
 _G.GetNumMacros = function() return #M.macros, 0 end
 _G.CreateMacro = function(name, icon, body, perCharacter)
     assert(not perCharacter, "the mock models account macros only")

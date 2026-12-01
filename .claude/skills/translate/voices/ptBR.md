@@ -65,7 +65,7 @@ change it here too. Marked (?) = worth a native's first look.
   Words: "primeiro/primeira…", by the noun per `##context`.
 - **No middle dots, ever.**
 - Case: sentence case; month and weekday names lower-case. Proper names
-  keep their case (*Social Diary*, *Seu Diário*).
+  keep their case (*Adventurers Diary*, *Seu Diário*).
 
 ## Game terms (as the ptBR client says them; verify in the client)
 | English | Portuguese |

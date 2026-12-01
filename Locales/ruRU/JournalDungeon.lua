@@ -145,7 +145,7 @@ ns.Locale.Add("ruRU", {
     ["Go to Settings"] = "Открыть настройки",
     ["Remember to use your hotkey for adding Notes! (%s)"] = "Не забывай про клавишу для заметок! (%s)",
     ["Fresh Pages"] = "Свежие страницы",
-    ["Adventurer’s Diary %s is here, with a few new things to find."] = "Вышел Adventurer’s Diary %s: в нём есть несколько новинок.",
+    ["Adventurers Diary %s is here, with a few new things to find."] = "Вышел Adventurers Diary %s: в нём есть несколько новинок.",
     ["See what’s new"] = "Что нового",
     ["Old Scoreboards"] = "Старые таблицы результатов",
     ["In %d match, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.|In %d matches, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.##plural"] = "Через %d матч таблицы результатов самых старых полей боя начнут терять незнакомцев. Люди из твоего дневника на них останутся.|Через %d матча таблицы результатов самых старых полей боя начнут терять незнакомцев. Люди из твоего дневника на них останутся.|Через %d матчей таблицы результатов самых старых полей боя начнут терять незнакомцев. Люди из твоего дневника на них останутся.",

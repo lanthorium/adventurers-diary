@@ -1,4 +1,4 @@
-# Adventurer’s Diary
+# Adventurers Diary
 
 A World of Warcraft addon that remembers the people you meet in the open world —
 groups, trades, whispers, fights, deaths, sightings, reunions — and presents them,

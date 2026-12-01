@@ -1,4 +1,4 @@
--- Replay through Social Diary's TOC, native event adapters and book reader.
+-- Replay through Adventurers Diary's TOC, native event adapters and book reader.
 -- Only the client's API values and clock are simulated.
 local Replay = {}
 

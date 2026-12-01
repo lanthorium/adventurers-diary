@@ -23,7 +23,7 @@ local function Register()
     end
 
     local sign = CreateFrame("Frame")
-    local title = ns.UI.Chrome.Label(sign, L["Adventurer’s Diary"], "GameFontHighlightLarge")
+    local title = ns.UI.Chrome.Label(sign, L["Adventurers Diary"], "GameFontHighlightLarge")
     title:SetPoint("TOPLEFT", 16, -16)
 
     local text = ns.UI.Chrome.Label(sign,
@@ -37,7 +37,7 @@ local function Register()
     end)
     sign.open:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -14)
 
-    category = Settings.RegisterCanvasLayoutCategory(sign, L["Adventurer’s Diary"])
+    category = Settings.RegisterCanvasLayoutCategory(sign, L["Adventurers Diary"])
     Settings.RegisterAddOnCategory(category)
 end
 

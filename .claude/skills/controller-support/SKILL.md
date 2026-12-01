@@ -1,10 +1,10 @@
 ---
 name: controller-support
-description: Make a Social Diary window, page, sheet, card or control work with a gamepad (WoW Forever's Gamepad UI) the way the rest of the addon does — scopes, the focus model, the chosen look, the button map, input detection, taint and combat rules, tests. Load (in the main session or a UI subagent, next to frontend-design) whenever adding or changing UI a player can reach, so it stays usable with the pad without new pad code where discovery already covers it.
+description: Make a Adventurers Diary window, page, sheet, card or control work with a gamepad (WoW Forever's Gamepad UI) the way the rest of the addon does — scopes, the focus model, the chosen look, the button map, input detection, taint and combat rules, tests. Load (in the main session or a UI subagent, next to frontend-design) whenever adding or changing UI a player can reach, so it stays usable with the pad without new pad code where discovery already covers it.
 argument-hint: "[the UI to make controller-ready]"
 ---
 
-# Controller support in Social Diary
+# Controller support in Adventurers Diary
 
 With **WoW Forever's Gamepad UI** on and the pad the input used last, every
 part of the diary works from the controller. With the mouse, or with the

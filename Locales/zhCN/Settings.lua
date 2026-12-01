@@ -3,8 +3,9 @@ if not ns.Locale.Is("zhCN") then return end
 
 ns.Locale.Add("zhCN", {
     -- UI/Settings/Macro.lua
-    ["Open Adventurer’s Diary"] = "打开冒险日记",
+    ["Open Adventurers Diary"] = "打开Adventurers Diary",
     ["Your macros are full, so there is no room for it. %s works anywhere, typed in chat."] = "你的宏已满，没有空间放置。%s可在聊天中输入、随处使用。",
+    ["That macro name is already in use. Type %s in chat to open the diary."] = "该宏名称已被使用。在聊天中输入%s可打开日记。",
     ["Place it in your action bars."] = "放到你的动作条上。",
     ["place it with your mouse in a slot on your controller's action bar."] = "用鼠标把它放到控制器动作栏的一个槽位里。",
     ["Drag onto an action bar."] = "拖到动作条上。",
@@ -45,11 +46,11 @@ ns.Locale.Add("zhCN", {
     ["Fixes"] = "修复",
     ["Changelog"] = "更新日志",
     -- UI/Settings/Sections/Credits.lua
-    ["Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "冒险日记在GNU通用公共许可证v3或更高版本下发布。1.7.0及之前的版本使用MIT许可证。",
+    ["Adventurers Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Adventurers Diary在GNU通用公共许可证v3或更高版本下发布。1.7.0及之前的版本使用MIT许可证。",
     ["Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later."] = "副本地图、首领、路线和掉落表：Dungeon Crawler Forever，作者Per，GPL v3或更高版本。",
     ["Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later."] = "副本路线上的生物位置：TrinityCore和VMaNGOS，经advocaite/TrinityCore，GPL v2或更高版本。",
     ["The Neuton Italic font: SIL Open Font License 1.1."] = "Neuton Italic字体：SIL开放字体许可证1.1。",
-    ["Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed."] = "Questie和QuestieDB，冒险日记在游戏运行时从中读取，前提是你安装了它们。",
+    ["Questie and QuestieDB, which Adventurers Diary reads from while the game runs, if you have them installed."] = "Questie和QuestieDB，Adventurers Diary在游戏运行时从中读取，前提是你安装了它们。",
     ["Map art by %1$s, for %2$s."] = "地图美术由%1$s制作，用于%2$s。",
     ["Map art by %s."] = "地图美术由%s制作。",
     ["Thanks"] = "感谢",
@@ -73,7 +74,7 @@ ns.Locale.Add("zhCN", {
     ["Feedback"] = "反馈",
     -- UI/Settings/Sections/Integrations.lua
     ["Questie installed"] = "已安装Questie",
-    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."] = "怪物会显示真实名称，任务掉落会对照真实掉率校验。Adventurer’s Diary仅从中读取数据。",
+    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurers Diary only reads from it."] = "怪物会显示真实名称，任务掉落会对照真实掉率校验。Adventurers Diary仅从中读取数据。",
     ["Found, but this version isn't supported."] = "已找到，但不支持此版本。",
     ["Deathlog installed"] = "已安装Deathlog",
     ["Adds permadeath notes in Hardcore. Not available until Hardcore is released."] = "在硬核模式下添加永久死亡记录。硬核模式上线前不可用。",
@@ -167,8 +168,8 @@ ns.Locale.Add("zhCN", {
     ["Nameplates help the diary see nearby players. In battlegrounds, only direct sightings count."] = "姓名板能帮助日记留意附近的玩家。在战场中，只记录亲眼见到的玩家。",
     ["Enable sightings in cities - performance warning:"] = "在主城中启用邂逅记录——性能警告：",
     -- UI/Settings/Sections/Shortcuts.lua
-    ["Open the journal"] = "打开冒险日记",
-    ["Opens the journal"] = "打开冒险日记",
+    ["Open the journal"] = "打开日记",
+    ["Opens the journal"] = "打开日记",
     ["Adds your target, or whoever you name"] = "添加你的目标，或你指定的任何人",
     ["Remember this, from who you met lately"] = "记住此人（来自你最近遇到的人）",
     ["These pages"] = "打开这些设置页",

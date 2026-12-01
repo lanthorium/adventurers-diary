@@ -43,7 +43,7 @@ ns.Locale.Add("plPL", {
     ["Open me"] = "Otwórz mnie",
     -- UI/Windows/Intro/Tour.lua
     ["Continue"] = "Dalej",
-    ["Adventurer’s Diary"] = "Adventurer’s Diary",
+    ["Adventurers Diary"] = "Adventurers Diary",
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] = "Dziennik kreśli twoją drogę przez Azeroth. Każdy zdobyty poziom ma własną stronę.",
     ["What you did"] = "Twoje przygody",
     ["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] = "Czerwone plamy atramentu znaczą miejsca walk. Ważne chwile, jak zdobycie pierwszego zielonego przedmiotu, trafiają na osobne karty.",

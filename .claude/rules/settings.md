@@ -10,7 +10,7 @@ paths:
 
 # Adding or moving a setting: per character or per account?
 
-Social Diary keeps two SavedVariables files (`Core/DB.lua`):
+Adventurers Diary keeps two SavedVariables files (`Core/DB.lua`):
 
 | File | Holds |
 |---|---|

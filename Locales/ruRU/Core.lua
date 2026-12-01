@@ -5,8 +5,8 @@ if not ns.Locale.Is("ruRU") then return end
 
 ns.Locale.Add("ruRU", {
     -- Capture/Menus.lua
-    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: открыть запись",
-    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: запомнить",
+    ["Adventurers Diary: open entry"] = "Adventurers Diary: открыть запись",
+    ["Adventurers Diary: remember this"] = "Adventurers Diary: запомнить",
     -- Core/Candidates.lua
     ["your target"] = "твоя цель",
     ["under your cursor"] = "под курсором",
@@ -114,7 +114,7 @@ ns.Locale.Add("ruRU", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Удалить",
     ["Cancel"] = "Отмена",
-    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "Удалить всё, что Adventurer’s Diary знает о персонаже %s?\n\nЭто нельзя отменить.",
+    ["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."] = "Удалить всё, что Adventurers Diary знает о персонаже %s?\n\nЭто нельзя отменить.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "Убрать персонажа %s из дневника?\n\nЕго история может остаться как у обычного персонажа, и к ней снова применяются правила хранения буфера.",
     ["Keep history"] = "Оставить историю",
     ["Delete everything"] = "Удалить всё",

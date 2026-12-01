@@ -21,7 +21,7 @@ ns.Locale.Add("ptBR", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Excluir",
     ["Cancel"] = "Cancelar",
-    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "Excluir tudo o que o Adventurer’s Diary sabe sobre %s?\n\nIsso não pode ser desfeito.",
+    ["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."] = "Excluir tudo o que o Adventurers Diary sabe sobre %s?\n\nIsso não pode ser desfeito.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "Remover %s do diário?\n\nO histórico pode ficar como o de qualquer outro personagem, e as regras de retenção do histórico temporário voltam a valer.",
     ["Keep history"] = "Manter histórico",
     ["Delete everything"] = "Excluir tudo",

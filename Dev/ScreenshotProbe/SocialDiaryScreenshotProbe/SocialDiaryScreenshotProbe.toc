@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: Social Diary Screenshot Probe
+## Title: Adventurers Diary Screenshot Probe
 ## Notes: Tests which screenshot files Forever can display.
 ## Version: 0.1.0
 ## SavedVariables: SocialDiaryScreenshotProbeDB

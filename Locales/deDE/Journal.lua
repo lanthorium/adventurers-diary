@@ -42,8 +42,8 @@ ns.Locale.Add("deDE", {
     ["Go to Settings"] = "Zu den Einstellungen",
     ["Remember to use your hotkey for adding Notes! (%s)"] = "Denk an deine Taste für Notizen. (%s)",
     ["Fresh Pages"] = "Frische Seiten",
-    ["Adventurer’s Diary %s is here, with a few new things to find."] =
-        "Adventurer’s Diary %s ist da, mit ein paar neuen Dingen zum Entdecken.",
+    ["Adventurers Diary %s is here, with a few new things to find."] =
+        "Adventurers Diary %s ist da, mit ein paar neuen Dingen zum Entdecken.",
     ["See what’s new"] = "Ansehen, was neu ist",
     ["Old Scoreboards"] = "Alte Punktetafeln",
     ["In %d match, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.|In %d matches, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.##plural"] =

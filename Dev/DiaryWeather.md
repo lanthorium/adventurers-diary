@@ -1,4 +1,4 @@
-# Adventurer’s Diary book and weather art
+# Adventurers Diary book and weather art
 
 The open book uses the same leather, sewn rag-paper leaves, thread, dog-ear,
 spine and cloth bookmark in every climate. Weather deposits are separate

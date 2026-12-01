@@ -1,10 +1,10 @@
 ---
 name: copywriter
-description: Write or review player-facing text in Social Diary (journal prose, timeline rows, toasts and cards, onboarding, empty states, settings labels and hints, tooltips, chat output, keybind names). Use whenever adding or changing a string a player will read, and for "/copywriter audit <area>" to check existing copy against the house voice.
+description: Write or review player-facing text in Adventurers Diary (journal prose, timeline rows, toasts and cards, onboarding, empty states, settings labels and hints, tooltips, chat output, keybind names). Use whenever adding or changing a string a player will read, and for "/copywriter audit <area>" to check existing copy against the house voice.
 argument-hint: "[what to write | audit <file or area>]"
 ---
 
-# Social Diary copy
+# Adventurers Diary copy
 
 The brand voice is set in `.impeccable.md` → *Brand Personality*: **warm,
 personal, timeworn; a diary, quiet, never shouts during 
@@ -25,7 +25,7 @@ yours in the same file before writing, and match them.
 | **Book prose** | Your Diary and Together Diary accounts, including linked quest, travel and fight passages | “We came back to the mine and got through on our second attempt.” |
 | **Book ledger** | Timeline rows (`UI/Words/Timeline.lua`), People list, Nearby page, tooltips, card tags and margin words | “Quested together for 1 h 5 min”, “killed you twice” |
 | **Book furniture** | Settings, keybinds, link-choices, confirms, the Blizzard settings stub | “Keep my own route” / “Applies to every character.” |
-| **Chat** | `ns.Print` output, `/sd` help (`Core/Slash.lua`) | `Social Diary added Thex to the diary.` |
+| **Chat** | `ns.Print` output, `/sd` help (`Core/Slash.lua`) | `Adventurers Diary added Thex to the diary.` |
 
 The **parcel** (`UI/Windows/Intro/`) has its own character and keeps its
 goblin shopkeeper humour on the envelope.
@@ -110,7 +110,7 @@ Use the helpers; don't hand-format numbers or dates.
 - **Case.** Sentence case for everything a player reads, including setting
   labels, headings and macro names. Rubrics (“LEVEL 12”, “WEEK OF…”, day
   headings, “IN THIS BOOK”) are written in sentence case in the source and
-  uppercased by the code. Proper names keep their case: *Social Diary*,
+  uppercased by the code. Proper names keep their case: *Adventurers Diary*,
   *Your Diary*, *People*, *Recently nearby*, *Questie*, *World PvP*.
 - **Punctuation.** Curly quotes and apostrophes in the book (“ ” ’), the
   ellipsis character (…). No “e.g.”, “fyi”, “&”, “(s)”, or a hyphen

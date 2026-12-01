@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Installs a locally numbered build of Adventurer's Diary.
+Installs a locally numbered build of Adventurers Diary.
 
 .DESCRIPTION
 Installs social_diary and its load-on-demand archive companion as siblings
@@ -8,7 +8,7 @@ using the .pkgmeta exclusions. Their installed TOCs use a version such as
 4.2.4-local.1. The local counter is tracked per upstream version in the
 installation's backup directory. Each successful deployment saves a ZIP of
 both installed addon folders in .social-diary-install-backups/<version>/
-as social_diary-<version>.zip. Extract it into AddOns to reinstall that build.
+as adventurers-diary-<version>.zip. Extract it into AddOns to reinstall that build.
 
 Private Cartography artwork in Art/Cartography is included in the local
 add-on folder and its ZIP. Upgrades can carry forward installed pages or
@@ -35,7 +35,8 @@ $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $tocName = 'social_diary.toc'
 $archiveName = 'social_diary_archive'
 $archiveToc = "$archiveName.toc"
-$title = "Adventurer$([char]0x2019)s Diary"
+$title = 'Adventurers Diary'
+$legacyTitles = @("Adventurer$([char]0x2019)s Diary", 'Social Diary')
 $versionLine = '^## Version:\s*(\S+)\s*$'
 
 function Get-Version($Lines) {
@@ -50,7 +51,7 @@ function Get-LoadList($Lines) {
     $Lines | Where-Object { $_ -match '^\s*[^#\s]' } | ForEach-Object { $_.Trim() }
 }
 
-function Get-InstalledToc($Directory, $Toc, $Title, $LegacyTitle) {
+function Get-InstalledToc($Directory, $Toc, $Title, $LegacyTitles) {
     if (-not (Test-Path -LiteralPath $Directory)) { return }
 
     $file = Join-Path $Directory $Toc
@@ -63,7 +64,7 @@ function Get-InstalledToc($Directory, $Toc, $Title, $LegacyTitle) {
     $titles = @($lines | ForEach-Object {
         if ($_ -match '^## Title:\s*(\S.*?)\s*$') { $Matches[1] }
     })
-    if ($titles.Count -ne 1 -or $titles[0] -notin @($Title, $LegacyTitle)) {
+    if ($titles.Count -ne 1 -or $titles[0] -notin (@($Title) + $LegacyTitles)) {
         throw "The installed TOC does not identify $Title at $Directory"
     }
     $lines
@@ -140,8 +141,9 @@ catch [IO.IOException] {
 }
 
 try {
-    $oldLines = @(Get-InstalledToc $Target $tocName $title 'Social Diary')
-    $oldArchiveLines = @(Get-InstalledToc $archiveTarget $archiveToc "$title Archive" 'Social Diary Archive')
+    $oldLines = @(Get-InstalledToc $Target $tocName $title $legacyTitles)
+    $legacyArchiveTitles = @($legacyTitles | ForEach-Object { "$_ Archive" })
+    $oldArchiveLines = @(Get-InstalledToc $archiveTarget $archiveToc "$title Archive" $legacyArchiveTitles)
 
     $sourceLines = [IO.File]::ReadAllLines((Join-Path $repo $tocName))
     $upstream = Get-Version $sourceLines
@@ -267,7 +269,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $transaction 'source.txt'), "$commit$dirty")
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zipName = "social_diary-$version.zip"
+    $zipName = "adventurers-diary-$version.zip"
     $release = [IO.Compression.ZipFile]::Open((Join-Path $transaction $zipName), 'Create')
     try {
         foreach ($addon in $addons) {

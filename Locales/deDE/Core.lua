@@ -5,8 +5,8 @@ if not ns.Locale.Is("deDE") then return end
 
 ns.Locale.Add("deDE", {
     -- Capture/Menus.lua
-    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: Eintrag öffnen",
-    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: ins Tagebuch eintragen",
+    ["Adventurers Diary: open entry"] = "Adventurers Diary: Eintrag öffnen",
+    ["Adventurers Diary: remember this"] = "Adventurers Diary: ins Tagebuch eintragen",
 
     -- Core/AutoAdd.lua
     ["after 5 minutes grouped with you"] = "nach 5 Minuten in deiner Gruppe",

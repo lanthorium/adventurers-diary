@@ -3,8 +3,8 @@ if not ns.Locale.Is("plPL") then return end
 
 ns.Locale.Add("plPL", {
     -- Capture/Menus.lua
-    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: otwórz wpis",
-    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: zapamiętaj to",
+    ["Adventurers Diary: open entry"] = "Adventurers Diary: otwórz wpis",
+    ["Adventurers Diary: remember this"] = "Adventurers Diary: zapamiętaj to",
     -- Core/Candidates.lua
     ["your target"] = "Twój cel",
     ["under your cursor"] = "Pod kursorem",

@@ -149,7 +149,7 @@ ns.Locale.Add("esES", {
     ["Suggest Translation"] = "Sugerir traducción",
     ["Go to Language"] = "Ir a Idioma",
     ["Fresh Pages"] = "Páginas nuevas",
-    ["Adventurer’s Diary %s is here, with a few new things to find."] = "Adventurer’s Diary %s ya está aquí, con algunas novedades por descubrir.",
+    ["Adventurers Diary %s is here, with a few new things to find."] = "Adventurers Diary %s ya está aquí, con algunas novedades por descubrir.",
     ["See what’s new"] = "Ver las novedades",
     ["Old Scoreboards"] = "Marcadores antiguos",
     ["In %d match, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.|In %d matches, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.##plural"] = "Dentro de %d partida, tus marcadores de campo de batalla más antiguos empezarán a perder a quienes no conoces. Las personas de tu diario se quedan en ellos.|Dentro de %d partidas, tus marcadores de campo de batalla más antiguos empezarán a perder a quienes no conoces. Las personas de tu diario se quedan en ellos.",

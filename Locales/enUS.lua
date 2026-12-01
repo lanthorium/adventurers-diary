@@ -6,8 +6,8 @@ local addonName, ns = ...
 
 ns.Locale.Add("enUS", {
     -- Capture/Menus.lua
-    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: open entry",
-    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: remember this",
+    ["Adventurers Diary: open entry"] = "Adventurers Diary: open entry",
+    ["Adventurers Diary: remember this"] = "Adventurers Diary: remember this",
     -- Core/AutoAdd.lua
     ["added |cffffffff%1$s|r to the diary automatically %2$s."] = "added |cffffffff%1$s|r to the diary automatically %2$s.",
     ["after 5 minutes grouped with you"] = "after 5 minutes grouped with you",
@@ -37,7 +37,7 @@ ns.Locale.Add("enUS", {
     ["recent %s"] = "recent %s",
     -- Core/DB.lua
     ["couldn’t open your saved diary. Recording is paused. Make a copy of your diary files before updating the addon or restoring a backup."] = "couldn’t open your saved diary. Recording is paused. Make a copy of your diary files before updating the addon or restoring a backup.",
-    ["These pages need a newer version of Adventurer’s Diary. Update the addon to open them."] = "These pages need a newer version of Adventurer’s Diary. Update the addon to open them.",
+    ["These pages need a newer version of Adventurers Diary. Update the addon to open them."] = "These pages need a newer version of Adventurers Diary. Update the addon to open them.",
     -- Core/Diary.lua
     ["friend##tag"] = "friend",
     ["helper##tag"] = "helper",
@@ -1496,7 +1496,7 @@ ns.Locale.Add("enUS", {
     ["Right-click to open the settings."] = "Right-click to open the settings.",
     ["Drag to move this button."] = "Drag to move this button.",
     -- UI/Blizzard/Signpost.lua
-    ["Adventurer’s Diary"] = "Adventurer’s Diary",
+    ["Adventurers Diary"] = "Adventurers Diary",
     ["The settings live in your journal now, behind the grey ribbon at the bottom of the book."] = "The settings live in your journal now, behind the grey ribbon at the bottom of the book.",
     ["Open the settings"] = "Open the settings",
     -- UI/Blizzard/SocialTab.lua
@@ -1686,7 +1686,7 @@ ns.Locale.Add("enUS", {
     ["Go to Settings"] = "Go to Settings",
     ["Remember to use your hotkey for adding Notes! (%s)"] = "Remember to use your hotkey for adding Notes! (%s)",
     ["Fresh Pages"] = "Fresh Pages",
-    ["Adventurer’s Diary %s is here, with a few new things to find."] = "Adventurer’s Diary %s is here, with a few new things to find.",
+    ["Adventurers Diary %s is here, with a few new things to find."] = "Adventurers Diary %s is here, with a few new things to find.",
     ["See what’s new"] = "See what’s new",
     ["Translated Pages"] = "Translated Pages",
     ["The diary is now written in %s. The translation is early and machine-made, so expect odd lines and clipped text. Corrections are welcome."] = "The diary is now written in %s. The translation is early and machine-made, so expect odd lines and clipped text. Corrections are welcome.",
@@ -2770,7 +2770,7 @@ ns.Locale.Add("enUS", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Delete",
     ["Cancel"] = "Cancel",
-    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone.",
+    ["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."] = "Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again.",
     ["Keep history"] = "Keep history",
     ["Delete everything"] = "Delete everything",
@@ -2797,7 +2797,7 @@ ns.Locale.Add("enUS", {
     ["The prepared artwork has English map labels."] = "The prepared artwork has English map labels.",
     ["The client map and reference have different proportions."] = "The client map and reference have different proportions.",
     ["Enable fully discovered map sheets to use prepared artwork."] = "Enable fully discovered map sheets to use prepared artwork.",
-    ["The Stormwind reference artwork is unavailable in this copy of Adventurer’s Diary."] = "The Stormwind reference artwork is unavailable in this copy of Adventurer’s Diary.",
+    ["The Stormwind reference artwork is unavailable in this copy of Adventurers Diary."] = "The Stormwind reference artwork is unavailable in this copy of Adventurers Diary.",
     ["A prepared map texture could not be loaded."] = "A prepared map texture could not be loaded.",
     ["The prepared artwork is too detailed to draw here."] = "The prepared artwork is too detailed to draw here.",
     ["Cartography settings are unavailable in this version."] = "Cartography settings are unavailable in this version.",
@@ -2924,9 +2924,10 @@ ns.Locale.Add("enUS", {
     ["“##quote open"] = "“",
     ["”##quote close"] = "”",
     -- UI/Settings/Macro.lua
-    ["Open Adventurer’s Diary"] = "Open Adventurer’s Diary",
+    ["Open Adventurers Diary"] = "Open Adventurers Diary",
     ["Mark this moment"] = "Mark this moment",
     ["Your macros are full, so there is no room for it. %s works anywhere, typed in chat."] = "Your macros are full, so there is no room for it. %s works anywhere, typed in chat.",
+    ["That macro name is already in use. Type %s in chat to open the diary."] = "That macro name is already in use. Type %s in chat to open the diary.",
     ["Place it in your action bars."] = "Place it in your action bars.",
     ["place it with your mouse in a slot on your controller's action bar."] = "place it with your mouse in a slot on your controller's action bar.",
     ["Drag onto an action bar."] = "Drag onto an action bar.",
@@ -2967,11 +2968,11 @@ ns.Locale.Add("enUS", {
     ["Fixes"] = "Fixes",
     ["Changelog"] = "Changelog",
     -- UI/Settings/Sections/Credits.lua
-    ["Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License.",
+    ["Adventurers Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Adventurers Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License.",
     ["Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later."] = "Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later.",
     ["Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later."] = "Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later.",
     ["The Neuton Italic font: SIL Open Font License 1.1."] = "The Neuton Italic font: SIL Open Font License 1.1.",
-    ["Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed."] = "Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed.",
+    ["Questie and QuestieDB, which Adventurers Diary reads from while the game runs, if you have them installed."] = "Questie and QuestieDB, which Adventurers Diary reads from while the game runs, if you have them installed.",
     ["Map art by %1$s, for %2$s."] = "Map art by %1$s, for %2$s.",
     ["Map art by %s."] = "Map art by %s.",
     ["Thanks"] = "Thanks",
@@ -3010,7 +3011,7 @@ ns.Locale.Add("enUS", {
     ["Feedback"] = "Feedback",
     -- UI/Settings/Sections/Integrations.lua
     ["Questie installed"] = "Questie installed",
-    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."] = "Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it.",
+    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurers Diary only reads from it."] = "Mobs get their real names and quest drops are checked against real drop rates. Adventurers Diary only reads from it.",
     ["Found, but this version isn't supported."] = "Found, but this version isn't supported.",
     ["Deathlog installed"] = "Deathlog installed",
     ["Adds permadeath notes in Hardcore. Not available until Hardcore is released."] = "Adds permadeath notes in Hardcore. Not available until Hardcore is released.",

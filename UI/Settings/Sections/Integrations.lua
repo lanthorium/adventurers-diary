@@ -39,7 +39,7 @@ local function BuildIntegrations(pane, c)
     c:Heading("Questie")
     page.questie = c:Checkbox(L["Questie installed"],
         function() return ns.QuestieBridge.Status() == "on" end, nil, nil,
-        L["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."])
+        L["Mobs get their real names and quest drops are checked against real drop rates. Adventurers Diary only reads from it."])
     page.controls[#page.controls + 1] = page.questie
 
     page.questieOld = c:Hint(L["Found, but this version isn't supported."])

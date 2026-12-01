@@ -54,7 +54,7 @@ try {
         $source.Dispose()
     }
 
-    # Match Social Diary's uncompressed, bottom-left 32-bit TGA artwork.
+    # Match Adventurers Diary's uncompressed, bottom-left 32-bit TGA artwork.
     $header = [byte[]](0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ($width -band 255), ($width -shr 8), ($height -band 255), ($height -shr 8), 32, 8)
     $rowBytes = $width * 4

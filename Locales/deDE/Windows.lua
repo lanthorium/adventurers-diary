@@ -19,8 +19,8 @@ ns.Locale.Add("deDE", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Löschen",
     ["Cancel"] = "Abbrechen",
-    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] =
-        "Alles löschen, was Adventurer’s Diary über %s weiß?\n\nDas kann nicht rückgängig gemacht werden.",
+    ["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."] =
+        "Alles löschen, was Adventurers Diary über %s weiß?\n\nDas kann nicht rückgängig gemacht werden.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] =
         "%s aus dem Tagebuch nehmen?\n\nWas ihr erlebt habt, kann mit Bleistift notiert bleiben und wird dann wie bei allen anderen irgendwann ausradiert.",
     ["Keep history"] = "Verlauf behalten",
@@ -143,7 +143,7 @@ ns.Locale.Add("deDE", {
 
     -- UI/Windows/Intro/Tour.lua
     ["Continue"] = "Weiter",
-    ["Adventurer’s Diary"] = "Adventurer’s Diary",
+    ["Adventurers Diary"] = "Adventurers Diary",
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] =
         "Wohin du auch gehst, das Tagebuch zeichnet deinen Weg auf. Jede Stufe, die du erreichst, bekommt eine Seite wie diese.",
     ["What you did"] = "Was du getan hast",

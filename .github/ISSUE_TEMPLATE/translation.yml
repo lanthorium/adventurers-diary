@@ -1,5 +1,5 @@
 name: Translation
-description: A line of Adventurer’s Diary reads oddly or wrongly in your language.
+description: A line of Adventurers Diary reads oddly or wrongly in your language.
 title: "[Translation] "
 labels: ["translation"]
 body:
@@ -20,7 +20,7 @@ body:
   - type: input
     id: addon-version
     attributes:
-      label: Adventurer’s Diary version
+      label: Adventurers Diary version
       description: Shown beside the heading in Settings.
       placeholder: "4.0.0"
     validations:

@@ -6,8 +6,8 @@ if not ns.Locale.Is("ptBR") then return end
 
 ns.Locale.Add("ptBR", {
     -- Capture/Menus.lua
-    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: abrir o registro",
-    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: anotar isso",
+    ["Adventurers Diary: open entry"] = "Adventurers Diary: abrir o registro",
+    ["Adventurers Diary: remember this"] = "Adventurers Diary: anotar isso",
     -- Core/AutoAdd.lua
     ["after 5 minutes grouped with you"] = "depois de 5 minutos em grupo com você",
     ["after they were seen near you 3 times"] = "depois de aparecer perto de você 3 vezes",

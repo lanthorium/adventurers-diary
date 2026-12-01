@@ -40,7 +40,7 @@ first look. Translator: a guild-mate of the WoW Classic "Forever" community
 - Ordinals: "25°" (`G.Ordinal`), "25ª" for a feminine noun (death "morte",
   match "partita").
 - **No middle dots, ever.**
-- Case: sentence case. Proper names keep their case (*Social Diary*, *Il tuo
+- Case: sentence case. Proper names keep their case (*Adventurers Diary*, *Il tuo
   diario* for "Your Diary" (?)).
 
 ## Game terms (the English client has no Italian: kept English)

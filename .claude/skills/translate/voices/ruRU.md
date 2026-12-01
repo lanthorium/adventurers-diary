@@ -91,7 +91,7 @@ case-governed slot ("после двух", "во всех трёх") stays after
   A date's day is the figure: "25 окт" (`grammar.Day`).
 - **No middle dots, ever.**
 - Case: sentence case. Months and weekdays lower case. Proper names keep
-  their case (*Social Diary*; "Твой дневник" for "Your Diary" (?)).
+  their case (*Adventurers Diary*; "Твой дневник" for "Your Diary" (?)).
 - Use «ё» where it is ambiguous only as the game client does ("всё").
 
 ## Game terms (as the ruRU client says them; verify in the client)

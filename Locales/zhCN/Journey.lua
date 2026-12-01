@@ -81,7 +81,7 @@ ns.Locale.Add("zhCN", {
     -- UI/Journey/Page.lua
     ["Your road is not being kept just now."] = "当前未记录你的路线。",
     ["Keep it again"] = "再次保留",
-    ["Your Diary"] = "冒险日记",
+    ["Your Diary"] = "你的日记",
     -- UI/Journey/Text/Caption.lua
     ["Somewhere"] = "某处",
     ["%1$s, %2$s##zone"] = "%1$s，%2$s",

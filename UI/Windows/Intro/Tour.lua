@@ -155,7 +155,7 @@ local BLOT = { size = 5, alpha = 0.6, peak = 0.92, at = 0.35, from = 0.2 }
 -- no "→": UI/Paper/Strip.lua's EXTRA.arrow), so its words end without one.
 local CONTINUE = L["Continue"]
 local STEPS = {
-    { heading = L["Adventurer’s Diary"],
+    { heading = L["Adventurers Diary"],
         words = function() return L["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] end },
     { heading = L["What you did"],
         words = function() return L["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] end },

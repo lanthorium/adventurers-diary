@@ -197,7 +197,7 @@ local LOOSE = { x = 160, y = 442, steps = 6, outer = 4, inner = 2,
 -- edges, the sheen (x in, width, alpha), their shadow, and each page's, by
 -- its key: x on the book, how far it hangs and its turn. A ribbon page
 -- placed nowhere here fails tests/pages.lua.
-local BOOK = { x = 238, y = 96, w = 250, h = 330, title = "SOCIAL\nDIARY" }
+local BOOK = { x = 238, y = 96, w = 250, h = 330, title = L["Adventurers Diary"]:gsub(" ", "\n", 1):upper() }
 local RIBBONS = {
     top = 322, width = 16, notch = 6, edge = 2, sheen = { 4, 3, 0.14 }, shadow = { 1, 1, 0.30 },
     at = { journey = { 40, 64, 4 }, map = { 62, 58, -3 }, people = { 84, 52, -2 },

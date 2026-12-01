@@ -1,6 +1,6 @@
 ## Interface: 16001
-## Title: Social Diary Recorder
-## Notes: Developer recorder for offline Social Diary replay.
+## Title: Adventurers Diary Recorder
+## Notes: Developer recorder for offline Adventurers Diary replay.
 ## Version: 4
 ## SavedVariables: SocialDiaryRecorderAnnouncements
 ## SavedVariablesPerCharacter: SocialDiaryRecorderTrace

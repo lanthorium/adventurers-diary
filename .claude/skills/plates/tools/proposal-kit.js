@@ -1,4 +1,4 @@
-/* Social Diary · proposal kit (the plates skill, §6). The library behind proposal-template.html:
+/* Adventurers Diary · proposal kit (the plates skill, §6). The library behind proposal-template.html:
    the drawing kit K, one board (three variants at XL 220 · L 176 · M 142 · S 122), picks, comments, the handover.
    A proposal never edits this file; it copies the template and writes its DESIGN block. */
 (() => { "use strict";   // only K, proposal and variant leave this scope: a DESIGN block may name anything else
@@ -370,7 +370,7 @@ function buildBar() {
 }
 function buildAll() {
   document.body.classList.toggle("flat", VIEW.flat);
-  document.title = `Social Diary · ${PROPOSAL.name}${PROPOSAL.feature ? " · " + PROPOSAL.feature : ""}`;
+  document.title = `Adventurers Diary · ${PROPOSAL.name}${PROPOSAL.feature ? " · " + PROPOSAL.feature : ""}`;
   for (const [name, fn] of [["bar", buildBar], ["board", buildBoard]]) { try { fn(); } catch (e) { oops(name, e); } }
   const er = document.getElementById("errors"); er.style.display = ERRORS.length ? "block" : "none"; er.textContent = [...new Set(ERRORS)].join("\n");
 }

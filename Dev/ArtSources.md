@@ -1,4 +1,4 @@
-# Adventurer’s Diary artwork sources
+# Adventurers Diary artwork sources
 
 The addon ships textures under `Art/`, fonts and licences under `Fonts/`, and imported dungeon maps under `Vendor/DungeonCrawlerForever/`. Terrain and icons from the game are referenced by file ID or client texture path.
 

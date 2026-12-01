@@ -338,7 +338,7 @@ assert(readingOnlyDetails.rows > 0 and readingOnlyDetails.complete == readingOnl
 assert(claims > 0 and versionPins > 0, "the reopened book has no typed evidence at a durable version")
 assert(complete == paragraphs, ("%d of %d published fixture paragraphs have complete typed evidence"):format(complete, paragraphs))
 
-io.write("# Thirty-day Social Diary replay\n\n",
+io.write("# Thirty-day Adventurers Diary replay\n\n",
     "Production capture and publication code, production reader and Copy, offline WoW API mock. ",
     "Fictional players and a supplied route fixture. All 30 days settled and reopened.\n\n",
     ("The reopened book has %d chapters, %d generated paragraphs, %d typed claims and %d verified fact-version bindings. ")

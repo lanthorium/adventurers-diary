@@ -135,7 +135,7 @@ ns.Locale.Add("zhCN", {
     ["Go to Settings"] = "前往设置",
     ["Remember to use your hotkey for adding Notes! (%s)"] = "记得使用快捷键来添加笔记！（%s）",
     ["Fresh Pages"] = "全新页面",
-    ["Adventurer’s Diary %s is here, with a few new things to find."] = "冒险日记%s已上线，带来了一些值得探索的新内容。",
+    ["Adventurers Diary %s is here, with a few new things to find."] = "Adventurers Diary %s已上线，带来了一些值得探索的新内容。",
     ["See what’s new"] = "查看新增内容",
     ["Translated Pages"] = "已翻译页面",
     ["The diary is now written in %s. The translation is early and machine-made, so expect odd lines and clipped text. Corrections are welcome."] = "日记现已使用%s编写。翻译尚属早期且为机器翻译，因此可能出现怪异的句子和截断的文字。欢迎纠正。",

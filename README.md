@@ -1,10 +1,10 @@
-# Adventurer’s Diary
+# Adventurers Diary
 
 A World of Warcraft addon that remembers the people you meet in the open world.
 
 You group with a stranger for an hour in the Barrens, trade a few potions with
 someone in Redridge, get killed twice by the same rogue in Hillsbrad. A week
-later you meet one of them again and can't place the name. Adventurer’s Diary writes
+later you meet one of them again and can't place the name. Adventurers Diary writes
 these meetings down for you: who you grouped with, traded with, whispered,
 fought beside or against, who killed you, who you saw along the road, and when
 you met again.
@@ -21,6 +21,7 @@ retail addon API.
 ## Install
 
 Download the latest [release](https://github.com/lanthorium/adventurers-diary/releases) and put both `social_diary` and `social_diary_archive` in your game's `Interface/AddOns` folder.
+Keep these folder names so WoW can load your existing diary and archive data.
 The archive loads when older history is requested. Include its account and per-character SavedVariables with your diary backups.
 
 ## Getting started
@@ -48,7 +49,7 @@ uses the diary's recorded map cells on maps without approved precincts.
 
 ## Questie (optional)
 
-Adventurer’s Diary works on its own. If [Questie](https://github.com/Questie) and
+Adventurers Diary works on its own. If [Questie](https://github.com/Questie) and
 QuestieDB are installed, the diary reads their data as well:
 
 - creatures are written down by their real names;
@@ -58,7 +59,7 @@ QuestieDB are installed, the diary reads their data as well:
 
 ## Privacy
 
-Your diary is stored on your computer. By default, Adventurer’s Diary can send your
+Your diary is stored on your computer. By default, Adventurers Diary can send your
 quest ID and hand-in time through WoW to current party members who also have
 hand-in sharing enabled. Hand-ins can be exchanged with route recording off.
 When recording your route outdoors, a report can include the map for a visible
@@ -74,7 +75,7 @@ To contribute code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 
-Adventurer’s Diary builds on [Social Diary](https://github.com/social-diary/social_diary).
+Adventurers Diary builds on [Social Diary](https://github.com/social-diary/social_diary).
 
 - **Neuton Italic** font: Copyright 2010 The Neuton Project Authors, licensed
   under the SIL Open Font License 1.1. It ships unmodified in `Fonts/`, with
@@ -101,11 +102,11 @@ Adventurer’s Diary builds on [Social Diary](https://github.com/social-diary/so
   [BigWigs packager](https://github.com/BigWigsMods/packager).
 
 World of Warcraft and Blizzard are trademarks of Blizzard Entertainment.
-Adventurer’s Diary is an unofficial fan project.
+Adventurers Diary is an unofficial fan project.
 
 ## Licence
 
-Adventurer’s Diary is released under the
+Adventurers Diary is released under the
 [GNU General Public License v3.0 or later](LICENSE), since it includes code
 and data from Dungeon Crawler Forever. Releases up to 1.7.0 were under the
 MIT License and stay so. [Neuton](Fonts/OFL.txt) and

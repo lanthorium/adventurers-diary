@@ -3,8 +3,9 @@ if not ns.Locale.Is("zhTW") then return end
 
 ns.Locale.Add("zhTW", {
     -- UI/Settings/Macro.lua
-    ["Open Adventurer’s Diary"] = "開啟 Adventurer’s Diary",
+    ["Open Adventurers Diary"] = "開啟 Adventurers Diary",
     ["Your macros are full, so there is no room for it. %s works anywhere, typed in chat."] = "你的巨集已滿，放不下了。直接在聊天輸入%s，隨處都能用。",
+    ["That macro name is already in use. Type %s in chat to open the diary."] = "這個巨集名稱已被使用。在聊天中輸入%s即可開啟日記。",
     ["Place it in your action bars."] = "放進你的快捷列。",
     ["place it with your mouse in a slot on your controller's action bar."] = "用滑鼠把它放到控制器快捷列的一個欄位上。",
     ["Drag onto an action bar."] = "拖曳到快捷列上。",
@@ -45,11 +46,11 @@ ns.Locale.Add("zhTW", {
     ["Fixes"] = "修正",
     ["Changelog"] = "更新日誌",
     -- UI/Settings/Sections/Credits.lua
-    ["Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Adventurer’s Diary 依 GNU General Public License v3（或更新版本）發布。1.7.0（含）以前的版本採用 MIT License。",
+    ["Adventurers Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Adventurers Diary 依 GNU General Public License v3（或更新版本）發布。1.7.0（含）以前的版本採用 MIT License。",
     ["Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later."] = "地城地圖、首領、路線與掉落表：Per 的 Dungeon Crawler Forever，GPL v3 或更新版本。",
     ["Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later."] = "地城路線上的生物位置：TrinityCore 與 VMaNGOS，取自 advocaite/TrinityCore，GPL v2 或更新版本。",
     ["The Neuton Italic font: SIL Open Font License 1.1."] = "Neuton Italic 字型：SIL Open Font License 1.1。",
-    ["Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed."] = "Questie 與 QuestieDB：若你有安裝，Adventurer’s Diary 會在遊戲執行時從中讀取資料。",
+    ["Questie and QuestieDB, which Adventurers Diary reads from while the game runs, if you have them installed."] = "Questie 與 QuestieDB：若你有安裝，Adventurers Diary 會在遊戲執行時從中讀取資料。",
     ["Map art by %1$s, for %2$s."] = "地圖美術：%1$s，用於%2$s。",
     ["Map art by %s."] = "地圖美術：%s。",
     ["Thanks"] = "感謝",
@@ -73,7 +74,7 @@ ns.Locale.Add("zhTW", {
     ["Feedback"] = "意見回饋",
     -- UI/Settings/Sections/Integrations.lua
     ["Questie installed"] = "已安裝 Questie",
-    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."] = "怪物會顯示真正的名稱，任務掉落也會對照真實的掉落率。Adventurer’s Diary 只會從它讀取資料。",
+    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurers Diary only reads from it."] = "怪物會顯示真正的名稱，任務掉落也會對照真實的掉落率。Adventurers Diary 只會從它讀取資料。",
     ["Found, but this version isn't supported."] = "找到了，但不支援這個版本。",
     ["Deathlog installed"] = "已安裝 Deathlog",
     ["Adds permadeath notes in Hardcore. Not available until Hardcore is released."] = "在專家模式中加入永久死亡的筆記。專家模式推出前無法使用。",

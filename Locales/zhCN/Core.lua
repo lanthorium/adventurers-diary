@@ -3,8 +3,8 @@ if not ns.Locale.Is("zhCN") then return end
 
 ns.Locale.Add("zhCN", {
     -- Capture/Menus.lua
-    ["Adventurer’s Diary: open entry"] = "冒险日记：打开条目",
-    ["Adventurer’s Diary: remember this"] = "冒险日记：记录这件事",
+    ["Adventurers Diary: open entry"] = "Adventurers Diary：打开条目",
+    ["Adventurers Diary: remember this"] = "Adventurers Diary：记录这件事",
     -- Core/Candidates.lua
     ["your target"] = "你的目标",
     ["under your cursor"] = "鼠标指向的目标",
@@ -112,7 +112,7 @@ ns.Locale.Add("zhCN", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "删除",
     ["Cancel"] = "取消",
-    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "删除冒险日记所知道的关于%s的一切？\n\n此操作无法撤销。",
+    ["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."] = "删除Adventurers Diary所知道的关于%s的一切？\n\n此操作无法撤销。",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "从日记中移除%s？\n\n对方的历史可以保留为普通角色，此时缓冲区的保留规则将再次对其适用。",
     ["Keep history"] = "保留历史",
     ["Delete everything"] = "删除一切",

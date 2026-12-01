@@ -1,6 +1,6 @@
 ---
 name: release-version
-description: Cut a Social Diary release — bump the TOC version, close the changelog's Unreleased section, prune the in-game changelog to the last five releases, commit, tag, and (after confirmation) push the tag that makes GitHub Actions package and publish the release.
+description: Cut a Adventurers Diary release — bump the TOC version, close the changelog's Unreleased section, prune the in-game changelog to the last five releases, commit, tag, and (after confirmation) push the tag that makes GitHub Actions package and publish the release.
 argument-hint: "[patch|minor|major|X.Y.Z]"
 disable-model-invocation: true
 ---

@@ -43,7 +43,7 @@ ns.Locale.Add("ruRU", {
     ["Open me"] = "Открой меня",
     -- UI/Windows/Intro/Tour.lua
     ["Continue"] = "Продолжить",
-    ["Adventurer’s Diary"] = "Adventurer’s Diary",
+    ["Adventurers Diary"] = "Adventurers Diary",
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] = "Дневник отмечает твой путь, куда бы он ни вёл. Каждому достигнутому уровню достаётся такая страница.",
     ["What you did"] = "Твои дела",
     ["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] = "Красные брызги показывают, где шли бои. Памятные события, например первый зелёный предмет, показаны на карточках.",

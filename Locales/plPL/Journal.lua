@@ -41,7 +41,7 @@ ns.Locale.Add("plPL", {
     ["Go to Settings"] = "Przejdź do ustawień",
     ["Remember to use your hotkey for adding Notes! (%s)"] = "Skrót do dodawania notatek: %s",
     ["Fresh Pages"] = "Nowe strony",
-    ["Adventurer’s Diary %s is here, with a few new things to find."] = "W Adventurer’s Diary %s znajdziesz kilka nowości.",
+    ["Adventurers Diary %s is here, with a few new things to find."] = "W Adventurers Diary %s znajdziesz kilka nowości.",
     ["See what’s new"] = "Zobacz, co nowego",
     ["Translated Pages"] = "Nowy język dziennika",
     ["The diary is now written in %s. The translation is early and machine-made, so expect odd lines and clipped text. Corrections are welcome."] = "Włączono tłumaczenie dziennika (%s). Niektóre sformułowania mogą wymagać poprawek, a dłuższy tekst może się nie mieścić.",
@@ -143,7 +143,7 @@ ns.Locale.Add("plPL", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Usuń",
     ["Cancel"] = "Anuluj",
-    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "Usunąć wszystko, co dziennik zapisał o postaci %s?\n\nTej operacji nie można cofnąć.",
+    ["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."] = "Usunąć wszystko, co dziennik zapisał o postaci %s?\n\nTej operacji nie można cofnąć.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "Usunąć postać %s z dziennika?\n\nMożesz zostawić historię zapisaną ołówkiem. Będzie przechowywana tak długo, jak wpisy o innych napotkanych postaciach.",
     ["Keep history"] = "Zachowaj historię",
     ["Delete everything"] = "Usuń wszystko",

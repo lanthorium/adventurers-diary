@@ -1,4 +1,4 @@
-# Contributing to Adventurer’s Diary
+# Contributing to Adventurers Diary
 
 Thank you for helping.
 
@@ -157,7 +157,7 @@ screenshots to your pull request or issue.
 
 ## Releases
 
-From the Adventurer’s Diary checkout, update `## Version` in `social_diary.toc`
+From the Adventurers Diary checkout, update `## Version` in `social_diary.toc`
 and the changelog together. Push the release commit to `main`, tag that commit
 with the matching `v<version>`, and push the tag to the same repository.
 GitHub Actions runs the tests and publishes the addon ZIP on GitHub Releases.

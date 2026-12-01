@@ -5,8 +5,8 @@ if not ns.Locale.Is("itIT") then return end
 
 ns.Locale.Add("itIT", {
     -- Capture/Menus.lua
-    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: apri la voce",
-    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: ricorda questa persona",
+    ["Adventurers Diary: open entry"] = "Adventurers Diary: apri la voce",
+    ["Adventurers Diary: remember this"] = "Adventurers Diary: ricorda questa persona",
     -- Core/Candidates.lua
     ["your target"] = "il tuo bersaglio",
     ["under your cursor"] = "sotto il cursore",
@@ -114,7 +114,7 @@ ns.Locale.Add("itIT", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Elimina",
     ["Cancel"] = "Annulla",
-    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "Eliminare tutto ciò che Adventurer’s Diary sa su %s?\n\nL’operazione non si può annullare.",
+    ["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."] = "Eliminare tutto ciò che Adventurers Diary sa su %s?\n\nL’operazione non si può annullare.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "Togliere %s dal diario?\n\nLa cronologia può restare come quella di un personaggio qualunque, e tornano ad applicarsi le regole di conservazione del buffer.",
     ["Keep history"] = "Conserva la cronologia",
     ["Delete everything"] = "Elimina tutto",

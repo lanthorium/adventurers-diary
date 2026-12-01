@@ -1,6 +1,6 @@
 ---
 name: new-feature
-description: Add a new detection to Social Diary — something the addon notices in the game (a duel, a campfire, a rare kill) and writes into a person's timeline, the route, Your Diary's plates or the journal. Runs the whole pipeline: feasibility, scope in player terms, probe, UI proposal, copy, build, verification, in-client rounds, and folding what was learnt back into this skill.
+description: Add a new detection to Adventurers Diary — something the addon notices in the game (a duel, a campfire, a rare kill) and writes into a person's timeline, the route, Your Diary's plates or the journal. Runs the whole pipeline: feasibility, scope in player terms, probe, UI proposal, copy, build, verification, in-client rounds, and folding what was learnt back into this skill.
 argument-hint: "[the game moment to detect, in a sentence]"
 disable-model-invocation: true
 ---

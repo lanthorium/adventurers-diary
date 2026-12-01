@@ -79,7 +79,7 @@ native's first look. Companion: `frFR-code-changes.md` (framework faults).
   deuxième…" of `##death` and `##match` agree with "mort" and "partie".
 - **No middle dots, ever.**
 - Case: sentence case. Months, days, languages lower-case. Proper names
-  keep their case (*Social Diary*, *Ton journal* for "Your Diary" (?)).
+  keep their case (*Adventurers Diary*, *Ton journal* for "Your Diary" (?)).
 - Elision: the translator writes "d’" / "l’" by hand where the word after
   is fixed text. Before a game-supplied name or a value, rewrite so no
   elision is needed; a place's preposition elides in `PLACE` ("près

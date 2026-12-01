@@ -48,7 +48,7 @@ ns.Locale.Add("zhTW", {
     ["Open me"] = "翻開我",
     -- UI/Windows/Intro/Tour.lua
     ["Continue"] = "繼續",
-    ["Adventurer’s Diary"] = "Adventurer’s Diary",
+    ["Adventurers Diary"] = "Adventurers Diary",
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] = "無論你走到哪裡，日記都會標出你的路。每升一級，都會有像這樣的一頁。",
     ["What you did"] = "你做了什麼",
     ["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] = "紅色的污漬標出你戰鬥過的地方。值得記住的時刻，例如找到第一件綠色物品，會以卡片呈現。",

@@ -3,8 +3,9 @@ if not ns.Locale.Is("plPL") then return end
 
 ns.Locale.Add("plPL", {
     -- UI/Settings/Macro.lua
-    ["Open Adventurer’s Diary"] = "Otwórz Adventurer’s Diary",
+    ["Open Adventurers Diary"] = "Otwórz Adventurers Diary",
     ["Your macros are full, so there is no room for it. %s works anywhere, typed in chat."] = "Wszystkie miejsca na makra są zajęte. Nadal możesz wpisać %s na czacie.",
+    ["That macro name is already in use. Type %s in chat to open the diary."] = "Ta nazwa makra jest już zajęta. Wpisz %s na czacie, aby otworzyć dziennik.",
     ["Place it in your action bars."] = "Umieść makro na pasku akcji.",
     ["place it with your mouse in a slot on your controller's action bar."] = "umieść myszą makro na pasku akcji kontrolera.",
     ["Drag onto an action bar."] = "Przeciągnij na pasek akcji.",
@@ -45,11 +46,11 @@ ns.Locale.Add("plPL", {
     ["Fixes"] = "Poprawki",
     ["Changelog"] = "Historia zmian",
     -- UI/Settings/Sections/Credits.lua
-    ["Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Adventurer’s Diary jest wydany na licencji GNU General Public License v3 lub nowszej. Wersje do 1.7.0 były objęte licencją MIT.",
+    ["Adventurers Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Adventurers Diary jest wydany na licencji GNU General Public License v3 lub nowszej. Wersje do 1.7.0 były objęte licencją MIT.",
     ["Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later."] = "Mapy podziemi, bossowie, trasy i tabele łupów: Dungeon Crawler Forever autorstwa Per, GPL v3 lub nowsza.",
     ["Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later."] = "Pozycje stworzeń w podziemiach: TrinityCore i VMaNGOS, za pośrednictwem advocaite/TrinityCore, GPL v2 lub nowsza.",
     ["The Neuton Italic font: SIL Open Font License 1.1."] = "Czcionka Neuton Italic: SIL Open Font License 1.1.",
-    ["Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed."] = "Adventurer’s Diary korzysta podczas gry z zainstalowanych dodatków Questie i QuestieDB.",
+    ["Questie and QuestieDB, which Adventurers Diary reads from while the game runs, if you have them installed."] = "Adventurers Diary korzysta podczas gry z zainstalowanych dodatków Questie i QuestieDB.",
     ["Map art by %1$s, for %2$s."] = "Grafika mapy autorstwa %1$s, dla %2$s.",
     ["Map art by %s."] = "Grafika mapy autorstwa %s.",
     ["Thanks"] = "Podziękowania",
@@ -73,7 +74,7 @@ ns.Locale.Add("plPL", {
     ["Feedback"] = "Opinie",
     -- UI/Settings/Sections/Integrations.lua
     ["Questie installed"] = "Wykryto Questie",
-    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."] = "Dziennik odczytuje z Questie nazwy stworzeń i szanse na zdobycie przedmiotów do zadań.",
+    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurers Diary only reads from it."] = "Dziennik odczytuje z Questie nazwy stworzeń i szanse na zdobycie przedmiotów do zadań.",
     ["Found, but this version isn't supported."] = "Znaleziono, ale ta wersja nie jest obsługiwana.",
     ["Deathlog installed"] = "Wykryto Deathlog",
     ["Adds permadeath notes in Hardcore. Not available until Hardcore is released."] = "Dodaje wpisy o nieodwracalnej śmierci. Dostępne po wprowadzeniu trybu Hardcore.",

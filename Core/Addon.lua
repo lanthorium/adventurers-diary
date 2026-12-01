@@ -11,7 +11,7 @@ ns.version = C_AddOns and C_AddOns.GetAddOnMetadata(addonName, "Version") or "0.
 -- means a test-only function never passes for part of the API.
 ns._test = {}
 
-local CHAT_PREFIX = "|cff7db8ffAdventurer’s Diary|r "
+local CHAT_PREFIX = "|cff7db8ffAdventurers Diary|r "
 
 function ns.Print(msg, ...)
     if select("#", ...) > 0 then

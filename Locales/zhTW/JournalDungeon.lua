@@ -135,7 +135,7 @@ ns.Locale.Add("zhTW", {
     ["Go to Settings"] = "前往設定",
     ["Remember to use your hotkey for adding Notes! (%s)"] = "別忘了用快速鍵來新增筆記！（%s）",
     ["Fresh Pages"] = "新的書頁",
-    ["Adventurer’s Diary %s is here, with a few new things to find."] = "Adventurer’s Diary %s 上線了，有一些新東西等你發現。",
+    ["Adventurers Diary %s is here, with a few new things to find."] = "Adventurers Diary %s 上線了，有一些新東西等你發現。",
     ["See what’s new"] = "查看更新內容",
     ["Translated Pages"] = "翻譯頁面",
     ["The diary is now written in %s. The translation is early and machine-made, so expect odd lines and clipped text. Corrections are welcome."] = "日記現在以%s書寫。翻譯尚在初期，而且是機器翻譯，可能會出現奇怪的句子或被截斷的文字，歡迎指正。",

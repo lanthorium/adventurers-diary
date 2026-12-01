@@ -48,7 +48,7 @@ ns.Locale.Add("esES", {
     ["Open me"] = "Ábreme",
     -- UI/Windows/Intro/Tour.lua
     ["Continue"] = "Continuar",
-    ["Adventurer’s Diary"] = "Adventurer’s Diary",
+    ["Adventurers Diary"] = "Adventurers Diary",
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] = "Vayas donde vayas, el diario marca tu camino. Cada nivel que alcanzas tiene una página como esta.",
     ["What you did"] = "Lo que hiciste",
     ["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] = "Las manchas rojas muestran dónde has luchado. Los momentos memorables, como encontrar tu primer objeto verde, aparecen en tarjetas.",

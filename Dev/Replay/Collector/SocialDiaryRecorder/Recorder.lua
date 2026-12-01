@@ -24,7 +24,7 @@ local EVENTS = {
 }
 
 local function Print(words)
-    local message = "Social Diary Recorder: " .. words
+    local message = "Adventurers Diary Recorder: " .. words
     if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(message)
     else print(message) end
 end

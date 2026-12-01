@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: Adventurer’s Diary Archive
+## Title: Adventurers Diary Archive
 ## Author: social-diary
 ## Version: @project-version@
 ## LoadOnDemand: 1

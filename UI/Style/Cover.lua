@@ -338,6 +338,12 @@ function Style.ClosedBook(parent, w, h, title)
     book.title:SetJustifyH("CENTER")
     book.title:SetSpacing(3)
     book.title:SetText(title)
+    local innerWidth = x2 - x1 - 2 * T.inner
+    local titleWidth = book.title:GetStringWidth()
+    if titleWidth > innerWidth then
+        local face, size, flags = Style.FONT.cover:GetFont()
+        book.title:SetFont(face, math.floor(size * innerWidth / titleWidth), flags)
+    end
     book.title:SetPoint("TOP", book, "TOPLEFT", mid, -C.title.top)
     local L = C.title
     for _, side in ipairs({ -1, 1 }) do

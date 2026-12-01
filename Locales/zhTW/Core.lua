@@ -3,8 +3,8 @@ if not ns.Locale.Is("zhTW") then return end
 
 ns.Locale.Add("zhTW", {
     -- Capture/Menus.lua
-    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary：開啟條目",
-    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary：記下這件事",
+    ["Adventurers Diary: open entry"] = "Adventurers Diary：開啟條目",
+    ["Adventurers Diary: remember this"] = "Adventurers Diary：記下這件事",
     -- Core/AutoAdd.lua
     ["after 5 minutes grouped with you"] = "在與你組隊滿5分鐘後",
     ["after they were seen near you 3 times"] = "在你附近見過對方3次後",
@@ -117,7 +117,7 @@ ns.Locale.Add("zhTW", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "刪除",
     ["Cancel"] = "取消",
-    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "要刪除 Adventurer’s Diary 所知道的關於%s的一切嗎？\n\n此操作無法復原。",
+    ["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."] = "要刪除 Adventurers Diary 所知道的關於%s的一切嗎？\n\n此操作無法復原。",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "要將%s從日記中移除嗎？\n\n其歷史紀錄可以保留為一般角色，屆時緩衝區的保留規則會再次適用。",
     ["Keep history"] = "保留紀錄",
     ["Delete everything"] = "全部刪除",

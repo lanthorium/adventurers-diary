@@ -17,13 +17,18 @@ Section("settings, deletion and the introduction (PRV-1 to PRV-5)")
 mock.RunTimers()
 
 ns.Characters.Observe(A, { first = "Bram", surname = "Redfen" })
+local defaultChat, addedNotice = DEFAULT_CHAT_FRAME.AddMessage
+DEFAULT_CHAT_FRAME.AddMessage = function(_, message) addedNotice = message end
 ns.Diary.Add(A, { source = "test", tags = { "friend" } })
+DEFAULT_CHAT_FRAME.AddMessage = defaultChat
 
 -- PRV-2: the settings are the journal's grey ribbon. Blizzard's AddOns
 -- settings keep a signpost to them, registered once however many logins
 -- fire.
 Eq(#mock.settingsCategories, 1, "signpost registered more or less than once")
-Eq(mock.settingsCategories[1].name, "Adventurer’s Diary", "signpost category name")
+Eq(mock.settingsCategories[1].name, "Adventurers Diary", "signpost category name")
+Eq(_G.BINDING_HEADER_SOCIAL_DIARY, "Adventurers Diary", "keybindings header")
+Check(addedNotice and addedNotice:find("Adventurers Diary", 1, true), "diary chat prefix")
 
 -- Wrapped hint text can put the last Memory controls beyond the viewport.
 local Text = ns.Style.Text
@@ -137,7 +142,7 @@ for i, credit in ipairs(credits) do
         "an artist not credited for their maps: " .. licence[3 + i])
 end
 Check(licence[#licence]:find("SIL Open Font License 1%.1"), "no licence for the font")
-Eq(P.questieCredit:GetText(), "Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have"
+Eq(P.questieCredit:GetText(), "Questie and QuestieDB, which Adventurers Diary reads from while the game runs, if you have"
     .. " them installed.", "the credit for Questie")
 P.nav.recording:Click()
 
@@ -239,7 +244,7 @@ Check(P.panes.integrations:IsShown() and not P.panes.sounds:IsShown(), "the Inte
 Eq(P.questie.parent, P.panes.integrations, "Questie installed is not on the Integrations page")
 Eq(P.questie.label:GetText(), "Questie installed", "the Questie tick's label")
 Eq(P.questie.hint:GetText(), "Mobs get their real names and quest drops are checked against real drop"
-    .. " rates. Adventurer’s Diary only reads from it.", "the Questie tick's small print")
+    .. " rates. Adventurers Diary only reads from it.", "the Questie tick's small print")
 
 Eq(ns.QuestieBridge.Status(), "off", "Questie is there before the test brings it")
 Eq(P.questie:GetChecked(), false, "Questie installed is ticked without QuestieDB")
@@ -680,7 +685,7 @@ Eq(S.state, "wrapped", "the parcel did not arrive wrapped")
 Check(S.wrapped:IsShown() and not S.torn:IsShown(), "the wrapped parcel is not the one shown")
 
 -- Its label only names the diary; the days are the book's.
-Eq(S.label.title:GetText(), "Adventurer’s Diary", "the label does not name the diary")
+Eq(S.label.title:GetText(), "Adventurers Diary", "the label does not name the diary")
 Check(not S.label.keeps and not S.label.italic, "the label says more than the diary's name")
 Check(not S.aside, "the wrapped parcel still points to /sd")
 
@@ -742,7 +747,7 @@ Eq(S.state, "torn", "the seal did not tear the parcel open")
 Eq(ns.db.settings.parcelOpened, true, "tearing it open was not kept")
 Check(S.torn:IsShown() and not S.wrapped:IsShown(), "the torn parcel is not the one shown")
 Eq(mock.sounds[#mock.sounds] and mock.sounds[#mock.sounds][1], 862, "no sound of the wrapping coming off")
-Eq(S.book.title:GetText(), "SOCIAL\nDIARY", "the book inside is not the diary")
+Eq(S.book.title:GetText(), "ADVENTURERS\nDIARY", "the book inside is not the diary")
 Check(S.note:IsShown(), "no note beside the book")
 -- The greeting, its lines joined: it wraps where it is wider than the note.
 local function Greeting()
@@ -1118,12 +1123,12 @@ mock.bindings = {}
 -- The book: no macro until it is dragged or clicked, whatever logged in.
 Eq(#mock.macros, 0, "a macro was made before anybody asked for one")
 local B = P.macroBooks.journal
-Eq(B.label:GetText(), "Open Adventurer’s Diary", "the journal's book is not named")
+Eq(B.label:GetText(), "Open Adventurers Diary", "the journal's book is not named")
 Check(not B.unavailable, "the book is faded out of combat")
 B.scripts.OnDragStart(B)
 Eq(#mock.macros, 1, "dragging the book did not make the macro")
 local made = mock.macros[1]
-Eq(made.name, "Social Diary", "the macro's name")
+Eq(made.name, "Adventurers", "the macro's short name")
 Eq(made.body, "/sd", "the macro does not type /sd")
 Eq(made.icon, "INV_Misc_Book_09", "the macro does not wear the addon's icon")
 Eq(mock.cursor and mock.cursor[1], "macro", "dragging did not put the macro on the cursor")
@@ -1185,6 +1190,30 @@ Eq(mock.cursor, nil, "something was picked up with the macros full")
 Check(P.macroStatus:GetText():find("/sd works anywhere"), "a full macro book is not explained")
 R.scripts.OnDragStart(R)
 Check(P.macroStatus:GetText():find("/sd remember works anywhere"), "a full macro book is not explained for Remember this")
+
+-- Existing action-bar macros still work and the diary can reuse its old
+-- shortcut if no slot is free. A player's unrelated macro is left alone.
+mock.macros[120] = { name = "Social Diary", body = "/sd" }
+ok, index = ns.UI.PickupDiaryMacro()
+Check(ok and index == 120, "the old diary shortcut was not found in a full macro book")
+Eq(mock.macros[120].name, "Social Diary", "the old macro was renamed")
+ClearCursor()
+mock.macros[120].body = "/wave"
+ok, why = ns.UI.PickupDiaryMacro()
+Check(not ok and why == "full", "an old-name macro with another purpose was reused")
+Eq(mock.cursor, nil, "an unrelated macro was picked up")
+
+mock.macros = { { name = "Adventurers", body = "/wave" }, { name = "Social Diary", body = "/sd" } }
+ok, index = ns.UI.PickupDiaryMacro()
+Check(ok and index == 2, "an existing legacy shortcut was not found after the new name was taken")
+ClearCursor()
+table.remove(mock.macros, 2)
+B:Click()
+Eq(mock.cursor, nil, "an unrelated macro with the new name was picked up")
+Eq(#mock.macros, 1, "another macro was made with an occupied name")
+Eq(mock.macros[1].body, "/wave", "an unrelated macro was edited")
+Check(P.macroStatus:GetText():find("in use", 1, true), "the occupied name was not explained")
+
 -- The client refusing it below the limit says the same.
 mock.macros, mock.maxMacros = { { name = "A" }, { name = "B" } }, 2
 ok, why = ns.UI.PickupDiaryMacro()

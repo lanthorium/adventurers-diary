@@ -1,10 +1,10 @@
-# Social Diary replay
+# Adventurers Diary replay
 
 Run the actual addon against a recording and read the same text its **Copy this outing** action produces. The runner loads the target checkout's TOC, sends recorded native events through its capture handlers, runs the Lua timers, then opens the dated diary. It starts with a fresh in-memory diary.
 
 ## Run the example or compare versions
 
-From the Social Diary development checkout with LuaJIT available:
+From the Adventurers Diary development checkout with LuaJIT available:
 
 ```text
 luajit Dev/Replay/run.lua
@@ -27,7 +27,7 @@ Run comparisons in the same timezone. The runner uses trace time, and the copied
 
 ## Record gameplay in Forever
 
-1. Copy the `Collector/SocialDiaryRecorder` folder into Forever's `Interface/AddOns` if needed. Enable **Social Diary Recorder** in the AddOns list. It runs independently of Social Diary.
+1. Copy the `Collector/SocialDiaryRecorder` folder into Forever's `Interface/AddOns` if needed. Enable **Adventurers Diary Recorder** in the AddOns list. It runs independently of Adventurers Diary.
 2. Play normally. When you enter the world after login or `/reload`, recording starts automatically. The recorder samples travel, rest, quests and objective counts, level changes, combat boundaries, deaths, party or raid rosters, structured crafting and trade events, and readable loot receipts. It samples player state each second and around relevant events.
 3. Use `/reload` or log out normally to save. Each login or reload starts a new recording and keeps the earlier ones. `/sdrecord status` shows whether the recorder is active. Use `/sdrecord stop` to pause recording until the next login or reload, or `/sdrecord start` to resume sooner. Disable the recorder in the AddOns list to turn off automatic recording.
 4. Copy `SocialDiaryRecorder.lua` from `WTF/Account/<account>/<realm>/<character>/SavedVariables/` to the ignored `Dev/Replay/Local/` folder. The runner opens the newest recording by default. Use `--session N` to open an earlier one, starting at 1. Keep real recordings and reports local. Commit fictional fixtures only.
@@ -79,4 +79,4 @@ SDR4 adds typed craft results, recipe snapshots, trade offers and outcomes, read
 
 The recorder still needs native-client validation for these newer paths. The gameplay replay trace omits raw chat, party death recaps, combat-meter credit, persistent pet identity across summons and loads, and instance difficulty. Route replay treats recorded map IDs as zones and has limited map geometry. Mocked book Copy exercises production logic. Native UI layout requires an in-client check.
 
-The recorder stores a flat string array under its own `SocialDiaryRecorderTrace` SavedVariable. Each new trace starts with its version header. The importer parses the literal array or its line-oriented `.sdr` equivalent as data. See `Trace.lua` for the row contract. The recorder and runner are development tools outside the Social Diary release.
+The recorder stores a flat string array under its own `SocialDiaryRecorderTrace` SavedVariable. Each new trace starts with its version header. The importer parses the literal array or its line-oriented `.sdr` equivalent as data. See `Trace.lua` for the row contract. The recorder and runner are development tools outside the Adventurers Diary release.

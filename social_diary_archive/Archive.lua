@@ -1,2 +1,2 @@
--- The TOC owns these SavedVariables. Social Diary opens and validates the
+-- The TOC owns these SavedVariables. Adventurers Diary opens and validates the
 -- stored books after explicitly loading this companion.

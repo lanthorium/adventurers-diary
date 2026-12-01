@@ -159,7 +159,7 @@ Eq(ns.UI.JournalView(), "settings", "a second right click left the settings")
 ns.UI.CloseJournal()
 
 button.scripts.OnEnter(button)
-Eq(_G.GameTooltip.text, "Adventurer’s Diary", "the tooltip's title")
+Eq(_G.GameTooltip.text, "Adventurers Diary", "the tooltip's title")
 Eq(#_G.GameTooltip.lines, 3, "the tooltip does not say what the clicks and the drag do")
 Check(_G.GameTooltip.shown, "the tooltip did not show")
 button.scripts.OnLeave(button)

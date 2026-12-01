@@ -15,15 +15,20 @@ function Write-FixtureFile($Path, $Content) {
 }
 
 function Assert-ReleaseZip($Version) {
-    $zipPath = Join-Path $backups "$Version/social_diary-$Version.zip"
+    $zipPath = Join-Path $backups "$Version/adventurers-diary-$Version.zip"
     if (-not (Test-Path -LiteralPath $zipPath -PathType Leaf)) {
         throw "Missing release ZIP: $zipPath"
     }
 
+    $titles = @{ social_diary = 'Adventurers Diary'; social_diary_archive = 'Adventurers Diary Archive' }
     $expected = foreach ($name in 'social_diary', 'social_diary_archive') {
         $installed = Join-Path $addons $name
-        if ([IO.File]::ReadAllLines((Join-Path $installed "$name.toc")) -cnotcontains "## Version: $Version") {
+        $tocLines = [IO.File]::ReadAllLines((Join-Path $installed "$name.toc"))
+        if ($tocLines -cnotcontains "## Version: $Version") {
             throw "Unexpected installed version for $name"
+        }
+        if ($tocLines -cnotcontains "## Title: $($titles[$name])") {
+            throw "Unexpected installed title for $name"
         }
         Get-ChildItem -LiteralPath $installed -Recurse -Force -File | ForEach-Object {
             $_.FullName.Substring($addons.Length + 1).Replace('\', '/')
@@ -48,14 +53,21 @@ function Assert-ReleaseZip($Version) {
     }
 }
 
+function Set-InstalledBrand($Brand) {
+    foreach ($name in 'social_diary', 'social_diary_archive') {
+        $toc = Join-Path $addons "$name/$name.toc"
+        [IO.File]::WriteAllText($toc, [IO.File]::ReadAllText($toc).Replace('Adventurers Diary', $Brand))
+    }
+}
+
 try {
     Write-FixtureFile '.pkgmeta' "ignore:`n  - tests`n  - Dev`n"
-    Write-FixtureFile 'social_diary.toc' ("## Title: Social Diary`n## Version: 1.2.3`nCore/Addon.lua`n" +
+    Write-FixtureFile 'social_diary.toc' ("## Title: Adventurers Diary`n## Version: 1.2.3`nCore/Addon.lua`n" +
         "#@do-not-package@`nDev/Debug.lua`n#@end-do-not-package@`n")
     Write-FixtureFile 'Core/Addon.lua' '-- first revision'
     Write-FixtureFile 'Dev/Debug.lua' '-- development helper'
     Write-FixtureFile 'tests/Ignore.lua' '-- excluded test'
-    Write-FixtureFile 'social_diary_archive/social_diary_archive.toc' "## Title: Social Diary Archive`n## Version: 1.2.3`nArchive.lua`n"
+    Write-FixtureFile 'social_diary_archive/social_diary_archive.toc' "## Title: Adventurers Diary Archive`n## Version: 1.2.3`nArchive.lua`n"
     Write-FixtureFile 'social_diary_archive/Archive.lua' '-- archive companion'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../Dev/Deploy.ps1') -Destination $deploy
 
@@ -74,12 +86,9 @@ try {
     Assert-ReleaseZip '1.2.3-local.1'
     if (Test-Path -LiteralPath (Join-Path $target 'Dev')) { throw 'Release contains development files' }
 
-    $firstZip = Join-Path $backups '1.2.3-local.1/social_diary-1.2.3-local.1.zip'
+    $firstZip = Join-Path $backups '1.2.3-local.1/adventurers-diary-1.2.3-local.1.zip'
     $firstHash = (Get-FileHash -LiteralPath $firstZip).Hash
-    $newTitle = "Adventurer$([char]0x2019)s Diary"
-    foreach ($toc in 'social_diary.toc', 'social_diary_archive/social_diary_archive.toc') {
-        Write-FixtureFile $toc ([IO.File]::ReadAllText((Join-Path $source $toc)).Replace('Social Diary', $newTitle))
-    }
+    Set-InstalledBrand 'Social Diary'
     Write-FixtureFile 'Core/Addon.lua' '-- second revision'
     & $deploy -Target $target -WithDev
     Assert-ReleaseZip '1.2.3-local.2'
@@ -88,8 +97,12 @@ try {
     $previous = Join-Path $backups '1.2.3-local.2/previous/Core/Addon.lua'
     if ([IO.File]::ReadAllText($previous) -cne '-- first revision') { throw 'The previous install was not backed up' }
 
+    Set-InstalledBrand "Adventurer$([char]0x2019)s Diary"
     & $deploy -Target $target
     Assert-ReleaseZip '1.2.3-local.3'
+
+    & $deploy -Target $target
+    Assert-ReleaseZip '1.2.3-local.4'
 
     Write-Host 'Deployment ZIP checks passed.'
 } finally {

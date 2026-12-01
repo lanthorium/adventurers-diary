@@ -1,10 +1,10 @@
 ---
 name: translate
-description: Translate Social Diary into a language, or bring a translation up to date after the English changed (Locales/<id>/). Covers the voice decisions per language, the locale's grammar file, working through the keys in batches with their code context, the checks, and what is left for the game client and a native reader. Use for "translate into <language>", "update the German", "what is missing in <locale>".
+description: Translate Adventurers Diary into a language, or bring a translation up to date after the English changed (Locales/<id>/). Covers the voice decisions per language, the locale's grammar file, working through the keys in batches with their code context, the checks, and what is left for the game client and a native reader. Use for "translate into <language>", "update the German", "what is missing in <locale>".
 argument-hint: "[locale id, e.g. deDE] [area path, e.g. Features/Hunts]"
 ---
 
-# Translate Social Diary
+# Translate Adventurers Diary
 
 How the framework works: `Locales/Locale.lua` (read it whole, it is short).
 How strings are written in the code: `/copywriter` §7. This skill is the

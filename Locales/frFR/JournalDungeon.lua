@@ -151,7 +151,7 @@ ns.Locale.Add("frFR", {
     ["Go to Settings"] = "Aller aux réglages",
     ["Remember to use your hotkey for adding Notes! (%s)"] = "Pense à utiliser ton raccourci pour ajouter des notes ! (%s)",
     ["Fresh Pages"] = "Pages fraîches",
-    ["Adventurer’s Diary %s is here, with a few new things to find."] = "Adventurer’s Diary %s est là, avec quelques nouveautés à découvrir.",
+    ["Adventurers Diary %s is here, with a few new things to find."] = "Adventurers Diary %s est là, avec quelques nouveautés à découvrir.",
     ["See what’s new"] = "Voir les nouveautés",
     ["Old Scoreboards"] = "Anciens tableaux des scores",
     ["In %d match, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.|In %d matches, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.##plural"] = "Dans %d partie, tes plus anciens tableaux des scores de champ de bataille commencent à perdre leurs inconnus. Les personnes de ton journal y restent.|Dans %d partie, tes plus anciens tableaux des scores de champ de bataille commencent à perdre leurs inconnus. Les personnes de ton journal y restent.|Dans %d parties, tes plus anciens tableaux des scores de champ de bataille commencent à perdre leurs inconnus. Les personnes de ton journal y restent.",

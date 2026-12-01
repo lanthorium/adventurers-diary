@@ -174,7 +174,7 @@ function Parcel.BuildWrapped(host, S)
     S.Rect(F, "OVERLAY", -2, lx + o, ly + o, 1, A.h - 2 * o, ink)
     S.Rect(F, "OVERLAY", -2, lx + A.w - o - 1, ly + o, 1, A.h - 2 * o, ink)
     local label = { title = Style.Text(F, FONT.page) }
-    label.title:SetText(L["Adventurer’s Diary"])
+    label.title:SetText(L["Adventurers Diary"])
     S.Line(label.title, lx + A.w / 2, ly + A.title, "CENTER")
     host.label = label
 

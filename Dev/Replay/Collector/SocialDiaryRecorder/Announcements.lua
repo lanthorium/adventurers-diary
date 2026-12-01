@@ -152,7 +152,7 @@ local function Copy(index)
     local capture = type(captures) == "table" and captures[#captures - index + 1]
     if not capture then Print("There is no announcement capture at that index."); return end
     local header = {
-        "Social Diary Recorder announcement log",
+        "Adventurers Diary Recorder announcement log",
         ("build=%s locale=%s serverStart=%s end=%q"):format(capture.build, capture.locale, capture.epoch, capture.reason),
         "events=" .. table.concat(capture.events, ","),
     }

@@ -99,7 +99,7 @@ Hints.Register("major-update", {
     words = function()
         local version = Hints.Update() or ns.version
         return { title = L["Fresh Pages"],
-            body = Fmt(L["Adventurer’s Diary %s is here, with a few new things to find."], version),
+            body = Fmt(L["Adventurers Diary %s is here, with a few new things to find."], version),
             link = L["See what’s new"], onLink = function() ns.UI.ShowSettings("changelog") end }
     end,
 })

@@ -5,8 +5,8 @@ if not ns.Locale.Is("frFR") then return end
 
 ns.Locale.Add("frFR", {
     -- Capture/Menus.lua
-    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary : ouvrir l’entrée",
-    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary : retenir cette personne",
+    ["Adventurers Diary: open entry"] = "Adventurers Diary : ouvrir l’entrée",
+    ["Adventurers Diary: remember this"] = "Adventurers Diary : retenir cette personne",
     -- Core/AutoAdd.lua
     ["after 5 minutes grouped with you"] = "après 5 minutes en groupe avec toi",
     ["after they were seen near you 3 times"] = "après 3 passages près de toi",
@@ -119,7 +119,7 @@ ns.Locale.Add("frFR", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Supprimer",
     ["Cancel"] = "Annuler",
-    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "Supprimer tout ce que Adventurer’s Diary sait sur %s ?\n\nCette action est irréversible.",
+    ["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."] = "Supprimer tout ce que Adventurers Diary sait sur %s ?\n\nCette action est irréversible.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "Retirer %s du journal ?\n\nSon historique peut rester comme celui d’un personnage ordinaire, soumis de nouveau aux règles de conservation du tampon.",
     ["Keep history"] = "Garder l’historique",
     ["Delete everything"] = "Tout supprimer",

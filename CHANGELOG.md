@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changes
+
+- The addon is now called Adventurers Diary
+
 ## [4.3.0]
 
 This Update gives _Your Diary_ a page for Arathi Basin matches and more room for your own notes. Each day's outings tell a clearer story of where you went and who was there.
