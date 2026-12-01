@@ -885,9 +885,11 @@ ns.Locale.Add("enUS", {
     ["%1$s, a chain of %2$d quest|%1$s, a chain of %2$d quests##plural"] = "%1$s, a chain of %2$d quest|%1$s, a chain of %2$d quests",
     ["%s chain finished|%s chains finished##plural"] = "%s chain finished|%s chains finished",
     -- Features/Quests/PassageData.lua
+    ["%s kobold vermin|%s kobold vermin##plural"] = "%s kobold vermin|%s kobold vermin",
     ["Kobold Camp Cleanup"] = "Kobold Camp Cleanup",
     ["Brotherhood of Thieves"] = "Brotherhood of Thieves",
     ["A Threat Within"] = "A Threat Within",
+    ["I went to Marshal McBride to finish the job."] = "I went to Marshal McBride to finish the job.",
     ["With ten kobold vermin down, I went to Marshal McBride to finish the job."] = "With ten kobold vermin down, I went to Marshal McBride to finish the job.",
     ["I handed Deputy Willem the red bandanas he’d asked for."] = "I handed Deputy Willem the red bandanas he’d asked for.",
     ["I reported to Marshal McBride at Northshire Abbey."] = "I reported to Marshal McBride at Northshire Abbey.",
@@ -937,6 +939,8 @@ ns.Locale.Add("enUS", {
     ["%s had that part in their quest log, too."] = "%s had that part in their quest log, too.",
     ["They had that quest in their log, too."] = "They had that quest in their log, too.",
     ["%s had that quest in their log, too."] = "%s had that quest in their log, too.",
+    ["I brought down %s."] = "I brought down %s.",
+    ["My party brought down %s."] = "My party brought down %s.",
     ["I turned in the quest there."] = "I turned in the quest there.",
     ["I finished the objectives for “%1$s”, then turned it in %2$s.##zone"] = "I finished the objectives for “%1$s”, then turned it in %2$s.",
     ["I finished the objectives for “%s” and turned it in."] = "I finished the objectives for “%s” and turned it in.",
@@ -952,8 +956,6 @@ ns.Locale.Add("enUS", {
     -- Features/Rares/Memorable.lua
     ["A rare kill with %s"] = "A rare kill with %s",
     ["Recorded on %s."] = "Recorded on %s.",
-    -- Features/Rares/Text.lua
-    ["I brought down %s."] = "I brought down %s.",
     -- Features/Reputation/Text.lua
     ["I went from %1$s to %2$s with %3$s."] = "I went from %1$s to %2$s with %3$s.",
     ["My standing with %s changed."] = "My standing with %s changed.",

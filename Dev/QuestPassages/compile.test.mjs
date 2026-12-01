@@ -50,6 +50,22 @@ test("invalid evidence leaves the previous catalog untouched", t => {
     assert.equal(readFileSync(output, "utf8"), "previous catalog");
 });
 
+test("combat wording requires a reviewed matching objective", t => {
+    const { rows, output, run } = setup(t);
+    const quest = rows.find(row => row.quest_id === 990001);
+    const passage = rows.find(row => row.passage_id === "quest:bell" && row.variant_id === "ferryman");
+    passage.combat_ending = "I spoke to the ferryman.";
+    assert.match(run(rows).stderr, /requires a quest completion with a combat_objective/);
+    quest.combat_objective = { index: 1, npc_id: 0, count: 10, singular: "wolf", plural: "wolves" };
+    assert.match(run(rows).stderr, /requires an NPC ID/);
+    quest.combat_objective.npc_id = 42;
+    const valid = run(rows);
+    assert.equal(valid.status, 0, valid.stderr);
+    const generated = readFileSync(output, "utf8");
+    assert.match(generated, /words = L\["%s wolf\|%s wolves##plural"\]/);
+    assert.match(generated, /combatEnding = L\["I spoke to the ferryman\."\]/);
+});
+
 test("unresolved dependencies and duplicate canonical IDs are reported", t => {
     const { rows, run } = setup(t);
     const duplicate = run(rows, [rows.find(row => row.quest_id === 990002)]);

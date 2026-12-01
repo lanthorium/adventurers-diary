@@ -632,7 +632,7 @@ local function Compose(group, owner, opening)
     return table.concat(lines, " "), claims, details
 end
 
-local function ApplyPassage(record, candidate, passage, sources)
+local function ApplyPassage(record, candidate, passage, sources, combat)
     -- Keep a directly witnessed joint deed in its existing first-person
     -- account. Authored passages can cover the personal hand-in.
     if not passage or candidate.people then return end
@@ -642,9 +642,25 @@ local function ApplyPassage(record, candidate, passage, sources)
         candidate.sources[#candidate.sources + 1] = candidate.text
         candidate.sourceClaims[#candidate.sources] = candidate.claims
     end
-    candidate.text = passage.prose
-    candidate.claims = { Text.Narrative.Claim("quest.authored-passage", "research-passage", record.t, passage.prose,
-        sources, { quest = record.questID, cycle = record.cycle, passage = passage.id, variant = passage.variant }) }
+    local words, form = passage.prose, "research-passage"
+    local arguments = { quest = record.questID, cycle = record.cycle, passage = passage.id, variant = passage.variant }
+    if combat then
+        local lines = {}
+        local function Kills(count, template)
+            if count > 0 then
+                local number = count == 1 and L["one"] or Text.WORDS[count] or tostring(count)
+                local targets = ns.Plural(count, combat.words, number)
+                lines[#lines + 1] = Fmt(template, targets)
+            end
+        end
+        Kills(combat.own, L["I brought down %s."])
+        Kills(combat.party, L["My party brought down %s."])
+        lines[#lines + 1] = passage.combatEnding
+        words, form = table.concat(lines, " "), "research-passage-with-combat"
+        arguments.ownKills, arguments.partyKills = combat.own, combat.party
+    end
+    candidate.text = words
+    candidate.claims = { Text.Narrative.Claim("quest.authored-passage", form, record.t, words, sources, arguments) }
     candidate.researchPassage = true
     if passage.promote then
         candidate.automatic, candidate.priority = true, math.max(candidate.priority, 56)
@@ -701,9 +717,10 @@ local function Episodes(entry, journey, add)
         local witnessNames = WitnessNames(witnesses)
         local companionFact = Companion(journey, record, (start or episode.records[1]).t)
         local shared = companionFact and companionFact.state == "acceptedShare"
-        local passage, passageSources, researchedTitle
+        local passage, passageSources, researchedTitle, passageCombat
         if entry.kind == "day" then
-            passage, passageSources, researchedTitle = ns.QuestPassages.Select(entry.me or ns.ownGUID, record)
+            passage, passageSources, researchedTitle, passageCombat =
+                ns.QuestPassages.Select(entry.me or ns.ownGUID, record, entry.from)
         end
         local guestStep, guests, guestNames
         if not (shared or finale or passage or record.custom or record.customOf or record.inserted) then
@@ -953,7 +970,7 @@ local function Episodes(entry, journey, add)
                 DescribeGuests(candidate, guestStep, guests, guestNames, entry, completionScope)
             end
             if synced then ApplySyncedObjectives(candidate, synced) end
-            ApplyPassage(record, candidate, passage, passageSources)
+            ApplyPassage(record, candidate, passage, passageSources, passageCombat)
             if itemScene and handInPlace and candidate.text == line and ns.Locale.Is("enUS")
                 and not (candidate.follow or candidate.people
                 or recipient or companionFact or witnessNames or guests or syncedEarlier or start or previousStep or arc

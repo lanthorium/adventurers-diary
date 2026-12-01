@@ -114,7 +114,17 @@ function compile(rows, build) {
         sources(row);
         const title = plainText(data.title);
         requireValue(title && !title.includes("\n"), row, "quest title must be plain text on one line");
-        usedQuests.set(quest, { title, build: Number(build), ...(data.allow_unversioned_history && { unversioned: true }) });
+        let combat;
+        if (data.combat_objective !== undefined) {
+            const target = data.combat_objective;
+            requireValue(object(target) && id(target.npc_id) && id(target.index) && target.index <= 8
+                && id(target.count), row, "combat_objective requires an NPC ID, objective index and required count");
+            const one = plainText(target.singular), other = plainText(target.plural);
+            requireValue(one && other && !/[%\n]/.test(one + other), row, "combat objective names must be plain nouns");
+            combat = { npc: target.npc_id, index: target.index, count: target.count, words: `%s ${one}|%s ${other}##plural` };
+        }
+        usedQuests.set(quest, { title, build: Number(build), combat,
+            ...(data.allow_unversioned_history && { unversioned: true }) });
     }
 
     for (const row of authored) {
@@ -145,6 +155,12 @@ function compile(rows, build) {
             defaultPriority = data.passage_type === "completion" ? 20 : 10;
         }
         includeQuest(anchor, row);
+        let combatEnding;
+        if (data.combat_ending !== undefined) {
+            combatEnding = plainText(data.combat_ending);
+            requireValue(combatEnding && data.subject_type === "quest" && usedQuests.get(anchor).combat,
+                row, "combat_ending requires a quest completion with a combat_objective");
+        }
         const required = conditionList(row, "required_facts", anchor, includeQuest);
         const excluded = conditionList(row, "excluded_facts", anchor, includeQuest);
         const knowledge = conditionList(row, "knowledge_requirements", anchor, includeQuest);
@@ -162,7 +178,7 @@ function compile(rows, build) {
         requireValue(data.promote === undefined || typeof data.promote === "boolean", row, "promote must be boolean");
         const group = passages.get(anchor) ?? [];
         group.push({ priority, promote, specificity: all.length, id: passageId, variant, prose,
-            required, excluded, knowledge });
+            required, excluded, knowledge, combatEnding });
         passages.set(anchor, group);
     }
 
@@ -190,9 +206,14 @@ function render({ quests, passages }) {
     if (passages.size) lines.push("local L = ns.L");
     const statements = [];
     for (const [quest, data] of [...quests].sort(([a], [b]) => a - b)) {
-        const { title, ...compatibility } = data;
+        const { title, combat, ...compatibility } = data;
         const fields = lua(compatibility).slice(2, -2);
-        statements.push("quests[" + quest + "] = { " + fields + ", title = L[" + lua(title) + "] }");
+        let target = "";
+        if (combat) {
+            const { words, ...objective } = combat;
+            target = ", combat = { " + lua(objective).slice(2, -2) + ", words = L[" + lua(words) + "] }";
+        }
+        statements.push("quests[" + quest + "] = { " + fields + ", title = L[" + lua(title) + "]" + target + " }");
     }
     for (const [anchor, group] of [...passages].sort(([a], [b]) => a - b)) {
         group.sort((a, b) => b.priority - a.priority || b.specificity - a.specificity
@@ -205,8 +226,9 @@ function render({ quests, passages }) {
                 if (passage[field].length) data[field] = passage[field];
             }
             const fields = lua(data).slice(2, -2);
+            const ending = passage.combatEnding ? ", combatEnding = L[" + lua(passage.combatEnding) + "]" : "";
             statements.push("passages[" + anchor + "][" + (index + 1) + "] = { " + fields
-                + ", prose = L[" + lua(passage.prose) + "] }");
+                + ", prose = L[" + lua(passage.prose) + "]" + ending + " }");
         }
     }
     appendBatches(lines, statements);

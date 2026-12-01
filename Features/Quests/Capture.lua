@@ -198,10 +198,22 @@ local function Scan(j, fight)
         -- the quest log cannot identify what earned the credit.
         if fight and prior and prior.fight == fight and cycle == prior.cycle then
             if record then record.encounter = ns.CombatStories.Reference(fight) end
-            if detail then detail.encounter = ns.CombatStories.Reference(fight) end
+            if detail then
+                detail.encounter = ns.CombatStories.Reference(fight)
+                local build = tonumber(GetBuildInfo and select(2, GetBuildInfo()))
+                local objective = ns.QuestPassages.CombatObjective(entry.id, build)
+                local change = objective and ns.QuestPassages.CombatChange(detail, objective)
+                if change and detail.encounter then
+                    local own, party = ns.CombatStories.QuestKills(fight, prior.kills, objective.npc, change.to - change.from)
+                    if own then
+                        detail.combat = { own = own, party = party, npc = objective.npc, build = build }
+                        Journey.Revise(j, "questObjectiveObservations", detail)
+                    end
+                end
+            end
         end
         readings[entry.id] = fight and {
-            fight = fight, cycle = j.openQuests and j.openQuests[entry.id],
+            fight = fight, cycle = j.openQuests and j.openQuests[entry.id], kills = fight.killCount or 0,
         } or nil
         Observed(record)
     end

@@ -73,6 +73,46 @@ local function Match(conditions, expected, owner, anchor, catalog, cache, source
     return true
 end
 
+function Passages.CombatObjective(questID, build)
+    local data = ns.QuestPassageData
+    local quest = data and data.quests[questID]
+    if quest and quest.build == build then return quest.combat end
+end
+
+function Passages.CombatChange(detail, objective)
+    local changes = detail and detail.changes
+    local change = type(changes) == "table" and #changes == 1 and changes[1]
+    if type(change) == "table" and change.kind == "monster" and change.index == objective.index and change.need == objective.count
+        and type(change.from) == "number" and type(change.to) == "number"
+        and change.from >= 0 and change.to > change.from and change.to <= change.need then return change end
+end
+
+local function CombatActivity(owner, anchor, from, objective, sources)
+    local journey = ns.Journey.For(owner)
+    local own, party, complete = 0, 0, 0
+    local evidence = {}
+    for _, detail in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", from, anchor.t)) do
+        if detail.questID == anchor.questID and detail.cycle == anchor.cycle and type(detail.combat) == "table"
+            and type(detail.from) == "number" and detail.from >= from and detail.from <= detail.t
+            and ns.JourneyID(detail.encounter) and Observed(owner, detail) then
+            local proof, change = detail.combat, Passages.CombatChange(detail, objective)
+            if change and proof.npc == objective.npc and proof.build == anchor.gameBuild
+                and type(proof.own) == "number" and proof.own >= 0 and proof.own % 1 == 0
+                and type(proof.party) == "number" and proof.party >= 0 and proof.party % 1 == 0
+                and proof.own + proof.party == change.to - change.from and change.from >= complete then
+                own, party, complete = own + proof.own, party + proof.party, change.to
+                evidence[#evidence + 1] = { record = detail, collection = "changes", match = { index = change.index },
+                    fields = { "$record.questID", "$record.cycle", "$record.t", "$record.from", "$record.encounter",
+                        "$record.combat.npc", "$record.combat.build", "$record.combat.own", "$record.combat.party",
+                        "kind", "from", "to", "need" } }
+            end
+        end
+    end
+    if own + party == 0 then return end
+    for _, source in ipairs(evidence) do sources[#sources + 1] = source end
+    return { own = own, party = party, words = objective.words }
+end
+
 function Passages.Research(kind, id)
     if not ns.QuestResearchData and ns.LoadQuestResearch then
         ns.QuestResearchData = ns.LoadQuestResearch()
@@ -81,7 +121,7 @@ function Passages.Research(kind, id)
     return subjects and subjects[id]
 end
 
-function Passages.Select(owner, anchor)
+function Passages.Select(owner, anchor, from)
     local data = ns.QuestPassageData
     if not data or anchor.state ~= "turnedIn" then return end
     local options, quest = data.passages[anchor.questID], data.quests[anchor.questID]
@@ -94,7 +134,9 @@ function Passages.Select(owner, anchor)
         if Match(passage.required, true, owner, anchor, data.quests, cache, sources)
             and Match(passage.excluded, false, owner, anchor, data.quests, cache, sources)
             and Match(passage.knowledge, true, owner, anchor, data.quests, cache, sources) then
-            return passage, sources, quest.title
+            local combat = from and quest.combat and passage.combatEnding
+                and CombatActivity(owner, anchor, math.max(from, anchor.acceptedAt or from), quest.combat, sources)
+            return passage, sources, quest.title, combat
         end
     end
 end

@@ -4,11 +4,11 @@ local quests, passages = {}, {}
 local L = ns.L
 do
     local function loadBatch()
-        quests[7] = { build = 71139, title = L["Kobold Camp Cleanup"] }
+        quests[7] = { build = 71139, title = L["Kobold Camp Cleanup"], combat = { npc = 6, index = 1, count = 10, words = L["%s kobold vermin|%s kobold vermin##plural"] } }
         quests[18] = { build = 71139, title = L["Brotherhood of Thieves"] }
         quests[783] = { build = 71139, title = L["A Threat Within"] }
         passages[7] = {}
-        passages[7][1] = { id = "quest:7:completion", variant = "assignment", required = { { fact = "hand_in_npc", value = 197 } }, prose = L["With ten kobold vermin down, I went to Marshal McBride to finish the job."] }
+        passages[7][1] = { id = "quest:7:completion", variant = "assignment", required = { { fact = "hand_in_npc", value = 197 } }, prose = L["With ten kobold vermin down, I went to Marshal McBride to finish the job."], combatEnding = L["I went to Marshal McBride to finish the job."] }
         passages[18] = {}
         passages[18][1] = { id = "quest:18:completion", variant = "delivery", required = { { fact = "hand_in_npc", value = 823 } }, prose = L["I handed Deputy Willem the red bandanas he’d asked for."] }
         passages[783] = {}

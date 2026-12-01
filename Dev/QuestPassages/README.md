@@ -48,6 +48,12 @@ The compiler orders each anchor's candidates by priority, then by the number of 
 
 The invented examples in [QuestPassages.jsonl](../../tests/fixtures/QuestPassages.jsonl) show the input format. The engine test opens the normal dated diary and uses its Copy action. To verify the compiler against that fixture, run `node --test Dev/QuestPassages/compile.test.mjs`.
 
+## Recorded combat
+
+A quest row may declare a `combat_objective` with its objective `index`, exact creature `npc_id`, required `count`, and `singular` and `plural` nouns. A completion passage for that quest may provide `combat_ending` after the attributed combat sentences. The ordinary `prose` remains the hand-in fallback.
+
+The recorder compares readable objective snapshots within the same fight. Matching unique killing blows must account for the full increase in that window. The diary retains separate personal and visible party counts, without participant identities. Each attributed reading binds the matching quest attempt, build, and stored objective observations before the hand-in. An absent, late or ambiguous observation supplies no attribution. Older records without these counts still use the ordinary passage.
+
 ## Development research
 
 Use the invented Ferry Bell fixture to verify the compiler. Keep draft manuscripts and generated

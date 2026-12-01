@@ -172,6 +172,7 @@ local cases = {
     { id = 18, title = "Brotherhood of Thieves", npc = deputy,
         words = "I handed Deputy Willem the red bandanas he’d asked for." },
 }
+local kobolds = cases[2]
 local selectedQuest
 _G.GetQuestID = function() return selectedQuest and selectedQuest.id end
 C_QuestLog = setmetatable({
@@ -218,4 +219,91 @@ for _, contrast in ipairs({
     local option = Plan(HandIn(scenario, contrast.build, contrast.npc))
     Check(option and not option.researchPassage and option.text ~= scenario.words,
         "a build, recipient or required map without matching evidence uses generic wording")
+end
+
+T.Section("quest Copy attributes matching kills and keeps uncertain progress neutral")
+local function CombatOuting(actors, credited, creature, split)
+    local at = ns.DayStart(mock.now) + T.DAY + 10 * 3600
+    local stop = Stop(at)
+    stop.mapID, stop.subZone = 1429, "Northshire Valley"
+    journey.segments[#journey.segments + 1] = stop
+    local ranges = ns.Sittings.List(journey)
+    ranges[#ranges + 1] = { from = at, to = at + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    journey.sittings = ns.Sittings.Lines(ranges)
+    mock.now, mock.mapID, selectedQuest = at, 1429, kobolds
+    local objective = { text = "Kobold Vermin slain: 0/10", type = "monster", numFulfilled = 0,
+        numRequired = 10, finished = false }
+    mock.quests = { { questID = kobolds.id, title = kobolds.title, objectives = { objective } } }
+    ns.Fire("SD_WORLD_SETTLED")
+    mock.now = at + 2
+    mock.fire("QUEST_ACCEPTED", 1, kobolds.id)
+    mock.now, mock.inCombat = at + 4, true
+    mock.fire("PLAYER_REGEN_DISABLED")
+    for i, actor in ipairs(actors) do
+        mock.now = at + 4 + i
+        local enemy = ("Creature-0-0-0-0-%d-%012X"):format(creature or 6, i)
+        mock.fire("PARTY_KILL", actor, enemy)
+        mock.fire("PARTY_KILL", actor, enemy)
+    end
+    if split then
+        mock.inCombat = false
+        mock.fire("PLAYER_REGEN_ENABLED")
+    end
+    mock.now = at + 12
+    objective.text = ("Kobold Vermin slain: %d/10"):format(credited)
+    objective.numFulfilled, objective.finished = credited, credited == 10
+    mock.fire("QUEST_LOG_UPDATE")
+    mock.RunTimers()
+    mock.now, mock.inCombat = at + 17, false
+    mock.fire("PLAYER_REGEN_ENABLED")
+    HandIn(kobolds, "71139", report)
+    mock.quests = {}
+    -- Copy can include the other days from the same adventure.
+    local account = Copy(at)
+    return account:match(".*\n\n([^\n]+)$") or account, at
+end
+
+mock.SetUnit("party1", T.F.Like(T.F.FRIEND, { visible = true }))
+mock.groupSize = 2
+mock.fire("PLAYER_ENTERING_WORLD", true, false)
+mock.RunTimers()
+_G.GetBuildInfo = function() return "1.60.1", "71139", "Nov 25 2026", 16001 end
+local other = T.F.FRIEND.guid
+local function Has(account, sentence)
+    return account:find(sentence, 1, true) ~= nil
+end
+local alone = CombatOuting({ owner, owner }, 2)
+Check(Has(alone, "I brought down two kobold vermin."), "two distinct personal kills appear in Copy: " .. alone)
+Check(not Has(alone, kobolds.words), "the neutral recap yields to the attributed account")
+local party = CombatOuting({ other }, 1)
+Check(Has(party, "My party brought down one kobold vermin.") and not Has(party, "I brought down"),
+    "party credit stays with the party: " .. party)
+local mixed, mixedAt = CombatOuting({ owner, other }, 2)
+Check(Has(mixed, "I brought down one kobold vermin.") and Has(mixed, "My party brought down one kobold vermin."),
+    "each role gets its own supported tally: " .. mixed)
+local proof = journey.questObjectiveObservations[#journey.questObjectiveObservations]
+local proofRef = ns.History.Ref(proof, "questObjectiveObservations")
+mock.now = mixedAt + 600 + ns.Sittings.GAP + 121
+Diary.BookText.Settle(mock.now)
+local sealed
+for _, edition in pairs(Book.Editions(owner)) do
+    for _, part in ipairs(edition.parts) do
+        for _, block in ipairs(part.blocks) do
+            if block.text == mixed then sealed = block end
+        end
+    end
+end
+Check(sealed and sealed.claimsComplete and sealed.support[proofRef],
+    "the settled paragraph retains the exact objective evidence")
+Check(Has(Copy(mixedAt), mixed), "Copy rereads the settled attributed sentence")
+
+mock.SetUnit("party1", T.F.Like(T.F.FRIEND, { visible = false }))
+for _, fallback in ipairs({
+    CombatOuting({ owner }, 2),
+    CombatOuting({ owner, owner }, 2, 80),
+    CombatOuting({ owner }, 1, 6, true),
+    (CombatOuting({ other }, 1)),
+}) do
+    Check(Has(fallback, kobolds.words) and not Has(fallback, "I brought down"),
+        "missing, wrong-creature, late or invisible party evidence preserves the neutral hand-in: " .. fallback)
 end

@@ -109,18 +109,37 @@ end)
 ns.On("PARTY_KILL", function(_, actor, victim)
     local fight = Stories.Current()
     victim, actor = ns.Plain(victim), ns.SafeGUID(actor)
-    if not fight or not actor or (actor ~= ns.ownGUID and not ns.Roster.Has(actor)) or not ns.NpcID(victim) then return end
-    if not fight.kills[victim] and (fight.killCount or 0) < 32 then
-        fight.kills[victim] = ns.Now()
-        fight.killCount = (fight.killCount or 0) + 1
-    end
+    local npc = ns.NpcID(victim)
+    if not fight or not actor or (actor ~= ns.ownGUID and not ns.Roster.Has(actor)) or not npc
+        or fight.kills[victim] then return end
+    if (fight.killCount or 0) >= 32 then fight.killsCapped = true; return end
+    fight.killCount = (fight.killCount or 0) + 1
+    local own = actor == ns.ownGUID
+    fight.kills[victim] = { at = ns.Now(), npc = npc, order = fight.killCount, own = own,
+        party = not own and ns.Group.VisibleParty()[actor] ~= nil }
 end)
+
+-- Compare event order within one live fight. Several callbacks and a quest
+-- read can use the same second, so wall-clock timestamps alone cannot join them.
+function Stories.QuestKills(fight, first, npc, count)
+    if fight.killsCapped then return end
+    local own, party = 0, 0
+    for _, kill in pairs(fight.kills) do
+        if kill.order > first and kill.npc == npc then
+            if kill.own then own = own + 1
+            elseif kill.party then party = party + 1
+            else return end
+        end
+    end
+    if own + party == count then return own, party end
+end
 
 ns.On("SD_DEATH_RECAP", function(_, death, killer)
     local fight, record = aftermath[death], death.record
     aftermath[death] = nil
     if not fight or not record or not killer.periodic or type(killer.fatalAt) ~= "number" then return end
-    local killed = fight.kills[killer.sourceGUID]
+    local kill = fight.kills[killer.sourceGUID]
+    local killed = kill and kill.at
     if not killed or killed + 1 > killer.fatalAt or death.time - killed > LINGER
         or (record.encounterID and record.encounterID ~= Stories.Reference(fight)) then return end
     local id = Stories.Reference(fight)
