@@ -40,6 +40,19 @@ for _, result in ipairs(readings) do
             if Contains(row, "Bram Ash") and Contains(row, "A Dispatch for Menethil") then joined = true; break end
         end
         Eq(joined, linked, "the named deed and quest item share a paragraph only inside the linked fight")
+        Eq(select(2, result.main:gsub("A Dispatch for Menethil", "")), 1,
+            "the main account names the undertaking once")
+        Eq(select(2, result.main:gsub("Saltspray Glen", "")), linked and 1 or 2,
+            "the landmark is named once per independent paragraph")
+        for _, reading in ipairs(result.readings) do
+            local item, handIn
+            for i, row in ipairs(reading.rows) do
+                if Contains(row, "I collected Dispatch") then item = i end
+                if Contains(row, "I turned in") then handIn = i end
+            end
+            Check(item and (result.turnedIn and handIn == item or not result.turnedIn and not handIn),
+                "only a recorded hand-in closes the item paragraph")
+        end
         Check(Contains(result.main, "Bram Ash") and Contains(result.main, "Mira Reed"),
             "the named deed and its recipient survive")
         Check(Contains(result.expanded, "Alder Moss") and Contains(result.expanded, "I grouped with Bram Ash."),

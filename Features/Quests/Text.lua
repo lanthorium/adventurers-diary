@@ -153,10 +153,6 @@ function Text.FinalQuestItem(entry, journey, record)
     if item == "" or title == "" then return end
     local place, location = ItemPlace(entry, journey, record, observation)
     local last = Text.LastQuestItem(item, change.need)
-    local template = place and (last and L["I collected the last %1$s I needed for “%2$s” %3$s.##zone"]
-        or L["I collected %1$s for “%2$s” %3$s.##zone"])
-        or (last and L["I collected the last %1$s I needed for “%2$s”."] or L["I collected %1$s for “%2$s”."])
-    local words = Fmt(template, item, title, place)
     local sources = {
         { record = record, fields = { "questID", "cycle", "t", "state", "title" } },
         { record = observation, collection = "changes", match = { index = change.index },
@@ -167,9 +163,21 @@ function Text.FinalQuestItem(entry, journey, record)
         sources[2].fields[11], sources[2].fields[12] = "$record.from", "$record.mapID"
         sources[3] = location
     end
-    return words, { Text.Narrative.Claim("quest.objectives-met", "recorded-final-item", record.t, words, sources,
-        { quest = record.questID, cycle = record.cycle, item = change.key,
-            map = place and record.mapID, subzone = place and record.subZone }) }
+    local function Reading(where)
+        local template = where and (last and L["I collected the last %1$s I needed for “%2$s” %3$s.##zone"]
+            or L["I collected %1$s for “%2$s” %3$s.##zone"])
+            or (last and L["I collected the last %1$s I needed for “%2$s”."] or L["I collected %1$s for “%2$s”."])
+        local words = Fmt(template, item, title, where)
+        local form = not where and place and "final-item-at-established-place" or "recorded-final-item"
+        return words, { Text.Narrative.Claim("quest.objectives-met", form, record.t, words, sources,
+            { quest = record.questID, cycle = record.cycle, item = change.key,
+                map = place and record.mapID, subzone = place and record.subZone }) }
+    end
+    local words, claims = Reading(place)
+    local stop = location and location.record
+    local scene = stop and stop.kind == "stop"
+        and { record = record, stop = stop, withoutPlace = Reading }
+    return words, claims, scene
 end
 
 function Text.UnfinishedQuestClaim(proof, words)
@@ -648,6 +656,30 @@ local function ApplyPassage(record, candidate, passage, sources)
     quest.handIn, quest.namedHandIn, quest.afterProgress = nil, nil, nil
 end
 
+local function ContinueAtItemStop(candidate, item, place)
+    local handIn, stop, objective = candidate.quest.record, item.stop, item.record
+    if handIn.title ~= objective.title or handIn.mapID ~= stop.mapID
+        or handIn.subZone ~= stop.subZone or handIn.t >= stop.to then return end
+    candidate.follow = function(previous)
+        if previous.questItem ~= objective or candidate.manuallyChosen or previous.manuallyChosen then return end
+        local evidence = previous.claims or {}
+        local collected = evidence[#evidence]
+        if not collected or collected.predicate ~= "quest.objectives-met"
+            or previous.text:sub(-#collected.words) ~= collected.words then return end
+        local ending = L["I turned in the quest there."]
+        local wording, unit = collected.words .. " " .. ending, {}
+        -- Keep the dependent sentences together when a later note is displayed.
+        local claims = {}
+        for i = 1, #evidence - 1 do claims[i] = evidence[i] end
+        claims[#claims + 1] = Text.Narrative.Claim(collected.predicate, collected.form, collected.at,
+            wording, collected.sources, collected.arguments, unit)
+        local concluded = QuestClaim(handIn, wording, "hand-in-at-established-place", place, unit)
+        for _, source in ipairs(collected.sources) do concluded.sources[#concluded.sources + 1] = source end
+        claims[#claims + 1] = concluded
+        return previous.text .. " " .. ending, "", nil, nil, claims
+    end
+end
+
 local function Episodes(entry, journey, add)
     for _, episode in ipairs(EpisodesOf(entry)) do
         local record = episode.current
@@ -709,9 +741,9 @@ local function Episodes(entry, journey, add)
         if not line and passage then line = passage.prose end
         if line and beat then
             local objectives = turnedIn and episode.metObjectives
-            local earlierItem, earlierItemClaims
+            local earlierItem, earlierItemClaims, itemScene
             if entry.kind == "day" and objectives and objectives.t < record.t and not finale then
-                earlierItem, earlierItemClaims = Text.FinalQuestItem(entry, journey, objectives)
+                earlierItem, earlierItemClaims, itemScene = Text.FinalQuestItem(entry, journey, objectives)
             end
             local chapterFrom = start and start.t or earlierStep and earlierStep.t
             if turnedIn and not finale then
@@ -922,6 +954,12 @@ local function Episodes(entry, journey, add)
             end
             if synced then ApplySyncedObjectives(candidate, synced) end
             ApplyPassage(record, candidate, passage, passageSources)
+            if itemScene and handInPlace and candidate.text == line and ns.Locale.Is("enUS")
+                and not (candidate.follow or candidate.people
+                or recipient or companionFact or witnessNames or guests or syncedEarlier or start or previousStep or arc
+                or passage or record.custom or record.customOf or record.inserted) then
+                ContinueAtItemStop(candidate, itemScene, handInPlace)
+            end
             add(Text.Story(candidate))
             if syncedEarlier then
                 local completion = { id = objectivesID, at = earlierObjectives.t, title = title,
@@ -932,6 +970,7 @@ local function Episodes(entry, journey, add)
                 local words = resumed or earlierItem or ObjectivesLine(title, objectivePlace)
                 local completion = { id = objectivesID,
                     at = objectives.t, title = title, text = words, priority = 52, objectiveCompletion = objectives,
+                    questItem = not (resumed or guestsAtEarlierCompletion) and itemScene and objectives,
                     chainMilestone = not (resumed or earlierItem or companionFact or witnessNames),
                     claims = resumedClaims or earlierItemClaims or objectives.title == rawTitle
                         and { QuestClaim(objectives, words, "recorded-objective-state", objectivePlace) } or nil,

@@ -462,7 +462,7 @@ local function Scenes(beats, details, detailClaims, owner)
             i = i + 1
         else
             local lines, afterSetup, members, seen, claims = {}, {}, {}, {}, {}
-            local lead, progress, last, mentionedFight = first.beat
+            local lead, progress, last, mentionedFight, openingStop = first.beat
             local laterFight = first.encounter and previousFight and first.encounter.id ~= previousFight.id
                 and first.encounter.started > previousFight.ended
             repeat
@@ -480,9 +480,18 @@ local function Scenes(beats, details, detailClaims, owner)
                     and (pair.directed and compose and not Protected(beat, owner)
                         or not pair.directed and not mentionedFight and (not previousFight or previousFight.id ~= event.scene))
                 local deathWords, deathClaim = DeathAfterPlace(event, last)
-                local words = deathWords or joined and pair.text or (compose and not mentionedFight and fact.opening)
+                local opening = compose and not mentionedFight and fact.opening
+                local words = deathWords or joined and pair.text or opening
                     or (fact.words and fact.words(mentionedFight, laterFight) or fact.text)
-                if deathClaim then
+                if joined and pair.directed or opening and words == opening then openingStop = fact.openingStop end
+                local item = fact.itemScene
+                local itemClaims
+                if item and openingStop == item.stop and not Protected(beat, owner) then
+                    words, itemClaims = item.withoutPlace()
+                end
+                if itemClaims then
+                    AddClaims(claims, itemClaims)
+                elseif deathClaim then
                     claims[#claims + 1] = deathClaim
                 elseif joined then
                     AddClaims(claims, pair.claims)
@@ -508,6 +517,7 @@ local function Scenes(beats, details, detailClaims, owner)
             end
             scene.fatal = first == last and first.fact.fatal or nil
             scene.objectiveCompletion = first == last and first.fact.objectiveCompletion or nil
+            scene.questItem = last.fact.itemScene and last.fact.itemScene.record
             scene.questProgress = progress and { id = progress.id, cycle = progress.cycle,
                 started = progress.started, afterSetup = table.concat(afterSetup, " ") }
             local focus = compose and first.fact.focus
