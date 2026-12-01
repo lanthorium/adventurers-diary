@@ -39,7 +39,7 @@ local result = Replay.Run(sanitized, root, root)
 Eq(#result.quests, 4, "the normal capture sees the same quest transitions")
 local passage = Replay.Markdown(result)
 Check(passage:find("I collected the last Dry Rope I needed for “Surveying the Ridge”", 1, true)
-    and passage:find("I turned in “Surveying the Ridge” at The Crossroads.", 1, true),
+    and passage:find("At The Crossroads, I turned in “Surveying the Ridge”. I reached level 11.", 1, true),
     "the normal Copy action uses approved names for both the item and the hand-in")
 Check(not pcall(Trace.Review, archive .. "\nreturn true", 2), "export never accepts executable SavedVariables")
 

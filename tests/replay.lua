@@ -42,9 +42,9 @@ Eq(result.quests[4].subZone, "The Crossroads", "the hand-in keeps its own observ
 Eq(result.quests[1].cycle, result.quests[4].cycle, "the same quest cycle closes")
 Check(#result.route > 0 and #result.outings == 1, "capture produced retained travel and a readable outing")
 local itemAction = "I collected the last Dry Rope I needed for “Surveying the Ridge” at Thorn Hill."
-local handIn = "I turned in “Surveying the Ridge” at The Crossroads."
+local handIn = "At The Crossroads, I turned in “Surveying the Ridge”. I reached level 11."
 Check(main:find(itemAction, 1, true) and main:find(handIn, 1, true),
-    "the native copy action describes the actual acquisition and the later hand-in")
+    "the native copy action describes the actual acquisition, the later hand-in, and the level-up")
 Check(details:find("I made progress on", 1, true) and not main:find("I made progress on", 1, true),
     "actual detail toggle exposes independent lower-priority prose")
 Eq(Replay.Markdown(Replay.Run(trace, root, root, T.mock)), main, "both inputs reproduce the same book")
