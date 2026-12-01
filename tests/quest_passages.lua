@@ -222,7 +222,10 @@ for _, contrast in ipairs({
 end
 
 T.Section("quest Copy attributes matching kills and keeps uncertain progress neutral")
-local function CombatOuting(actors, credited, creature, split)
+local function CombatOuting(actors, credited, creature, split, scenario)
+    scenario = scenario or kobolds
+    local label = scenario.target or "Kobold Vermin"
+    local format = scenario.bare and "%s" or QUEST_MONSTERS_KILLED or "%s slain: %d/%d"
     local at = ns.DayStart(mock.now) + T.DAY + 10 * 3600
     local stop = Stop(at)
     stop.mapID, stop.subZone = 1429, "Northshire Valley"
@@ -230,18 +233,29 @@ local function CombatOuting(actors, credited, creature, split)
     local ranges = ns.Sittings.List(journey)
     ranges[#ranges + 1] = { from = at, to = at + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
     journey.sittings = ns.Sittings.Lines(ranges)
-    mock.now, mock.mapID, selectedQuest = at, 1429, kobolds
-    local objective = { text = "Kobold Vermin slain: 0/10", type = "monster", numFulfilled = 0,
+    mock.now, mock.mapID, selectedQuest = at, 1429, scenario
+    local objective = { text = ns.Fmt(format, label, 0, 10), type = "monster", numFulfilled = 0,
         numRequired = 10, finished = false }
-    mock.quests = { { questID = kobolds.id, title = kobolds.title, objectives = { objective } } }
+    local objectives = { objective }
+    if scenario.second then
+        objectives[2] = { text = ns.Fmt(format, scenario.second, 0, 3), type = "monster", numFulfilled = 0,
+            numRequired = 3, finished = false }
+    end
+    mock.quests = { { questID = scenario.id, title = scenario.title, objectives = objectives } }
     ns.Fire("SD_WORLD_SETTLED")
     mock.now = at + 2
-    mock.fire("QUEST_ACCEPTED", 1, kobolds.id)
+    mock.fire("QUEST_ACCEPTED", 1, scenario.id)
     mock.now, mock.inCombat = at + 4, true
     mock.fire("PLAYER_REGEN_DISABLED")
     for i, actor in ipairs(actors) do
         mock.now = at + 4 + i
-        local enemy = ("Creature-0-0-0-0-%d-%012X"):format(creature or 6, i)
+        local npc = type(creature) == "table" and creature[i] or (creature or 6)
+        local enemy = ("Creature-0-0-0-0-%d-%012X"):format(npc, i)
+        if scenario.target then
+            local name = (scenario.killNames and scenario.killNames[i]) or scenario.killName or label
+            mock.SetUnit("target", { guid = enemy, name = { name }, isPlayer = false,
+                hostile = true, visible = true })
+        end
         mock.fire("PARTY_KILL", actor, enemy)
         mock.fire("PARTY_KILL", actor, enemy)
     end
@@ -250,14 +264,31 @@ local function CombatOuting(actors, credited, creature, split)
         mock.fire("PLAYER_REGEN_ENABLED")
     end
     mock.now = at + 12
-    objective.text = ("Kobold Vermin slain: %d/10"):format(credited)
+    objective.text = ns.Fmt(format, label, credited, 10)
     objective.numFulfilled, objective.finished = credited, credited == 10
+    if scenario.second then
+        objectives[2].text, objectives[2].numFulfilled = ns.Fmt(format, scenario.second, 1, 3), 1
+    end
     mock.fire("QUEST_LOG_UPDATE")
+    if scenario.closeQueued then
+        mock.inCombat = false
+        mock.fire("PLAYER_REGEN_ENABLED")
+    end
     mock.RunTimers()
     mock.now, mock.inCombat = at + 17, false
     mock.fire("PLAYER_REGEN_ENABLED")
-    HandIn(kobolds, "71139", report)
+    if scenario.turnInLater then
+        at = at + T.DAY
+        local returnStop = Stop(at)
+        returnStop.mapID, returnStop.subZone = stop.mapID, stop.subZone
+        journey.segments[#journey.segments + 1] = returnStop
+        ranges[#ranges + 1] = { from = at, to = at + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+        journey.sittings = ns.Sittings.Lines(ranges)
+        mock.now = at + 30
+    end
+    HandIn(scenario, "71139", report)
     mock.quests = {}
+    if scenario.target then mock.SetUnit("target", nil) end
     -- Copy can include the other days from the same adventure.
     local account = Copy(at)
     return account:match(".*\n\n([^\n]+)$") or account, at
@@ -307,3 +338,69 @@ for _, fallback in ipairs({
     Check(Has(fallback, kobolds.words) and not Has(fallback, "I brought down"),
         "missing, wrong-creature, late or invisible party evidence preserves the neutral hand-in: " .. fallback)
 end
+
+T.Section("any quest can use an exact combat objective without a research entry")
+mock.SetUnit("party1", T.F.Like(T.F.FRIEND, { visible = true }))
+local wolves = { id = 990011, title = "A Wolf Hunt", target = "Forest Wolf" }
+local previousFormat = QUEST_MONSTERS_KILLED
+_G.QUEST_MONSTERS_KILLED = "%2$d/%3$d: %1$s"
+local wolfCopy, wolfAt = CombatOuting({ owner, owner, other }, 3, 80, false, wolves)
+Check(Has(wolfCopy, "I’d brought down two Forest Wolves") and Has(wolfCopy, "My party had brought down one Forest Wolf"),
+    "unlisted quest Copy tells who earned the exact progress: " .. wolfCopy)
+Check(Has(wolfCopy, "A Wolf Hunt") and Has(wolfCopy, "Marshal McBride"),
+    "the hand-in is still in the attributed account: " .. wolfCopy)
+local wolfProof = journey.questObjectiveObservations[#journey.questObjectiveObservations]
+Check(wolfProof and wolfProof.changes[1].combat and wolfProof.changes[1].combat.npc == 80,
+    "generic attribution is stored on the matching objective change")
+local wolfRef = ns.History.Ref(wolfProof, "questObjectiveObservations")
+mock.now = wolfAt + 600 + ns.Sittings.GAP + 121
+Diary.BookText.Settle(mock.now)
+local wolfClaim
+for _, edition in pairs(Book.Editions(owner)) do
+    for _, part in ipairs(edition.parts) do
+        for _, block in ipairs(part.blocks) do
+            if block.text == wolfCopy then
+                for _, claim in ipairs(block.claims or {}) do
+                    if claim.predicate == "quest.combat" then wolfClaim = claim end
+                end
+            end
+        end
+    end
+end
+Check(wolfClaim and wolfClaim.sources[2] and wolfClaim.sources[2].ref == wolfRef
+    and wolfClaim.sources[2].match.index == 1,
+    "the settled generic paragraph binds its objective change as evidence")
+Check(Has(Copy(wolfAt), wolfCopy), "the generic attribution survives settling")
+
+local scouts = { id = 990012, title = "The Crossing", target = "Forest Wolf", second = "Riverpaw Scout",
+    killNames = { "Forest Wolf", "Riverpaw Scout" } }
+scouts.closeQueued = true
+local two = CombatOuting({ owner, other }, 1, { 80, 82 }, false, scouts)
+Check(Has(two, "I’d brought down one Forest Wolf for the quest. My party had brought down one Riverpaw Scout."),
+    "distinct objectives keep their own credit when a read queued in combat settles at its end: " .. two)
+scouts.closeQueued = nil
+local laterWolves = { id = 990013, title = "The Valley Hunt", target = "Forest Wolf", turnInLater = true }
+local returned = CombatOuting({ owner }, 1, 80, false, laterWolves)
+Check(Has(returned, "The Valley Hunt") and Has(returned, "I’d brought down one Forest Wolf for the quest."),
+    "a later outing can recount exact combat from the same quest attempt: " .. returned)
+scouts.second, scouts.killNames = "Forest Wolf", nil
+local duplicate = CombatOuting({ owner }, 1, 80, false, scouts)
+Check(Has(duplicate, "The Crossing") and not Has(duplicate, "brought down"),
+    "a single kill cannot identify two indistinguishable objectives: " .. duplicate)
+
+wolves.killName = "Forest Lurker"
+local wrongName = CombatOuting({ owner }, 1, 81, false, wolves)
+wolves.killName = nil
+local ambiguous = CombatOuting({ owner, other }, 2, { 80, 81 }, false, wolves)
+local unequal = CombatOuting({ owner }, 2, 80, false, wolves)
+wolves.bare = true
+local bare = CombatOuting({ owner }, 1, 80, false, wolves)
+for _, fallback in ipairs({ wrongName, ambiguous, unequal, bare }) do
+    Check(Has(fallback, "A Wolf Hunt") and not Has(fallback, "brought down"),
+        "an unproven kill objective preserves the neutral hand-in: " .. fallback)
+end
+_G.QUEST_MONSTERS_KILLED = previousFormat
+local knownKobolds = T.F.Like(kobolds, { target = "Kobold Vermin" })
+local impostor = CombatOuting({ owner }, 1, 80, false, knownKobolds)
+Check(Has(impostor, kobolds.words) and not Has(impostor, "brought down"),
+    "a generic same-name match cannot override a verified catalogue creature: " .. impostor)

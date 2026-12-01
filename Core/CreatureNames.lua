@@ -27,6 +27,18 @@ ns.CreatureNames = CreatureNames
 local Journey = ns.Journey
 
 local NAMES = { days = 3, most = 60 }
+local DIRECT_UNITS = { "target", "focus", "mouseover", "softinteract",
+    "boss1", "boss2", "boss3", "boss4", "boss5",
+    "party1target", "party2target", "party3target", "party4target" }
+
+function CreatureNames.UnitForGUID(guid)
+    if type(guid) ~= "string" then return end
+    local function Match(unit)
+        if unit and ns.Plain(UnitGUID(unit)) == guid then return unit end
+    end
+    local token = UnitTokenFromGUID and ns.Plain(UnitTokenFromGUID(guid))
+    return Match(token) or ns.Units.Each(DIRECT_UNITS, Match) or ns.Units.Each(ns.Units.Plates, Match)
+end
 
 -- Whether `long` is `name` with words tacked on.
 local function Surnamed(long, name)

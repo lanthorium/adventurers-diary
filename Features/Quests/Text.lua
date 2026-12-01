@@ -702,6 +702,50 @@ local function ApplyPassage(record, candidate, passage, sources, combat)
     quest.handIn, quest.namedHandIn, quest.afterProgress = nil, nil, nil
 end
 
+local function DescribeCombat(candidate, entry, record)
+    if not (candidate.text and entry.kind == "day" and record.state == "turnedIn") then return end
+    local combat = ns.QuestPassages.RecordedCombat(entry.me or ns.ownGUID, record)
+    if not (combat and combat[1]) then return end
+
+    local function Number(n)
+        return n == 1 and L["one"] or Text.WORDS[n] or tostring(n)
+    end
+    local function Targets(n, name)
+        return Text.Count(Number(n), n == 1 and name or Text.Plural(name))
+    end
+
+    local own, party = {}, {}
+    local sources = { { record = record, fields = { "questID", "cycle", "state", "t", "title", "gameBuild" } } }
+    for _, target in ipairs(combat) do
+        local name = Text.Written(target.name)
+        if name ~= "" then
+            if target.own > 0 then own[#own + 1] = Targets(target.own, name) end
+            if target.party > 0 then party[#party + 1] = Targets(target.party, name) end
+            for _, source in ipairs(target.sources) do sources[#sources + 1] = source end
+        end
+    end
+    if not (own[1] or party[1]) then return end
+    local words
+    if own[1] and party[1] then
+        words = Fmt(L["I’d brought down %1$s for the quest. My party had brought down %2$s."],
+            Text.List(own), Text.List(party))
+    elseif own[1] then
+        words = Fmt(L["I’d brought down %s for the quest."], Text.List(own))
+    else
+        words = Fmt(L["My party had brought down %s for the quest."], Text.List(party))
+    end
+    local claim = Text.Narrative.Claim("quest.combat", "recorded-killing-blows", record.t, words, sources,
+        { quest = record.questID, cycle = record.cycle })
+    candidate.text = candidate.text .. " " .. words
+    candidate.claims = candidate.claims or {}
+    candidate.claims[#candidate.claims + 1] = claim
+    candidate.automatic, candidate.priority = true, math.max(candidate.priority, 56)
+    candidate.routineTurnIn, candidate.supporting, candidate.finaleScene = nil, nil, nil
+    candidate.join, candidate.compose, candidate.follow = nil, nil, nil
+    local quest = candidate.quest
+    quest.handIn, quest.namedHandIn, quest.afterProgress, quest.stopLead, quest.withoutPlace = nil, nil, nil, nil, nil
+end
+
 local function ContinueAtItemStop(candidate, item, place)
     local handIn, stop, objective = candidate.quest.record, item.stop, item.record
     if handIn.title ~= objective.title or handIn.mapID ~= stop.mapID
@@ -1031,6 +1075,7 @@ local function Episodes(entry, journey, add)
                 candidate.sources[#candidate.sources + 1] = retries
                 candidate.sourceClaims[#candidate.sources] = { retryClaim }
             end
+            if not passageCombat then DescribeCombat(candidate, entry, record) end
             add(Text.Story(candidate))
             if syncedEarlier then
                 local completion = { id = objectivesID, at = earlierObjectives.t, title = title,

@@ -32,6 +32,12 @@ function Stories.Current()
     end
 end
 
+-- A quest read queued during combat can settle just after combat ends.
+function Stories.RecentlyClosed(fight)
+    return fight and fight == last and not active and fight.journey == Live()
+        and fight.place == Place(ns.Where()) and Clock() - fight.closedAt <= 1
+end
+
 function Stories.Reference(fight)
     if not fight or fight.journey ~= Live() or fight.discarded then return end
     if not fight.saved then fight.saved = Stories.Store(fight) end
@@ -115,23 +121,33 @@ ns.On("PARTY_KILL", function(_, actor, victim)
     if (fight.killCount or 0) >= 32 then fight.killsCapped = true; return end
     fight.killCount = (fight.killCount or 0) + 1
     local own = actor == ns.ownGUID
-    fight.kills[victim] = { at = ns.Now(), npc = npc, order = fight.killCount, own = own,
+    local unit = ns.CreatureNames.UnitForGUID(victim)
+    local name = unit and ns.Plain(UnitName(unit)) or ns.CreatureNames.Of(fight.journey, npc)
+    if name == UNKNOWNOBJECT or name == UNKNOWN then name = nil end
+    fight.kills[victim] = { at = ns.Now(), npc = npc, name = ns.Diary.Clean(name, 120), order = fight.killCount, own = own,
         party = not own and ns.Group.VisibleParty()[actor] ~= nil }
 end)
 
 -- Compare event order within one live fight. Several callbacks and a quest
 -- read can use the same second, so wall-clock timestamps alone cannot join them.
-function Stories.QuestKills(fight, first, npc, count)
+function Stories.QuestKills(fight, first, target, count)
     if fight.killsCapped then return end
-    local own, party = 0, 0
+    local byName = type(target) == "function"
+    local own, party, npc, name = 0, 0
     for _, kill in pairs(fight.kills) do
-        if kill.order > first and kill.npc == npc then
-            if kill.own then own = own + 1
-            elseif kill.party then party = party + 1
-            else return end
+        if kill.order > first then
+            if byName and not kill.name then return end
+            local matches = byName and target(kill.name) or kill.npc == target
+            if matches then
+                if npc and (npc ~= kill.npc or byName and name ~= kill.name) then return end
+                npc, name = kill.npc, kill.name
+                if kill.own then own = own + 1
+                elseif kill.party then party = party + 1
+                else return end
+            end
         end
     end
-    if own + party == count then return own, party end
+    if own + party == count then return own, party, npc, name end
 end
 
 ns.On("SD_DEATH_RECAP", function(_, death, killer)

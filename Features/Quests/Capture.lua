@@ -1,6 +1,6 @@
 -- Acceptance and turn-in are direct signals. The readable own log can
--- support progress and a failed-state transition. It cannot explain a
--- missing quest or tell how an objective was advanced.
+-- support progress and a failed-state transition. Exact combat receipts
+-- can attribute some kill progress to the adventurer or their party.
 local _, ns = ...
 local Journey, Quests = ns.Journey, ns.Quests
 local LOG_LIMIT, OBJECTIVE_LIMIT = 128, 8
@@ -39,6 +39,7 @@ local function Objective(value)
         or #label == 0 or #label > 256 or type(done) ~= "boolean" then return end
     local have, need = Nonnegative(objective.numFulfilled), Nonnegative(objective.numRequired)
     if (have == nil) ~= (need == nil) or (have and have > need) then return end
+    local display = label
     if have and need > 0 then
         if done ~= (have == need) then return end
         -- Only strip a displayed counter agreeing with the structured
@@ -47,16 +48,19 @@ local function Objective(value)
         label = label:gsub("%s*:?%s*" .. counter .. "%s*$", ""):gsub("^%s*" .. counter .. "%s*:?%s*", "")
     end
     if label == "" then return end
-    return { kind = kind, key = label, have = have, need = need, done = done }
+    return { kind = kind, key = label, have = have, need = need, done = done }, display
 end
 
 local function Objectives(questID)
     local Q = C_QuestLog
     local source = Q and Read(Q.GetQuestObjectives, questID)
     if type(source) ~= "table" or #source < 1 or #source > OBJECTIVE_LIMIT then return end
-    local snapshot = {}
-    for i = 1, #source do snapshot[i] = Objective(source[i]) or {} end
-    return snapshot
+    local snapshot, displays = {}, {}
+    for i = 1, #source do
+        local objective, display = Objective(source[i])
+        snapshot[i], displays[i] = objective or {}, display
+    end
+    return snapshot, displays
 end
 
 local function ReadLog()
@@ -189,6 +193,61 @@ local function TakeRewardNPC(j, quest, now)
         and currentQuest == quest and currentNPC == dialog.guid then return dialog end
 end
 
+local function Caption(text)
+    return (text:gsub(" ", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
+
+local function MonsterTemplate()
+    local template = ns.Plain(QUEST_MONSTERS_KILLED)
+    if type(template) == "string" and template ~= "" then return template end
+    local locale = GetLocale and GetLocale() or "enUS"
+    if locale == "enUS" or locale == "enGB" then return "%s slain: %d/%d" end
+end
+
+local function MatchMonster(template, display, current, name)
+    local ok, words = pcall(ns.Fmt, template, name, current.have, current.need)
+    return ok and Caption(words) == Caption(display)
+end
+
+local function MatchCombat(j, id, fight, first, detail, snapshot, displays)
+    local build = tonumber(GetBuildInfo and select(2, GetBuildInfo()))
+    if not build then return end
+
+    local proofs, template = {}, MonsterTemplate()
+    local objective = ns.QuestPassages.CombatObjective(id, build)
+    for _, change in ipairs(detail.changes) do
+        if template and change.kind == "monster" and change.from and change.to and change.to > change.from then
+            local index = change.index
+            local function Matches(name)
+                if not MatchMonster(template, displays[index], snapshot[index], name) then return false end
+                for other, objective in ipairs(snapshot) do
+                    if other ~= index and objective.kind == "monster" and objective.need and objective.need > 0
+                        and MatchMonster(template, displays[other], objective, name) then return false end
+                end
+                return true
+            end
+            local own, party, npc, name = ns.CombatStories.QuestKills(fight, first, Matches, change.to - change.from)
+            local known = objective and objective.index == index and objective.count == change.need
+            if npc and (not known or objective.npc == npc) then
+                proofs[change] = { own = own, party = party, npc = npc, name = name, build = build }
+            end
+        end
+    end
+
+    local catalogProof
+    local change = objective and ns.QuestPassages.CombatChange(detail, objective)
+    if change then
+        local own, party = ns.CombatStories.QuestKills(fight, first, objective.npc, change.to - change.from)
+        if own then catalogProof = { own = own, party = party, npc = objective.npc, build = build } end
+    end
+    if not (catalogProof or next(proofs)) then return end
+    local encounter = detail.encounter or ns.CombatStories.Reference(fight)
+    if not encounter then return end
+    detail.encounter, detail.combat = encounter, catalogProof
+    for changed, proof in pairs(proofs) do changed.combat = proof end
+    Journey.Revise(j, "questObjectiveObservations", detail)
+end
+
 local function Scan(j, fight)
     EnsureActive(j)
     local now, entries, complete = ns.Now(), ReadLog()
@@ -198,25 +257,17 @@ local function Scan(j, fight)
         local cycle = j.openQuests and j.openQuests[entry.id]
         local prior = readings[entry.id]
         ObserveFailure(j, entry.id, now, entry.title)
-        local snapshot = Objectives(entry.id)
+        local snapshot, displays = Objectives(entry.id)
         Quests.RememberBrief(j, entry.id, nil, nil, snapshot)
         local record, detail = Quests.Observe(j, entry.id, now, entry.title, snapshot)
-        -- Two comparable readings in the same fight establish timing, but
-        -- the quest log cannot identify what earned the credit.
-        if fight and prior and prior.fight == fight and cycle == prior.cycle then
-            if record then record.encounter = ns.CombatStories.Reference(fight) end
+        if fight and prior and prior.fight == fight and cycle == prior.cycle and (record or detail) then
+            -- A late read can corroborate an exact kill receipt. Its ordinary
+            -- progress still belongs after the fight in the diary.
+            local encounter = not fight.ended and ns.CombatStories.Reference(fight) or nil
+            if record then record.encounter = encounter end
             if detail then
-                detail.encounter = ns.CombatStories.Reference(fight)
-                local build = tonumber(GetBuildInfo and select(2, GetBuildInfo()))
-                local objective = ns.QuestPassages.CombatObjective(entry.id, build)
-                local change = objective and ns.QuestPassages.CombatChange(detail, objective)
-                if change and detail.encounter then
-                    local own, party = ns.CombatStories.QuestKills(fight, prior.kills, objective.npc, change.to - change.from)
-                    if own then
-                        detail.combat = { own = own, party = party, npc = objective.npc, build = build }
-                        Journey.Revise(j, "questObjectiveObservations", detail)
-                    end
-                end
+                detail.encounter = encounter
+                MatchCombat(j, entry.id, fight, prior.kills, detail, snapshot, displays)
             end
         end
         readings[entry.id] = fight and {
@@ -306,8 +357,9 @@ ns.On("QUEST_LOG_UPDATE", function()
         if queued ~= ticket then return end
         queued = nil
         if Journey.Kept() == j then
-            local current = ns.CombatStories.Current()
-            Scan(j, ticket.fight == current and current or nil)
+            local fight = ticket.fight
+            local sameFight = fight and (fight == ns.CombatStories.Current() or ns.CombatStories.RecentlyClosed(fight))
+            Scan(j, sameFight and fight or nil)
         end
     end)
 end)

@@ -3,8 +3,8 @@
 local _, ns = ...
 local History = ns.CreatureHistory
 
+local FindUnit = ns.CreatureNames.UnitForGUID
 local BOSS_UNITS = { "boss1", "boss2", "boss3", "boss4", "boss5" }
-local DIRECT_UNITS = { "target", "focus", "mouseover", "softinteract" }
 local LOOT_WINDOW, RECEIPT_TAIL = 120, 2
 local bossUnits = setmetatable({}, { __mode = "k" })
 local lootWindow, seenLines = nil, {}
@@ -17,14 +17,6 @@ end
 local function Name(value)
     local plain = ns.Plain(value)
     if type(plain) == "string" and plain ~= "" and plain ~= UNKNOWNOBJECT then return plain end
-end
-
-local function FindUnit(source)
-    local function Match(unit)
-        if ns.Plain(UnitGUID(unit)) == source then return unit end
-    end
-    return ns.Units.Each(DIRECT_UNITS, Match) or ns.Units.Each(BOSS_UNITS, Match)
-        or ns.Units.Each(ns.Units.Plates, Match)
 end
 
 local function Creature(npcID, unit)

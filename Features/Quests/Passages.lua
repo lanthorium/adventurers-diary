@@ -113,6 +113,49 @@ local function CombatActivity(owner, anchor, from, objective, sources)
     return { own = own, party = party, words = objective.words }
 end
 
+local function Tally(value)
+    return type(value) == "number" and value >= 0 and value % 1 == 0
+end
+
+function Passages.RecordedCombat(owner, anchor)
+    if not (anchor.state == "turnedIn" and anchor.gameBuild and Observed(owner, anchor)) then return end
+    local from = anchor.acceptedAt or 0
+    local targets, progress, ordered = {}, {}, {}
+    local journey = ns.Journey.For(owner)
+    for _, detail in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", from, anchor.t)) do
+        if detail.questID == anchor.questID and detail.cycle == anchor.cycle
+            and type(detail.from) == "number" and detail.from >= from and detail.from <= detail.t
+            and ns.JourneyID(detail.encounter) and Observed(owner, detail) then
+            for _, change in ipairs(detail.changes or {}) do
+                local proof = change.combat
+                if type(proof) == "table" and proof.build == anchor.gameBuild
+                    and type(proof.name) == "string" and proof.name ~= "" and Tally(proof.npc) and proof.npc > 0
+                    and change.kind == "monster" and Tally(change.index) and Tally(change.need)
+                    and Tally(change.from) and Tally(change.to) and change.to > change.from and change.to <= change.need
+                    and change.from >= (progress[change.index] or 0)
+                    and Tally(proof.own) and Tally(proof.party) and proof.own + proof.party == change.to - change.from then
+                    local target = targets[proof.npc]
+                    if not target then
+                        target = { name = proof.name, own = 0, party = 0, sources = {} }
+                        targets[proof.npc], ordered[#ordered + 1] = target, target
+                    end
+                    if target.name == proof.name then
+                        target.own, target.party = target.own + proof.own, target.party + proof.party
+                        target.sources[#target.sources + 1] = {
+                            record = detail, collection = "changes", match = { index = change.index },
+                            fields = { "$record.questID", "$record.cycle", "$record.t", "$record.from", "$record.encounter",
+                                "kind", "from", "to", "need", "combat.npc", "combat.name", "combat.build",
+                                "combat.own", "combat.party" },
+                        }
+                        progress[change.index] = change.to
+                    end
+                end
+            end
+        end
+    end
+    return ordered
+end
+
 function Passages.Research(kind, id)
     if not ns.QuestResearchData and ns.LoadQuestResearch then
         ns.QuestResearchData = ns.LoadQuestResearch()
@@ -135,7 +178,7 @@ function Passages.Select(owner, anchor, from)
             and Match(passage.excluded, false, owner, anchor, data.quests, cache, sources)
             and Match(passage.knowledge, true, owner, anchor, data.quests, cache, sources) then
             local combat = from and quest.combat and passage.combatEnding
-                and CombatActivity(owner, anchor, math.max(from, anchor.acceptedAt or from), quest.combat, sources)
+                and CombatActivity(owner, anchor, anchor.acceptedAt or 0, quest.combat, sources)
             return passage, sources, quest.title, combat
         end
     end
