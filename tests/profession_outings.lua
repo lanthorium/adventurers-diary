@@ -68,12 +68,13 @@ mock.now = craftDay + 4
 local mixed, ore, vein = StartGather(skills[1], 51)
 mock.loot = { { link = ore, sources = { vein, 1 } } }
 mock.fire("LOOT_READY", true)
+Receipt(ore, 450)
 local other = "Creature-0-1-1412-9-1800-000000001"
 mock.loot[1].sources = { vein, 1, other, 1 }
 mock.fire("LOOT_OPENED", true, false)
 Receipt(ore, 451)
 mock.fire("LOOT_CLOSED")
-Eq(#mixed.yield, 0, "OPENED can rule out a slot initially attributed to the vein")
+Eq(#mixed.yield, 0, "OPENED can rule out the source of a receipt seen before it")
 mock.now = mock.now + 5
 local closed, _, source = StartGather(skills[1], 52)
 mock.loot = { { link = ore, sources = { source, 1 } } }

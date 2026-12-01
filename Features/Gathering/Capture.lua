@@ -176,7 +176,8 @@ local function Start(j, cast, id, target)
         end
         if before then Attach(before, a, true) end
     end
-    pending, loot = a, nil
+    pending = a
+    if loot and not loot.closed then loot = nil end
     return a
 end
 
@@ -360,6 +361,7 @@ local function ItemQuality(id, link, quality)
 end
 
 local function ReconcileHarvest(a, id, item)
+    if not (a.opened or a.closed) then return end
     local offer = a.offers[id]
     if not offer then return end
     local amount = math.min(offer.count, item.received) - item.total
@@ -374,18 +376,28 @@ local function ReconcileHarvest(a, id, item)
     return true
 end
 
+local function ReconcileHarvestReceipts(a)
+    local changed
+    for id, item in pairs(a.receipts) do
+        changed = ReconcileHarvest(a, id, item) or changed
+    end
+    if changed and a.record then FlushReceipts(a) end
+end
+
 local function Snapshot(opened)
     local a = pending
     if not (a and a.sourceGUID and Live() == a.j and GetNumLootItems and GetLootSourceInfo and GetLootSlotLink) then return end
     local now = ns.Now()
     if a.closed or a.lootInvalid or (a.outcome and a.outcome ~= "gathered") then return end
-    if a.completed then
+    if loot == a then
+        if now - a.ready > LOOT_WAIT then return end
+    elseif a.completed then
         if now - a.completed > LOOT_READY then return end
     elseif now - a.t > CAST_TIMEOUT then
         return
     end
-    -- READY can show only part of the window. Keep each verified slot once
-    -- and let OPENED fill the rest without losing receipts already counted.
+    -- READY can show only part of the window. Hold early receipts until
+    -- OPENED can confirm or contradict their source.
     local slots, unrelated = a.lootSlots or {}, a.unrelatedLoot or {}
     a.lootSlots, a.unrelatedLoot = slots, unrelated
     local offered, unreadable = {}, {}
@@ -423,11 +435,7 @@ local function Snapshot(opened)
     a.offers, a.opened = offered, a.opened or opened
     if not a.receipts then a.receipts, a.ready = {}, now end
     loot = a
-    local changed
-    for id, item in pairs(a.receipts) do
-        changed = ReconcileHarvest(a, id, item) or changed
-    end
-    if changed and a.record then FlushReceipts(a) end
+    if a.opened then ReconcileHarvestReceipts(a) end
 end
 
 -- Ordinary outdoor looting does not have a spellcast to anchor it. Take
@@ -544,7 +552,10 @@ ns.On("LOOT_CLOSED", function()
     fishingUntil = nil
     if harvestLoot and harvestLoot.open then harvestLoot = nil end
     DiscardProvisionalLoot()
-    if loot then loot.closed = now end
+    if loot and not loot.closed then
+        loot.closed = now
+        if loot.j == Live() then ReconcileHarvestReceipts(loot) end
+    end
     if worldLoot then
         if worldLoot.deferred and worldLoot.j == Live() then
             for id, item in pairs(worldLoot.receipts) do
@@ -633,7 +644,7 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, player, line)
         if not line then
             -- With no readable ID, keep one provisional receipt until its
             -- slot appears, or accept a receipt against known capacity.
-            if wanted and item.total >= wanted.count or not wanted and item.received then return end
+            if item.received and (not wanted or item.received >= wanted.count) then return end
         end
         if not AcceptOwnReceipt(line, now) then return end
         item.received = (item.received or 0) + quantity

@@ -765,3 +765,32 @@ local giftTrade = ns._test.LatestInteraction(recipient.guid, "trade")
 ns.History.EraseRevision(ns.ownGUID, ns.History.TradeLineRef(giftTrade, "given", 1))
 Eq(OutingEpisode(matchingWear.t, matchingWear.t + 1, { matchingWear }), nil,
     "erasing the accepted trade item removes the story that depended on it")
+
+Section("a late recipe confirmation can fill in missing profession metadata")
+Step(60)
+local beforeMetadata, observedLearning = Count(), mock.now
+mock.fire("NEW_RECIPE_LEARNED", 77753)
+Step(0.5)
+Step(0.5)
+local fallback = Last()
+Check(Count() == beforeMetadata + 1 and fallback.recipeID == 77753 and not fallback.profession,
+    "the first confirmation saves one recipe before its metadata is readable")
+recipes[77753] = { itemID = 90072, name = "Minor Elixir", skill = "Alchemy", id = 171 }
+mock.fire("LEARNED_SPELL_IN_SKILL_LINE", 77753, 171, false)
+Eq(Count(), beforeMetadata + 1, "the second confirmation still describes one lesson")
+Eq(fallback.profession, "Alchemy", "the existing record receives the readable profession")
+Eq(fallback.skillLine, 171, "the existing record receives the readable skill line")
+Eq(fallback.t, observedLearning, "the original learning time is retained")
+
+Section("logout saves confirmed craft receipts still waiting for a matching result")
+Step(60)
+local beforeLogout = Count()
+local result = Link(90073, "Minor Elixir")
+mock.fire("CHAT_MSG_LOOT", "You create: " .. result .. "x3.")
+Craft(90073, result, 1, nil, { operationID = 887 })
+Eq(Count(), beforeLogout + 1, "the unmatched part is still pending when logout begins")
+Eq(Last().quantity, 1, "only the native result is recorded so far")
+mock.fire("PLAYER_LOGOUT")
+Eq(Last().quantity, 3, "logout preserves just the unmatched part of the confirmed receipt")
+Step(3)
+Eq(Last().quantity, 3, "the receipt timer cannot write the same units after logout")

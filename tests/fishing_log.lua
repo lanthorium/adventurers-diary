@@ -577,3 +577,119 @@ quiet[2].first = true
 reading = Read(quiet, at - 5, at + 145)
 Has(reading, "I fished at Stonewater Pier. I caught my first recorded Raw Longjaw Mud Snapper.",
     "a first catch adds to the visit without displacing its place and activity")
+
+Section("a verified fishing window can receive loot before it exposes the item or count")
+_G.IsFishingLoot = function() return true end
+for i, missing in ipairs({ "link", "count" }) do
+    Step(10)
+    mock.subZone = i == 1 and "Willow Bank" or "South Pier"
+    local beforeIncomplete = #list
+    StartCast()
+    mock.loot = { { link = rare, sources = { pool, 1 } } }
+    if missing == "link" then mock.loot[1].link = mock.secret(rare)
+    else mock.loot[1].sources[2] = mock.secret(1) end
+    mock.fire("LOOT_READY", true)
+    LootLine(nil, 645 + i, rare)
+    Eq(#list, beforeIncomplete, "the incomplete snapshot proves no catch")
+    if missing == "count" then
+        mock.fire("LOOT_SLOT_CLEARED", 1)
+        Eq(#list, beforeIncomplete, "clearing a slot with an unreadable count still proves no catch")
+    end
+    mock.loot = { { link = rare, sources = { pool, 1 } } }
+    mock.fire("LOOT_OPENED", true, false)
+    if missing == "link" then
+        Eq(#list, beforeIncomplete, "the completed offer still needs a cleared slot")
+        mock.fire("LOOT_SLOT_CLEARED", 1)
+    end
+    mock.fire("LOOT_CLOSED")
+    Eq(#list, beforeIncomplete + 1, "the verified catch survives the initially unreadable " .. missing)
+    Eq(list[#list].quantity, 1, "the catch uses only the cleared quantity")
+end
+
+Section("an incomplete fishing slot keeps its readable item and source")
+Step(10)
+mock.subZone = "Alder Bank"
+local beforeConflict = #list
+StartCast()
+mock.loot = { { link = rare, sources = { pool, mock.secret(1) } } }
+mock.fire("LOOT_READY", true)
+LootLine(nil, 652)
+mock.loot = { { link = fish, sources = { pool, 1 } } }
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeConflict, "an unreadable count cannot erase a contradictory item")
+Step(10)
+StartCast()
+mock.loot = { { link = mock.secret(rare), sources = { pool, 1 } } }
+mock.fire("LOOT_READY", true)
+LootLine(nil, 653, rare)
+mock.loot = { { link = rare, sources = { "GameObject-0-1-1412-9-180662-000000009", 1 } } }
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeConflict, "an unreadable link cannot erase a contradictory source")
+Step(10)
+StartCast()
+mock.loot = { { link = mock.secret(rare), sources = { "Creature-0-1-1412-9-180662-000000009", 1 } } }
+mock.fire("LOOT_READY", true)
+LootLine(nil, 654, rare)
+_G.GetLootSlotInfo = function() return nil, "Sunken Keepsake", 1 end
+mock.loot = { { link = rare, sources = {} } }
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+LootLine(nil, 654, rare)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeConflict, "a later unreadable source cannot override a known corpse")
+_G.GetLootSlotInfo = nil
+Step(10)
+CastReady(nil, pool, 1, rare)
+mock.loot = { { link = mock.secret(rare), sources = { "GameObject-0-1-1412-9-180662-000000009", 1 } } }
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+LootLine(nil, 655, rare)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeConflict, "a later unreadable link cannot hide a contradictory source")
+_G.IsFishingLoot = nil
+
+Section("an unrelated chest can close during an eligible fishing cast")
+Step(10)
+mock.subZone = "Rushes"
+local beforeChest, beforeBobber = #ns.Gathering.List(journey), #list
+local activeCast = "Cast-fishing-around-chest"
+mock.fire("UNIT_SPELLCAST_CHANNEL_START", "player", activeCast, 7620)
+mock.loot = { { link = rare, sources = { pool, 1 } } }
+mock.fire("LOOT_READY", true)
+mock.fire("LOOT_OPENED", true, false)
+LootLine(nil, 648, rare)
+mock.fire("LOOT_CLOSED")
+Eq(#ns.Gathering.List(journey), beforeChest + 1, "the chest keeps its outdoor loot")
+mock.fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", activeCast, 7620)
+mock.loot = { { link = fish, sources = { bobber, 1 } } }
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+LootLine(nil, 649)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeBobber + 1, "the original cast can still land its verified catch")
+
+Section("the next fishing cast preserves a verified closed window's receipt grace")
+Step(10)
+mock.subZone = "Heather Bank"
+local beforeTail = #list
+Cast()
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+Step(1)
+mock.subZone = "East Pier"
+StartCast()
+LootLine(nil, 650)
+Eq(#list, beforeTail + 1, "the first cast's late receipt is retained after the next cast starts")
+Eq(list[#list].subZone, "Heather Bank", "the prior cast supplies the location")
+mock.loot = { { link = fish, sources = { bobber, 1 } } }
+mock.fire("LOOT_OPENED", true, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+LootLine(nil, 650)
+Eq(#list, beforeTail + 1, "a replay cannot fund the next cast")
+LootLine(nil, 651)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeTail + 2, "the new cast has its own catch")

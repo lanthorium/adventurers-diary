@@ -198,7 +198,14 @@ function Work.Add(j, rec, where, batch)
     end
     if kind == "learn" then
         for _, old in ipairs(list) do
-            if old.kind == "learn" and old.recipeID == rec.recipeID then return old end
+            if old.kind == "learn" and old.recipeID == rec.recipeID then
+                local changed
+                for _, key in ipairs({ "profession", "skillLine", "recipeName", "name" }) do
+                    if not old[key] and rec[key] then old[key], changed = rec[key], true end
+                end
+                if changed then Journey.Revise(j, LIST, old) end
+                return old
+            end
         end
     elseif kind == "craft" or kind == "fish" then
         if last and last.kind == kind and last.itemID == rec.itemID and last.recipeID == rec.recipeID
