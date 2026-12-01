@@ -298,6 +298,14 @@ local function Details(archive)
     archive.details = details
     archive.date:SetText(row and Format.DayMonth(row.day, archive.now) or "")
     archive.destination:SetText(details and details.place or "")
+    local art = row and row.kind ~= "dungeon" and Style.JOURNAL_ART.chapterPlaces[row.mapID] or nil
+    local loaded = archive.placeArt:SetTexture(art)
+    local shown = art ~= nil and loaded ~= false
+    archive.placeArt:SetShown(shown)
+    if shown then
+        local titleWidth = archive.destination:GetUnboundedStringWidth()
+        archive.placeArt:SetAlpha(titleWidth > CONTENT.LEFT_W * 0.72 and 0.36 or 0.68)
+    end
     local excerpt = details and details.excerpt
     local content = {}
     if excerpt and excerpt ~= "" then
@@ -350,6 +358,11 @@ local function Build(page)
     archive.back = InkButton(left, L["Back to the diary"], 156, function() archive.callbacks.back() end)
     archive.back:SetPoint("TOPLEFT")
     archive.date = Label(left, FONT.dayLabel); archive.date:SetPoint("TOPLEFT", 0, -43)
+    archive.placeArt = left:CreateTexture(nil, "BACKGROUND")
+    archive.placeArt:SetPoint("TOPRIGHT", -4, -49)
+    archive.placeArt:SetSize(184, 74)
+    -- Sample the center of the padded textures at the drawing's aspect ratio.
+    archive.placeArt:SetTexCoord(0, 1, 25 / 256, 231 / 256)
     archive.destination = Label(left, FONT.readingName)
     archive.destination:SetPoint("TOPLEFT", 0, -66)
     archive.destination:SetWidth(CONTENT.LEFT_W - 8)

@@ -193,3 +193,69 @@ local started = At(index, first + 500)
 local delivered = At(index, second + 900)
 Eq(delivered, started, "the same quest cycle links the later delivery to the work in Duskwood")
 Eq(delivered.focusZone, duskwood, "the hand-in does not make the destination the main pursuit")
+
+T.Section("one dungeon with a known encounter outcome gets its own chapter")
+j = J.For(me)
+local day = fourth + 30 * T.DAY
+mock.now = day + 6000
+Sitting(day)
+Stop(day, day + 700, duskwood)
+Quest(day + 100, duskwood, 501, "progress")
+Quest(day + 200, duskwood, 502, "progress")
+local function Visit(at, id, name, kills)
+    return ns.Instances.New({ instanceID = id, instanceType = "party", name = name,
+        startedAt = at, endedAt = at + 600, bossesKilled = kills,
+        members = { { guid = me, joined = at } } })
+end
+Visit(day + 700, 43, "Wailing Caverns", {})
+local run = Visit(day + 1600, 36, "The Deadmines", { "Rhahk'Zor" })
+Stop(day + 2200, day + 2500, stranglethorn)
+Quest(day + 2300, stranglethorn, 503, "progress")
+local index, ctx = Build()
+local outdoor, entry = At(index, day + 100)
+Eq(At(index, day + 750), outdoor, "an unresolved visit remains in the outdoor account")
+local dungeon, _, k = At(index, run.startedAt)
+Eq(dungeon.focusName, run.name, "a single evidenced dungeon establishes a named chapter")
+Eq(dungeon.from, run.startedAt, "the dungeon chapter starts at the visit")
+Eq(At(index, day + 2300).focusZone, stranglethorn, "recorded work after the completed run gets its own zone chapter")
+Days.Prepare(index, entry, j, ctx)
+Eq(entry.pieces[k].runs[1], run, "the chapter retains its recorded dungeon run")
+
+T.Section("recorded outdoor stops stay outside the dungeon chapter")
+local later = day + 30 * T.DAY
+mock.now = later + 6000
+local outdoorRef = Sitting(later)
+Stop(later, later + 300, duskwood)
+local isolated = Visit(later + 1100, 43, "Wailing Caverns", { "Kresh" })
+Stop(later + 1700, later + 2500, duskwood)
+index = Build()
+local approach = At(index, later + 100)
+local cavern = At(index, isolated.startedAt)
+local exit = At(index, isolated.endedAt)
+Eq(approach.focusZone, duskwood, "the opening stop remains an outdoor chapter without quest evidence")
+Eq(approach.ref, outdoorRef, "the opening keeps the sitting's reference")
+Eq(cavern.focusName, isolated.name, "the known encounter still establishes the dungeon chapter")
+Eq(cavern.from, isolated.startedAt, "the chapter begins when the dungeon visit starts")
+Eq(cavern.to, isolated.endedAt, "the dungeon stops at the recorded return outdoors")
+Eq(exit.focusZone, duskwood, "the return to the same zone is outside the dungeon even without a new quest")
+
+local repeatRun = Visit(later + 3100, 43, "Wailing Caverns", { "Kresh" })
+index = Build()
+cavern = At(index, isolated.startedAt)
+Eq(At(index, later + 1900).focusZone, duskwood, "a second run does not absorb the outdoor stop between visits")
+local secondRun = At(index, repeatRun.startedAt)
+Check(secondRun ~= cavern and secondRun.focusName == repeatRun.name, "separate visits open separate chapters for the same dungeon")
+
+T.Section("a resumed run uses its current span for the chapter boundary")
+local nextDay = later + 30 * T.DAY
+mock.now = nextDay + 6000
+Sitting(nextDay)
+local resumed = Visit(nextDay + 500, 43, "Wailing Caverns", { "Kresh" })
+local reentry = resumed.endedAt + 500
+resumed.spans = { { from = resumed.startedAt, to = resumed.endedAt }, { from = reentry } }
+Stop(resumed.endedAt, reentry - 1, duskwood)
+j.segments[#j.segments + 1] = { kind = "dungeon", from = reentry, to = reentry + 200, name = resumed.name,
+    levelFrom = 25, levelTo = 25 }
+index = Build()
+local active = At(index, resumed.startedAt)
+Eq(At(index, reentry + 100), active, "the previous exit cannot close the chapter of a visit currently inside")

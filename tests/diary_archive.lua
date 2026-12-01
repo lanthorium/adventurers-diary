@@ -9,6 +9,7 @@ end
 local first, second, latest = Date(2025, 12, 23), Date(2026, 11, 18), Date(2026, 11, 19)
 local overnight, winter = first + 12 * 3600 - 30, Date(2025, 12, 24)
 local route = ns.Journey.Begin(me, first, 12, 1412)
+mock.mapNames[1412], mock.mapNames[1413] = "Mulgore", "The Barrens"
 local firstPlace, secondPlace, latestPlace = "Lone Pine", "Stone Bridge", "Old Watchtower"
 local function Stop(at, mapID, name)
     return { kind = "stop", from = at, to = at + 90, seconds = 90, mapID = mapID,
@@ -63,10 +64,13 @@ local function SelectCell(day)
 end
 Eq(archive.selected.day, ns.DayStart(second), "the archive starts on the open day")
 Check(archive.details and #archive.details.chapters == 2, "the left page lists both playable chapters")
+Check(not (archive.placeArt and archive.placeArt:IsShown()), "an unillustrated zone has a plain preview")
 local nextPassageID = ns.db.meta.nextJourneyID
 Check(SelectCell(latest), "the monthly calendar exposes the next recorded date")
 Eq(ns.db.meta.nextJourneyID, nextPassageID, "previewing the date does not allocate saved passage IDs")
 Eq(archive.selected.day, ns.DayStart(latest), "selecting a date updates the left page")
+Check(archive.placeArt and archive.placeArt:IsShown(), "a supported zone illustrates the date preview")
+Check(archive.placeArt:GetTexture():find("mulgore", 1, true), "the subzone uses its parent map's artwork")
 Eq(ReadingDay(), ns.DayStart(second), "browsing does not move the reader")
 Check(archive.details.chapters[1].title:find(latestPlace, 1, true), "the chapter uses its real location")
 
@@ -84,6 +88,8 @@ Eq(archive.list.data[1].day, ns.DayStart(second), "search accepts a full numeric
 Search("Rosehold")
 Eq(#archive.list.data, 0, "an unmatched query has no dates")
 Check(not archive.continue:IsShown(), "an unmatched query cannot open a stale chapter")
+Check(not archive.placeArt:IsShown() and archive.placeArt:GetTexture() == nil,
+    "an empty result clears the previous illustration")
 archive.clear:Click()
 Eq(archive.search:GetText(), "", "clear returns to browsing the archive")
 Eq(archive.selected.day, ns.DayStart(latest), "clearing a query recovers the last picked date")
@@ -110,6 +116,8 @@ Check(archive.right:IsShown(), "turning away and back resumes the archive")
 Eq(archive.state.mode, "list", "the list remains the chosen view")
 Eq(archive.search:GetText(), "snowy camp", "the query survives the ribbon turn")
 Eq(archive.selected.day, ns.DayStart(winter), "the same matching date remains selected")
+Check(not archive.placeArt:IsShown() and archive.placeArt:GetTexture() == nil,
+    "an unsupported map keeps the preview plain")
 Eq(#archive.details.chapters, 2, "the date indexes both the continued and the new chapter")
 archive.continue:Click()
 Eq(ReadingDay(), ns.DayStart(winter), "Continue uses the day's own preferred chapter")

@@ -58,6 +58,9 @@ local function SameFocus(first, signal)
 end
 
 local function Fits(period, signal)
+    -- A separate dungeon visit has its own approach and exit.
+    if signal.kind == "instance" and period.first.kind == "instance"
+        and (signal.decisive or period.first.decisive) then return false end
     local gap = signal.at - period.last.at
     local previous = period.evidence[signal.id]
     if previous and SameQuest(previous, signal) and gap <= SAME_WORK then return true end

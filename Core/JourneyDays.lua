@@ -134,6 +134,58 @@ local function ChapterArrival(base, start, previous, first)
     end
 end
 
+local function OutdoorAt(base, from, to)
+    local first, at
+    for _, event in ipairs(base.events) do
+        if event.outdoor and event.at < to and event.to > from then
+            local observed = math.max(event.at, from)
+            if not at or observed < at then first, at = event, observed end
+        end
+    end
+    return first, at
+end
+
+local function InstanceExit(visit)
+    local last = visit.spans and visit.spans[#visit.spans]
+    if last then return last.to end
+    return visit.endedAt
+end
+
+-- A route can put outdoor play on either side of a dungeon even when it
+-- contains no quest or other pursuit signal of its own.
+local function BoundDungeons(base, starts)
+    local bounded = {}
+    for i, start in ipairs(starts) do
+        local pursuit, nextStart = start.period and start.period.first, starts[i + 1]
+        local dungeon = pursuit and pursuit.kind == "instance" and pursuit.decisive and pursuit
+        local run = dungeon and dungeon.base == base and dungeon
+        local limit = nextStart and nextStart.at or base.to
+        if run and start.at < run.at then
+            local outdoor = OutdoorAt(base, start.at, run.at)
+            if outdoor then
+                bounded[#bounded + 1] = { at = start.at, outdoor = outdoor }
+                start.at = run.at
+            end
+        elseif dungeon and not run then
+            local outdoor = OutdoorAt(base, start.at, limit)
+            if outdoor then start.period, start.outdoor = nil, outdoor end
+        end
+        bounded[#bounded + 1] = start
+        if run and run.ends and run.ends > start.at and run.ends < limit then
+            local outdoor, at = OutdoorAt(base, run.ends, limit)
+            if outdoor then
+                local nextPursuit = nextStart and nextStart.period and nextStart.period.first
+                if nextPursuit and nextPursuit.zone == outdoor.zone and not nextStart.arrival then
+                    nextStart.at = at
+                else
+                    bounded[#bounded + 1] = { at = at, outdoor = outdoor }
+                end
+            end
+        end
+    end
+    return bounded
+end
+
 -- Partition the recorded stretches at confirmed transitions. Inferred
 -- chapters share one record across dates, with a local slice for each day.
 local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
@@ -155,6 +207,7 @@ local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
             else starts[#starts + 1] = start end
         end
         local entry = base.entry
+        starts = BoundDungeons(base, starts)
         for i, start in ipairs(starts) do
             local period = start.period
             local from, to = start.at, starts[i + 1] and starts[i + 1].at or base.to
@@ -162,9 +215,13 @@ local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
             if not outing then
                 local ref = i == 1 and base.ref or nil
                 if not ref and period then ref = allocate(period.first.source) or period.first.chronicleRef end
+                local outdoor = start.outdoor
+                if not ref and outdoor then ref = allocate(outdoor.source) end
                 outing = { from = from, to = to, sitting = base.sitting, ref = ref, observed = {},
-                    focusZone = period and period.first.zone, focusName = period and period.first.name,
-                    focusSource = period and period.first.source, chapterArrival = start.arrival, ranges = {} }
+                    focusZone = period and period.first.zone or outdoor and outdoor.zone,
+                    focusName = period and period.first.name,
+                    focusSource = period and period.first.source or outdoor and outdoor.source,
+                    chapterArrival = start.arrival, ranges = {} }
                 if period then period.outing = outing end
             end
             local slice = entry.chapterDates[outing]
@@ -323,6 +380,7 @@ function Days.Build(j, ctx, recap)
     local function Route(base, at, mapID)
         if not base then return end
         local zone = mapID and ns.ZoneOf(mapID)
+        if zone then base.events[#base.events].outdoor = true end
         local route = base.route or {}
         local last = route[#route]
         if not last or zone ~= last.zone then
@@ -355,9 +413,10 @@ function Days.Build(j, ctx, recap)
         local worthy = Recap.RunWorthy(visit)
         local pursuit
         if visit.id and worthy then
+            local dungeon = visit.instanceType == "party" or visit.instanceType == "raid"
             pursuit = { kind = "instance", key = "instance:" .. tostring(visit.instanceID or visit.id), id = visit.id,
-                name = visit.name, progress = true, decisive = visit.instanceType == "raid",
-                ends = visit.instanceType == "raid" and visit.endedAt or nil }
+                name = visit.name, progress = true, decisive = dungeon,
+                ends = dungeon and InstanceExit(visit) or nil }
         end
         Observe(visit.startedAt, nil, nil, nil, nil, nil, Ref("visit", visit.id), nil, pursuit)
     end
@@ -862,8 +921,7 @@ local function PassageStarts(piece, j, checkpoint)
     end
     local function VisitMark(visit, split)
         Mark(visit.startedAt, Ref("visit", visit.id), split)
-        local last = visit.spans and visit.spans[#visit.spans]
-        local ended = last and last.to or not last and visit.endedAt
+        local ended = InstanceExit(visit)
         if ended then Mark(ended, Ref("departure", visit.id), split) end
     end
     for _, visit in ipairs(piece.attempts) do VisitMark(visit, true) end
