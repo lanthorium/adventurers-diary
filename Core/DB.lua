@@ -11,11 +11,9 @@
 -- The settings themselves are per character, all but ACCOUNT_SETTINGS below.
 -- .claude/rules/settings.md says how to choose for a new one.
 --
--- Everything else reads ns.db, which is the diary loaded this login with
--- `settings` laid over it, so no other file needs to know which file a value
--- lives in. DAT-2 splits storage into an always-loaded core and a
--- load-on-demand archive; only the core lives here. The archive is a separate
--- addon and does not exist yet.
+-- Capture and history use ns.history, the graph for the selected book.
+-- ns.db provides that book's settings, publication and bookkeeping.
+-- Historical revision payloads can load later through the archive addon.
 
 local addonName, ns = ...
 
@@ -24,7 +22,14 @@ local addonName, ns = ...
 -- the per-character file. They move apart: a file can be converted at one
 -- login while a diary that is not loaded waits for its next. Bump one with a
 -- step in its list below.
-local SCHEMA_VERSION = 5     -- a diary
+local Store = ns.HistoryStore
+local PEOPLE_STORAGE_SCHEMA = 9
+local GRAPH_SCHEMA = 17
+local ARCHIVE_SCHEMA = 18
+local SCHEMA_VERSION = ARCHIVE_SCHEMA -- a diary
+local HISTORY_SCHEMA = 12 -- first diary with an explicit lineage marker
+local REVISION_SCHEMA = 14 -- first diary with a required revision store
+local HISTORY_FORMAT = "social-diary.forever-history.v1"
 local ACCOUNT_SCHEMA = 2     -- SocialDiaryDB, apart from the shared diary
 local CHARACTER_SCHEMA = 2   -- SocialDiaryCharDB, apart from its own diary
 
@@ -34,22 +39,11 @@ local CHARACTER_SCHEMA = 2   -- SocialDiaryCharDB, apart from its own diary
 -- diary can still tell them apart.
 local DIARY = {
     schema = SCHEMA_VERSION,
+    historyFormat = HISTORY_FORMAT,
 
-    characters = {},    -- [guid]      = every character ever observed
-    diary = {},         -- [guid]      = characters the user added (DIA-1)
-    persons = {},       -- [personId]  = manual alt groupings (DIA-8)
-    sessions = {},      -- [sessionId] = open and recent together sessions
-    instances = {},     -- [visitId]   = instance visits (INS-1)
-    -- [matchId] = battleground matches (Core/Matches.lua, which has the
-    -- record's shape). New in 3.1 as a plain table: no step fills it.
-    matches = {},
-    interactions = {},  -- rolling buffer, 7 days (INT-2)
-    sightings = {},     -- recent raw sightings, rolled up after 30 days (SIG-7)
-    around = {},        -- [guid] = "seen around" stretches of diary entries (SES-9)
-    notes = {},         -- [noteId]    = what the user wrote into the diary (DIA-11)
-    -- Your Diary (8.11): [charGUID] = the user's own route, per character
-    -- (Core/Journey.lua).
-    journey = {},
+    storyChoices = {},    -- Player decisions about generated stories, by owner and outing
+    publishedBook = { owners = {} }, -- Settled dated prose and last rewrite, by owner
+    memorable = {},
     journeyRaw = {},    -- JRN-18: raw breadcrumbs, a ring buffer, only with debug on
 
     -- Bookkeeping that is about the addon rather than about other players.
@@ -70,6 +64,8 @@ local DIARY = {
         -- matches before the oldest board fades. Cleared when there is room.
         matchWarned = nil,
         nextNoteId = 1,     -- Core/Notes.lua's ids (DIA-11)
+        nextJourneyID = 1,  -- immutable route, sitting and entry serials
+        journeyGeneration = 0, -- invalidates refs to domain IDs that reset on a full wipe
 
         -- The group as last seen, so a /reload does not read every member as
         -- having just joined (SES-3). `time` keeps it honest across a logout.
@@ -78,6 +74,8 @@ local DIARY = {
         -- [guid] = when they last got a reunion toast, for the cooldown. Saved
         -- so a /reload does not reset it.
         greeted = {},
+        -- [guid] = the last nearby pulse in an observed encounter.
+        nearbySeen = {},
 
         -- [guid] = true: taken out of the diary, so auto-add never puts them
         -- back (Core/AutoAdd.lua). A new table, filled empty on an older
@@ -133,10 +131,13 @@ local ACCOUNT_SETTINGS = {
     -- (UI/Kit/Scale.lua). The account's: a screen is the person's, not the
     -- character's.
     diaryScale = 100,
+    largeStoryText = false,
+    outingTerrain = false,  -- minimap close-ups on explored parts of outings
     -- The diary's language: "auto" (the client's) or a locale's id
     -- ("deDE"). Read as the files load, before InitDB, straight from the
     -- saved table (Locales/Locale.lua); a change applies after a reload.
     language = "auto",
+    sharePartyQuestHandIns = true,
     debug = false,
 }
 
@@ -157,6 +158,7 @@ local HINTS = {
 }
 
 local CHARACTER_SETTINGS = {
+    sharePartyQuestObjectives = false,
     storeChat = true,   -- INT-3: chat storage can be switched off
     chatLines = 50,     -- INT-3: lines of chat kept per character...
     chatUnlimited = false,  -- ...or every line
@@ -171,6 +173,10 @@ local CHARACTER_SETTINGS = {
     battlegroundBoards = 100,
     toasts = true,      -- REU-1
     nearbyToasts = true,  -- REU-5
+    memorableEntries = true,
+    memorableMotion = true,
+    memorableSound = true,
+    memorableReadTime = 7,
     toastCooldownMinutes = 10,  -- at most one toast per person this often
     foeToastsUncooled = false,  -- ...except for foes, if asked (world PvP)
     -- toastAt: where the toast lies, { x, y } of its top from the
@@ -193,7 +199,9 @@ local CHARACTER_SETTINGS = {
     detectSightings = true,  -- SIG-1: passive detection in the open world
     autoAdd = false,    -- "Auto-Add Players": the one exception to DIA-1, off until the user asks (Core/AutoAdd.lua)
     keepRoute = true,   -- JRN-17: Your Diary keeps the character's own route
+    useChronicle = true, -- Use compatible ForeverChronicle history in Your Diary
     peopleSort = "lastMet",  -- the People list's sort, a preference (People.SORTS)
+    creatureSort = "lastEncounter",
 
     -- SIG-5: where passive detection pauses. Map ids (Classic's capital
     -- maps) and, as a fallback, zone names. A removed default is stored
@@ -205,16 +213,26 @@ local CHARACTER_SETTINGS = {
         [1456] = true,  -- Thunder Bluff
         [1457] = true,  -- Darnassus
         [1458] = true,  -- Undercity
+        Dalaran = true, -- Forever's outdoor city on the Alterac Mountains map
     },
 }
 
-local function ApplyDefaults(target, defaults)
+local function CopyTable(source)
+    local copy = {}
+    for key, value in next, source do copy[key] = value end
+    return copy
+end
+
+local function ApplyDefaults(target, defaults, staged)
     for key, value in pairs(defaults) do
         if type(value) == "table" then
             if type(target[key]) ~= "table" then
+                assert(not staged or target[key] == nil, "invalid saved table")
                 target[key] = {}
+            elseif staged and next(value) then
+                target[key] = CopyTable(target[key])
             end
-            ApplyDefaults(target[key], value)
+            ApplyDefaults(target[key], value, staged)
         elseif target[key] == nil then
             target[key] = value
         end
@@ -237,8 +255,202 @@ STEPS.diary[5] = function(t)
     for _, j in pairs(t.journey) do
         if type(j) == "table" and j.sittings == nil then
             j.sittings = ns.Sittings.Lines(ns.Sittings.FromRoute(j))
+            j.sittingsInferred = true
         end
     end
+end
+
+-- 6: automatic close calls stored a meter estimate in the same field as
+-- player-entered health. Keep plausible estimates apart from that field
+-- and remove copied close-call flags when the source estimate was invalid.
+local function FixCloseCalls(j)
+    local rejected, retained = {}, {}
+    for _, call in ipairs(j.closeCalls or {}) do
+        local fromMeter = type(call.took) == "number"
+        if fromMeter then
+            if call.took < 100 then call.estimatedPct = call.estimatedPct or call.pct end
+            call.pct = nil
+        end
+        local t = call.t
+        if type(t) == "number" then
+            local invalid = fromMeter and call.took >= 100 and call.estimatedPct == nil
+            local index = invalid and rejected or retained
+            local starts = index[t] or {}
+            index[t] = starts
+            if type(call.seconds) == "number" then starts[t - call.seconds] = true end
+        end
+    end
+    local function ClearLinkedEstimate(encounter)
+        if not (encounter and encounter.closeCall) then return end
+        local starts, supported = rejected[encounter.t], retained[encounter.t]
+        if starts and starts[encounter.started] and not (supported and supported[encounter.started]) then
+            encounter.closeCall = nil
+        end
+    end
+    for _, gather in ipairs(j.gathering or {}) do
+        ClearLinkedEstimate(gather.encounter)
+        ClearLinkedEstimate(gather.recovery)
+        if gather.closeCall and rejected[gather.fightAt] and not retained[gather.fightAt] then gather.closeCall = nil end
+    end
+end
+
+STEPS.diary[6] = function(t)
+    for _, j in pairs(type(t.journey) == "table" and t.journey or {}) do
+        if type(j) == "table" then FixCloseCalls(j) end
+    end
+end
+
+-- 7: gathering's copied close-call flags came from the meter. A
+-- player-authored close call is linked at read time by its fight.
+STEPS.diary[7] = function(t)
+    for _, j in pairs(type(t.journey) == "table" and t.journey or {}) do
+        if type(j) == "table" then
+            for _, gather in ipairs(j.gathering or {}) do
+                gather.closeCall = nil
+                if gather.encounter then gather.encounter.closeCall = nil end
+                if gather.recovery then gather.recovery.closeCall = nil end
+            end
+        end
+    end
+end
+
+local function JourneyID(value)
+    if type(value) == "number" and value > 0 and value < 9007199254740991 and value % 1 == 0 then return value end
+end
+ns.JourneyID = JourneyID
+
+-- Route scopes share a diary-local serial so recreating an erased route
+-- cannot give its old references a different meaning.
+function ns.NewJourneyID()
+    if ns.dbReadOnly or not ns.db then return end
+    local meta = ns.db.meta
+    local id = JourneyID(meta.nextJourneyID)
+    if not id then return end
+    meta.nextJourneyID = id + 1
+    return id
+end
+
+function ns.JourneyReferenceGeneration()
+    return ns.db.meta.journeyGeneration or 0
+end
+
+-- The old writing scope was a civil date and a timestamp. Attach it to
+-- an entry only where both the annotation and the recorded start are
+-- unambiguous. The old key and the user's actual writing stay saved.
+local function BindOutingNotes(route, dates)
+    if type(dates) ~= "table" then return end
+    local sittings, memories = {}, {}
+    for _, sitting in ipairs(ns.Sittings.List(route)) do
+        if sitting.entryID then
+            local from = sitting.from
+            if sittings[from] == nil then sittings[from] = sitting.entryID else sittings[from] = false end
+        end
+    end
+    for day, bucket in pairs(dates) do
+        if type(day) == "string" and day:match("^%d%d%d%d%-%d%d%-%d%d$") and type(bucket) == "table" then
+            for from, memory in pairs(bucket) do
+                if JourneyID(from) and sittings[from] and type(memory) == "table"
+                    and (type(memory.note) == "string" or type(memory.kept) == "table") then
+                    if memories[from] == nil then memories[from] = memory else memories[from] = false end
+                end
+            end
+        end
+    end
+    for from, memory in pairs(memories) do
+        if memory and memory.entryRef == nil then memory.entryRef = ("e:%.0f"):format(sittings[from]) end
+    end
+end
+
+-- Assign route and sitting identities in owner/list order. Reserve
+-- ids already written by an interrupted migration before filling holes.
+STEPS.diary[8] = function(t)
+    if type(t.meta) ~= "table" then t.meta = {} end
+    local owners = {}
+    local routes = type(t.journey) == "table" and t.journey or {}
+    for owner, route in pairs(routes) do
+        if type(owner) == "string" and type(route) == "table" then owners[#owners + 1] = owner end
+    end
+    table.sort(owners)
+    for _, owner in ipairs(owners) do ns.Sittings.PrepareIDs(routes[owner]) end
+
+    local function Visit(rewrite)
+        for _, owner in ipairs(owners) do
+            local route = routes[owner]
+            ns.Sittings.VisitIDs(route, rewrite)
+            ns.Journey.VisitSourceIDs(route, rewrite)
+        end
+    end
+    local serial = JourneyID(t.meta.nextJourneyID) or 1
+    Visit(function(id)
+        if JourneyID(id) and id >= serial then serial = id + 1 end
+        return id
+    end)
+    local used = {}
+    Visit(function(id)
+        if JourneyID(id) and not used[id] then
+            used[id] = true
+            return id
+        end
+        local assigned = JourneyID(serial)
+        if assigned then serial = serial + 1 end
+        return assigned
+    end)
+    local notes = type(t.journalOutings) == "table" and t.journalOutings or {}
+    for _, owner in ipairs(owners) do
+        local route = routes[owner]
+        route.sittingsInferred = nil
+        BindOutingNotes(route, notes[owner])
+    end
+    t.meta.nextJourneyID = serial
+    ns.Journey.Touch()
+end
+
+-- 9: characters and sightings can be saved in verified blocks. Older Lua
+-- tables are already the live format. The new schema protects packed saves
+-- from older readers even if they know the two store names.
+STEPS.diary[PEOPLE_STORAGE_SCHEMA] = function() end
+
+-- Start publication at installation of this schema. Existing facts and
+-- authored words keep their current homes and their original readers.
+STEPS.diary[11] = function(t)
+    if t.publishedBook == nil then t.publishedBook = { owners = {}, startedAt = ns.Now() } end
+end
+
+-- Domain records and authored material keep their existing representation.
+-- Older addon versions must not write over this history's newer semantics.
+STEPS.diary[HISTORY_SCHEMA] = function(t)
+    t.historyFormat = HISTORY_FORMAT
+end
+
+-- Subject manuscripts are optional. The previous writer cannot enforce
+-- forgetting on them, so a downgrade must leave this diary read-only.
+STEPS.diary[13] = function() end
+
+-- No old assertion boundary can be reconstructed from a current record.
+-- The first observed checkpoint establishes the new history's floor.
+STEPS.diary[REVISION_SCHEMA] = function() end
+
+-- Claim selectors can name fields on a projected fact as well as its
+-- record. Older readers cannot validate the new selectors safely.
+STEPS.diary[15] = function() end
+
+-- A whole-book undo can cover dated and subject editions together. Older
+-- readers could apply only the dated half of the transaction.
+STEPS.diary[16] = function() end
+
+-- Keep captured occurrences and relationships together with their revisions.
+STEPS.diary[GRAPH_SCHEMA] = Store.Migrate
+
+STEPS.diary[ARCHIVE_SCHEMA] = function(t)
+    local graph = t.graph.revisions
+    graph.historyRevisions = ns.HistoryRevisions.Prepare(graph.historyRevisions, true)
+end
+
+-- Feature-owned record layouts register their historical conversion before
+-- the diary is opened. The version belongs to the diary, not the feature.
+function ns.RegisterDiaryMigration(version, step)
+    assert(version <= SCHEMA_VERSION and STEPS.diary[version] == nil)
+    STEPS.diary[version] = step
 end
 
 -- Account 2 (2 Nov 2026): the tour replaces the front matter's introduction. A
@@ -288,6 +500,105 @@ local function KeepOldDiary(account)
     account.shared = old
 end
 
+local function LegacyAccount(t)
+    if t.shared ~= nil or type(t.diary) ~= "table" then return false end
+    if t.schema == nil or t.schema == 1 or t.schema == 2 then return true end
+    return t.schema == 3 and t.own == nil and type(t.characters) == "table" and type(t.meta) == "table"
+end
+
+local function UnsupportedSchema(t, current)
+    if type(t) ~= "table" or t.schema == nil then return false end
+    local version = t.schema
+    return type(version) ~= "number" or version % 1 ~= 0 or version < 1 or version > current
+end
+
+local function UnsupportedDiary(source)
+    if type(source) ~= "table" then return false end
+    if UnsupportedSchema(source, SCHEMA_VERSION) then return true end
+    if source.historyFormat ~= nil or (source.schema and source.schema >= HISTORY_SCHEMA) then
+        return source.historyFormat ~= HISTORY_FORMAT or not source.schema or source.schema < HISTORY_SCHEMA
+    end
+    -- These structures identify the public branches whose same-numbered
+    -- migrations mean something different from this Forever diary.
+    return source.chosen ~= nil or source.strangers ~= nil or source.strangerMe ~= nil
+end
+
+local function CopySaved(value, seen)
+    if type(value) ~= "table" then return value end
+    if seen[value] then return seen[value] end
+    local copy = {}
+    seen[value] = copy
+    for key, child in next, value do copy[key] = CopySaved(child, seen) end
+    return copy
+end
+
+local function StageProfile(source, bookKey)
+    local stage, seen = {}, {}
+    for key, value in next, source do
+        if key ~= bookKey then stage[key] = CopySaved(value, seen) end
+    end
+    return stage
+end
+
+local function PrepareDiary(sourceAccount, sourceCharacter, selected, legacy, sharing)
+    if selected and selected.schema and selected.schema >= REVISION_SCHEMA and selected.schema < GRAPH_SCHEMA then
+        assert(type(selected.historyRevisions) == "table", "missing history revision store")
+    end
+    local stagedAccount = StageProfile(sourceAccount, "shared")
+    local stagedCharacter = StageProfile(sourceCharacter, "data")
+    -- A legacy step can write any part of the selected book. The current
+    -- format only needs an isolated wrapper and the branches defaults touch.
+    local migrating = selected and selected.schema and selected.schema < SCHEMA_VERSION
+    local book = selected and (migrating and CopySaved(selected, {}) or CopyTable(selected)) or {}
+    if book.schema and book.schema >= GRAPH_SCHEMA then
+        Store.Stage(book)
+    else
+        assert(book.graph == nil, "legacy diary already contains a history graph")
+    end
+    if selected and not ns.PeopleStorage.Restore(book, selected.schema and selected.schema >= PEOPLE_STORAGE_SCHEMA) then
+        return
+    end
+    if legacy then KeepOldDiary(stagedAccount) end
+    Migrate(stagedAccount, ACCOUNT_SCHEMA, STEPS.account)
+    Migrate(stagedCharacter, CHARACTER_SCHEMA, STEPS.character)
+    ApplyDefaults(stagedAccount, { settings = ACCOUNT_SETTINGS, own = {}, hints = HINTS }, true)
+    local settings = stagedCharacter.settings
+    if type(settings) == "table" and settings.memorableEntries == nil
+        and settings.toasts == false and settings.nearbyToasts == false then
+        settings.memorableEntries = false
+    end
+    ApplyDefaults(stagedCharacter, {
+        settings = CHARACTER_SETTINGS,
+        dayReading = { chapters = {} },
+        inventoryOrigins = {},
+    }, true)
+    if book.schema == nil then Store.Migrate(book) end
+    Migrate(book, SCHEMA_VERSION, STEPS.diary)
+    ApplyDefaults(book, DIARY, true)
+    if not migrating then
+        local graph = book.graph.revisions
+        graph.historyRevisions = ns.HistoryRevisions.Prepare(graph.historyRevisions)
+    end
+    if type(book.publishedBook.startedAt) ~= "number" then book.publishedBook.startedAt = ns.Now() end
+    if sharing then
+        stagedAccount.shared, stagedCharacter.data = book, sourceCharacter.data
+    else
+        if not legacy then stagedAccount.shared = sourceAccount.shared end
+        stagedCharacter.data = book
+    end
+    return stagedAccount, stagedCharacter, book
+end
+
+-- Publish only validated contents. Preserve the envelope table identities
+-- and the unused diary so successful loads don't move the other profile.
+local function CommitProfile(source, prepared)
+    for key in next, source do
+        if prepared[key] == nil then rawset(source, key, nil) end
+    end
+    for key, value in next, prepared do rawset(source, key, value) end
+    return source
+end
+
 -- What is loaded this login: the diary in use and the two settings tables,
 -- set by InitDB.
 local account, character, diary
@@ -296,9 +607,8 @@ local function SettingsHome(key)
     return ACCOUNT_SETTINGS[key] ~= nil and account.settings or character.settings
 end
 
--- ns.db: the diary, with `settings` reading and writing whichever file each
--- key lives in. Neither table is saved itself, so the metatables never reach
--- a SavedVariables file.
+-- Settings read and write whichever envelope owns each key. Only the
+-- backing tables are saved, so these runtime views have no serialized aliases.
 local function View()
     local settings = setmetatable({}, {
         __index = function(_, key) return SettingsHome(key)[key] end,
@@ -317,30 +627,77 @@ end
 function ns.InitDB()
     local function Saved(t) return type(t) == "table" and next(t) ~= nil end
     local restored = Saved(SocialDiaryDB) or Saved(SocialDiaryCharDB)
+    local function InvalidTable(value) return value ~= nil and type(value) ~= "table" end
+    local sourceAccount = type(SocialDiaryDB) == "table" and SocialDiaryDB or {}
+    local sourceCharacter = type(SocialDiaryCharDB) == "table" and SocialDiaryCharDB or {}
+    local legacy = LegacyAccount(sourceAccount)
+    local sharing = not legacy and type(sourceAccount.settings) == "table" and sourceAccount.settings.shareDiary == true
+    local selected = (sharing and sourceAccount or sourceCharacter)[sharing and "shared" or "data"]
+    ns.dbPackedReadFailed = false
+    ns.dbMigrationFailed = InvalidTable(SocialDiaryDB) or InvalidTable(SocialDiaryCharDB) or InvalidTable(selected)
+    ns.dbReadOnly = (not legacy and UnsupportedSchema(sourceAccount, ACCOUNT_SCHEMA))
+        or UnsupportedSchema(sourceCharacter, CHARACTER_SCHEMA) or UnsupportedDiary(selected) or ns.dbMigrationFailed
+    local stagedAccount, stagedCharacter, stagedDiary
+    if not ns.dbReadOnly then
+        local ok
+        ok, stagedAccount, stagedCharacter, stagedDiary = pcall(PrepareDiary,
+            sourceAccount, sourceCharacter, selected, legacy, sharing)
+        ns.dbMigrationFailed = not ok
+        ns.dbPackedReadFailed = ok and stagedAccount == nil
+        ns.dbReadOnly = ns.dbMigrationFailed or ns.dbPackedReadFailed
+    end
 
-    SocialDiaryDB = type(SocialDiaryDB) == "table" and SocialDiaryDB or {}
-    SocialDiaryCharDB = type(SocialDiaryCharDB) == "table" and SocialDiaryCharDB or {}
-    account, character = SocialDiaryDB, SocialDiaryCharDB
-    KeepOldDiary(account)
-
-    Migrate(account, ACCOUNT_SCHEMA, STEPS.account)
-    Migrate(character, CHARACTER_SCHEMA, STEPS.character)
-    ApplyDefaults(account, { settings = ACCOUNT_SETTINGS, own = {}, hints = HINTS })
-    ApplyDefaults(character, { settings = CHARACTER_SETTINGS })
-
+    -- A failed candidate leaves both SavedVariables globals and every nested
+    -- source record untouched. The event dispatcher blocks capture and save.
+    if ns.dbReadOnly then
+        account, character, diary = PrepareDiary({}, {}, nil, false, false)
+        ns.ownGUID = nil
+    else
+        account = CommitProfile(sourceAccount, stagedAccount)
+        character = CommitProfile(sourceCharacter, stagedCharacter)
+        diary = stagedDiary
+        SocialDiaryDB, SocialDiaryCharDB = account, character
+    end
     -- Read once: the diary in use stays the same until the next load.
-    ns.diaryShared = account.settings.shareDiary == true
-    local home = ns.diaryShared and account or character
-    local key = ns.diaryShared and "shared" or "data"
-    if type(home[key]) ~= "table" then home[key] = {} end
-    diary = home[key]
-    Migrate(diary, SCHEMA_VERSION, STEPS.diary)
-    ApplyDefaults(diary, DIARY)
-
+    ns.diaryShared = not ns.dbReadOnly and sharing
     ns.db = View()
+    ns.history = Store.View(diary)
     ns.dbRestored = restored
     ns.Touch()
     return ns.db
+end
+
+function ns.DiaryUnavailable()
+    if not ns.dbReadOnly then return false end
+    if ns.dbPackedReadFailed or ns.dbMigrationFailed then
+        ns.Print(ns.L["couldn’t open your saved diary. Recording is paused. Make a copy of your diary files before updating the addon or restoring a backup."])
+    else
+        ns.Print(ns.L["These pages need a newer version of Adventurer’s Diary. Update the addon to open them."])
+    end
+    return true
+end
+
+function ns.InventoryOriginsSaved()
+    if character and not ns.dbReadOnly then return character.inventoryOrigins end
+end
+
+-- Transient weather belongs to the player even when the diary is shared.
+function ns.DiaryImmersion()
+    if character and not ns.dbReadOnly then return character.immersion end
+end
+
+function ns.SaveDiaryImmersion(checkpoint)
+    if character and not ns.dbReadOnly then character.immersion = checkpoint end
+end
+
+function ns.SaveDB()
+    if not diary or ns.dbReadOnly then return end
+    -- The setting may have changed to request a reload. Save the diary
+    -- that was actually opened, and leave the other one's bytes alone.
+    local home = ns.diaryShared and account or character
+    local key = ns.diaryShared and "shared" or "data"
+    ns.HistoryRevisions.SaveArchive()
+    home[key] = ns.PeopleStorage.Snapshot(diary)
 end
 
 -- DAT-1: share one diary between all of the user's characters, or keep one
@@ -356,6 +713,11 @@ end
 -- realm, level, lastLogin }.
 function ns.OwnCharacters()
     return account.own
+end
+
+-- Reading positions belong to this character even when the diary is shared.
+function ns.DayReading()
+    return character.dayReading
 end
 
 -- The hints' record (Core/Hints.lua), account-wide; nil before InitDB.
@@ -416,8 +778,18 @@ end
 -- characters. The table is emptied in place rather than replaced, since it
 -- is the object the client writes back at logout.
 function ns.WipeData()
+    if ns.dbReadOnly then return end
+    ns.wipeGeneration = (ns.wipeGeneration or 0) + 1
+    local serial, generation = diary.meta.nextJourneyID, ns.JourneyReferenceGeneration()
     for key in pairs(diary) do diary[key] = nil end
     ApplyDefaults(diary, DIARY)
+    Store.Migrate(diary)
+    diary.publishedBook.startedAt = ns.Now()
+    diary.meta.nextJourneyID = serial
+    -- Archive epochs are allocated below this serial before the wipe.
+    diary.meta.archiveWipedBefore = serial
+    diary.meta.journeyGeneration = generation + 1
+    diary.meta.chronicleAfter = ns.Now()
     -- The saved tables are fresh already. This reaches what is kept in memory
     -- only: sighting encounters, the capture queue, waiting toasts, the
     -- picker's recent list.
@@ -426,10 +798,8 @@ function ns.WipeData()
     ns.Touch()
 end
 
--- DAT-3: "settings show the current size". A rough walk, not a
--- serialisation: strings by length, numbers and booleans at a flat rate, and
--- a per-entry overhead for the Lua syntax around each value. Good to within a
--- factor that does not matter for "is this getting big".
+-- DAT-3: a rough estimate before save compression. Count string bytes,
+-- a flat rate for numbers and booleans, and the surrounding Lua syntax.
 local function Size(value, depth)
     local kind = type(value)
     if kind == "string" then return #value + 4 end

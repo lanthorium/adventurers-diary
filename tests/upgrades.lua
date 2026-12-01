@@ -88,12 +88,12 @@ _G.C_Item.GetDetailedItemLevelInfo = function(link)
     return ILVL[tonumber(tostring(link):match("item:(%d+)"))]
 end
 
-local function Put(slot, link, quality)
-    mock.bags[0][slot] = link and { link = link, quality = quality or 1 } or nil
+local function Put(slot, link, quality, itemGUID)
+    mock.bags[0][slot] = link and { link = link, quality = quality or 1, itemGUID = itemGUID } or nil
 end
 
-local function Wear(slot, link, quality)
-    mock.equipped[slot] = link and { link = link, quality = quality or 1 } or nil
+local function Wear(slot, link, quality, itemGUID)
+    mock.equipped[slot] = link and { link = link, quality = quality or 1, itemGUID = itemGUID } or nil
     mock.fire("PLAYER_EQUIPMENT_CHANGED", slot, link ~= nil)
 end
 
@@ -444,26 +444,107 @@ Section("a gift that was worn")
 mock.now = mock.now + 60
 local CAPE = Link(6079, "Traveller's Cape", BLUE)
 mock.itemInfo[6079] = { classID = 4, subclassID = 1, equipLoc = "INVTYPE_CLOAK" }
-ns.Fire("SD_TRADE_COMPLETED", GIVER.guid, { { link = CAPE, count = 1 } })
-Put(4, CAPE, 3)
+_G.ItemLocation = {
+    CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end,
+    CreateFromEquipmentSlot = function(_, slot) return { slot = slot } end,
+}
+_G.C_Item.GetItemGUID = function(loc)
+    local item = loc.bag and mock.bags[loc.bag][loc.slot] or (not loc.bag and mock.equipped[loc.slot])
+    return item and item.itemGUID
+end
+mock.SetUnit("player", F.Like(SELF, { level = 18 }))
+mock.SetUnit("NPC", GIVER)
+mock.trade = { given = {}, received = { { name = "Traveller's Cape", link = CAPE, count = 1 } },
+    moneyGiven = 0, moneyReceived = 0 }
+local function CompleteTrade()
+    mock.fire("TRADE_SHOW")
+    mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    mock.fire("UI_INFO_MESSAGE", 251)
+    return ns._test.LatestInteraction(GIVER.guid, "trade")
+end
+local origin = CompleteTrade()
+local capeGUID = "Item-1-0-11"
+Put(4, CAPE, 3, capeGUID)
 Bags()
 cand = Upgrades.Candidate(j, "6079:0")
 Eq(cand and cand.from, "trade", "a gift, how it came")
 Eq(cand and cand.guid, GIVER.guid, "who gave it")
 Put(4, nil)
-Wear(15, CAPE, 3)
+mock.SetUnit("player", F.Like(SELF, { level = 22 }))
+Wear(15, CAPE, 3, capeGUID)
 Bags()
 local worn = mock.now
+mock.equipped[15].itemGUID = nil
+Login(WORN + 10)
+Eq(Upgrades.Candidate(j, "6079:0"), cand, "an unreadable equipped gift vanished at login")
+Pass(WORN + 5)
+Eq(Upgrades.Candidate(j, "6079:0"), cand, "an unreadable instance was counted as verified wear")
+mock.equipped[15].itemGUID = capeGUID
+Bags()
 Pass(WORN + 5)
 up = Upgrades.List(j)[#Upgrades.List(j)]
 Eq(up.key, "6079:0", "the gift, worn, is no upgrade")
 Eq(up.guid, GIVER.guid, "the upgrade's giver")
+Eq(up.soloOrigin, nil, "a gift still uses its own trade story")
 local rows = ns.db.interactions[GIVER.guid] or {}
 local row = rows[#rows]
 Eq(row and row.type, "gift_worn", "no row on the giver")
 Eq(row and row.time, worn, "the row is at the first put-on")
 Eq(row and row.context and row.context.link, CAPE, "the row's item")
 Check(type(ns.Rows.Get("gift_worn").text(row)) == "string", "the row has no words")
+
+local story = Upgrades.TradeStory(j, up)
+Eq(story.trade, origin, "an upgrade must open the actual trade that supplied it")
+Eq(story.receivedLevel, 18, "receipt and first wear happened at different levels")
+Eq(story.gift.level, 22, "gift lost its first-wear level")
+Eq(story.replacement, nil, "replacement shown before a new item was worn")
+
+-- The diary can see a same-design copy in that slot without attributing
+-- the next upgrade to the cape trades actually supplied.
+local OTHER = Link(6103, "Green Trail Cape", GREEN)
+local REPLACEMENT = Link(6104, "Watcher Cape", BLUE)
+for _, id in ipairs({ 6103, 6104 }) do mock.itemInfo[id] = { equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 } end
+Put(4, CAPE, 3, capeGUID)
+Wear(15, CAPE, 3, "Item-1-0-12")
+Bags()
+Put(5, OTHER, 2)
+Bags()
+Put(5, nil)
+Wear(15, OTHER, 2)
+Bags()
+Pass(WORN + 5)
+Eq(Upgrades.TradeStory(j, up).replacement, nil, "replacing a different copy rewrote the gift's history")
+local unrelated = Upgrades.List(j)[#Upgrades.List(j)]
+Eq(Upgrades.TradeStory(j, unrelated), nil, "an identical copy inherited the gift's trade")
+
+Put(4, nil)
+Wear(15, CAPE, 3, capeGUID)
+Bags()
+mock.SetUnit("player", F.Like(SELF, { level = 29 }))
+Put(5, REPLACEMENT, 3)
+Bags()
+Put(5, nil)
+Wear(15, REPLACEMENT, 3)
+Bags()
+Pass(WORN + 5)
+local replacement = Upgrades.List(j)[#Upgrades.List(j)]
+story = Upgrades.TradeStory(j, up)
+Eq(story.replacement, replacement, "confirmed upgrade did not finish the cape's story")
+Eq(story.replacement.level, 29, "the replacement level was lost")
+Eq(Upgrades.TradeStory(j, replacement).gift, up, "replacement cannot read the old item backwards")
+Eq(Upgrades.TradeStory(j, replacement, true).trade, origin, "old item's card leads to a different trade")
+
+-- The previous schema has only the bag timestamp, item and giver.
+local legacy = { from = "trade", guid = GIVER.guid, link = CAPE, found = up.found, t = up.t }
+Eq(Upgrades.TradeStory(j, legacy).trade, origin, "unambiguous legacy gift lost its recorded origin")
+local ambiguous = ns.Interactions.Add(GIVER.guid, "trade", { time = origin.time,
+    context = { received = origin.context.received, tradeId = 999 } })
+Eq(Upgrades.TradeStory(j, legacy).trade, nil, "ambiguous legacy record guessed a receipt")
+Eq(Upgrades.TradeStory(j, up).trade, origin, "equal timestamps defeated the exact receipt")
+ns.Interactions.Remove(GIVER.guid, origin)
+Eq(Upgrades.TradeStory(j, up).trade, nil, "a missing exact receipt was replaced with another trade")
+ns.Interactions.Remove(GIVER.guid, ambiguous)
+mock.SetUnit("player", SELF)
 
 -- PRV-3: the giver forgotten leaves the record, and a gift stays a gift.
 ns.Fire("SD_TRADE_COMPLETED", GIVER.guid, { { link = SHIRT, count = 1 }, { link = WHITE, count = 1 },
@@ -475,14 +556,34 @@ Bags()
 Eq(#j.fitting, 0, "a shirt, a white or a fishing pole is a candidate")
 local GLOVES = Link(6080, "Mossy Gloves", GREEN)
 mock.itemInfo[6080] = { classID = 4, subclassID = 2, equipLoc = "INVTYPE_HAND" }
-ns.Fire("SD_TRADE_COMPLETED", GIVER.guid, { { link = GLOVES, count = 1 } })
 Put(7, GLOVES, 2)
 Bags()
-Eq(Upgrades.Candidate(j, "6080:0").guid, GIVER.guid, "setup: the candidate's giver")
+Eq(Upgrades.Candidate(j, "6080:0").guid, nil, "bag arrival alone named a giver")
+mock.trade.received = { { name = "Mossy Gloves", link = GLOVES, count = 1 } }
+local lateTrade = CompleteTrade()
+Eq(Upgrades.Candidate(j, "6080:0").guid, GIVER.guid, "a confirmed trade after the bag update lost the giver")
+Eq(Upgrades.Candidate(j, "6080:0").tradeId, lateTrade.context.tradeId, "the late receipt lost its exact origin")
 J.LISTS.upgrades.forget(j, GIVER.guid)
 Eq(up.guid, nil, "a forgotten giver is still on the upgrade")
 Eq(up.from, "trade", "a forgotten giver's gift is no gift")
 Eq(Upgrades.Candidate(j, "6080:0").guid, nil, "a forgotten giver is still on the candidate")
+Eq(up.tradeId, nil, "forget kept the exact link to the former giver")
+Eq(Upgrades.TradeStory(j, up).replacement, replacement, "forgetting a person deleted the item's own history")
+local DOUBLED = Link(6105, "Woven Wristguards", GREEN)
+mock.itemInfo[6105] = { equipLoc = "INVTYPE_WRIST", classID = 4, subclassID = 1 }
+mock.trade.received = { { name = "Woven Wristguards", link = DOUBLED, count = 1 } }
+CompleteTrade()
+Put(8, DOUBLED, 2)
+Bags()
+local doubled = Upgrades.Candidate(j, "6105:0")
+Eq(doubled.from, "trade", "an unambiguous receipt can work without an instance identifier")
+Put(9, DOUBLED, 2)
+Bags()
+Eq(doubled.from, nil, "an ambiguous copy kept the exact receipt")
+Eq(Upgrades.Candidate(j, "6105:0"), doubled, "ambiguous receipt deleted the ordinary upgrade candidate")
+Put(8, nil)
+Put(9, nil)
+Bags()
 
 --------------------------------------------------------------------------
 Section("measured against the last thing of its own kind")
@@ -678,6 +779,68 @@ Bags()
 Eq(Upgrades.Candidate(j, "7020:0"), nil, "an old piece read nowhere mid-swap became a candidate")
 
 --------------------------------------------------------------------------
+Section("a solo item's arrival and first wear")
+
+local function FindTrousers(id, guid)
+    mock.itemInfo[id] = { classID = 4, subclassID = 2, equipLoc = "INVTYPE_LEGS" }
+    local link = Link(id, "Wayfarer's Trousers " .. id, GREEN)
+    mock.fire("LOOT_OPENED")
+    Put(16, link, 2, guid)
+    Bags()
+    mock.fire("LOOT_CLOSED")
+    return link, mock.now
+end
+
+local function WearTrousers(link, guid)
+    Put(16, nil)
+    Wear(7, link, 2, guid)
+    Bags()
+end
+
+local function ConfirmTrousers(id)
+    Pass(WORN + 5)
+    local latest = Upgrades.List(j)[#Upgrades.List(j)]
+    Eq(latest and latest.key, id .. ":0", "the ordinary upgrade still counts")
+    return latest
+end
+
+local trousers, found = FindTrousers(7030, "Item-1-0-30")
+Login(2 * 86400)
+local firstWore = mock.now
+WearTrousers(trousers, "Item-1-0-30")
+local followed = ConfirmTrousers(7030)
+Eq(followed.soloOrigin, true, "an exact solo arrival survives logout")
+Eq(followed.found, found, "the story keeps the original arrival time")
+Eq(followed.t, firstWore, "the story keeps first wear, before confirmation")
+Eq(followed.itemGUID, "Item-1-0-30", "the finished story retains the exact identity for an item tooltip")
+
+trousers = FindTrousers(7031, nil)
+WearTrousers(trousers, "Item-1-0-31")
+Eq(ConfirmTrousers(7031).soloOrigin, nil, "a missing bag identity cannot prove arrival")
+
+trousers = FindTrousers(7032, "Item-1-0-32")
+Put(15, trousers, 2, "Item-1-0-32")
+WearTrousers(trousers, "Item-1-0-33")
+local otherCopy = ConfirmTrousers(7032)
+Eq(otherCopy.soloOrigin, nil, "one copy cannot inherit another's arrival")
+Eq(otherCopy.itemGUID, nil, "the upgrade must not keep another copy's identity")
+Put(15, nil)
+Bags()
+
+trousers = FindTrousers(7033, "Item-1-0-34")
+WearTrousers(trousers, "Item-1-0-34")
+Pass(10)
+Wear(7, trousers, 2, "Item-1-0-35")
+Bags()
+Eq(ConfirmTrousers(7033).soloOrigin, nil, "a different copy during fitting cannot confirm the story")
+
+trousers = FindTrousers(7034, "Item-1-0-36")
+WearTrousers(trousers, nil)
+mock.equipped[7].itemGUID = "Item-1-0-36"
+Bags()
+Eq(ConfirmTrousers(7034).soloOrigin, nil, "confirmation cannot rewrite unverified first wear")
+
+--------------------------------------------------------------------------
 Section("which one an entry leads with")
 
 local function Rec(t, quality, level, ilvl, was)
@@ -706,3 +869,38 @@ Eq(#pieces, 2, "the greens after level 20 are not pieces")
 lead, pieces = Upgrades.Split(k, 9000, 9999)
 Eq(lead, nil, "an entry with no upgrade has a lead")
 Eq(#pieces, 0, "an entry with no upgrade has pieces")
+
+--------------------------------------------------------------------------
+Section("pausing the route ends the current wear interval")
+
+local PAUSE_CAPE = Link(7040, "Traveller's Mantle", BLUE)
+mock.itemInfo[7040] = { equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 }
+Put(16, PAUSE_CAPE, 3)
+Bags()
+Put(16, nil)
+Wear(15, PAUSE_CAPE, 3)
+Bags()
+local pausedKey = Upgrades.Key(PAUSE_CAPE)
+Check(Upgrades.Candidate(j, pausedKey), "setup: the cape is a worn candidate")
+local beforePause = #Upgrades.List(j)
+Pass(30)
+ns.JourneyCapture.SetEnabled(false)
+mock.now = mock.now + 60
+ns.JourneyCapture.SetEnabled(true)
+Pass(31)
+Eq(#Upgrades.List(j), beforePause, "the original countdown must not count the pause")
+Pass(WORN - 31 + 1)
+Eq(#Upgrades.List(j), beforePause + 1, "a full observed wear interval confirms the upgrade")
+
+ns.JourneyCapture.SetEnabled(false)
+ns.Journey.Delete(SELF.guid)
+-- The Recording settings switch saves the preference before starting capture.
+ns.SetSetting("keepRoute", true)
+ns.JourneyCapture.SetEnabled(true)
+local fresh = ns.Journey.Mine()
+Check(fresh and fresh ~= j, "enabling recording starts a new route")
+local NEW_CAPE = Link(7041, "Rainproof Mantle", BLUE)
+mock.itemInfo[7041] = { equipLoc = "INVTYPE_CLOAK", classID = 4, subclassID = 1 }
+Put(16, NEW_CAPE, 3)
+Bags()
+Check(Upgrades.Candidate(fresh, Upgrades.Key(NEW_CAPE)), "the first acquisition after enabling is observed")

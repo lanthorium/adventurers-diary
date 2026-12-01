@@ -5,8 +5,8 @@ if not ns.Locale.Is("esES") then return end
 
 ns.Locale.Add("esES", {
     -- Capture/Menus.lua
-    ["Social Diary: open entry"] = "Social Diary: abrir la entrada",
-    ["Social Diary: remember this"] = "Social Diary: recordar a esta persona",
+    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: abrir la entrada",
+    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: recordar a esta persona",
     -- Core/AutoAdd.lua
     ["after 5 minutes grouped with you"] = "tras 5 minutos en grupo contigo",
     ["after they were seen near you 3 times"] = "tras pasar 3 veces cerca de ti",
@@ -119,7 +119,7 @@ ns.Locale.Add("esES", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Eliminar",
     ["Cancel"] = "Cancelar",
-    ["Delete everything Social Diary knows about %s?\n\nThis cannot be undone."] = "¿Eliminar todo lo que Social Diary sabe de %s?\n\nEsto no se puede deshacer.",
+    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "¿Eliminar todo lo que Adventurer’s Diary sabe de %s?\n\nEsto no se puede deshacer.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "¿Quitar a %s del diario?\n\nSu historial puede quedar como el de cualquier otro personaje, y vuelven a aplicarse las reglas de retención del búfer.",
     ["Keep history"] = "Conservar historial",
     ["Delete everything"] = "Eliminar todo",
@@ -140,8 +140,7 @@ ns.Locale.Add("esES", {
     ["Show map"] = "Mostrar mapa",
     ["Everyone"] = "Todos",
     ["ALSO SEEN IN"] = "TAMBIÉN SE VIO EN",
-    ["Your diary was seen here %d time|Your diary was seen here %d times##plural"] = "Tu diario se vio aquí %d vez|Tu diario se vio aquí %d veces",
-    ["Seen here %d time|Seen here %d times##plural"] = "Se vio aquí %d vez|Se vio aquí %d veces",
+    ["%d sighting here|%d sightings here##plural"] = "%d avistamiento aquí|%d avistamientos aquí",
     ["Just %s"] = "Solo %s",
     ["Just them"] = "Solo esa persona",
     ["No maps yet"] = "Aún no hay mapas",

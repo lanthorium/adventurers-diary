@@ -163,9 +163,9 @@ local STAIN = { join = 8, span = 64, sigmas = 1.5, hold = 0.6, score = { knee = 
     ink = { { 0, 0.42, 0.22 }, { 0.38, 0.40, 0.14 }, { 0.66, 0.42, 0.18 } }, rim = 0.75, rimDark = 0.5,
     rimAlpha = { 0.22, 0.38 }, warp = { 1.1, 7 }, step = 1.1, across = 44, coarsest = 4, cap = 160 }
 
--- A road: smoothed `smooth` times (Chaikin), then a point every `step` px
--- (growing by `stepGrow`, to at most `stepMost`, while the sheet's roads
--- would pass the quads' cap at `stepRoom` quads a step). Pressure p from 0
+-- A road: round the turns within `rounding` projected pixels of the
+-- recorded corner. Keep significant bends between the points sampled
+-- every `step` px (coarser under the sheet's quad cap). Pressure p from 0
 -- to 1 is its pace against the sheet's brisk pace (the pace.ref quantile of
 -- its roads' speeds in sheet pixels, so no yards are needed): pace.base +
 -- pace.gain * log2(brisk / speed). The usual pace is a plain line, and a
@@ -179,21 +179,45 @@ local STAIN = { join = 8, span = 64, sigmas = 1.5, hold = 0.6, score = { knee = 
 --             apart they read as a railway)
 --   wet halo  over `haloAbove`: `halo` px wider at `haloAlpha`
 --   joins     over `swell` px past a stop's edge it swells by `swellWidth`
---             * (0.5 + T) px and `swellAlpha` * T; within `handOver` of the
---             stop's reach the line stops and the pool takes over. A stop
---             is joined when it ended within `gap` seconds of the road's
---             start, or began within them of its end. A fight's stain
---             (STAIN) takes over within `stainHandOver`: it is one even
---             body of ink, and a stroke of the line just inside its edge
---             read as a crack in it
---   free end  lifts over `lift` px to `liftTo` of the width
--- Joints are mitred, at most `miter` times the half width.
-local ROAD = { step = 4, stepGrow = 2, stepMost = 16, stepRoom = 1.6, smooth = 2, width = { 0.9, 1.3 },
-    alpha = { 0.50, 0.40 }, darkest = 0.95, wobble = 0.18, wobbleScale = 10, flicker = 0.12, flickerScale = 14,
+--             * (0.5 + T) px and `swellAlpha` * T. It meets the pool at a
+--             fixed fraction of the footprint (`handOver`, or
+--             `stainHandOver` for a fight). A stop qualifies when the
+--             recorded road end is within `poolRoom` px of it and its
+--             time is within `gap` seconds.
+--   free end  lifts over `lift` px to `liftTo` of the width, with a round
+--             tip. A view cut stays a stroke at its full local width.
+-- Ordinary joints share a mitre. Turnarounds and short, steep elbows
+-- round off instead so their inner rails cannot fold over.
+local ROAD = { step = 4, stepGrow = 2, stepMost = 24, stepRoom = 1.35, rounding = 8, corner = 0.26,
+    width = { 0.9, 1.05 }, alpha = { 0.48, 0.34 }, darkest = 0.88, wobble = 0.13, wobbleScale = 10,
+    flicker = 0.08, flickerScale = 14, routeWeight = 1.3, routeAlpha = 0.12,
     dryBelow = 0.3, dryWidth = 0.75, dryGap = -0.45, dryScale = 3, dryFade = 0.3, handOver = 0.8, haloAbove = 0.6,
-    halo = 1.4, haloAlpha = 0.10, swell = 9, swellWidth = 0.7, swellAlpha = 0.25, lift = 4, liftTo = 0.4,
-    miter = 2, gap = 120, stainHandOver = 0.95,
+    halo = 1.4, haloAlpha = 0.10, swell = 9, swellWidth = 0.6, swellAlpha = 0.17, lift = 4, liftTo = 0.45,
+    miter = 2, gap = 120, poolRoom = 1.25, stainHandOver = 0.9,
     pace = { base = 0.45, gain = 0.35, ref = 0.75, least = 15, short = 8 } }
+
+-- The Duskwood reference's red-brown pen, light casing and notched heads.
+-- Direction marks use physical pixels so the same drawing reads on both
+-- journal pages and at every zoom. The head sits on a straight bit of ink.
+local OUTING = { ink = { 0.39, 0.12, 0.037 }, pale = { 0.96, 0.84, 0.61 },
+    headInk = { 0.30, 0.087, 0.028 }, spacing = 31, size = 7.6, wing = 3.55, apart = 15,
+    notch = 0.64, cap = 22 }
+
+-- A stronger line and gilt engraver's heads for coloured terrain and water.
+-- The casing, minimum weight, and arrow dimensions are in physical pixels.
+local WORLD_ROUTE = { ink = { 0.37, 0.132, 0.064 }, pale = { 0.97, 0.84, 0.62 },
+    width = 2.45, opacity = 0.92, casing = 2.7, casingAlpha = 0.91,
+    headInk = { 1, 0.85, 0.52 }, headRim = { 0.24, 0.095, 0.036 }, edge = 1.4,
+    spacing = 49, size = 13, minSize = 6.5, wing = 5.8, apart = 22, notch = 0.53, cap = 28 }
+local HEAD_OFFSETS = { 0, -0.16, 0.16, -0.31, 0.31, -0.49, 0.49 }
+
+-- The brisk road's nominal width in physical pixels. A single multiplier
+-- preserves the pen's variation; the cap keeps very small windows usable.
+function Ink.RoadWeight(pixelsPerUnit, route)
+    if not pixelsPerUnit or pixelsPerUnit <= 0 then return 1 end
+    local width = ROAD.width[1] * (route and ROAD.routeWeight or 1)
+    return math.min(2.4, math.max(1, 1.35 / (width * pixelsPerUnit)))
+end
 
 -- Sprinkles. Along a road, per100[1] + per100[2] * p dots every 100 px,
 -- one to a stretch (so they never clump), either side, `gap` px off the
@@ -211,7 +235,8 @@ local CAP = { quads = 1800, dots = 700, dabs = 1400, stops = 400 }
 
 -- Draw order, bottom up: the sublevels within ARTWORK, all under the
 -- sheet's creases (4), so the trail folds with the paper.
-local LAYER = { wash = -6, halo = -5, road = -4, dab = -3, rim = -2, spatter = -1, nib = 0 }
+local LAYER = { wash = -6, halo = -5, road = -4, dab = -3, rim = -2, spatter = -1, nib = 0, direction = 1,
+    worldDirectionRim = 2, worldDirection = 3 }
 
 Ink.TIME, Ink.FOOT, Ink.POOL, Ink.ROAD, Ink.SPATTER, Ink.CAP, Ink.LAYER = TIME, FOOT, POOL, ROAD, SPATTER, CAP,
     LAYER
@@ -224,6 +249,24 @@ Ink.STAIN = STAIN
 local floor, sqrt, abs, cos, sin, log, pi = math.floor, math.sqrt, math.abs, math.cos, math.sin, math.log, math.pi
 local atan2 = math.atan2 or math.atan
 local min, max = math.min, math.max
+
+-- Both outing views put the same pen geometry on their paper. The host
+-- supplies only its coordinate transform and the light at the ink.
+function Ink.PaintPrimitive(prim, texture, kit, opacity)
+    local alpha = prim.a * (opacity or 1)
+    if prim.k == "q" then
+        local light = kit.Light((prim.x1 + prim.x2 + prim.x3 + prim.x4) / 4,
+            (prim.y1 + prim.y2 + prim.y3 + prim.y4) / 4)
+        texture:SetColorTexture(prim.r * light, prim.g * light, prim.b * light, alpha)
+        texture:SetVertexColor(1, 1, 1, 1)
+        return kit.Quad(texture, prim.x1, prim.y1, prim.x2, prim.y2, prim.x3, prim.y3, prim.x4, prim.y4)
+    end
+    local light = kit.Light(prim.x, prim.y)
+    texture:SetVertexColor(1, 1, 1, 1)
+    ns.Style.Disc(texture, prim.r * light, prim.g * light, prim.b * light, alpha)
+    kit.Place(texture, prim.x - prim.rx, prim.y - prim.ry, 2 * prim.rx, 2 * prim.ry, -prim.th)
+    return true
+end
 
 -- The pen's (UI/Ink/Pen.lua): v kept within lo..hi.
 local Clamp = Pen.Clamp
@@ -357,47 +400,105 @@ end
 -- A road
 --------------------------------------------------------------------------
 
+local function RoadPath(flat, step, budget)
+    local curve = Pen.RoundCorners(flat, ROAD.rounding)
+    local points, length = Pen.Resample(curve, step, ROAD.corner)
+    if budget and #points - 1 > budget then
+        -- Long runs can still exceed a small plate's entire budget at
+        -- its normal coarsest step. Keep the bend anchors and spend
+        -- the remaining samples on the straight parts.
+        local spacing = length / max(1, budget - #curve / 2)
+        points, length = Pen.Resample(curve, max(step, spacing), ROAD.corner)
+        if #points - 1 > budget then
+            curve = Pen.RoundCorners(flat, 0)
+            points, length = Pen.Resample(curve, math.huge, 0)
+        end
+    end
+    return { curve = curve, points = points, length = length }
+end
+Ink.RoadPath = RoadPath
+
+-- Find the first exit (or last entry) of the endpoint's pool. The inward
+-- part is contiguous; a road that passes through that pool again stays
+-- visible on its later pass. Intersect the actual edge instead of hiding
+-- a whole quad with its width increasing as the map gets busier.
+local function PoolBoundary(points, pool, start, reach)
+    local i, step = start and 1 or #points, start and 1 or -1
+    local a = points[i]
+    if Ink.Reach(pool.e, a.x, a.y) >= reach then return a.s end
+    for k = i + step, start and #points or 1, step do
+        local b = points[k]
+        if Ink.Reach(pool.e, b.x, b.y) >= reach then
+            local lo, hi = 0, 1
+            for _ = 1, 9 do
+                local cut = (lo + hi) / 2
+                if Ink.Reach(pool.e, a.x + (b.x - a.x) * cut, a.y + (b.y - a.y) * cut) < reach then
+                    lo = cut
+                else
+                    hi = cut
+                end
+            end
+            return a.s + (b.s - a.s) * (lo + hi) / 2
+        end
+        a = b
+    end
+    return a.s
+end
+
+local function RoadWindow(points, first, last)
+    if first == points[1].s and last == points[#points].s then return points end
+    local x, y = Along(points, first)
+    local out = { { x = x, y = y, s = first } }
+    for _, point in ipairs(points) do
+        if point.s > first and point.s < last then out[#out + 1] = point end
+    end
+    x, y = Along(points, last)
+    out[#out + 1] = { x = x, y = y, s = last }
+    return out
+end
+
 -- One road's ink: its line (`flat`, its points on the sheet) at pressure
 -- `p`, and its sprinkles. `ends` = { first, last }: the pools it left and
 -- reached, or nil. `room` = { quads, dots, step }. Returns the quads and
 -- dots made.
 function Ink.Road(out, road, flat, p, ends, seed, room)
     local R, S = ROAD, SPATTER
-    local step = room.step or R.step
-    local C = Pen.Chaikin(flat, R.smooth)
-    local P, total = Pen.Resample(C, step)
+    local weight = room.weight or 1
+    local style = room.routeStyle or OUTING
+    local pixels = room.pixels or 1
+    local minWidth = (style.width or 0) / pixels
+    local minAlpha, maxAlpha = style.opacity or 0, style.opacity and 1 or R.darkest
+    local path = room.path or RoadPath(flat, room.step or R.step)
+    local P, total = path.points, path.length
     if #P < 2 then return 0, 0 end
-    local M = Pen.Mitres(P)
     local rand = Pen.Random(seed * 31 + 7)
 
-    -- Where it comes out of the stop it left, and goes into the next.
-    local outAt, inAt
-    if ends.first then
-        outAt = 0
-        for i = 1, #P do
-            outAt = P[i].s
-            if Ink.Reach(ends.first.e, P[i].x, P[i].y) > 1 then break end
-        end
-    end
-    if ends.last then
-        inAt = total
-        for i = #P, 1, -1 do
-            inAt = P[i].s
-            if Ink.Reach(ends.last.e, P[i].x, P[i].y) > 1 then break end
-        end
-    end
+    local first = not road.cutStart and ends.first
+    local last = not road.cutEnd and ends.last
+    local startFree = not (road.cutStart or first or room.continuedFrom)
+    local endFree = not (road.cutEnd or last or room.continuedTo)
+    local outAt = first and PoolBoundary(P, first, true, 1)
+    local inAt = last and PoolBoundary(P, last, false, 1)
+    local startS = first and PoolBoundary(P, first, true, first.stains and R.stainHandOver or R.handOver) or 0
+    local endS = last and PoolBoundary(P, last, false, last.stains and R.stainHandOver or R.handOver) or total
+    if endS - startS < 1e-6 then return 0, 0 end
+    P = RoadWindow(P, startS, endS)
+    -- A partial stroke would look like a gap in the record. Retain a
+    -- complete one or leave it for a narrower view with more room.
+    if #P - 1 > room.quads then return 0, 0 end
+
     -- How much of a stop's ink is still on the pen at s, 0..1, and whose.
     local function Swell(s)
         local best, pool = 0, nil
         if outAt then
             local d = s - outAt
             local w = d <= 0 and 1 or max(0, 1 - d / R.swell) ^ 2
-            if w > best then best, pool = w, ends.first end
+            if w > best then best, pool = w, first end
         end
         if inAt then
             local d = inAt - s
             local w = d <= 0 and 1 or max(0, 1 - d / R.swell) ^ 2
-            if w > best then best, pool = w, ends.last end
+            if w > best then best, pool = w, last end
         end
         return best, pool
     end
@@ -406,12 +507,12 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
     -- by the pen (its nib's angle, the ink a curve draws), swelling at a
     -- stop's edge, kept within the pen's widths, and lifting at a free end.
     -- A dry pen draws `dryWidth` of it.
-    local dry = p < R.dryBelow
+    local dry = not room.route and p < R.dryBelow
     local base = (R.width[1] + R.width[2] * p) * (dry and R.dryWidth or 1)
     local ink = R.alpha[1] + R.alpha[2] * p
     local F = PEN.flow
-    local nib, load = Pen.Pen(P, not ends.first)
-    local W, A, set = {}, {}, nil
+    local nib, load = Pen.Pen(P, startFree)
+    local W, A = {}, {}
     for i, pt in ipairs(P) do
         local s = pt.s
         local w = base * (1 + R.wobble * Ink.Noise(seed, s / R.wobbleScale))
@@ -423,30 +524,25 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
             a = a + R.swellAlpha * k * pool.T
         end
         w = Clamp(w, PEN.width[1], PEN.width[2])
-        if i == 1 then set = w end
         -- A free end: the pen lifts.
-        if not ends.first and s < R.lift then w = w * (R.liftTo + (1 - R.liftTo) * s / R.lift) end
-        if not ends.last and total - s < R.lift then
+        if startFree and s < R.lift then w = w * (R.liftTo + (1 - R.liftTo) * s / R.lift) end
+        if endFree and total - s < R.lift then
             w = w * (R.liftTo + (1 - R.liftTo) * (total - s) / R.lift)
         end
-        W[i], A[i] = w, Clamp(a, 0, R.darkest)
+        if room.route then w, a = w * R.routeWeight, a + R.routeAlpha end
+        W[i], A[i] = max(w * weight, minWidth), Clamp(a, minAlpha, maxAlpha)
     end
 
-    -- Inside the stops it joins, the pool's ink takes over from the line.
-    local function Within(i)
-        local pt = P[i]
-        local first, last = ends.first, ends.last
-        if first and Ink.Reach(first.e, pt.x, pt.y) < (first.stains and R.stainHandOver or R.handOver) then
-            return true
+    local function IndexAt(s)
+        local lo, hi = 1, #P
+        while hi - lo > 1 do
+            local mid = floor((lo + hi) / 2)
+            if P[mid].s <= s then lo = mid else hi = mid end
         end
-        if last and Ink.Reach(last.e, pt.x, pt.y) < (last.stains and R.stainHandOver or R.handOver) then
-            return true
-        end
-        return false
+        return s - P[lo].s < P[hi].s - s and lo or hi
     end
-    local function Inside(i) return Within(i) and Within(i + 1) end
 
-    local INK = Style.INK_STRONG
+    local INK = room.route and style.ink or Style.INK_STRONG
     local quads = 0
     local function Zero() return 0 end
     if dry then
@@ -457,44 +553,50 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
             end
         end
     end
-    quads = quads + Pen.Stroke(out, LAYER.road, P, M, function(i) return W[i] / 2 end, Zero,
-        function(i) return A[i] end, INK, Inside, room.quads)
-    if not dry and p > R.haloAbove and quads < room.quads then
-        quads = quads + Pen.Stroke(out, LAYER.halo, P, M, function(i) return W[i] / 2 + R.halo / 2 end, Zero,
-            function() return R.haloAlpha end, INK, Inside, room.quads - quads)
+    local function Half(i) return W[i] / 2 end
+    local joints = Pen.Mitres(P, Half)
+    quads = Pen.Stroke(out, LAYER.road, P, joints, Half, Zero, function(i) return A[i] end, INK)
+    local haloRoom = room.quads - quads
+    if not dry and (room.route or p > R.haloAbove) and haloRoom >= #P - 1 then
+        local casing = style.casing and style.casing / pixels or R.halo
+        local function Halo(i) return Half(i) + casing / 2 end
+        quads = quads + Pen.Stroke(out, LAYER.halo, P, Pen.Mitres(P, Halo), Halo, Zero,
+            function() return room.route and (style.casingAlpha or 0.48) or R.haloAlpha end,
+            room.route and style.pale or INK)
     end
 
-    -- Beads where the pen paused: at each sharp corner, and where it was
-    -- set down fresh. Outside the stops it joins, within the dots' room.
-    local dots = 0
+    local dots, rounded = 0, {}
     local B = PEN.bead
     local function Bead(x, y, i, size)
-        if dots >= room.dots or Within(i) then return end
-        local r = size * W[i] / 2
-        Disc(out, LAYER.road, x, y, r, r, 0, INK, A[i])
+        if dots >= room.dots then return end
+        Disc(out, LAYER.road, x, y, size * Half(i), size * Half(i), 0, INK, A[i])
         dots = dots + 1
     end
-    if not ends.first then
-        local r = B.start * set / 2
-        if dots < room.dots then
-            Disc(out, LAYER.road, P[1].x, P[1].y, r, r, 0, INK, A[1])
-            dots = dots + 1
+    if startFree then Bead(P[1].x, P[1].y, 1, B.start) end
+    if endFree then Bead(P[#P].x, P[#P].y, #P, 1) end
+    for i, joint in ipairs(joints) do
+        if joint.round then
+            Bead(P[i].x, P[i].y, i, 1)
+            rounded[i] = true
         end
     end
-    for _, bead in ipairs(Pen.Beads(C)) do
-        Bead(bead.x, bead.y, Clamp(floor(bead.s / step + 0.5) + 1, 1, #P), B.size)
+    for _, bead in ipairs(Pen.Beads(path.curve)) do
+        if bead.s > startS and bead.s < endS then
+            local i = IndexAt(bead.s)
+            if not rounded[i] then Bead(bead.x, bead.y, i, B.size) end
+        end
     end
 
     -- Sprinkles along it, more the slower it went; none inside a pool.
     local function Drop(s, colour, spread, a0)
-        if dots >= room.dots then return end
+        if dots >= room.dots or s < startS or s > endS then return end
         local x, y, nx, ny = Along(P, s)
-        local i = Clamp(floor(s / step) + 1, 1, #P)
+        local i = IndexAt(s)
         local side = rand() < 0.5 and 1 or -1
         local d = W[i] / 2 + S.gap + abs(Gauss(rand)) * spread
         x, y = x + nx * side * d, y + ny * side * d
-        if ends.first and Ink.Reach(ends.first.e, x, y) < 1 then return end
-        if ends.last and Ink.Reach(ends.last.e, x, y) < 1 then return end
+        if first and Ink.Reach(first.e, x, y) < 1 then return end
+        if last and Ink.Reach(last.e, x, y) < 1 then return end
         local r = S.size[1] + S.size[2] * rand()
         Disc(out, LAYER.spatter, x, y, r, r, 0, colour, Clamp(a0 - S.alpha[2] * d, S.least, 0.9))
         dots = dots + 1
@@ -505,7 +607,7 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
         Drop((k + rand()) * total / max(strata, 1), INK, S.spread[1] + S.spread[2] * p, S.alpha[1])
     end
     -- Drops flicked out of the stops it joins, more the longer the stay.
-    for _, which in ipairs({ { ends.first, outAt, 1 }, { ends.last, inAt, -1 } }) do
+    for _, which in ipairs({ { first, outAt, 1 }, { last, inAt, -1 } }) do
         local pool, at, dir = which[1], which[2], which[3]
         if pool and at then
             for _ = 1, floor(S.exit[1] + S.exit[2] * pool.T + 0.5) do
@@ -519,7 +621,76 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
     for _ = 1, min(S.rustMost, floor(combat / S.rustEvery)) do
         Drop(rand() * total, Ink.TINT.fighting, 1.8, 0.9)
     end
-    return quads, dots
+    return quads, dots, P
+end
+
+local function DirectionHead(out, points, at, size, wing, apart, taken, style, pixels)
+    local x, y = Along(points, at)
+    local ax, ay = Along(points, at - size)
+    local bx, by = Along(points, at + wing)
+    local dx, dy, ex, ey = x - ax, y - ay, bx - x, by - y
+    local before, after = sqrt(dx * dx + dy * dy), sqrt(ex * ex + ey * ey)
+    if before < size * 0.65 or after < wing * 0.65 or dx * ex + dy * ey < before * after * 0.76 then return end
+    for _, tip in ipairs(taken) do
+        if (x - tip[1]) ^ 2 + (y - tip[2]) ^ 2 < apart then return end
+    end
+    dx, dy = dx / before, dy / before
+    local function Head(layer, tipX, tipY, length, halfWidth, colour, alpha)
+        local px, py = tipX - dx * length, tipY - dy * length
+        local wx, wy = -dy * halfWidth, dx * halfWidth
+        local nx, ny = tipX - dx * length * style.notch, tipY - dy * length * style.notch
+        Quad(out, layer, px + wx, py + wy, tipX, tipY, nx, ny, nx, ny, colour, alpha)
+        Quad(out, layer, nx, ny, tipX, tipY, px - wx, py - wy, px - wx, py - wy, colour, alpha)
+    end
+    if style.headRim then
+        local edge = style.edge / pixels
+        Head(LAYER.worldDirectionRim, x + dx * edge, y + dy * edge, size + 2 * edge, wing + edge, style.headRim, 1)
+    end
+    Head(style.headRim and LAYER.worldDirection or LAYER.direction, x, y, size, wing, style.headInk,
+        style.headRim and 1 or 0.98)
+    taken[#taken + 1] = { x, y }
+    return true
+end
+
+local function TrackLength(points)
+    return points[#points].s - points[1].s
+end
+
+local function DrawDirections(out, tracks, pixels, share, style)
+    local cap = floor(style.cap * (share or 1))
+    if style == WORLD_ROUTE then
+        cap = max(1, cap)
+        -- Give the main stretches a cue before short sampling fragments
+        -- can exhaust the visit's budget. Each track keeps its own direction.
+        table.sort(tracks, function(a, b) return TrackLength(a) > TrackLength(b) end)
+    end
+    if cap == 0 then return 0 end
+    local nominalSize = style.size / pixels
+    local apart, total = (style.apart / pixels) ^ 2, 0
+    for _, points in ipairs(tracks) do total = total + TrackLength(points) end
+    local step, taken = max(style.spacing / pixels, total / cap), {}
+    for _, points in ipairs(tracks) do
+        local first, last = points[1].s, points[#points].s
+        local length = last - first
+        local size = style.minSize and min(nominalSize, length * 0.46) or nominalSize
+        local wing = size * style.wing / style.size
+        local enoughRoom = style.minSize and size >= style.minSize / pixels or length >= nominalSize * 3
+        if enoughRoom then
+            local count = max(1, floor(length / step))
+            local pitch = length / count
+            for i = 1, count do
+                if #taken >= cap then return #taken end
+                for _, offset in ipairs(HEAD_OFFSETS) do
+                    local at = first + (i - 0.5 + offset) * pitch
+                    if at - first >= size and last - at >= wing
+                        and DirectionHead(out, points, at, size, wing, apart, taken, style, pixels) then
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return #taken
 end
 
 --------------------------------------------------------------------------
@@ -958,16 +1129,35 @@ function Ink.Build(sheet, box, opts)
     end
     counts.brisk = brisk
 
-    -- The stops a road left (ending within `gap` seconds of its start) and
-    -- reached; a droplet takes no part.
-    local function Near(road, atStart)
-        local best, gap = nil, ROAD.gap
-        for _, seg in ipairs(sheet.stops or {}) do
-            local d = atStart and abs((road.from or 0) - (seg.to or 0)) or abs((seg.from or 0) - (road.to or 0))
-            if d <= gap then best, gap = seg, d end
+    -- Match an endpoint to a recorded stay by position as well as time.
+    -- Time alone can put a dark join on an unrelated road and even give
+    -- the wrong place credit for a fight.
+    local footprint = {}
+    for _, pool in ipairs(pools) do
+        footprint[pool] = pool.stains and Grown(pool.ground, Ink.FightScore(pool.combat)) or pool.e
+    end
+    local function Near(road, p, atStart)
+        if #p < 4 or (atStart and road.cutStart) or (not atStart and road.cutEnd) then return end
+        local i = atStart and 1 or #p - 1
+        local x, y = p[i], p[i + 1]
+        local when = atStart and road.from or road.to
+        if not when then return end
+        local best, gap, reach = nil, ROAD.gap, math.huge
+        for _, seg in ipairs(list) do
+            local pool = of[seg]
+            local observed = atStart and seg.to or seg.from
+            local seconds = observed and abs(when - observed)
+            if pool and not pool.droplet and seconds and seconds <= gap then
+                local e = footprint[pool]
+                local dx, dy = x - e.x, y - e.y
+                local distance = sqrt(dx * dx + dy * dy)
+                local edge = distance > 0 and distance - Ink.Extent(e, dx / distance, dy / distance) or 0
+                if edge <= ROAD.poolRoom and (seconds < gap or edge < reach) then
+                    best, gap, reach = pool, seconds, edge
+                end
+            end
         end
-        local pool = best and of[best]
-        return pool and not pool.droplet and pool or nil
+        return best
     end
 
     -- A road fought on that left or reached a stain: its fighting is the
@@ -975,7 +1165,7 @@ function Ink.Build(sheet, box, opts)
     -- and its ground as drawn, grown with it: what the roads hand over to.
     local ends, intoStain = {}, {}
     for i, road in ipairs(roads) do
-        ends[i] = { first = Near(road, true), last = Near(road, false) }
+        ends[i] = { first = Near(road, pts[i], true), last = Near(road, pts[i], false) }
         local combat = road.act and road.act.combat or 0
         local stain = ends[i].first and ends[i].first.stains and ends[i].first
             or ends[i].last and ends[i].last.stains and ends[i].last
@@ -1003,14 +1193,46 @@ function Ink.Build(sheet, box, opts)
     while length / step * ROAD.stepRoom > CAP.quads and step < ROAD.stepMost do step = step + ROAD.stepGrow end
     counts.step, counts.length = step, length
 
-    for i, road in ipairs(roads) do
-        local room = { quads = CAP.quads - counts.quads, dots = CAP.dots - counts.dots, step = step }
-        if room.quads <= 0 then break end
-        room.rust = not intoStain[i]
-        local q, d = Ink.Road(out, road, pts[i], pressure[i], ends[i], floor(road.from or i) % 9973, room)
-        counts.quads, counts.dots = counts.quads + q, counts.dots + d
-        if q > 0 then counts.roads = counts.roads + 1 end
+    local weight = Ink.RoadWeight(opts.pixelsPerUnit, opts.route)
+    local routeStyle = opts.route == "world" and WORLD_ROUTE or OUTING
+    local pixels = Clamp(opts.pixelsPerUnit or 1, 0.5, 3)
+    local paths, selected, reserved = {}, {}, 0
+    -- Give the pen enough room for each selected road's entire stroke.
+    -- At an extreme density choose whole recent roads. A mid-road cut
+    -- reads as missing data, and a dark halo must not displace a route.
+    for i = #roads, 1, -1 do
+        local path = RoadPath(pts[i], step, CAP.quads)
+        local need = #path.points - 1
+        if need > 0 and reserved + need <= CAP.quads then
+            paths[i], selected[i] = path, need
+            reserved = reserved + need
+        end
     end
+    local function Continues(i, j)
+        if not (selected[i] and selected[j]) then return false end
+        local a, b = roads[i], roads[j]
+        if a.to ~= b.from or not a.to or a.cutEnd or b.cutStart then return false end
+        local before, after = pts[i], pts[j]
+        -- The recorder's length split repeats exactly this sample and
+        -- timestamp. Close-looking endpoints alone never join.
+        return before[#before - 1] == after[1] and before[#before] == after[2]
+    end
+    local driven = {}
+    for i, road in ipairs(roads) do
+        local need = selected[i]
+        if need then
+            reserved = reserved - need
+            local room = { quads = CAP.quads - counts.quads - reserved, dots = CAP.dots - counts.dots,
+                weight = weight, path = paths[i], rust = not intoStain[i], route = opts.route,
+                routeStyle = routeStyle, pixels = pixels,
+                continuedFrom = Continues(i - 1, i), continuedTo = Continues(i, i + 1) }
+            local q, d, track = Ink.Road(out, road, pts[i], pressure[i], ends[i], floor(road.from or i) % 9973, room)
+            counts.quads, counts.dots = counts.quads + q, counts.dots + d
+            if q > 0 then counts.roads = counts.roads + 1 end
+            if q > 0 and opts.route then driven[#driven + 1] = track end
+        end
+    end
+    if opts.route then counts.arrows = DrawDirections(out, driven, pixels, opts.cap, routeStyle) end
 
     -- The pools, longest first, each keeping one dab for every pool still
     -- to come: past the cap a short stay is at least its wash or its dot.

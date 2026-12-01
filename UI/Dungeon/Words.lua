@@ -57,8 +57,10 @@ function Words.KilledOn(n)
     return ORDINAL[n] and Fmt(L["killed on the %s try"], ORDINAL[n]) or nil
 end
 
--- Under a boss's wipes or tries when it still stands.
-Words.STANDING = L["left standing"]
+-- Under a boss's wipes or tries when the run has no recorded kill.
+Words.NO_KILL = L["no kill recorded"]
+Words.DEATHS = L["Deaths at the boss"]
+Words.WAY_DEATHS = L["Deaths on the way"]
 
 -- "Ran back once", "Ran back twice", and under it how (Words.GHOST); the
 -- door's tooltip says both at once, "Ran back twice as a ghost".
@@ -113,11 +115,11 @@ function Words.Facts(visit, e)
     local lines = {}
     local wipes, tries = e.wipes or 0, e.tries or 0
     if wipes > 0 then lines[#lines + 1] = Words.Wipes(wipes) end
-    if (e.near or 0) > 0 then lines[#lines + 1] = Words.NEARLY end
+    if (e.near or 0) > 0 then lines[#lines + 1] = Capital(Words.WentDown(e.nearDeaths)) end
     if tries > 1 then
         local said
-        if e.killed then
-            said = Words.KilledOn(tries)
+        if e.killedTry then
+            said = Words.KilledOn(e.killedTry)
             said = said and Capital(said)
         elseif tries > wipes then
             said = Words.Tries(tries, false)
@@ -199,33 +201,6 @@ function Words.Leg(leg, names)
     return L["On the way in"]
 end
 
--- A wipe to trash on the way (MAP-17): "Wiped on the way", and under it
--- what to, from what each death of it was to, in the order they fell:
--- "to a Dark Iron Looter", "to a Dark Iron Looter and an Anvilrage
--- Guardsman", past two "to a Dark Iron Looter and others". One kind is
--- named once, with its article, however many deaths it took (as the
--- plates' "Two deaths, to a Sunscale Lashtail."): the data knows the kind,
--- not how many of them there were, so the diary guesses no plural. `wipe`
--- is one of ns.DungeonRun.Notes(visit).wipes; nil when no death says.
-Words.WAY_WIPE = L["Wiped on the way"]
-function Words.WipedTo(visit, wipe)
-    local names, seen = {}, {}
-    for _, death in ipairs(wipe and wipe.deaths or {}) do
-        local k = death.killer
-        local name = k and k.name and k.name ~= "" and Killer(visit, k)
-        if name and not seen[name] then
-            seen[name] = true
-            names[#names + 1] = name
-        end
-    end
-    if #names == 0 and wipe and wipe.killer and wipe.killer ~= "" then
-        names[1] = Killer(visit, { name = wipe.killer })
-    end
-    if #names == 0 then return nil end
-    if #names > 2 then return Fmt(L["to %s and others"], names[1]) end
-    return Fmt(L["to %s##killers"], Format.List(names))
-end
-
 -- The items one boss dropped for you and the diary's people, as one
 -- strip's heading: "[A]", "[A] and [B]", "[A], [B] and [C]". Returns the
 -- heading and each item's piece of it, { text, from } (`from` the heading
@@ -256,10 +231,8 @@ end
 -- "and 2 more", under the notes there was no room for.
 function Words.More(n) return ns.Plural(n, L["and %d more|and %d more##plural"]) end
 
--- A near wipe (Core/DungeonRun.lua's NEAR): "Nearly wiped", and under it
--- how many went down, "two went down" (the diary is not in the group, so
--- no "us").
-Words.NEARLY = L["Nearly wiped"]
+-- How many distinct people were recorded dying within an attempt or a
+-- short time window. The count does not imply that they were dead together.
 function Words.WentDown(n)
     return ns.Plural(n, L["%s went down|%s went down##plural"], NUMBER[n] or tostring(n))
 end

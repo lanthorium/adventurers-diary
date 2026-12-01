@@ -14,8 +14,8 @@
 -- the event happened in, nothing else of the road: only the stretch of it
 -- they were near the user (Sessions' `near`, 6 Nov 2026, .claude/bugs.md:
 -- a friend grouped from across the map was shown the user's own road as
--- a journey made together). A session they were never near has no place
--- and no road; one from before `near` was kept reads as near throughout.
+-- a journey made together). Only recorded presence can place a session
+-- or give it a road.
 --
 -- Ranks follow Your Diary's (Core/JourneyRecap.lua's RANK, lower first)
 -- where the kinds meet: fights and notes first, a dungeon's door below a
@@ -69,8 +69,8 @@ local function SessionEnd(session)
 end
 
 -- The stretches of `session` while `guid` was near the user
--- (Sessions.NearStretches): nil for one from before `near` was kept
--- (near throughout), {} for someone who never was.
+-- (Sessions.NearStretches): nil when presence history is unavailable,
+-- {} when none was recorded.
 local function Near(session, guid)
     local p = guid and session.participants and session.participants[guid]
     if not p then return nil end
@@ -126,8 +126,6 @@ local function Gather(items, me, into, guid)
             local stretches = Near(session, guid)
             if stretches then
                 map, x, y, near = StretchNear(who, stretches)
-            else
-                map, x, y = Stretch(who, session.startedAt, SessionEnd(session))
             end
         elseif kind == "visit" then
             local visit = item.visit
@@ -164,13 +162,13 @@ local function Gather(items, me, into, guid)
 end
 
 -- The together session (of theirs) `t` falls in, or nil.
-local function SessionAt(guid, t, visit)
+local function SessionAt(guid, t, visit, owner)
     for _, session in ipairs(ns.Sessions.For(guid)) do
-        if visit then
+        if session.me == owner and visit then
             for _, id in ipairs(visit.sessionIds or {}) do
                 if session.id == id then return session end
             end
-        elseif t >= session.startedAt and t <= SessionEnd(session) + SLACK then
+        elseif session.me == owner and t >= session.startedAt and t <= SessionEnd(session) + SLACK then
             return session
         end
     end
@@ -248,18 +246,12 @@ function PersonPlate.Pick(guid)
     if pick.key == "group" or pick.key == "session" then
         session = pick.item.session
     else
-        session = SessionAt(guid, pick.t, pick.key == "visit" and pick.item.visit or nil)
+        session = SessionAt(guid, pick.t, pick.key == "visit" and pick.item.visit or nil, pick.me)
     end
     if session then
-        local from, to = session.startedAt, SessionEnd(session)
         local near = Near(session, guid)
-        if near then
-            local s = pick.near or Nearest(near, pick.t)
-            from, to = s and s[1], s and s[2]
-        end
-        if from then
-            pick.road = { me = session.me, mapID = pick.mapID, from = from, to = to }
-        end
+        local span = near and (pick.near or Nearest(near, pick.t))
+        if span then pick.road = { me = session.me, mapID = pick.mapID, from = span[1], to = span[2] } end
     end
     return pick
 end

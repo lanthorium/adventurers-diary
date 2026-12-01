@@ -68,7 +68,7 @@ end
 -- the rest). Returns the thumb texture (the tab's hold on the mouse), a
 -- function to colour it, one to paint it again (flat or not), and its
 -- parts (for the tests).
-local function BookScrollbar(bar)
+function ns.UI.BookScrollbar(bar)
     local T, B = SCROLLBAR.track, SCROLLBAR.tab
     local pencil, leather = { 0.24, 0.16, 0.07 }, { 0.45, 0.31, 0.14 }
 
@@ -202,7 +202,7 @@ function ns.UI.VirtualList(parent, rowHeight, numRows, build, update)
     bar:SetMinMaxValues(0, 0)
     bar:SetValue(0)
 
-    local thumb, colour, paint, parts = BookScrollbar(bar)
+    local thumb, colour, paint, parts = ns.UI.BookScrollbar(bar)
     list.bar, list.thumb, list.barParts = bar, thumb, parts
 
     -- The pencil's and the leather's colours, each as { r, g, b, a } (the
@@ -352,13 +352,12 @@ function ns.UI.VirtualList(parent, rowHeight, numRows, build, update)
         self:SetOffset(keep and self.offset or 0)
     end
 
-    -- Scrolled by the pixel from now on, `height` px tall, what lies past
-    -- its top and foot cut off (Smooth, above). Call before SetData; the
-    -- rows built stay the most it shows.
+    -- Scrolled by the pixel, `height` px tall, what lies past its top and
+    -- foot cut off. Nil returns to item scrolling. Call before SetData.
     function list:SetSmooth(height)
         smooth = height
-        self:SetHeight(height)
-        self:SetClipsChildren(true)
+        self:SetHeight(height or rowHeight * numRows)
+        self:SetClipsChildren(height ~= nil)
         self.smooth = height
     end
 

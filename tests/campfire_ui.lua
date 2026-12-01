@@ -33,35 +33,36 @@ Section("the People page's row")
 
 local BRAM = "Player-0000-7E57CF01"
 ns.Characters.Observe(BRAM, { first = "Bram", class = "WARRIOR", race = "Orc", level = 12, sex = 2, time = now })
-local function Row(zone, subZone)
-    return { type = "campfire", time = now - 60, zone = zone, context = { subZone = subZone } }
+local function Row(zone, subZone, legacy)
+    return { type = "campfire", time = now - 60, zone = zone, context = { subZone = subZone, nearby = not legacy } }
 end
 local function Line(row, guid)
     local _, text = ns.UI.DescribeItem({ kind = "row", row = row }, guid)
     return (text:gsub(NB, " "))
 end
 Eq(Line(Row("The Barrens", "Lushwater Oasis"), BRAM),
-    "You and Bram sat by a campfire together in Lushwater Oasis, The Barrens", "the row, the user's words")
-Eq(Line(Row("The Barrens", nil), BRAM), "You and Bram sat by a campfire together in The Barrens", "no subzone")
-Eq(Line(Row("The Barrens", ""), BRAM), "You and Bram sat by a campfire together in The Barrens", "an empty subzone")
-Eq(Line(Row("Mulgore", "Mulgore"), BRAM), "You and Bram sat by a campfire together in Mulgore",
+    "You paused at a campfire in Lushwater Oasis, The Barrens with Bram nearby", "a nearby player is not placed at the same fire")
+Eq(Line(Row("The Barrens", nil), BRAM), "You paused at a campfire in The Barrens with Bram nearby", "no subzone")
+Eq(Line(Row("The Barrens", ""), BRAM), "You paused at a campfire in The Barrens with Bram nearby", "an empty subzone")
+Eq(Line(Row("Mulgore", "Mulgore"), BRAM), "You paused at a campfire in Mulgore with Bram nearby",
     "a subzone with the zone's name, said twice")
-Eq(Line(Row(nil, "Bloodhoof Village"), BRAM), "You and Bram sat by a campfire together in Bloodhoof Village",
+Eq(Line(Row(nil, "Bloodhoof Village"), BRAM), "You paused at a campfire in Bloodhoof Village with Bram nearby",
     "no zone")
-Eq(Line(Row(nil, nil), nil), "Sat by a campfire together", "no one known and nowhere")
+Eq(Line(Row(nil, nil), nil), "You paused at a campfire", "no one known and nowhere")
+Eq(Line(Row(nil, nil, true), BRAM), "You paused at a campfire", "a legacy row does not claim Bram was nearby")
 local _, _, _, icon = ns.UI.DescribeItem({ kind = "row", row = Row("The Barrens") }, BRAM)
 Eq(icon, "campfire", "the row's icon")
 Check(ns.Style.ART.campfire ~= nil, "no art for the row's icon")
 
 -- The picker's reason, from a fresh row.
-ns.Interactions.Add(BRAM, "campfire", { where = { zone = "The Barrens" }, context = { subZone = "Lushwater Oasis" } })
+ns.Interactions.Add(BRAM, "campfire", { where = { zone = "The Barrens" }, context = { subZone = "Lushwater Oasis", nearby = true } })
 local why
 for _, c in ipairs(ns.Candidates()) do
     if c.guid == BRAM then why = c.why end
 end
-Eq(why, "sat by a campfire together", "the picker's reason")
+Eq(why, "nearby during a campfire stop", "the picker's reason")
 local row = ns._test.LatestInteraction(BRAM, "campfire")
-Eq(Line(row, BRAM), "You and Bram sat by a campfire together in Lushwater Oasis, The Barrens", "a row as kept")
+Eq(Line(row, BRAM), "You paused at a campfire in Lushwater Oasis, The Barrens with Bram nearby", "a row as kept")
 
 --------------------------------------------------------------------------
 Section("the caption's words")

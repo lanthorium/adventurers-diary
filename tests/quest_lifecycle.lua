@@ -1,0 +1,555 @@
+local T = ...
+local Check, Eq, mock = T.Check, T.Eq, T.mock
+local rewardHooks = {}
+local selectionHooks, selectedQuest = {}, nil
+C_QuestLog.GetSelectedQuest = function() return selectedQuest end
+C_QuestLog.SetSelectedQuest = function(id)
+    selectedQuest = id
+    for _, hook in ipairs(selectionHooks) do hook(id) end
+end
+C_QuestLog.IsOnQuest = function(id)
+    for _, entry in ipairs(mock.quests) do if entry.questID == id then return true end end
+    return false
+end
+_G.GetQuestReward = function(choice)
+    for _, hook in ipairs(rewardHooks) do hook(choice) end
+end
+_G.hooksecurefunc = function(name, hook, after)
+    if name == "GetQuestReward" then rewardHooks[#rewardHooks + 1] = hook end
+    if name == C_QuestLog and hook == "SetSelectedQuest" then selectionHooks[#selectionHooks + 1] = after end
+end
+local ns = T.Boot()
+local me, mapID = ns.ownGUID, 1412
+local start = os.time({ year = 2026, month = 11, day = 8, hour = 12 })
+local finish = start + T.DAY
+mock.now, mock.mapID = start, mapID
+local journey = ns.Journey.Begin(me, start, 10, mapID)
+local title = { [90001] = "The Old Errand", [90002] = "Crossing Supplies", [90003] = "A Lost Cart",
+    [90004] = "The Lantern", [90005] = "A Hidden Key", [90006] = "The Other Cart" }
+local log = setmetatable({}, { __index = C_QuestLog })
+_G.C_QuestLog = log
+log.GetTitleForQuestID = function(id) return title[id] end
+local function Objective(have, need, name)
+    return { type = "item", text = ("%s: %s/%s"):format(name or "Dry Rope", have, need),
+        numFulfilled = have, numRequired = need, finished = have == need }
+end
+local function Quest(id, objective)
+    mock.quests = { { questID = id, title = title[id], objectives = objective and { objective } } }
+end
+local function Recent(id, state)
+    local records = {}
+    for _, rec in ipairs(journey.questEpisodes or {}) do
+        if rec.questID == id and (not state or rec.state == state) then records[#records + 1] = rec end
+    end
+    return records[#records], #records
+end
+local function Update()
+    mock.fire("QUEST_LOG_UPDATE")
+    mock.RunTimers()
+end
+local Text = ns.UI.JourneyText
+local function Outing(from, to)
+    local e = ns.JourneyRecap.Gather(journey, from, to, { me = me, sessions = {}, notes = {}, visits = {} }, nil, true)
+    e.kind = "day"
+    return e
+end
+
+T.Section("verified acceptance, objectives and a later turn-in")
+Quest(90001, Objective(1, 4))
+ns.Fire("SD_WORLD_SETTLED")
+Eq(Recent(90001), nil, "baseline presence is not an acceptance")
+mock.quests = {}
+mock.fire("QUEST_TURNED_IN", 90001, 500, 0)
+local baseline = Recent(90001)
+Eq(baseline.state, "turnedIn", "a baseline quest can have a confirmed ending")
+Eq(baseline.acceptedAt, nil, "no fabricated baseline opening")
+Eq(baseline.xpReward, 500, "the native turn-in retains its directly reported XP")
+Eq(baseline.moneyReward, 0, "zero copper remains an observed reward")
+Eq(baseline.gameBuild, tonumber((select(2, GetBuildInfo()))), "a native hand-in keeps its exact game build")
+
+local ordinary = Outing(start, start + 1)
+ordinary.questEpisodes = { { t = start, questID = baseline.questID, cycle = baseline.cycle,
+    title = baseline.title, state = "accepted" }, baseline }
+local ordinaryPlan = Text.PlanOuting(ordinary, journey)
+Eq(ordinaryPlan.episodes[ordinary], nil, "a routine acceptance and turn-in do not tell themselves")
+local ordinaryChoice = ordinaryPlan.options[ordinary][1]
+Check(ordinaryChoice and ordinaryChoice.automatic == false, "a confirmed routine turn-in remains a deliberate choice")
+local chosen = Text.PlanOuting(ordinary, journey, nil, { selected = { ["test-passage"] = ordinaryChoice.id } })
+Eq(chosen.episodes[ordinary].id, ordinaryChoice.id, "the reader can still choose the routine turn-in")
+
+mock.now = start + 60
+local acceptedAt = mock.now
+Quest(90002, Objective(0, 4))
+mock.fire("QUEST_ACCEPTED", 3, 90002)
+mock.fire("QUEST_ACCEPTED", 90002)
+local accepted, starts = Recent(90002, "accepted")
+Eq(starts, 1, "duplicate acceptance is kept once")
+Eq(accepted.t, acceptedAt, "the native event supplies the beginning")
+Eq(accepted.objectives[1].have, 0, "the readable objective was retained at acceptance")
+mock.now = start + 300
+Quest(90002, Objective(1, 4))
+Update()
+local partial, count = Recent(90002, "progress")
+Eq(count, 1, "a compatible readable change supports progress")
+Eq(partial.objective.from, 0, "objective baseline is observed")
+Eq(partial.objective.to, 1, "progress retains the observed number")
+local partialOuting = Outing(acceptedAt, mock.now + 1)
+local partialPlan = Text.PlanOuting(partialOuting, journey)
+Eq(partialPlan.episodes[partialOuting], nil, "routine progress does not lead before a result is known")
+Eq(#partialPlan.options[partialOuting], 0, "routine progress does not fill the chooser")
+local priorChoice = ("quest:%s:%s"):format(partial.questID, partial.cycle)
+local recalled = Text.PlanOuting(partialOuting, journey, nil, { selected = { ["test-passage"] = priorChoice } })
+Eq(recalled.episodes[partialOuting].id, priorChoice, "a reader's existing deliberate choice is kept")
+Check(table.concat(Text.OutingStory(partialOuting, mock.now, nil, partialPlan).details, " ")
+    :find("Crossing Supplies", 1, true), "routine progress stays readable")
+
+mock.now = finish + 60
+Quest(90002, Objective(4, 4))
+Update()
+local met = Recent(90002, "objectivesMet")
+Eq(met.cycle, accepted.cycle, "compatible objective resolution retains the cycle")
+Eq(Recent(90002, "turnedIn"), nil, "completed objectives do not prove turn-in")
+mock.fire("QUEST_REMOVED", 90002)
+mock.now = finish + 61
+mock.quests = {}
+mock.fire("QUEST_TURNED_IN", 90002, 500, 0)
+mock.fire("QUEST_TURNED_IN", 90002, 500, 0)
+mock.now = finish + 63
+mock.RunTimers()
+local completed, completions = Recent(90002, "turnedIn")
+Eq(completions, 1, "duplicate turn-in is kept once")
+Eq(completed.cycle, accepted.cycle, "the removed notification is reconciled before closure")
+Eq(completed.acceptedAt, acceptedAt, "the confirmed ending references the observed opening")
+Eq(Recent(90002, "unknown"), nil, "turn-in cancels pending unknown removal")
+local earlierPlan = Text.PlanOuting(partialOuting, journey)
+Eq(earlierPlan.episodes[partialOuting].relatedAt, completed.t, "a later verified result makes the earlier quest tellable")
+
+T.Section("search, read, and return to the later chapter")
+journey.sittings = ns.Sittings.Lines({ { from = start, to = start + 1200 }, { from = finish, to = finish + 1200 } })
+mock.now = finish + 1500
+ns.Journey.Touch()
+local Days = ns.JourneyDays
+local ctx = ns.JourneyRecap.Context(me, mock.now)
+local index = Days.Build(journey, ctx, { zones = {} })
+local results = ns.JournalMemories.Find(index, me, "crossing supplies")
+Eq(#results, 2, "both outings can be found by quest title")
+Eq(results[2].at, acceptedAt, "the earlier outing's clue leads to the exact acceptance")
+local diary = ns.UI.YourDiary
+ns.UI.ShowJournal()
+ns.UI.RefreshJourneyPage()
+local page = ns.UI.JourneyPage()
+if not page.daily then diary.ToggleOrder() end
+Check(diary.OpenOutingAt(completed.t), "open the completion outing")
+local function ClickRow(field, key)
+    for i, item in ipairs(page.items) do
+        if item[field] == key then page.entries:Reveal(i); break end
+    end
+    for _, row in ipairs(page.entries.rows) do
+        if row:IsShown() and row.item and row.item[field] == key then row:Click(); return true end
+    end
+    return false
+end
+local earlierLink
+for _, item in ipairs(page.items) do
+    if item.outingLink and item.outingLink:match("^earlier%-episode:%d+:" .. acceptedAt .. "$") then
+        earlierLink = item.outingLink
+    end
+end
+Check(earlierLink and ClickRow("outingLink", earlierLink), "the turn-in links to its earlier acceptance")
+Eq(page.recap.entries[page.open].day, ns.DayStart(start), "follow the link to the earlier date")
+Check(ClickRow("chapterKey", "related-back"), "return through the reader's Back action")
+Eq(page.recap.entries[page.open].day, ns.DayStart(finish), "Back restores the completion date")
+for i, event in ipairs(journey.questEpisodes) do
+    if event == accepted then table.remove(journey.questEpisodes, i); break end
+end
+ns.Journey.Touch()
+Check(ClickRow("outingLink", earlierLink), "try the stale link before its row is redrawn")
+Eq(page.recap.entries[page.open].day, ns.DayStart(finish), "pruning the acceptance prevents a stale jump")
+Check(not ClickRow("outingLink", earlierLink), "the unavailable link disappears after the attempt")
+
+T.Section("removal, repeatables and unreadable evidence")
+mock.now = finish + 1800
+Quest(90003, Objective(0, 2))
+mock.fire("QUEST_ACCEPTED", 90003)
+local abandoned = Recent(90003, "accepted")
+mock.now = mock.now + 60
+mock.fire("QUEST_REMOVED", 90003)
+local removedAt = mock.now
+mock.quests = {}
+mock.now = mock.now + 3
+mock.RunTimers()
+local unknown = Recent(90003, "unknown")
+Eq(unknown.t, removedAt, "the uncertain outcome stays on the occurrence date")
+Eq(unknown.cycle, abandoned.cycle, "unexplained removal belongs to the observed cycle")
+Eq(Recent(90003, "turnedIn"), nil, "removal alone cannot establish completion")
+Quest(90003, Objective(0, 2))
+mock.fire("QUEST_ACCEPTED", 90003)
+local repeated = Recent(90003, "accepted")
+Check(repeated.cycle ~= abandoned.cycle, "reacquisition of the same quest produces a distinct cycle")
+mock.now = mock.now + 5
+mock.fire("QUEST_TURNED_IN", 90003, 0, 0)
+Eq(Recent(90003, "turnedIn").cycle, repeated.cycle, "the ending links to the reacquired quest")
+
+Quest(90004, Objective(0, 2))
+mock.fire("QUEST_ACCEPTED", 90004)
+mock.now = mock.now + 10
+mock.fire("QUEST_REMOVED", 90004)
+mock.fire("QUEST_ACCEPTED", 90004)
+mock.fire("QUEST_TURNED_IN", 90004)
+Eq(Recent(90004, "turnedIn").acceptedAt, nil, "overlapping removal and reacquisition avoid a false link")
+
+Quest(90005, Objective(0, 4))
+mock.fire("QUEST_ACCEPTED", 90005)
+local restricted = Objective(2, 4)
+restricted.numFulfilled = mock.secret(2)
+Quest(90005, restricted)
+Update()
+Quest(90005, Objective(4, 4, "Oak Plank"))
+Update()
+Eq(Recent(90005, "progress"), nil, "a changed or unreadable objective cannot contribute progress")
+Eq(Recent(90005, "objectivesMet"), nil, "an unreadable baseline cannot prove which objectives advanced")
+
+Quest(90006, Objective(0, 2))
+mock.fire("QUEST_ACCEPTED", 90006)
+ns.SetSetting("keepRoute", false)
+mock.fire("QUEST_REMOVED", 90006)
+ns.SetSetting("keepRoute", true)
+mock.fire("QUEST_TURNED_IN", 90006)
+Eq(Recent(90006, "turnedIn").acceptedAt, nil, "a capture gap breaks attribution to an earlier cycle")
+
+T.Section("quest-log updates during loading")
+Quest(90005, Objective(0, 4))
+mock.now = mock.now + 60
+mock.fire("QUEST_ACCEPTED", 90005)
+Quest(90005, Objective(1, 4))
+mock.fire("QUEST_LOG_UPDATE")
+mock.fire("PLAYER_LEAVING_WORLD")
+mock.mapID = 1413
+mock.RunTimers()
+Eq(Recent(90005, "progress"), nil, "loading cancels the pending scan from the old map")
+mock.fire("PLAYER_ENTERING_WORLD")
+Quest(90005, Objective(2, 4))
+Update()
+Eq(Recent(90005, "progress"), nil, "the settled world first reads a new baseline")
+mock.now = mock.now + 60
+Quest(90005, Objective(3, 4))
+Update()
+local moved = Recent(90005, "progress")
+Check(moved, "updates resume once the world settles")
+Eq(moved.objective.from, 2, "the new observation compares with the settled count")
+Eq(moved.objective.to, 3, "no progress across the loading gap is attributed here")
+
+T.Section("pending removal through reload")
+Quest(90004, Objective(0, 2))
+mock.now = mock.now + 60
+mock.fire("QUEST_ACCEPTED", 90004)
+mock.now = mock.now + 90
+mock.fire("QUEST_REMOVED", 90004)
+mock.timers = {}
+mock.quests = {}
+ns.InitDB()
+mock.now = mock.now + 3
+ns.Fire("SD_WORLD_SETTLED")
+Eq(Recent(90004, "unknown").t, mock.now - 3, "settled reload closes the persisted pending observation")
+Eq(Recent(90004, "unknown").cycle, Recent(90004, "accepted").cycle, "reload keeps the same quest cycle")
+
+T.Section("optional reads failing during direct capture")
+log.GetTitleForQuestID = function() error("restricted quest title") end
+log.GetQuestObjectives = function() error("restricted objectives") end
+mock.now = mock.now + 60
+Quest(90006, Objective(0, 2))
+mock.fire("QUEST_ACCEPTED", 90006)
+local degraded = Recent(90006, "accepted")
+Eq(degraded.title, title[90006], "a readable log title is enough when the individual API fails")
+Eq(degraded.objectives, nil, "there are no objective facts when the API fails")
+mock.quests = {}
+mock.fire("QUEST_TURNED_IN", 90006)
+Eq(Recent(90006, "turnedIn").cycle, degraded.cycle, "the direct turn-in survives unavailable optional metadata")
+log.IsQuestFlaggedCompleted = function() error("restricted completion flag") end
+mock.fire("QUEST_TURNED_IN", 46)
+local finale = ns.QuestFinales.List(journey)[1]
+Eq(finale.title, "Bounty on Murlocs", "the curated turn-in can fall back to its catalogue")
+Eq(finale.chainLength, nil, "an unavailable completion read cannot establish the full chain")
+Check(Recent(46, "turnedIn").curated, "the existing curated story owns the confirmed ending")
+
+T.Section("all comparable objective transitions survive beyond the first writing beat")
+log.GetQuestObjectives, log.GetTitleForQuestID = nil, function(id) return title[id] end
+title[90007] = "Two Supplies"
+local function Supplies(rope, plank)
+    mock.quests = { { questID = 90007, title = title[90007],
+        objectives = { Objective(rope, 3), Objective(plank, 3, "Oak Plank") } } }
+end
+local function LastObservation()
+    local all = ns.Journey.List(journey, "questObjectiveObservations")
+    return all[#all], #all
+end
+mock.now = mock.now + 60
+local observedFrom = mock.now
+Supplies(0, 0)
+mock.fire("QUEST_ACCEPTED", 90007)
+mock.now = mock.now + 5
+Supplies(1, 2)
+Update()
+local change, recorded = LastObservation()
+Eq(change.from, observedFrom, "the interval begins at the earlier readable snapshot")
+Eq(change.t, mock.now, "the later observation ends the interval")
+Eq(#change.changes, 2, "both changed objectives are retained")
+Eq(change.changes[1].from, 0, "the first objective has its earlier count")
+Eq(change.changes[2].to, 2, "the second objective has its later count")
+mock.now = mock.now + 5
+Supplies(2, 1)
+Update()
+change = LastObservation()
+Eq(change.changes[1].to, 2, "later partial progress is retained")
+Eq(change.changes[2].to, 1, "a readable objective regression is retained")
+Eq(select(2, Recent(90007, "progress")), 1, "the writer still receives one first-progress beat")
+mock.now = mock.now + 5
+Supplies(3, 1)
+Update()
+local lastGoal = "I still needed two more for the “Oak Plank” objective in “Two Supplies”."
+local nearEndAt = mock.now
+local nearEnd = Outing(nearEndAt, nearEndAt + 1)
+local ending = table.concat(Text.OutingStory(nearEnd, mock.now).lines, " ")
+Check(ending:find(lastGoal, 1, true), "the outing names the one verified remaining objective")
+Eq(select(2, Recent(90007, "progress")), 1, "the near-end reading does not duplicate the first-progress beat")
+mock.now = mock.now + 5
+Supplies(3, 3)
+Update()
+Eq(Recent(90007, "objectivesMet").cycle, Recent(90007, "accepted").cycle,
+    "the original continuous acceptance supports the compatibility completion beat")
+local finished = Text.OutingStory(Outing(nearEndAt, mock.now + 1), mock.now)
+Check(not table.concat(finished.lines, " "):find(lastGoal, 1, true), "a same-outing resolution leads the story")
+Check(table.concat(finished.details, " "):find(lastGoal, 1, true), "the earlier near-end detail is still readable")
+mock.now = mock.now + 5
+Supplies(3, 2)
+mock.quests[1].objectives[1] = mock.secret({})
+Update()
+change = LastObservation()
+Eq(#change.changes, 1, "an unavailable objective does not discard a readable independent change")
+Eq(change.changes[1].index, 2, "the unavailable objective supplies no delta")
+Check(change.changes[1].wasDone and not change.changes[1].done, "the second objective is no longer complete")
+local partialCoverage = Outing(mock.now, mock.now + 1)
+local words = table.concat(Text.OutingStory(partialCoverage, mock.now).lines, " ")
+Check(not words:find(lastGoal, 1, true), "missing coverage does not establish the only remaining objective")
+Update()
+Eq(select(2, LastObservation()), recorded + 4, "an unchanged sample creates no duplicate detail")
+
+T.Section("reloading starts a fresh unknown cycle for previously active work")
+title[90008] = "The Same Posted Errand"
+mock.now = mock.now + 60
+Quest(90008, Objective(0, 2))
+mock.fire("QUEST_ACCEPTED", 90008)
+local beforeReload = Recent(90008, "accepted")
+mock.fire("PLAYER_ENTERING_WORLD", false, true)
+mock.now = mock.now + 5
+mock.RunTimers()
+mock.now = mock.now + 15
+Quest(90008, Objective(1, 2))
+Update()
+local afterReload = Recent(90008, "progress")
+Check(afterReload.cycle ~= beforeReload.cycle and afterReload.acceptedAt == nil,
+    "a readable return cannot promote a previous acceptance to a proven lifecycle")
+mock.fire("QUEST_TURNED_IN", 90008, mock.secret(900), 75)
+local afterTurnIn = Recent(90008, "turnedIn")
+Eq(afterTurnIn.cycle, afterReload.cycle, "the later direct ending binds within the new observed cycle")
+Eq(afterTurnIn.xpReward, nil, "a restricted reward supplies no value")
+Eq(afterTurnIn.moneyReward, 75, "its independent readable field survives")
+
+T.Section("early quest evidence can be queried beyond the old rolling limit")
+local earliestEvidence = ns.Journey.List(journey, "questObjectiveObservations")[1]
+local acceptedBeforeChurn = Recent(90007, "accepted")
+local writer = ns.Quests
+for n = 1, 400 do
+    mock.now = mock.now + 5
+    local id = 100000 + n
+    local before = { { kind = "item", key = "Oak Plank", have = 0, need = 2, done = false } }
+    local after = { { kind = "item", key = "Oak Plank", have = 1, need = 2, done = false } }
+    writer.Accept(journey, id, mock.now - 1, nil, before)
+    writer.Observe(journey, id, mock.now, nil, after)
+end
+Eq(writer.FindStart(journey, acceptedBeforeChurn.questID, acceptedBeforeChurn.cycle, acceptedBeforeChurn.t),
+    acceptedBeforeChurn, "the oldest retained acceptance keeps its identity past the old limit")
+local oldWindow = ns.Journey.Range(journey, "questObjectiveObservations", earliestEvidence.t, earliestEvidence.t + 1)
+Eq(oldWindow[1], earliestEvidence, "an indexed early query still returns the same evidence")
+
+T.Section("a confirmed quest hand-in can name the reward dialog's NPC")
+local dialogID
+_G.GetQuestID = function() return dialogID end
+local keeper = { name = { "Keeper Finch" }, guid = "Creature-0-0-0-0-115-00000001", isPlayer = false }
+local guard = { name = { "Gatekeeper Ash" }, guid = "Creature-0-0-0-0-116-00000001", isPlayer = false }
+local function Reward(id, npc)
+    dialogID = id
+    mock.SetUnit("questnpc", npc)
+    mock.fire("QUEST_COMPLETE")
+end
+local function HandIn(id)
+    mock.fire("QUEST_TURNED_IN", id, 50, 0)
+    return Recent(id, "turnedIn")
+end
+local namedAt = mock.now + 20
+mock.now = namedAt
+mock.subZone = "Red Rocks"
+title[91001], title[91002], title[91003] = "A Spare Lantern", "The Red Ledger", "Lost Satchel"
+Reward(91001, keeper)
+Eq(Recent(91001, "turnedIn"), nil, "showing the reward page still leaves the hand-in open")
+mock.SetUnit("target", guard)
+local named = HandIn(91001)
+Eq(named.handInNpcID, 115, "the quest dialog supplies the NPC identity, independent of the target")
+Eq(named.handInNpcName, "Keeper Finch", "the verified name is saved on the outcome")
+
+mock.now = namedAt + 3
+Reward(91002, keeper)
+GetQuestReward(1)
+mock.fire("QUEST_FINISHED")
+mock.SetUnit("questnpc", nil)
+dialogID = nil
+Eq(HandIn(91002).handInNpcName, "Keeper Finch", "a submitted reward can confirm after its dialog closes")
+mock.now = namedAt + 6
+Reward(91003, guard)
+Eq(HandIn(91003).handInNpcName, "Gatekeeper Ash", "a new exact dialog supplies its own recipient")
+
+local reading = Outing(namedAt, mock.now + 1)
+local tale = Text.OutingStory(reading, mock.now, nil, Text.PlanOuting(reading, journey))
+local story = table.concat(tale.lines, " ")
+Check(story:find("I handed in “A Spare Lantern” and “The Red Ledger” to Keeper Finch", 1, true),
+    "two nearby hand-ins to one NPC stay together: " .. story)
+Check(story:find("I handed in “Lost Satchel” to Gatekeeper Ash", 1, true),
+    "hand-ins to different recipients stay separate: " .. story)
+
+local companion = "Player-0-CAFEBABE"
+ns.Characters.Observe(companion, { first = "Mira", surname = "Reed" })
+reading.chapterEvidence = { { kind = "partyQuestHandIn", guid = companion, questID = named.questID,
+    cycle = named.cycle, t = named.t, peerAt = named.t, nearby = true, joint = true, mapID = named.mapID } }
+local options = Text.PlanOuting(reading, journey).options[reading]
+local sharedHandIn
+for _, candidate in ipairs(options) do
+    if candidate.quest and candidate.quest.id == named.questID then sharedHandIn = candidate end
+end
+Check(sharedHandIn and sharedHandIn.text == "Mira Reed and I handed in “A Spare Lantern”.",
+    "a peer's report establishes a joint hand-in without supplying the partner's NPC")
+Check(sharedHandIn.sources[1]:find("Keeper Finch", 1, true), "the confirmed own recipient stays available in Details")
+Eq(sharedHandIn.sourceClaims[1][1].arguments.npc, 115, "the separate detail is bound to the local NPC evidence")
+
+T.Section("unrelated, canceled and stale interactions never name a quest recipient")
+for id = 91004, 91015 do title[id] = "Another Errand " .. id end
+Reward(91004, keeper)
+mock.fire("QUEST_FINISHED")
+Eq(HandIn(91004).handInNpcName, nil, "a canceled reward window supplies no name")
+Reward(91005, keeper)
+mock.fire("QUEST_DETAIL")
+Eq(HandIn(91005).handInNpcName, nil, "opening another quest clears the previous reward dialog")
+Reward(91006, keeper)
+mock.SetUnit("questnpc", guard)
+Eq(HandIn(91006).handInNpcName, nil, "a changed dialog unit invalidates the earlier observation")
+Reward(91007, nil)
+mock.SetUnit("npc", keeper)
+Eq(HandIn(91007).handInNpcName, nil, "a generic interaction does not substitute for a missing quest NPC")
+Reward(91008, { name = keeper.name, guid = mock.secret(keeper.guid), isPlayer = false })
+Eq(HandIn(91008).handInNpcName, nil, "a restricted quest NPC cannot be attributed")
+Reward(91009, keeper)
+Eq(HandIn(91010).handInNpcName, nil, "a different quest cannot consume the observed NPC")
+Eq(HandIn(91009).handInNpcName, nil, "the unrelated hand-in clears the former observation")
+Reward(91011, keeper)
+mock.now = mock.now + 121
+Eq(HandIn(91011).handInNpcName, nil, "an old reward observation expires")
+Reward(91012, keeper)
+mock.fire("PLAYER_LEAVING_WORLD")
+mock.fire("PLAYER_ENTERING_WORLD", false, true)
+Eq(HandIn(91012).handInNpcName, nil, "a world boundary discards the old dialogue")
+Reward(91013, keeper)
+mock.fire("QUEST_ACCEPTED", 91013)
+Eq(HandIn(91013).handInNpcName, nil, "a new cycle cannot inherit a previous dialogue")
+Reward(91014, keeper)
+GetQuestReward(1)
+mock.SetUnit("questnpc", guard)
+Eq(HandIn(91014).handInNpcName, nil, "a submission cannot override contradictory current NPC evidence")
+Reward(91015, { name = { "Unknown" }, guid = keeper.guid, isPlayer = false })
+Eq(HandIn(91015).handInNpcName, nil, "an unresolved placeholder is not printed as a name")
+
+T.Section("offered and logged quest wording survives the hand-in")
+local offered, logged = 92001, 92002
+title[offered], title[logged] = "The Watch Supplies", "An Old Road"
+dialogID = offered
+_G.GetTitleText = function() return title[dialogID] end
+_G.GetQuestText = function() return "The watch is low on rope.\n\nAsk the quartermaster on your return." end
+_G.GetObjectiveText = function() return "Collect rope for the watch." end
+mock.fire("QUEST_DETAIL")
+local brief = ns.Journey.QuestBrief(journey, offered)
+Check(brief and brief.description, "quest dialogue saves its readable description")
+Eq(brief.description, GetQuestText(), "the paragraphs stay intact")
+Eq(brief.summary, GetObjectiveText(), "the game objective summary is retained")
+log.GetQuestObjectives = getmetatable(log).__index.GetQuestObjectives
+Quest(offered, Objective(1, 4))
+ns.Fire("SD_WORLD_SETTLED")
+mock.fire("QUEST_ACCEPTED", offered)
+local record = Recent(offered, "accepted")
+Check(record, "the pictured History is backed by a normal acceptance")
+mock.quests = {}
+Check(HandIn(offered), "complete the quest through the normal hand-in event")
+local reading = ns.UI.YourDiary.SubjectHistory.Reading(me, { kind = "quest", id = offered, cycle = record.cycle })
+Check(reading and reading.questBrief, "the description and objectives are available after the quest leaves the log")
+Eq(reading.questBrief.objectives[1].text, "Dry Rope", "objectives retain their wording without transient progress")
+Eq(reading.questBrief.objectives[1].required, 4, "objectives retain the required quantity")
+
+Quest(logged, Objective(0, 1, "Oil Lamp"))
+Update()
+_G.GetQuestLogQuestText = function() return "The oil lamp has gone missing.", mock.secret("Hidden objective summary") end
+Eq(selectedQuest, nil, "recording active objectives does not select a log entry")
+C_QuestLog.SetSelectedQuest(logged)
+brief = ns.Journey.QuestBrief(journey, logged)
+Eq(brief.description, "The oil lamp has gone missing.", "reading a selected active quest fills in its description")
+Eq(brief.summary, nil, "restricted text remains unavailable")
+Eq(brief.objectives[1].text, "Oil Lamp", "log-only quests keep the objectives collected by ID")
+C_QuestLog.SetSelectedQuest(logged + 1)
+Eq(ns.Journey.QuestBrief(journey, logged + 1), nil, "selection cannot attach the same text to a quest absent from the log")
+ns.SaveDB()
+local saved = ns.diaryShared and SocialDiaryDB.shared or SocialDiaryCharDB.data
+local savedJourney = ns.HistoryStore.Home(saved, "journey").journey[me]
+Eq(ns.Journey.QuestBrief(savedJourney, offered).description, GetQuestText(), "the normal save keeps the captured description")
+Eq(ns.Journey.QuestBrief(savedJourney, offered).objectives[1].required, 4, "the normal save keeps the captured requirements")
+
+T.Section("an outdoor death followed by confirmed recovery and continued quest work")
+do
+    local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+    local Trace = dofile(root .. "/Dev/Replay/Trace.lua")
+    local Replay = dofile(root .. "/Dev/Replay/Replay.lua")
+    local fixture = assert(io.open(root .. "/Dev/Replay/Examples/QuestReturn.sdr", "rb"))
+    local input = fixture:read("*a"):gsub("\r\n", "\n")
+    fixture:close()
+    -- Move the return into the same sitting and let the reading settle.
+    input = input:gsub("([ESQ]|)(%d+)", function(prefix, millis)
+        local at = tonumber(millis)
+        if at >= 79245000 and at <= 79310000 then return prefix .. (at - 79100000) end
+    end):gsub("END|86400000", "END|4100000")
+    local copied, claim = "After I was back on my feet, I finished the objectives for “Surveying the Ridge”.",
+        "quest.finished-after-recovery"
+    local function Play(trace) return Replay.Run(Trace.Parse(trace), root, root, mock) end
+    local recovered = Play(input)
+    local reading = Replay.Markdown(recovered)
+    local died, finished = reading:find("I died", 1, true), reading:find(copied, 1, true)
+    Check(died and finished and died < finished, "Copy tells the death before the confirmed recovery and same-quest work: " .. reading)
+    local bound, observed = nil, {}
+    for _, outing in ipairs(recovered.outings) do
+        for _, block in ipairs(outing.evidence) do
+            for _, fact in ipairs(block.claims) do
+                if fact.predicate == claim and fact.bound then bound = true end
+                observed[#observed + 1] = fact.predicate .. "=" .. tostring(fact.bound)
+            end
+        end
+    end
+    Check(bound, "the recovery sentence binds to retained evidence: " .. table.concat(observed, ", "))
+
+    for _, variant in ipairs({
+        { "E|100000|PLAYER_UNGHOST[^\n]+\n", "an unobserved recovery" },
+        { "E|160000|QUEST_LOG_UPDATE[^\n]+\n", "no post-recovery baseline before the objective advances" },
+        { "S|70000|1413|", "a death without a readable world map", "S|70000|~|" },
+    }) do
+        local changed, count = input:gsub(variant[1], variant[3] or "")
+        Eq(count, 1, "the variant changes its exact observation")
+        local result = Play(changed)
+        local separate = Replay.Markdown(result)
+        Check(not separate:find(copied, 1, true), variant[2] .. " cannot establish the continued work")
+        Check(#result.deaths == 1 and separate:find("turned", 1, true),
+            "the death record and confirmed quest turn-in remain independent")
+    end
+end

@@ -1,5 +1,4 @@
--- Campfires: a minute sat by one, and who sat there too. The countdown
--- watched, and what it leaves written down.
+-- A completed campfire countdown and its nearby observations.
 --
 -- WoW Forever's campfires give camp benefits after a minute spent sitting
 -- near one. While the user sits, "Welcoming Campfire" counts that minute
@@ -20,9 +19,8 @@
 -- the nameplates and the group's tokens: their auras are open to addons
 -- out of combat (probe, 14 Oct), and a sitting is out of combat by nature.
 -- Once a SWEEP while the user sits, and as a plate comes into view.
--- Nameplates reach further than the fire's warmth, but a countdown
--- running means sitting at a fire, and two fires in one plate's reach are
--- rare.
+-- Nameplates reach further than the fire's warmth. Two countdowns do not
+-- establish the same fire or what either player was doing while it ran.
 --
 -- The spell IDs are the client's, the same in every language.
 
@@ -39,7 +37,7 @@ local AGAIN = 10 * 60       -- a minute done this soon after the last...
 local NEAR = 0.01           -- ...this close on the zone map is the same fire
 Campfire.AGAIN = AGAIN
 
-local sitting   -- { id, ends, sitters = { [guid] = level or true } } while the countdown runs
+local sitting   -- { id, ends, where, sitters = { [guid] = level or true } } while the countdown runs
 local fire      -- the last fire: { at, where, rec, rowed = { [guid] = true } }
 local sweeper
 
@@ -63,8 +61,8 @@ local function Counting(unit)
 end
 
 local function Look(unit)
-    if not sitting then return end
-    local guid = ns.PlayerGUIDFromUnit(unit)
+    if not sitting or not UnitIsVisible then return end
+    local guid = ns.PlayerGUIDFromUnit(unit, { visible = true })
     if not guid or not ns.Plain(UnitIsPlayer(unit)) then return end
     if not Counting(unit) then return end
     local level = ns.Plain(UnitLevel(unit))
@@ -84,24 +82,27 @@ local function StopSweeping()
 end
 
 local function Sat(id, ends)
-    sitting = { id = id, ends = ends, sitters = {} }
+    if type(id) ~= "number" or type(ends) ~= "number" then return end
+    sitting = { id = id, ends = ends, where = ns.Where(), sitters = {} }
     Sweep()
     if not sweeper then sweeper = ns.Every(SWEEP, Sweep) end
 end
 
--- Whether `where` is the fire last sat by.
-local function Same(where, now)
-    if not fire or now - fire.at > AGAIN then return false end
-    local a = fire.where
-    if a.mapID ~= where.mapID then return false end
-    if not (a.x and where.x) then return a.subZone == where.subZone end
-    return math.abs(a.x - where.x) <= NEAR and math.abs(a.y - where.y) <= NEAR
+local function SamePlace(a, b)
+    if not a.mapID or a.mapID ~= b.mapID or a.instanceID or b.instanceID then return false end
+    if a.x and a.y and b.x and b.y then
+        return math.abs(a.x - b.x) <= NEAR and math.abs(a.y - b.y) <= NEAR
+    end
+    return a.subZone ~= nil and a.subZone == b.subZone
 end
 
 -- A minute sat out: the fire on the route, a row for each who sat too.
-local function Completed(sitters)
+local function Completed(settled)
     local now, where = ns.Now(), ns.Where()
     if not where.mapID or where.instanceID then return end
+    -- A delayed aura removal can arrive after loading the next area. It
+    -- cannot place this countdown or its companions at the new position.
+    if settled.where.mapID and not SamePlace(settled.where, where) then return end
     if not fire then
         -- After a /reload the last fire is the route's newest, so a sitting
         -- that spans one is still one campfire.
@@ -110,24 +111,30 @@ local function Completed(sitters)
         if rec then
             fire = { at = rec.t, rec = rec, rowed = {},
                 where = { mapID = rec.mapID, x = rec.x, y = rec.y, subZone = rec.subZone } }
-            for guid, rows in pairs(ns.db.interactions) do
+            for guid, rows in pairs(ns.history.interactions) do
                 for i = #rows, 1, -1 do
-                    if rows[i].type == "campfire" and rows[i].time >= rec.t then fire.rowed[guid] = true break end
+                    local row = rows[i]
+                    if row.time < rec.t then break end
+                    if row.type == "campfire" and row.me == ns.ownGUID and row.mapID == rec.mapID
+                        and row.context and row.context.subZone == rec.subZone then
+                        fire.rowed[guid] = true
+                        break
+                    end
                 end
             end
         end
     end
-    if not Same(where, now) then
+    if not fire or now < fire.at or now - fire.at > AGAIN or not SamePlace(fire.where, where) then
         fire = { where = where, rowed = {}, rec = Campfire.Added(now, where) }
         ns.Debug("campfire in %s", tostring(where.subZone or where.zone))
     end
     fire.at = now
-    for guid, level in pairs(sitters) do
+    for guid, level in pairs(settled.sitters) do
         if not fire.rowed[guid] then
             fire.rowed[guid] = true
             ns.Interactions.Add(guid, "campfire", { where = where,
                 theirLevel = type(level) == "number" and level or nil,
-                context = { subZone = where.subZone } })
+                context = { subZone = where.subZone, nearby = true } })
         end
     end
 end
@@ -136,7 +143,7 @@ end
 local function Changed(info)
     if AurasSecret() or ns.IsSecret(info) then return end
     if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return end
-    if not info or info.isFullUpdate then
+    if not info or ns.Plain(info.isFullUpdate) == true then
         local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, COUNTDOWN)
         aura = ok and not ns.IsSecret(aura) and aura or nil
         local id = aura and ns.Plain(aura.auraInstanceID)
@@ -145,31 +152,36 @@ local function Changed(info)
         elseif not id and sitting then
             -- A full update can drop the countdown without saying how: it
             -- counts only if its time was up.
-            local done = type(sitting.ends) == "number" and GetTime() >= sitting.ends - EARLY
-            local sitters = sitting.sitters
+            local done = GetTime() >= sitting.ends - EARLY
+            local settled = sitting
             sitting = nil
             StopSweeping()
-            if done then Completed(sitters) end
+            if done then Completed(settled) end
         end
         return
     end
-    for _, aura in ipairs(info.addedAuras or {}) do
+    for _, aura in ipairs(ns.Plain(info.addedAuras) or {}) do
         if not ns.IsSecret(aura) and ns.Plain(aura.spellId) == COUNTDOWN then
             Sat(ns.Plain(aura.auraInstanceID), ns.Plain(aura.expirationTime))
         end
     end
     if not sitting then return end
-    for _, id in ipairs(info.removedAuraInstanceIDs or {}) do
+    for _, id in ipairs(ns.Plain(info.removedAuraInstanceIDs) or {}) do
         if ns.Plain(id) == sitting.id then
             Sweep()
-            local ends, sitters = sitting.ends, sitting.sitters
+            local settled = sitting
             sitting = nil
             StopSweeping()
-            if type(ends) == "number" and GetTime() >= ends - EARLY then Completed(sitters) end
+            if GetTime() >= settled.ends - EARLY then Completed(settled) end
             return
         end
     end
 end
+
+ns.On("PLAYER_LEAVING_WORLD", function()
+    sitting = nil
+    StopSweeping()
+end)
 
 -- The user's auras only: ns.On would hear every nameplate's too, and in a
 -- crowd those come many a second.

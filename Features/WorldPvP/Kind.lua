@@ -36,9 +36,8 @@
 --     Refight, FightWho, FightIndex, kind "fight" on j.marks), which the
 --     plates draw as people marks and Your Diary's words tell ("beat
 --     Tullus", UI/Journey/Text/Prose.lua): this file writes them through
---     ns.Journey.Fought / Refight. FightIndex finds a stranger's name by
---     the time of a row whose kind sets Core/Rows.lua's `fight`, which
---     both kinds here do, so the route never names them;
+--     ns.Journey.Fought / Refight. The fight row references its route mark
+--     by ID, so the route never saves a stranger's identity;
 --   - the score with someone (ns.Interactions.Fights, Core/Interactions.lua:
 --     kills, yours, deaths, the latest's time and zone, counted by the same
 --     flag), which the profile, the foe's reunion card and
@@ -64,8 +63,8 @@ local KILL, DEATH = "pvp_kill", "pvp_death"
 --------------------------------------------------------------------------
 --
 -- Always a line, never an activity, as TLN-2 has it for PvP kills. Each a
--- fight (`fight`): the route's mark of it finds the stranger by the row's
--- time (Journey.FightIndex), and the score counts it (Interactions.Fights,
+-- fight (`fight`): the route's mark of it finds the stranger by its ID
+-- (Journey.FightIndex), and the score counts it (Interactions.Fights,
 -- reading context.by on a kill). The picker says why it offers them.
 --
 -- Their words: "You killed Bram", "Your group killed Bram (Koko's killing
@@ -151,7 +150,7 @@ ns.Rows.Register(DEATH, { fight = "death", plate = 1, moment = Always, reason = 
 -- the outcome after a stranger's row has gone.
 function WorldPvP.Kill(victim, by)
     local row = ns.Interactions.Add(victim, KILL, { hostile = true, context = { by = ns.SafeGUID(by) } })
-    if row then ns.Journey.Fought("won", victim, row.time) end
+    if row then ns.Journey.Fought("won", victim, row) end
     return row
 end
 
@@ -163,7 +162,7 @@ function WorldPvP.Died(killer, time, where)
     local row = ns.Interactions.Add(killer.guid, DEATH,
         { hostile = true, time = time, where = where, session = false, context = { probable = true } })
     if not row then return nil end
-    return { guid = killer.guid, row = row, mark = ns.Journey.Fought("lost", killer.guid, row.time, where) }
+    return { guid = killer.guid, row = row, mark = ns.Journey.Fought("lost", killer.guid, row, where) }
 end
 
 -- The death recap came: `killer` is who it says, `fight` what Died wrote
@@ -193,10 +192,9 @@ function WorldPvP.Resolve(fight, killer, time, where)
     if not row then return nil end
     -- The mark moves with the row: same fight, the player the recap names.
     if mark then
-        mark.t = row.time
-        ns.Journey.Refight(ns.Journey.Mine(), mark, guid)
+        ns.Journey.Refight(ns.Journey.Mine(), mark, guid, row)
     else
-        mark = ns.Journey.Fought("lost", guid, row.time, where)
+        mark = ns.Journey.Fought("lost", guid, row, where)
     end
     return { guid = guid, row = row, mark = mark }
 end

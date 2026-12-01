@@ -38,13 +38,14 @@ local PersonText = ns.UI.PersonText
 local Header = ns.UI.PersonHeader
 local Width = ns.UI.Surface.Width
 
-local BOOK = J.BOOK
-local RIGHT_X, RIGHT_W, RIGHT_H, TOP = BOOK.RIGHT_X, BOOK.RIGHT_W, BOOK.RIGHT_H, BOOK.TOP
+local PAGE = J.CONTENT
+local RIGHT_X, RIGHT_W, RIGHT_H, TOP = PAGE.RIGHT_X, PAGE.RIGHT_W, PAGE.RIGHT_H, PAGE.RIGHT_TOP
+local CONTENT_RIGHT = RIGHT_W - 14
 
 local Glimpse = {}
 ns.UI.Glimpse = Glimpse
 
--- The page (466 x 534, x right and y down from the right page's frame, the
+-- The page (x right and y down from the right page's frame, the
 -- person page's own: so the ink lands on the pencil). Every size here:
 local GLIMPSE = {
     -- The header band, on PersonHeader's geometry (UI/Journal/Header.lua):
@@ -66,7 +67,7 @@ local GLIMPSE = {
     icon = { size = 28, alpha = 0.45 },
     -- The block under the header (the person page's top block, Clippings'
     -- BLOCK.pad down): the print lies in it at PersonPlate's LOOSE slot.
-    block = { top = 81, width = 458 },
+    block = { top = 81, width = RIGHT_W - 8 },
     -- The two notes, written straight on the page in pencil (not on strips:
     -- a strip is something taped in to keep, and nothing is kept yet):
     --   column   beside the print, from `x` to `right`, the first `top` px
@@ -79,24 +80,24 @@ local GLIMPSE = {
     --            sub line
     --   lead     how far left of a note's edge its leader leaves, and how
     --            far into its height (from its top) it may leave at most
-    column = { x = 284, right = 452, top = 18, gap = 22 },
-    alone = { x = 16, right = 452, gap = 22 },
+    column = { x = 284, right = CONTENT_RIGHT, top = 18, gap = 22 },
+    alone = { x = 16, right = CONTENT_RIGHT, gap = 22 },
     note = { lines = 2, lineH = 19, smallH = 13, under = 2, lead = { out = 3, from = 6 } },
     -- After that: `gap` px under the lower of the print and the notes; its
     -- heading, then at most Glimpse.LOOK.after lines `step` px apart, each a
     -- day right-aligned to `dayRight` from `x` and the row's words from
     -- `words` to `right`, one line cut; "and n more" under them.
-    ledger = { gap = 22, x = 16, dayRight = 92, words = 104, right = 452, headH = 16, step = 20 },
-    -- The seen line: `gap` px under what is above it, from `x`, `w` wide,
+    ledger = { gap = 22, x = 16, dayRight = 92, words = 104, right = CONTENT_RIGHT, headH = 16, step = 20 },
+    -- The seen line: `gap` px under what is above it, from `x` to the right margin,
     -- two lines at most, `lineH` a line (Friz 13).
-    seen = { gap = 14, x = 16, w = 436, lines = 2, lineH = 16 },
+    seen = { gap = 14, tightGap = 7, x = 16, w = CONTENT_RIGHT - 16, lines = 2, lineH = 16 },
     -- The foot strip: at most `w` wide, its right edge at `right`, its top
     -- `gap` px under the seen line and never above `least`; turned `tilt`
     -- degrees, seeded per person (`seed` .. their GUID), so the same
     -- stranger's strip lies the same way every time; its what-line `lines`
     -- lines at most. The ledger gives up a line before its foot would pass
     -- `foot` px down the page.
-    strip = { w = 270, right = 452, gap = 24, least = 400, tilt = -1.1, seed = "glimpse:", lines = 2,
+    strip = { w = 270, right = CONTENT_RIGHT, gap = 24, minGap = 10, least = 400, tilt = -1.1, seed = "glimpse:", lines = 2,
         foot = RIGHT_H - 6 },
 }
 Glimpse.GLIMPSE = GLIMPSE
@@ -232,6 +233,8 @@ function Glimpse.New(parent)
         page.rows[i] = row
     end
     page.more = Words(block, FONT.pencilSmall)
+    page.linkedEntry = Style.Link(block, FONT.pencil, function(link) J.FollowPersonEntry(link.item) end)
+    page.linkedEntry.label:SetWordWrap(true)
     page.seen = Words(block, FONT.pencil, true)
     if page.seen.SetMaxLines then page.seen:SetMaxLines(GLIMPSE.seen.lines) end
 
@@ -356,9 +359,24 @@ function Glimpse.New(parent)
         return y
     end
 
-    -- The foot strip at `top` of the page (never above GLIMPSE.strip.least),
-    -- its right edge at GLIMPSE.strip.right. Returns its foot.
-    local function LayStrip(g, top, now)
+    local function LayEntry(item, top, now)
+        local link, S = page.linkedEntry, GLIMPSE.seen
+        link.item = item
+        link:SetShown(item ~= nil)
+        if not item then return top end
+        link.label:SetWidth(0)
+        link:SetText(ns.Fmt(ns.L["%1$s, %2$s"], item.text, ns.UI.Format.DayMonth(item.time, now)))
+        local width = math.min(link:GetWidth(), S.w)
+        link.label:SetWidth(width)
+        link:SetSize(width, math.max(18, math.ceil(link.label:GetStringHeight() or 0) + 2))
+        link:ClearAllPoints()
+        link:SetPoint("TOPLEFT", block, "TOPLEFT", S.x, -(top + S.gap))
+        return top + S.gap + link:GetHeight()
+    end
+
+    -- The foot strip below the seen line. Reduce the gap when the ledger
+    -- has given up its rows and the remaining content needs the space.
+    local function LayStrip(g, seenFoot, now, tighten)
         local S = GLIMPSE.strip
         local short = ns.UI.JourneyText.Short(g.guid) or g.name
         local name, brief, words, link = PersonText.GlimpseFoot(g, short, J.PencilDays(), now)
@@ -368,8 +386,11 @@ function Glimpse.New(parent)
         page.strip:SetNote({ name = name, strong = true, what = words, lines = S.lines, ink = Style.INK,
             seed = S.seed .. g.guid, tilt = S.tilt, light = true,
             foot = { text = link, font = FONT.strong, arrow = true, onClick = function() Glimpse.AddOpen() end } })
-        local y = math.max(S.least, top)
-        local w = page.strip:Layout(0, y, S.w)
+        local y = math.max(S.least, seenFoot + S.gap)
+        local w, height = page.strip:Layout(0, y, S.w)
+        if tighten then
+            y = math.max(S.least, seenFoot + S.minGap, math.min(y, S.foot - height))
+        end
         local _, h = page.strip:Layout(S.right - w, y, S.w)
         return y + h
     end
@@ -388,16 +409,23 @@ function Glimpse.New(parent)
         -- off the page's foot.
         local most = ns.Glimpse.LOOK.after
         local SE, S = GLIMPSE.seen, GLIMPSE.strip
+        local linked = J.PersonEntries(g.guid)[1]
         while true do
             local y = LayLedger(g, bottom, most, now)
+            y = LayEntry(linked, y, now)
             self.seen:SetText(PersonText.GlimpseSeen(g, now))
             At(self.seen, block, SE.x, y + SE.gap, SE.w)
             local seenH = Tall(self.seen, SE.lineH, SE.lines)
             self.seen:SetHeight(math.max(seenH, 1))
             local seenFoot = GLIMPSE.block.top + y + SE.gap + seenH
-            local foot = LayStrip(g, seenFoot + S.gap, now)
+            local exhausted = most == 0 or #g.after == 0
+            local foot = LayStrip(g, seenFoot, now)
+            if foot > S.foot and exhausted then
+                At(self.seen, block, SE.x, y + SE.tightGap, SE.w, math.max(seenH, 1))
+                foot = LayStrip(g, seenFoot - (SE.gap - SE.tightGap), now, true)
+            end
             self.foot = foot
-            if foot <= S.foot or most == 0 or #g.after == 0 then break end
+            if foot <= S.foot or exhausted then break end
             most = most - 1
         end
         self.shownAfter = math.min(#g.after, most)
@@ -406,6 +434,7 @@ function Glimpse.New(parent)
 
     function page:Hide()
         self.g = nil
+        self.linkedEntry.item = nil
         frame:Hide()
     end
 

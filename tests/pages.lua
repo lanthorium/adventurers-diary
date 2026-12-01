@@ -31,17 +31,18 @@ local function Build() end
 --------------------------------------------------------------------------
 Section("the journal's own pages")
 
-Eq(Keys(J.Ribbons()), "journey people nearby settings", "the ribbons, left to right")
-Eq(J.Ribbons()[3].colour .. " " .. J.Ribbons()[3].label, "purple Recently nearby", "a ribbon's cloth and words")
-Eq(Keys(J.BuildOrder()), "people journey nearby settings",
+Eq(Keys(J.Ribbons()), "journey map people creatures nearby settings", "the ribbons, left to right")
+Eq(J.Ribbons()[5].colour .. " " .. J.Ribbons()[5].label, "purple Recently nearby", "a ribbon's cloth and words")
+Eq(Keys(J.BuildOrder()), "people journey nearby settings map creatures",
     "the pages are not built in the book's old order (the golden dump's frames follow it)")
-Eq(Keys(J.PagesByKey()), "journey nearby people settings", "the containers' order")
+Eq(Keys(J.PagesByKey()), "creatures journey map nearby people settings", "the containers' order")
 Eq(J.Page("frontispiece"), nil, "the frontispiece is still a page")
 Eq(J.Page("front"), nil, "the front matter is still a page")
-Eq(J.Page("people").leaf, 2, "People does not lie second")
+Eq(J.Page("map").leaf, 2, "Map lies immediately after Your Diary")
+Eq(J.Page("people").leaf, 3, "People lies immediately after Map")
 Eq(J.Page("settings").leaf, -1, "the settings do not lie last")
 Check(J.Page("people").leaves ~= nil, "People has no leaf inside it")
-Eq(J.StackCounts(), 4, "four pages in the stack")
+Eq(J.StackCounts(), 6, "six pages in the stack")
 
 --------------------------------------------------------------------------
 Section("what a page must say")
@@ -62,9 +63,10 @@ Eq(J.Page("bad"), nil, "a refused page was kept")
 Section("the settings' sections, and what a section must say")
 
 Eq(Keys(SettingsUI.Sections()),
-    "recording interface toasts shortcuts dungeons language sounds integrations battlegrounds memory about feedback changelog credits",
+    "recording interface toasts shortcuts dungeons cartography developer memorable language sounds integrations battlegrounds memory about feedback changelog credits",
     "the sections, in the order the left page lists them")
 Eq(SettingsUI.Sections()[3].parent, "interface", "Toasts is not Interface's subpage")
+Eq(SettingsUI.Sections()[6].parent, "interface", "Cartography is not Interface's subpage")
 -- (a section without a build is a group, opening its first subpage: a
 -- subpage always has its own)
 Check(Refused(SettingsUI.RegisterSection, "bad", { label = "Bad", about = "x", parent = "about" }) ~= nil,
@@ -85,10 +87,10 @@ SettingsUI.RegisterSection("test", { order = 35, label = "Test section", about =
     end })
 SettingsUI.RegisterSection("gone", { order = 36, label = "Gone", about = "Taken out",
     build = function() section.gone = true end })
-Eq(Keys(SettingsUI.Sections()), "recording interface toasts shortcuts dungeons language sounds test gone integrations battlegrounds memory about feedback changelog credits",
+Eq(Keys(SettingsUI.Sections()), "recording interface toasts shortcuts dungeons cartography developer memorable language sounds test gone integrations battlegrounds memory about feedback changelog credits",
     "the test's sections not in their order")
 Check(SettingsUI.RemoveSection("gone") ~= nil, "a section taken out was not found")
-Eq(Keys(SettingsUI.Sections()), "recording interface toasts shortcuts dungeons language sounds test integrations battlegrounds memory about feedback changelog credits",
+Eq(Keys(SettingsUI.Sections()), "recording interface toasts shortcuts dungeons cartography developer memorable language sounds test integrations battlegrounds memory about feedback changelog credits",
     "a section taken out is still listed")
 
 --------------------------------------------------------------------------
@@ -108,13 +110,13 @@ J.RegisterPage("test", {
 -- Registered and taken out again before the book is made: no trace.
 J.RegisterPage("gone", { order = 5, ribbon = { colour = "green", label = "Gone" }, leaf = 3,
     build = function() goneBuilt = true end })
-Eq(Keys(J.Ribbons()), "gone journey people nearby test settings", "the page's ribbon not in its order")
+Eq(Keys(J.Ribbons()), "gone journey map people creatures nearby test settings", "the page's ribbon not in its order")
 Check(J.RemovePage("gone") ~= nil, "a page taken out was not found")
 Eq(J.RemovePage("gone"), nil, "a page taken out twice")
-Eq(Keys(J.Ribbons()), "journey people nearby test settings", "the ribbons with the test's page")
-Eq(Keys(J.BuildOrder()), "people journey nearby settings test",
+Eq(Keys(J.Ribbons()), "journey map people creatures nearby test settings", "the ribbons with the test's page")
+Eq(Keys(J.BuildOrder()), "people journey nearby settings map creatures test",
     "a page that says no buildOrder is not built after the others")
-Eq(J.StackCounts(), 5, "the test's page not in the stack")
+Eq(J.StackCounts(), 7, "the test's page not in the stack")
 
 -- The order the book builds them in, as it is made.
 local madeOrder = {}
@@ -125,9 +127,17 @@ for _, spec in ipairs(J.Pages()) do
         return build(...)
     end
 end
+local patches = {}
+local ninePatch = ns.Style.NinePatch
+function ns.Style.NinePatch(parent, ...)
+    local pieces = ninePatch(parent, ...)
+    patches[parent] = pieces
+    return pieces
+end
 ns.UI.ShowJournal()
+ns.Style.NinePatch = ninePatch
 local book = J.journal
-Eq(table.concat(madeOrder, " "), "people journey nearby settings test",
+Eq(table.concat(madeOrder, " "), "people journey nearby settings map creatures test",
     "the book did not build its pages in their build order")
 -- The containers were made by key, before any page was built into one.
 local made = {}
@@ -141,12 +151,63 @@ Check(built and built.container == book.views.test and built.panel == book, "the
 Check(not goneBuilt and book.views.gone == nil and book.ribbons.gone == nil, "a page taken out was built")
 Eq(refreshed, 0, "a page refreshed while another was open")
 
--- Its ribbon hangs between Recently nearby's and the settings', which
--- move along by one.
-local function X(key) return book.ribbons[key].recorded.points[1].args[3] end
-Check(book.ribbons.test and book.ribbons.test.label == "Test page", "the page has no ribbon")
-Eq(X("journey") .. " " .. X("people") .. " " .. X("nearby") .. " " .. X("test") .. " " .. X("settings"),
-    "90 120 150 180 210", "the ribbons' places")
+-- Its tab fits between Recently nearby and Settings without crowding the others.
+local right = 0
+for _, key in ipairs({ "journey", "map", "people", "creatures", "nearby", "test", "settings" }) do
+    local tab = book.ribbons[key]
+    local x = tab.recorded.points[1].args[3]
+    Check(x > right, key .. " overlaps its neighbor or is out of order")
+    right = x + tab:GetWidth()
+end
+Check(right <= book:GetWidth(), "the last tab lies outside the book")
+Eq(book.ribbons.test.label, "Test page", "the page's tab is labeled")
+
+-- The cover's pieces share cut lines at fractional display scales.
+do
+    local function CheckSurface(parent, width, height, capW, capH)
+        local pieces = patches[parent] or {}
+        Eq(#pieces, 9, "a painted surface has one complete grid")
+        local xs, ys = { 0, capW, width - capW, width }, { 0, capH, height - capH, height }
+        local function Position(anchor)
+            local relative = anchor.args[2]
+            local x = (relative:find("RIGHT") and width or 0) + anchor.args[3]
+            local y = (relative:find("BOTTOM") and height or 0) - anchor.args[4]
+            return x, y
+        end
+        for i, piece in ipairs(pieces) do
+            local row, col = math.floor((i - 1) / 3) + 1, (i - 1) % 3 + 1
+            local left, top = Position(piece.recorded.points[1])
+            local right, bottom = Position(piece.recorded.points[2])
+            Check(left == xs[col] and right == xs[col + 1] and top == ys[row] and bottom == ys[row + 1],
+                "a patch moved off the shared cut lines")
+            local uv = piece.recorded.calls.SetTexCoord
+            if col > 1 then Eq(uv[1], pieces[i - 1].recorded.calls.SetTexCoord[2], "shared horizontal UV") end
+            if row > 1 then Eq(uv[3], pieces[i - 3].recorded.calls.SetTexCoord[4], "shared vertical UV") end
+            Eq(piece.recorded.calls.SetSnapToPixelGrid[1], false, "a patch snaps separately from its neighbor")
+        end
+    end
+    CheckSurface(book, book:GetWidth(), book:GetHeight(), 116, 97.5)
+end
+
+-- The tab is rooted in the binding. Its continuous face passes under the
+-- page lip while the button and label stay above it.
+do
+    local tab = book.ribbons.test
+    local tail
+    for _, region in ipairs(T.mock.frames) do
+        local texture = region.recorded.calls.SetTexture
+        local head = region.recorded.points[1]
+        if region.frameType == "Texture" and region:GetParent() == book
+            and texture and texture[1] == ns.Style.JOURNAL_ART.indexTab
+            and head and head.args[1] == tab and head.args[2] == "TOPLEFT" then
+            local foot = region.recorded.points[2]
+            Check(not tail, "a tab was split into separately snapped pieces")
+            tail = -tab.recorded.points[1].args[4] + tab:GetHeight() - foot.args[4]
+            Eq(region.recorded.calls.SetSnapToPixelGrid[1], false, "the tab should follow the book's scale")
+        end
+    end
+    Check(tail and tail > -book.book.recorded.points[1].args[2], "the tab ends before it reaches the paper")
+end
 
 -- Pulled, it turns the book to the page and refreshes it.
 book.ribbons.test:Click()
@@ -161,7 +222,7 @@ Check(ns.UI.JournalShowing("test"), "JournalShowing does not know the page")
 -- Third from the back: under it on the right, the settings, Recently
 -- nearby and the flyleaves.
 local function Stack() return book.book.stackPages[1] .. "/" .. book.book.stackPages[2] end
-local pages = math.min(25, 5 + ns.Diary.Count())
+local pages = math.min(25, J.StackCounts() + ns.Diary.Count())
 Eq(Stack(), (pages - 3) .. "/" .. (2 + 2), "the page's place in the stack")
 ns.UI.SetJournalView("settings")
 Eq(Stack(), (pages - 1) .. "/2", "the settings' place with the test's page in the book")

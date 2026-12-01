@@ -1,0 +1,109 @@
+local _, ns = ...
+local Travel, Text = ns.SharedTravel, ns.UI.JourneyText
+local L, Fmt = ns.L, ns.Fmt
+
+local WORDS = {
+    flight = { title = L["Company on the flight"], prose = L["I flew alongside %s."],
+        company = L["I had %s for company on the flight."],
+        ledger = L["{You} flew alongside %s"] },
+    boat = { title = L["Company on the crossing"], prose = L["I had %s for company on the crossing."],
+        ledger = L["{You} had %s for company on the crossing"] },
+    follow = { title = L["On the road together"], prose = L["I followed %s for a stretch."],
+        ledger = L["{You} followed %s for a stretch"], scope = "observed-autofollow" },
+}
+local FIELDS = { "guid", "kind", "t", "seenFrom", "seenTo", "gathering" }
+
+local function Reference(id) return id and (Travel.row .. ":" .. id) end
+
+local function Passage(kind, names, records, at)
+    local copy = WORDS[kind]
+    local words = Fmt(#names > 1 and copy.company or copy.prose, Text.List(names))
+    local sources = {}
+    for _, record in ipairs(records) do sources[#sources + 1] = { record = record, fields = FIELDS } end
+    local claim = Text.Narrative.Claim("social.travelled-together", copy.scope or "observed-travel-overlap", at, words, sources,
+        { activity = kind })
+    return words, claim
+end
+
+local function Groups(entry)
+    local byID, ordered = {}, {}
+    for _, record in ipairs(entry[Travel.list] or {}) do
+        local name = Text.Who(record.guid)
+        if name and WORDS[record.kind] then
+            local id = record.gathering or record.diaryRecordID
+            local key = id or record
+            local group = byID[key]
+            if not group then
+                group = { at = record.t, kind = record.kind, id = Reference(id),
+                    records = {}, names = {}, people = {}, actors = {} }
+                byID[key], ordered[#ordered + 1] = group, group
+            end
+            group.records[#group.records + 1] = record
+            group.names[#group.names + 1] = Text.Written(name)
+            group.people[#group.people + 1] = record.guid
+            group.actors[record.guid] = true
+        end
+    end
+    for _, group in ipairs(ordered) do table.sort(group.names) end
+    return ordered
+end
+
+Travel.history.historyLabel = L["Shared travel"]
+Travel.history.historyWords = function(record, row)
+    local name = WORDS[record.kind] and Text.Who(record.guid)
+    if not name then return end
+    local words, claim = Passage(record.kind, { Text.Written(name) }, { record }, row.at)
+    claim.sources[1].ref = row.ref
+    return words, record.guid, { claim }
+end
+
+ns.Rows.Register(Travel.row, {
+    icon = "together",
+    proximity = true,
+    moment = function() return true end,
+    anchorID = function(row) return row.context and row.context.source end,
+    relationship = function(row)
+        local context = row.context
+        if context and WORDS[context.kind] then return "travel", context.source end
+    end,
+    reason = L["travelled together"],
+    text = function(row, guid)
+        local words, name = row.context and WORDS[row.context.kind], Text.Who(guid)
+        local line = words and name and Fmt(words.ledger, name) or L["{You} travelled with them"]
+        return ns.UI.Format.You(row.me, line)
+    end,
+})
+
+Text.RegisterLines(Travel.row, { at = 71.6,
+    lines = function(entry)
+        local lines, claims = {}, {}
+        for _, group in ipairs(Groups(entry)) do
+            local line, claim = Passage(group.kind, group.names, group.records, group.at)
+            lines[#lines + 1], claims[#claims + 1] = line, claim
+        end
+        return #lines > 0 and table.concat(lines, " ") or nil, nil, claims
+    end,
+    episodes = function(entry, _, add)
+        for _, group in ipairs(Groups(entry)) do
+            local line, claim = Passage(group.kind, group.names, group.records, group.at)
+            add(Text.Story({ id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
+                at = group.at, priority = 76, records = group.records,
+                person = #group.people == 1 and group.people[1] or nil, people = group.people, actors = group.actors }))
+        end
+    end,
+})
+
+ns.SharedStories.Register(function(item, guid, owner, add)
+    local name = Text.Who(guid)
+    if not name then return end
+    local function Include(row)
+        if not row or row.type ~= Travel.row or row.me ~= owner then return end
+        local context = row.context or {}
+        local words = WORDS[context.kind]
+        if words then add({ kind = Travel.row, relationship = "travel", source = row, at = row.time,
+            title = words.title, priority = 70, encounterRef = Reference(context.id), encounterAt = row.time,
+            words = function() return Fmt(words.prose, name) end }) end
+    end
+    Include(item.row)
+    for _, child in ipairs(item.all or {}) do Include(child.row) end
+end)

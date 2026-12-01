@@ -19,7 +19,6 @@ ns.Locale.Add("deDE", {
     ["Killed on this run"] = "In diesem Durchlauf besiegt",
     ["Killed on this run, going by its loot"] = "In diesem Durchlauf besiegt, der Beute nach",
     ["Rare##boss"] = "Selten",
-    ["Not killed on this run"] = "In diesem Durchlauf nicht besiegt",
 
     -- UI/Dungeon/Sheet.lua
     ["Floor %d"] = "Ebene %d",
@@ -105,7 +104,6 @@ ns.Locale.Add("deDE", {
     ["Wiped %s"] = "%s gewiped",
     ["Tried %s"] = "%s versucht",
     ["killed on the %s try"] = "beim %s Versuch besiegt",
-    ["left standing"] = "blieb stehen",
     ["Ran back %s"] = "%s zurückgelaufen",
     ["as a ghost"] = "als Geist",
     ["Ran back %s as a ghost"] = "%s als Geist zurückgelaufen",
@@ -127,10 +125,6 @@ ns.Locale.Add("deDE", {
     ["On the way to %s"] = "Auf dem Weg zu %s",
     ["After %s"] = "Nach %s",
     ["On the way in"] = "Auf dem Weg hinein",
-    ["Wiped on the way"] = "Unterwegs gewiped",
-    ["to %s and others"] = "durch %s und andere",
-    ["to %s##killers"] = "durch %s",
-    ["Nearly wiped"] = "Fast gewiped",
     ["%s went down|%s went down##plural"] = "einer ging zu Boden|%s gingen zu Boden",
     ["Reached by %s"] = "Erreicht von %s",
     ["%s snagged it"] = "%s hat es",

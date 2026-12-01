@@ -199,7 +199,7 @@ Eq(P.changelog.pos, 0, "the Changelog did not open at its top")
 --------------------------------------------------------------------------
 Section("Interface: the switch for the update's notice")
 
-Eq(P.showUpdateHint.parent, P.panes.interface, "the switch is not on Interface")
+Eq(P.showUpdateHint.parent, P.panes.interface.scrollContent, "the switch is not on Interface")
 Check(P.showUpdateHint.label:GetText():find("Show a hint after a big update", 1, true), "the switch's words")
 local was = ns.Setting("showUpdateHint")
 P.showUpdateHint:Click("LeftButton")

@@ -33,19 +33,107 @@ ns.db.sessions[201] = {
 
 -- REU-4: tooltip lines.
 local lines = mock.UnitTooltip(A)
-Eq(#lines, 3, "tooltip line count")
+Eq(#lines, 4, "tooltip line count")
 Check(lines[1]:find("friend") and lines[1]:find("questing buddy"), "tags line: " .. tostring(lines[1]))
 Eq(lines[2], "helped me with Nagas", "the note's first line only")
-Eq(lines[3], "Met 1 time, last 3 days ago", "times met and last met")
+Eq(lines[3], ns.Fmt("We spent %s together.", ns.UI.Format.Duration(600)),
+    "the older session has a duration and no companion-specific place")
+Eq(lines[4], "Met 1 time, last 3 days ago", "times met and last met")
 Eq(#mock.UnitTooltip(C), 0, "tooltip lines for somebody outside the diary")
 Eq(#mock.UnitTooltip(mock.secret(A)), 0, "tooltip lines for a secret GUID")
 Eq(#mock.UnitTooltip(nil), 0, "tooltip lines with no GUID")
 
--- A long note is cut on a character boundary, never inside one.
-ns.Diary.SetNote(A, ("\195\169"):rep(40))  -- 40 x "é", 80 bytes
+-- A line below the character limit keeps all its accents.
+local accented = ("é"):rep(40)
+ns.Diary.SetNote(A, accented)
 lines = mock.UnitTooltip(A)
-Eq(#lines[2], 29 * 2 + 3, "a long note was not cut on a character boundary")
+Eq(lines[2], accented, "the preview spent its allowance on UTF-8 bytes")
 ns.Diary.SetNote(A, "helped me with Nagas")
+
+Section("player tooltips remember recorded activity outside the diary")
+
+do
+    local guid = "Player-1-0000A401"
+    local bystander = "Player-1-0000A402"
+    local dungeonCompanion = "Player-1-0000A403"
+    local otherCharacter = "Player-1-0000A404"
+    local teammate = "Player-1-0000A405"
+    local opponent = "Player-1-0000A406"
+    local overheard = "Player-1-0000A407"
+    local place = { zone = "Hillsbrad Foothills", subZone = "Tarren Mill" }
+    ns.Characters.Observe(guid, { first = "Rowan" })
+    ns.Characters.Observe(bystander, { first = "Ellis" })
+    local function Row(who, kind, at, context)
+        return ns.Interactions.Add(who, kind, { time = at, where = place, context = context, session = false })
+    end
+
+    Row(bystander, "say", t - 10)
+    Row(bystander, "pvp_death", t - 5, { probable = true })
+    Eq(#mock.UnitTooltip(bystander), 0, "overheard chat and uncertain PvP do not make a memory")
+
+    ns.Characters.Observe(overheard, { first = "Quinn" })
+    ns.Diary.Add(overheard, { quiet = true })
+    Whisper("CHAT_MSG_SAY", "Just passing through", "Quinn", 1920, overheard)
+    Check(ns.Sessions.Current(), "live overheard chat opened a nearby session")
+    local overheardLines = mock.UnitTooltip(overheard)
+    Eq(#overheardLines, 2, "nearby chat adds no memory to the existing diary heading and meeting count")
+    ns.Sessions.Close(ns.Sessions.Current(), t)
+    ns.Sessions.Forget(overheard)
+
+    local foreign = Row(bystander, "trade", t - 30)
+    foreign.me = otherCharacter
+    Eq(#mock.UnitTooltip(bystander), 0, "another character's trade does not become this character's memory")
+    Whisper("CHAT_MSG_WHISPER", "Private words stay in the diary", "Ellis", 1921, bystander)
+    Eq(mock.UnitTooltip(bystander)[1], "They whispered to me.", "direct contact is summarised without the chat excerpt")
+    Row(bystander, "pvp_death", t - 1)
+    Eq(mock.UnitTooltip(bystander)[1], "Ellis defeated me in Hillsbrad Foothills.", "a confirmed encounter is remembered")
+
+    Row(guid, "group_join", t - 600)
+    local pencil = mock.UnitTooltip(guid)
+    Eq(#pencil, 1, "one memory with no biography for an unpinned character")
+    Eq(pencil[1], "We grouped up.", "a remote group join does not place both characters in the same zone")
+
+    local trade = Row(guid, "trade", t - 500)
+    Row(guid, "group_join", t - 50)
+    pencil = mock.UnitTooltip(guid)
+    Eq(#pencil, 1, "only one memory with multiple encounters")
+    Eq(pencil[1], "We traded in Tarren Mill.", "a concrete trade takes precedence over a newer bare group join")
+    ns.SetSetting("tooltips", false)
+    Eq(#mock.UnitTooltip(guid), 0, "the adventure respects the diary-tooltip switch")
+    ns.SetSetting("tooltips", true)
+    ns.Interactions.Remove(guid, trade)
+    Eq(mock.UnitTooltip(guid)[1], "We grouped up.", "removing an encounter takes it out of the tooltip")
+
+    ns.Sessions.New({ source = "group", startedAt = t - 600, endedAt = t - 200,
+        participants = { [guid] = { since = t - 600, last = t - 200, seconds = 400, zones = { place.zone } } },
+        questTurnIns = {
+            { title = "A Stolen Ledger", t = t - 350, participants = { [guid] = "nearby" } },
+            { title = "A Distant Errand", t = t - 250, participants = { [guid] = "grouped" } },
+        },
+    })
+    Eq(mock.UnitTooltip(guid)[1], "We grouped up.",
+        "a local turn-in with proximity alone does not displace a real shared memory")
+
+    local visit = ns.Instances.New({ name = "The Stockade", instanceID = 34, startedAt = t - 1800, endedAt = t - 900,
+        members = { { guid = ns.ownGUID }, { guid = dungeonCompanion } }, bossesKilled = { "Bazil Thredd" } })
+    local dungeon = mock.UnitTooltip(dungeonCompanion)
+    Eq(#dungeon, 1, "a retained dungeon roster can supply a memory on its own")
+    Eq(dungeon[1], "We were grouped while I was in The Stockade.", "a roster names the dungeon without assuming joint boss participation")
+    ns.Instances.Remove(visit.id)
+    Eq(#mock.UnitTooltip(dungeonCompanion), 0, "removing a dungeon visit clears its roster memory")
+
+    local match = ns.Matches.New({ mapName = "Warsong Gulch", faction = 0, startedAt = t - 1500, endedAt = t - 1000,
+        players = { ns.Matches.Pack({ guid = teammate, side = 0 }), ns.Matches.Pack({ guid = opponent, side = 1 }) } })
+    Eq(mock.UnitTooltip(teammate)[1], "We were on the same side in Warsong Gulch.", "a teammate's roster memory")
+    Eq(mock.UnitTooltip(opponent)[1], "We were on opposing sides in Warsong Gulch.", "an opponent's roster memory")
+    ns.Matches.Forget(opponent)
+    Eq(#mock.UnitTooltip(opponent), 0, "forgetting removes the opponent's roster memory")
+    ns.Matches.Remove(match.id)
+    Eq(#mock.UnitTooltip(teammate), 0, "removing a match clears its teammates' roster memories")
+    Row(guid, "duel_series", t - 40, { won = 2, lost = 1 })
+    Eq(mock.UnitTooltip(guid)[1], "We duelled in Hillsbrad Foothills.", "a duel series supplies a concise line")
+    ns.Sessions.Forget(guid)
+end
 
 -- REU-1: a diary entry joining the group raises a toast about the *previous*
 -- meeting.
@@ -193,7 +281,28 @@ mock.groupSize = 0
 for i = 1, 4 do mock.SetUnit("party" .. i, nil) end
 mock.fire("GROUP_ROSTER_UPDATE")
 
--- REU-5: a diary entry coming into view, then a per-person cooldown.
+-- A nearby toast belongs to the encounter even after its cooldown expires.
+local function StillNearby(minutes)
+    for _ = 1, minutes * 2 do
+        mock.now = mock.now + 30
+        ns.Nearby.ScanGroup()
+    end
+end
+
+local function OutOfSight(minutes)
+    mock.SetUnit("target", nil)
+    mock.SetUnit("nameplate1", nil)
+    mock.now = mock.now + minutes * 60
+    ns.Nearby.ScanGroup()
+end
+
+local function BackInSight()
+    mock.SetUnit("target", STRANGER)
+    mock.SetUnit("nameplate1", STRANGER)
+    mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    mock.fire("PLAYER_TARGET_CHANGED")
+end
+
 wipe(ns.db.meta.greeted)
 mock.SetUnit("nameplate1", STRANGER)
 mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
@@ -202,31 +311,44 @@ Eq(toast.heading:GetText(), "NEARBY", "nearby toast heading")
 Eq(toast.name:GetText(), "BRAM REDFEN", "nearby toast name")
 mock.RunTimers()
 
-mock.now = mock.now + 9 * 60
-mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
 mock.SetUnit("target", STRANGER)
+StillNearby(9)
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
 mock.fire("PLAYER_TARGET_CHANGED")
 Eq(ns.UI.ReunionShowing(), nil, "a second nearby toast inside the cooldown")
 
--- The cooldown is saved, so a /reload or a relog does not reset it.
+StillNearby(2)
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(ns.UI.ReunionShowing(), nil, "an ongoing encounter toasted once the cooldown ran out")
+
+-- A reload and a short loss of visibility both continue the encounter.
+ns.db.settings.toastCooldownMinutes = 0
+ns.SaveDB()
+ns.InitDB()
 mock.fire("PLAYER_ENTERING_WORLD", false, true)
 mock.fire("PLAYER_LOGIN")
 mock.fire("PLAYER_TARGET_CHANGED")
-Eq(ns.UI.ReunionShowing(), nil, "logging in reset the cooldown")
+Eq(ns.UI.ReunionShowing(), nil, "reloading forgot the ongoing encounter")
 
-mock.now = mock.now + 2 * 60
-mock.fire("PLAYER_TARGET_CHANGED")
-Check(ns.UI.ReunionShowing(), "no toast once the cooldown ran out")
+OutOfSight(4)
+BackInSight()
+Eq(ns.UI.ReunionShowing(), nil, "a short loss of visibility was treated as another encounter")
+OutOfSight(6)
+BackInSight()
+Check(ns.UI.ReunionShowing(), "no toast after genuinely meeting again in the same area")
 mock.RunTimers()
 
--- The cooldown is a setting.
+-- An independent encounter still respects the chosen cooldown.
 ns.db.settings.toastCooldownMinutes = 30
-mock.now = mock.now + 11 * 60
-mock.fire("PLAYER_TARGET_CHANGED")
+OutOfSight(11)
+BackInSight()
 Eq(ns.UI.ReunionShowing(), nil, "a longer cooldown was not honoured")
-mock.now = mock.now + 20 * 60
+StillNearby(20)
 mock.fire("PLAYER_TARGET_CHANGED")
-Check(ns.UI.ReunionShowing(), "no toast after the longer cooldown")
+Eq(ns.UI.ReunionShowing(), nil, "the cooldown expiring created a toast for the same encounter")
+OutOfSight(6)
+BackInSight()
+Check(ns.UI.ReunionShowing(), "no toast for a new encounter after the longer cooldown")
 mock.RunTimers()
 ns.db.settings.toastCooldownMinutes = 10
 
@@ -495,10 +617,6 @@ mock.now = mock.now + 20
 mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
 Eq(HeatOf(A)[1412][cell], 2, "a read after the throttle added no heat")
 
-local cx, cy = ns.Heat.CellXY(cell)
-Eq(math.floor(cx * 100 + 0.5), 43, "cell centre x")
-Eq(math.floor(cy * 100 + 0.5), 61, "cell centre y")
-
 -- Nobody outside the diary gets heat.
 ns.Characters.Observe(C, { first = "Norwood", surname = "Sparks" })
 ns.Interactions.Add(C, "trade", {})
@@ -514,46 +632,9 @@ Eq(#maps, 2, "maps for one person")
 Eq(maps[1].mapID, 1412, "busiest map first")
 Eq(maps[1].total, 2, "map total")
 Eq(ns.Heat.Maps(nil)[1].total, 3, "everyone's total on the busiest map")
-local _, max, total = ns.Heat.Cells(nil, 1412)
-Eq(max, 2, "hottest cell")
+local cells, total = ns.Heat.Cells(nil, 1412)
+Eq(cells[cell], 2, "the combined grid preserves two sightings at Bram's cell")
 Eq(total, 3, "cells total")
-
--- Shading, normalised for how much heat a map holds.
-do
-    local G = ns.Heat.GRID
-    local shade = ns.Heat.Shade({ [10] = 1 }, 1)
-    Eq(#shade, 1, "one shaded cell")
-    Eq(shade[1].t, 1, "a lone sighting is drawn at full strength")
-    Eq(shade[1].crowd, 1, "a lone cell is not crowded")
-    Eq(ns.Heat.Power(5), 0.5, "a few sightings: the square root")
-    Eq(ns.Heat.Power(500), 1, "a busy map: straight")
-    Check(ns.Heat.Power(60) > 0.5 and ns.Heat.Power(60) < 1, "between, eased")
-
-    -- A trail of single sightings leading to a spot lingered at.
-    local trail = {}
-    for row = 0, 9 do trail[row * G + 5] = 1 end
-    trail[20 * G + 30], trail[20 * G + 31], trail[21 * G + 30] = 30, 30, 30
-    local function T(cells, total)
-        local byCell = {}
-        for _, e in ipairs(ns.Heat.Shade(cells, total)) do byCell[e.cell] = e end
-        return byCell
-    end
-    local busy = T(trail, 210)
-    Eq(busy[20 * G + 30].t, 1, "the lingered spot is strongest")
-    Check(busy[5 * G + 5].t < 0.15, "a passing sighting on a busy map is only a trace")
-    Eq(busy[5 * G + 5].crowd, 3, "a trail cell touches its two neighbours")
-    Eq(busy[0 * G + 5].crowd, 2, "the trail's end touches one")
-    Eq(busy[20 * G + 31].crowd, 3, "the spot's cells touch each other")
-    local few = T(trail, 10)
-    Check(few[5 * G + 5].t > busy[5 * G + 5].t * 2, "a few sightings are drawn stronger than the same on a busy map")
-
-    -- No wrapping round the grid's edge.
-    local edge = T({ [G - 1] = 1, [G] = 1 }, 2)
-    Eq(edge[G - 1].crowd, 1, "the last column does not touch the next row's first")
-
-    local list = ns.Heat.Shade(trail, 210)
-    for i = 2, #list do Check(list[i - 1].t >= list[i].t, "shade sorted strongest first") end
-end
 
 -- The view.
 ns.UI.ShowJournal(A)
@@ -648,14 +729,72 @@ Eq(HM.cellCount, 1, "heat squares for one cell")
 Eq(HM.mapButton:GetText(), "Mulgore", "map link")
 Check(HM.also[1]:IsShown() and HM.also[1]:GetText() == "The Barrens (1)", "no link to the other map")
 Check(not HM.also[2]:IsShown(), "a link to a map they were not seen on")
-Check(HM.legend:GetText():find("^Seen here 2 times"), "legend: " .. HM.legend:GetText())
+Eq(HM.legend:GetText(), "2 sightings here", "the map counts sightings of the selected person")
 Check(HM.marker:IsShown(), "no last-seen marker")
 Check(HM.seen:GetText():find("^Last seen today at"), "the key does not say when the X was: " .. HM.seen:GetText())
 Check(HM.themButton.current and not HM.everyoneButton.current, "'Just them' is not the current scope")
 
+local atmosphere = J.book.atmosphere
+atmosphere:SetPreview("rain")
+local function WeatherFacets()
+    local pieces = {}
+    for _, region in ipairs(mock.frames) do
+        local asset = region:GetTexture()
+        if region:GetParent() == HM.sheet and region:IsShown() and type(asset) == "string"
+            and asset:find("weather-sheet-rain", 1, true) then pieces[#pieces + 1] = region end
+    end
+    return pieces
+end
+local function WeatherTick(seconds)
+    mock.monotonic = GetTime() + seconds
+    atmosphere:GetScript("OnUpdate")(atmosphere, seconds)
+end
+WeatherTick(90)
+local wetMap = WeatherFacets()
+Check(#wetMap >= 24, "wet finish follows the physical map's folded facets")
+local inkAlpha, rimAlpha = math.huge, 0
+for _, facet in ipairs(wetMap) do
+    Eq(facet.recorded.layer, "BORDER", "weather stays beneath the map pins and legends")
+    Check(facet.recorded.calls.SetVertexOffset, "the map weather bends in the sheet geometry")
+    inkAlpha, rimAlpha = math.min(inkAlpha, facet:GetAlpha()), math.max(rimAlpha, facet:GetAlpha())
+end
+Check(inkAlpha < rimAlpha, "printed terrain has less weather than the margins")
+Check(HM.marker:IsShown() and HM.cellCount == 1, "weather leaves the map's marks available")
+ns.db.settings.flatSheets = true
+HM:Refresh()
+WeatherTick(1)
+Eq(#WeatherFacets(), 5, "the flat map draws the print and four margins without a fold mesh")
+ns.db.settings.flatSheets = false
+HM:Refresh()
+WeatherTick(1)
+Check(#WeatherFacets() >= 24, "folding again redraws the same coat over the new mesh")
+atmosphere:SetPreview("fade")
+WeatherTick(240)
+Eq(#WeatherFacets(), 0, "the map's weather fades with the same clock as the diary")
+atmosphere:SetPreview("live")
+mock.monotonic = nil
+
+local textures = C_Texture
+local atlas = "WhiteDotCircle-RaidBlips"
+C_Texture = { GetAtlasInfo = function(name) if name == atlas then return { width = 16, height = 16 } end end }
+local native = ns.UI.MapSheet.New(J)
+native:SetPerson(A)
+local onMap, inKey
+for _, region in ipairs(mock.frames) do
+    local rec = region.parent == native.sheet and region.recorded
+    local call = rec and rec.calls.SetAtlas
+    if call and call[1] == atlas and region:IsShown() then
+        if rec.layer == "OVERLAY" then onMap = region elseif rec.layer == "ARTWORK" then inKey = region end
+    end
+end
+Check(onMap and inKey, "the native location mark is also used in the last-seen key")
+native.everyoneButton:Click()
+Check(not onMap:IsShown() and not inKey:IsShown(), "Everyone hides both native last-seen markers")
+C_Texture = textures
+
 HM.everyoneButton:Click()
 Eq(HM.cellCount, 2, "everyone's heat squares")
-Check(HM.legend:GetText():find("seen here 3 times"), "everyone's legend: " .. HM.legend:GetText())
+Eq(HM.legend:GetText(), "3 sightings here", "the Everyone scope counts all sightings")
 Check(not HM.marker:IsShown(), "a last-seen marker in the everyone view")
 Eq(HM.seen:GetText(), "", "the key explains an X that is not there")
 Check(not HM.seenCross:IsShown(), "the key's X shows without a last-seen mark")
@@ -681,122 +820,15 @@ Check(mock.MenuClick("Map 9999 (5)"), "no entry for a map without a name")
 Eq(HM.tileCount, 0, "tiles for a map without art")
 Eq(HM.cellCount, 1, "heat on a map without art")
 
--- The heat is ink blots (UI/Ink/Blot.lua): pieces of flat ink with their
--- corners on the sheet, three inks one over another. Where a sheet point
--- lies, for a cell; which levels have ink near a point; and whether every
--- piece stays in the map's box.
-local function CellOnSheet(cell)
-    local box = HM.box
-    local x, y = ns.Heat.CellXY(cell)
-    local span = 1 - 2 * box.crop
-    return box.x + (x - box.crop) / span * box.w, box.y + (y - box.crop) / span * box.h
-end
--- Whether ink of `level` covers the point (each piece is convex, its
--- corners in the screen's turn), and whether any of its corners lies
--- within `reach` of it.
-local function InkAt(level, x, y)
-    for _, q in ipairs(HM.blot.levels[level]) do
-        local inside = true
-        for c = 1, 7, 2 do
-            local x1, y1 = q[c], q[c + 1]
-            local x2, y2 = q[(c + 1) % 8 + 1], q[(c + 2) % 8 + 1]
-            if (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1) < 0 then inside = false; break end
-        end
-        if inside then return true end
-    end
-    return false
-end
-local function InkNear(level, x, y, reach)
-    for _, q in ipairs(HM.blot.levels[level]) do
-        for c = 1, 7, 2 do
-            if math.abs(q[c] - x) <= reach and math.abs(q[c + 1] - y) <= reach then return true end
-        end
-    end
-    return false
-end
-local function InBox()
-    local box = HM.box
-    for _, quads in ipairs({ HM.blot.levels[1], HM.blot.levels[2], HM.blot.levels[3], HM.blot.rim }) do
-        for _, q in ipairs(quads) do
-            for c = 1, 7, 2 do
-                if q[c] < box.x - 1e-6 or q[c] > box.x + box.w + 1e-6
-                    or q[c + 1] < box.y - 1e-6 or q[c + 1] > box.y + box.h + 1e-6 then return false end
-            end
-        end
-    end
-    return true
-end
-
--- A lone sighting reads clearly: a round blot with a dark heart, all three
--- inks, edged with its rim, in pieces whose corners are on the paper.
-do
-    HeatOf(A)[9999] = { [25 * ns.Heat.GRID + 25] = 1 }
-    HM:Refresh()
-    local blot = HM.blot
-    Check(#blot.levels[1] > 0 and #blot.levels[2] > 0 and #blot.levels[3] > 0,
-        "a lone sighting is not inked to its heart")
-    Check(#blot.rim > 0, "a lone blot has no rim")
-    local x0, x1 = math.huge, -math.huge
-    for _, q in ipairs(blot.levels[1]) do
-        for c = 1, 7, 2 do x0, x1 = math.min(x0, q[c]), math.max(x1, q[c]) end
-    end
-    local cell = HM.box.w / (1 - 2 * HM.box.crop) / ns.Heat.GRID
-    Check((x1 - x0) / cell > 2 and (x1 - x0) / cell < 3.2,
-        ("a lone blot is not 2 to 3 cells across: %.2f"):format((x1 - x0) / cell))
-    Check(InBox(), "the heat spills past the map's box")
-    local bent = 0
-    for _, region in ipairs(mock.frames) do
-        local rec = region.parent == HM.sheet and region.shown and region.recorded
-        if rec and rec.layer == "ARTWORK" and rec.sublevel >= -1 and rec.sublevel <= 2
-            and rec.calls.SetVertexOffset and rec.calls.SetColorTexture then bent = bent + 1 end
-    end
-    Check(bent >= blot.count, ("the blot's pieces are not bent onto the paper: %d of %d"):format(bent, blot.count))
-
-    -- A blot by the map's edge is cut there, not spilled over the border.
-    HeatOf(A)[9999] = { [0] = 5 }
-    HM:Refresh()
-    Check(#HM.blot.levels[1] > 0, "a sighting at the map's corner is not inked")
-    Check(InBox(), "a blot at the map's corner spills past its box")
-end
-
--- Each swatch of the key is its ink over the ones under it, as on the map.
-Eq(#HM.swatchUnder, 3, "the swatches are not stacked like the inks")
-
--- On a busy map, a trail walked once is a pale path and only where you
--- lingered goes dark; the whole stays under its cap of pieces.
-do
-    local G, busy = ns.Heat.GRID, {}
-    for col = 10, 20 do busy[10 * G + col] = 1 end
-    for row = 29, 31 do
-        for col = 29, 31 do busy[row * G + col] = 20 end
-    end
-    HeatOf(A)[9999] = busy
-    HM:Refresh()
-    Eq(HM.cellCount, 20, "heat cells on the busy map")
-    local tx, ty = CellOnSheet(10 * G + 15)
-    local hx, hy = CellOnSheet(30 * G + 30)
-    local cell = HM.box.w / (1 - 2 * HM.box.crop) / G
-    Check(InkAt(1, tx, ty), "a trail walked once is not inked at all")
-    Check(not InkNear(2, tx, ty, 3 * cell) and not InkNear(3, tx, ty, 3 * cell), "a passing sighting is not pale")
-    Check(InkAt(3, hx, hy), "where you lingered is not dark")
-    Check(HM.blot.count <= 1400, "the busy map passed its cap: " .. HM.blot.count)
-    -- One blot along the trail: the pale ink is unbroken from its first
-    -- cell to its last.
-    for col = 10, 20, 0.25 do
-        local x, y = CellOnSheet(10 * G + 10)
-        x = x + (col - 10) * cell
-        Check(InkAt(1, x, y), "the trail is broken at column " .. col)
-    end
-    HeatOf(A)[9999] = { [0] = 5 }
-    HM:Refresh()
-end
+Check(HM.cartography.plan.native and HM.cartography.paint.active > 0,
+    "Cartography still draws sightings on paper when the map has no art")
 
 -- Somebody never seen on a map.
 ns.Diary.Add(C, { source = "test" })
 ns.UI.SelectPerson(C)
 Check(HM.empty:GetText():find("Not seen on a map yet"), "empty map message")
 Eq(HM.cellCount, 0, "heat squares for somebody never seen")
-Check(not HM.alsoLabel:IsShown() and not HM.swatches[1]:IsShown(), "a key for an empty map")
+Check(not HM.alsoLabel:IsShown() and HM.cartography.paint.active == 0, "a key for an empty map")
 
 -- A click on the book beside the sheet puts it away; the tab brings it
 -- back, and puts it away again.
@@ -929,6 +961,9 @@ mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
 Eq(Played(), RAID_WARNING .. " Master", "a foe coming into view did not sound the raid warning")
 mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
 Eq(Played(), "", "the raid warning sounded twice in a row")
+mock.now = mock.now + 61
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+Eq(Played(), RAID_WARNING .. " Master", "an ongoing nearby encounter muted the independent foe warning")
 
 ns.db.settings.foeAlert = false
 mock.now = mock.now + 1000
@@ -1070,7 +1105,7 @@ local map = ns.Characters.Get(C).heat and ns.Characters.Get(C).heat[1429]
 Check(map, "the sightings before adding left no heat")
 local northshire = 20 * 50 + 24  -- row 20, column 24
 Eq(map[northshire], 1, "the first meeting, in Northshire, is not on the map")
-local _, _, total = ns.Heat.Cells(C, 1429)
+local _, total = ns.Heat.Cells(C, 1429)
 Eq(total, 2, "each row before adding counts once")
 
 -- Removed and added again: what was folded in is not folded in twice; a
@@ -1081,7 +1116,7 @@ mock.now = mock.now + 2 * 3600
 ns.Sightings.Record(C, { source = "plate" }, { mapID = 1429, x = 0.8, y = 0.6 }, mock.now)
 mock.now = mock.now + 60
 ns.Diary.Add(C, { source = "test" })
-_, _, total = ns.Heat.Cells(C, 1429)
+_, total = ns.Heat.Cells(C, 1429)
 Eq(total, 3, "added again, the rows were counted twice or the new one not at all")
 
 --------------------------------------------------------------------------
@@ -1137,6 +1172,75 @@ Eq(#text.who, 4, "who lines to choose from")
 Eq(Plain(text.who[1]), "Level 60 Night Elf Warrior, Alliance  <Knights of the Ashen Vow>", "the whole who line")
 Eq(Plain(text.who[3]), "Level 60 Warrior, Alliance", "the who line without the race")
 Eq(Plain(text.who[4]), "Warrior, Alliance", "the shortest who line")
+
+--------------------------------------------------------------------------
+Section("a localized reunion story stays on the card at its full size")
+
+do
+    local originalText = ns.UI.ReunionText
+    local story = ("Auf dem langen Weg durch die Schatten des Morgenfelsens "):rep(6):sub(1, -2)
+    ns.UI.ReunionText = function()
+        return { heading = "Bekannte Gesichter", name = "Mira Жукова", stories = { story .. " und weiter", story } }
+    end
+    toast:Fill({})
+    local visible = {}
+    for _, line in ipairs(toast.lines) do
+        if line:IsShown() then visible[#visible + 1] = line:GetText() end
+    end
+    Eq(table.concat(visible, " "), story, "the concise story lost its last lines")
+    local sheet = toast.view.sheet
+    Check(sheet.recorded.height > 135, "the paper stayed at the short story's size")
+    Eq(toast.button.recorded.height, sheet.recorded.height, "the click target did not grow with the paper")
+
+    for _, unbroken in ipairs({ ("一路走到山谷的另一邊"):rep(8), ("지난번함께걸었던오솔길"):rep(8) }) do
+        story = unbroken
+        toast:Fill({})
+        visible = {}
+        for _, line in ipairs(toast.lines) do
+            if line:IsShown() then
+                visible[#visible + 1] = line:GetText()
+                Check(ns.UI.Surface.Width(line) <= line:GetWidth(), "an unbroken translation crossed the card's edge")
+            end
+        end
+        Eq(table.concat(visible), story, "an unbroken translation changed at a line boundary")
+    end
+
+    ns.UI.ReunionText = originalText
+    toast:Fill({ place = true })
+    Eq(sheet.recorded.height, 135, "the next short story kept the previous card's height")
+    Check(toast.done:IsShown() and toast.reset:IsShown(), "the placement controls did not return")
+    for i = 3, #toast.lines do Check(not toast.lines[i]:IsShown(), "a line from the previous story is still shown") end
+end
+
+--------------------------------------------------------------------------
+Section("tooltip previews keep complete Unicode text and links")
+
+do
+    local guid = "Player-4395-0E000001"
+    local entry = ns.Diary.Get(guid)
+    local originalNote, originalTooltips = entry.note, ns.Setting("tooltips")
+    ns.SetSetting("tooltips", true)
+    local function Preview(note)
+        local tooltip = { AddLine = function(self, line)
+            self.lines = self.lines or {}
+            self.lines[#self.lines + 1] = line
+        end }
+        entry.note = note
+        ns.UI.OnUnitTooltip(tooltip, { guid = guid })
+        return tooltip.lines and tooltip.lines[2]
+    end
+    local simple = ("Ź"):rep(60)
+    Eq(Preview(simple .. "\r\nAnother line"), simple, "the preview spent its allowance on UTF-8 bytes")
+    local combined = ("e\204\129"):rep(60)
+    Eq(Preview(combined .. "z"), combined .. "…", "the preview split a combining sequence")
+    local painted = ("街"):rep(60)
+    Eq(Preview("|cffffd100" .. painted .. "末|r"), "|cffffd100" .. painted .. "|r…", "the preview left an open colour")
+    local prefix = ("a"):rep(59)
+    Eq(Preview(prefix .. "|Hitem:17|h[Amber Thread]|h"), prefix .. "|Hitem:17|h[|h…",
+        "the preview exposed an incomplete link escape")
+    entry.note = originalNote
+    ns.SetSetting("tooltips", originalTooltips)
+end
 
 --------------------------------------------------------------------------
 Section("the last-seen throttle counts from the last read")

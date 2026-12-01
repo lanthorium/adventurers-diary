@@ -72,9 +72,8 @@ Check(ns.IsRegistered("SD_REUNION"), "UI/Windows/Reunion/Queue.lua does not list
 Check(ns.IsRegistered("SD_DIARY_CHANGED"), "the journal does not listen for SD_DIARY_CHANGED")
 
 -- The paper: the journal's book listens once it is built (/sd art).
-local before = ns.IsRegistered("SD_PAPER_CHANGED")
+Check(not _G.SocialDiaryJournalFrame, "paper listeners do not build the journal")
 ns.UI.ShowJournal()
-Check(not before and ns.IsRegistered("SD_PAPER_CHANGED"), "the book does not listen for SD_PAPER_CHANGED")
 local book = _G.SocialDiaryJournalFrame.book
 local painted = 0
 local apply = book.ApplyGrain

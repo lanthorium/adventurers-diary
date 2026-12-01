@@ -18,60 +18,25 @@ local CHIEF = "Creature-0-4615-1-832-3035-00004B6B01"
 local MEAT = "|cffffffff|Hitem:4739::::::::5:::::|h[Plainstrider Meat]|h|r"
 local SHELLS = "|cff9d9d9d|Hitem:5134::::::::5:::::|h[Cracked Egg Shells]|h|r"
 
+-- The user's own loot lines (the client's enUS strings): what a hunt counts
+-- as looted.
+_G.LOOT_ITEM_SELF = "You receive loot: %s."
+_G.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
+local function Looted(link, n)
+    local text = "You receive loot: " .. link .. (n and ("x" .. n) or "") .. "."
+    mock.fire("CHAT_MSG_LOOT", text, "x", "", "", "", "", 0, 0, "", 0, 1, F.SELF.guid)
+end
+
 local function Mob(guid, name, extra)
     local def = { guid = guid, name = { name }, isPlayer = false, hostile = true }
     for key, value in pairs(extra or {}) do def[key] = value end
     return def
 end
 
--- The client's damage meter: sessions by id, each with the user's damage
--- taken and the heals done, { from (GUID), to (unit name), amount }. A
--- value can be made secret (in combat). A heal's spell row lists its
--- target as one struct, the shape where the row's total is the number.
-local meter = { sessions = {} }
-_G.Enum.DamageMeterType = { HealingDone = 2, DamageTaken = 7, Deaths = 9 }
-_G.Enum.DamageMeterSessionType = { Overall = 0, Current = 1, Expired = 2 }
-_G.C_DamageMeter = {
-    GetAvailableCombatSessions = function()
-        local list = {}
-        for id in pairs(meter.sessions) do list[#list + 1] = { sessionID = id } end
-        return list
-    end,
-    GetCombatSessionFromID = function(id, kind)
-        local s = meter.sessions[id]
-        if not s then return { combatSources = {} } end
-        if kind == Enum.DamageMeterType.DamageTaken then
-            return { combatSources = { { isLocalPlayer = false, totalAmount = 999 },
-                { isLocalPlayer = true, totalAmount = s.taken } } }
-        end
-        local sources, seen = {}, {}
-        for _, heal in ipairs(s.heals) do
-            if not seen[heal.from] then
-                seen[heal.from] = true
-                sources[#sources + 1] = { sourceGUID = heal.from, isLocalPlayer = heal.from == SELF.guid }
-            end
-        end
-        return { combatSources = sources }
-    end,
-    GetCombatSessionSourceFromID = function(id, kind, guid)
-        local spells = {}
-        for _, heal in ipairs(meter.sessions[id].heals) do
-            if heal.from == guid then
-                spells[#spells + 1] = heal.list
-                    and { totalAmount = heal.amount, combatSpellDetails = heal.list }
-                    or { totalAmount = heal.amount, combatSpellDetails = { unitName = heal.to, amount = 0 } }
-            end
-        end
-        return { combatSpells = spells }
-    end,
-}
+local survived = {}
+ns.On("SD_FIGHT_SURVIVED", function(_, record) survived[#survived + 1] = record end)
 
--- A fight, its targets, and the health it would have left from full
--- (100): the meter's damage taken. `opts.session` carries on that
--- session rather than opening the next; `opts.healed` is the user's own
--- healing on themselves in it, `opts.heals` more heals.
-local nextSession = 0
-local function Fight(targets, left, opts)
+local function Fight(targets, opts)
     opts = opts or {}
     mock.inCombat = true
     mock.fire("PLAYER_REGEN_DISABLED")
@@ -80,24 +45,12 @@ local function Fight(targets, left, opts)
         mock.fire("PLAYER_TARGET_CHANGED")
     end
     mock.now = mock.now + 40
-    local id = opts.session
-    if not id then
-        nextSession = nextSession + 1
-        id = nextSession
-    end
-    local s = meter.sessions[id] or { taken = 0, heals = {} }
-    meter.sessions[id] = s
-    s.taken = s.taken + (100 - left)
-    if opts.healed then s.heals[#s.heals + 1] = { from = SELF.guid, to = "Ulverston Nye", amount = opts.healed } end
-    for _, heal in ipairs(opts.heals or {}) do s.heals[#s.heals + 1] = heal end
-    if opts.secret then s.taken = mock.secret(s.taken) end
-    -- A duel's result comes before combat ends (SD_DUEL_FINISHED).
     if opts.duel then ns.Fire("SD_DUEL_FINISHED", STRANGER.guid, opts.duel) end
     mock.inCombat = false
     mock.SetUnit("target", nil)
     mock.fire("PLAYER_REGEN_ENABLED")
+    if opts.afterCombat then opts.afterCombat() end
     mock.RunTimers()
-    return id
 end
 
 mock.fire("PLAYER_ENTERING_WORLD", true, false)
@@ -106,179 +59,60 @@ local j = J.Mine()
 Check(j, "setup: no route")
 
 --------------------------------------------------------------------------
-Section("a close call: a fight that took all but a little of the health")
+Section("mapped combat stays context until the player confirms it")
 
-Eq(ns.CloseCalls.Is(90, 100), true, "90% taken is a close call")
-Eq(ns.CloseCalls.Is(89, 100), false, "89% is not")
-Eq(ns.CloseCalls.Is(130, 100), true, "more than all of it, healed through")
-Eq(ns.CloseCalls.Is(95, 0), false, "no maximum")
+local Close = ns.CloseCalls
+local ctx = { sessions = {}, notes = {}, visits = {} }
+local start = mock.now
+Fight({ Mob(STRIDER1, "Plainstrider") })
+local call = Close.List(j)[1]
+Check(call and survived[1] == call, "the fight needs no damage-meter reading")
+Eq(call.t - call.seconds, start, "combat has its original start time")
+Eq(call.mapID, mock.mapID, "combat keeps its observed end location")
+Eq(call.pct, nil, "combat does not invent health")
+Eq(call.name, nil, "merely selecting a creature made it an attacker")
+Eq(j.names[2955][1], "Plainstrider", "the observed creature was not remembered for name lookup")
+Check(Close.ContextOnly(call), "combat became an automatic close call")
+Eq(Close.Lines(R.Gather(j, start, mock.now + 1, ctx)), nil, "an ordinary fight told a story")
 
-Fight({ Mob(STRIDER1, "Plainstrider") }, 50)
-Eq(#ns.CloseCalls.List(j), 0, "half the health taken was a close call")
--- Any foe's name read off a unit is kept a while (CreatureNames.Note), for
--- a death recap that gives its kind a surname.
-Eq(j.names and j.names[2955] and j.names[2955][1], "Plainstrider", "a foe's name read off its target was not kept")
+local originalDebt = _G.UnitThreatSituation
+local originalTarget = _G.UnitIsUnit
+_G.UnitThreatSituation = function() return 3 end
+_G.UnitIsUnit = function(unit, other) return unit == "targettarget" and other == "player" end
+local endMap, endX, endY = ns.ZoneWhere()
+local attackedAt = mock.now
+Fight({ Mob(CHIEF, "Kolkar Chief", { classification = "elite", level = 14 }) }, {
+    afterCombat = function() mock.position = { x = 0.7, y = 0.2 } end,
+})
+_G.UnitThreatSituation, _G.UnitIsUnit = originalDebt, originalTarget
+local exact = Close.List(j)[2]
+Check(exact and survived[2] == exact and exact.t - exact.seconds == attackedAt,
+    "back-to-back fights retain separate combat windows")
+Check(exact.mapID == endMap and exact.x == endX and exact.y == endY, "movement after combat relocated its mark")
+Eq(exact.name, "Kolkar Chief", "the verified attacker did not come through")
+Eq(exact.rank, "elite", "the verified rank did not come through")
+Check(ns.Custom.Edit("close", exact, {}, true), "the player could not confirm the fight without entering health")
+Check(not ns.Custom.Edit("close", exact, {}, true), "confirming twice duplicated the kept fight")
+local authored = ns.Custom.Read(exact)
+Check(authored.confirmed and authored.customOf == exact and authored.t == exact.t and authored.pct == nil,
+    "confirming a fight lost its anchor or filled in its health")
+Check(not Close.ContextOnly(authored), "the player's close call stayed context")
 
-local before = mock.now
-Fight({ Mob(STRIDER1, "Plainstrider"), Mob(WOLF, "Prairie Wolf"), Mob(STRIDER2, "Plainstrider") }, 6)
-local call = ns.CloseCalls.List(j)[1]
-Check(call, "94% taken was no close call")
-Eq(call.pct, 6, "the health left")
-Eq(call.took, 94, "the damage taken")
-Eq(call.npcID, 2955, "the creature fought most")
-Eq(call.name, "Plainstrider", "its name")
-Eq(call.foes, 3, "how many were fought")
-Eq(call.seconds, 40, "how long the fight was")
-Eq(call.mapID, mock.mapID, "where it ended")
-Check(call.t >= before, "when")
-
--- In a battleground or an arena nothing is judged; out again, it is.
-do
-    mock.inInstance = true
-    for _, kind in ipairs({ "pvp", "arena" }) do
-        mock.instanceType = kind
-        Fight({ Mob(STRIDER1, "Plainstrider") }, 3)
-        Eq(#ns.CloseCalls.List(j), 1, "a close call kept in a " .. kind .. " instance")
-    end
-    mock.inInstance, mock.instanceType = false, "party"
-    Fight({ Mob(STRIDER1, "Plainstrider") }, 3)
-    Eq(#ns.CloseCalls.List(j), 2, "no close call after leaving the battleground")
-    -- Back to one, so the counts below stay as they were.
-    table.remove(j.closeCalls)
-end
-
--- The same creature targeted twice is one foe; one foe keeps no count.
-Fight({ Mob(STRIDER3, "Plainstrider"), Mob(STRIDER3, "Plainstrider") }, 1)
-Eq(ns.CloseCalls.List(j)[2].foes, nil, "one foe was counted as more")
-Eq(ns.CloseCalls.List(j)[2].pct, 1, "1% left")
-
--- An elite keeps its rank.
-Fight({ Mob(CHIEF, "Kolkar Chief", { classification = "elite", level = 14 }) }, 8)
-Eq(ns.CloseCalls.List(j)[3].rank, "elite", "the elite's rank")
-Eq(ns.CloseCalls.List(j)[3].foeLevel, 14, "the elite's level")
-Fight({ Mob(CHIEF, "Kolkar Chief", { classification = "worldboss", level = -1 }) }, 8)
-Eq(ns.CloseCalls.List(j)[4].foeLevel, -1, "the skull")
-table.remove(j.closeCalls)
-
--- A fight nobody was targeted in keeps no creature.
-Fight({}, 4)
-Eq(ns.CloseCalls.List(j)[4].npcID, nil, "a creature made up")
-Eq(ns.CloseCalls.List(j)[4].name, nil, "a name made up")
-
--- Dead is no close call, though the fight ended.
 mock.dead = true
-Fight({ Mob(STRIDER1, "Plainstrider") }, 0)
+Fight({})
 mock.dead = false
-Eq(#ns.CloseCalls.List(j), 4, "a death was a close call")
-
--- More damage than there was health: healing carried the user through.
-Fight({ Mob(STRIDER1, "Plainstrider") }, -30)
-Eq(ns.CloseCalls.List(j)[5].pct, 1, "healed through is 1% from full")
-Eq(ns.CloseCalls.List(j)[5].took, 130, "the damage taken past the maximum")
-table.remove(j.closeCalls)
-
--- The user's own healing, alone, is taken off the damage.
-Fight({ Mob(STRIDER1, "Plainstrider") }, -10, { healed = 30 })
-Eq(#ns.CloseCalls.List(j), 4, "a fight healed through by oneself was a close call")
-Fight({ Mob(STRIDER1, "Plainstrider") }, 5, { healed = 0 })
-Eq(#ns.CloseCalls.List(j), 5, "setup: a close call with no healing")
-table.remove(j.closeCalls)
-
--- The user's own heal with no one named (issue #25: Healing Touch, as
--- the meter gave it, one target with unitName "" and amount 0): alone,
--- it can only have been on themselves. Two fights as the probe saw them,
--- 119 and 117 taken of 78, 83 and 80 healed.
-Fight({ Mob(STRIDER1, "Plainstrider") }, -19, { heals = { { from = SELF.guid, to = "", amount = 83 } } })
-Eq(#ns.CloseCalls.List(j), 4, "an own heal with no one named, alone, was not taken off")
-Fight({ Mob(STRIDER1, "Plainstrider") }, 5, { heals = { { from = SELF.guid, to = "", amount = 2 } } })
-Eq(#ns.CloseCalls.List(j), 5, "setup: a close call after an unnamed heal")
-Eq(ns.CloseCalls.List(j)[5].pct, 7, "the unnamed heal, taken off")
-table.remove(j.closeCalls)
-
--- A group's healers: what they put on the user is taken off; what they
--- put on others, and the user's heals on others, are not. The meter's
--- name for the user is told by the first name.
-mock.groupSize = 2
-mock.SetUnit("party1", STRANGER)
-mock.fire("GROUP_ROSTER_UPDATE")
-Fight({ Mob(STRIDER1, "Plainstrider") }, -20, { heals = {
-    { from = STRANGER.guid, to = "Ulverston", amount = 115 },
-    { from = STRANGER.guid, to = "Bram", amount = 500 },
-    { from = SELF.guid, to = "Bram", amount = 300 } } })
-Eq(#ns.CloseCalls.List(j), 4, "a fight a healer carried was a close call")
-Fight({ Mob(STRIDER1, "Plainstrider") }, -20, { heals = {
-    { from = STRANGER.guid, to = "Ulverston", amount = 25 },
-    { from = SELF.guid, to = "Bram", amount = 300 } } })
-Eq(#ns.CloseCalls.List(j), 5, "healing on others was taken off")
-Eq(ns.CloseCalls.List(j)[5].pct, 5, "the healer's heals on the user, taken off")
-table.remove(j.closeCalls)
-Fight({ Mob(STRIDER1, "Plainstrider") }, -40, { heals = {
-    { from = STRANGER.guid, amount = 60, list = { { unitName = "Ulverston Nye", amount = 45 },
-        { unitName = "Bram Redfen", amount = 15 } } } } })
-Eq(#ns.CloseCalls.List(j), 5, "a heal on a list of targets was not read by its share")
-Eq(ns.CloseCalls.List(j)[5].pct, 5, "the user's share of the list")
-table.remove(j.closeCalls)
--- In a group, an own heal with no one named may have been anyone's.
-Fight({ Mob(STRIDER1, "Plainstrider") }, -20, { heals = { { from = SELF.guid, to = "", amount = 300 } } })
-Eq(#ns.CloseCalls.List(j), 5, "an unnamed own heal in a group was taken off")
-table.remove(j.closeCalls)
-mock.groupSize = 0
-mock.fire("GROUP_ROSTER_UPDATE")
-
--- One session over several fights: each counts what it added.
-local long = Fight({ Mob(STRIDER1, "Plainstrider") }, 60)
-Fight({ Mob(STRIDER1, "Plainstrider") }, 55, { session = long })
-Eq(#ns.CloseCalls.List(j), 4, "two fights in one session were added together")
-Fight({ Mob(STRIDER1, "Plainstrider") }, 7, { session = long })
-Eq(#ns.CloseCalls.List(j), 5, "the third fight in the session was not one")
-Eq(ns.CloseCalls.List(j)[5].pct, 7, "the third fight's own damage")
-table.remove(j.closeCalls)
-
--- The meter still secret as combat ends: read again a moment later.
-do
-    local id = Fight({ Mob(STRIDER1, "Plainstrider") }, 5, { secret = true })
-    Eq(#ns.CloseCalls.List(j), 4, "a secret was read")
-    meter.sessions[id].taken = 95
-    mock.RunTimers()
-    Eq(#ns.CloseCalls.List(j), 5, "the meter was not read again")
-    table.remove(j.closeCalls)
-end
-
--- The route not kept: nothing.
+mock.inInstance, mock.instanceType = true, "pvp"
+Fight({})
+mock.inInstance, mock.instanceType = false, "party"
+Fight({}, { duel = "lost" })
+ns.Fire("SD_DUEL_STARTED", STRANGER.guid)
+Fight({})
+ns.Fire("SD_DUEL_FINISHED", STRANGER.guid, "fled")
 ns.db.settings.keepRoute = false
-Fight({ Mob(STRIDER1, "Plainstrider") }, 3)
+Fight({})
 ns.db.settings.keepRoute = true
-Eq(#ns.CloseCalls.List(j), 4, "a close call kept with the route off")
-Fight({ Mob(STRIDER1, "Plainstrider") }, 4)
-Eq(#ns.CloseCalls.List(j), 5, "setup: a fifth")
-table.remove(j.closeCalls)
-
--- A duel lost ends at 1 hp by the rules: no close call, no fight
--- survived. Its damage is still read off the meter, so the next fight in
--- the session counts only its own (50 of 100: no close call either).
-do
-    local survived = 0
-    ns.On("SD_FIGHT_SURVIVED", function() survived = survived + 1 end)
-    local duel = Fight({}, 1, { duel = "lost" })
-    Eq(#ns.CloseCalls.List(j), 4, "a lost duel was a close call")
-    Eq(survived, 0, "a duel was told as a fight survived")
-    Fight({ Mob(STRIDER1, "Plainstrider") }, 50, { session = duel })
-    Eq(#ns.CloseCalls.List(j), 4, "the duel's damage was counted in the next fight")
-    Eq(survived, 1, "the next fight was not told")
-    -- The duel's mark goes with its fight: the next is judged again.
-    Fight({ Mob(STRIDER1, "Plainstrider") }, 4)
-    Eq(#ns.CloseCalls.List(j), 5, "a fight after a duel was left too")
-    table.remove(j.closeCalls)
-    -- Fleeing, combat can end long before the "fled" line (probe, 15 Oct:
-    -- 18 s): a fight that ends while a duel is on is the duel's.
-    ns.Fire("SD_DUEL_STARTED", STRANGER.guid)
-    Fight({}, 2)
-    Eq(#ns.CloseCalls.List(j), 4, "a fight in a duel not yet over was a close call")
-    mock.now = mock.now + 18
-    ns.Fire("SD_DUEL_FINISHED", STRANGER.guid, "fled")
-    Fight({ Mob(STRIDER1, "Plainstrider") }, 4)
-    Eq(#ns.CloseCalls.List(j), 5, "a fight after a flight was left too")
-end
+Eq(#Close.List(j), 2, "a death, duel, battleground or paused route generated an outdoor survival record")
+Eq(#survived, 2, "an excluded fight emitted a survival record")
 
 --------------------------------------------------------------------------
 Section("what an objective wants")
@@ -330,6 +164,10 @@ mock.loot = { { link = MEAT, sources = { STRIDER1, 1 } }, { link = SHELLS, sourc
 mock.fire("LOOT_OPENED")
 Eq(hunt.from[2955], true, "the meat's source")
 Eq(hunt.from[2958], nil, "a kind that dropped nothing")
+Looted(MEAT)
+Eq(hunt.looted, 1, "the meat looted")
+Looted(SHELLS)
+Eq(hunt.looted, 1, "another item counted as the meat")
 
 MEAT_QUEST.objectives[1].numFulfilled = 1
 MEAT_QUEST.objectives[1].text = "Plainstrider Meat: 1/2"
@@ -338,6 +176,7 @@ mock.RunTimers()
 Check(ns.Hunts.Hunting(j, 781, 1), "a hunt ended with one of two")
 
 mock.fire("PARTY_KILL", SELF.guid, STRIDER1)
+Looted(MEAT)
 MEAT_QUEST.objectives[1].numFulfilled = 2
 MEAT_QUEST.objectives[1].finished = true
 mock.fire("QUEST_LOG_UPDATE")
@@ -376,6 +215,7 @@ mock.RunTimers()
 mock.loot = { { link = "|Hitem:7073|h[Wolf Pelt]|h", sources = { WOLF, 1 } } }
 mock.fire("PARTY_KILL", SELF.guid, WOLF)
 mock.fire("LOOT_OPENED")
+Looted("|Hitem:7073|h[Wolf Pelt]|h", 4)
 mock.quests = {}
 mock.fire("QUEST_TURNED_IN", 790)
 mock.fire("QUEST_REMOVED", 790)
@@ -416,11 +256,72 @@ cured.from[2958] = nil
 CURED.objectives[1].numFulfilled, CURED.objectives[1].finished = 2, true
 mock.fire("QUEST_LOG_UPDATE")
 mock.RunTimers()
+mock.RunTimers() -- (crafted, never looted: it waits for a loot line first)
 Eq(ns.Hunts.Hunting(j, 791, 1), nil, "the met want did not end the hunt")
 Eq(#ns.Hunts.List(j), 2, "a crafted want kept a hunt")
 mock.quests = {}
 mock.fire("QUEST_REMOVED", 791)
 mock.RunTimers()
+
+-- Met with items that were not looted (20 Nov, in the client: 2 Turtle
+-- Meat off 2 Snapjaws, the other 8 bought at the auction house and
+-- mailed): no hunt, so no lucky card for 2 kills.
+local TURTLE = "|cffffffff|Hitem:3712::::::::31:::::|h[Turtle Meat]|h|r"
+local SNAPJAW = "Creature-0-4615-1-832-2408-00004B6C01"
+local BISQUE = { questID = 7321, title = "Soothing Turtle Bisque", objectives = {
+    { text = "Turtle Meat: 0/10", type = "item", numFulfilled = 0, numRequired = 10, finished = false } } }
+mock.quests = { BISQUE }
+mock.fire("QUEST_LOG_UPDATE")
+mock.RunTimers()
+local turtle = ns.Hunts.Hunting(j, 7321, 1)
+Check(turtle, "setup: the turtle meat not counted")
+Eq(turtle.looted, 0, "a new hunt's loot not counted from none")
+mock.loot = { { link = TURTLE, sources = { SNAPJAW, 1 } } }
+for _ = 1, 2 do
+    mock.fire("PARTY_KILL", SELF.guid, SNAPJAW)
+    mock.fire("LOOT_OPENED")
+    Looted(TURTLE)
+end
+BISQUE.objectives[1].numFulfilled, BISQUE.objectives[1].text = 2, "Turtle Meat: 2/10"
+mock.fire("QUEST_LOG_UPDATE")
+mock.RunTimers()
+-- The mail: no loot line, the log jumps to all ten.
+BISQUE.objectives[1].numFulfilled, BISQUE.objectives[1].finished = 10, true
+mock.fire("QUEST_LOG_UPDATE")
+mock.RunTimers()
+Check(ns.Hunts.Hunting(j, 7321, 1), "a want met short did not wait for a late loot line")
+mock.RunTimers()
+Eq(ns.Hunts.Hunting(j, 7321, 1), nil, "a want met by mail still counted")
+Eq(#ns.Hunts.List(j), 2, "a hunt met by mail kept")
+
+-- A loot line that comes just after the log is met still counts.
+BISQUE.objectives[1].numFulfilled, BISQUE.objectives[1].finished = 0, false
+mock.fire("QUEST_LOG_UPDATE")
+mock.RunTimers()
+turtle = ns.Hunts.Hunting(j, 7321, 1)
+for _ = 1, 3 do mock.fire("PARTY_KILL", SELF.guid, SNAPJAW) end
+mock.fire("LOOT_OPENED")
+Looted(TURTLE, 9)
+BISQUE.objectives[1].numFulfilled, BISQUE.objectives[1].finished = 10, true
+mock.fire("QUEST_LOG_UPDATE")
+mock.RunTimers()
+Check(ns.Hunts.Hunting(j, 7321, 1), "a want met one short ended before its last loot line")
+Looted(TURTLE)
+mock.RunTimers()
+Eq(ns.Hunts.Hunting(j, 7321, 1), nil, "the want met did not end the hunt")
+Eq(#ns.Hunts.List(j), 3, "a hunt with its last loot line late kept nothing")
+Eq(ns.Hunts.List(j)[3].kills, 3, "its kills")
+
+-- A hunt begun before loot was counted is judged as before.
+mock.quests = {}
+mock.fire("QUEST_REMOVED", 7321)
+mock.RunTimers()
+j.hunting["7321:1"] = { questID = 7321, index = 1, item = "Turtle Meat", need = 10, since = mock.now,
+    kills = { [2408] = 2 }, from = { [2408] = true }, names = {} }
+mock.fire("QUEST_TURNED_IN", 7321)
+Eq(#ns.Hunts.List(j), 4, "an old hunt with no loot count dropped")
+table.remove(j.hunts)
+table.remove(j.hunts)
 
 -- By id where both are known: a hunt that knows its item (QuestieDB) takes
 -- no other item by name, and takes its own under any name.
@@ -479,13 +380,146 @@ Eq(ns.Hunts.BadLuck(k, Hunt(32, 4)), true, "twice the usual")
 --------------------------------------------------------------------------
 Section("on the plates")
 
-local ctx = { sessions = {}, notes = {}, visits = {} }
 local e = R.Gather(j, 0, mock.now + 1, ctx)
-Eq(#e.closeCalls, 5, "the close calls in the entry")
+Eq(#e.closeCalls, 2, "the recap retained the combat observation and the player's close call")
 Eq(#e.hunts, 1, "only the bad luck goes in")
 local kinds = {}
 for _, m in ipairs(R.Moments(j, e, ctx)) do kinds[m.kind] = (kinds[m.kind] or 0) + 1 end
-Eq(kinds.close, 5, "close-call moments")
+Eq(kinds.close, 1, "the confirmed fight has a close-call mark")
+Eq(kinds.fightcontext, 1, "the unconfirmed fight has a combat mark")
+for _, m in ipairs(R.Moments(j, e, ctx, true)) do
+    Check(m.kind ~= "fightcontext", "routine combat gets its own plate")
+end
 Eq(kinds.luck, 1, "bad-luck moments")
 Eq(R.Rank({ kind = "close" }), R.RANK.death, "a close call ranks with a death")
 Eq(R.Rank({ kind = "luck" }), R.RANK.death, "bad luck ranks with a death")
+
+Section("the older meter records remain available and authored changes survive")
+
+local finish = mock.now + 100
+local coords = { mapID = endMap, x = endX, y = endY }
+local function Old(t, took, pct, edits)
+    return { t = t, seconds = 10, mapID = coords.mapID, x = coords.x, y = coords.y, took = took, pct = pct, custom = edits }
+end
+local invalid = Old(finish, 138, 1)
+local plausible = Old(finish + 1, 95, 5)
+plausible.name, plausible.foes, plausible.npcID = "Selected Strider", 3, 2955
+local corrected = Old(finish + 2, 132, 1, { name = "Fen Stalker", pct = 3, description = "Ran for the road." })
+local renamed = Old(finish + 3, 132, 1, { name = "Fen Runner" })
+local hidden = Old(finish + 4, 132, 1, { hidden = true })
+local gather = { closeCall = true, fightAt = plausible.t,
+    encounter = { t = invalid.t, started = invalid.t - 10, closeCall = true, retreat = true },
+    recovery = { t = plausible.t, started = plausible.t - 10, closeCall = true, returned = true } }
+local oldRoute = { closeCalls = { invalid, plausible, corrected, renamed, hidden }, gathering = { gather } }
+local old = { schema = 5, journey = { [ns.ownGUID] = oldRoute } }
+ns._test.Migrate(old, 7, ns._test.DiarySteps)
+Eq(#oldRoute.closeCalls, 5, "migration erased a recorded fight")
+Eq(invalid.pct, nil, "migration kept a false percentage")
+Eq(invalid.took, 138, "migration changed the saved meter result")
+Eq(plausible.estimatedPct, 5, "the old estimate was lost from the record")
+Check(not (gather.closeCall or gather.encounter.closeCall or gather.recovery.closeCall),
+    "a legacy meter-based outcome escaped migration")
+Check(gather.encounter.retreat and gather.recovery.returned, "migration discarded verified outcomes")
+j.closeCalls, j.gathering = oldRoute.closeCalls, {}
+local savedEntry = R.Gather(j, finish, finish + 10, ctx)
+Eq(#savedEntry.closeCalls, 4, "the visible fights were deleted or the hidden fight was restored")
+Check(Close.ContextOnly(savedEntry.closeCalls[1]) and Close.ContextOnly(savedEntry.closeCalls[2]),
+    "an older meter result still earns a story")
+Eq(savedEntry.closeCalls[3].pct, 3, "the authored percentage was not preserved")
+Eq(savedEntry.closeCalls[3].description, "Ran for the road.", "the author's note was not preserved")
+Eq(savedEntry.closeCalls[4].pct, nil, "editing a name inherited the original false percentage")
+Eq(savedEntry.hidden[1].rec, hidden, "the user's hidden fight lost its restore action")
+local visited = 0
+R.VisitCards(j, function(_, spec) if spec.kind == "close" then visited = visited + 1 end end)
+Eq(visited, 2, "search and dates promoted meter-only fights")
+
+
+local closeSpec = ns.Custom.Spec("close")
+local values = ns.Custom.Values(plausible)
+closeSpec.values(values, plausible)
+Check(not (values.pct or values.name or values.foes or values.npcID), "confirming promoted legacy meter details")
+Check(ns.Custom.Edit("close", plausible, { description = "The ravine was close." }, true),
+    "a meter-only fight could not be deliberately kept")
+local kept = ns.Custom.Read(plausible)
+Check(kept.confirmed and not (kept.pct or kept.name or kept.foes or kept.npcID),
+    "saving without health or a creature promoted the old estimates")
+
+Section("a quest hunt spanning a dungeon counts each readable corpse once")
+do
+    local H = ns.Hunts
+    local Q = { questID = 985, title = "Bramble Caverns", objectives = {
+        { text = "Silver Pendants: 0/3", type = "item", numFulfilled = 0, numRequired = 3 } } }
+    local outdoor = "Creature-0-4615-1-832-815-0000000001"
+    local mine = "Creature-0-4615-701-832-815-0000000002"
+    local partner = "Creature-0-4615-701-832-815-0000000003"
+    local noPendant = "Creature-0-4615-701-832-815-0000000004"
+    local other = "Creature-0-4615-701-832-667-0000000005"
+    local coins = "Creature-0-4615-701-832-815-0000000006"
+    local pendant = "|Hitem:10021|h[Silver Pendant]|h"
+    mock.now = finish + 100
+    mock.quests = { Q }
+    H.Scan()
+    mock.fire("PARTY_KILL", SELF.guid, outdoor)
+    local active = H.Hunting(j, Q.questID, 1)
+    Check(active and not active.partial, "the outdoor part began with ordinary coverage")
+
+    mock.inInstance, mock.instanceName, mock.instanceID = true, "Bramble Caverns", 701
+    mock.fire("PLAYER_REGEN_DISABLED")
+    mock.fire("PARTY_KILL", SELF.guid, mine)
+    mock.fire("PARTY_KILL", mock.secret(STRANGER.guid), mock.secret(partner))
+    mock.fire("PARTY_KILL", mock.secret(SELF.guid), mock.secret(noPendant))
+    mock.loot = {
+        { link = pendant, sources = { mine, 1, partner, 1, mock.secret(other), 1 } },
+        { link = SHELLS, sources = { partner, 1, noPendant, 1, other, 1 } },
+        { sources = { coins, 12 } },
+    }
+    mock.fire("LOOT_OPENED")
+    mock.fire("LOOT_OPENED")
+    mock.fire("PARTY_KILL", SELF.guid, partner)
+    Eq(active.kills[815], 5, "readable loot added three eligible corpses, including one with only coins")
+    Eq(active.kills[667], 1, "a source is counted as a corpse before the item's droppers are known")
+    Looted(pendant, 3)
+    mock.inInstance, mock.instanceName, mock.instanceID = false, nil, nil
+    mock.fire("PARTY_KILL", SELF.guid, coins)
+    Q.objectives[1].numFulfilled, Q.objectives[1].finished = 3, true
+    H.Scan()
+
+    local completed = H.List(j)[#H.List(j)]
+    Eq(completed.questID, Q.questID, "the visit still contributed when the quest updated back outside")
+    Eq(completed.kills, 5, "other creatures and a kill notice arriving outside did not inflate the count")
+    Check(completed.partial and not completed.dungeonSources, "unfinished evidence does not store corpse IDs after completion")
+    Eq(completed.expected, nil, "incomplete coverage cannot support a drop-rate comparison")
+    Check(not H.GoodLuck(completed) and not H.BadLuck(j, completed), "a lower bound earned a luck card")
+    local chapter = R.Gather(j, mock.now, mock.now + 1, ctx)
+    Eq(chapter.partialHunts[1], completed, "the finished hunt is available to the reading view")
+
+    mock.now = mock.now + 60
+    Q.objectives[1].numFulfilled, Q.objectives[1].finished = 0, false
+    H.Scan()
+    mock.inInstance = true
+    mock.loot = { { link = pendant, sources = { mock.secret(mine), 3 } } }
+    mock.fire("LOOT_OPENED")
+    Looted(pendant, 3)
+    Q.objectives[1].numFulfilled, Q.objectives[1].finished = 3, true
+    H.Scan()
+    local unknown = H.List(j)[#H.List(j)]
+    Check(unknown.partial and unknown.kills == 0 and not unknown.npcID, "looted items survive when no creature identity could be read")
+    mock.inInstance, mock.loot, mock.quests = false, {}, {}
+end
+
+Section("old records ending during an observed dungeon no longer claim unusual luck")
+do
+    local at = mock.now + 30
+    local legacy = { t = at, kills = 2, need = 3, item = "Silver Pendants", expected = 20 }
+    local oldJourney = { hunts = { legacy }, segments = { { kind = "dungeon", from = at - 10, to = at + 10,
+        instanceID = 701, name = "Bramble Caverns" } } }
+    local entry = R.Gather(oldJourney, at, at + 1, ctx)
+    Eq(entry.partialHunts[1], legacy, "the old entry keeps its observed count")
+    Eq(#entry.fortunes, 0, "the old dungeon record did not keep its spurious luck")
+    Eq(legacy.expected, 20, "the diary does not rewrite the historical record")
+
+    oldJourney.hunting = { ["985:1"] = { questID = 985, index = 1, since = at - 20, kills = { [815] = 2 },
+        from = { [815] = true }, names = {}, need = 3, looted = 3, item = "Silver Pendants" } }
+    local resumed = ns.Hunts.Done(oldJourney, 985, 1, { t = at + 20 })
+    Check(resumed.partial and resumed.kills == 2, "an old active hunt resumed outside retains the earlier dungeon gap")
+end

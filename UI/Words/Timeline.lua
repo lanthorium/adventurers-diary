@@ -43,7 +43,7 @@ end
 
 local ROW_TEXT = {
     group_join = function(row)
-        return (row.context and row.context.raid) and L["Raided together"] or L["Grouped"]
+        return (row.context and row.context.raid) and L["Grouped in a raid"] or L["Grouped"]
     end,
 }
 
@@ -216,8 +216,8 @@ end
 -- TLN-2's activities in words: how one opens a headline, and how it is
 -- added after the first.
 local LEAD = {
-    quest = L["Quested together"],
-    rare = L["Hunted together"],
+    quest = L["{Your} quest turn-ins while grouped"],
+    rare = L["Rare encounters while grouped"],
     group = L["Grouped"],
     trade = L["Traded"],
     chat = L["Chatted"],
@@ -229,8 +229,8 @@ local LEAD = {
 local CLAUSES = { oxford = true }
 
 local EXTRA = {
-    quest = L["quested together"],
-    rare = function(episode) return Fmt(L["killed %s##timeline"], RareNames(Rares(episode), 1)) end,
+    quest = L["{you} turned in quests while grouped"],
+    rare = function(episode) return Fmt(L["noted %s"], RareNames(Rares(episode), 1)) end,
     group = L["grouped"],
     trade = L["traded"],
     chat = L["chatted"],
@@ -240,11 +240,50 @@ local EXTRA = {
 local ACTIVITY_ICON = { quest = "together", rare = "rare", group = "together", trade = "trade",
     chat = "talk", other = "talk" }
 
+-- A folded exchange groups nearby timestamps. Its span and the owner's
+-- position do not establish how long people talked or where they travelled.
+local function ExchangeChat(rows)
+    local kind, owner, count, whispers, oneOwner = nil, nil, 0, 0, true
+    for _, row in ipairs(rows) do
+        if ns.Rows.Get(row.type).chat then
+            if count == 0 then kind, owner = row.type, row.me end
+            if row.type ~= kind then kind = "mixed" end
+            if row.me ~= owner then oneOwner = false end
+            if row.type == "whisper_in" or row.type == "whisper_out" then whispers = whispers + 1 end
+            count = count + 1
+        end
+    end
+
+    if kind == "whisper_in" then
+        local words = oneOwner and L["{You} received %d whisper|{You} received %d whispers##plural"]
+            or L["%d incoming whisper|%d incoming whispers##plural"]
+        return Format.You(owner, ns.Plural(count, words))
+    elseif kind == "whisper_out" then
+        local words = oneOwner and L["{You} sent %d whisper|{You} sent %d whispers##plural"]
+            or L["%d outgoing whisper|%d outgoing whispers##plural"]
+        return Format.You(owner, ns.Plural(count, words))
+    elseif kind == "party" then
+        return ns.Plural(count, L["%d message in party chat|%d messages in party chat##plural"])
+    elseif kind == "say" then
+        return L["Heard them speak nearby"]
+    elseif kind == "yell" then
+        return L["Heard them yell nearby"]
+    elseif kind == "mixed" and whispers == count then
+        return L["Whispers sent and received"]
+    end
+    return L["Messages"]
+end
+
 -- "Quested together for 3 h 5 min through Westfall and Duskwood, killed
 -- Mor'Ladim, and traded".
 local function Headline(episode, activities)
     local lead = LEAD[activities[1]] or L["Together"]
-    local timed = episode.kind == "session" or episode.seconds >= 60
+    if episode.kind == "exchange" then
+        if activities[1] == "chat" then return ExchangeChat(episode.rows) end
+        if activities[1] == "trade" and activities[2] == "chat" then return L["Trades and messages"] end
+        return lead
+    end
+    local timed = episode.kind == "session"
     local places = Places(episode.zones, Through)
     local text
     if timed and places then
@@ -262,7 +301,8 @@ local function Headline(episode, activities)
         local extra = EXTRA[activities[i]]
         clauses[#clauses + 1] = type(extra) == "function" and extra(episode) or extra
     end
-    return Format.List(clauses, CLAUSES)
+    local owner = episode.session and episode.session.me or episode.rows and episode.rows[1] and episode.rows[1].me
+    return Format.You(owner, Format.List(clauses, CLAUSES))
 end
 
 --------------------------------------------------------------------------
@@ -442,43 +482,35 @@ local function RunStory(episode)
     if #runs == 0 then return nil end
     table.sort(runs, function(a, b) return a.time < b.time end)
     local words = RunWords(runs)
-    return { said = "dungeon", placed = true, words = words,
-        lead = { Upper(Fmt(L["%s together"], words)) }, tail = words }
+    return { said = "dungeon", placed = true, words = words, lead = { Upper(words) }, tail = words }
 end
 
 local LevelWords
 
-local function LevelStory(episode, guid, name, lead)
+local function LevelStory(episode, guid, name)
     local session, p = episode.session, episode.participant
     local theirs = p and p.levelStart and p.levelEnd and p.levelEnd > p.levelStart and p.levelEnd
     local mine = session.myLevelStart and session.myLevelEnd and session.myLevelEnd > session.myLevelStart
         and session.myLevelEnd
     if not (theirs or mine) then return nil end
     local me = session.me
-    local story = LevelWords(me, name, lead, theirs, mine)
+    local story = LevelWords(me, name, theirs, mine)
     story.said, story.over = "level", true
     return story
 end
 
-function LevelWords(me, name, lead, theirs, mine)
+function LevelWords(me, name, theirs, mine)
     local function You(template, ...) return Fmt(Format.You(me, template), ...) end
     if theirs and mine then
-        if theirs == mine then
-            return { said = "level", lead = { Fmt(L["Reached lv %d together"], mine) },
-                tail = You(L["{you} both reached lv %d"], mine) }
-        end
         return { said = "level", lead = { You(L["{You} reached lv %1$d, %2$s lv %3$d"], mine, name, theirs) },
             tail = You(L["{you} reached lv %1$d, %2$s lv %3$d"], mine, name, theirs) }
     elseif theirs then
         return { said = "level",
-            lead = { You(L["%1$s reached lv %2$d at {your} side"], name, theirs),
-                You(L["%1$s reached lv %2$d with {you}"], name, theirs) },
-            tail = Fmt(L["%1$s reached lv %2$d"], name, theirs) }
+            lead = { Fmt(L["%1$s was level %2$d by then"], name, theirs) },
+            tail = Fmt(L["%1$s was level %2$d by then"], name, theirs) }
     end
-    local with = lead == "quest" and L["{You} reached lv %1$d while questing with %2$s"]
-        or L["{You} reached lv %1$d with %2$s"]
     return { said = "level",
-        lead = { You(with, mine, name) },
+        lead = { You(L["{You} reached lv %d"], mine) },
         tail = You(L["{you} reached lv %d"], mine) }
 end
 
@@ -492,10 +524,9 @@ local function RoughStory(episode, guid, name)
     local function You(template, ...) return Fmt(Format.You(me, template), ...) end
     local lead
     if theirs == 0 then
-        lead = { You(L["{You} died %1$s with %2$s close by"], Times(mine), name) }
+        lead = { You(L["{You} died %s"], Times(mine)) }
     elseif mine == 0 then
-        lead = { You(L["%1$s died %2$s at {your} side"], name, Times(theirs)),
-            You(L["%1$s died %2$s with {you} close by"], name, Times(theirs)) }
+        lead = { Fmt(L["%1$s died %2$s"], name, Times(theirs)) }
     else
         lead = { You(L["{You} and %1$s died %2$s between you"], name, Times(total)) }
         -- From three: "3 deaths between you and Feivel".
@@ -510,7 +541,7 @@ local function RareStory(episode)
     local names = {}
     for i = 1, math.min(2, #rares) do names[i] = Curly(rares[i].name or L["a rare"]) end
     local hunted = names[2] and Fmt(L["%1$s and %2$s"], names[1], names[2]) or names[1]
-    return { said = "rare", lead = { Fmt(L["Hunted %s together"], hunted) }, over = true }
+    return { said = "rare", lead = { Fmt(L["Noted %s while grouped"], hunted) }, over = true }
 end
 
 -- The place stories, weakest last.
@@ -518,11 +549,10 @@ local function PlaceStory(episode, where, lead)
     local verb = LEAD[lead] or L["Together"]
     if where.journey then
         local from, to = ns.ZoneIn(nil, where.journey[1], "from"), ns.ZoneIn(nil, where.journey[2], "to")
-        return { lead = { Fmt(L["Went %1$s %2$s together##zone"], from, to),
-            Fmt(L["Travelled %1$s %2$s together##zone"], from, to) },
+        return { lead = { Fmt(L["{You} travelled %1$s %2$s##zone"], from, to) },
             placed = true, over = true }
     end
-    if where.city and where.top then
+    if where.city and where.top and episode.participant and #(episode.participant.near or {}) > 0 then
         local only = where.top == TRAM and where.count == 1
         local place = only and L["on the Deeprun Tram"]
             or ns.ZoneIn(nil, where.top == TRAM and where.names[1] or where.top)
@@ -552,7 +582,7 @@ local function SessionHeadline(episode, guid)
     local where = Where(episode)
     local said = {}
 
-    local strong = RunStory(episode) or LevelStory(episode, guid, name, lead)
+    local strong = RunStory(episode) or LevelStory(episode, guid, name)
     local story
     if strong and episode.seconds < SECOND then
         story = strong
@@ -563,12 +593,13 @@ local function SessionHeadline(episode, guid)
     end
 
     local text = Pick(story.lead, seed)
+    text = Format.You(episode.session.me, text)
     if story.said then said[story.said] = true end
     -- A run and the place stories have said where; the rest say it here.
     if not story.placed then text = WithIn(text, where) end
     if episode.seconds >= SHORT then
         if story.words then
-            text = Fmt(L["Together for %1$s; %2$s"], Format.Duration(episode.seconds), story.words)
+            text = Fmt(L["Grouped for %1$s; %2$s"], Format.Duration(episode.seconds), story.words)
         else
             text = Fmt(story.over and L["%1$s over %2$s"] or L["%1$s for %2$s##duration"], text, Format.Duration(episode.seconds))
         end
@@ -591,14 +622,14 @@ local function OtherMembers(visit, guid)
     return others
 end
 
--- "with Kaelith, Brom and 2 others".
+-- Group membership, without asserting the others were nearby.
 local MEMBERS = { max = 3, shown = 2, more = ns.UI.Format.OTHERS }
 
 local function Members(visit, guid)
     local names = {}
     for _, member in ipairs(OtherMembers(visit, guid)) do names[#names + 1] = member.first or L["someone"] end
     local list = Format.List(names, MEMBERS)
-    return list and Fmt(L["with %s"], list)
+    return list and Fmt(L["grouped with %s"], list)
 end
 
 -- The counts the details line keeps, each one key (ns.Plural).
@@ -623,8 +654,6 @@ local function VisitText(episode, guid)
 
     local facts = {}
     if (visit.deaths or 0) > 0 then facts[#facts + 1] = ns.Plural(visit.deaths, DEATHS) end
-    local wipes = ns.DungeonRun.Wipes(visit)
-    if wipes > 0 then facts[#facts + 1] = ns.Plural(wipes, L["%d wipe|%d wipes##plural"]) end
     facts[#facts + 1] = Members(visit, guid)
     if #bosses > 0 then facts[#facts + 1] = Fmt(L["killed %s##timeline"], Format.List(bosses)) end
     return text, facts
@@ -671,12 +700,14 @@ local function MatchText(episode, guid)
 
     local facts = {}
     local won = ns.Matches.Won(m)
-    if m.state == "left" then
-        facts[#facts + 1] = Format.You(m.me, L["{you} left before the end"])
+    if ns.Matches.ObservedExit(m) then
+        facts[#facts + 1] = Format.You(m.me, L["{you} left the battleground"])
     elseif won == true then
         facts[#facts + 1] = Format.You(m.me, L["{you} won"])
     elseif won == false then
         facts[#facts + 1] = Format.You(m.me, L["{you} lost"])
+    elseif m.state == "left" then
+        facts[#facts + 1] = L["result unknown##match"]
     end
     local n = episode.side and ns.Matches.Meetings(guid, m, episode.side) or 0
     if n > 1 then
@@ -727,11 +758,11 @@ local function Facts(episode, guid, said)
 
     if named.quest and p then Add(QuestFact(p.quests or {})) end
     if named.rare and not said.rare and #Rares(episode) > 0 then
-        Add(Fmt(L["killed %s##timeline"], RareNames(Rares(episode))))
+        Add(Fmt(L["Noted %s while grouped"], RareNames(Rares(episode))))
     end
 
     if not said.level and p and p.levelStart and p.levelEnd and p.levelEnd > p.levelStart then
-        Add(Fmt(L["%1$s reached lv %2$d"], guid and ns.Characters.Name(guid) or L["They"], p.levelEnd))
+        Add(Fmt(L["%1$s was level %2$d by then"], guid and ns.Characters.Name(guid) or L["They"], p.levelEnd))
     end
 
     if named.trade then
@@ -821,9 +852,20 @@ local function DescribeNote(note, guid)
     end
     if #others > 0 then full[#full + 1] = Fmt(L["Also about %s."], Format.List(others)) end
 
-    local clock = Format.Clock(note.time)
-    full[#full + 1] = note.zone and Fmt(L["Written at %1$s %2$s.##zone"], clock, ns.ZoneIn(note.mapID, note.zone))
-        or Fmt(L["Written at %s."], clock)
+    if note.anchor then
+        local written = note.writtenAt or note.time
+        full[#full + 1] = Fmt(L["Written %s."], Format.At(written, ns.Now()))
+        if written ~= note.time then
+            local occurred = Format.At(note.time, ns.Now())
+            full[#full + 1] = note.zone
+                and Fmt(L["About %1$s %2$s.##zone"], occurred, ns.ZoneIn(note.mapID, note.zone))
+                or Fmt(L["About %s."], occurred)
+        end
+    else
+        local clock = Format.Clock(note.time)
+        full[#full + 1] = note.zone and Fmt(L["Written at %1$s %2$s.##zone"], clock, ns.ZoneIn(note.mapID, note.zone))
+            or Fmt(L["Written at %s."], clock)
+    end
     full[#full + 1] = L["Click to change or delete it."]
     return text, table.concat(full, "\n")
 end
@@ -872,7 +914,7 @@ function ns.UI.DescribeItem(item, guid)
         table.insert(full, 1, text)
         return when, text, nil, "death", table.concat(full, "\n")
     elseif item.kind == "rare" then
-        return when, Fmt(L["Killed %s##timeline"], item.rare.name or L["a rare"]), nil, "rare"
+        return when, Fmt(L["Noted %s while grouped"], item.rare.name or L["a rare"]), nil, "rare"
     elseif item.kind == "death" then
         -- Said "there", the tooltip still names the place.
         return when, DeathText(item.death, guid, item.there), nil, "death",
@@ -880,12 +922,10 @@ function ns.UI.DescribeItem(item, guid)
     elseif item.kind == "around" then
         local stretch = item.around
         local places = Places(stretch.zones, Around)
-        local seconds = stretch.last - stretch.start
-        local long = seconds >= 60 and Format.Duration(seconds)
         local text
-        if places and long then text = Fmt(L["Seen %1$s for %2$s##zone"], places, long)
+        if (stretch.count or 0) > 1 then
+            text = places and Fmt(L["Seen several times %s##zone"], places) or L["Seen several times nearby"]
         elseif places then text = Fmt(L["Seen %s##zone"], places)
-        elseif long then text = Fmt(L["Seen around for %s"], long)
         else text = L["Seen around"] end
         return when, text, nil, "around"
     elseif item.kind == "note" then

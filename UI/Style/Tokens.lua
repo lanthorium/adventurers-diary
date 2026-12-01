@@ -31,6 +31,7 @@ ns.Style = Style
 Style.PAPER = { 0.86, 0.77, 0.58 }
 Style.INK = { 0.24, 0.16, 0.07 }
 Style.INK_STRONG = { 0.13, 0.08, 0.03 }
+Style.INK_SECONDARY = { 0.35, 0.265, 0.155 }
 Style.INK_FADED = { 0.44, 0.35, 0.21 }
 -- Red ink, for the entries a manuscript would rubricate: a dungeon run.
 Style.RUBRIC = { 0.50, 0.10, 0.05 }
@@ -102,15 +103,15 @@ Style.TAG_DEFAULT = { 0.36, 0.28, 0.18 }
 -- Fonts
 --------------------------------------------------------------------------
 --
--- Morpheus is the font of the game's books and quest titles; Friz Quadrata is
--- everything else. Both ship with every client. What the user wrote reads in
--- italic, which no client has: Neuton Italic comes with the addon
--- (Fonts/, OFL). No shadow on parchment: the default black drop shadow turns
--- ink into a smudge.
+-- Morpheus and Friz Quadrata come from the client. The diary's running text
+-- uses upright Alegreya Medium, with its calligraphic italic for headings.
+-- Handwritten notes use Neuton Italic. The ink has no drop shadow.
 
 local MORPHEUS = "Fonts\\MORPHEUS.TTF"
 local FRIZ = "Fonts\\FRIZQT__.TTF"
 local NEUTON_ITALIC = "Interface\\AddOns\\" .. addonName .. "\\Fonts\\Neuton-Italic.ttf"
+local READING = "Interface\\AddOns\\" .. addonName .. "\\Fonts\\Alegreya-Medium.ttf"
+local READING_HEADING = "Interface\\AddOns\\" .. addonName .. "\\Fonts\\Alegreya-MediumItalic.ttf"
 
 -- Goodmountain (Hermann S Designs, Fonts/Goodmountain-LICENSE.txt): shipped
 -- as it came, never modified nor renamed (its licence forbids both). A
@@ -119,10 +120,11 @@ local NEUTON_ITALIC = "Interface\\AddOns\\" .. addonName .. "\\Fonts\\Neuton-Ita
 -- person's page alone (the person-page proposal, variant A, round 2): their
 -- name on their page, the timeline's day labels and a run card's
 -- title. The user's client loads it (20 Oct: SetFont on it returns true).
-local GOODMOUNTAIN = "Interface\\AddOns\\" .. addonName .. "\\Fonts\\Goodmountain.otf"
+local GOODMOUNTAIN_FILE = "Interface\\AddOns\\" .. addonName .. "\\Fonts\\Goodmountain.otf"
+local GOODMOUNTAIN = GOODMOUNTAIN_FILE
 
--- All four are Latin only, and a name can be in any alphabet. Where the client
--- has font families, each font here is one: its own file as the roman member,
+-- A name can be in any alphabet. Where the client has font families, each
+-- font here is one: its own file as the roman member,
 -- and for the other alphabets the client's own files, as its Fonts.xml pairs
 -- them (Morpheus's with QuestFont_30's, the rest with Friz's). Goodmountain's
 -- are Friz's: it is set small too, where Morpheus turns to glyphs.
@@ -135,7 +137,7 @@ local OTHER_ALPHABETS = {
 
 -- A client in one of these alphabets reads a family through that alphabet's
 -- member, Latin too, so our Latin would change face there: no families on
--- those clients. Instead the four fonts become the client's own files for
+-- those clients. Instead the fonts become the client's own files for
 -- the alphabet, which hold its letters and Latin both: Morpheus its book
 -- face, and Friz, the hand and Goodmountain its text face, as no client has
 -- an italic or a display face in Cyrillic, Hangul or Han. Before this, a
@@ -162,6 +164,7 @@ do
         if other[1] == alphabet then
             FRIZ, MORPHEUS = other[2], other[3]
             NEUTON_ITALIC, GOODMOUNTAIN = other[2], other[2]
+            READING, READING_HEADING = other[2], other[2]
         end
     end
 end
@@ -186,29 +189,45 @@ local function Family(name, file, size)
             height = size, flags = "" }
     end
     local ok, family = pcall(CreateFontFamily, name, members)
-    if not ok or not family or not SamePath(family:GetFont(), file) then return nil end
-    return family
+    if ok and family and SamePath(family:GetFont(), file) then return family end
+    return nil, _G[name] ~= nil
 end
 
 local function Ink(font, color)
-    font:SetTextColor(color[1], color[2], color[3], 1)
+    font:SetTextColor(color[1], color[2], color[3], color[4] or 1)
     font:SetShadowOffset(0, 0)
 end
 
 local function PlainFont(name, file, size, color)
     local font = CreateFont(name)
-    font:SetFont(file, size, "")
+    local function Load(path)
+        if not path then return false end
+        local ok = pcall(font.SetFont, font, path, size, "")
+        return ok and SamePath(font:GetFont(), path)
+    end
+    if not Load(file) and (file == FRIZ or not Load(FRIZ)) and GameFontNormal then
+        Load(GameFontNormal:GetFont())
+    end
     Ink(font, color)
     return font
 end
 
--- Every font string takes these through SetFontObject, so a family needs
--- nothing else. A string given a size of its own by SetFont leaves the family
--- for that one file, and shows Latin only, as it always has. Each member is
--- inked as well as the family, as the members are font objects of their own.
+-- Keep the requested family and ink for size variants, even if one size
+-- has to use the client fallback. A direct SetFont on a FontString drops
+-- the alphabet members of its font object.
+local roles, sizedFiles = {}, {}
 local function Font(name, file, size, color)
-    local family = Family(name, file, size)
-    if not family then return PlainFont(name, file, size, color) end
+    local family, nameTaken = Family(name, file, size)
+    if not family and file ~= FRIZ then
+        family = Family(name .. "ClientFamily", FRIZ, size)
+    end
+    if not family then
+        local fallbackName = nameTaken and (name .. "Fallback") or name
+        family = PlainFont(fallbackName, file, size, color)
+        roles[family] = { name = name, file = file, color = color, sizes = { [size] = family } }
+        return family
+    end
+    roles[family] = { name = name, file = file, color = color, sizes = { [size] = family } }
     Ink(family, color)
     if family.GetFontObjectForAlphabet then
         Ink(family:GetFontObjectForAlphabet("roman") or family, color)
@@ -218,6 +237,7 @@ local function Font(name, file, size, color)
     end
     return family
 end
+Style.BuildFont = Font
 
 Style.FONT = {
     title = Font("SocialDiaryFontTitle", MORPHEUS, 26, Style.INK_STRONG),
@@ -238,6 +258,11 @@ Style.FONT = {
     -- A note quoted under a name on a margin strip (UI/Paper/Strip.lua): the
     -- same hand a size down, so the name still leads.
     noteQuoted = Font("SocialDiaryFontNoteQuoted", NEUTON_ITALIC, 14, Style.INK),
+    reading = Font("SocialDiaryFontReading", READING, 16, Style.INK),
+    readingTitle = Font("SocialDiaryFontReadingTitle", READING_HEADING, 20, Style.INK_STRONG),
+    readingName = Font("SocialDiaryFontReadingName", READING_HEADING, 26, Style.INK_STRONG),
+    card = Font("SocialDiaryFontCard", FRIZ, 13, Style.INK),
+    secondary = Font("SocialDiaryFontSecondary", FRIZ, 12, Style.INK_SECONDARY),
     body = Font("SocialDiaryFontBody", FRIZ, 13, Style.INK),
     strong = Font("SocialDiaryFontStrong", FRIZ, 13, Style.INK_STRONG),
     small = Font("SocialDiaryFontSmall", FRIZ, 11, Style.INK_FADED),
@@ -280,6 +305,54 @@ Style.FONT = {
 }
 Style.FONT.cover:SetShadowColor(0, 0, 0, 0.6)
 Style.FONT.cover:SetShadowOffset(-1, 1)
+
+function Style.FontVariant(role, size)
+    local spec = roles[role]
+    if not spec then return role end
+    if not spec.sizes[size] then
+        local name = spec.name .. "_" .. tostring(size):gsub("%.", "_")
+        local font = Font(name, spec.file, size, spec.color)
+        spec.sizes[size], roles[font] = font, spec
+    end
+    return spec.sizes[size]
+end
+
+-- Surfaces that supply their own colours can share a family per face and
+-- size, including fractional heights for artwork labels.
+function Style.FontAt(file, size)
+    local sizes = sizedFiles[file]
+    if not sizes then
+        sizes = {}
+        sizedFiles[file] = sizes
+    end
+    if not sizes[size] then
+        local name = "SocialDiarySizedFont" .. file:gsub("[^%w]", "_") .. "_" .. tostring(size):gsub("%.", "_")
+        sizes[size] = Font(name, file, size, Style.INK)
+    end
+    return sizes[size]
+end
+
+function Style.IsGoodmountain(font)
+    return SamePath(font:GetFont(), GOODMOUNTAIN_FILE)
+end
+
+local extendedHand = {}
+function Style.FontForText(font, text)
+    local spec = roles[font]
+    if not spec or not spec.file:find("Neuton-Italic.ttf", 1, true) or not text
+        or not text:find("[\196-\201\204-\205][\128-\191]") then
+        return font
+    end
+    -- The bundled italic lacks some Latin Extended letters (including
+    -- Czech and Polish) and decomposed accents. Keep their whole run in
+    -- the display face, with the same size, ink and alphabet fallbacks.
+    if not extendedHand[font] then
+        local _, size = font:GetFont()
+        extendedHand[font] = Font(spec.name .. "Extended_" .. tostring(size):gsub("%.", "_"),
+            GOODMOUNTAIN, size, spec.color)
+    end
+    return extendedHand[font]
+end
 
 --------------------------------------------------------------------------
 -- Colour codes on parchment

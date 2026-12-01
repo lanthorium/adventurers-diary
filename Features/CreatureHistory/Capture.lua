@@ -1,0 +1,371 @@
+-- Kills use PARTY_KILL's exact victim. Drops use the item's source GUID
+-- and quantity from the open loot window, with independent corpse evidence.
+local _, ns = ...
+local History = ns.CreatureHistory
+
+local BOSS_UNITS = { "boss1", "boss2", "boss3", "boss4", "boss5" }
+local DIRECT_UNITS = { "target", "focus", "mouseover", "softinteract" }
+local LOOT_WINDOW, RECEIPT_TAIL = 120, 2
+local bossUnits = setmetatable({}, { __mode = "k" })
+local lootWindow, seenLines = nil, {}
+ns.RegisterStore("creature loot window", function() lootWindow = nil end)
+
+local function Enabled()
+    return ns.ownGUID and ns.db and not ns.dbReadOnly
+end
+
+local function Name(value)
+    local plain = ns.Plain(value)
+    if type(plain) == "string" and plain ~= "" and plain ~= UNKNOWNOBJECT then return plain end
+end
+
+local function FindUnit(source)
+    local function Match(unit)
+        if ns.Plain(UnitGUID(unit)) == source then return unit end
+    end
+    return ns.Units.Each(DIRECT_UNITS, Match) or ns.Units.Each(BOSS_UNITS, Match)
+        or ns.Units.Each(ns.Units.Plates, Match)
+end
+
+local function Creature(npcID, unit)
+    return {
+        npcID = npcID,
+        name = (unit and Name(UnitName(unit))) or ns.CreatureNames.Of(ns.Journey.Mine(), npcID)
+            or (ns.QuestieBridge and ns.QuestieBridge.NpcName(npcID)),
+        rank = unit and UnitClassification and ns.Plain(UnitClassification(unit)) or nil,
+    }
+end
+
+local function Observation(kind, time, where, source, items, visit, owner)
+    return { kind = kind, time = time, zone = where.zone, mapID = where.mapID, subZone = where.subZone,
+        visitID = visit and visit.id, source = source, loot = items, me = owner or ns.ownGUID }
+end
+
+ns.On("PARTY_KILL", function(_, attacker, victim)
+    if not Enabled() then return end
+    local rawAttacker = ns.Plain(attacker)
+    local credit = ns.SafeGUID(rawAttacker)
+    local mine = credit == ns.ownGUID or (rawAttacker and rawAttacker == ns.Plain(UnitGUID("pet")))
+    local source = ns.Plain(victim)
+    local npcID = ns.NpcID(source)
+    if not npcID then return end
+    local party = ns.Group.VisibleParty()
+    local partyCredit = mine or (credit and party[credit] ~= nil)
+    if not partyCredit and type(rawAttacker) == "string" and rawAttacker:match("^Pet%-") then
+        for _, token in pairs(party) do
+            if rawAttacker == ns.Plain(UnitGUID("partypet" .. token:sub(6))) then
+                partyCredit = true
+                break
+            end
+        end
+    end
+    local unit = FindUnit(source)
+    if not partyCredit and not (credit and ns.Roster.Has(credit)
+        and unit and ns.Plain(UnitIsVisible(unit)) == true) then return end
+    local _, visit = ns.Instances.Inside()
+    local now = ns.Now()
+    local observation = Observation("kill", now, ns.Where(), source, nil, visit)
+    observation.personal = mine and true or nil
+    observation.partyKill = true
+    local _, firstSignal = History.Record(Creature(npcID, unit), observation)
+    if firstSignal and partyCredit and next(party) then
+        local day = ns.DayStart(now)
+        for guid in pairs(party) do
+            ns.Interactions.RecordPartyKill(guid, now, day)
+            ns.Fire("SD_PARTY_ACTIVITY_CHANGED", guid)
+        end
+    end
+end)
+
+local function Sources(...)
+    return { n = select("#", ...), ... }
+end
+
+local function WorldLoot(_, _, fromItem)
+    lootWindow = nil
+    if not Enabled() or ns.Plain(fromItem) == true or not (GetNumLootItems and GetLootSourceInfo and GetLootSlotLink) then return end
+    local harvest = ns.Gathering.HarvestLootSource()
+    if harvest == true then return end
+    local now, count = ns.Now(), ns.Plain(GetNumLootItems())
+    if type(count) ~= "number" or count < 1 then return end
+    for line, at in pairs(seenLines) do
+        if now - at > LOOT_WINDOW then seenLines[line] = nil end
+    end
+    local _, visit = ns.Instances.Inside()
+    local checked, batches = {}, {}
+    local grouped = not IsInGroup or ns.Plain(IsInGroup()) ~= false
+    local window = { slots = {}, opened = now, grouped = grouped }
+    local itemType = (Enum and Enum.LootSlotType and Enum.LootSlotType.Item) or LOOT_SLOT_ITEM
+
+    local function Batch(source)
+        if checked[source] ~= nil then return checked[source] end
+        checked[source] = false
+        local npcID = ns.NpcID(source)
+        if not npcID or source == harvest then return end
+        local unit = FindUnit(source)
+        local dead = unit and ns.Plain(UnitIsDeadOrGhost(unit))
+        if dead == false then return end
+        if dead ~= true
+            and not History.Corpse(npcID, source, now, visit and visit.id, ns.ownGUID) then return end
+        local batch = { creature = Creature(npcID, unit), source = source, items = {}, byLink = {} }
+        checked[source] = batch
+        batches[#batches + 1] = batch
+        return batch
+    end
+
+    for slot = 1, count do
+        local rawLink = GetLootSlotLink(slot)
+        local link = ns.Plain(rawLink)
+        local slotType = GetLootSlotType and ns.Plain(GetLootSlotType(slot))
+        if ns.IsSecret(rawLink) or (itemType and slotType == itemType and not link) then window.unreadable = true end
+        local id = type(link) == "string" and tonumber(link:match("|Hitem:(%d+)"))
+        if id then
+            local icon, quest
+            if GetLootSlotInfo then
+                local texture, _, _, _, _, _, isQuestItem = GetLootSlotInfo(slot)
+                icon, quest = ns.Plain(texture), ns.Plain(isQuestItem) == true or nil
+            end
+            if not icon and C_Item and C_Item.GetItemIconByID then icon = ns.Plain(C_Item.GetItemIconByID(id)) end
+            local sources = Sources(GetLootSourceInfo(slot))
+            local observed = { link = link, quest = quest }
+            window.slots[slot] = observed
+            for i = 1, sources.n, 2 do
+                local source, quantity = ns.Plain(sources[i]), ns.Plain(sources[i + 1])
+                if type(source) == "string" and type(quantity) == "number" and quantity > 0 then
+                    local batch = Batch(source)
+                    if sources.n == 2 then observed.batch, observed.count = batch, quantity end
+                    if batch then
+                        local item = batch.byLink[link]
+                        if item then
+                            item.count = item.count + quantity
+                        else
+                            item = { link = link, icon = icon, count = quantity }
+                            batch.byLink[link] = item
+                            batch.items[#batch.items + 1] = item
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if #batches == 0 then return end
+    local where = ns.Where()
+    for _, batch in ipairs(batches) do
+        batch.row = History.Record(batch.creature, Observation("loot", now, where, batch.source, batch.items, visit))
+    end
+    if not window.unreadable and ns.Plain(fromItem) == false then lootWindow = window end
+end
+
+ns.On("LOOT_OPENED", WorldLoot)
+ns.On("LOOT_READY", function()
+    if lootWindow and lootWindow.closed then lootWindow = nil end
+end)
+
+local function LiveLoot(now)
+    local window = lootWindow
+    if not Enabled() or not window then return end
+    if now - window.opened > LOOT_WINDOW or (window.closed and now - window.closed > RECEIPT_TAIL) then
+        lootWindow = nil
+        return
+    end
+    return window
+end
+
+local function Credit(slot)
+    local receipt, batch = slot.receipt, slot.batch
+    if not (receipt and slot.cleared and math.abs(receipt.at - slot.cleared) <= RECEIPT_TAIL) then return end
+    slot.used = true
+    History.CreditLoot(batch.creature.npcID, batch.row, slot.link, slot.count, receipt.recipient, slot.quest)
+end
+
+ns.On("LOOT_SLOT_CHANGED", function(_, index)
+    local window = LiveLoot(ns.Now())
+    index = ns.Plain(index)
+    local slot = window and window.slots[index]
+    if not slot or slot.cleared then return end
+    local raw = GetLootSlotLink(index)
+    if ns.IsSecret(raw) then lootWindow = nil; return end
+    if not raw then return end -- The cleared slot may already be empty.
+    local sources = Sources(GetLootSourceInfo(index))
+    if raw ~= slot.link or (slot.batch and (sources.n ~= 2
+        or ns.Plain(sources[1]) ~= slot.batch.source or ns.Plain(sources[2]) ~= slot.count)) then
+        lootWindow = nil
+    end
+end)
+
+ns.On("LOOT_SLOT_CLEARED", function(_, index)
+    local now = ns.Now()
+    local window = LiveLoot(now)
+    local slot = window and not window.closed and window.slots[ns.Plain(index)]
+    if not slot or slot.cleared then return end
+    slot.cleared = now
+    Credit(slot)
+end)
+
+ns.On("LOOT_CLOSED", function()
+    if lootWindow and not lootWindow.closed then lootWindow.closed = ns.Now() end
+end)
+ns.On("PLAYER_LEAVING_WORLD", function() lootWindow = nil end)
+ns.On("ADDON_LOADED", function(_, name)
+    if name == ns.addonName then lootWindow, seenLines = nil, {} end
+end)
+
+local function NamedMember(name)
+    local first, surname = ns.NormalizeName(name)
+    if not first then return end
+    local found
+    for _, unit in ipairs(ns.Units.Group()) do
+        local guid = ns.PlayerGUIDFromUnit(unit)
+        local theirFirst, theirSurname = ns.NameFromUnit(unit)
+        if first == theirFirst and (not surname or surname == theirSurname) then
+            if not guid or (found and found ~= guid) then return end
+            found = guid
+        end
+    end
+    return found
+end
+
+local function LiveSlot(index, now)
+    local window = LiveLoot(now)
+    local slot = window and not window.closed and window.slots[ns.Plain(index)]
+    if slot and slot.batch and slot.batch.row and not slot.cleared then return slot end
+end
+
+-- In a group a slot can disappear for someone else. Observe the player's
+-- choice of slot before using their receipt as evidence for that creature.
+if type(hooksecurefunc) == "function" and type(LootSlot) == "function" then
+    hooksecurefunc("LootSlot", function(index)
+        local now = ns.Now()
+        local slot = LiveSlot(index, now)
+        if slot and not slot.award and GetLootSlotInfo then
+            local locked = ns.Plain(select(6, GetLootSlotInfo(index)))
+            if locked == false then slot.selectedAt = now end
+        end
+    end)
+end
+
+-- An award on this client ties a candidate to a slot. The actual receipt and
+-- slot clear are still required. A roll winner alone is neither of those.
+if type(hooksecurefunc) == "function" and type(GiveMasterLoot) == "function"
+    and type(GetMasterLootCandidate) == "function" then
+    hooksecurefunc("GiveMasterLoot", function(index, candidate)
+        local now = ns.Now()
+        local slot = LiveSlot(index, now)
+        index, candidate = ns.Plain(index), ns.Plain(candidate)
+        if not slot or type(candidate) ~= "number" then return end
+        local ok, name = pcall(GetMasterLootCandidate, index, candidate)
+        slot.award = ok and NamedMember(name) or nil
+        slot.awardAt = now
+        slot.selectedAt = nil
+    end)
+end
+
+ns.OnChat("CHAT_MSG_LOOT", function(text, _, guid, line)
+    local now = ns.Now()
+    local window = LiveLoot(now)
+    line, text = ns.Plain(line), ns.Plain(text)
+    if not window or type(line) ~= "number" or line <= 0 or seenLines[line] then return end
+    local read = ns.ReadString
+    local parts = read(LOOT_ITEM_SELF_MULTIPLE, text) or read(LOOT_ITEM_SELF, text)
+    local recipient, link, count = ns.ownGUID
+    if parts then
+        if guid and guid ~= recipient then return end
+        link, count = parts[1], tonumber(parts[2]) or 1
+    else
+        parts = read(LOOT_ITEM_MULTIPLE, text) or read(LOOT_ITEM, text)
+        if not parts then return end
+        recipient, link, count = NamedMember(parts[1]), parts[2], tonumber(parts[3]) or 1
+        if not recipient or (guid and guid ~= ns.ownGUID and guid ~= recipient) then return end
+    end
+    seenLines[line] = now
+    local matched
+    for _, slot in pairs(window.slots) do
+        if not slot.used and slot.link == link and (not slot.count or slot.count == count) then
+            if matched then return end
+            matched = slot
+        end
+    end
+    if not (matched and matched.batch and matched.batch.row) or matched.receipt
+        or (window.closed and not matched.cleared) then return end
+    if recipient ~= ns.ownGUID then
+        if matched.award ~= recipient or now - matched.awardAt > RECEIPT_TAIL then return end
+    elseif matched.awardAt or (window.grouped or (IsInGroup and ns.Plain(IsInGroup()) ~= false))
+        and (not matched.selectedAt or now - matched.selectedAt > RECEIPT_TAIL) then
+        return
+    end
+    matched.receipt = { recipient = recipient, at = now }
+    Credit(matched)
+end)
+
+ns.On("SD_DEATH_RECAP", function(_, death, killer)
+    if not Enabled() or not killer.npcID or killer.player then return end
+    local _, visit = ns.Instances.Inside()
+    History.Record({ npcID = killer.npcID, name = killer.name, rank = killer.rank, displayID = killer.display },
+        Observation("death", death.time, death.where, nil, nil, visit))
+end)
+
+function History.Fight(fight, quiet, contacts, owner)
+    if type(fight) ~= "table" or not fight.observedFight or type(fight.t) ~= "number" then return end
+    if type(contacts) == "table" then
+        local start = fight.t - (fight.seconds or 0)
+        for source, creature in pairs(contacts) do
+            local corpse = History.Corpse(creature.npcID, source, fight.t, nil, owner or ns.ownGUID)
+            if not corpse or corpse.time < start then
+                History.Record(creature, Observation("attempt", fight.t, fight, nil, nil, nil, owner), quiet)
+            end
+        end
+    elseif fight.npcID then
+        History.Record({ npcID = fight.npcID, name = fight.name, rank = fight.rank },
+            Observation("attempt", fight.t, fight, nil, nil, nil, owner), quiet)
+    end
+end
+
+ns.On("SD_FIGHT_SURVIVED", function(_, fight, contacts)
+    if Enabled() then History.Fight(fight, nil, contacts) end
+end)
+
+-- The encounter name can describe several creatures. Bind it to an NPC only
+-- when one live boss token names that same creature.
+local function BossSource(creature, pull)
+    if bossUnits[pull] or pull.stop then return bossUnits[pull] end
+    local match
+    for _, unit in ipairs(BOSS_UNITS) do
+        local guid, name = ns.Plain(UnitGUID(unit)), Name(UnitName(unit))
+        if ns.NpcID(guid) and name == creature.name then
+            if match and match ~= guid then return end
+            match = guid
+        end
+    end
+    if match then bossUnits[pull] = match end
+    return match
+end
+
+local function RecordedPull(_, visit, pull, defeat)
+    if not Enabled() or not visit then return end
+    if defeat then
+        local creature = History.Boss(visit, defeat)
+        if creature then
+            History.Record(creature, { kind = "kill", time = defeat.time, zone = visit.name, visitID = visit.id, me = visit.me,
+                encounter = ("defeat:%s:%d"):format(visit.id, defeat.afterPull) })
+        end
+        return
+    end
+    if not pull then return end
+    local creature = History.Boss(visit, pull)
+    if not creature then return end
+    local source = BossSource(creature, pull)
+    creature.npcID = ns.NpcID(source)
+    for i = #visit.pulls, 1, -1 do
+        if visit.pulls[i] == pull then
+            History.Pull(visit, pull, i, creature, source)
+            return
+        end
+    end
+end
+
+ns.On("SD_INSTANCE_PULL_RECORDED", RecordedPull)
+ns.On("INSTANCE_ENCOUNTER_ENGAGE_UNIT", function()
+    if not Enabled() then return end
+    local _, visit = ns.Instances.Inside()
+    if visit and visit.pull then RecordedPull(nil, visit, visit.pulls[visit.pull]) end
+end)

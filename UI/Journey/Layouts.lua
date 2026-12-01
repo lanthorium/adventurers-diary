@@ -13,7 +13,7 @@ local addonName, ns = ...
 local Plate = ns.UI.JourneyPlate
 local YourDiary = ns.UI.YourDiary
 
-local LAYOUT, SNAPSHOT = YourDiary.LAYOUT, YourDiary.SNAPSHOT
+local LAYOUT, SNAPSHOT, PHOTOS = YourDiary.LAYOUT, YourDiary.SNAPSHOT, YourDiary.PHOTO_LAYOUTS
 
 --------------------------------------------------------------------------
 -- The plates (right page)
@@ -58,6 +58,81 @@ local function LayoutFor(plates)
         if not Holds(p, layout[i]) then return nil end
     end
     return layout, key
+end
+
+-- The recorded footprint measured in map-art pixels. A nearly still
+-- stop stays compact even when two of its points form a long thin line.
+local function PhotoShape(plate)
+    local width, height = Plate.LayerSize(plate.mapID)
+    local w = (plate.x1 - plate.x0) * width
+    local h = (plate.y1 - plate.y0) * height
+    if h >= 96 and h >= w * 1.5 then return "portrait" end
+    if w >= 96 and w >= h * 1.5 then return "panorama" end
+    if w <= 124 and h <= 90 then return "compact" end
+end
+
+-- Borrow only slots whose crop holds the recorded footprint. The dated
+-- arrangements keep the ordinary page's decision about light prints.
+local function FitPhotos(plates, pattern, layout)
+    local slots = {}
+    for i, plate in ipairs(plates) do
+        local slot = layout[i]
+        if not Holds(plate, slot) then return end
+        local light = pattern and pattern:sub(i, i) == "L"
+        if light and not slot.light then
+            local copy = {}
+            for key, value in pairs(slot) do copy[key] = value end
+            copy.light = true
+            slot = copy
+        end
+        slots[i] = slot
+    end
+    return slots
+end
+
+-- Two modest crops can share paper at one corner. Leave tall and wide
+-- trips to their own arrangements, and let the drawn outlines decide
+-- whether the corner contact actually fits.
+local function OverlapLayout(plates, pattern)
+    if #plates ~= 2 then return end
+    for _, plate in ipairs(plates) do
+        local shape = PhotoShape(plate)
+        if shape == "portrait" or shape == "panorama" then return end
+    end
+    return FitPhotos(plates, pattern, PHOTOS.overlap)
+end
+
+-- Dated arrangements use the plans already grouped for the ordinary
+-- page. Offer only layouts that can hold every recorded footprint and
+-- keep each light print's behaviour. Captions and notes are tested when
+-- the caller draws the whole candidate.
+local function PhotoLayout(plates, pattern)
+    if #plates == 0 then return end
+    local first = PhotoShape(plates[1])
+    local second = plates[2] and PhotoShape(plates[2])
+    local key
+    if #plates == 1 then
+        key = first == "compact" and pattern == "L" and "postcard" or first
+    elseif #plates == 2 then
+        if first == "portrait" and second == "compact" then
+            key = "portraitFirst"
+        elseif first == "compact" and second == "portrait" then
+            key = "portraitSecond"
+        elseif first == "compact" and second == "panorama" then
+            key = "compactFirst"
+        elseif first == "panorama" and second == "compact" then
+            key = "panoramaFirst"
+        elseif first ~= "portrait" and second ~= "portrait" and (first == "panorama" or second == "panorama") then
+            key = "panoramaPair"
+        end
+    elseif #plates == 3 and first == "compact" and second == "compact" and PhotoShape(plates[3]) == "panorama" then
+        key = "contactSheet"
+    end
+    local layout = PHOTOS[key]
+    if not layout then return end
+    local slots = FitPhotos(plates, pattern, layout)
+    if not slots then return end
+    return slots, key
 end
 
 -- An entry's plates (JRN-21), worked out once per recap and kept on the
@@ -109,4 +184,5 @@ local function MomentsOf(e)
 end
 
 YourDiary.ArtSize, YourDiary.Holds, YourDiary.LayoutFor, YourDiary.PlatesOf = ArtSize, Holds, LayoutFor, PlatesOf
+YourDiary.PhotoLayout, YourDiary.OverlapLayout = PhotoLayout, OverlapLayout
 YourDiary.SheetOf, YourDiary.MomentsOf = SheetOf, MomentsOf

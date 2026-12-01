@@ -1,0 +1,422 @@
+local _, ns = ...
+local Text, Chapters = ns.UI.JourneyText, ns.StoryChapters
+local L, Fmt = ns.L, ns.Fmt
+
+local function QuestLine(fact)
+    if fact.state ~= "turnedIn" or not fact.title then return end
+    return Fmt(L["I turned in “%s”."], Text.Written(fact.title))
+end
+
+local function ChronicleLine(fact)
+    if fact.kind == "quest" then return QuestLine(fact) end
+    local label = fact.subZone or fact.title or fact.zone
+    if not label then return end
+    label = Text.Written(label)
+    if fact.kind == "place" then return Fmt(L["I reached %s."], label) end
+    if fact.kind == "book" then return Fmt(L["I opened “%s”."], label) end
+    if fact.kind == "tale" then return Fmt(L["A tale from %s played."], label) end
+end
+
+local function Source(fact)
+    local label = fact.title or fact.subZone or fact.zone
+    return label and Fmt(L["%1$s at %2$s"], Text.Written(label), ns.UI.Format.Clock(fact.t))
+end
+
+local function Repeat(fact, scope, journey)
+    if fact.kind ~= "quest" then return false end
+    local match, ambiguous
+    for _, record in ipairs(journey and ns.Journey.Range(journey, "questEpisodes", fact.t - 3, fact.t + 4)
+        or scope.questEpisodes or {}) do
+        if record.questID == fact.questID and record.state == "turnedIn" and math.abs(record.t - fact.t) <= 3 then
+            if record.t == fact.t then return record end
+            ambiguous, match = match ~= nil, record
+        end
+    end
+    if ambiguous or not match then return false end
+    local distance = math.abs(match.t - fact.t)
+    -- One native hand-in must not consume two differently dated imports.
+    local dated = scope.chronicleHistory and scope.chronicleHistory.dated or scope.chronicle
+    for _, other in ipairs(dated or {}) do
+        if other.kind == "quest" and other.questID == fact.questID and other.t ~= fact.t
+            and math.abs(other.t - match.t) <= distance then return false end
+    end
+    return match
+end
+
+local function AddChronicle(scope, journey, add)
+    local places = {}
+    for _, fact in ipairs(scope.chronicle or {}) do
+        local line = not Repeat(fact, scope, journey) and ChronicleLine(fact)
+        if line then
+            if fact.kind == "place" then places[#places + 1] = fact end
+            local details = { Source(fact) }
+            local context = fact.questID and ns.ChronicleBridge.Quest(ns.ownGUID, fact.questID)
+            if context and context.objective then details[#details + 1] = Text.Written(context.objective) end
+            local discovery = fact.kind == "place" or fact.kind == "quest"
+            add("chronicle", Text.Story({ id = fact.id, at = fact.t, text = line, priority = fact.kind == "quest" and 44 or 24,
+                automatic = discovery,
+                title = Text.Written(fact.title or fact.subZone or fact.zone), records = { fact }, sources = details,
+                arrival = fact.kind == "place" and fact.subZone and fact.zone and fact or nil }))
+        end
+    end
+    if #places < 2 then return end
+    local first, last = places[1], places[#places]
+    local beats = { first }
+    if #places > 2 then beats[#beats + 1] = places[2] end
+    beats[#beats + 1] = last
+    local lines, details = {}, {}
+    for _, fact in ipairs(beats) do
+        lines[#lines + 1] = ChronicleLine(fact)
+        details[#details + 1] = Source(fact)
+    end
+    for _, fact in ipairs(scope.chronicleHistory and scope.chronicleHistory.undated or {}) do
+        if fact.kind == "dialogue" and fact.subZone == last.subZone and fact.zone == last.zone and fact.giver then
+            details[#details + 1] = Fmt(L["I also opened “%1$s” with %2$s here. I have no date for it."],
+                Text.Written(fact.title), Text.Written(fact.giver))
+            break
+        end
+    end
+    add("chronicle", Text.Story({ id = "chapter:" .. first.id, at = last.t, text = table.concat(lines, " "),
+        priority = 24, automatic = false, records = beats, sources = details,
+        title = Text.Written(last.title or last.subZone or last.zone) }))
+end
+
+local function QuestContext(history, id)
+    local metadata = history.questMetadata
+    if not metadata then
+        metadata = {}
+        history.questMetadata = metadata
+    end
+    if metadata[id] == nil then metadata[id] = ns.ChronicleBridge.Quest(ns.ownGUID, id) or false end
+    return metadata[id]
+end
+
+-- Adjacent Chronicle steps give a story callback, even across dates.
+-- A repeated or skipped step breaks that callback.
+local function ChronicleLinks(history)
+    if history.questLinks then return history.questLinks, history.handInsByQuest end
+    local links, latest, handIns = {}, {}, {}
+    for _, fact in ipairs(history.dated) do
+        if fact.kind == "quest" then
+            local completions = handIns[fact.questID] or {}
+            completions[#completions + 1] = fact
+            handIns[fact.questID] = completions
+            local arc = QuestContext(history, fact.questID)
+            if arc and arc.chapterID and arc.step then
+                local previous = latest[arc.chapterID]
+                if previous and previous.fact.t < fact.t and previous.step + 1 == arc.step
+                    and previous.fact.questID ~= fact.questID then
+                    local link = links[previous.fact] or {}
+                    link.after = fact
+                    links[previous.fact], links[fact] = link, { before = previous.fact }
+                end
+                latest[arc.chapterID] = { fact = fact, step = arc.step }
+            end
+        end
+    end
+    history.questLinks, history.handInsByQuest = links, handIns
+    return links, handIns
+end
+
+local function EarlierHandInFact(history, fact, from)
+    local links, handIns = ChronicleLinks(history)
+    local arc = QuestContext(history, fact.questID)
+    local prerequisite = arc and arc.chapterID and ns.QuestieBridge.QuestPrerequisite(fact.questID)
+    local completions = prerequisite and handIns[prerequisite]
+    for i = completions and #completions or 0, 1, -1 do
+        local earlier = completions[i]
+        if earlier.t < fact.t then
+            if earlier.t < from then return earlier end
+            break
+        end
+    end
+    local before = links[fact] and links[fact].before
+    if before and before.t < from then return before end
+end
+
+function Chapters.EarlierQuestStep(scope, record)
+    local history = scope.chronicleHistory
+    if not history then return end
+    for _, fact in ipairs(scope.chronicle or {}) do
+        if fact.kind == "quest" and fact.questID == record.questID and math.abs(fact.t - record.t) <= 3 then
+            local before = EarlierHandInFact(history, fact, scope.from)
+            if before and before.title then return before end
+        end
+    end
+end
+
+function Chapters.EarlierHandIn(previous, record, nameCurrent)
+    local days = math.floor((ns.DayStart(record.t) - ns.DayStart(previous.t)) / ns.DAY + 0.5)
+    local when = L["earlier that day"]
+    if days == 1 then
+        when = L["the day before"]
+    elseif days > 60 then
+        when = Fmt(L["on %s"], ns.UI.Format.DayMonth(previous.t, record.t))
+    elseif days > 1 then
+        when = ns.Plural(days, L["%s day earlier|%s days earlier##plural"], Text.WORDS[days] or tostring(days))
+    end
+    if previous.title ~= record.title then
+        if nameCurrent then
+            return Fmt(L["I’d handed in “%1$s” %2$s, before “%3$s”."],
+                Text.Written(previous.title), when, Text.Written(record.title))
+        end
+        return Fmt(L["I’d also handed in “%1$s” %2$s."], Text.Written(previous.title), when)
+    end
+    if ns.QuestieBridge.QuestPrerequisite(record.questID) == previous.questID then
+        if nameCurrent then
+            return Fmt(L["I’d handed in the previous part of “%1$s” %2$s."], Text.Written(record.title), when)
+        end
+        return Fmt(L["I’d handed in the previous part %s."], when)
+    end
+    if nameCurrent then
+        return Fmt(L["I’d handed in another quest called “%1$s” %2$s."], Text.Written(record.title), when)
+    end
+    return Fmt(L["I’d handed in another quest by that name %s."], when)
+end
+
+local function ChronicleChains(scope, journey, add)
+    local history = scope.chronicleHistory
+    if not history then return end
+    local links = ChronicleLinks(history)
+    for _, fact in ipairs(scope.chronicle or {}) do
+        if fact.kind == "quest" and not Repeat(fact, scope, journey) then
+            local arc, link = QuestContext(history, fact.questID), links[fact]
+            local before, after = EarlierHandInFact(history, fact, scope.from), link and link.after
+            if before and before.title and fact.title then
+                local details = { Source(before), Source(fact) }
+                for _, other in ipairs(history.undated) do
+                    local linked = other.kind == "quest" and QuestContext(history, other.questID)
+                    if linked and linked.chapterID == arc.chapterID then
+                        details[#details + 1] = Fmt(L["I finished “%s”, but I have no date for it."], Text.Written(other.title))
+                        break
+                    end
+                end
+                add("chronicle-chain", Text.Story({ id = "chain:" .. fact.id, at = fact.t, priority = 55,
+                    text = QuestLine(fact) .. " " .. Chapters.EarlierHandIn(before, fact),
+                    title = Text.Written(arc.chapterTitle or fact.title), records = { fact },
+                    evidence = { Repeat(before, scope, journey) or before }, sources = details, chapterFrom = before.t, chapterTo = fact.t,
+                    relatedAt = before.t, relatedLabel = L["Read the earlier chapter"] }))
+            elseif after and after.t >= scope.to then
+                add("chronicle-chain", Text.Story({ id = "chain:" .. fact.id, at = fact.t, priority = 45,
+                    text = QuestLine(fact), title = Text.Written(fact.title), records = { fact },
+                    sources = { Source(fact) }, relatedAt = after.t, relatedLabel = L["Read the later hand-in"] }))
+            end
+        end
+    end
+end
+
+-- One recorded personal death can give a failed attempt its consequence.
+-- A confirmed result supplies the second half, not the death or its cause.
+local function RetryDeath(visit, turn, scope)
+    local won, failed = turn.pull, turn.failures[1]
+    local confirmedAt = won.confirmedAt
+    if visit.instanceType ~= "party" or visit.me ~= (scope.me or ns.ownGUID)
+        or turn.outcome ~= "success" or not failed or #turn.failures ~= 1 or turn.wipe
+        or not won.startObserved or type(confirmedAt) ~= "number" or confirmedAt < turn.at or confirmedAt >= scope.to
+        or (won.confirmation ~= "ENCOUNTER_END" and won.confirmation ~= "BOSS_KILL")
+        or type(failed.start) ~= "number" or failed.start < scope.from then return end
+    local linked
+    for _, death in ipairs(visit.deathLog or {}) do
+        if death.guid == visit.me and death.pull and visit.pulls[death.pull] == failed
+            and type(death.time) == "number" and death.time >= failed.start and death.time <= failed.stop then
+            if linked then return end
+            linked = death
+        end
+    end
+    if not linked or not ns.JourneyID(linked.deathID) then return end
+    for _, death in ipairs(scope.deathDetails or {}) do
+        if death.id == linked.deathID and death.t == linked.time and death.visitID == visit.id then return death end
+    end
+end
+
+-- A ghost exit and the next inside interval can place a return between
+-- the linked death and the new pull. A gap on its own proves neither.
+local function RetryReturn(visit, death, failed, won)
+    local spans = visit.spans or {}
+    for i = 1, #spans - 1 do
+        local before, after = spans[i], spans[i + 1]
+        if before.ghost == true and type(before.from) == "number" and type(before.to) == "number"
+            and type(after.from) == "number" and before.from <= death.t and failed.stop <= before.to
+            and before.to < after.from and after.from <= won.start and (not after.to or won.stop <= after.to) then
+            return before, after
+        end
+    end
+end
+
+local function RetryContinuation(visit, turn, scope, journey, episode)
+    local death = RetryDeath(visit, turn, scope)
+    if not death or death.name or death.killerGUID or death.environment then return end
+    local routeDeath
+    for _, record in ipairs(ns.Journey.List(journey, "deaths")) do
+        if record.deathID == death.id and record.t == death.t then
+            if record.custom then return end
+            routeDeath = record
+            break
+        end
+    end
+    local owner = scope.me or ns.ownGUID
+    local notes = ns.JournalMemories.GetEncounterNote
+    if routeDeath then episode.evidence[#episode.evidence + 1] = routeDeath end
+    return function(previous)
+        local events = previous.events
+        local source = events and #events == 1 and events[1].record
+        if previous.kind == "combat-story" and (source == death or (routeDeath and source == routeDeath))
+            and (not previous.members or #previous.members == 1)
+            and not (previous.manuallyChosen or previous.authored or notes(owner, previous.id)
+                or episode.manuallyChosen or episode.authored or notes(owner, episode.id)
+                or notes(owner, "death:" .. death.id)) then
+            local failed, unit = turn.failures[1], {}
+            local before, after = RetryReturn(visit, death, failed, turn.pull)
+            local wording = after and L["I died during a failed attempt against %s. I made it back inside. A later attempt ended in victory."]
+                or L["I died during a failed attempt against %s. A later attempt ended in victory."]
+            local words = Fmt(wording, turn.title)
+            local form = after and "recorded-death-return-and-distinct-retry" or "recorded-death-and-distinct-retry"
+            local defeat = Text.EncounterClaim(visit, failed, "failure", words, form, unit)
+            local victory = Text.EncounterClaim(visit, turn.pull, "success", words, form, unit)
+            local claims
+            if defeat and victory then
+                claims = { Text.Narrative.Claim("encounter.death-linked", form, death.t, words, {
+                    { record = death, fields = { "id", "t", "visitID", "name", "killerGUID", "environment" } },
+                    { record = visit, collection = "deathLog", match = { deathID = death.id },
+                        fields = { "guid", "time", "pull" } },
+                    defeat.sources[1],
+                }, { encounter = failed.id, attempt = failed.start, visit = visit.id, death = death.id }, unit),
+                    defeat }
+                if after then
+                    claims[#claims + 1] = Text.Narrative.Claim("encounter.ghost-return", form, after.from, words, {
+                        { record = visit, collection = "spans", match = { from = before.from }, fields = { "to", "ghost" } },
+                        { record = visit, collection = "spans", match = { from = after.from }, fields = { "to" } },
+                    }, { visit = visit.id, death = death.id, returned = after.from }, unit)
+                end
+                claims[#claims + 1] = victory
+            end
+            return words, "", nil, nil, claims
+        end
+    end
+end
+
+local function SpecialistStories(scope, journey, add)
+    for _, visit in ipairs(scope.runs or {}) do
+        local older, pull, at = ns.Instances.EarlierUnresolved(visit, scope.from, scope.to)
+        local story = not older and Text.DungeonStory(visit, scope, journey)
+        if story then add("dungeon-story", Text.Story(story)) end
+        local turns = Text.RunTurningPoints and Text.RunTurningPoints(visit) or {}
+        local related
+        if older and pull and pull.name then
+            for _, turn in ipairs(turns) do
+                if turn.pull == pull then related = turn; break end
+            end
+        end
+        if older and pull and pull.name and not related then
+            local name = Text.Written(pull.name)
+            add("retry", Text.Story({ id = ("retry:%d:%d"):format(visit.id, pull.id), title = name,
+                text = Fmt(L["I’d faced %s on an earlier visit. This time, they fell."], name),
+                records = { pull }, priority = 78, at = pull.confirmedAt, chapterFrom = at, chapterTo = pull.confirmedAt,
+                relatedAt = at, relatedLabel = L["Read the earlier attempt"] }))
+        end
+        for _, turn in ipairs(turns) do
+            local records = { turn.pull }
+            for _, failure in ipairs(turn.failures or {}) do records[#records + 1] = failure end
+            local episode = { id = ("run-turn:%s:%s:%s"):format(visit.id, turn.pull.id or turn.pull.name, turn.at),
+                title = turn.title, text = turn.text, at = turn.at, records = records, priority = 77, claims = turn.claims,
+                evidence = turn.outcome == "success" and #turn.failures > 0 and { visit } or nil,
+                chapterFrom = turn == related and at or nil, chapterTo = turn == related and turn.at or nil,
+                relatedAt = turn == related and at or nil, relatedLabel = turn == related and L["Read the earlier attempt"] or nil }
+            if turn ~= related then
+                episode.follow = RetryContinuation(visit, turn, scope, journey, episode)
+            end
+            add("run-turn", Text.Story(episode))
+        end
+    end
+    for _, session in ipairs(scope.battlegrounds or {}) do
+        for _, match in ipairs(session.matches or { session }) do
+            local turningPoint, at, claims = Text.MatchTurningPoint(match, scope.to)
+            if turningPoint then
+                add("match", Text.Story({ id = "match:" .. match.id, title = Text.MatchMap(match), at = at,
+                    text = turningPoint, records = { match }, claims = claims, priority = 58 }))
+            end
+        end
+    end
+end
+
+local function NamedPerson(guid)
+    return ns.Characters.FullName(guid)
+end
+
+local function Meeting(scope, journey, add)
+    local crossing = scope.passage
+    if not crossing or crossing.kind ~= "crossing" then return end
+    -- This passage starts with co-presence at both ends. It can tell a
+    -- shared crossing, irrespective of how the pair got there.
+    local line = Text.DayPassage(scope)
+    local name = NamedPerson(crossing.guid)
+    if line and name and crossing.t and crossing.after then
+        add("meeting", Text.Story({ id = ("crossing:%d:%s"):format(crossing.t, crossing.guid), at = crossing.after,
+            text = line, title = Fmt(L["On the road with %s"], name), priority = 70,
+            crossing = true, person = crossing.guid, records = { crossing } }))
+    end
+end
+
+local INVITE_WINDOW = 90 * 60
+
+local function NearAfter(session, guid, from, to)
+    local participant = session.participants[guid]
+    for _, span in ipairs(participant and participant.near or {}) do
+        if span[1] < from and span[2] >= from then return nil end
+        if span[1] >= from and span[1] < to then return span[1] end
+    end
+end
+
+local function InvitedMeeting(scope, journey, add)
+    if not journey or not ns.Journey.ChapterEvidence then return end
+    local owner = ns.ownGUID
+    for _, invite in ipairs(ns.Journey.ChapterEvidence(journey)) do
+        if invite.kind == "invite" and invite.t < scope.to and invite.t >= scope.from - INVITE_WINDOW then
+            local name = NamedPerson(invite.guid)
+            local origin = invite.mapID and ns.ZoneOf(invite.mapID)
+            if name and origin then
+                for _, session in ipairs(ns.Sessions.For(invite.guid)) do
+                    if session.me == owner and session.source == "group" and session.startedAt >= invite.t
+                        and session.startedAt < invite.t + INVITE_WINDOW then
+                        local t = NearAfter(session, invite.guid, session.startedAt, invite.t + INVITE_WINDOW)
+                        local prior = session.participants[invite.guid]
+                        local there = t and ns.Journey.At(journey, t)
+                        local destination = there and there.mapID and ns.ZoneOf(there.mapID)
+                        local subZone = there and there.subZone
+                        local namedStop = subZone and subZone ~= ""
+                        local place = namedStop and subZone or destination and ns.MapName(destination)
+                        if t and t >= scope.from and t < scope.to and destination and destination ~= origin and place
+                            and prior.since and prior.since <= t then
+                            local observed = Fmt(L["%1$s invited me while I was %2$s. Later I was with them %3$s.##zone"],
+                                name, ns.ZoneIn(origin, Text.Written(ns.MapName(origin))),
+                                ns.ZoneIn(not namedStop and destination or nil, Text.Written(place)))
+                            add("meeting", Text.Story({
+                                id = ("meeting:%s:%s"):format(invite.diaryRecordID or invite.t, invite.guid),
+                                title = Fmt(L["Meeting %s"], name), text = observed,
+                                confirmed = observed .. " " .. L["I remember making the trip to meet them."],
+                                observed = observed, at = t, records = { invite }, person = invite.guid,
+                                priority = invite.friend == true and 76 or 71,
+                                sources = { Fmt(L["Party invitation at %s"], ns.UI.Format.Clock(invite.t)),
+                                    Fmt(L["Seen together at %s"], ns.UI.Format.Clock(t)) },
+                                chapterFrom = invite.t, chapterTo = t,
+                                relatedAt = invite.t < scope.from and invite.t or nil,
+                                relatedLabel = L["Read where you set out"],
+                            }))
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+function Chapters.AddCandidates(scope, journey, add)
+    AddChronicle(scope, journey, add)
+    ChronicleChains(scope, journey, add)
+    if scope.kind == "day" then
+        Meeting(scope, journey, add)
+        InvitedMeeting(scope, journey, add)
+        SpecialistStories(scope, journey, add)
+    end
+end

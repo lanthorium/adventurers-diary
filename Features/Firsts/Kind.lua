@@ -116,7 +116,8 @@ function Firsts.Found(j, kind, rec, where)
     if not (j and j.firsts) or j.firsts[kind] ~= nil then return nil end
     local spot = Journey.Spot(where)
     local first = { t = rec.t or ns.Now(), mapID = spot.mapID, x = spot.x, y = spot.y, level = rec.level,
-        link = rec.link, from = rec.from, guid = rec.from == "trade" and ns.SafeGUID(rec.guid) or nil }
+        link = rec.link, from = rec.from, guid = rec.from == "trade" and ns.SafeGUID(rec.guid) or nil,
+        lootReceipt = rec.lootReceipt == true or nil, diaryRecordID = Journey.NewID(j) }
     j.firsts[kind] = first
     Journey.Touch()
     return first
@@ -196,7 +197,11 @@ local function Changed(f, read)
     return { kind = read.what or f.kind, rec = read }
 end
 
-ns.JourneyRecap.RegisterMoment("find", { order = 10, entry = "finds", field = "find", rank = 2,
+ns.JourneyRecap.RegisterMoment("find", { order = 10, entry = "finds", field = "find", rank = 2, list = "firsts", searchItem = true,
+    passage = function(rec)
+        local name = rec.name or Firsts.ItemName(rec.link)
+        if name and name ~= "" then return { kind = "find", name = name } end
+    end,
     custom = {
         label = L["First Found"],
         heading = L["A first found"],

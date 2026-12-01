@@ -25,10 +25,48 @@ for i = 1, 30 do
     people[i] = guid
 end
 
+-- The mock normally measures each label as one line. Exercise wrapped
+-- descriptions that can overflow even after the keyboard controls go away.
+local wraps = {
+    [ns.L["Adds your target, or whoever you name"]] = true,
+    [ns.L["Remember this, from who you met lately"]] = true,
+    [ns.L["What the diary keeps, and where"]] = true,
+    [ns.L["Every command, in chat"]] = true,
+}
+local Text = ns.Style.Text
+ns.Style.Text = function(...)
+    local text = Text(...)
+    local GetStringHeight = text.GetStringHeight
+    function text:GetStringHeight()
+        return wraps[self:GetText()] and 48 or GetStringHeight(self)
+    end
+    return text
+end
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("settings")
+ns.Style.Text = Text
 local book = ns.UI.JournalFrame()
 local page = ns.UI.SettingsPage()
+
+Section("mouse scrolling keeps the last shortcut inside the page")
+page:ShowSection("shortcuts")
+local pane = page.panes.shortcuts
+local scroll, bar = pane:GetChildren()
+Check(scroll and scroll.frameType == "ScrollFrame", "Shortcuts needs a bounded scrolling body")
+Eq(pane.title:GetParent(), pane, "the title stays outside the scrolling body")
+local lastCommand = page.commands[#page.commands]:GetParent()
+local function Bottom(row) return -row.recorded.points[1].args[4] + row:GetHeight() end
+Check(lastCommand:GetParent() == scroll.child, "commands are inside the viewport")
+local _, mouseRange = bar:GetMinMaxValues()
+Check(mouseRange > 0 and bar:IsShown(), "the mouse layout needs a scrollbar")
+scroll.scripts.OnMouseWheel(scroll, -1)
+Check(scroll:GetVerticalScroll() > 0, "the mouse wheel scrolls the command list")
+bar:SetValue(mouseRange)
+Check(Bottom(lastCommand) <= scroll:GetVerticalScroll() + scroll:GetHeight(), "all of the last command can be read")
+page:ShowSection("toasts")
+page:ShowSection("shortcuts")
+Eq(scroll:GetVerticalScroll(), mouseRange, "leaving Shortcuts does not lose its place")
+page:ShowSection("toasts")
 
 local function ShowAll(frame)
     frame:Show()
@@ -183,13 +221,17 @@ for action, setter in pairs(page.keys) do
     Check(not setter:IsVisible(), "a key setter shown with the pad: " .. action)
 end
 Check(not page.keyStatus:IsShown(), "the keys' status line shown with the pad")
-Eq(Y(page.macroHeading), -48, "the books' heading not first on the page")
+Eq(Y(scroll) + Y(page.macroHeading), -48, "the books' heading not first on the page")
 Check(page.macroLine and page.macroLine:IsShown(), "no line beside the books with the pad")
 Eq(page.macroLine:GetText(), Macro.PadLine(Glyphs.Text("PAD1", 16)), "the books' line")
 Check(Y(page.macroLine) < Y(page.macroHeading), "the line not under the heading")
 Check(Y(page.macroBooks.journal) < Y(page.macroLine), "the books not under the line")
-Check(Y(page.macroStatus) < Y(page.macroBooks.remember), "the status line not under the books")
-Check(Y(page.commands[1]) < Y(page.macroStatus), "the slash commands not after the books")
+Check(Y(page.macroBooks.mark) < Y(page.macroBooks.remember), "the moment's book not after Remember this's")
+Check(Y(page.macroStatus) < Y(page.macroBooks.mark), "the status line not under the books")
+Check(Y(page.commands[1]:GetParent()) < Y(page.macroStatus), "the slash commands not after the books")
+local _, padRange = bar:GetMinMaxValues()
+Check(padRange > 0 and padRange < mouseRange, "the controller layout needs its own shorter scroll range")
+Eq(scroll:GetVerticalScroll(), padRange, "switching to the controller clamps the old offset")
 
 --------------------------------------------------------------------------
 Section("the books: stood on, A picks one up as a click does")
@@ -216,6 +258,22 @@ mock.cursor = nil
 Press("PAD1")
 Eq(mock.macros[2] and mock.macros[2].body, "/sd remember", "A did not make Remember this's macro")
 Eq(mock.cursor and mock.cursor[1], "macro", "Remember this's book not picked up")
+Press("PADDDOWN")
+Eq(At().frame, BOOKS.mark, "the mark action is reachable from Remember this")
+mock.cursor = nil
+Press("PAD1")
+Eq(mock.macros[3] and mock.macros[3].body, "/sd mark", "A did not make Mark this moment's macro")
+Eq(mock.cursor and mock.cursor[1], "macro", "the mark action bar macro was not picked up")
+
+Section("the controller can read the last wrapped command")
+Press("PADDDOWN")
+Eq(At().words, page.commands[1], "the first slash command follows the action bar shortcuts")
+Eq(Prompt(), "Read on", "the command is read-only")
+local macros = #mock.macros
+Press("PAD1")
+Eq(#mock.macros, macros, "pressing A on a command does not pick up a macro")
+Check(Walk(function(at) return at.frame == lastCommand end), "the last command is reachable on the controller")
+Check(Bottom(lastCommand) <= scroll:GetVerticalScroll() + scroll:GetHeight(), "moving focus reveals the full last command")
 
 --------------------------------------------------------------------------
 Section("in a fight a book fades, and the pad passes over it")
@@ -244,8 +302,11 @@ Check(keysHeading:IsShown() and keysHeading.rule:IsShown(), "the Keys heading no
 Check(JOURNAL:IsVisible(), "the key setter not back with the mouse")
 Check(page.keyStatus:IsShown(), "the keys' status line not back")
 Check(not page.macroLine:IsShown(), "the books' line kept with the mouse")
-Eq(Y(keysHeading), -48, "the Keys heading not first again")
+Eq(Y(scroll) + Y(keysHeading), -48, "the Keys heading not first again")
 Check(Y(page.macroHeading) < Y(page.keyStatus), "the books not after the keys again")
+Eq(select(2, bar:GetMinMaxValues()), mouseRange, "the mouse layout's scroll range is restored")
+Eq(scroll:GetVerticalScroll(), padRange, "the new range keeps the current scroll position")
+bar:SetValue(0)
 BOOKS.journal.scripts.OnEnter(BOOKS.journal)
 Eq(GameTooltip.lines[1][1], "Drag onto an action bar.", "the mouse's tooltip")
 BOOKS.journal:Click("LeftButton")
@@ -255,6 +316,7 @@ Eq(page.macroStatus:GetText(), Macro.SAID.click, "the mouse's line after a click
 Section("the key setter is the keyboard's: no pad button taken")
 
 mock.bindings = {}
+Eq(JOURNAL.catcher:GetParent(), pane, "the fullscreen input catcher is outside the scroll clip")
 JOURNAL.bind:Click()
 Check(JOURNAL.listening, "the click did not listen")
 Eq(JOURNAL.keycap.text:GetText(), "press a key", "the keycap's words")
@@ -276,3 +338,7 @@ JOURNAL.bind:Click()
 Check(not JOURNAL.listening, "it listened in a fight")
 Eq(page.keyStatus:GetText(), Keys.COMBAT, "the fight's refusal not said")
 mock.inCombat = false
+JOURNAL.bind:Click()
+Pad.Input.Force("on")
+Check(not JOURNAL.listening and not JOURNAL.catcher:IsShown(), "hiding the setter releases input capture")
+Pad.Input.Force(nil)

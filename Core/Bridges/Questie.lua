@@ -52,7 +52,7 @@ local function Get(kind, id, field)
     local entity = lib and lib[kind]
     if type(entity) ~= "table" or type(entity.Get) ~= "function" or type(id) ~= "number" then return nil end
     local ok, value = pcall(entity.Get, id, field)
-    if ok then return value end
+    if ok then return value, true end
     return nil
 end
 
@@ -119,6 +119,58 @@ function Bridge.ItemFor(questID, itemName)
     return nil
 end
 
+-- Quest rewards are separate from the objectives and related quests.
+-- Known alternative sources prevent using a reward as copy evidence.
+function Bridge.RewardSources(itemID)
+    local quests = Get("Item", itemID, "questRewards")
+    if type(quests) ~= "table" or not next(quests) then return end
+    local exclusive = true
+    for _, field in ipairs({ "npcDrops", "objectDrops", "itemDrops", "vendors" }) do
+        local sources, read = Get("Item", itemID, field)
+        if not read or (sources ~= nil and (type(sources) ~= "table" or next(sources))) then exclusive = false end
+    end
+    return quests, exclusive
+end
+
+function Bridge.QuestName(questID)
+    local name = Get("Quest", questID, "name")
+    if type(name) == "string" and name ~= "" and (English() or Raw("Quest", questID, "name") ~= name) then
+        return name
+    end
+end
+
+-- A negative zoneOrSort value is a quest category, independent of the
+-- displayed quest name or the area where the player turned it in.
+function Bridge.QuestSort(questID)
+    local value = ns.Plain(Get("Quest", questID, "zoneOrSort"))
+    if type(value) == "number" and value < 0 and value % 1 == 0 then return value end
+end
+
+-- A single positive prerequisite with no group gives the writer one
+-- earlier quest to look for in the character's hand-in history.
+function Bridge.QuestPrerequisite(questID)
+    local singles = Get("Quest", questID, "preQuestSingle")
+    if type(singles) ~= "table" then return end
+    local id = rawget(singles, 1)
+    if type(id) ~= "number" or id <= 0 or id % 1 ~= 0 or id == questID or next(singles, 1) then return end
+    local group, read = Get("Quest", questID, "preQuestGroup")
+    if read and (group == nil or (type(group) == "table" and not next(group))) then return id end
+end
+
+-- QuestieDB omits zero flags. Check the row itself and both fields so a
+-- missing or incompatible quest cannot pass as a one-time reward.
+function Bridge.RepeatableQuest(questID)
+    if type(Get("Quest", questID, "name")) ~= "string" then return end
+    local special, readSpecial = Get("Quest", questID, "specialFlags")
+    local flags, readFlags = Get("Quest", questID, "questFlags")
+    if not (readSpecial and readFlags)
+        or (special ~= nil and (type(special) ~= "number" or special < 0))
+        or (flags ~= nil and (type(flags) ~= "number" or flags < 0)) then return end
+    special, flags = special or 0, flags or 0
+    -- Repeatable or monthly in specialFlags, daily or weekly in questFlags.
+    return special % 2 >= 1 or special % 8 >= 4 or flags % 8192 >= 4096 or flags % 65536 >= 32768
+end
+
 local droppers = {}
 
 -- Every kind of creature that drops item `itemID`, as a list of npcIDs.
@@ -134,6 +186,26 @@ function Bridge.Droppers(itemID)
     if #out == 0 then out = nil end
     if DB() then droppers[itemID] = out or false end
     return out
+end
+
+-- The server's item flag for a drop a corpse gives everyone who may loot
+-- it (its "party loot", in QuestieDB's `flags` as the server has them).
+local PARTY_LOOT = 2048
+
+local partyLoot = {}
+
+-- Whether item `itemID` is looted by each of a group off the same corpse,
+-- a copy of their own for everyone on its quest: so the heads and other
+-- trophies of the named, where what a quest gathers by the dozen goes to
+-- one of them only. nil where QuestieDB is away.
+function Bridge.PartyLoot(itemID)
+    if type(itemID) ~= "number" then return nil end
+    if partyLoot[itemID] ~= nil then return partyLoot[itemID] end
+    if not DB() then return nil end
+    local flags = Get("Item", itemID, "flags")
+    local each = type(flags) == "number" and flags % (PARTY_LOOT * 2) >= PARTY_LOOT
+    partyLoot[itemID] = each
+    return each
 end
 
 -- The drop tables, read off QuestieDB's support data once: [itemID] =
@@ -216,5 +288,5 @@ end
 
 -- For the tests: forget what was kept.
 function Bridge.Reset()
-    names, droppers, tables = {}, {}, nil
+    names, droppers, partyLoot, tables = {}, {}, {}, nil
 end

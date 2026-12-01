@@ -29,18 +29,18 @@
 --              cut at its edges (Clip); a stop shows when its middle is in
 --              it. A plate smaller than a page has a share of the trail's
 --              caps by its area (SHARE). Each pool has a tooltip (no key on
---              the plates, Decision 7): "Quested here, 25 min"
---   deaths     a death's cross on paper at a pool's upper left (no kind's
---              glyph: the tint and the tooltip say what was done there)
+--              the plates, Decision 7): "Stayed here for 25 min"
+--   deaths     a grave marker on paper at a pool's upper left
 --   flights    dashed, in red-brown, cut at the window's edge, from one
---              ring a flight master (DrawFlights)
+--              flight master marker (DrawFlights)
+--   boats      the observed track in blue dashes, with a boat at each dock
 --   marks      what put the plate there, in ink, at one size on the screen
 --              however close the plate (MARK): a level's two ends, where it
 --              began (ink round paper) and where the next was reached (a
 --              rubric disc), each moved off a pool with a short leader
 --              (10 Oct: the level's road from pin to pin), a ring for time
---              together, a crossed stroke for a fight, a slip for a note, a
---              doorway for a dungeon, a hollow lozenge for a first
+--              together, a combat marker, a slip for a note, a dungeon
+--              entrance, a hollow lozenge for a first
 --              sighting in hindsight (JRN-23), and whatever a feature
 --              registers (Plate.RegisterMark)
 --              Each has a tooltip (UI/Journey/Text/Tips.lua's, a registered
@@ -56,9 +56,11 @@
 -- shown, never a new set per plate.
 
 local addonName, ns = ...
+local L = ns.L
 
 local Style = ns.Style
 local Trail = ns.UI.InkTrail
+local Cartography, Store = ns.UI.Cartography, ns.Cartography.Store
 
 -- The card above the page, below the leaders. The card is aged photo
 -- stock (`stock`): a warm off-white gone a little yellow, clearly lighter
@@ -78,6 +80,7 @@ local ART = { w = 1002, h = 668 }
 -- The neat line round the art: ink at `alpha`, `inner` px hugging it, then
 -- a `gap` and an `outer` hairline, as the mockup's double rule.
 local FRAME = { inner = 1.5, gap = 1.5, outer = 1, alpha = 0.65 }
+local Atlas = Style.Atlas
 -- The print's edges darken a little, as an old print does: a band `depth`
 -- (a share of the art box's shorter side) inside each side of the neat
 -- line, in `tint`, from `alpha` at the edge to nothing, each side's alpha
@@ -194,7 +197,7 @@ local ZOOM = { scale = 1.16, time = 0.2 }
 -- margin, clipped) so a drag never runs off the art. No closer than
 -- `native`, the whole zone is no more than its art's own size (a zone's
 -- 1002 by 668 px), not much more than a window and a margin round it.
-local FULLZOOM = { step = 1.25, time = 0.15, settle = 0.25, native = 1, overscan = math.huge, budget = 8 }
+local FULLZOOM = { step = 1.25, time = 0.15, settle = 0.25, native = 1, outing = 2, overscan = math.huge, budget = 8 }
 -- Dragging a full page pans it, fitted too (the fit is the zone's whole
 -- height, so most zones run past the card's sides); a press that moves
 -- less than `threshold` px is a click, which goes back.
@@ -206,7 +209,7 @@ local MAT = { grain = 0.14 }
 -- No kind's glyph beside a pool on a plate: at close-up scale the small
 -- strokes read as letters (9 Oct, in the client). The ink's tint and the
 -- pool's tooltip say what was done there.
--- A death's cross on its dot of paper: `gap` px out from the footprint's
+-- A death's marker on its dot of paper: `gap` px out from the footprint's
 -- edge toward the upper left, so the dot (`dot` across) just touches it.
 local DEATH = { gap = 5, dot = 10 }
 -- Hover squares over the pools: up to `most` of them, each as wide as its
@@ -223,6 +226,9 @@ local PIN = { gap = 5, leader = 1.2, leaderAlpha = 0.8, ring = 1.5 }
 -- the master), the landing the first after, a little way off the master's
 -- feet; two masters in one zone stand hundreds of yards apart.
 local FLIGHT = { dash = 5, gap = 4, width = 1.5, alpha = 0.9, ring = 8, node = 50 }
+-- Boat ink is longer-dashed than flight ink. A small sail and hull mark
+-- the dock so that the two ways of travelling still read apart in greyscale.
+local BOAT = { dash = 8, gap = 5, width = 1.8, alpha = 0.95, radius = 6, ink = { 0.08, 0.28, 0.31 } }
 -- The marks: their sizes in pixels on the screen, the paper halo round
 -- them, the square that takes the mouse. `first` is the hollow lozenge
 -- (wide, tall), its ink `line` px; a note a slip with a corner folded
@@ -235,14 +241,42 @@ local FLIGHT = { dash = 5, gap = 4, width = 1.5, alpha = 0.9, ring = 8, node = 5
 -- where it belongs (`tether`: width, alpha) once it moved past its size.
 -- People met on one spot share one mark (`merge` px), the likeliest to
 -- matter on top (`first` of PRIORITY), its tooltip telling the rest.
-local MARK = { hover = 16, halo = 0.75, together = 11, hole = 5, fight = 10, note = { 8, 10 }, noteTurn = 0.14,
-    fold = 3.5, door = 10, pin = 13, pinPad = 5, first = { 8.4, 10.4 }, line = 1.2, clear = 3, step = 7, tries = 4,
+local MARK = { hover = 16, together = 12, hole = 5.5, fight = 11, note = { 9, 11 }, noteTurn = 0.14,
+    fold = 3.5, door = 12, pin = 15, pinPad = 5, first = { 9, 11 }, line = 1.2, clear = 3, step = 7, tries = 4,
     merge = 8, tether = { 0.8, 0.5 } }
+-- A fine brown keyline separates the pale marker from both map ink and
+-- blank parchment. It stays within the existing halo footprint.
+local MARK_EDGE = { 0.38, 0.25, 0.13 }
+local function Cartouche(dot, pool, x, y, size, paper)
+    dot(pool, x, y, size, MARK_EDGE, 0.84)
+    dot(pool, x, y, size - 2, paper, 1)
+end
+
+-- Keep client's atlas texcoords in their own pool, away from the flat,
+-- circular and folded pieces of the hand-drawn fallback.
+local function PaintIcon(pool, place, key, x, y, size, light, alpha)
+    local texture = pool:Next()
+    if not Style.MapIcon(texture, key, light, light, light, alpha) then
+        texture:Hide()
+        return false
+    end
+    place(texture, x - size / 2, y - size / 2, size, size)
+    return true
+end
+
+local function CrossedSwords(stroke, pool, x, y, size, colour, alpha)
+    local half, guard = size / 2, size * 0.28
+    for side = -1, 1, 2 do
+        stroke(pool, x + side * half, y - half, x - side * half, y + half, 1.6, colour, alpha)
+        local hx, hy = x - side * guard, y + guard
+        stroke(pool, hx - 1.5, hy - 1.5 * side, hx + 1.5, hy + 1.5 * side, 1.15, colour, alpha)
+    end
+end
 -- Two marks only a person's own page puts on its plate (UI/Journal/
 -- PersonPlate.lua; the person-page proposal: "trades and /say as a dot",
 -- "last seen as a rubric X"): `dot`, a trade or a word said there, an ink
--- dot `dot` px across; `seen`, where they were last seen, a cross of two
--- rubric strokes `seen` px long and `seenWidth` wide. No moment of Your
+-- dot `dot` px across; `seen`, where they were last seen, uses the shared
+-- sighting icon or two rubric strokes `seen` px long and `seenWidth` wide. No moment of Your
 -- Diary's has either kind, so its plates never draw them.
 MARK.dot, MARK.seen, MARK.seenWidth = 6, 9, 2
 -- A moment of a kind it does not know (a feature's, joined to a person's
@@ -257,7 +291,8 @@ local DOOR = { body = { y = 0.18, w = 0.8, h = 0.62 }, head = { y = -0.1, size =
 -- What a plate marks at most; past it, the rest is left off. The trail's
 -- own caps are InkTrail's; a registered mark's (Plate.RegisterMark) is
 -- its `cap`, filled in here under its `count` as it registers.
-local CAP = { meetings = 150, flights = 40, dashes = 600, dungeons = 30, pins = 80, firsts = 60 }
+local CAP = { meetings = 150, flights = 40, dashes = 600, boats = 24, boatDashes = 360, dungeons = 30,
+    pins = 80, firsts = 60 }
 -- A point this far past the art's edge (px) is still on it; a piece of ink
 -- may reach `SPILL` px past it (onto the neat line), and is left off past
 -- that: the window cuts a pool its edge crosses, as the art is cut.
@@ -268,6 +303,12 @@ local EDGE, SPILL = 0.5, 2
 -- door ran into the marks).
 
 local Plate = {}
+local scaleRefresh = setmetatable({}, { __mode = "k" })
+ns.UI.Scale.OnChange(function()
+    for plate in pairs(scaleRefresh) do
+        if plate:IsVisible() then plate.RefreshTrace() end
+    end
+end)
 
 local function Clamp(v, lo, hi) return v < lo and lo or (v > hi and hi or v) end
 
@@ -306,9 +347,9 @@ local function Clamp(v, lo, hi) return v < lo and lo or (v > hi and hi or v) end
 --            (a feature's Mark.lua says its own).
 --   radius   the room the mark claims (Apart's r, Radius(kind)): about
 --            half its height, a px or two more.
---   halo     the size of the round paper laid under it (MARK.halo), so it
+--   halo     the size of the round paper laid under it, so it
 --            reads over the art; false where the shape lays its own paper
---            (on a dot of paper as a death's cross is: kit.halo).
+--            (on a dot of paper as a grave marker is: kit.Cartouche).
 --   hover    the size of its hover square (MARK.hover where nil).
 --   draw     function(kit, x, y, arg): the mark round x, y on the card,
 --            only through the kit (below), so it turns and is lit with
@@ -549,9 +590,10 @@ local function Pieces(road, w, out)
     local function When(s) return total > 0 and from + (to - from) * s / total or from end
     local piece, start, s = nil, 0, 0
     local function Close(at)
-        if piece and #piece >= 4 then
-            out[#out + 1] = { kind = "road", mapID = road.mapID, from = When(start), to = When(at), act = road.act,
-                levelFrom = road.levelFrom, levelTo = road.levelTo, pts = piece, of = road }
+        if piece and #piece >= 4 and at > start then
+            out[#out + 1] = { kind = "road", mapID = road.mapID, from = When(start), to = When(at),
+                levelFrom = road.levelFrom, levelTo = road.levelTo, pts = piece, of = road,
+                cutStart = road.cutStart or start > 0, cutEnd = road.cutEnd or at < total }
         end
         piece = nil
     end
@@ -559,18 +601,60 @@ local function Pieces(road, w, out)
         local x1, y1, x2, y2 = pts[k], pts[k + 1], pts[k + 2], pts[k + 3]
         local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
         local cx1, cy1, cx2, cy2, t0, t1 = Clip(x1, y1, x2, y2, w[1], w[2], w[3], w[4])
-        if cx1 then
-            if not piece then piece, start = { cx1, cy1 }, s + t0 * len end
-            piece[#piece + 1], piece[#piece + 2] = cx2, cy2
-            if t1 < 1 then Close(s + t1 * len) end
-        else
-            Close(s)
+        if len > 0 then
+            if cx1 and t1 > t0 then
+                if not piece then piece, start = { cx1, cy1 }, s + t0 * len end
+                piece[#piece + 1], piece[#piece + 2] = cx2, cy2
+                if t1 < 1 then Close(s + t1 * len) end
+            else
+                Close(s)
+            end
         end
         s = s + len
     end
     Close(s)
 end
 Plate.Pieces = Pieces
+
+-- A road's centreline can be inside the print even when a rail crosses
+-- its edge. Clip the visible ink instead of discarding the whole piece.
+-- Each clipped convex polygon fits one or more K.Quad primitives.
+local function CropRoadQuad(prim, box, draw)
+    local polygon = {
+        { prim.x1, prim.y1 }, { prim.x2, prim.y2 }, { prim.x3, prim.y3 }, { prim.x4, prim.y4 },
+    }
+    for side, boundary in ipairs(box) do
+        local axis = (side - 1) % 2 + 1
+        local sign = side <= 2 and 1 or -1
+        local clipped = {}
+        local prior = polygon[#polygon]
+        local before = sign * (prior[axis] - boundary)
+        for _, point in ipairs(polygon) do
+            local after = sign * (point[axis] - boundary)
+            if before * after < 0 then
+                local t = before / (before - after)
+                local crossing = { prior[1] + t * (point[1] - prior[1]), prior[2] + t * (point[2] - prior[2]) }
+                crossing[axis] = boundary
+                clipped[#clipped + 1] = crossing
+            end
+            if after >= 0 then clipped[#clipped + 1] = point end
+            prior, before = point, after
+        end
+        if #clipped < 3 then return false end
+        polygon = clipped
+    end
+
+    if not draw then return true end
+    local first = polygon[1]
+    for i = 2, #polygon - 1, 2 do
+        local a, b = polygon[i], polygon[i + 1]
+        local c = polygon[i + 2] or b
+        draw({ k = "q", layer = prim.layer, x1 = first[1], y1 = first[2], x2 = a[1], y2 = a[2],
+            x3 = b[1], y3 = b[2], x4 = c[1], y4 = c[2], r = prim.r, g = prim.g, b = prim.b, a = prim.a })
+    end
+    return true
+end
+Plate.CropRoadQuad = CropRoadQuad
 
 -- Whether a segment, a mark or a moment falls in the open entry's time:
 -- drawn, or else left off.
@@ -637,7 +721,7 @@ local function CompanyAccount(list, entry, fights)
     local held, seen = {}, {}
     for _, m in ipairs(list) do
         local key = m.mark or m.note or m.first
-        if m.kind == "session" and m.session then
+        if m.kind == "session" and m.session and m.guid then
             local s = m.session
             local seconds = m.seconds or ns.Sessions.Duration(s)
             local h = held[s]
@@ -646,12 +730,14 @@ local function CompanyAccount(list, entry, fights)
                 -- was settled.
                 local from = s.startedAt or m.t
                 if entry and entry.from and from < entry.from then from = entry.from end
-                h = { session = s, seconds = seconds, from = from }
+                h = { seconds = seconds, from = from, participants = {} }
                 held[s] = h
                 a.sessions[#a.sessions + 1] = h
             elseif seconds > h.seconds then
                 h.seconds = seconds
             end
+            -- Only people whose nearby observations placed them at this spot.
+            h.participants[m.guid] = true
             Widen(a, h.from, h.from + h.seconds, level, level)
         elseif key and not seen[key] then
             seen[key] = true
@@ -734,16 +820,17 @@ local function New(parent, slot)
     local backgroundPool = Pool("BORDER", 1, nil, content)
     local tilePool = Pool("BORDER", 2, nil, content)
     local exploredPool = Pool("BORDER", 3, nil, content)
+    local terrainPool = Pool("BORDER", 4, nil, content)
     -- The print's darkened edges, over the art and under all the ink;
     -- placed about the card's middle, not the picture's, so they stay at
     -- the neat line while a full page pans (VIGNETTE).
-    local vignettePool = Pool("BORDER", 4, function(t) t.anchorTo = nil end, content)
+    local vignettePool = Pool("BORDER", 5, function(t) t.anchorTo = nil end, content)
     plate.vignettes = vignettePool
     -- The trail: a pool of quads and one of discs for each of its layers
     -- (InkTrail's LAYER), quads and discs apart, so a texture is always the
     -- one thing.
     local trailQuads, trailDiscs, trailPools = {}, {}, {}
-    for _, name in ipairs({ "wash", "halo", "road", "dab", "rim", "spatter", "nib" }) do
+    for _, name in ipairs({ "wash", "halo", "road", "dab", "rim", "spatter", "nib", "direction" }) do
         local sublevel = Trail.LAYER[name]
         trailQuads[sublevel], trailDiscs[sublevel] = Pool("ARTWORK", sublevel, nil, content),
             Pool("ARTWORK", sublevel, nil, content)
@@ -757,6 +844,7 @@ local function New(parent, slot)
     local markHaloPool = Pool("ARTWORK", 7, nil, content)
     local markPool = Pool("OVERLAY", 0, nil, content)
     local markInnerPool = Pool("OVERLAY", 1, nil, content)
+    local iconPool = Pool("OVERLAY", 2, nil, content)
     -- Over the picture: the mat on the margin, the neat line, a lifted
     -- corner's shade, and the photo corners holding the card down. The
     -- shade lies over all that a pass lays over the picture (OVERLAY 4 and
@@ -767,6 +855,13 @@ local function New(parent, slot)
     local matGrainPool = Pool("BORDER", 0, nil, over)
     local edgePool = Pool("ARTWORK", 1, nil, over)
     local framePool = Pool("ARTWORK", 3, nil, over)
+    local atlasEdgePool = Pool("ARTWORK", 3, function(texture)
+        texture:SetTexture(Style.JOURNAL_ART.mapEdge)
+    end, over)
+    local photoEdgePool = Pool("ARTWORK", 3, function(texture)
+        texture:SetTexture(Style.JOURNAL_ART.photoRim)
+    end, over)
+    local photoMountPool = Pool("OVERLAY", 7, nil, over)
     local liftShadePool = Pool("OVERLAY", 5, nil, over)
     local cornerShadowPool = Pool("OVERLAY", 6, nil, over)
     local cornerPool = Pool("OVERLAY", 7, nil, over)
@@ -803,7 +898,8 @@ local function New(parent, slot)
     end
     local numberPool = TextPool(Style.FONT.tag)
 
-    -- A hover square passes a click on to the plate: a mark is part of it.
+    -- A hover square passes a click on to the plate unless its mark offers
+    -- its own action. The plate still handles a drag on that mark.
     -- `what` says what it is over (a registered kind, "person", "pin",
     -- "door", "flight", "cross", "pool"), kept on it with where it is on
     -- the card (`padAt`), so the pad finds the marks (plate:Marks).
@@ -825,7 +921,7 @@ local function New(parent, slot)
             -- mark it fell on: `spot`, which a registered mark's square carries
             -- and every other square, a pool's or a pin's, has nil.
             button:SetScript("OnMouseUp", function(self, which)
-                plate:Release(which)
+                plate:Release(which, self.action and self.action.press)
                 if which == "RightButton" then plate:Right(self.spot) end
             end)
             -- Over a mark the plate stays leaned in (ZOOM).
@@ -834,6 +930,7 @@ local function New(parent, slot)
             self[self.used] = button
         end
         button.tip, button.spot = tip, nil
+        button.action = nil
         button.what, button.padAt = what, { x, y }
         PlaceButton(button, x - size / 2, y - size / 2, size, size)
         button:Show()
@@ -842,6 +939,7 @@ local function New(parent, slot)
     function hoverPool:Finish()
         for i = self.used + 1, #self do
             self[i].tip, self[i].spot, self[i].what, self[i].padAt = nil, nil, nil, nil
+            self[i].action = nil
             self[i]:Hide()
         end
     end
@@ -892,9 +990,10 @@ local function New(parent, slot)
         if spec.new then spec.new(plate, overKit) end
     end
 
-    local TEXTURES = { gluePool, shadowPool, glossPool, corePool, backgroundPool, tilePool, exploredPool,
-        vignettePool, dashPool, edgePool, framePool, liftShadePool, washPool, pinPool, leaderPool,
-        markHaloPool, markPool, markInnerPool, cornerShadowPool, cornerPool, foldPool, matPool, matGrainPool }
+    local TEXTURES = { gluePool, shadowPool, glossPool, corePool, backgroundPool, tilePool, exploredPool, terrainPool,
+        vignettePool, dashPool, edgePool, framePool, atlasEdgePool, photoEdgePool, photoMountPool,
+        liftShadePool, washPool, pinPool, leaderPool,
+        markHaloPool, markPool, markInnerPool, iconPool, cornerShadowPool, cornerPool, foldPool, matPool, matGrainPool }
     for _, pool in ipairs(trailPools) do TEXTURES[#TEXTURES + 1] = pool end
     for _, pool in ipairs(overPools) do TEXTURES[#TEXTURES + 1] = pool end
     local ALL = { numberPool, hoverPool }
@@ -947,15 +1046,10 @@ local function New(parent, slot)
         return texture
     end
 
-    -- One of the trail's primitives (UI/Ink/Pen.lua) on `texture`. A quad
-    -- is flat ink with its corners on the card (K.Quad), or, where the
-    -- client cannot move corners, a turned rectangle along its middle line:
-    -- false then. A disc is the circle art, turned with its footprint.
-    local function DrawPrim(prim, texture)
-        if prim.k == "q" then
-            local light = Light((prim.x1 + prim.x2 + prim.x3 + prim.x4) / 4, (prim.y1 + prim.y2 + prim.y3 + prim.y4) / 4)
-            Fill(texture, prim.r * light, prim.g * light, prim.b * light, prim.a)
-            if Quad(texture, prim.x1, prim.y1, prim.x2, prim.y2, prim.x3, prim.y3, prim.x4, prim.y4) then return true end
+    local inkKit = { Light = Light, Quad = Quad, Place = Place }
+    local function DrawPrim(prim, texture, outing)
+        if Trail.PaintPrimitive(prim, texture, inkKit) then return true end
+        if not outing then
             -- From the middle of its start (upper and lower left) to the
             -- middle of its end, as wide as it is on average.
             local sx, sy = (prim.x1 + prim.x4) / 2, (prim.y1 + prim.y4) / 2
@@ -966,14 +1060,8 @@ local function New(parent, slot)
                 + math.sqrt((prim.x2 - prim.x3) ^ 2 + (prim.y2 - prim.y3) ^ 2)) / 2
             local mx, my = (sx + ex) / 2, (sy + ey) / 2
             Place(texture, mx - length / 2, my - width / 2, length, width, math.atan2(-dy, dx))
-            return false
         end
-        local light = Light(prim.x, prim.y)
-        -- Without the circle art a disc is a flat square, untinted.
-        texture:SetVertexColor(1, 1, 1, 1)
-        Style.Disc(texture, prim.r * light, prim.g * light, prim.b * light, prim.a)
-        Place(texture, prim.x - prim.rx, prim.y - prim.ry, 2 * prim.rx, 2 * prim.ry, -prim.th)
-        return true
+        return false
     end
 
     -- The core marks, each drawn round x, y with the pools given (ink, and
@@ -981,9 +1069,15 @@ local function New(parent, slot)
     -- with its registration at the foot of this file (Plate.RegisterMark).
     local SHAPES = {}
 
-    -- A death: a small cross on a dot of paper.
+    local function Icon(key, x, y, size, alpha)
+        return PaintIcon(iconPool, Place, key, x, y, size, Light(x, y), alpha)
+    end
+
+    -- Native map art where it reads at the existing size, and the diary's
+    -- engraved shapes where the client does not have the icon.
     function SHAPES.death(ink, _, x, y, halo)
-        if halo then Dot(halo, x, y, DEATH.dot, P, 0.85) end
+        if halo then Cartouche(Dot, halo, x, y, DEATH.dot, P) end
+        if Icon("death", x, y, DEATH.dot - 0.8) then return end
         Box(ink, x, y + 0.5, 1.8, 8, INK_STRONG, 1)
         Box(ink, x, y - 1.5, 5.5, 1.8, INK_STRONG, 1)
     end
@@ -991,6 +1085,7 @@ local function New(parent, slot)
     -- foot (never the posts and lintel, which read as a letter), as DOOR.
     function SHAPES.dungeon(ink, _, x, y)
         local d, B, D = MARK.door, DOOR.body, DOOR.head
+        if Icon("dungeon", x, y, d + 1) then return end
         Box(ink, x, y + d * B.y, d * B.w, d * B.h, INK_STRONG, 1)
         Dot(ink, x, y + d * D.y, d * D.size, INK_STRONG, 1)
     end
@@ -998,18 +1093,19 @@ local function New(parent, slot)
         Dot(ink, x, y, size or MARK.pin, Style.RUBRIC, 0.92)
     end
     function SHAPES.session(ink, inner, x, y)
+        if Icon("meeting", x, y, MARK.together) then return end
         Dot(ink, x, y, MARK.together, INK_STRONG, 0.95)
         Dot(inner, x, y, MARK.hole, P, 1)
     end
     function SHAPES.fight(ink, _, x, y)
-        local f = MARK.fight
-        Stroke(ink, x - f / 2, y - f / 2, x + f / 2, y + f / 2, 2, Style.ACCENT, 1)
-        Stroke(ink, x - f / 2, y + f / 2, x + f / 2, y - f / 2, 2, Style.ACCENT, 1)
+        if Icon("fight", x, y, MARK.fight + 2) then return end
+        CrossedSwords(Stroke, ink, x, y, MARK.fight, Style.ACCENT, 1)
     end
     -- A note: a slip, a little turned, its upper right corner folded down
     -- in paper where corners can move (no lines on it: they read as "8").
     function SHAPES.note(ink, inner, x, y)
         local w, h, f, t = MARK.note[1], MARK.note[2], MARK.fold, MARK.noteTurn
+        if Icon("note", x, y, h + 3) then return end
         Box(ink, x, y, w, h, INK, 0.95, t)
         -- The slip's own turn on the card, y down (Place turns it the
         -- other way on the screen, where y runs up).
@@ -1039,22 +1135,19 @@ local function New(parent, slot)
         Lozenge(inner, x, y, hw, hh, P, 0.95)
     end
     -- A person's page's own (MARK.dot, MARK.seen): a dot of ink, and the
-    -- rubric cross of where they were last seen.
+    -- sighting icon of where they were last seen.
     function SHAPES.dot(ink, _, x, y)
         Dot(ink, x, y, MARK.dot, INK_STRONG, 0.95)
     end
     function SHAPES.seen(ink, _, x, y)
+        if Icon("sighting", x, y, MARK.seen + 3) then return end
         local h = MARK.seen / 2
         Stroke(ink, x - h, y - h, x + h, y + h, MARK.seenWidth, Style.RUBRIC, 1)
         Stroke(ink, x - h, y + h, x + h, y - h, MARK.seenWidth, Style.RUBRIC, 1)
     end
     -- The paper round a mark, so it reads over the art.
-    local function Halo(x, y, size, round)
-        if round then
-            Dot(markHaloPool, x, y, size, P, MARK.halo)
-        else
-            Box(markHaloPool, x, y, size, size, P, MARK.halo * 0.8)
-        end
+    local function Halo(x, y, size)
+        Cartouche(Dot, markHaloPool, x, y, size, P)
     end
 
     -- What a registered mark draws with (Plate.RegisterMark's kit): the
@@ -1062,7 +1155,7 @@ local function New(parent, slot)
     -- the card.
     local kit = { ink = markPool, inner = markInnerPool, halo = markHaloPool, Dot = Dot, Box = Box, Stroke = Stroke,
         Quad = Quad, Place = Place, Fill = Fill, Light = Light, Clamp = Clamp, P = P,
-        INK_STRONG = INK_STRONG }
+        INK_STRONG = INK_STRONG, Cartouche = Halo, Icon = Icon }
 
     ----------------------------------------------------------------------
     -- The mount: the card's thickness and shadow, glue, a lifted corner,
@@ -1092,6 +1185,7 @@ local function New(parent, slot)
     -- slot's `height`, a stranger's glimpse: UI/Journal/PersonPlate.lua's
     -- LOOSE) stands that high all round, under any lifted corner.
     local function Height(x, y)
+        if plate.atlas then return 0 end
         local s = plate.slot
         local base = s.height or 0
         if not s.lift then return base end
@@ -1433,6 +1527,12 @@ local function New(parent, slot)
         local s = plate.slot
         local W, H = s.w, s.h
         local C = view.paper or P
+        -- Clipping is axis-aligned. The turned art needs room for its
+        -- four corners, while the mask follows the mount itself.
+        local a = math.abs(view.turn or 0)
+        local c, sn = math.cos(a), math.sin(a)
+        clip:SetSize(aw * c + ah * sn, aw * sn + ah * c)
+        if plate.atlas then return end
         for _, r in ipairs({ { 0, 0, W, ay }, { 0, ay + ah, W, H }, { 0, ay, ax, ay + ah }, { ax + aw, ay, W, ay + ah } }) do
             local mat = matPool:Next()
             Fill(mat, C[1], C[2], C[3], 1)
@@ -1446,9 +1546,6 @@ local function New(parent, slot)
                 Place(grain, r[1], r[2], r[3] - r[1], r[4] - r[2])
             end
         end
-        local a = math.abs(view.turn or 0)
-        local c, sn = math.cos(a), math.sin(a)
-        clip:SetSize(aw * c + ah * sn, aw * sn + ah * c)
     end
 
     -- The window of art into the art box (plain paper where there is none),
@@ -1490,10 +1587,15 @@ local function New(parent, slot)
     plate.canDesaturate = asked and type(desaturate) == "function"
     probe:Hide()
 
-    local function DrawArt(mapID, window, box)
+    local DrawTerrain = ns.UI.MapArt.TerrainPrinter(content, function(mask, x, y, w, h)
+        mask.anchorTo = pivot
+        Place(mask, x, y, w, h)
+    end, terrainPool, K, PLATE.tint)
+
+    local function DrawArt(mapID, window, box, treatment, terrain)
         local s = plate.slot
         local ax, ay, aw, ah = s.pad, s.pad, s.w - 2 * s.pad, s.h - 2 * s.pad
-        PrintFrame(ax, ay, ax + aw, ay + ah)
+        if not plate.atlas then PrintFrame(ax, ay, ax + aw, ay + ah) end
         Mat(ax, ay, aw, ah)
         if not view.flat then Vignette(ax, ay, aw, ah) end
         -- The window's art may reach past the art box (`box`, a full page
@@ -1520,15 +1622,27 @@ local function New(parent, slot)
         -- Printed, not shown: drawn part way to grey and toned, or toned
         -- harder where the client cannot desaturate (PLATE).
         local grey = plate.canDesaturate
+        local art, sample
+        if treatment then
+            art = {}
+            sample = function(piece, file, x0, y0, x1, y1, u0, u1, v0, v1, light, tint, explored)
+                art[#art + 1] = { texture = piece, file = file, x0 = x0, y0 = y0, x1 = x1, y1 = y1,
+                    u0 = u0, u1 = u1, v0 = v0, v1 = v1, light = light, tint = tint, explored = explored }
+            end
+        end
         if layer then
-            tiles, explored = ns.UI.MapArt.Print(layer, pieces, { wx0 * LW, wy0 * LH, wx1 * LW, wy1 * LH }, ax, ay, aw,
-                grey and PLATE.tint or PLATE.plain, K, tilePool, exploredPool, box ~= nil)
+            local artWindow = { wx0 * LW, wy0 * LH, wx1 * LW, wy1 * LH }
+            tiles, explored = ns.UI.MapArt.Print(layer, pieces, artWindow, ax, ay, aw,
+                grey and PLATE.tint or PLATE.plain, K, tilePool, exploredPool, box ~= nil, sample)
             for _, pool in ipairs({ tilePool, exploredPool }) do
                 for i = 1, pool.used do
                     local piece = pool[i]
-                    if grey then piece:SetDesaturation(PLATE.desaturate) end
+                    if grey then piece:SetDesaturation(treatment and 0 or PLATE.desaturate) end
                 end
             end
+            DrawTerrain(mapID, layer, terrain, artWindow, ax, ay, aw)
+        else
+            DrawTerrain()
         end
         plate.toned = grey and "desaturated" or "tinted"
         plate.tileCount, plate.exploredCount = tiles, explored
@@ -1546,7 +1660,196 @@ local function New(parent, slot)
         end
         plate.At, plate.fullW, plate.fullH = At, sx, sy
         plate.box = { ax, ay, ax + aw, ay + ah }
-        return At, sx, sy
+        return At, sx, sy, art
+    end
+
+    -- The location washes follow the cropped illustration and settle with
+    -- it while the reader looks closer. Keep the reprint in the map's layers,
+    -- beneath the vignette and the road ink.
+    local heatKit = {
+        Pool = function(_, sublevel) return Pool("BORDER", sublevel + 4, nil, content) end,
+        Split = function(x0, y0, x1, y1, draw) Split(x0, y0, x1, y1, draw, true) end,
+        Bend = Bend,
+    }
+    local function DrawCartography(data, window, style, art)
+        if not data then
+            if plate.cartography then plate.cartography:Clear() end
+            return
+        end
+        plate.cartography = plate.cartography or Cartography.Paint.New(heatKit)
+        local x, y, r, b = unpack(plate.box)
+        ns.UI.YourDiary.RouteMap.PrintOutingHeat(data, plate.cartography, window,
+            { x = x, y = y, w = r - x, h = b - y }, style, art)
+    end
+
+    -- A shaped preview yields to the rectangle if trimming a corner would
+    -- cut one of the planned moments or a mouse/controller target.
+    local function PreviewOutline(shape, bounds, pad, w, h)
+        local outline = Atlas.Outline(shape, pad, pad, w, h)
+        local function Fits(x0, y0, x1, y1)
+            -- Give a route segment or a single point enough width for the
+            -- edge intersection check, too.
+            local inset = 0.01
+            if x1 - x0 <= 2 * inset then x0, x1 = x0 - 2 * inset, x1 + 2 * inset end
+            if y1 - y0 <= 2 * inset then y0, y1 = y0 - 2 * inset, y1 + 2 * inset end
+            if not (Atlas.Contains(outline, x0, y0) and Atlas.Contains(outline, x0, y1)
+                and Atlas.Contains(outline, x1, y0) and Atlas.Contains(outline, x1, y1)) then return false end
+            -- A concave outline can cross a box even with its corners inside.
+            for i, a in ipairs(outline) do
+                local b = outline[i % #outline + 1]
+                if Clip(a[1], a[2], b[1], b[2], x0 + inset, y0 + inset, x1 - inset, y1 - inset) then
+                    return false
+                end
+            end
+            return true
+        end
+        local x0, y0 = plate.At(bounds.x0, bounds.y0, true)
+        local x1, y1 = plate.At(bounds.x1, bounds.y1, true)
+        if not Fits(x0, y0, x1, y1) then return end
+        local a = math.abs(view.turn or 0)
+        local c, sn = math.cos(a), math.sin(a)
+        local function FitsButton(button)
+            local at = button.padAt
+            if not (at and button:IsShown()) then return true end
+            local rx, ry = button:GetWidth() / 2, button:GetHeight() / 2
+            -- Buttons stay screen-aligned while their centres turn with the print.
+            rx, ry = rx * c + ry * sn, rx * sn + ry * c
+            local l, t = math.max(pad, at[1] - rx), math.max(pad, at[2] - ry)
+            local r, b = math.min(pad + w, at[1] + rx), math.min(pad + h, at[2] + ry)
+            return l > r or t > b or Fits(l, t, r, b)
+        end
+        for i = 1, hoverPool.used do if not FitsButton(hoverPool[i]) then return end end
+        for _, button in ipairs(plate.overButtons) do if not FitsButton(button) then return end end
+        return outline
+    end
+
+    local function MaskTexture(texture)
+        local mask = plate.atlasMask
+        local masked = plate.outline ~= nil
+        if masked == (texture.atlasMasked == true) then return end
+        if masked then texture:AddMaskTexture(mask) else texture:RemoveMaskTexture(mask) end
+        texture.atlasMasked = masked
+    end
+
+    -- The diagonal of a pocket rests on the stock outside the nearest cut,
+    -- so even a deeply cropped corner keeps the map ink visible.
+    local function PhotoPocket(outline, x, y, dx, dy)
+        local cut = math.huge
+        for _, point in ipairs(outline) do
+            cut = math.min(cut, (point[1] - x) * dx + (point[2] - y) * dy)
+        end
+        local size = cut + 10
+        if size > 40 then return end
+        local corner = photoMountPool:Next()
+        corner:SetTexture(Style.JOURNAL_ART.photoCorner)
+        corner:SetVertexColor(1, 1, 1, 1)
+        corner:SetTexCoord(dx == 1 and 0 or 1, dx == 1 and 1 or 0,
+            dy == 1 and 0 or 1, dy == 1 and 1 or 0)
+        Place(corner, x + (dx == 1 and -6 or 6 - size),
+            y + (dy == 1 and -6 or 6 - size), size, size)
+        return true
+    end
+
+    local function PhotoTape(outline, along, width, angle, leftEdge)
+        local height = 10
+        local halfW = width / 2 + height * math.abs(math.sin(angle)) / 2
+        local halfH = height / 2 + width * math.abs(math.sin(angle)) / 2
+        local edge = math.huge
+        local u, v = 1, 2
+        if leftEdge then u, v = 2, 1 end
+        -- Measure along the edge, then inward. Use the shallowest point
+        -- under the whole strip, so a deckled dip cannot bring it over the ink.
+        for i, a in ipairs(outline) do
+            local b = outline[i % #outline + 1]
+            local lo = math.max(along - halfW, math.min(a[u], b[u]))
+            local hi = math.min(along + halfW, math.max(a[u], b[u]))
+            if lo <= hi and a[u] ~= b[u] then
+                local slope = (b[v] - a[v]) / (b[u] - a[u])
+                edge = math.min(edge, a[v] + slope * (lo - a[u]), a[v] + slope * (hi - a[u]))
+            end
+        end
+        if edge == math.huge then return end
+        local tape = photoMountPool:Next()
+        tape:SetTexture(Style.JOURNAL_ART.photoTape)
+        tape:SetVertexColor(0.90, 0.83, 0.73, 0.94)
+        tape:SetTexCoord(0, 1, 0, 1)
+        local across = edge - halfH + 0.75
+        local x, y = along, across
+        if leftEdge then x, y, angle = across, along, -math.pi / 2 - angle end
+        Place(tape, x - width / 2, y - height / 2, width, height, angle)
+    end
+
+    local function DrawPhoto(outline, pad, w, h)
+        if not view.flat then Atlas.DrawShadow(shadowPool, Quad, outline) end
+        Atlas.Draw(photoEdgePool, Quad, outline, Atlas.photoEdge)
+        local left = (plate.slot.t or 0) <= 0
+        local portrait = h > w * 1.12
+        local held = false
+        if not plate.slot.tapedPrint and (plate.slot.light or portrait) then
+            held = PhotoPocket(outline, left and pad or pad + w, pad, left and 1 or -1, 1)
+            if held and portrait then
+                PhotoPocket(outline, left and pad + w or pad, pad + h, left and -1 or 1, -1)
+            end
+        end
+        if not held then
+            -- Loose strips sit a little off-centre and turn independently
+            -- of the print. Their span stays short on wide panoramas.
+            local angle = view.flat and 0 or (left and 0.11 or -0.085)
+            if plate.slot.tapeLeft then
+                PhotoTape(outline, pad + h * 0.63, Clamp(h * 0.22, 24, 40), angle, true)
+            else
+                PhotoTape(outline, pad + w * (left and 0.31 or 0.70), Clamp(w * 0.13, 26, 48), angle)
+            end
+        end
+        local counts = plate.counts
+        counts.photoEdge, counts.photoShadow, counts.photoMounts = photoEdgePool.used, shadowPool.used, photoMountPool.used
+    end
+
+    local function DrawAtlas(bounds)
+        local s = plate.slot
+        local pad, w, h = s.pad, s.w - 2 * s.pad, s.h - 2 * s.pad
+        local vertices = view.canBend and probe.SetVertexOffset
+        plate.outline = nil
+        if plate.atlas and bounds and bounds.x0 and vertices and content.CreateMaskTexture and probe.AddMaskTexture
+                and probe.RemoveMaskTexture and probe.SetVertexOffset then
+            if not plate.atlasMask then
+                plate.atlasMask = content:CreateMaskTexture()
+                local ok, turn = pcall(function() return plate.atlasMask.SetRotation end)
+                plate.canTurnMask = ok and type(turn) == "function"
+            end
+            if view.turn == 0 or plate.canTurnMask then
+                local shapes = s.shape and { s.shape, Atlas.worn } or Atlas.Shapes(w, h, s.light)
+                for _, shape in ipairs(shapes) do
+                    local outline = PreviewOutline(shape, bounds, pad, w, h)
+                    if outline then
+                        local mask = plate.atlasMask
+                        mask:SetTexture(shape.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                        -- The clip is the rotated bounding box, not the mask.
+                        mask:SetPoint("CENTER", clip, "CENTER")
+                        mask:SetSize(w, h)
+                        if plate.canTurnMask then mask:SetRotation(view.turn) end
+                        plate.outline = outline
+                        break
+                    end
+                end
+            end
+        end
+        if plate.atlasMask then
+            plate.atlasMask:SetShown(plate.outline ~= nil)
+            for _, pool in ipairs(TEXTURES) do
+                for i = 1, pool.used do
+                    local texture = pool[i]
+                    if texture:GetParent() == content then MaskTexture(texture) end
+                end
+            end
+        end
+        if not plate.atlas then return end
+        if vertices then
+            local outline = plate.outline or Atlas.Outline(nil, pad, pad, w, h)
+            if plate.photo then DrawPhoto(outline, pad, w, h) else Atlas.Draw(atlasEdgePool, Quad, outline) end
+        else
+            PrintFrame(pad, pad, pad + w, pad + h)
+        end
     end
 
     ----------------------------------------------------------------------
@@ -1619,24 +1922,13 @@ local function New(parent, slot)
         return Text.StopKind(seg) or "stayed"
     end
 
-    -- The open entry's trail (UI/Ink/Trail.lua) from the stops in the window
-    -- and the pieces of its roads, each primitive from its layer's pool;
-    -- then a death's cross beside a pool, at its upper left, outside its
-    -- footprint. Returns the pools, longest first.
-    local function DrawTrail(sheet, entry, At, fullW, fullH, pxPerYard, opts)
-        local window = plate.window
-        local stops, roads = {}, {}
-        for _, seg in ipairs(sheet.stops) do
-            if During(seg.from, seg.to, entry) and At(seg.x, seg.y) then stops[#stops + 1] = seg end
-        end
-        for _, road in ipairs(sheet.roads) do
-            if During(road.from, road.to, entry) then Pieces(road, window, roads) end
-        end
-
-        local box = { at = function(x, y) return At(x, y) end, fullW = fullW, fullH = fullH, pxPerYard = pxPerYard }
-        local prims, built, pools = Trail.Build({ stops = stops, roads = roads }, box,
-            { points = ns.Journey.Points, kind = KindOf, cap = opts.cap })
-        -- Ink the window's edge would cut is left off (SPILL).
+    local trace
+    local function DrawTrace(pixelsPerUnit)
+        trace.opts.pixelsPerUnit = pixelsPerUnit
+        trace.weight = Trail.RoadWeight(pixelsPerUnit, trace.opts.route)
+        local prims, built, pools = Trail.Build(trace.sheet, trace.box, trace.opts)
+        -- Keep a small allowance onto the neat line. A road crossing it
+        -- is clipped exactly; pool dabs still use their normal allowance.
         local b = plate.box
         local function Inside(prim)
             local x0, y0, x1, y1
@@ -1650,15 +1942,81 @@ local function New(parent, slot)
             return x0 >= b[1] - SPILL and y0 >= b[2] - SPILL and x1 <= b[3] + SPILL and y1 <= b[4] + SPILL
         end
         local fallback, cut = 0, 0
+        local function Paint(prim)
+            local pool = (prim.k == "q" and trailQuads or trailDiscs)[prim.layer]
+            local texture = pool:Next()
+            if not DrawPrim(prim, texture, trace.opts.route) then
+                if trace.opts.route then texture:Hide(); return end
+                fallback = fallback + 1
+            end
+            MaskTexture(texture)
+        end
+        for _, pool in ipairs(trailPools) do pool:Begin() end
         for _, prim in ipairs(prims) do
             if Inside(prim) then
-                local pool = (prim.k == "q" and trailQuads or trailDiscs)[prim.layer]
-                if not DrawPrim(prim, pool:Next()) then fallback = fallback + 1 end
+                Paint(prim)
             else
-                cut = cut + 1
+                local drawn = false
+                if prim.part == "road" and prim.k == "q" then
+                    if plate.canBend then
+                        drawn = CropRoadQuad(prim, b, Paint)
+                    elseif not trace.opts.route and CropRoadQuad(prim, b) then
+                        -- The rectangle fallback needs the original rails
+                        -- to recover the pen angle. Its frame clips the ends.
+                        Paint(prim)
+                        drawn = true
+                    end
+                end
+                if not drawn then cut = cut + 1 end
             end
         end
 
+        for _, pool in ipairs(trailPools) do pool:Finish() end
+        local counts = plate.counts
+        for _, key in ipairs({ "quads", "dots", "dabs", "pools", "droplets", "stops", "roads", "step", "arrows" }) do
+            counts[key] = built[key]
+        end
+        counts.areas, counts.fallback, counts.cut = #pools, fallback, cut
+        plate.prims = prims
+        return pools
+    end
+
+    local function CountTextures()
+        local textures = plate.cartography and plate.cartography.active or 0
+        for _, pool in ipairs(TEXTURES) do textures = textures + pool.used end
+        plate.counts.textures = textures
+    end
+
+    local function RefreshTrace()
+        if not trace or not trace.sheet.roads[1] then return end
+        local pixels = ns.UI.Scale.PixelsPerUnit(S)
+        if trace.weight == Trail.RoadWeight(pixels, trace.opts.route) then return end
+        DrawTrace(pixels)
+        CountTextures()
+    end
+    scaleRefresh[plate] = true
+    plate.RefreshTrace = RefreshTrace
+    view:HookScript("OnShow", RefreshTrace)
+
+    -- The open entry's road and stops, followed by the death crosses
+    -- beside pools. Scale changes need redraw only the ink textures.
+    local function DrawTrail(sheet, entry, At, fullW, fullH, pxPerYard, opts)
+        local stops, roads = {}, {}
+        for _, seg in ipairs(sheet.stops) do
+            if During(seg.from, seg.to, entry) and At(seg.x, seg.y) then stops[#stops + 1] = seg end
+        end
+        for _, road in ipairs(sheet.roads) do
+            if During(road.from, road.to, entry) then
+                local visible = not entry and road or ns.Journey.RoadWithin(road, entry.from, entry.to)
+                if visible then Pieces(visible, plate.window, roads) end
+            end
+        end
+        trace = {
+            sheet = { stops = stops, roads = roads },
+            box = { at = At, fullW = fullW, fullH = fullH, pxPerYard = pxPerYard },
+            opts = { points = ns.Journey.Points, kind = KindOf, cap = opts.cap, route = opts.route },
+        }
+        local pools = DrawTrace(ns.UI.Scale.PixelsPerUnit(S))
         local D = 0.7071
         for _, pool in ipairs(pools) do
             local e = pool.e
@@ -1671,13 +2029,7 @@ local function New(parent, slot)
             end
         end
 
-        local counts = plate.counts
-        for _, key in ipairs({ "quads", "dots", "dabs", "pools", "droplets", "stops", "roads", "step" }) do
-            counts[key] = built[key]
-        end
-        counts.areas, counts.fallback, counts.cut = #pools, fallback, cut
-        -- For the tests: the pools and the primitives drawn.
-        plate.pools, plate.areas, plate.prims = pools, pools, prims
+        plate.pools, plate.areas = pools, pools
         return pools
     end
 
@@ -1764,9 +2116,11 @@ local function New(parent, slot)
                 x, y = Apart(x, y, FLIGHT.ring / 2 + 1)
                 node.x, node.y = x, y
                 rings = rings + 1
-                Halo(x, y, FLIGHT.ring + 4, true)
-                Dot(markPool, x, y, FLIGHT.ring, Style.ACCENT, 0.95)
-                Dot(markInnerPool, x, y, FLIGHT.ring - 4, P, 1)
+                Halo(x, y, FLIGHT.ring + 4)
+                if not Icon("flight", x, y, FLIGHT.ring + 2) then
+                    Dot(markPool, x, y, FLIGHT.ring, Style.ACCENT, 0.95)
+                    Dot(markInnerPool, x, y, FLIGHT.ring - 4, P, 1)
+                end
                 local segs = node.flights
                 hoverPool:Next(x, y, function() return Tip(Text.Flights(FlightAccount(segs, mapID), now)) end,
                     nil, "flight")
@@ -1834,6 +2188,95 @@ local function New(parent, slot)
         plate.counts.flights, plate.counts.flightNodes, plate.counts.dashes = shown, rings, dashes
     end
 
+    local function DrawBoats(boats, mapID, At, entry, now, fullW, fullH)
+        local nodes, step = {}, BOAT.dash + BOAT.gap
+        local window = plate.window
+        local seen, dashes, shown = 0, 0, 0
+
+        -- Keep the dash phase through bends and the part of the track
+        -- outside the window. A separate observed stretch starts afresh.
+        local function Track(packed)
+            local points = ns.Journey.Points({ pts = packed })
+            local travelled = 0
+            for i = 1, #points - 3, 2 do
+                if dashes >= CAP.boatDashes then return end
+                local x1, y1, x2, y2 = points[i], points[i + 1], points[i + 2], points[i + 3]
+                local dx, dy = x2 - x1, y2 - y1
+                local length = math.sqrt((dx * fullW) ^ 2 + (dy * fullH) ^ 2)
+                if length > 0 then
+                    local ax, _, _, _, t0, t1 = Clip(x1, y1, x2, y2, window[1], window[2], window[3], window[4])
+                    if ax then
+                        local first, last = t0 * length, t1 * length
+                        local dash = first - ((travelled + first) % step)
+                        while dash < last and dashes < CAP.boatDashes do
+                            local a, b = math.max(first, dash) / length, math.min(last, dash + BOAT.dash) / length
+                            if b > a then
+                                local sx, sy = At(x1 + a * dx, y1 + a * dy, true)
+                                local ex, ey = At(x1 + b * dx, y1 + b * dy, true)
+                                if Stroke(dashPool, sx, sy, ex, ey, BOAT.width, BOAT.ink, BOAT.alpha) then
+                                    dashes = dashes + 1
+                                end
+                            end
+                            dash = dash + step
+                        end
+                    end
+                    travelled = travelled + length
+                end
+            end
+        end
+
+        local function Dock(seg, departing, mx, my)
+            local x, y = At(mx, my)
+            if not x then return false end
+            local ending = { seg = seg, departing = departing }
+            for _, node in ipairs(nodes) do
+                if (x - node.x) ^ 2 + (y - node.y) ^ 2 <= BOAT.radius ^ 2 then
+                    node.ends[#node.ends + 1] = ending
+                    return true
+                end
+            end
+            nodes[#nodes + 1] = { x = x, y = y, ends = { ending } }
+            return true
+        end
+
+        for _, seg in ipairs(boats or {}) do
+            if seen >= CAP.boats then break end
+            local from, to = During(seg.from, nil, entry), During(seg.to, nil, entry)
+            if from or to then
+                seen = seen + 1
+                local departure, arrival
+                local before = dashes
+                if from and seg.mapID1 == mapID then
+                    departure = Dock(seg, true, seg.x1, seg.y1)
+                    if to and seg.pts1 then Track(seg.pts1) end
+                end
+                if to and seg.mapID2 == mapID then
+                    arrival = Dock(seg, false, seg.x2, seg.y2)
+                    if from and seg.pts2 then Track(seg.pts2) end
+                end
+                if departure or arrival or dashes > before then shown = shown + 1 end
+            end
+        end
+        for _, node in ipairs(nodes) do
+            local x, y = Apart(node.x, node.y, BOAT.radius)
+            Halo(x, y, 2 * BOAT.radius + 3)
+            if not Icon("boat", x, y, 2 * BOAT.radius + 1) then
+                local function Ink(x1, y1, x2, y2)
+                    Stroke(markPool, x + x1, y + y1, x + x2, y + y2, 1.4, BOAT.ink, 1)
+                end
+                Ink(-5, 0, 5, 0)
+                Ink(-5, 0, -3, 3)
+                Ink(-3, 3, 3, 3)
+                Ink(3, 3, 5, 0)
+                Ink(0, 0, 0, -5)
+                Ink(0, -5, 3, -1)
+            end
+            local ends = node.ends
+            hoverPool:Next(x, y, function() return Tip(Text.Boats(ends, now)) end, nil, "boat")
+        end
+        plate.counts.boats, plate.counts.boatNodes, plate.counts.boatDashes = shown, #nodes, dashes
+    end
+
     -- A page point for a point of the card: through the card's turn, from
     -- its middle on the page.
     local function OnPage(x, y)
@@ -1843,6 +2286,26 @@ local function New(parent, slot)
     end
     plate.SheetToPage = function(_, x, y) return OnPage(x, y) end
 
+    -- A turned picture's clip and its upright sheet still take the mouse
+    -- in rectangles. Include mark buttons, whose boxes can protrude from
+    -- the art, when checking the gap between two neighboring prints.
+    function plate:PhotoHitSpan()
+        local s = self.slot
+        local half = math.max(s.h, clip:GetHeight()) / 2
+        local middle = s.y + s.h / 2
+        local top, bottom = middle - half, middle + half
+        local function Include(button)
+            local at = button.padAt
+            if not (at and button:IsShown()) then return end
+            local _, y = OnPage(at[1], at[2])
+            local halfH = button:GetHeight() / 2
+            top, bottom = math.min(top, y - halfH), math.max(bottom, y + halfH)
+        end
+        for i = 1, hoverPool.used do Include(hoverPool[i]) end
+        for _, button in ipairs(self.overButtons) do Include(button) end
+        return top, bottom
+    end
+
     ----------------------------------------------------------------------
     -- Drawing
 
@@ -1851,25 +2314,22 @@ local function New(parent, slot)
     local function Radius(kind)
         local mark = MARKS[kind]
         if mark and mark.radius then return mark.radius end
-        if kind == "fight" then return MARK.fight / 2 + 1 end
-        if kind == "note" then return MARK.note[2] / 2 + 1 end
-        if kind == "first" then return MARK.first[2] / 2 + 1 end
-        if kind == "dungeon" then return MARK.door / 2 + 1 end
+        if kind == "fight" then return MARK.fight / math.sqrt(2) + 1 end
+        if kind == "note" then return MARK.note[2] / 2 + 3 end
+        if kind == "first" then return (MARK.first[2] + 5) / 2 end
+        if kind == "dungeon" then return (MARK.door + 5) / 2 end
         if kind == "dot" then return MARK.dot / 2 + 1 end
         if kind == "seen" then return MARK.seen / 2 + 1 end
-        return MARK.together / 2 + 1
+        return (MARK.together + 4) / 2
     end
 
     -- A level's pin at x, y: a disc as wide as its number, the number on
     -- it, stepped clear of the marks already down, on a wash of paper. The
     -- level reached in rubric, its number light; where the level began
     -- (`start`) ink round paper, its number in ink. Returns where it went.
-    local function Pin(pin, x, y, now, start)
-        local number = numberPool:Next()
-        number:SetText(tostring(pin.level))
-        local size = math.max(MARK.pin, Width(number) + MARK.pinPad)
-        x, y = Apart(x, y, size / 2)
-        Dot(washPool, x, y, size + 4, P, MARK.halo)
+    local function Pin(pin, x, y, now, start, number, size)
+        x, y = Apart(x, y, size / 2 + 2)
+        Cartouche(Dot, washPool, x, y, size + 4, P)
         local text = Style.TAG_TEXT
         if start then
             Dot(pinPool, x, y, size, INK_STRONG, 0.92)
@@ -1880,8 +2340,9 @@ local function New(parent, slot)
         end
         number:SetTextColor(text[1], text[2], text[3])
         PlaceText(number, x, y, "CENTER")
-        hoverPool:Next(x, y, function() return Tip(Text.Pin(pin, now)) end, nil, "pin")
-        return x, y
+        local button = hoverPool:Next(x, y, function() return Tip(Text.Pin(pin, now)) end,
+            math.max(MARK.hover, size + 2), "pin")
+        return x, y, button
     end
 
     -- A meeting's or a first sighting's tooltip: a title and its lines; a
@@ -1902,13 +2363,14 @@ local function New(parent, slot)
     -- notes' leaders.
     local PEOPLE = { session = true, fight = true, note = true, first = true, dot = true, seen = true }
 
-    local function DrawMoments(sheet, moments, mapID, At, pools, entry, now, fights)
+    local function DrawMoments(sheet, moments, mapID, At, pools, entry, now, fights, opts)
         local counts = plate.counts
         local where, people = {}, {}
         plate.where, plate.people = where, people
         local here = {}
         for _, m in ipairs(moments or {}) do
-            if m.mapID == mapID and During(m.t, m.t, entry) then
+            local inScope = (m.contextOnly and opts.route) or During(m.t, m.t, entry)
+            if m.mapID == mapID and (opts.showContext or not m.contextOnly) and inScope then
                 local x, y = At(m.x, m.y)
                 if x then here[#here + 1] = { m = m, x = x, y = y } end
             end
@@ -1937,19 +2399,24 @@ local function New(parent, slot)
                         end
                     end
                     if not into and #doorsAt < CAP.dungeons then
-                        into = { x = h.x, y = h.y, name = seg.name, segs = {} }
+                        into = { x = h.x, y = h.y, name = seg.name, segs = {}, moments = {} }
                         doorsAt[#doorsAt + 1] = into
                     end
-                    if into then into.segs[#into.segs + 1] = seg end
+                    if into then
+                        into.segs[#into.segs + 1] = seg
+                        into.moments[#into.moments + 1] = h.m
+                    end
                 end
             end
             for _, d in ipairs(doorsAt) do
                 doors = doors + 1
                 local segs = d.segs
                 local x, y = Apart(d.x, d.y, Radius("dungeon"))
-                Halo(x, y, MARK.door + 5, true)
+                Halo(x, y, MARK.door + 5)
                 SHAPES.dungeon(markPool, markInnerPool, x, y)
-                hoverPool:Next(x, y, function() return Tip(Text.Dungeon(DoorAccount(segs), now)) end, nil, "door")
+                local button = hoverPool:Next(x, y, function() return Tip(Text.Dungeon(DoorAccount(segs), now)) end,
+                    nil, "door")
+                if opts.markAction then button.action = opts.markAction(d.moments) end
             end
 
             -- The levels reached in its time (the entry's own, and in a week
@@ -1969,13 +2436,17 @@ local function New(parent, slot)
                 local start = inside and entry and entry.kind == "level"
                 if x and (inside or out) and pins < CAP.pins then
                     pins = pins + 1
+                    local number = numberPool:Next()
+                    number:SetText(tostring(pin.level))
+                    local size = math.max(MARK.pin, Width(number) + MARK.pinPad)
+                    local radius = size / 2
                     local host
                     for _, pool in ipairs(pools) do
                         local e = pool.e
                         local dx, dy = x - e.x, y - e.y
                         local d = math.sqrt(dx * dx + dy * dy)
                         local edge = d < 0.5 and e.a1 or Trail.Extent(e, dx / d, dy / d)
-                        if pool.drawn and d < edge + MARK.pin / 2 + 2
+                        if pool.drawn and d < edge + radius + 2
                             and (not host or e.a1 * e.a2 > host.e.a1 * host.e.a2) then
                             host = pool
                         end
@@ -1987,13 +2458,24 @@ local function New(parent, slot)
                         if d < 1 then dx, dy, d = 1, -1, math.sqrt(2) end
                         dx, dy = dx / d, dy / d
                         local edge = Trail.Extent(e, dx, dy)
-                        local reach = edge + PIN.gap + MARK.pin / 2
+                        local reach = edge + PIN.gap + radius
                         x, y = e.x + dx * reach, e.y + dy * reach
-                        Stroke(leaderPool, e.x + dx * edge, e.y + dy * edge, x - dx * MARK.pin / 2,
-                            y - dy * MARK.pin / 2, PIN.leader, start and INK_STRONG or Style.RUBRIC, PIN.leaderAlpha)
                         moved = moved + 1
                     end
-                    x, y = Pin(pin, x, y, now, start)
+                    local button
+                    x, y, button = Pin(pin, x, y, now, start, number, size)
+                    if opts.markAction and pin.moment then button.action = opts.markAction({ pin.moment }) end
+                    if host then
+                        local e = host.e
+                        local dx, dy = x - e.x, y - e.y
+                        local d = math.sqrt(dx * dx + dy * dy)
+                        if d > radius then
+                            dx, dy = dx / d, dy / d
+                            local edge = Trail.Extent(e, dx, dy)
+                            Stroke(leaderPool, e.x + dx * edge, e.y + dy * edge, x - dx * radius,
+                                y - dy * radius, PIN.leader, start and INK_STRONG or Style.RUBRIC, PIN.leaderAlpha)
+                        end
+                    end
                     plate.pinMarks[#plate.pinMarks + 1] = { pin = pin, x = x, y = y, host = host, start = start }
                 end
             end
@@ -2043,11 +2525,11 @@ local function New(parent, slot)
                 local x, y = Apart(c.x, c.y, Radius(top.kind))
                 marks = marks + 1
                 if top.kind == "first" then
-                    Halo(x, y, MARK.first[2] + 5, true)
+                    Halo(x, y, MARK.first[2] + 5)
                 else
                     local size = top.kind == "note" and 14 or top.kind == "dot" and MARK.dot + 1
                         or top.kind == "seen" and MARK.seen or MARK.together
-                    Halo(x, y, size + 4, true)
+                    Halo(x, y, size + 4)
                 end
                 SHAPES[top.kind](markPool, markInnerPool, x, y)
                 -- One account of all on it (Text.Company, 9 Nov 2026: the
@@ -2056,7 +2538,7 @@ local function New(parent, slot)
                 -- own words (`tip`), each in turn.
                 local own = top.tip ~= nil
                 local list = c.list
-                hoverPool:Next(x, y, function()
+                local button = hoverPool:Next(x, y, function()
                     if not own then return Tip(Text.Company(CompanyAccount(list, entry, fights), now)) end
                     local tip = Tip(MomentTip(top, entry, now, fights)) or {}
                     for k = 2, #what do
@@ -2066,6 +2548,7 @@ local function New(parent, slot)
                     end
                     return #tip > 0 and tip or nil
                 end, nil, "person")
+                if opts.markAction then button.action = opts.markAction(list) end
                 local px, py = OnPage(x, y)
                 for _, m in ipairs(c.list) do
                     where[m] = { px, py, x = x, y = y }
@@ -2115,14 +2598,35 @@ local function New(parent, slot)
             local marks, hover = {}, spec.hover or MARK.hover
             if spec.keep then plate[spec.keep] = marks end
             for _, c in ipairs(Spots(spec.kind, spec.count and CAP[spec.count] or spec.cap or math.huge)) do
-                local x, y = Apart(c.x, c.y, Radius(spec.kind))
-                if spec.halo then Halo(x, y, spec.halo, true) end
+                local x, y = Apart(c.x, c.y, math.max(Radius(spec.kind), (spec.halo or 0) / 2))
+                if spec.halo then Halo(x, y, spec.halo) end
                 local arg = spec.arg and spec.arg(c.list) or nil
                 spec.draw(kit, x, y, arg)
                 local words = spec.tips and function() return Tip(spec.tips(c.list, now)) end
                     or spec.tip and Tell(c.list, spec.tip) or nil
-                hoverPool:Next(x, y, words, hover, spec.kind).spot =
-                    { kind = spec.kind, list = c.list }
+                local action = opts.markAction and opts.markAction(c.list)
+                if not opts.markAction and spec.action then
+                    if opts.selected then
+                        for _, moment in ipairs(c.list) do
+                            if moment == opts.selected then
+                                action = spec.action({ moment }, opts)
+                                break
+                            end
+                        end
+                    end
+                    action = action or spec.action(c.list, opts)
+                end
+                if action and action.hint and words then
+                    local describe = words
+                    words = function()
+                        local tip = describe()
+                        if tip then tip[#tip + 1] = { action.hint, 1, 1, 1, true } end
+                        return tip
+                    end
+                end
+                local button = hoverPool:Next(x, y, words, hover, spec.kind)
+                button.spot = { kind = spec.kind, list = c.list }
+                button.action = action
                 local px, py = OnPage(x, y)
                 marks[#marks + 1] = { x = x, y = y, list = c.list, at = { px, py }, arg = arg }
                 if spec.join then
@@ -2171,9 +2675,18 @@ local function New(parent, slot)
     local DrawRing
 
     -- Where it is glued: one of the page's slots.
-    function plate:SetSlot(s)
-        self.slot = s
-        K.Mount(s.x, s.y, s.w, s.h, -math.rad(s.t or 0))
+    function plate:SetSlot(s, atlas, photo)
+        -- Take the old clipped map off the page before moving its mount.
+        -- A redraw in the same slot (such as zooming the full map) stays visible.
+        if (self.slot ~= s or self.atlas ~= atlas or self.photo ~= photo) and self:IsShown() then self:Hide() end
+        self.slot, self.atlas, self.photo = s, atlas, photo
+        -- Only the stock and its fastener need to sit over the next print.
+        local frontPrint = photo and s.frontPrint or false
+        if self.frontPrint ~= frontPrint then
+            self.frontPrint = frontPrint
+            over:SetFrameLevel(S:GetFrameLevel() + (self.frontPrint and 7 or 6))
+        end
+        K.Mount(s.x, s.y, s.w, s.h, atlas and not photo and 0 or -math.rad(s.t or 0))
     end
 
     -- Draws `window` ({ x0, y0, x1, y1 }, 0..1 of the map, Plate.Window) of
@@ -2183,6 +2696,26 @@ local function New(parent, slot)
     -- share of the caps, Plate.Share), fights (Journey.FightIndex, built
     -- once), witnesses (Journey.WitnessIndex, built once), box (the full
     -- page's art box).
+    local function DrawRoadEnds(roads, At)
+        if #roads == 0 then return end
+        local first = ns.Journey.Points(roads[1])
+        local last = ns.Journey.Points(roads[#roads])
+        local sx, sy = At(first[1], first[2])
+        local ex, ey = At(last[#last - 1], last[#last])
+        local function Mark(x, y, open, title, kind)
+            Cartouche(Dot, pinPool, x, y, 12, P)
+            Lozenge(pinPool, x, y, 3.5, 4.5, open and INK_STRONG or Style.RUBRIC, 1)
+            if open then Lozenge(pinPool, x, y, 1.5, 2, P, 1) end
+            hoverPool:Next(x, y, function() return { { title } } end, MARK.hover, kind)
+        end
+        if sx and ex and math.abs(sx - ex) < 5 and math.abs(sy - ey) < 5 then
+            Mark(ex, ey, true, L["Start and end of this road"], "road-ends")
+            return
+        end
+        if sx then Mark(sx, sy, true, L["Start of this road"], "road-start") end
+        if ex then Mark(ex, ey, false, L["End of this road"], "road-end") end
+    end
+
     function plate:Draw(sheet, entry, window, opts)
         opts = opts or {}
         local started = debugprofilestop and debugprofilestop()
@@ -2196,17 +2729,28 @@ local function New(parent, slot)
 
         -- Drawn lying back, never leaned in.
         self.Settle()
-        K.Lay()
+        K.Lay(self.atlas)
         for _, pool in ipairs(ALL) do pool:Begin() end
 
-        DrawMount()
-        local At, fullW, fullH = DrawArt(mapID, window, opts.box)
+        if self.atlas then self.reach = nil else DrawMount() end
+        local treatment = opts.route and Cartography.NativeStyle(Store.Preferred())
+        local At, fullW, fullH, art = DrawArt(mapID, window, opts.box, treatment, opts.route and opts.terrain)
+        DrawCartography(opts.cartography, window, treatment, art)
 
         -- Yards serve only stops saved before shapes were kept.
         local yards = ns.Journey.MapYards(mapID)
         if type(yards) ~= "number" or yards <= 0 then yards = Trail.FOOT.yards end
         local pools = DrawTrail(sheet, entry, At, fullW, fullH, fullW / yards, opts)
         DrawFlights(sheet.flights, mapID, At, entry, now, fullW, fullH)
+        DrawBoats(sheet.boats, mapID, At, entry, now, fullW, fullH)
+        if opts.route then DrawRoadEnds(sheet.roads, At) end
+        if opts.selected then
+            local x, y = At(opts.selected.x, opts.selected.y)
+            if x then
+                Dot(pinPool, x, y, 14, Style.RUBRIC, 1)
+                Dot(pinPool, x, y, 9, P, 0.95)
+            end
+        end
 
         -- Hover squares over the pools, as wide as their footprints (within
         -- reason), droplets too; the marks over them are placed after, so
@@ -2227,14 +2771,13 @@ local function New(parent, slot)
             end
         end
 
-        DrawMoments(sheet, opts.moments, mapID, At, pools, entry, now, fights)
+        DrawMoments(sheet, opts.moments, mapID, At, pools, entry, now, fights, opts)
         Passes(mapID, At, entry, now, opts)
+        DrawAtlas(opts.preview)
         self.counts.labels = 0
 
         for _, pool in ipairs(ALL) do pool:Finish() end
-        local textures = 0
-        for _, pool in ipairs(TEXTURES) do textures = textures + pool.used end
-        self.counts.textures = textures
+        CountTextures()
         DrawRing()
         -- How long it took to draw (/sd journey reports it).
         if started then self.buildMs = debugprofilestop() - started end
@@ -2278,7 +2821,11 @@ local function New(parent, slot)
                         local a, b = line[math.max(i - 1, 1)], line[math.min(i + 1, n)]
                         return look.width / 2 * Pen.Nib(b.x - a.x, b.y - a.y, look.nib)
                     end, function() return 0 end, function() return look.alpha end, look.colour, nil, look.bends * 2)
-                    for _, prim in ipairs(prims) do DrawPrim(prim, ringPool:Next()) end
+                    for _, prim in ipairs(prims) do
+                        local texture = ringPool:Next()
+                        DrawPrim(prim, texture)
+                        MaskTexture(texture)
+                    end
                 end
             end
         end
@@ -2363,6 +2910,22 @@ local function New(parent, slot)
     -- Whether the pad has a mark to stand on here (its "Show marks"
     -- is offered only then: a print of the road alone has none).
     function plate:HasMarks() return self:Marks()[1] ~= nil end
+
+    -- Several moments can share one mark. Their times or names alone
+    -- cannot identify the saved record that a diary link just resolved.
+    function plate:MarkForRecord(record)
+        for i = 1, hoverPool.used do
+            local button = hoverPool[i]
+            local spot = button:IsShown() and button.spot
+            local spec = spot and MARKS[spot.kind]
+            if spec and spec.sourceRecord then
+                for _, moment in ipairs(spot.list) do
+                    if spec.sourceRecord(moment) == record then return button end
+                end
+            end
+        end
+    end
+
     function plate:Corners()
         local s = self.slot
         local out = {}
@@ -2373,18 +2936,30 @@ local function New(parent, slot)
         return out
     end
 
-    -- What a click on the card does (the full page); nil for nothing.
-    -- What a click on the card does: `fn(plate)`, nil for nothing. With
-    -- `lean` (the close-ups), it leans in under the mouse (ZOOM).
-    function plate:SetClick(fn, lean)
+    local function InAtlas(x, y)
+        if plate.outline then return Atlas.Contains(plate.outline, x, y) end
+        if not plate.photo then return true end
+        local s = plate.slot
+        return x >= s.pad and x <= s.w - s.pad and y >= s.pad and y <= s.h - s.pad
+    end
+
+    local function MouseInAtlas()
+        if not (plate.outline or plate.photo) then return true end
+        local x, y = plate.CursorLocal()
+        return InAtlas(x + plate.slot.w / 2, y + plate.slot.h / 2)
+    end
+
+    -- What a click on the card does: `fn(plate)`, nil for nothing. A map
+    -- that can be dragged still takes the mouse without a click action.
+    function plate:SetClick(fn, lean, browse)
         self.onClick, self.leans = fn, fn ~= nil and lean ~= false
         -- The left button's alone: the right is plate:Right's, and on the
         -- card's own margin, outside the picture, it does nothing.
         S:SetScript("OnMouseUp", fn and function(_, which)
             if which and which ~= "LeftButton" then return end
-            fn(plate)
+            if MouseInAtlas() then fn(plate) end
         end or nil)
-        clip:EnableMouse(fn ~= nil)
+        clip:EnableMouse(fn ~= nil or browse == true)
         self:Lean()
     end
 
@@ -2425,7 +3000,8 @@ local function New(parent, slot)
     -- `look`: the view shown, `f` (screen px a px of art), `cx`, `cy` (the
     -- map point at the card's middle, 0..1); `drawn`, the view the picture
     -- was drawn at; `goal`, where the wheel is taking it; `fit`, `c0` the
-    -- fitted view; LW, LH the art's size; onSettle(f, cx, cy) draws again.
+    -- fitted view; max, its closest scale; LW, LH the art's size;
+    -- onSettle(f, cx, cy) draws again.
     local look
 
     -- The print's darkened edges are in the picture (under its ink) but
@@ -2461,7 +3037,7 @@ local function New(parent, slot)
     -- A view kept on the map: no further than the fit, the middle no
     -- nearer an edge than half the window.
     local function Hold(f, cx, cy)
-        f = Clamp(f, look.fit, FULLZOOM.native)
+        f = Clamp(f, look.fit, look.max)
         local s = plate.slot
         local hw, hh = (s.w - 2 * s.pad) / 2 / (f * look.LW), (s.h - 2 * s.pad) / 2 / (f * look.LH)
         cx = hw >= 0.5 and 0.5 or Clamp(cx, hw, 1 - hw)
@@ -2542,7 +3118,7 @@ local function New(parent, slot)
         if not qx then qx, qy = plate.CursorLocal() end
         local g = look.goal
         local mx, my = g.cx + qx / (g.f * look.LW), g.cy + qy / (g.f * look.LH)
-        local f = Clamp(g.f * FULLZOOM.step ^ (delta or 0), look.fit, FULLZOOM.native)
+        local f = Clamp(g.f * FULLZOOM.step ^ (delta or 0), look.fit, look.max)
         if f == g.f then return end
         local cx, cy = mx - qx / (f * look.LW), my - qy / (f * look.LH)
         f, cx, cy = Hold(f, cx, cy)
@@ -2569,11 +3145,11 @@ local function New(parent, slot)
     -- A notch about map point x, y (a mark the pad is on): it stays where
     -- it is on the card, as the point under the cursor does for the wheel.
     -- Nil x: about the card's middle. False back at either end (no closer
-    -- than `native`, no further than the fit), where nothing moves.
+    -- than the view limit, no further than the fit), where nothing moves.
     function plate:ZoomAt(delta, x, y)
         if not look then return false end
         local g = look.goal
-        local f = Clamp(g.f * FULLZOOM.step ^ (delta or 0), look.fit, FULLZOOM.native)
+        local f = Clamp(g.f * FULLZOOM.step ^ (delta or 0), look.fit, look.max)
         if math.abs(f - g.f) < 1e-9 then return false end
         local qx, qy = 0, 0
         if x then qx, qy = (x - g.cx) * g.f * look.LW, (y - g.cy) * g.f * look.LH end
@@ -2586,7 +3162,7 @@ local function New(parent, slot)
     function plate:Zooms()
         if not look then return false, false end
         local f = look.goal.f
-        return f < FULLZOOM.native - 1e-9, f > look.fit + 1e-9
+        return f < look.max - 1e-9, f > look.fit + 1e-9
     end
 
     -- Map point x, y within the view it is going to (look.goal), `margin`
@@ -2658,10 +3234,11 @@ local function New(parent, slot)
         clip:SetScript("OnUpdate", Drag)
     end
 
-    function plate:Release(which)
+    function plate:Release(which, action)
         if which and which ~= "LeftButton" then return end
+        local click = action or self.onClick
         if not look then
-            if self.onClick then self.onClick(self) end
+            if click and MouseInAtlas() then click(self) end
             return
         end
         local p = look.pressed
@@ -2669,14 +3246,14 @@ local function New(parent, slot)
         clip:SetScript("OnUpdate", nil)
         if p and p.moved then
             Wait()
-        elseif self.onClick then
-            self.onClick(self)
+        elseif click then
+            click(self)
         end
     end
     clip:SetScript("OnMouseDown", function(_, which) plate:Press(which) end)
     clip:SetScript("OnMouseUp", function(_, which)
         plate:Release(which)
-        if which == "RightButton" then plate:Right() end
+        if which == "RightButton" and MouseInAtlas() then plate:Right() end
     end)
 
     -- A right click on the picture: plate.onRight(plate, spot), `spot` the
@@ -2702,6 +3279,7 @@ local function New(parent, slot)
         if not (s and window and self.box) then return nil end
         local qx, qy = plate.CursorLocal()
         if math.abs(qx) > s.w / 2 - s.pad or math.abs(qy) > s.h / 2 - s.pad then return nil end
+        if not InAtlas(qx + s.w / 2, qy + s.h / 2) then return nil end
         local x, y
         if look then
             x, y = look.cx + qx / (look.f * look.LW), look.cy + qy / (look.f * look.LH)
@@ -2722,6 +3300,7 @@ local function New(parent, slot)
     function plate:MapAtCard(cx, cy)
         local s, window = self.slot, self.window
         if not (s and window and self.box) then return nil end
+        if not InAtlas(cx, cy) then return nil end
         local x, y
         if look then
             local d = look.drawn or look
@@ -2735,11 +3314,11 @@ local function New(parent, slot)
     end
 
     -- Looking closer at a full page drawn at `o` = { f, cx, cy, fit, c0 =
-    -- { cx, cy }, LW, LH, onSettle }; nil for none (a close-up).
+    -- { cx, cy }, max, LW, LH, onSettle }; nil for none (a close-up).
     function plate:Look(o)
         pivot:SetScript("OnUpdate", nil)
         look = o and { f = o.f, cx = o.cx, cy = o.cy, fit = o.fit, c0 = o.c0, LW = o.LW, LH = o.LH,
-            onSettle = o.onSettle, drawn = { f = o.f, cx = o.cx, cy = o.cy },
+            max = o.max or FULLZOOM.native, onSettle = o.onSettle, drawn = { f = o.f, cx = o.cx, cy = o.cy },
             goal = { f = o.f, cx = o.cx, cy = o.cy }, still = 0, redraws = o.redraws } or nil
         self.look = look
         clip:EnableMouseWheel(look ~= nil)
@@ -2763,6 +3342,7 @@ local function New(parent, slot)
     clip:SetScript("OnEnter", function() plate:Lean() end)
     clip:SetScript("OnLeave", function() plate:Lean() end)
     view:HookScript("OnHide", function()
+        if plate.beforeHide then plate.beforeHide(look and look.goal) end
         Settle()
         plate:Look(nil)
     end)
@@ -2781,19 +3361,25 @@ end
 -- plane; `paper` the colour under it (kit.P). A mark's `arg` comes of moments,
 -- and there are none here: its draw is asked with none, so a kind in the picker
 -- must draw without one.
--- Two of the core's own marks, for a feature's custom card that has no moment of
--- the core's behind it (Core/Custom.lua) and must look the same: drawn by a mark's
+-- Core marks for a feature's custom card that has no moment of the core's
+-- behind it (Core/Custom.lua) and must look the same: drawn by a mark's
 -- `draw` through its kit. SHAPES.death and SHAPES.session in New, in the kit's
 -- pools. Plate.SHAPE.death(kit, x, y).
 Plate.SHAPE = {
     death = function(kit, x, y)
-        kit.Dot(kit.halo, x, y, DEATH.dot, kit.P, 0.85)
+        kit.Cartouche(x, y, DEATH.dot)
+        if kit.Icon("death", x, y, DEATH.dot - 0.8) then return end
         kit.Box(kit.inner, x, y + 0.5, 1.8, 8, kit.INK_STRONG, 1)
         kit.Box(kit.inner, x, y - 1.5, 5.5, 1.8, kit.INK_STRONG, 1)
     end,
     session = function(kit, x, y)
+        if kit.Icon("meeting", x, y, MARK.together) then return end
         kit.Dot(kit.ink, x, y, MARK.together, kit.INK_STRONG, 0.95)
         kit.Dot(kit.inner, x, y, MARK.hole, kit.P, 1)
+    end,
+    fight = function(kit, x, y, alpha)
+        if kit.Icon("fight", x, y, MARK.fight, alpha) then return end
+        CrossedSwords(kit.Stroke, kit.ink, x, y, MARK.fight - 2, kit.INK_STRONG, alpha)
     end,
 }
 
@@ -2801,6 +3387,7 @@ function Plate.MarkKit(frame, place, quad, paper)
     local function Layer(sublevel)
         return ns.UI.Pool.New(function() return frame:CreateTexture(nil, "ARTWORK", nil, sublevel) end)
     end
+    local icons = Layer(5)
     local kit = { ink = Layer(3), inner = Layer(4), halo = Layer(2), P = paper, Quad = quad,
         INK = Style.INK, INK_STRONG = Style.INK_STRONG, Clamp = ns.UI.Pen.Clamp }
     function kit.Light() return 1 end
@@ -2815,6 +3402,12 @@ function Plate.MarkKit(frame, place, quad, paper)
         Style.Disc(texture, colour[1], colour[2], colour[3], alpha)
         place(texture, x, y, size, size)
         return texture
+    end
+    function kit.Cartouche(x, y, size)
+        Cartouche(kit.Dot, kit.halo, x, y, size, kit.P)
+    end
+    function kit.Icon(key, x, y, size, alpha)
+        return PaintIcon(icons, kit.Place, key, x, y, size, 1, alpha)
     end
     function kit.Box(pool, x, y, w, h, colour, alpha, turn)
         local texture = pool:Next()
@@ -2832,10 +3425,10 @@ function Plate.MarkKit(frame, place, quad, paper)
         return texture
     end
     function kit:Begin()
-        self.ink:Begin(); self.inner:Begin(); self.halo:Begin()
+        self.ink:Begin(); self.inner:Begin(); self.halo:Begin(); icons:Begin()
     end
     function kit:Finish()
-        self.ink:Finish(); self.inner:Finish(); self.halo:Finish()
+        self.ink:Finish(); self.inner:Finish(); self.halo:Finish(); icons:Finish()
     end
     return kit
 end

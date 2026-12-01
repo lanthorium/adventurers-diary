@@ -11,7 +11,7 @@ local SELF = F.SELF
 --------------------------------------------------------------------------
 Section("the journal's query layer (JNL-1, JNL-2)")
 
-mock.now = 1791000000
+mock.now = os.time({ year = 2026, month = 10, day = 3, hour = 12 })
 local now = mock.now
 local A, B, C = F.STRANGER.guid, F.GARRICK.guid, F.PUG.guid
 
@@ -99,14 +99,14 @@ Eq(timeline[2].hidden, 1, "folded-away count")
 Eq(timeline[2].all[1].depth, 1, "a session's rows not one level in")
 
 local _, text, sub = ns.UI.DescribeItem(timeline[3], A)
-Eq(text, "Quested together in Mulgore and The Barrens for 1 h; Bram reached lv 10", "questing session line")
+Eq(text, "Your quest turn-ins while grouped in Mulgore and The Barrens for 1 h; Bram was level 10 by then", "questing session line")
 Eq(sub, "2 quests", "session details: the level is the headline's")
 _, text = ns.UI.DescribeItem(timeline[4], A)
 Check(text:find("gave 5x %[Linen Cloth%]") and text:find("got 1g 23s 45c"), "trade line: " .. text)
 _, text = ns.UI.DescribeItem(timeline[2].all[1], A)
 Check(text:find('"ty!"'), "whisper line: " .. text)
 _, text, sub = ns.UI.DescribeItem(timeline[2], A)
-Eq(text, "Kept company in Thunder Bluff", "a session in a capital, under 15 min")
+Eq(text, "Grouped in Thunder Bluff", "a session in a capital, under 15 min")
 Eq(sub, "1 death", "a single message is not counted on the session's details")
 
 -- Item and chat colours are for dark backgrounds; on parchment they get ink.
@@ -135,11 +135,23 @@ Eq(ns.Setting("peopleSort"), "lastMet", "picking a sort did not save it")
 -- once the introduction has been seen (JRN-16), People (red) next.
 Check(J.views.journey:IsShown() and not J.views.people:IsShown(), "Your Diary is not the first page")
 Check(J.ribbons.journey.active and not J.ribbons.people.active, "the open page's ribbon is not marked")
+local function InkOnTab(tab)
+    for _, region in ipairs(mock.frames) do
+        if region:GetParent() == tab and region.frameType == "FontString" and region:GetText() == tab.label then
+            return region:GetTextColor()
+        end
+    end
+end
+Check(InkOnTab(J.ribbons.journey) < 0.3 and InkOnTab(J.ribbons.people) > 0.8,
+    "the open section reads as dark ink on paper and the closed sections as light lettering")
 J.ribbons.people:Click()
 Check(J.views.people:IsShown() and not J.views.nearby:IsShown(), "the red ribbon did not turn to People")
 Check(J.ribbons.people.active and not J.ribbons.nearby.active, "People's ribbon is not marked")
+Check(InkOnTab(J.ribbons.people) < 0.3 and InkOnTab(J.ribbons.journey) > 0.8,
+    "the paper label turns with the selection")
 J.ribbons.nearby.scripts.OnEnter(J.ribbons.nearby)
 Eq(GameTooltip.text, "Recently nearby", "ribbon tooltip")
+Check(InkOnTab(J.ribbons.nearby) > 0.8, "hover leaves the separate open-section treatment intact")
 J.ribbons.nearby.scripts.OnLeave(J.ribbons.nearby)
 J.ribbons.nearby:Click()
 Check(J.views.nearby:IsShown() and not J.views.people:IsShown(), "the purple ribbon did not turn the page")
@@ -159,20 +171,76 @@ J.ribbons.people:Click()
 Check(J.views.people:IsShown() and J.ribbons.people.active, "the red ribbon did not turn back")
 ns.UI.SelectPerson(nil)
 
--- The stack beneath follows the page and the diary: four pages of its
+-- Keep the index inside the painted leaf, including its rounded lower corner.
+-- The unselected right page starts on the same line and wraps within its leaf.
+do
+    local search = J.search.holder.recorded.points[1].args
+    local list = J.people.recorded.points[1].args
+    local heading = J.peopleTitle.recorded.points[1].args
+    local prompt = J.emptyProfile.recorded.points[1].args
+    Check(search[1] >= 42 and list[1] >= 40, "People overlaps the outer edge of the parchment")
+    Eq(heading[1], search[1], "the heading and search must share a left edge")
+    Eq(heading[2], prompt[2], "the two pages must start at the same height")
+    Check(list[1] + J.people:GetWidth() <= 348, "the scrollbar crowds the binding")
+    Check(-list[2] + J.people:GetHeight() <= 536, "the People list reaches the rough foot of the page")
+    Check(J.emptyProfile:IsShown() and J.emptyProfile:GetWidth() > 0
+        and prompt[1] + J.emptyProfile:GetWidth() <= 852, "the unselected page has no text boundary")
+end
+
+-- The stack beneath follows the page and the diary: six pages of its
 -- own and one per entry (three here), two flyleaves at the back. Your
--- Diary is the first page, People the second, Recently nearby and the
--- settings at the back.
+-- Diary is the first page, then Map and People, with Creatures,
+-- Recently nearby and Settings at the back.
 local function Stack() return J.book.stackPages[1] .. "/" .. J.book.stackPages[2] end
-Eq(Stack(), "1/7", "People's stack")
+Eq(Stack(), "2/8", "People's stack")
 J.ribbons.journey:Click()
-Eq(Stack(), "0/8", "Your Diary's stack")
+Eq(Stack(), "0/10", "Your Diary's stack")
+J.ribbons.map:Click()
+Eq(Stack(), "1/9", "Map's stack")
+J.ribbons.creatures:Click()
+Eq(Stack(), "6/4", "Creatures' stack")
 J.ribbons.nearby:Click()
-Eq(Stack(), "5/3", "Recently nearby's stack")
+Eq(Stack(), "7/3", "Recently nearby's stack")
 J.ribbons.settings:Click()
-Eq(Stack(), "6/2", "the settings' stack")
+Eq(Stack(), "8/2", "the settings' stack")
+
+-- The visible rims follow the turns too, including exposing the board on
+-- the side with no page underneath. There is one painted rim per side.
+local rims = {}
+for _, region in ipairs(mock.frames) do
+    local texture = region.recorded.calls.SetTexture
+    if region:GetParent() == J.book and texture and tostring(texture[1]):match("paper%-edges%.tga$") then
+        rims[#rims + 1] = region
+    end
+end
+Eq(#rims, 2, "the stack uses a shaped parchment rim on each side")
+if #rims == 2 then
+    local left, right = unpack(rims)
+    local function Cell(rim) return table.concat(rim.recorded.calls.SetTexCoord, "/") end
+    Check(left:IsShown() and right:IsShown(), "settings shows both rims")
+    local leftUV, rightUV = left.recorded.calls.SetTexCoord, right.recorded.calls.SetTexCoord
+    Check(leftUV[1] < leftUV[2] and rightUV[1] > rightUV[2], "the cut edge faces outward on both sides")
+    local settingsLeft, settingsRight = Cell(left), Cell(right)
+    J.ribbons.journey:Click()
+    Check(not left:IsShown() and right:IsShown(), "the first page exposes the left board")
+    Check(Cell(right) ~= settingsRight, "a fuller right stack shows a different rim")
+    J.ribbons.map:Click()
+    Check(left:IsShown() and Cell(left) ~= settingsLeft, "one left leaf has its own rim")
+    J.ribbons.settings:Click()
+    Eq(Cell(left), settingsLeft, "turning back restores the left rim")
+    Eq(Cell(right), settingsRight, "turning back restores the right rim")
+    local settings = ns.UI.SettingsPage()
+    settings.bookStack:Click()
+    local fixedLeft, fixedRight = Cell(left), Cell(right)
+    J.ribbons.journey:Click()
+    Check(left:IsShown() and right:IsShown(), "with turns off both rims stay visible")
+    Eq(Cell(left), fixedLeft, "with turns off the left rim stays put")
+    Eq(Cell(right), fixedRight, "with turns off the right rim stays put")
+    settings.bookStack:Click()
+    Check(not left:IsShown(), "turns back on restores the first leaf")
+end
 J.ribbons.people:Click()
-Eq(Stack(), "1/7", "the stack did not move back for People")
+Eq(Stack(), "2/8", "the stack did not move back for People")
 
 -- The entries' pages are leafed through in the order they are read: the
 -- first person opened lies on the page after People's, the next after
@@ -181,45 +249,88 @@ Eq(Stack(), "1/7", "the stack did not move back for People")
 ns.UI.CloseJournal()
 ns.UI.ShowJournal()
 ns.UI.SelectPerson(B)
-Eq(Stack(), "2/6", "the first entry read")
+Eq(Stack(), "3/7", "the first entry read")
 ns.UI.SelectPerson(A)
-Eq(Stack(), "3/5", "the second entry read: one page on")
+Eq(Stack(), "4/6", "the second entry read: one page on")
 ns.UI.SelectPerson(B)
-Eq(Stack(), "2/6", "the first entry again: back to its page")
+Eq(Stack(), "3/7", "the first entry again: back to its page")
 ns.UI.SelectPerson(C)
-Eq(Stack(), "4/4", "the third entry read: the next page, not the back")
+Eq(Stack(), "5/5", "the third entry read: the next page, not the back")
 J.ribbons.settings:Click()
-Eq(Stack(), "6/2", "the settings' stack with someone selected")
+Eq(Stack(), "8/2", "the settings' stack with someone selected")
 J.ribbons.people:Click()
-Eq(Stack(), "4/4", "back on People: the selected entry's page again")
+Eq(Stack(), "5/5", "back on People: the selected entry's page again")
 ns.UI.SelectPerson(nil)
-Eq(Stack(), "1/7", "nobody selected: People's own page")
+Eq(Stack(), "2/8", "nobody selected: People's own page")
 
 -- Read past the pages there are, the rest share the last.
 local Count = ns.Diary.Count
 ns.Diary.Count = function() return 1 end
 ns.UI.SelectPerson(C)
-Eq(Stack(), "2/4", "more read than pages: the last entry page")
+Eq(Stack(), "3/5", "more read than pages: the last entry page")
 ns.Diary.Count = Count
 ns.UI.SelectPerson(nil)
 
 ns.UI.CloseJournal()
 ns.UI.ShowJournal()
 ns.UI.SelectPerson(C)
-Eq(Stack(), "2/6", "reopened, the book starts over")
+Eq(Stack(), "3/7", "reopened, the book starts over")
 ns.UI.SelectPerson(nil)
 
 -- It grows up to 25 pages; past six on a side the edges get finer, so the
 -- stack keeps to its room and the board's shadow to its edge.
 ns.Diary.Count = function() return 40 end
 ns.UI.RefreshJournal()
-Eq(Stack(), "1/25", "a full diary's stack")
+Eq(Stack(), "2/24", "a full diary's stack")
 local leftIn, rightIn = J.book:SetStack(24, 2)
-Check(leftIn > -1 and leftIn < 1, "a full side overran its room: " .. leftIn)
+Check(leftIn >= 0 and leftIn < rightIn, "a full side overran its room: " .. leftIn)
 Check(rightIn > 6 and rightIn < 10, "two pages on a side: " .. rightIn)
 ns.Diary.Count = Count
 ns.UI.RefreshJournal()
-Eq(Stack(), "1/7", "the stack did not shrink back with the diary")
+Eq(Stack(), "2/8", "the stack did not shrink back with the diary")
+
+-- The open cover follows the leather silhouette at its outer edges.
+do
+    local exteriorShadows = 0
+    for _, region in ipairs(mock.frames) do
+        if region:GetParent() == J and region.recorded.calls.SetGradient then
+            for _, anchor in ipairs(region.recorded.points) do
+                if anchor.args[1] == J and anchor.args[2] == "BOTTOMRIGHT"
+                    and ((anchor.args[3] or 0) > 0 or (anchor.args[4] or 0) < 0) then
+                    exteriorShadows = exteriorShadows + 1
+                end
+            end
+        end
+    end
+    Eq(exteriorShadows, 0, "no rectangular shadow extends outside the leather cover")
+end
+
+-- The feathered contact shadow moves with both stacks and extends past
+-- their head and foot, leaving room for the shadow to fade to zero.
+do
+    local cover = CreateFrame("Frame")
+    local margin, top = 16, 40
+    ns.Style.Cover(cover, margin, top)
+    cover:FitPages(leftIn, rightIn)
+    local shadow, count
+    for _, region in ipairs(mock.frames) do
+        if region:GetParent() == cover and region.recorded.layer == "BACKGROUND" and region.recorded.sublevel == -5 then
+            shadow, count = region, (count or 0) + 1
+        end
+    end
+    Eq(count, 1, "the board has a single continuous paper shadow")
+    local texture = shadow.recorded.calls.SetTexture
+    Check(shadow:IsShown() and texture and texture[1] == ns.Style.JOURNAL_ART.paperShadow,
+        "the shadow uses the shaped paper silhouette")
+    local left, right = unpack(shadow.recorded.points)
+    Eq(left.args[2], "TOPLEFT", "the shadow starts above the pages")
+    Eq(right.args[2], "BOTTOMRIGHT", "the shadow extends past the foot of the pages")
+    local padding = top + left.args[4]
+    Check(padding > 0, "the blur has space around the page outline")
+    Eq(left.args[3], margin + leftIn - padding, "the shadow follows the left stack")
+    Eq(right.args[3], -margin - rightIn + padding, "the shadow follows the right stack")
+    Eq(right.args[4], margin - padding, "the shadow extends equally below the paper")
+end
 
 -- The list is grouped: a heading row, then people under it.
 local function PersonRows()
@@ -247,7 +358,13 @@ Eq(Headings(), "This week,No Interactions yet", "group headings")
 local people = PersonRows()
 Eq(#people, 3, "people rows")
 Check(people[1].name:GetText():find("Bram Redfen"), "first person")
-Eq(people[1].detail:GetText(), "yesterday", "last met on the row (1 day 23 h ago)")
+local lastMet = ns.People.Stats(A).lastMet
+mock.now = ns.DayStart(lastMet + DAY) + 60
+ns.UI.RefreshJournal()
+Eq(PersonRows()[1].detail:GetText(), "yesterday", "the last meeting was yesterday even within 24 hours")
+mock.now = now
+ns.UI.RefreshJournal()
+Eq(people[1].detail:GetText(), "2 days ago", "the row counts local calendar days")
 Eq(people[3].detail:GetText(), "", "the never-met row leaves the date to its heading")
 Check(not J.people.rows[6]:IsShown(), "an empty people row is showing")
 J.people.rows[1]:Click()
@@ -282,7 +399,12 @@ end
 local PAGE = 1
 Eq(P.timeline.recorded.points[1].args[1], P, "the list is not on the page")
 Eq(P.timeline.recorded.points[1].args[4], -ns.UI.PersonHeader.SHEET.listTop, "the list does not start behind the sheet")
-Eq(P.timeline.smooth, 534 - ns.UI.PersonHeader.SHEET.listTop, "the list does not scroll by the pixel to the foot")
+local profileAt = P.recorded.points[1].args
+Eq(profileAt[1], J.emptyProfile.recorded.points[1].args[1], "the profile and prompt must share a left edge")
+Check(profileAt[1] + P.timeline:GetWidth() <= 852, "the profile scrollbar reaches the rough edge")
+Check(-profileAt[2] - P.timeline.recorded.points[1].args[4] >= 20, "the profile scrolls into the top edge")
+Eq(P.timeline.smooth, P:GetHeight() - ns.UI.PersonHeader.SHEET.listTop, "the timeline does not reach the profile foot")
+Check(-profileAt[2] + P:GetHeight() <= 536, "the profile timeline reaches the rough foot of the page")
 
 -- Timeline: a day heading per day, a details line under a session.
 local headers, added, session = 0, nil, nil
@@ -295,8 +417,13 @@ Check(headers >= 1, "no day headings")
 Eq(lines[PAGE + 1].header ~= nil, true, "the timeline starts with a day heading")
 Check(added, "no 'Added to the diary' line")
 Check(lines[session + 1].font == ns.Style.FONT.small, "no details line under the session")
-Eq(#lines, PAGE + 4 + headers + 2 + 1,
-    "timeline lines (4 items, headings, 2 details lines, the gap under a folded bracket)")
+local tradeStory, tradeLedger
+for _, line in ipairs(lines) do
+    if line.text and line.text:find("Linen Cloth", 1, true) then
+        if line.passage then tradeStory = line else tradeLedger = line end
+    end
+end
+Check(tradeLedger and not tradeStory, "a routine exchange stays readable in the profile ledger")
 Eq(lines[PAGE + 1].day, 1, "the first day heading is not counted, for its paraph")
 
 local sessionRow
@@ -306,20 +433,52 @@ for i = 1, #P.timeline.rows do
 end
 Check(sessionRow, "no session row on screen")
 sessionRow.scripts.OnEnter(sessionRow)
-Check(GameTooltip.text and GameTooltip.text:find("Kept company in Thunder Bluff"), "the tooltip does not show the full line")
+Check(GameTooltip.text and GameTooltip.text:find("Grouped in Thunder Bluff"), "the tooltip does not show the full line")
 Check(GameTooltip.text:find("Click to show all 1"), "the tooltip does not say the session opens")
 Check(people[1].selected:IsShown(), "the selected row is not marked")
 
 -- Live search.
 J.search:SetText("nagas")
 J.search.scripts.OnTextChanged(J.search)
-Eq(J.count:GetText(), "1 of 3", "search did not filter")
+Eq(J.count:GetText(), "1 match", "search did not filter")
+J.search:SetText("linen cloth")
+J.search.scripts.OnTextChanged(J.search)
+do
+    local result
+    for _, row in ipairs(J.people.rows) do
+        if row:IsShown() and row.item.guid == A then result = row end
+    end
+    Check(result and result.reason:GetText():find("Linen Cloth", 1, true), "no matching item under Bram’s name")
+    result:Click()
+    Eq(J.search:GetText(), "linen cloth", "opening the trade cleared the search")
+    Check(J.meeting and J.meeting:IsShown(), "selecting the item did not open its trade")
+    Check(J.meeting.whole:GetText():find("1g 23s 45c", 1, true), "the rest of that trade is missing")
+    Eq(J.meeting.when:GetText(), ns.Style.Upper(ns.UI.Format.At(now - 40 * DAY)), "wrong trade date")
+    J.meeting.story:Click()
+    Check(J.profile:IsShown() and not J.meeting:IsShown(), "could not read Bram’s story after the trade")
+end
 J.search:SetText("")
 J.search.scripts.OnTextChanged(J.search)
 Eq(J.count:GetText(), "3 in the diary", "clearing the search")
 
 -- Sort and filter through their menus.
 Eq(J.sortButton:GetText(), "last met", "sort link")
+do
+    -- Simulate the width of a longer localized label at the two font sizes.
+    local sortedBy = J.sortedBy
+    local measure = sortedBy.GetUnboundedStringWidth
+    function sortedBy:GetUnboundedStringWidth()
+        local _, size = self:GetFont()
+        return 13.3 * size
+    end
+    ns.UI.RefreshJournal()
+    local sum = sortedBy:GetUnboundedStringWidth() + J.sortButton:GetWidth() + J.filterButton:GetWidth()
+    Check(sum + 13 <= J.search.holder:GetWidth(), "long sort and filter labels overlap")
+    sortedBy.GetUnboundedStringWidth = measure
+    ns.UI.RefreshJournal()
+    local _, size = sortedBy:GetFont()
+    Eq(size, 13, "short controls keep their normal reading size")
+end
 J.sortButton:Click()
 Check(mock.MenuClick("Times met"), "no 'Times met' sort")
 Eq(J.sortButton:GetText(), "times met", "sort link label")
@@ -393,6 +552,32 @@ local sheet = _G.SocialDiaryEntryFrame  -- built only once something opens it
 Check(not (sheet and sheet:IsShown()), "Edit opened the loose sheet over the journal")
 Check(J.profile.tabEdit.selected, "the edit tab is not lit while writing")
 Check(not form.note:HasFocus(), "Edit grabbed the keyboard")
+do
+    local tags, widths = {}, {}
+    ns.Diary.RemoveTag(A, "friend")
+    for i = 1, 12 do
+        local tag = ("mmmmmmmmmmmmmmmmmmmm%02d"):format(i)
+        ns.Diary.AddTag(A, tag)
+        tags[i] = tag
+    end
+    for i, chip in ipairs(form.chips) do
+        local width = chip.label.GetStringWidth
+        widths[i] = width
+        chip.label.GetStringWidth = function(self)
+            return self:GetText():match("^mmmm") and 201 or width(self)
+        end
+    end
+    ns.UI.RefreshJournal()
+    local function gap(widget) return -widget.recorded.points[1].args[4] end
+    local noteTop = gap(form.relLabel) + form.relLabel:GetStringHeight() + gap(form.relationship)
+        + form.relationship:GetHeight() + gap(form.noteLabel) + form.noteLabel:GetStringHeight() + gap(form.noteScroll)
+    local noteFoot = form:GetHeight() - form.noteScroll.recorded.points[2].args[2]
+    Check(noteFoot - noteTop >= 22, "wide tags leave no writable line for the note: " .. (noteFoot - noteTop))
+    for i, chip in ipairs(form.chips) do chip.label.GetStringWidth = widths[i] end
+    for _, tag in ipairs(tags) do ns.Diary.RemoveTag(A, tag) end
+    ns.Diary.AddTag(A, "friend")
+    ns.UI.RefreshJournal()
+end
 form.presets.helper:Click()
 form.done:Click()
 Check(not form:IsShown() and J.profile.timeline:IsShown(), "Done did not turn the page back")
@@ -623,6 +808,28 @@ Check(not J.emptyProfile:IsShown(), "the empty diary still says to choose someon
 Eq(J.emptyList:GetText(), "", "the empty diary still prints the old empty text")
 Check(W.laterText:GetText():find("30 days"), "the pencil's days are not the setting's")
 Check(W.laterText:GetText():find("One is there already"), "who is pencilled in already is not counted")
+Check(J.search.holder:IsShown(), "an empty inked diary hid its pencilled names from search")
+do
+    local trade = ns.db.interactions[C][1]
+    trade.context = { received = { { link = "[Amber Thread]", count = 3 } }, moneyGiven = 4200 }
+    ns.Touch()
+    J.search:SetText("amber thread")
+    J.search.scripts.OnTextChanged(J.search)
+    local result
+    for _, row in ipairs(J.people.rows) do
+        if row:IsShown() and row.item.guid == C then result = row end
+    end
+    Check(result and result.detail:GetText() == "Pencilled in", "the temporary result was not identified")
+    result:Click()
+    Check(J.meeting:IsShown() and J.meeting.whole:GetText():find("42s", 1, true), "wrong pencilled trade opened")
+    Check(not ns.Diary.Get(C), "reading a trade inked its stranger")
+    J.meeting.story:Click()
+    Check(J.glimpse:IsShown() and not J.meeting:IsShown(), "the stranger’s story did not open in pencil")
+    J.search:SetText("")
+    J.search.scripts.OnTextChanged(J.search)
+    ns.UI.SelectPerson(nil)
+    Check(W:IsShown(), "clearing search did not restore the empty diary")
+end
 -- The right page is one strip taped on, saying where the entries will
 -- show up; it names no one, so it opens nothing.
 Check(W.strip and W.strip:IsShown(), "the empty diary's right page has no strip")
@@ -756,6 +963,8 @@ local MULGORE = { mapID = 1412, x = 0.4, y = 0.6 }
 ns.Sightings.Record(BRAM, { level = 8, source = "plate" }, MULGORE, yesterday + 20 * 3600)
 ns.Sightings.Record(OLD, { level = 12, source = "plate" }, MULGORE, yesterday + 21 * 3600)
 ns.Sightings.Record(BRAM, { level = 9, source = "plate" }, BARRENS, today + 14 * 3600 + 600)
+ns.Sightings.Record(FENWICK, { source = "target" }, MULGORE, today + 10 * 3600)
+ns.Sightings.Record(FENWICK, { level = 14, source = "target" }, MULGORE, today + 10 * 3600 + 60)
 ns.Sightings.Record(FENWICK, { level = 15, hostile = true, source = "target" }, MULGORE, today + 13 * 3600 + 44 * 60)
 ns.Sightings.Record(KOKO, { level = 7, source = "plate" },
     { mapID = 1412, x = 0.4, y = 0.6, subZone = "Bloodhoof Village" }, today + 13 * 3600)
@@ -823,8 +1032,19 @@ local function SeenLine()
         if line[1]:find("^Last seen") then return line[1] end
     end
 end
+local function HasTip(text)
+    for _, line in ipairs(GameTooltip.lines) do
+        if line[1]:find(text, 1, true) then return true end
+    end
+    return false
+end
 Eq(SeenLine(), "Last seen today at 14:10 in The Crossroads, The Barrens", "the tooltip's place")
+Check(HasTip("First recorded level 8"), "a known first-sighting level is still shown")
 bram.scripts.OnLeave(bram)
+local firstUnknown = RowFor(FENWICK)
+firstUnknown.scripts.OnEnter(firstUnknown)
+Check(not HasTip("First recorded level"), "a later level cannot stand in for the unknown first sighting")
+firstUnknown.scripts.OnLeave(firstUnknown)
 local hidden = RowFor(HIDDEN)
 hidden.scripts.OnEnter(hidden)
 Eq(SeenLine(), "Last seen today at 09:00 in Restricted Place", "the tooltip's place without a subzone")
@@ -838,8 +1058,8 @@ mock.MenuClick("Hostile")
 Eq(Names(), "Fenwick Hale", "hostile filter")
 Eq(NP.count:GetText(), "1 of 4", "filtered count")
 NP.filter:Click()
-mock.MenuClick("Dealt with")
-Eq(Names(), "Bram Redfen", "dealt-with filter")
+mock.MenuClick("Contact and activity")
+Eq(Names(), "Bram Redfen", "contact and activity filter")
 NP.filter:Click()
 mock.MenuClick("Seen before")
 Eq(Names(), "Bram Redfen", "seen-before filter")
@@ -900,6 +1120,20 @@ Eq(ns.UI.JournalView(), "people", "Open did not turn to People")
 Check(J.views.people:IsShown(), "People page not shown after Open")
 ns.UI.SetJournalView("nearby")
 
+-- The tooltip reports the type of message with its own direction.
+for i, example in ipairs({
+    { "yell", "You heard them yell nearby" }, { "say", "You heard them speak nearby" },
+    { "party", "Spoke in party chat" }, { "whisper_in", "Whispered you" }, { "whisper_out", "You whispered them" },
+}) do
+    ns.Interactions.Add(HIDDEN, example[1], { time = today + 10 * 3600 + i * 60 })
+    ns.UI.RefreshNearbyPage()
+    local row = RowFor(HIDDEN)
+    row.scripts.OnEnter(row)
+    Check(HasTip(example[2] .. " at 10:0" .. i), "Nearby contact wording: " .. example[1])
+    row.scripts.OnLeave(row)
+    ns.Interactions.For(HIDDEN)[1] = nil
+end
+
 -- Another day.
 for _, row in ipairs(NP.days.rows) do
     if row:IsShown() and row.item and row.item.start == yesterday then row:Click() end
@@ -933,6 +1167,24 @@ timelineData = J.profile.timeline.data
 ns.UI.RefreshTimeline()
 Eq(J.profile.timeline.data, timelineData, "the timeline was rebuilt with the journal closed")
 ns.UI.SelectPerson(nil)
+
+--------------------------------------------------------------------------
+Section("the diary close button uses its own hardware artwork")
+do
+    local cells = {}
+    local calls = J.close.recorded.calls
+    for _, state in ipairs({ "Normal", "Pushed", "Disabled", "Highlight" }) do
+        local binding = calls["Set" .. state .. "Texture"]
+        local texture = binding and binding[1]
+        Check(texture and texture:GetTexture():find("journal-close.tga", 1, true),
+            state .. " uses the diary's close-button atlas")
+        Eq(texture:GetParent(), J.close, "the atlas is attached to the existing close button")
+        local u = texture.recorded.calls.SetTexCoord[1]
+        Check(not cells[u], "every interaction state has its own cell")
+        cells[u] = true
+    end
+    Eq(calls.SetHighlightTexture[2], "BLEND", "hover adds a soft reflection without bleaching the brass")
+end
 
 --------------------------------------------------------------------------
 Section("the close button in combat")

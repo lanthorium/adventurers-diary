@@ -24,15 +24,28 @@ local L, Fmt = ns.L, ns.Fmt
 local Style = ns.Style
 local FONT = Style.FONT
 local Text = ns.UI.JourneyText
+local ItemLinks = Text.ItemLinks
 local Plate = ns.UI.JourneyPlate
 local YourDiary = ns.UI.YourDiary
 
-local BOOK = ns.UI.Journal.BOOK
-local LEFT_W = BOOK.LEFT_W
+ns.RegisterStore("passage editor", function()
+    local page = YourDiary.page
+    if page then page.storyPicker, page.storyUndo = nil, nil end
+end)
+
+local LEFT_W = YourDiary.READER.width
 local SCROLLBAR_WIDTH = ns.UI.SCROLLBAR_WIDTH
 
 local ENTRY, LEDGER, PARAPHS, FACES = YourDiary.ENTRY, YourDiary.LEDGER, YourDiary.PARAPHS, YourDiary.FACES
 local SITTINGS, SOLO = YourDiary.SITTINGS, YourDiary.SOLO
+local PASSAGE_GAP = 9
+local outingLinkSources = {}
+
+-- Each feature can add links to the outings it connects on a dated page.
+function YourDiary.RegisterOutingLinks(source)
+    outingLinkSources[#outingLinkSources + 1] = source
+end
+
 -- A battleground's line under its sitting (UI/Journey/Match.lua) hangs a
 -- pennant where a run's hangs its doorway, in the doorway's ink
 -- (LEDGER.door): its pole `pole` by `h` px, its flag `w` px out and `flag`
@@ -43,24 +56,18 @@ local BATTLE = { pole = 1.2, h = 10, w = 7, flag = 5, pieces = 4 }
 -- The character
 --------------------------------------------------------------------------
 
--- Whose road: the name as the bookplate has it, then "Level 14 Tauren
--- Hunter".
+-- Whose diary this is.
 local function FillHeader()
     local page = YourDiary.page
     local own = ns.ownGUID and ns.OwnCharacters()[ns.ownGUID] or {}
     local name = table.concat({ own.first or ns.Plain(UnitName("player")) or "", own.surname or "" }, " ")
         :gsub("%s+$", "")
-    page.name:SetFontObject(FONT.title)
-    page.name:SetText(Text.Upper(name))
-    if (page.name:GetUnboundedStringWidth() or 0) > LEFT_W then page.name:SetFontObject(FONT.titleSmall) end
+    page.name:SetFontObject(FONT.readingName)
+    page.name:SetText(name)
+    if (page.name:GetUnboundedStringWidth() or 0) > page.name:GetWidth() then
+        page.name:SetFontObject(Style.FontVariant(FONT.readingName, 22))
+    end
 
-    local level = ns.Plain(UnitLevel("player"))
-    local race, class = ns.Plain(UnitRace("player")), ns.Plain(UnitClass("player"))
-    local parts = {}
-    if type(level) == "number" and level > 0 then parts[#parts + 1] = Fmt(L["Level %d"], level) end
-    if type(race) == "string" and race ~= "" then parts[#parts + 1] = race end
-    if type(class) == "string" and class ~= "" then parts[#parts + 1] = class end
-    page.who:SetText(table.concat(parts, " "))
 end
 
 -- A name is a way to their page: People, open at them; a stranger's
@@ -71,10 +78,7 @@ end
 -- (faces, prose, margin strips, the "met" strip, the witness card, the
 -- dungeon notes) comes here.
 local function ToPerson(guid)
-    if not (guid and ns.UI.Journal.Route(guid)) then return end
-    GameTooltip:Hide()
-    ns.UI.Journal.TurnTo("people")
-    ns.UI.SelectPerson(guid)
+    YourDiary.FollowPerson(guid)
 end
 
 --------------------------------------------------------------------------
@@ -83,19 +87,20 @@ end
 
 -- How tall `text` wraps in `font` across the entries' text width, on a
 -- font string of the page's own that is never shown.
-local function Measure(font, text)
+local NOTE_INSET = 13
+local CHRONICLE_TITLE = Style.FontVariant(FONT.readingTitle, 24)
+local CHRONICLE_DATE = FONT.body
+-- Leave a strip of bare paper between the measure and the scrollbar at the gutter.
+local STORY_WIDTH = LEFT_W - SCROLLBAR_WIDTH - 2 - ENTRY.indent - 8
+YourDiary.STORY_WIDTH = STORY_WIDTH
+
+local function Measure(font, text, width)
     local page = YourDiary.page
     local m = page.measure
     m:SetFontObject(font)
+    m:SetWidth(width or STORY_WIDTH)
     m:SetText(text)
     return math.ceil(m:GetStringHeight() or 0)
-end
-
--- Whether Text.Lines opened `e` with its dateline (where and when it began),
--- which is set in faded ink. Mirrors JourneyText's Opening.
-local function HasOpening(e)
-    if e.kind == "week" then return e.reached ~= nil end
-    return e.known and (e.first or e.reached ~= nil)
 end
 
 -- The names in an entry's prose made links to their pages (JRN-22): the
@@ -103,7 +108,7 @@ end
 -- the longest first so "Koko Skybluff" is never cut to "Koko".
 local LINK = "|Hsdperson:%s|h|cff" .. Style.HEX.accent .. "%s|r|h"
 
-local function NamesOf(e)
+local function NamesOf(e, story)
     local names, seen = {}, {}
     local function Add(guid)
         if not guid or seen[guid] then return end
@@ -115,26 +120,141 @@ local function NamesOf(e)
     for _, person in ipairs(e.people or {}) do
         if ns.Diary.IsDiary(person.guid) then Add(person.guid) end
     end
+    for _, person in ipairs(e.company or {}) do Add(person.guid) end
+    for _, join in ipairs(e.partyJoins or {}) do Add(join.guid) end
+    if story then
+        Add(story.person)
+        for _, guid in ipairs(story.people or {}) do Add(guid) end
+        for _, episode in ipairs(story.stories or {}) do
+            Add(episode.person)
+            for _, guid in ipairs(episode.people or {}) do Add(guid) end
+        end
+    end
     table.sort(names, function(a, b) return #a.name > #b.name end)
     return names
 end
 
 local function Linked(line, names)
-    local marks = {}
-    for i, n in ipairs(names) do
-        local pattern = n.name:gsub("%p", "%%%0")
-        line = line:gsub(pattern, function()
-            marks[#marks + 1] = LINK:format(n.guid, n.name)
-            return "\001" .. #marks .. "\002"
-        end)
+    local marks, people = {}, {}
+    local function Keep(mark)
+        marks[#marks + 1] = mark
+        return "\001" .. #marks .. "\002"
     end
-    return (line:gsub("\001(%d+)\002", function(k) return marks[tonumber(k)] end))
+    -- References already written into the prose must not acquire a second
+    -- link when an item or enemy happens to share a person's name.
+    line = line:gsub("|H[^|]*|h.-|h", Keep)
+    for _, n in ipairs(names) do
+        local pattern = n.name:gsub("%p", "%%%0")
+        local count
+        line, count = line:gsub(pattern, function()
+            return Keep(LINK:format(n.guid, n.name))
+        end)
+        if count > 0 then people[#people + 1] = n end
+    end
+    return (line:gsub("\001(%d+)\002", function(k) return marks[tonumber(k)] end)), people
+end
+
+local QUEST_LINK = "|Hsdquest:%d|h|cff" .. Style.HEX.accent .. "%s|r|h"
+local ENGLISH_QUEST_QUOTE = "“%s”"
+
+-- Render links from the records supporting this paragraph. Settled passages
+-- have their own support, which can differ from the current draft's sources.
+local function LinkedQuests(line, resolve, block, paragraph, claims, origin)
+    local quote = L["“%s”"]
+    local opening = quote:match("^(.-)%%")
+    if not line:find("“", 1, true) and not (opening and line:find(opening, 1, true)) then return end
+    local titles = {}
+    local function Add(ref)
+        local row = ref and resolve(ref)
+        local record = row and row.domain == "questEpisodes" and row.record
+        local id = record and ns.JourneyID(record.questID)
+        if not id or type(record.title) ~= "string" then return end
+        if record.state ~= "accepted" and record.state ~= "objectivesMet" and record.state ~= "turnedIn" then return end
+        local title = Text.Written(record.title)
+        if title == "" then return end
+        local previous = titles[title]
+        if previous == nil then
+            titles[title] = { kind = "quest", id = id, title = title }
+        elseif previous and previous.id ~= id then
+            titles[title] = false
+        end
+    end
+    local function Use(record)
+        Add(ns.History.Ref(Text.Narrative.Source(record)))
+    end
+    if block then
+        for ref in pairs(block.support) do Add(ref) end
+    else
+        Use(origin)
+        for _, beat in ipairs(paragraph and paragraph.group or {}) do
+            for _, record in ipairs(beat.records or {}) do Use(record) end
+        end
+        for _, claim in ipairs(claims or paragraph and paragraph.claims or {}) do
+            for _, source in ipairs(claim.sources) do
+                if source.ref then Add(source.ref) else Use(source.record) end
+            end
+        end
+    end
+    if next(titles) == nil then return end
+
+    local links, seen = {}, {}
+    local function LinkQuotes(words)
+        local matches = {}
+        local function Find(quest, format)
+            local template = Fmt(format, "\001")
+            local offset = template:find("\001", 1, true) - 1
+            local quoted = Fmt(format, quest.title)
+            local start = 1
+            while true do
+                local first, last = words:find(quoted, start, true)
+                if not first then break end
+                matches[#matches + 1] = { first = first, last = last, label = first + offset, quest = quest }
+                start = last + 1
+            end
+        end
+        for _, quest in pairs(titles) do
+            if quest then
+                Find(quest, quote)
+                if quote ~= ENGLISH_QUEST_QUOTE then Find(quest, ENGLISH_QUEST_QUOTE) end
+            end
+        end
+        if #matches == 0 then return words end
+        table.sort(matches, function(a, b)
+            if a.first ~= b.first then return a.first < b.first end
+            return a.last > b.last
+        end)
+        local parts, from = {}, 1
+        for _, match in ipairs(matches) do
+            if match.first >= from then
+                local quest = match.quest
+                parts[#parts + 1] = words:sub(from, match.label - 1)
+                parts[#parts + 1] = QUEST_LINK:format(quest.id, quest.title)
+                from = match.label + #quest.title
+                if not seen[quest.id] then
+                    links[#links + 1], seen[quest.id] = quest, true
+                end
+            end
+        end
+        parts[#parts + 1] = words:sub(from)
+        return table.concat(parts)
+    end
+    local parts, from = {}, 1
+    for first, after in line:gmatch("()|H[^|]*|h.-|h()") do
+        parts[#parts + 1] = LinkQuotes(line:sub(from, first - 1))
+        parts[#parts + 1] = line:sub(first, after - 1)
+        from = after
+    end
+    parts[#parts + 1] = LinkQuotes(line:sub(from))
+    if #links > 0 then return table.concat(parts), links end
 end
 
 -- An entry's pieces, one a sitting it was played in (Recap.Pieces, worked
 -- out as it is first asked and kept on the entry).
 local function PiecesOf(e)
     local page = YourDiary.page
+    if e.kind == "day" then
+        return ns.JourneyDays.Prepare(page.days, e, ns.Journey.Mine(), page.ctx).pieces
+    end
     return ns.JourneyRecap.Pieces(ns.Journey.For(ns.ownGUID), e, page.ctx or {})
 end
 
@@ -148,6 +268,7 @@ local function OpenPieceOf(e)
     local pieces = PiecesOf(e)
     if e.spliced or #pieces == 0 then return nil end
     local k = page.pieceOf == e and page.piece or nil
+    if k == 0 and e.kind == "day" then return nil end
     if not (k and pieces[k]) then k = #pieces end
     return pieces[k], k
 end
@@ -159,9 +280,968 @@ local function Solo()
     return Pad ~= nil and Pad.Input.Active() == true
 end
 
+local function ChapterTitle(piece, includeTime)
+    local passage = piece.passage or {}
+    local place = piece.places and piece.places[1]
+    local stop = piece.stops and piece.stops[1]
+    local seg = stop and stop.seg
+    local subZone = seg and seg.from <= piece.from and seg.subZone
+    local name, source = piece.focusName or (piece.focusZone and ns.MapName(piece.focusZone)), piece.focusSource
+    if not name and subZone and subZone ~= "" then name, source = subZone, seg end
+    if not name and place then
+        name, source = place.name or place.mapID and ns.MapName(place.mapID), nil
+    end
+    if not name then
+        name = passage.stopName or passage.name or (passage.mapID and ns.MapName(passage.mapID))
+        source = passage.record
+    end
+    local fallback = ns.Fmt(L["Outing at %s"], ns.UI.Format.Clock(piece.from))
+    if not name or name == "" then
+        return fallback
+    end
+    name = Text.Written(name)
+    if includeTime and not piece.multiDate then
+        return ns.Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(piece.from), name), source, fallback
+    end
+    return name, source, fallback
+end
+
+local function ChapterLabel(piece)
+    return YourDiary.BookText.Title(piece, piece.me or ns.ownGUID) or ChapterTitle(piece, true)
+end
+
+function YourDiary.RevealPassageAt(entry, chapterIndex, at, atTop)
+    local page = YourDiary.page
+    local chapter = entry.pieces and entry.pieces[chapterIndex]
+    if not chapter then return end
+    local phases = ns.JourneyDays.Passages(chapter, ns.Journey.For(page.ctx.me), page.ctx)
+    for _, phase in ipairs(phases) do
+        if at >= phase.from and at < phase.to then
+            for i, row in ipairs(page.items) do
+                if row.readAt == phase.from then
+                    if atTop then page.entries:SetOffset(i - 1) else page.entries:Reveal(i) end
+                    return
+                end
+            end
+            return
+        end
+    end
+end
+
+-- History's passage editor uses the same candidates as the reader, including
+-- hidden stories the player can restore from here.
+local function StoryChoices(add, chapterKey, phase, phaseRef, story, plan, preferences)
+    local page = YourDiary.page
+    local phaseKey = plan.phaseKeys and plan.phaseKeys[phase]
+    local options = plan.options and plan.options[phase] or {}
+    local hidden = plan.hidden and plan.hidden[phase] or {}
+    if ns.dbReadOnly or not chapterKey or not phaseKey or (#options == 0 and #hidden == 0) then return end
+    local owner, book, generation = page.ctx.me, ns.db, ns.wipeGeneration
+    local anchor = "story-choices:" .. chapterKey .. ":" .. phaseKey
+    local function Here(state)
+        return state and state.anchor == anchor and state.owner == owner and state.book == book
+            and state.generation == generation
+    end
+    local function State(id)
+        return { anchor = anchor, owner = owner, book = book, generation = generation, id = id }
+    end
+    local editing = Here(page.storyPicker)
+    local function Row(label, key, action)
+        local row = { text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
+            chapterKey = key, readAt = phase.from, readPassage = phaseRef,
+            storyAnchor = anchor, storyEditing = editing }
+        row.action = function()
+            if ns.db ~= book or ns.wipeGeneration ~= generation or owner ~= ns.ownGUID then return end
+            for _, current in ipairs(page.items) do
+                if current == row then
+                    action()
+                    YourDiary.Rebuild(true)
+                    for index, item in ipairs(page.items) do
+                        if item.chapterKey == anchor then page.entries:Reveal(index); break end
+                    end
+                    return
+                end
+            end
+        end
+        add(row)
+    end
+    local function Change(action, id, savedPhase)
+        local passage = savedPhase or phaseKey
+        local key = ns.StoryChapters.ChoiceSource(preferences, action, id, passage) or chapterKey
+        if ns.StoryChapters.Set(owner, key, action, id, passage) then
+            local entry = page.recap.entries[page.open]
+            local chapter = entry and entry.kind == "day" and OpenPieceOf(entry)
+            if chapter then YourDiary.BookText.ApplyChoice(chapter, phase, page.ctx, page.fights) end
+            page.storyUndo = action == "hide" and State(id) or nil
+            page.storyPicker = nil
+        end
+    end
+    Row(editing and L["Done"] or L["Edit this passage"], anchor, function()
+        if editing then page.storyPicker = nil else page.storyPicker = State() end
+    end)
+    local undo = Here(page.storyUndo) and page.storyUndo.id
+    for _, option in ipairs(hidden) do
+        if option.id == undo then
+            Row(Fmt(L["Undo hiding “%s”"], option.title), anchor .. ":undo", function() Change("restore", undo) end)
+            break
+        end
+    end
+    if not editing then return end
+    local shown = story.stories or (story.id and { story } or {})
+    for _, option in ipairs(options) do
+        local id = option.id
+        if id ~= story.id then
+            Row(Fmt(L["Tell “%s”"], option.title), anchor .. ":select:" .. id, function() Change("select", id) end)
+            local words = not option.preview and Text.Narrative.Words(option)
+            local preview = option.preview or (words and (words:match("^(.-[.!?])%s") or words))
+            if preview and preview ~= "" and preview ~= option.title then
+                add({ text = preview, font = FONT.small, height = Measure(FONT.small, preview) + ENTRY.para })
+            end
+        end
+    end
+    local selections = preferences and preferences.selected or {}
+    local selectedPhase = phaseKey
+    for saved, selected in pairs(selections) do
+        if story.id == selected then selectedPhase = saved; break end
+    end
+    if selections[selectedPhase] then
+        local selected = selections[selectedPhase]
+        Row(L["Use the diary’s choice"], anchor .. ":automatic", function() Change("automatic", selected, selectedPhase) end)
+    end
+    local confirmations = {}
+    for _, episode in ipairs(shown) do
+        local label = episode.confirmLabel
+        if label then confirmations[label] = (confirmations[label] or 0) + 1 end
+    end
+    for _, episode in ipairs(shown) do
+        local id = episode.id
+        if id then
+            local suffix = #shown > 1 and ":" .. id or ""
+            local label = episode.inferenceState and (episode.clearConfirmLabel or L["Clear my answer"])
+                or episode.confirmLabel
+            if label and (confirmations[episode.confirmLabel] or 0) > 1 then
+                label = Fmt(L["%1$s, %2$s"], date("%H:%M:%S", episode.at), label)
+            end
+            if episode.inferenceState then
+                Row(label, anchor .. ":clear" .. suffix, function() Change("clearInference", id) end)
+            elseif label then
+                Row(label, anchor .. ":confirm" .. suffix, function() Change("confirm", id) end)
+            end
+            Row(Fmt(L["Hide “%s” from this chapter"], episode.title), anchor .. ":hide" .. suffix, function() Change("hide", id) end)
+        end
+    end
+    for _, option in ipairs(hidden) do
+        local id = option.id
+        if id ~= undo then
+            Row(Fmt(L["Restore “%s”"], option.title), anchor .. ":restore:" .. id, function() Change("restore", id) end)
+        end
+    end
+end
+
+local function OutingPlan(outing, chapter, now, fights, covered)
+    local page = YourDiary.page
+    local journey = ns.Journey.Mine()
+    local phases, published
+    if chapter and covered and #covered > 0 then
+        phases, published = YourDiary.BookText.Phases(chapter, journey, page.ctx, covered)
+    else
+        phases = chapter and ns.JourneyDays.Passages(chapter, journey, page.ctx) or { outing }
+    end
+    local chapterKey = chapter and ns.StoryChapters.Key(chapter)
+    local preferences = chapterKey and ns.StoryChapters.ReadingPreferences(page.ctx.me, chapter, chapterKey)
+    local plan = Text.PlanOuting(outing, journey, chapter and phases or nil, preferences, chapter and now, fights)
+    return phases, plan, chapterKey, preferences, published
+end
+
+-- Keep the account uninterrupted. Its related reading and longer details
+-- follow the prose and any words the player has written.
+local function EditEncounterNote(owner, encounter)
+    YourDiary.RememberReadingEncounter(encounter)
+    YourDiary.WriteEncounterNote(owner, encounter, function() YourDiary.RevealReadingEncounter(encounter) end)
+end
+
+local function NoteHand(text)
+    local font = Style.FontVariant(FONT.noteWritten, ns.Setting("largeStoryText") and 20 or 18)
+    return Style.FontForText(font, text)
+end
+
+local function EncounterNote(add, owner, encounter, font, note)
+    local memories = ns.JournalMemories
+    note = note or memories.GetEncounterNote(owner, encounter.ref)
+    if note and note.note then
+        local words = L["Your note"] .. "\n" .. note.note:gsub("|", "||")
+        local hand = NoteHand(words)
+        add({ text = words, note = true, font = hand, height = Measure(hand, words, STORY_WIDTH - NOTE_INSET) + ENTRY.storyGap,
+            readKey = "encounter-note:" .. encounter.ref, encounter = encounter })
+    end
+    if owner == ns.ownGUID and not ns.dbReadOnly then
+        local label = note and note.note and L["Edit note"] or L["Add note"]
+        add({ text = label, font = font, height = Measure(font, label) + ENTRY.para,
+            chapterKey = "encounter-note-action:" .. encounter.ref, encounter = encounter,
+            action = function() EditEncounterNote(owner, encounter) end })
+        if note and note.placeName then
+            label = L["Rename place"]
+            add({ text = label, font = font, height = Measure(font, label) + ENTRY.para,
+                chapterKey = "encounter-place-rename:" .. note.ref, encounter = encounter,
+                action = function() YourDiary.RenamePlace(owner, note) end })
+        end
+    end
+end
+
+local function DeathWords(death, details)
+    local claims = {}
+    local ref = ns.History.Ref(death, "deathHistory")
+    local function Claim(predicate, words, fields, at)
+        if ref then
+            claims[#claims + 1] = Text.Narrative.Claim(predicate, "recorded-death-detail", at or death.t, words,
+                { { ref = ref, fields = fields } }, { death = death.id })
+        end
+    end
+    local where = death.subZone or death.zone or (death.mapID and ns.MapName(death.mapID))
+    local namedPlayer = death.killerGUID and ns.Characters.FullName(death.killerGUID)
+    local who = namedPlayer
+    if not who and not death.probable then who = Text.KillerName(death) end
+    local cause = death.environment and death.environment:upper()
+    local causes = {
+        FALLING = L["I died in a fall."], DROWNING = L["I drowned."],
+        FATIGUE = L["I died of exhaustion."], FIRE = L["I died in a fire."],
+        LAVA = L["I died in lava."], SLIME = L["I died in slime."],
+    }
+    local line = causes[cause]
+    local predicate, fields = line and "death.environment", { "id", "t", "environment" }
+    if not line and who then
+        line = details and death.spell and Fmt(L["%1$s killed me with %2$s."], Text.Written(who), Text.Written(death.spell))
+            or Fmt(L["I was killed by %s."], Text.Written(who))
+        line = Text.Capital(line)
+        if not namedPlayer then
+            predicate, fields = "death.killed", { "id", "t", "npcID", "name", "spell", "bare", "rank", "probable" }
+        end
+    end
+    if not line then
+        line = where and Fmt(L["I died %s.##zone"], ns.ZoneIn(death.mapID, Text.Written(where))) or L["I died."]
+        predicate, fields = "death.died", { "id", "t", "mapID", "zone", "subZone" }
+    end
+    local prior = details and death.prior
+    local earlier = prior and Text.KillerName(prior)
+    local stamp = ns.UI.Format.Clock(death.t)
+    local clockWords = Fmt(L["%1$s, %2$s"], stamp, ""):gsub("^%s+", ""):gsub("%s+$", "")
+    Claim("death.time", clockWords, { "id", "t" })
+    local description = line
+    if earlier then
+        local hit = prior.spell and Fmt(L["%1$s struck me with %2$s."], Text.Written(earlier), Text.Written(prior.spell))
+            or Fmt(L["%s struck me before I died."], Text.Written(earlier))
+        hit = Text.Capital(hit)
+        Claim("death.struck", hit, { "id", "t", "prior.name", "prior.spell", "prior.bare", "prior.rank" })
+        line = hit .. " " .. line
+    end
+    if predicate then Claim(predicate, description, fields) end
+    if death.aliveAt then
+        local recovery = Fmt(L["I was alive again at %s."], ns.UI.Format.Clock(death.aliveAt))
+        line = line .. " " .. recovery
+        Claim("death.alive", recovery, { "id", "t", "aliveAt" }, death.aliveAt)
+    elseif death.releasedAt then
+        local release = L["I released my spirit."]
+        line = line .. " " .. release
+        Claim("death.released", release, { "id", "t", "releasedAt" }, death.releasedAt)
+    end
+    local words = Fmt(L["%1$s, %2$s"], stamp, line)
+    table.sort(claims, function(a, b)
+        return (words:find(a.words, 1, true) or math.huge) < (words:find(b.words, 1, true) or math.huge)
+    end)
+    return words, claims
+end
+
+local function ReadingSources(paragraph, block, resolve, claims, origin)
+    local records = {}
+    local function Add(value)
+        local record = Text.Narrative.Source(value)
+        if type(record) == "table" then records[record] = true end
+    end
+    local function Resolve(ref)
+        local row = ref and resolve and resolve(ref)
+        if row then Add(row.record) end
+    end
+    if block then
+        for ref in pairs(block.support or {}) do Resolve(ref) end
+    else
+        Add(origin)
+        for _, beat in ipairs(paragraph and paragraph.group or {}) do
+            for _, record in ipairs(beat.records or {}) do Add(record) end
+            for _, record in ipairs(beat.evidence or {}) do Add(record) end
+        end
+        for _, claim in ipairs(claims or paragraph and paragraph.claims or {}) do
+            for _, source in ipairs(claim.sources or {}) do
+                if source.record then Add(source.record) else Resolve(source.ref) end
+            end
+        end
+    end
+    return records
+end
+
+local function SpecialistDetails(page, add, kind, record)
+    local owner = page.ctx.me
+    if record.me ~= owner then return end
+    local ref = kind .. ":" .. record.id
+    local encounter = { ref = ref, at = record.startedAt, mapID = record.mapID }
+    if kind == "run" then
+        for _, turning in ipairs(Text.RunTurningPoints(record)) do
+            add({ text = turning.text, font = FONT.reading, height = Measure(FONT.reading, turning.text) + ENTRY.para,
+                readKey = "run-turning-point:" .. turning.at })
+        end
+    else
+        local line = Text.MatchTurningPoint(record)
+        if line then
+            add({ text = line, font = FONT.reading, height = Measure(FONT.reading, line) + ENTRY.para,
+                readKey = "match-turning-point:" .. record.id })
+        end
+    end
+    EncounterNote(add, owner, encounter, FONT.secondary)
+    if not (ns.Journey.DeathHistory) then return end
+    local deaths = {}
+    local field = kind == "run" and "visitID" or "matchID"
+    for _, death in ipairs(ns.Journey.DeathHistory(owner, record.startedAt, record.endedAt and record.endedAt + 1)) do
+        if death[field] == record.id then deaths[#deaths + 1] = death end
+    end
+    if #deaths == 0 then return end
+    local key = "death-details:" .. ref
+    local expanded = page.outingDetails == key
+    local label = expanded and L["Hide details"] or L["Show details"]
+    add({ text = label, font = FONT.secondary, chapterKey = key, height = Measure(FONT.secondary, label) + ENTRY.para,
+        action = function() YourDiary.ToggleOutingDetails(key) end })
+    if expanded then
+        local bind = YourDiary.BookText.DetailEvidence(owner, {})
+        for _, death in ipairs(deaths) do
+            local words, claims = DeathWords(death)
+            add({ text = words, font = FONT.body, height = Measure(FONT.body, words) + ENTRY.para,
+                readKey = "encounter-detail:death:" .. death.id, expandedDetail = true,
+                detailEvidence = bind(words, claims) })
+            EncounterNote(add, owner, { ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true }, FONT.secondary)
+        end
+    end
+end
+
+local function EarlierStop(days, phase, day, now)
+    for _, stop in ipairs(phase.stops or {}) do
+        local seg, name = stop.seg, stop.seg.subZone
+        if seg.mapID and name and name ~= "" then
+            local map = ns.ZoneOf(seg.mapID) or seg.mapID
+            local earlier, _, _, matched, at = ns.JourneyDays.Previous(days, map, day, name)
+            if matched and at and day - earlier.day >= 14 * ns.DAY then
+                local destination = YourDiary.OutingDestination(at, true)
+                if destination then
+                    return Fmt(L["Last recorded %1$s on %2$s##zone"],
+                        ns.ZoneIn(nil, Text.Written(name), "at"), Text.Day(earlier.day, now)), destination
+                end
+            end
+        end
+    end
+end
+
+-- Keep nearby recorded fights together, with their exact note anchors
+-- available under the same heading.
+local function FightPlace(phase, record)
+    if type(record.subZone) == "string" and record.subZone ~= "" then return record.subZone end
+    for _, stop in ipairs(phase.stops or {}) do
+        local seg = stop.seg
+        if seg.mapID == record.mapID and seg.from <= record.t and record.t < seg.to then
+            return seg.subZone and seg.subZone ~= "" and seg.subZone or seg
+        end
+    end
+end
+
+local function GroupLevelFights(rows, page, scope, savedNotes)
+    local grouped, run, noteIndex = {}, {}, 1
+    local function Finish()
+        if #run > 1 then
+            local first = run[1]
+            local names, seen, refs = {}, {}, {}
+            for _, row in ipairs(run) do
+                local name = row.fight.name
+                if not seen[name] then names[#names + 1], seen[name] = name, true end
+                refs[row.item.encounter.ref] = true
+            end
+            local key = "level-fights:" .. scope .. ":" .. first.item.encounter.ref
+            local open = page.levelFightGroup == key
+            local opponents = ns.UI.Format.List(names, { max = 3, shown = 2 })
+            local label = Fmt(open and L["Hide fights with %s"] or L["Fights with %s"], opponents)
+            grouped[#grouped + 1] = { item = { text = label, font = FONT.secondary,
+                height = Measure(FONT.secondary, label) + ENTRY.para,
+                chapterKey = key, expandedDetail = true, fightGroup = refs,
+                action = function() YourDiary.ToggleLevelFightGroup(key) end } }
+            if open then
+                for _, row in ipairs(run) do grouped[#grouped + 1] = row end
+            end
+        elseif run[1] then
+            grouped[#grouped + 1] = run[1]
+        end
+        run = {}
+    end
+    for _, row in ipairs(rows) do
+        while row.at and savedNotes[noteIndex] and savedNotes[noteIndex].at <= row.at do
+            Finish()
+            noteIndex = noteIndex + 1
+        end
+        local fight, first = row.fight, run[1]
+        if not fight or first and (fight.map ~= first.fight.map or fight.place ~= first.fight.place
+            or row.at - first.at > 5 * 60) then Finish() end
+        if fight then run[#run + 1] = row else grouped[#grouped + 1] = row end
+    end
+    Finish()
+    return grouped
+end
+
+local function ReadOuting(scope, chapter, now, fights, add, storyFont)
+    local page = YourDiary.page
+    local outing = chapter or scope
+    local Days = ns.JourneyDays
+    local book = YourDiary.BookText
+    local coverage = chapter and chapter.kind == "day" and book.Coverage(chapter, page.ctx, fights)
+    local phases, plan, _, _, published = OutingPlan(outing, chapter, now, fights, coverage)
+    local detailScope = table.concat({ ns.ownGUID or "", outing.kind,
+        outing.kind == "day" and 0 or outing.week or outing.level or 0, (chapter and Days.OutingRef(chapter)) or outing.from or 0 }, ":")
+    local expanded = page.outingDetails == detailScope
+    local routine, seenPeople, related, hasDetails = {}, {}, {}, false
+    local noteActions, deferredNotes, episodeLinks = {}, {}, {}
+    local resolve = chapter and ns.History.Resolver(page.ctx.me)
+    local resolveItem = resolve or ns.History.Resolver(page.ctx.me)
+    local function AddRelated(item)
+        if chapter then
+            item.font = FONT.secondary
+            item.height = math.max(18, Measure(item.font, item.text) + 5)
+            related[#related + 1] = item
+        else
+            item.font, item.height = FONT.body, Measure(FONT.body, item.text) + ENTRY.para
+            add(item)
+        end
+    end
+    local hasPassage, placeLinked, previousDay, previousDetailDay = false, false, nil, nil
+    for _, phase in ipairs(phases) do
+        local day = chapter and page.days and Days.DateOf(page.days, phase.from)
+        local phaseRef = chapter and Days.PassageRef(chapter, phase)
+        local story = Text.OutingStory(phase, now, fights, plan)
+        local owner, notes = page.ctx.me, ns.JournalMemories
+        local displayed, encounterRefs = {}, {}
+        local savedNotes = notes.EncounterNotes(owner, phase.from, phase.to)
+        local detailActions = {}
+        for _, writer in ipairs(Text.Paragraphs()) do
+            if writer.detailActions then writer.detailActions(phase, owner, savedNotes, detailActions) end
+        end
+        local deaths = ns.Journey.DeathHistory and ns.Journey.DeathHistory(owner, phase.from, phase.to) or {}
+        if published and published[phase] then
+            story = book.Project(story, published[phase], phase, plan.options and plan.options[phase])
+        elseif chapter then
+            story = book.DraftStory(chapter, story, phase)
+        end
+        local candidates = story.stories or (story.id and { story } or {})
+        local datedNotes = story.datedNotes or {}
+        local function Remember(encounter)
+            if encounter.ref and not (encounterRefs[encounter.ref] or datedNotes[encounter.ref]) then
+                encounterRefs[encounter.ref] = encounter
+                return encounter
+            end
+        end
+        local function StoryEncounter(episode)
+            if not episode or not episode.id or episode.fallback then return end
+            local first = episode.records and episode.records[1]
+            local record = first and (first.rec or first.row or first)
+            return { ref = episode.id, at = episode.at or phase.from, mapID = record and record.mapID }
+        end
+        for _, episode in ipairs(candidates) do
+            local encounter = StoryEncounter(episode)
+            if encounter then Remember(encounter) end
+        end
+        for _, anchor in pairs(story.lineNotes or {}) do Remember(anchor) end
+        local hidden = {}
+        for _, episode in ipairs(plan.hidden and plan.hidden[phase] or {}) do
+            if episode.id then hidden[episode.id] = true end
+        end
+        local names = NamesOf(phase, story)
+        local first = true
+        local function AddPassage(item)
+            if chapter and first and hasPassage then
+                item.topPad = PASSAGE_GAP
+                item.height = item.height + item.topPad
+            end
+            first, hasPassage = false, true
+            add(item)
+        end
+        local noteIndex = 1
+        local function WriteNotesThrough(at)
+            while savedNotes[noteIndex] and savedNotes[noteIndex].at <= at do
+                local note = savedNotes[noteIndex]
+                noteIndex = noteIndex + 1
+                if not displayed[note.ref] and not hidden[note.ref] and not encounterRefs[note.ref] then
+                    displayed[note.ref] = true
+                    local death
+                    if note.death then
+                        for _, event in ipairs(deaths) do
+                            if "death:" .. event.id == note.ref then death = event; break end
+                        end
+                    end
+                    local place = note.mapID and ns.MapName(note.mapID) or note.placeName and note.zone
+                    local clock = ns.UI.Format.Clock(note.at)
+                    if note.marker then clock = Fmt(L["Marked at %s"], clock) end
+                    local anchor = death and DeathWords(death) or (place and Fmt(L["%1$s, %2$s"], clock, place)) or clock
+                    if note.placeName then
+                        local name = note.placeName:gsub("|", "||")
+                        anchor = name .. "\n" .. ((place and place ~= note.placeName)
+                            and Fmt(L["%1$s, %2$s"], clock, place) or clock)
+                    elseif note.marker and note.subject then
+                        anchor = anchor .. "\n" .. Fmt(L["Recently spotted %s"], Text.Written(note.subject))
+                    end
+                    AddPassage({ text = anchor, font = storyFont, height = Measure(storyFont, anchor) + ENTRY.para,
+                        readKey = "encounter:" .. note.ref, readAt = note.at, readPassage = phaseRef, encounter = note })
+                    EncounterNote(AddPassage, owner, note, FONT.secondary, note)
+                end
+            end
+        end
+        local function OfferNote(encounter, title)
+            if noteActions[encounter.ref] or owner ~= ns.ownGUID or ns.dbReadOnly then return end
+            noteActions[encounter.ref] = true
+            local label = Fmt(L["Add a note to “%s”"], title)
+            local words = Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(encounter.at), label)
+            deferredNotes[#deferredNotes + 1] = { text = words, font = FONT.secondary,
+                height = math.max(18, Measure(FONT.secondary, words) + 5),
+                readAt = phase.from, readPassage = phaseRef,
+                chapterKey = "encounter-note-action:" .. encounter.ref, encounter = encounter,
+                action = function() EditEncounterNote(owner, encounter) end }
+        end
+        local detailEvidence = expanded and book.DetailEvidence(owner, phase)
+        local function DetailTime(claims, fallback)
+            local at = fallback
+            if claims and claims[1] then
+                at = claims[1].at
+                local sourceAt
+                for _, claim in ipairs(claims) do
+                    if claim.at ~= at then return end
+                    for _, source in ipairs(claim.sources or {}) do
+                        local record = Text.Narrative.Source(source.record)
+                        local time = type(record) == "table" and (record.t or record.time or record.from or record.startedAt)
+                        if type(time) == "number" then
+                            if sourceAt and sourceAt ~= time then return end
+                            sourceAt = time
+                        end
+                    end
+                end
+            end
+            if type(at) == "number" and at >= phase.from and at < phase.to then return at end
+        end
+        local function Write(put, lines, keys, detail, claims, times, origins)
+            local peopleHere = {}
+            for i, line in ipairs(lines) do
+                local block = keys[i] or i
+                local linked, people = Linked(line, names)
+                local episode = not detail and story.lineStories and story.lineStories[i]
+                local group = not detail and story.lineGroups and story.lineGroups[i]
+                local paragraph = not detail and story.lineEvidence and story.lineEvidence[i]
+                local writtenBlock = not detail and story.lineBlocks and story.lineBlocks[i]
+                local questText, quests
+                if resolve then
+                    if detail then
+                        questText, quests = LinkedQuests(line, resolve, nil, nil, claims and claims[i],
+                            origins and origins[i])
+                    else
+                        questText, quests = LinkedQuests(line, resolve, writtenBlock, paragraph)
+                    end
+                end
+                local sealed = published and published[phase] and writtenBlock
+                local evidence = sealed and ItemLinks.FromBlock(owner, sealed, resolveItem)
+                    or ReadingSources(paragraph, writtenBlock, resolveItem, claims and claims[i], origins and origins[i])
+                if writtenBlock and not sealed and next(evidence) == nil then
+                    evidence = ReadingSources(paragraph, nil, resolveItem)
+                end
+                local itemText, itemLinks = ItemLinks.Render(questText or (chapter and line or linked), evidence)
+                local row = { text = chapter and line or linked, font = storyFont,
+                    linked = itemText or questText, quests = quests, itemLinks = itemLinks,
+                    readKey = (detail and "detail:" or "passage:") .. phase.from .. ":" .. block,
+                    readBlock = block, readAt = phase.from, readPassage = phaseRef, readSourceAt = episode and episode.at,
+                    expandedDetail = detail, detailEvidence = detail and claims and detailEvidence(line, claims[i]),
+                    detailAt = detail and DetailTime(claims and claims[i], times and times[i]),
+                    encounter = (not group or #group == 1) and StoryEncounter(episode),
+                    publishedBlock = sealed or nil,
+                    height = Measure(storyFont, line) + (detail and ENTRY.para or ENTRY.storyGap) }
+                if not detail and #people > 0 then
+                    row.readingPeople, row.readingSources = people, ReadingSources(paragraph, writtenBlock, resolve)
+                end
+                if episode then WriteNotesThrough(episode.at) end
+                put(row)
+                if not detail then
+                    local anchor = story.lineNotes and story.lineNotes[i]
+                    if anchor and not displayed[anchor.ref] then
+                        displayed[anchor.ref] = true
+                        EncounterNote(put, owner, anchor, FONT.secondary)
+                    end
+                    for _, member in ipairs(group or (episode and { episode }) or {}) do
+                        local encounter = StoryEncounter(member)
+                        if encounter and not (displayed[encounter.ref] or datedNotes[encounter.ref]) then
+                            displayed[encounter.ref] = true
+                            local note = notes.GetEncounterNote(owner, encounter.ref)
+                            if note and note.at >= phase.from and note.at < phase.to then
+                                EncounterNote(put, owner, encounter, FONT.secondary, note)
+                            elseif not note then
+                                OfferNote(encounter, member.title)
+                            end
+                        end
+                    end
+                end
+                for _, person in ipairs(people) do
+                    local guid = person.guid
+                    if (chapter or guid == story.person) and not seenPeople[guid] and ns.UI.Journal.Route(guid) then
+                        seenPeople[guid] = true
+                        peopleHere[#peopleHere + 1] = person
+                    end
+                end
+            end
+            for _, person in ipairs(peopleHere) do
+                local guid = person.guid
+                local label = Fmt(L["Read about %s"], person.name)
+                AddRelated({ text = label, readAt = phase.from, readPassage = phaseRef,
+                    chapterKey = "chapter-person:" .. guid, personLink = true,
+                    action = function()
+                        local history = YourDiary.MemoryHistory
+                        if not history.Open(function() return history.Person(guid, outing.from) end) then ToPerson(guid) end
+                    end })
+            end
+        end
+        if chapter and chapter.multiDate and day and day ~= previousDay then
+            local label = Text.Day(day, now)
+            AddPassage({ text = label, font = FONT.small, height = Measure(FONT.small, label) + ENTRY.para,
+                readKey = "chapter-date:" .. phase.from, readBlock = "chapter-date", readAt = phase.from, readPassage = phaseRef })
+            previousDay = day
+        end
+        if chapter and story.chapterFrom and story.chapterTo
+            and ns.DayStart(story.chapterFrom) ~= ns.DayStart(story.chapterTo) then
+            local label = Fmt(L["%1$s – %2$s"], Text.Day(story.chapterFrom, now), Text.Day(story.chapterTo, now))
+            AddPassage({ text = label, font = FONT.small, height = Measure(FONT.small, label) + ENTRY.para,
+                readKey = "chapter-dates:" .. phase.from, readBlock = "chapter-dates", readAt = phase.from, readPassage = phaseRef })
+        end
+        Write(AddPassage, story.lines, story.keys)
+        WriteNotesThrough(math.huge)
+        if day and not placeLinked then
+            local label, destination = EarlierStop(page.days, phase, day, now)
+            if destination then
+                placeLinked = true
+                AddRelated({ text = label, readAt = phase.from, readPassage = phaseRef,
+                    outingLink = "earlier-place:" .. phase.from, action = function()
+                        return YourDiary.OpenOutingDestination(destination)
+                    end })
+            end
+        end
+        local sources, sourceKeys, sourceClaims, shown = {}, {}, {}, {}
+        for _, line in ipairs(story.lines) do shown[line] = true end
+        for _, line in ipairs(story.details) do shown[line] = true end
+        for _, episode in ipairs(#candidates > 0 and candidates or { story }) do
+            local at = episode.relatedAt
+            local linkKey = at and (episode.id or episode.relatedLabel or "") .. ":" .. at
+            local destination = linkKey and not episodeLinks[linkKey] and episode.relatedLabel
+                and YourDiary.OutingDestination(at, true)
+            if destination then
+                episodeLinks[linkKey] = true
+                AddRelated({ text = episode.relatedLabel, readAt = phase.from, readPassage = phaseRef,
+                    outingLink = "earlier-episode:" .. phase.from .. ":" .. at, action = function()
+                        if episode.relatedAvailable and not episode.relatedAvailable() then return false end
+                        return YourDiary.OpenOutingDestination(destination)
+                    end })
+            end
+            if episode.item and episode.itemAction then
+                local action = episode.itemAction({ episode.item })
+                if action then
+                    AddRelated({ text = action.label, chapterKey = "passage-item:" .. (#candidates > 1 and (episode.id or phase.from) or phase.from),
+                        readPassage = phaseRef, readBlock = "item-link", readAt = phase.from,
+                        itemStory = true, action = action.press })
+                end
+            end
+            for i, line in ipairs(episode.sources or {}) do
+                if line ~= "" and not shown[line] then
+                    shown[line] = true
+                    local at = #sources + 1
+                    sources[at], sourceKeys[at] = line, "source:" .. at
+                    sourceClaims[at] = episode.sourceClaims and episode.sourceClaims[i]
+                end
+            end
+        end
+        local moments = {}
+        for _, death in ipairs(deaths) do
+            local encounter = Remember({ ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true })
+            if expanded and encounter then
+                local words, claims = DeathWords(death, true)
+                moments[#moments + 1] = { encounter = encounter, words = words, claims = claims }
+            elseif encounter then
+                moments[#moments + 1] = { encounter = encounter }
+            end
+        end
+        for _, spec in ipairs({ { "combatEncounters", "fight:", "combat-evidence" },
+            { "closeCalls", "close:", "close" }, { "fights", "pvp:" } }) do
+            local kind = ns.JourneyRecap.MOMENTS[spec[3]]
+            for _, record in ipairs(phase[spec[1]] or {}) do
+                if record.diaryRecordID and type(record.t) == "number" then
+                    local name = record.name
+                    if not chapter and kind and kind.encounterName then name = kind.encounterName(record) end
+                    name = type(name) == "string" and name:find("%S") and name
+                    -- Raw intervals without an opponent add no readable detail here. Story
+                    -- evidence and existing notes are rendered through their own paths.
+                    local routine = kind and kind.contextOnly and kind.contextOnly(record)
+                    local encounter = (chapter or name or not routine)
+                        and Remember({ ref = spec[2] .. record.diaryRecordID, at = record.t, mapID = record.mapID })
+                    if encounter then
+                        local title = name and Fmt(L["A fight with %s"], Text.Written(name)) or L["A fight"]
+                        local words = Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(record.t), title)
+                        local claim = Text.Narrative.Claim("combat.fought", "recorded-combat-detail", record.t, words,
+                            { { record = record, fields = { "t", "name", "npcID", "mapID" } } },
+                            { map = record.mapID, creature = record.npcID })
+                        local place = not chapter and routine and name and record.mapID and FightPlace(phase, record)
+                        local fight = place and { name = Text.Written(name), map = record.mapID, place = place }
+                        moments[#moments + 1] = { encounter = encounter, words = words, claims = { claim }, fight = fight }
+                    end
+                end
+            end
+        end
+        local detailedRecords = {}
+        if expanded then
+            local function Cover(record)
+                local original = Text.Narrative.Source(record)
+                if original then detailedRecords[original] = true end
+            end
+            for _, record in pairs(story.detailOrigins or {}) do Cover(record) end
+            for _, claims in pairs(story.detailClaims or {}) do
+                for _, claim in ipairs(claims) do
+                    for _, source in ipairs(claim.sources or {}) do Cover(source.record) end
+                end
+            end
+        end
+        local function AddMoment(episode)
+            local encounter = StoryEncounter(episode)
+            if encounter and Remember(encounter) then
+                local record = Text.Narrative.Source(episode.records and episode.records[1])
+                if record and detailedRecords[record] then
+                    if not displayed[encounter.ref] and not notes.GetEncounterNote(owner, encounter.ref) then
+                        OfferNote(encounter, episode.title)
+                    end
+                    return
+                end
+                local words, claims = episode.title, episode.titleClaims
+                local name = record and (record.title or record.name)
+                if not claims and type(name) == "string" and words == Text.Written(name) then
+                    claims = { Text.Narrative.Claim("outing.named-moment", "recorded-moment-name", encounter.at, words,
+                        { { record = record, fields = { record.title and "title" or "name" } } }) }
+                end
+                moments[#moments + 1] = { encounter = encounter, words = words, claims = claims }
+            end
+        end
+        for _, episode in ipairs(plan.options and plan.options[phase] or {}) do AddMoment(episode) end
+        for _, episode in ipairs(plan.hidden and plan.hidden[phase] or {}) do AddMoment(episode) end
+        table.sort(moments, function(a, b)
+            if a.encounter.at ~= b.encounter.at then return a.encounter.at < b.encounter.at end
+            return a.encounter.ref < b.encounter.ref
+        end)
+        hasDetails = hasDetails or #story.details > 0 or #sources > 0 or #moments > 0 or #detailActions > 0
+        if expanded then
+            routine[#routine + 1] = function()
+                -- Each note stays with its own detail. Summaries spanning
+                -- several events keep their original order after dated facts.
+                local rows = {}
+                local function Detail(item)
+                    rows[#rows + 1] = { item = item, at = item.detailAt, order = #rows + 1 }
+                end
+                Write(Detail, story.details, story.detailKeys, true, story.detailClaims, story.detailTimes, story.detailOrigins)
+                Write(Detail, sources, sourceKeys, true, sourceClaims)
+                for _, link in ipairs(detailActions) do
+                    Detail({ text = link.text, font = FONT.secondary,
+                        height = math.max(18, Measure(FONT.secondary, link.text) + 5),
+                        chapterKey = link.key, readAt = phase.from, readPassage = phaseRef,
+                        detailAt = DetailTime(nil, link.at), expandedDetail = true, action = link.action })
+                end
+                for _, item in ipairs(moments) do
+                    if item.encounter.death or not displayed[item.encounter.ref] then
+                        local words = item.words
+                        Detail({ text = words, font = storyFont, readKey = "encounter-detail:" .. item.encounter.ref,
+                            height = Measure(storyFont, words) + ENTRY.para, expandedDetail = true,
+                            detailAt = DetailTime(nil, item.encounter.at),
+                            detailEvidence = detailEvidence(words, item.claims), encounter = item.encounter })
+                        if not displayed[item.encounter.ref] then
+                            local row = rows[#rows]
+                            local function AddNote(note)
+                                note.expandedDetail = true
+                                if note.note then row.item.readBlock = row.item.readKey end
+                                row.notes = row.notes or {}
+                                row.notes[#row.notes + 1] = note
+                            end
+                            EncounterNote(AddNote, owner, item.encounter, FONT.secondary)
+                            if row.at and not row.item.readBlock then row.fight = item.fight end
+                        end
+                    end
+                end
+                table.sort(rows, function(a, b)
+                    local first, second = a.at or math.huge, b.at or math.huge
+                    if first ~= second then return first < second end
+                    return a.order < b.order
+                end)
+                if not chapter then rows = GroupLevelFights(rows, page, detailScope, savedNotes) end
+                local detailDate = chapter and chapter.multiDate and day and Text.Day(day, now)
+                if #rows > 0 and detailDate and day ~= previousDetailDay then
+                    add({ text = detailDate, font = FONT.small, height = Measure(FONT.small, detailDate) + ENTRY.para,
+                        readKey = "detail-date:" .. phase.from, expandedDetail = true })
+                    previousDetailDay = day
+                end
+                for _, row in ipairs(rows) do
+                    row.item.detailDate = detailDate
+                    add(row.item)
+                    for _, note in ipairs(row.notes or {}) do
+                        note.detailDate = detailDate
+                        add(note)
+                    end
+                end
+            end
+        end
+    end
+    hasDetails = hasDetails or #deferredNotes > 0
+    if not hasDetails and #related == 0 then return end
+    return function()
+        if hasDetails then
+            local label = expanded and L["Hide details"] or (#deferredNotes > 0 and L["Notes and details"] or L["Show details"])
+            add({ text = label, font = chapter and FONT.secondary or FONT.body,
+                height = Measure(chapter and FONT.secondary or FONT.body, label) + ENTRY.para,
+                chapterKey = "outing-details", detailScope = detailScope,
+                noteChoices = not expanded and #deferredNotes > 0 and deferredNotes or nil,
+                action = function() YourDiary.ToggleOutingDetails(detailScope) end })
+        end
+        for _, write in ipairs(routine) do write() end
+        if expanded then
+            for _, item in ipairs(deferredNotes) do add(item) end
+        end
+        for _, link in ipairs(related) do add(link) end
+    end
+end
+
+local function ChapterIndex(entry, at)
+    if type(at) ~= "number" then return nil end
+    for i, outing in ipairs(entry.outings) do
+        local dated = ns.JourneyDays.ChapterDate(entry, outing)
+        if dated.from <= at and at < dated.to then return i end
+    end
+end
+
+function YourDiary.HistoryItems(page, index, current, currentChapter)
+    if #index.entries == 0 and not page.daily then
+        local text = L["No dated entries yet."]
+        return { { text = text, font = FONT.body, height = Measure(FONT.body, text) + ENTRY.para } }
+    end
+    local items, month = {}, nil
+    local function ManageRow()
+        local label = L["Manage this page"]
+        return { text = label, font = FONT.secondary, height = Measure(FONT.secondary, label) + ENTRY.para,
+            memoryKey = "manage-page", action = YourDiary.ManageReadingPage }
+    end
+    if page.daily and YourDiary.MemorySearchItems(page, function(text, key, action)
+        items[#items + 1] = { text = text, font = FONT.body, height = Measure(FONT.body, text) + ENTRY.para,
+            memoryKey = key, action = action }
+    end) then
+        table.insert(items, 1, ManageRow())
+        return items
+    end
+    if page.daily then
+        local today = L["Write about today"]
+        items[#items + 1] = { text = today, font = FONT.body, height = Measure(FONT.body, today) + ENTRY.para,
+            memoryKey = "write-today", action = YourDiary.WriteToday }
+        local histories = L["Histories"]
+        items[#items + 1] = { text = histories, font = FONT.body, height = Measure(FONT.body, histories) + ENTRY.para,
+            memoryKey = "subject-histories", action = YourDiary.MemoryHistory.OpenIndex }
+        local memoir = L["Memoir"]
+        items[#items + 1] = { text = memoir, font = FONT.body, height = Measure(FONT.body, memoir) + ENTRY.para,
+            memoryKey = "memoir", action = YourDiary.MemoryHistory.OpenMemoir }
+    end
+    local bookmarks = YourDiary.DateBookmarks()
+    local Format = ns.UI.Format
+    for i = #index.entries, 1, -1 do
+        local entry = index.entries[i]
+        local group = date("%Y-%m", entry.day)
+        if month ~= group then
+            month = group
+            local text = ns.Fmt(L["%1$s %2$s"], Format.Month(entry.day), date("%Y", entry.day))
+            items[#items + 1] = { text = text, font = FONT.faded, height = Measure(FONT.faded, text) + ENTRY.para }
+        end
+        local selected = entry == current
+        local k = selected and currentChapter or ChapterIndex(entry, bookmarks[entry.day])
+        local text = Format.DayLabel(entry.day, page.now)
+        local place = entry.preview
+        local name = place and (place.subZone ~= "" and place.subZone or ns.MapName(place.mapID))
+        if name then text = text .. "\n" .. Text.Written(name) end
+        local status
+        if #entry.outings > 1 and k and k > 0 then
+            status = ns.Fmt(selected and L["Reading chapter %1$d of %2$d"] or L["Last read chapter %1$d of %2$d"], k, #entry.outings)
+        elseif selected then
+            status = L["Reading"]
+        end
+        if status then text = text .. "\n" .. status end
+        local index = i
+        items[#items + 1] = { text = text, font = FONT.body, height = Measure(FONT.body, text) + ENTRY.para,
+            chapterKey = "day:" .. entry.day, current = selected, action = function() YourDiary.OpenHistoryDay(index) end }
+        if selected and page.daily then
+            items[#items + 1] = ManageRow()
+        end
+        for _, link in ipairs(page.daily and entry.continuations or {}) do
+            local label = Fmt(L["Continued from %s"], Format.DayLabel(link.day, page.now))
+            local destination = YourDiary.OutingDestination(link.from)
+            items[#items + 1] = { text = label, font = FONT.small, height = Measure(FONT.small, label) + ENTRY.para,
+                chapterKey = "continued:" .. entry.day .. ":" .. link.from,
+                action = function() YourDiary.OpenContinuedOuting(link, destination) end }
+        end
+    end
+    return items
+end
+
+-- History opens the tools for the page the reader left. Reuse the same
+-- chapter plan and memory callbacks as the reading and writing surfaces.
+function YourDiary.ManagementItems(page, entry)
+    local items = {}
+    local function Add(item) items[#items + 1] = item end
+    local function Line(text, font, key, action)
+        if not text then return end
+        Add({ text = text, font = font, height = Measure(font, text) + ENTRY.para,
+            memoryKey = key, action = action })
+    end
+    local chapter = YourDiary.OpenPieceOf(entry)
+    local place = page.mode == "full" and page.fullMap and ns.MapName(page.fullMap)
+    local title = place or chapter and ChapterLabel(chapter) or ns.UI.Format.DayLabel(entry.day, page.now)
+    Line(title, FONT.strong)
+    local function Published(item)
+        local font = item.heading and FONT.strong or FONT.body
+        Add({ text = item.text, font = font, height = Measure(font, item.text) + ENTRY.para,
+            memoryKey = item.key, action = item.action, bookPreview = item.preview })
+    end
+    if YourDiary.PublishedBookItems(page, entry, Published, true) then return items end
+    for _, memory in ipairs(YourDiary.MemoryItems(page, entry)) do
+        if memory.action then Line(memory.text, FONT.body, memory.key, memory.action) end
+    end
+    for _, memory in ipairs(YourDiary.OutingKeepsakeItems(page, entry)) do
+        if memory.action then Line(memory.text, FONT.body, memory.key, memory.action) end
+    end
+    local copy = YourDiary.OutingCopyItem(page, entry)
+    if copy then Line(copy.text, FONT.body, copy.key, copy.action) end
+    local letter = YourDiary.OutingCopyItem(page, entry, true)
+    if letter then Line(letter.text, FONT.body, letter.key, letter.action) end
+    YourDiary.PublishedBookItems(page, entry, Published)
+    if chapter then
+        local phases, plan, key, preferences = OutingPlan(chapter, chapter, page.now, page.fights)
+        for _, phase in ipairs(phases) do
+            local story = Text.OutingStory(phase, page.now, page.fights, plan)
+            local choices = {}
+            StoryChoices(function(item) choices[#choices + 1] = item end,
+                key, phase, ns.JourneyDays.PassageRef(chapter, phase), story, plan, preferences)
+            if #choices > 0 then
+                local label = ChapterLabel(phase)
+                if label ~= title then Line(label, FONT.secondary) end
+                for _, line in ipairs(story.lines) do Line(line, FONT.reading) end
+                for _, choice in ipairs(choices) do Add(choice) end
+            end
+        end
+    end
+    return items
+end
+
 -- The recap as list items: the prologue, then per entry its rubric. Only
--- the open entry says more (journey-revamp-plan §3): its sittings and
--- their runs where it is not spliced (SITTINGS), its paragraphs, the
+-- the open entry says more (journey-revamp-plan §3): its opening, its sittings
+-- and their runs where it is not spliced (SITTINGS), its paragraphs, the
 -- player's note in their hand, the hindsight lines, then its ledger of
 -- zones. A closed entry is its rubric and faces alone, so wherever the
 -- list stands, the first thing under the character is a rubric, never
@@ -173,36 +1253,174 @@ end
 -- its chevrons (SOLO).
 local function EntryItems(recap, now, fights)
     local page = YourDiary.page
+    local storyFont = Style.FontVariant(FONT.reading, ns.Setting("largeStoryText") and 20 or 18)
     local items, rubrics = {}, {}
     local solo = Solo()
-    local function Add(item) items[#items + 1] = item end
-    local prologue = not solo and Text.Prologue(recap.prologue) or nil
+    local reading = page.daily and page.piece and page.piece > 0 and not page.history
+    local single = solo or reading
+    local function Add(item)
+        item.itemLinks = item.itemLinks or ItemLinks.Existing(item.text)
+        items[#items + 1] = item
+    end
+    local prologue = not single and Text.Prologue(recap.prologue) or nil
     if prologue then
         Add({ text = prologue, font = FONT.faded, height = Measure(FONT.faded, prologue) + ENTRY.prologue })
     end
     for i, e in ipairs(recap.entries) do
         -- Closed rubrics close up; the open entry stands apart.
         local open = i == page.open
-        if solo then
+        if open and e.kind == "day" then PiecesOf(e) end
+        if single then
             -- (one level at a time: the others are a D-pad press away)
         elseif open and (i > 1 or prologue) then
             Add({ height = ENTRY.open })
         elseif i > 1 and i - 1 == page.open then
             Add({ height = ENTRY.after })
         end
-        if open or not solo then
+        if open or not single then
             Add({ title = Text.Title(e, now), aside = Text.Current(e), paraph = i, entry = i,
                 faces = e.faces, e = e, open = open, height = open and ENTRY.title or ENTRY.closed,
-                solo = solo or nil, older = solo and i > 1 or nil, newer = solo and i < #recap.entries or nil })
+                solo = solo and not reading or nil,
+                older = solo and not reading and i > 1 or nil, newer = solo and not reading and i < #recap.entries or nil })
             rubrics[i] = #items
         end
         if i == page.open then
+            local journal = ns.UI.Journal
+            if page.daily and YourDiary.PersonStoryOrigin() then
+                local label = L["Back to their story"]
+                Add({ text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
+                    chapterKey = "chapter-person-return", action = YourDiary.ReturnToPersonStory })
+            end
+            local visit = page.mode == "run" and ns.history.instances[page.runVisit]
+            local match = page.mode == "match" and ns.history.matches[page.matchId]
+            local specialist = visit or match
+            if specialist and YourDiary.OutingAt(specialist.startedAt) then
+                local label, kind = L["Read this chapter"], page.mode
+                Add({ text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
+                    chapterKey = "specialist-chapter", action = function()
+                        return YourDiary.FromSpecialist(specialist.startedAt, kind, specialist.id)
+                    end })
+            end
+            if page.mode == "match" and journal.MatchStoryReturn(page.matchId) then
+                local label = L["Back to their story"]
+                Add({ text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
+                    chapterKey = "person-story-return", action = function() journal.ReturnToSharedStory(page.matchId) end })
+            end
+            local opening = Text.Opening(e, now)
+            if opening then
+                Add({ text = opening, font = FONT.faded, height = Measure(FONT.faded, opening) + ENTRY.para })
+            end
+            local piece, at = OpenPieceOf(e)
+            -- An ordinary full map keeps the complete account available.
+            -- A map opened from a passage stays with that outing's prose.
+            local scope = page.mode == "full" and not (page.passageMap or page.history) and e or (piece or e)
+            if e.kind ~= "day" and type(scope.from) == "number" then
+                local place, _, named = ChapterTitle(scope, false)
+                local date = Text.Day(ns.JourneyRecap.SittingDay(scope.at or scope.from), now)
+                Add({ text = date, font = CHRONICLE_DATE, readKey = "reading-dateline",
+                    height = Measure(CHRONICLE_DATE, date) + (named and 3 or ENTRY.storyGap) })
+                if named then
+                    Add({ text = place, font = CHRONICLE_TITLE, readKey = "reading-place",
+                        height = Measure(CHRONICLE_TITLE, place) + ENTRY.storyGap })
+                end
+            end
+            local pieces = PiecesOf(e)
+            local chapter = reading and pieces[page.piece]
+            local lateSittings = e.kind ~= "day" and page.mode == "plates"
+            local details = (chapter or lateSittings) and {} or items
+            local function Detail(item) details[#details + 1] = item end
+            local dayOverview = e.kind == "day" and page.piece == 0 and page.mode == "plates"
+            if (chapter or dayOverview) and page.outingTrail then
+                local from = page.outingTrail[#page.outingTrail]
+                local label = from.returnLabel or L["Back to chapter"]
+                Add({ text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
+                    chapterKey = "related-back", action = YourDiary.ReturnToOuting })
+            end
+            if chapter then
+                local publishedTitle, titleSupport = YourDiary.BookText.Title(chapter, page.ctx.me)
+                local place, _, named = ChapterTitle(chapter, false)
+                if (publishedTitle or named) and not chapter.multiDate then
+                    local time = ns.UI.Format.Clock(chapter.from)
+                    Add({ text = time, font = CHRONICLE_DATE, readKey = "chapter-time", height = Measure(CHRONICLE_DATE, time) + 3 })
+                end
+                local title = publishedTitle or place
+                Add({ text = title, font = CHRONICLE_TITLE, readKey = "chapter-heading",
+                    publishedHeading = publishedTitle ~= nil, titleSupport = titleSupport,
+                    height = Measure(CHRONICLE_TITLE, title) + (#pieces > 1 and 5 or ENTRY.storyGap) })
+                if #pieces > 1 then
+                    local position = ns.Fmt(L["Chapters (%1$d of %2$d)"], page.piece, #pieces)
+                    Add({ text = position, font = FONT.secondary, height = math.max(18, Measure(FONT.secondary, position) + ENTRY.para),
+                        chapterKey = "chapter-contents", action = YourDiary.ToggleChapters })
+                    if page.showChapters then
+                        for k, p in ipairs(pieces) do
+                            local label, index, entry = ChapterLabel(p), k, i
+                            Add({ text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
+                                chapterKey = "chapter:" .. p.from, current = k == page.piece,
+                                action = function() YourDiary.OpenChapter(entry, index) end })
+                        end
+                    end
+                end
+            end
+            if dayOverview then
+                for _, link in ipairs(e.continuations or {}) do
+                    local label = Fmt(L["Continued from %s"], ns.UI.Format.DayLabel(link.day, now))
+                    local destination = YourDiary.OutingDestination(link.from)
+                    Add({ text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
+                        chapterKey = "continued:" .. link.day .. ":" .. link.from,
+                        action = function() YourDiary.OpenContinuedOuting(link, destination) end })
+                end
+            end
+            if page.mode == "full" then
+                local earlier = YourDiary.EarlierPlace()
+                local label
+                if page.history then label = L["Back to the place you were reading"] end
+                if earlier then label = Text.EarlierVisit(earlier, page.fullMap, now) end
+                if label then
+                    local source = ReadingSources(nil, nil, nil, nil, earlier and earlier.fact and earlier.fact.record)
+                    local linked, itemLinks = ItemLinks.Render(label, source)
+                    Add({ placeLink = true, text = label, font = FONT.body, linked = linked, itemLinks = itemLinks,
+                        height = Measure(FONT.body, label) + ENTRY.para })
+                end
+                if page.daily and not page.history then
+                    local history = YourDiary.MemoryHistory
+                    local map, day, subZone = page.fullMap, e.day, earlier and earlier.subZone
+                    local function Read() return history.Place(map, day, subZone) end
+                    local place = Read()
+                    if place and #place.rows > (earlier and 1 or 0) then
+                        local words = L["More about this place"]
+                        Add({ text = words, font = FONT.body, height = Measure(FONT.body, words) + ENTRY.para,
+                            chapterKey = "place-history", action = function() history.Open(Read) end })
+                    end
+                end
+            end
             -- The sittings, oldest first, each one's runs under it.
-            local _, at = OpenPieceOf(e)
-            if at then
-                for k, p in ipairs(e.pieces) do
-                    Add({ sitting = k, label = Text.SittingLabel(p, now), aside = Text.Current(p), entry = i,
-                        chosen = k == at, current = k == at and page.mode == "plates", height = SITTINGS.row })
+            local outingLinks = {}
+            if e.kind == "day" then
+                for _, source in ipairs(outingLinkSources) do source(e, outingLinks) end
+            end
+            if at or e.kind == "day" then
+                local first, last = chapter and at or 1, chapter and at or #pieces
+                for k = first, last do
+                    local p = pieces[k]
+                    local label = e.kind == "day" and ns.UI.Format.Clock(p.at) or Text.SittingLabel(p, now)
+                    if not chapter then
+                        Detail({ sitting = k, label = label, aside = Text.Current(p), entry = i,
+                            chosen = k == at, current = k == at and page.mode == "plates", height = SITTINGS.row })
+                    end
+                    if dayOverview then
+                        local line = Text.DayPassage(p, now, fights)
+                        if line and p.passage.kind ~= "death" and p.passage.kind ~= "death_stop" then
+                            local font = p.passage.kind == "note" and FONT.noteWritten or storyFont
+                            local source = ReadingSources(nil, nil, nil, nil, p.passage.record)
+                            local linked, itemLinks = ItemLinks.Render(line, source)
+                            Add({ passage = k, entry = i, text = line, font = font, linked = linked, itemLinks = itemLinks,
+                                height = Measure(font, line) + ENTRY.para })
+                        end
+                    end
+                    for _, link in ipairs(outingLinks[k] or {}) do
+                        Detail({ outingLink = link.key, action = link.action, text = link.text, font = FONT.body,
+                            height = Measure(FONT.body, link.text) + ENTRY.para })
+                    end
                     -- Its runs and its battlegrounds together, in the order
                     -- they began (battleground-page.md §3): a session of three
                     -- matches or more one line (its overview), else a line a
@@ -222,33 +1440,43 @@ local function EntryItems(recap, now, fights)
                     for _, sub in ipairs(subs) do
                         local visit, session, m = sub.visit, sub.session, sub.match
                         if visit then
-                            Add({ run = visit, label = visit.name or L["An instance"], entry = i, height = SITTINGS.runRow,
+                            Detail({ run = visit, label = visit.name or L["An instance"], entry = i, height = SITTINGS.runRow,
                                 current = page.mode == "run" and page.runVisit == visit.id })
                         elseif m then
-                            Add({ bg = session, match = m, label = Text.MatchLine(m), entry = i,
+                            Detail({ bg = session, match = m, label = Text.MatchLine(m), entry = i,
                                 height = SITTINGS.runRow, current = page.mode == "match" and page.matchId == m.id })
                         else
                             local open = page.mode == "matches" and page.session == session.key
                             if page.mode == "match" then
                                 for _, x in ipairs(session.matches) do open = open or x.id == page.matchId end
                             end
-                            Add({ bg = session, label = Text.EveningLine(#session.matches), entry = i,
+                            Detail({ bg = session, label = Text.EveningLine(#session.matches), entry = i,
                                 height = SITTINGS.runRow, current = open })
                         end
                     end
                 end
-                Add({ height = SITTINGS.after })
+                if not chapter then Detail({ height = SITTINGS.after }) end
             end
-            local opening, names = HasOpening(e), NamesOf(e)
-            for k, line in ipairs(Text.Lines(e, now, fights)) do
-                local font = (k == 1 and opening) and FONT.faded or FONT.body
-                Add({ text = Linked(line, names), font = font, height = Measure(font, line) + ENTRY.para })
+            local addOutingDetails
+            if specialist and not chapter then
+                SpecialistDetails(page, Add, visit and "run" or "match", specialist)
             end
-            -- The player's own words, in their hand, as written.
-            local quote, more = Text.Note(e)
+            if chapter or e.kind ~= "day" then
+                addOutingDetails = ReadOuting(scope, chapter, now, fights, Add, storyFont)
+            elseif not specialist and not dayOverview then
+                local names = NamesOf(scope)
+                for _, line in ipairs(Text.Lines(scope, now, fights, true)) do
+                    Add({ text = Linked(line, names), font = storyFont, height = Measure(storyFont, line) + ENTRY.para })
+                end
+            end
+            -- Dated notes and hindsight belong to the same stretch as
+            -- the prose. Other sittings keep their own words, and the
+            -- full map keeps the level-wide account; nothing is removed.
+            local quote, more = Text.Note(scope)
             if quote then
-                Add({ text = quote, font = FONT.noteWritten, note = true,
-                    height = Measure(FONT.noteWritten, quote) + (more and ENTRY.more or ENTRY.para) })
+                local hand = NoteHand(quote)
+                Add({ text = quote, font = hand, note = true, readKey = "quote",
+                    height = Measure(hand, quote, STORY_WIDTH - NOTE_INSET) + (more and ENTRY.more or ENTRY.storyGap) })
                 if more then
                     Add({ text = more, font = FONT.small, height = Measure(FONT.small, more) + ENTRY.para })
                 end
@@ -256,16 +1484,33 @@ local function EntryItems(recap, now, fights)
             -- The name in each is a link to them (the user's decision 5 on
             -- the stranger-glimpse proposal, 5 Nov 2026): their page, or a
             -- stranger's glimpse, through ToPerson as every name here.
-            for _, f in ipairs(e.hindsight or {}) do
+            for _, f in ipairs(scope.hindsight or {}) do
                 local line = Text.Hindsight(f)
                 local short = Text.Short(f.guid)
+                local hand = NoteHand(line)
                 -- (`text` the words as read, `linked` as written on the row.)
                 Add({ text = line, linked = short and Linked(line, { { name = short, guid = f.guid } }) or nil,
-                    font = FONT.noteWritten, later = f,
-                    height = Measure(FONT.noteWritten, line) + ENTRY.later })
+                    font = hand, later = f, height = Measure(hand, line) + ENTRY.later })
             end
-            if #(e.places or {}) > 0 then Add({ height = ENTRY.ledger }) end
-            for _, place in ipairs(e.places or {}) do
+            local function AddMemories(memories)
+                for _, memory in ipairs(memories) do
+                    if memory.note or not memory.action then
+                        local font = memory.note and NoteHand(memory.text) or FONT.body
+                        local height = memory.note and Measure(font, memory.text, STORY_WIDTH - NOTE_INSET) + ENTRY.storyGap
+                            or Measure(font, memory.text) + ENTRY.para
+                        Add({ text = memory.text, font = font, note = memory.note, memoryKey = memory.key, height = height })
+                    end
+                end
+            end
+            if YourDiary.MemoryItems then AddMemories(YourDiary.MemoryItems(page, e)) end
+            if YourDiary.OutingKeepsakeItems then AddMemories(YourDiary.OutingKeepsakeItems(page, e)) end
+            if chapter or lateSittings then
+                for _, detail in ipairs(details) do Add(detail) end
+            end
+            if addOutingDetails then addOutingDetails() end
+            local places = not chapter and (e.kind == "day" and scope.places or e.places) or {}
+            if #(places or {}) > 0 then Add({ height = ENTRY.ledger }) end
+            for _, place in ipairs(places or {}) do
                 local mapID = place.mapID or (place.dungeon and place.dungeon.seg.mapID)
                 Add({ zone = place, mapID = mapID, entry = i, height = ENTRY.zone,
                     current = (page.mode == "full" and place.mapID ~= nil and place.mapID == page.fullMap)
@@ -301,7 +1546,7 @@ local function Face(row)
 end
 
 local function SetFace(face, f, e)
-    local record = ns.db.characters[f.guid]
+    local record = ns.history.characters[f.guid]
     face.guid = f.guid
     face.tip = Text.Face(f, e)
     if not Style.SetClassIcon(face.icon, record and record.class) then
@@ -436,12 +1681,18 @@ local function OpenItem(item)
     if live then
         Style.PlaySound("pageTurn")
         ns.UI.OpenVisit(live.id, "journey")
+    elseif item.reading then
+        YourDiary.ToggleOrder()
+    elseif item.action then
+        if item.outingLink then YourDiary.FollowOutingLink(item.action) else item.action() end
+    elseif item.placeLink then
+        if not YourDiary.ReturnPlace() then YourDiary.FollowEarlierPlace() end
     elseif item.title then
         Style.PlaySound("pageTurn")
         YourDiary.OpenLevel(item.entry)
-    elseif item.sitting then
+    elseif item.sitting or item.passage then
         Style.PlaySound("pageTurn")
-        YourDiary.OpenPiece(item.entry, item.sitting)
+        YourDiary.OpenPiece(item.entry, item.sitting or item.passage, item.passage ~= nil)
     elseif item.run then
         Style.PlaySound("pageTurn")
         YourDiary.OpenRun(item.run.id, item.entry)
@@ -472,37 +1723,115 @@ end
 -- without doing it.
 local function Opens(item)
     if not item then return false end
-    if item.title or item.sitting or item.run or item.bg then return true end
+    if item.title or item.sitting or item.passage or item.run or item.bg or item.placeLink or item.reading
+        or item.action then return true end
     return item.zone ~= nil and (item.mapID ~= nil or LiveRun(item) ~= nil)
+end
+
+local entryLinkTip
+
+local function HideEntryLinkTip(row)
+    ItemLinks.Hide(row)
+    if entryLinkTip ~= row then return end
+    entryLinkTip = nil
+    if not GameTooltip.GetOwner or GameTooltip:GetOwner() == row then GameTooltip:Hide() end
+end
+
+local function EntryItemLink(link)
+    return ItemLinks.Payload(link:match("^sditem:(.*)$"))
+end
+
+local function EntryEnemyLink(link)
+    local id, kind, ref = link:match("^sdrunenemy:(%d+):(%a+):(%d+)$")
+    local visitID, recordID = ns.JourneyID(tonumber(id)), ns.JourneyID(tonumber(ref))
+    local visit = visitID and ns.history.instances[visitID]
+    local page = YourDiary.page
+    local owner = page and page.ctx and page.ctx.me
+    if not (visit and recordID and owner and visit.me == owner) then return end
+    if kind == "pull" then
+        local pull = visit.pulls and visit.pulls[recordID]
+        if pull and not pull.secret and ns.Instances.PullOutcome(pull) == "success"
+            and type(pull.name) == "string" and pull.name ~= "" then
+            return visit, pull.name, L["Killed on this run"], pull.stop
+        end
+    elseif kind == "death" then
+        -- Removing another party member can compact the saved log.
+        local death
+        for _, row in ipairs(visit.deathLog or {}) do
+            if row.guid == owner and row.deathID == recordID then
+                if death then return end
+                death = row
+            end
+        end
+        local killer = death and death.killer
+        if type(killer) == "table" and killer.source == "recap"
+            and type(killer.name) == "string" and killer.name ~= "" then
+            return visit, killer.name, L["Killed you here"], death.time
+        end
+    end
+end
+
+local function ShowEntryLinkTip(row, link, label)
+    HideEntryLinkTip(row)
+    if type(link) ~= "string" then return end
+    local item = EntryItemLink(link)
+    if item then
+        return ItemLinks.Show(row, { payload = item, label = type(label) == "string" and Text.Written(label) })
+    else
+        local visit, name, result, at = EntryEnemyLink(link)
+        if visit then
+            GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
+            GameTooltip:SetText(Text.Written(name))
+            GameTooltip:AddLine(result, 1, 1, 1, true)
+            if type(at) == "number" then GameTooltip:AddLine(ns.UI.Format.Clock(at)) end
+        else
+            local guid = link:match("^sdperson:(.+)$")
+            if not guid or ns.Diary.IsDiary(guid) then return end
+            local list = ns.UI.PersonText.GlimpseTip(ns.Characters.FullName(guid) or ns.Characters.Name(guid))
+            GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
+            GameTooltip:SetText(unpack(list[1]))
+            for i = 2, #list do GameTooltip:AddLine(unpack(list[i])) end
+        end
+    end
+    entryLinkTip = row
+    GameTooltip:Show()
 end
 
 local function BuildEntryRow(list)
     local row = CreateFrame("Button", nil, list)
-    local w = LEFT_W - SCROLLBAR_WIDTH - 2 - ENTRY.indent
 
+    row.noteRule = row:CreateTexture(nil, "ARTWORK")
+    row.noteRule:SetPoint("TOPLEFT", ENTRY.indent + 1, -2)
+    row.noteRule:SetWidth(1)
+    row.noteRule:SetColorTexture(Style.GRAPHITE[1], Style.GRAPHITE[2], Style.GRAPHITE[3], 0.55)
     row.text = Style.Text(row, FONT.body)
-    row.text:SetPoint("TOPLEFT", ENTRY.indent, 0)
-    row.text:SetWidth(w)
+    row.text:SetWidth(STORY_WIDTH)
     row.text:SetWordWrap(true)
+    row.text:SetNonSpaceWrap(true)
     row.text:SetSpacing(ENTRY.leading)
-    -- The names in the prose are links to their pages.
+    row.readingMark = row:CreateTexture(nil, "ARTWORK")
+    row.readingMark:SetSize(2, 11)
+    row.readingMark:SetColorTexture(unpack(Style.GRAPHITE))
+    row.readingMark:Hide()
     if row.SetHyperlinksEnabled then row:SetHyperlinksEnabled(true) end
-    row:SetScript("OnHyperlinkClick", function(_, link)
-        local guid = type(link) == "string" and link:match("^sdperson:(.+)$")
-        if guid then ToPerson(guid) end
+    row:SetScript("OnHyperlinkClick", function(self, link, label)
+        if type(link) ~= "string" then return end
+        local questID = tonumber(link:match("^sdquest:(%d+)$"))
+        if questID then
+            for _, quest in ipairs(self.item and self.item.quests or {}) do
+                if quest.id == questID then YourDiary.MemoryHistory.OpenSubject(quest); return end
+            end
+            return
+        end
+        local guid = link:match("^sdperson:(.+)$")
+        if guid then ToPerson(guid); return end
+        local visit = EntryEnemyLink(link)
+        if visit and YourDiary.OpenRun(visit.id) then Style.PlaySound("pageTurn"); return end
+        ShowEntryLinkTip(self, link, label)
     end)
-    -- A stranger's name (a hindsight line's) says where it leads, as their
-    -- margin strip does; a diary person's says nothing, as before.
-    row:SetScript("OnHyperlinkEnter", function(self, link)
-        local guid = type(link) == "string" and link:match("^sdperson:(.+)$")
-        if not guid or ns.Diary.IsDiary(guid) then return end
-        local list = ns.UI.PersonText.GlimpseTip(ns.Characters.FullName(guid) or ns.Characters.Name(guid))
-        GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-        GameTooltip:SetText(unpack(list[1]))
-        for i = 2, #list do GameTooltip:AddLine(unpack(list[i])) end
-        GameTooltip:Show()
-    end)
-    row:SetScript("OnHyperlinkLeave", function() GameTooltip:Hide() end)
+    row:SetScript("OnHyperlinkEnter", ShowEntryLinkTip)
+    row:SetScript("OnHyperlinkLeave", HideEntryLinkTip)
+    row:SetScript("OnHide", HideEntryLinkTip)
 
     -- The rubric: paraph, red capitals, "so far", a red rule fading out to
     -- the faces.
@@ -595,6 +1924,10 @@ local function BuildEntryRow(list)
     -- marked (LEDGER.mark).
     local function Hot(self, on)
         local item = self.item
+        if item and (item.placeLink or item.passage or item.action) then
+            self.actionLine:Show()
+            return
+        end
         if item and (item.sitting or item.run or item.bg) then
             self.hot = on
             Marked(self, item)
@@ -610,7 +1943,11 @@ local function BuildEntryRow(list)
         Style.Shade(self.rule, "HORIZONTAL", R[1], R[2], R[3], on and ENTRY.ruleHot or ENTRY.ruleAlpha, 0)
     end
     row:SetScript("OnEnter", function(self) Hot(self, true) end)
-    row:SetScript("OnLeave", function(self) Hot(self, false) end)
+    row:SetScript("OnLeave", function(self) HideEntryLinkTip(self); Hot(self, false) end)
+    row.actionLine = row:CreateTexture(nil, "ARTWORK")
+    row.actionLine:SetHeight(1)
+    row.actionLine:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -1)
+    row.actionLine:SetColorTexture(Style.INK[1], Style.INK[2], Style.INK[3], Style.HAIRLINE)
     return row
 end
 
@@ -631,7 +1968,60 @@ local function PlaceDoor(row, at)
     end
 end
 
+local function MarkReadingRow(row, item, reading)
+    row.readingMark:Hide()
+    if not (reading and item and item.readingSources) then return end
+    local mentioned
+    for _, person in ipairs(item.readingPeople) do
+        if person.guid == reading.guid then mentioned = true; break end
+    end
+    if not mentioned then return end
+    for source in pairs(reading.records) do
+        if item.readingSources[source] then
+            row.readingMark:SetPoint("TOPLEFT", row, "TOPLEFT", ENTRY.indent - 6, -(item.topPad or 0) - 4)
+            row.readingMark:Show()
+            return
+        end
+    end
+end
+
+local function ShowMarginReading(page, reading)
+    page.marginReading = reading
+    for _, row in ipairs(page.entries.rows) do MarkReadingRow(row, row.item, reading) end
+end
+
+function YourDiary.HighlightMarginReading(strip, guid, moments, stories)
+    local page = YourDiary.page
+    if not page then return end
+    local records = {}
+    local function Add(value)
+        local record = Text.Narrative.Source(value)
+        if type(record) == "table" then records[record] = true end
+    end
+    for _, moment in ipairs(moments or {}) do
+        Add(moment.session)
+        Add(moment.mark)
+        Add(moment.note)
+        Add(moment.first)
+    end
+    for _, story in ipairs(stories or {}) do
+        Add(story.record)
+        Add(story.join)
+    end
+    ShowMarginReading(page, { strip = strip, guid = guid, records = records })
+end
+
+function YourDiary.ClearMarginReading(strip)
+    local page = YourDiary.page
+    local reading = page and page.marginReading
+    if reading and reading.strip == strip then ShowMarginReading(page, nil) end
+end
+
 local function UpdateEntryRow(row, item)
+    MarkReadingRow(row, item, YourDiary.page.marginReading)
+    if row.inkWords ~= item.text or row.inkLinks ~= item.linked then HideEntryLinkTip(row) end
+    row.inkWords = item.text
+    row.inkLinks = item.linked
     local isTitle, isZone = item.title ~= nil, item.zone ~= nil
     local isSitting, isRun, isBg = item.sitting ~= nil, item.run ~= nil, item.bg ~= nil
     -- (a battleground's line is set as a run's, its pennant for the door)
@@ -643,20 +2033,27 @@ local function UpdateEntryRow(row, item)
     row.rule:SetShown(isTitle)
     row.aside:SetShown(isTitle)
     row.more:SetShown(false)
+    row.noteRule:SetShown(not not item.note)
     row.text:SetShown(item.text ~= nil)
     row.zone:SetShown(isZone or isSub)
     row.time:SetShown(isZone)
     row.dots:SetShown(isZone)
     row.so:SetShown(isSitting and item.aside ~= nil)
-    row.tick:SetShown(isSitting and item.chosen == true)
+    local marked = (item.routeKey or item.chapterKey) and item.current == true
+    row.tick:SetShown((isSitting and item.chosen == true) or marked or false)
     for _, piece in ipairs(row.door) do piece:SetShown((isRun and not isBg) or (isZone and item.zone.dungeon ~= nil)) end
     row.underline:SetShown(false)
     row.lip:SetShown(false)
+    row.actionLine:SetShown(false)
     if not (isSub or (isZone and (item.mapID or LiveRun(item)))) then row.hot = nil end
     for _, face in ipairs(row.faces) do face:Hide() end
     if row.chevrons then
         row.chevrons.LEFT:Hide()
         row.chevrons.RIGHT:Hide()
+    end
+    if marked then
+        row.tick:ClearAllPoints()
+        row.tick:SetPoint("TOPLEFT", row, "TOPLEFT", ENTRY.indent - SITTINGS.tickX, -5)
     end
     -- A ledger's name lines up with the prose; a sitting's and a run's
     -- hang further in under the rubric (SITTINGS).
@@ -758,12 +2155,22 @@ local function UpdateEntryRow(row, item)
         row.lip:SetWidth(math.max(1, nameW))
         Marked(row, item)
     elseif item.text then
+        local inset = item.note and NOTE_INSET or 0
+        row.text:SetPoint("TOPLEFT", ENTRY.indent + inset, -(item.topPad or 0))
+        row.text:SetWidth(STORY_WIDTH - inset)
         row.text:SetFontObject(item.font or FONT.body)
         row.text:SetText(item.linked or item.text)
+        if item.note then row.noteRule:SetHeight(math.max(1, row.text:GetStringHeight() - 3)) end
+        if item.placeLink or item.passage or item.action then
+            local width = math.min(row.text:GetUnboundedStringWidth() or 0, row.text:GetWidth())
+            row.actionLine:SetWidth(math.max(1, width))
+            row.actionLine:Show()
+        end
     end
 end
 
 YourDiary.FillHeader, YourDiary.ToPerson, YourDiary.EntryItems = FillHeader, ToPerson, EntryItems
 YourDiary.BuildEntryRow, YourDiary.UpdateEntryRow = BuildEntryRow, UpdateEntryRow
 YourDiary.PiecesOf, YourDiary.OpenPieceOf = PiecesOf, OpenPieceOf
+YourDiary.ChapterTitle, YourDiary.ChapterLabel, YourDiary.ChapterIndex = ChapterTitle, ChapterLabel, ChapterIndex
 YourDiary.Solo, YourDiary.OpenItem, YourDiary.Opens, YourDiary.NudgeChevron = Solo, OpenItem, Opens, NudgeChevron

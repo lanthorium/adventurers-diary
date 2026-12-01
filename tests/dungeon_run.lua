@@ -21,6 +21,7 @@ _G.INSTANCE_RESET_SUCCESS = "%s has been reset."
 local function Link(id, name, quality)
     return ("|cnIQ%d:|Hitem:%d::::::::16:1491::::::::|h[%s]|h|r"):format(quality, id, name)
 end
+
 local CHEST = Link(271098, "Golemguard Chest", 3)   -- Plunder's
 local CLOTH = Link(2589, "Linen Cloth", 1)          -- nobody's, grey
 
@@ -76,9 +77,16 @@ Eq(#visit.deathLog, 2, "the deaths in the pull")
 Eq(visit.deathLog[1].pull, 1, "Bram's death is the pull's")
 Eq(visit.deathLog[2].guid, F.SELF.guid, "the user's death")
 Eq(visit.deaths, 2, "the death count")
+local unitDead = UnitIsDeadOrGhost
+mock.inRaid = false
+_G.UnitIsDeadOrGhost = function(unit) return unit == "player" or unit == "party1" end
 mock.fire("ENCOUNTER_END", 3493, "Faldrim Anvilmar", 1, 5, 0)
+_G.UnitIsDeadOrGhost = unitDead
+mock.inRaid = nil
 Eq(visit.pulls[1].stop, mock.now, "the pull's end")
-Eq(visit.pulls[1].killed, nil, "a wipe is a kill")
+Eq(Instances.PullOutcome(visit.pulls[1]), "failure", "an explicit failed encounter")
+Eq(visit.pulls[1].killed, nil, "a failed encounter is not a kill")
+Eq(Run.Wipes(visit), 1, "a failed encounter with the nearby party down")
 Eq(#visit.bossesKilled, 0, "a wipe killed a boss")
 
 mock.now = mock.now + 3 * MIN
@@ -213,6 +221,7 @@ Out()
 mock.now = mock.now + 31 * MIN
 Instances.Expire()
 Check(ns.db.instances[traced.id] ~= nil, "a short run alone with a way traced on it was thrown away")
+Check(not Instances.Substantive(traced, mock.now), "a hand-drawn route is not evidence of activity")
 In("The Hall of Thanes", 3065)
 local cleared = Instances.Current()
 cleared.route = {}
@@ -221,6 +230,18 @@ Out()
 mock.now = mock.now + 31 * MIN
 Instances.Expire()
 Eq(ns.db.instances[cleared.id], nil, "a short run alone with its way cleared was kept")
+
+In("The Hall of Thanes", 3065)
+local attempted = Instances.Current()
+mock.fire("ENCOUNTER_START", 3493, "Faldrim Anvilmar", 1, 5)
+mock.now = mock.now + 20
+mock.fire("ENCOUNTER_END", 3493, "Faldrim Anvilmar", 1, 5, nil)
+Out()
+mock.now = mock.now + 31 * MIN
+Instances.Expire()
+Eq(ns.db.instances[attempted.id], attempted, "a brief recorded attempt remains available after leaving")
+Check(Instances.Substantive(attempted, mock.now), "the recorded attempt supports an outing passage")
+Check(not ns.JourneyRecap.RunWorthy(attempted), "a solo attempt with no kill does not gain a specialist page")
 
 --------------------------------------------------------------------------
 Section("another dungeon, a reset, or the same one later: a new run (INS-8)")
@@ -263,6 +284,28 @@ local on = Run.Notes(old)
 Eq(on.bosses[1].boss.name, "Magmatus", "an old run's loot proves no kill")
 Eq(on.bosses[1].inferred, true, "an old run's proven kill is not marked")
 
+Out()
+mock.fire("CHAT_MSG_SYSTEM", "The Hall of Thanes has been reset.")
+In("The Hall of Thanes", 3065)
+local capped = Instances.Current()
+for _ = 1, 40 do Instances.Loot(F.SELF.guid, Link(826, "A spare blade", 2), mock.now) end
+local version = ns.dataVersion
+Eq(Instances.Loot(F.SELF.guid, grips, mock.now), nil, "the list keeps its existing detail limit")
+Eq(#capped.loot, 40, "no new loot detail is appended once full")
+Eq(capped.inferred and capped.inferred.Magmatus, "loot", "a full loot list cannot suppress outcome evidence")
+Eq(capped.bossesKilled[1], "Magmatus", "the matched boss is retained")
+Check(ns.dataVersion > version, "the new outcome invalidates the reader's cached state")
+Instances.Loot(F.SELF.guid, grips, mock.now)
+Eq(#capped.bossesKilled, 1, "repeated overflow loot does not add another outcome")
+
+In("Temple of Ahn'Qiraj", 531)
+local sharedLoot = Instances.Current()
+for _ = 1, 40 do Instances.Loot(F.SELF.guid, Link(826, "A spare blade", 2), mock.now) end
+local token = Link(21237, "Imperial Qiraji Regalia", 4)
+Instances.Loot(F.SELF.guid, token, mock.now)
+Eq(#sharedLoot.loot, 40, "the shared token arrives above the detail limit")
+Eq(#sharedLoot.bossesKilled, 0, "loot from several boss tables cannot prove a named victory")
+
 --------------------------------------------------------------------------
 Section("the client's name for a boss the data names otherwise (2026-10-16)")
 
@@ -287,15 +330,102 @@ Eq(nn.bosses[1].boss.name, "Magmatus", "the boss")
 Eq(nn.bosses[1].client, "Infurnus", "the client's name for it")
 Eq(nn.bosses[1].inferred, nil, "a seen kill is proven by loot")
 
--- A failed pull with half the group dead in it is a wipe on the record.
+-- Repeated personal deaths, an unreadable result, and old counters cannot
+-- establish a group wipe.
 mock.fire("ENCOUNTER_START", 3496, "Durgen Dirgehammer", 1, 5)
 mock.fire("PLAYER_DEAD")
+mock.fire("PLAYER_DEAD")
+mock.fire("PLAYER_DEAD")
+mock.fire("ENCOUNTER_END", 3496, "Durgen Dirgehammer", 1, 5, mock.secret(0))
+Eq(Instances.PullOutcome(named.pulls[2]), "unknown", "a restricted result")
+Check(named.pulls[2].stop, "an unknown result still ends the observed attempt")
+Eq(#named.bossesKilled, 1, "an unknown result is not a kill")
+Eq(Run.Wipes(named), 0, "repeated deaths are not defeat")
+named.wipes = 5
+Eq(Run.Wipes(named), 0, "an old inferred total is not a confirmed wipe")
+Eq(Instances.PullOutcome({ stop = mock.now }), "unknown", "old stopped pull with no explicit result")
+Eq(Instances.PullOutcome({ stop = mock.now, killed = true }), "success", "old recorded kill")
+
+local pullsBefore = #named.pulls
+mock.now = mock.now + 10
+mock.fire("ENCOUNTER_START", 3496, "Durgen Dirgehammer", 1, 5)
+mock.fire("BOSS_KILL", 3496, "Durgen Dirgehammer")
+local recordedKill = named.pulls[pullsBefore + 1]
+Eq(Instances.PullOutcome(recordedKill), "success", "BOSS_KILL closes its attempt")
+mock.now = mock.now + 1
+mock.fire("ENCOUNTER_START", 3496, "Durgen Dirgehammer", 1, 5)
+mock.fire("ENCOUNTER_END", 3496, "Durgen Dirgehammer", 1, 5, 1)
+Eq(#named.pulls, pullsBefore + 2, "the second success signal did not add an attempt")
+Eq(Instances.PullOutcome(named.pulls[pullsBefore + 2]), nil, "the duplicate left the newer pull open")
 mock.fire("ENCOUNTER_END", 3496, "Durgen Dirgehammer", 1, 5, 0)
-Eq(named.wipes, 1, "a failed pull with the (lone) user dead is not a wipe")
-Eq(Run.Wipes(named), 1, "Wipes")
+Eq(Instances.PullOutcome(named.pulls[pullsBefore + 2]), "failure", "the new failed attempt saved separately")
+Eq(Run.Wipes(named), 0, "solo failure is not a group wipe")
+
+mock.now = mock.now + 10
+mock.fire("ENCOUNTER_START", 3494, "Plunder", 1, 5)
+mock.fire("ENCOUNTER_END", 3494, "Plunder", 1, 5)
+local unknownPull = named.pulls[#named.pulls]
+Eq(Instances.PullOutcome(unknownPull), "unknown", "an omitted result is unknown")
+mock.fire("ENCOUNTER_START", 3496, "Durgen Dirgehammer", 1, 5)
+mock.fire("BOSS_KILL", 3494, "Plunder")
+Eq(Instances.PullOutcome(unknownPull), "success", "a later identified kill resolves the matching unknown")
+Eq(Instances.PullOutcome(named.pulls[#named.pulls]), nil, "a different boss result left the current pull open")
+
+-- An unknown earlier end and a same-boss retry cannot disambiguate a kill
+-- signal. The visit records the kill without claiming which try it was.
+mock.now = mock.now + 10
+mock.fire("ENCOUNTER_START", 3493, "Faldrim Anvilmar", 1, 5)
+mock.fire("ENCOUNTER_END", 3493, "Faldrim Anvilmar", 1, 5, mock.secret(1))
+local ambiguous = named.pulls[#named.pulls]
+mock.fire("ENCOUNTER_START", 3493, "Faldrim Anvilmar", 1, 5)
+local retry = named.pulls[#named.pulls]
+mock.fire("BOSS_KILL", 3493, "Faldrim Anvilmar")
+Eq(Instances.PullOutcome(ambiguous), "unknown", "a kill did not rewrite an ambiguous attempt")
+Eq(Instances.PullOutcome(retry), nil, "an ambiguous kill left the same-boss retry open")
+Eq(named.bossesKilled[#named.bossesKilled], "Faldrim Anvilmar", "the identified kill is kept for the run")
+for _, boss in ipairs(Run.Notes(named).bosses) do
+    if boss.boss.name == "Faldrim Anvilmar" then
+        Check(boss.killed, "the run map shows the identified kill")
+        Eq(boss.killedTry, nil, "the run map does not ascribe the ambiguous kill to a try")
+    end
+end
+
+-- Conflicting evidence cannot overwrite an explicitly failed encounter
+-- and the complete nearby-party snapshot corroborating its wipe.
+mock.now = mock.now + 10
+mock.groupSize, mock.inRaid = 2, false
+mock.SetUnit("party1", STRANGER)
+_G.UnitIsDeadOrGhost = function(unit) return unit == "player" or unit == "party1" end
+mock.fire("ENCOUNTER_START", 3494, "Plunder", 1, 5)
+mock.fire("ENCOUNTER_END", 3494, "Plunder", 1, 5, 0)
+local failedPull = named.pulls[#named.pulls]
+mock.fire("BOSS_KILL", 3494, "Plunder")
+Eq(Instances.PullOutcome(failedPull), "failure", "an identified kill does not rewrite an explicit failure")
+Eq(named.pulls[#named.pulls], failedPull, "no fabricated extra pull for the conflicting result")
+Eq(Run.Wipes(named), 1, "the late kill preserves the backed wipe")
+
+-- In the reverse order a late failure is not evidence of a second pull
+-- or of a wipe, even if both party members are visibly down by then.
+mock.now = mock.now + 10
+mock.fire("ENCOUNTER_START", 3494, "Plunder", 1, 5)
+mock.fire("BOSS_KILL", 3494, "Plunder")
+local finished = named.pulls[#named.pulls]
+local attemptCount = #named.pulls
+mock.now = mock.now + 1
+mock.fire("ENCOUNTER_END", 3494, "Plunder", 1, 5, 0)
+Eq(#named.pulls, attemptCount, "a failure after the kill with no matching start adds no attempt")
+Eq(Instances.PullOutcome(finished), "success", "a conflicting late result preserves the recorded kill")
+Eq(Run.Wipes(named), 1, "the late result adds no wipe")
+mock.now = mock.now + 10
+mock.fire("ENCOUNTER_END", 3494, "Plunder", 1, 5, 0)
+Eq(#named.pulls, attemptCount, "a delayed result outside the pairing window still needs a matching start")
+Eq(Run.Wipes(named), 1, "the delayed result adds no wipe")
+_G.UnitIsDeadOrGhost = unitDead
+mock.groupSize, mock.inRaid = 0, nil
+mock.SetUnit("party1", nil)
 
 --------------------------------------------------------------------------
-Section("a wipe to trash on the way (MAP-17), kills in the order they fell")
+Section("deaths on the way (MAP-17), kills in the order they fell")
 
 local trash = {
     instanceID = 3065, startedAt = 0, me = "Player-1-0",
@@ -316,12 +446,11 @@ local trash = {
 }
 local tw = Run.Notes(trash)
 Eq(tw.bosses[2].boss.name, "Magmatus", "the second kill by time")
-Eq(#tw.wipes, 1, "two of three dead within a minute is not a wipe on the way")
-Eq(#tw.wipes[1].deaths, 2, "the trash wipe's deaths")
-Eq(tw.wipes[1].killer, "Dark Iron Looter", "what wiped them")
-Eq(tw.wipes[1].after.name, "Magmatus", "the trash wipe's leg starts")
-Eq(tw.wipes[1].before.name, "Plunder", "... and ends")
-Eq(Run.Wipes(trash), 1, "Wipes counts the trash wipe")
+Eq(#tw.clusters, 1, "two of three deaths within a minute are grouped")
+Eq(tw.clusters[1].players, 2, "distinct people with deaths")
+Eq(tw.clusters[1].after.name, "Magmatus", "the grouped deaths' leg starts")
+Eq(tw.clusters[1].before.name, "Plunder", "... and ends")
+Eq(Run.Wipes(trash), 0, "a death cluster is not a wipe")
 
 --------------------------------------------------------------------------
 Section("notes without pulls: by the killers' names and the time")
@@ -354,7 +483,8 @@ end
 Check(plunder ~= nil, "Plunder is not among the bosses")
 Eq(plunder.killed, nil, "Plunder was killed")
 Eq(#plunder.deaths, 2, "deaths by the boss's name")
-Eq(plunder.wipes, 1, "a wipe without a pull")
+Eq(plunder.wipes, 0, "two deaths without a pull do not establish a wipe")
+Eq(plunder.nearDeaths, 2, "the distinct deaths are still recorded together")
 Eq(n.bosses[#n.bosses].boss.name, "Plunder", "a standing boss comes after the kills")
 local leg
 for _, l in ipairs(n.legs) do
@@ -407,9 +537,9 @@ for _, l in ipairs(on.legs) do
     last = l.frac
 end
 Check(on.legs[1].frac ~= on.legs[4].frac, "two deaths far apart in time on one spot")
-Eq(#on.wipes, 1, "half the group dead within a minute, no kill yet")
-Eq(on.wipes[1].open, true, "the wipe's leg is open")
-Check(math.abs(on.wipes[1].frac - Eased(600)) < 1e-9, "the wipe at its first death")
+Eq(#on.clusters, 1, "group the deaths within a minute before any kill")
+Eq(on.clusters[1].open, true, "the group's leg is open")
+Check(math.abs(on.clusters[1].frac - Eased(600)) < 1e-9, "the group is placed at its first death")
 local when = Run.When(none, on, 1240)
 Eq(when.open, true, "a moment with no kill after it is open")
 Check(math.abs(when.frac - 0.5) < 1e-9, "... eased like a death")
@@ -500,32 +630,34 @@ local function Run1(fields)
     fields.instanceID, fields.members, fields.startedAt, fields.endedAt = 47, G5, 1000, 1000 + 3600
     return Run.Notes(fields)
 end
-local function Pull(n, dead, killed)
+local function Pull(dead, outcome, groupDown)
     local deaths = {}
     for i = 1, dead do deaths[i] = { guid = G5[i].guid, time = 1100 + i, pull = 1, killer = { name = "Roogug" } } end
-    return { pulls = { { name = "Roogug", start = 1090, stop = 1200, killed = killed } }, deathLog = deaths }
+    return { pulls = { { name = "Roogug", start = 1090, stop = 1200, outcome = outcome,
+        killed = outcome == "success" or nil, groupDown = groupDown } }, deathLog = deaths }
 end
 local function Roogug(notes)
     for _, e in ipairs(notes.bosses) do
         if e.boss.name == "Roogug" then return e end
     end
 end
-Eq(Roogug(Run1(Pull(1, 1, true))).near, nil, "one down is no near wipe")
-Eq(Roogug(Run1(Pull(1, 2, true))).near, 1, "two of five down in a kill is a near wipe")
-Eq(Roogug(Run1(Pull(1, 3, false))).near, nil, "a wipe is no near wipe")
-Eq(Roogug(Run1(Pull(1, 3, false))).wipes, 1, "three of five down unkilled is a wipe")
+Eq(Roogug(Run1(Pull(1, "success"))).near, nil, "one death has no group summary")
+Eq(Roogug(Run1(Pull(2, "success"))).near, 1, "two distinct deaths are summarised")
+Eq(Roogug(Run1(Pull(3, "failure"))).wipes, 0, "a failed pull with three of five down does not prove a wipe")
+Eq(Roogug(Run1(Pull(5, "failure", true))).wipes, 1, "a failed pull with the entire group down")
+Eq(Roogug(Run1(Pull(5, "unknown", true))).wipes, 0, "group down with an unknown outcome does not prove a wipe")
 local function Trash(dead, apart)
     local deaths = {}
     for i = 1, dead do deaths[i] = { guid = G5[i].guid, time = 2000 + i * apart, killer = { name = "Razorfen Defender" } } end
     return Run1({ bossesKilled = { "Roogug" }, pulls = { { name = "Roogug", start = 1090, stop = 1200, killed = true } },
         deathLog = deaths })
 end
-Eq(#Trash(2, 10).near, 1, "two to trash together is a near wipe")
-Eq(#Trash(2, 10).wipes, 0, "two of five is no wipe")
-Eq(#Trash(3, 10).near, 0, "three to trash is a wipe, not near")
-Eq(#Trash(3, 10).wipes, 1, "three of five to trash is a wipe")
-Eq(#Trash(2, Run.WIPE_WINDOW + 5).near, 0, "two apart is no near wipe")
-Eq(#Trash(2, 10).near[1].deaths, 2, "the near wipe's deaths")
+Eq(#Trash(2, 10).near, 1, "two close deaths use the smaller cluster")
+Eq(#Trash(2, 10).clusters, 0, "two of five are below the larger cluster threshold")
+Eq(#Trash(3, 10).near, 0, "three nearby deaths are grouped once")
+Eq(#Trash(3, 10).clusters, 1, "three of five use the larger cluster")
+Eq(#Trash(2, Run.WIPE_WINDOW + 5).near, 0, "two distant deaths have no group summary")
+Eq(#Trash(2, 10).near[1].deaths, 2, "the smaller cluster's deaths")
 
 -- Level-ups: the user's own (their route) and the group's (rows), only
 -- inside the run, each placed between the kills.
@@ -589,4 +721,148 @@ do
     Eq(#fn.unplaced.loot, 4, "everything off the boss tables still unplaced")
     -- Not a sure place for the route model: nothing about it is a death.
     Eq(#fn.legs, 0, "a find made a death on the way")
+end
+
+Section("a returning party belongs to one earlier run of this character")
+do
+    local me, a, b = ns.ownGUID, "Player-1-100A", "Player-1-100B"
+    local function Member(guid, first, joined, left)
+        return { guid = guid, first = first, joined = joined, left = left }
+    end
+    local function Visit(at, members, owner)
+        return Instances.New({ me = owner or me, startedAt = at, endedAt = at + 9, members = members })
+    end
+    local ana, ben = Member(a, "Ana"), Member(b, "Ben")
+    local now = Visit(3500, { Member(me, "Me"), ana, ben })
+    local alike = { Member(me, "Me"), ana, ben }
+    Visit(3400, { ana, ana, Member(me, "Me") })
+    Visit(3410, { ben, Member("Player-1-100C", "Ana") })
+    Visit(3420, alike, "Player-1-ALT")
+    Visit(3430, { Member(a, "Ana", 3430, 3435), Member(b, "Ben", 3435) })
+    Visit(3440, alike).instanceType = "raid"
+    Visit(3510, alike)
+    Visit(3499, alike)
+    Eq(Instances.EarlierParty(now), nil, "separate meetings, substitutions, alts and future visits do not count")
+    Visit(3210, alike)
+    local old = Visit(3310, alike)
+    local prior, names = Instances.EarlierParty(now)
+    Eq(prior, old, "most recent earlier shared roster")
+    Eq(table.concat(names, ", "), "Ana, Ben", "distinct companions in recorded order")
+    local tie = Visit(3310, alike)
+    Eq(Instances.EarlierParty(now), tie, "equal start times have a stable tie break")
+    now.members = { Member(a, "Ana", 3500, 3502), Member(b, "Ben", 3503) }
+    Eq(Instances.EarlierParty(now), nil, "companions must also overlap in this run")
+    now.members = { Member(a, "Mara"), Member(b, "Mara") }
+    now.members[1].surname = "Mistvale"
+    tie.members = { Member(a, "Ana"), Member(b, "Mara") }
+    tie.members[2].surname = "Ironfoot"
+    local _, twins = Instances.EarlierParty(now)
+    Eq(table.concat(twins, ", "), "Mara Mistvale, Mara Ironfoot", "identical first names use known surnames from either roster")
+end
+
+Section("a verified later defeat can link an earlier failed or unresolved encounter")
+do
+    local me = ns.ownGUID
+    local function Visit(at, owner, difficulty, outcome, id)
+        return Instances.New({ me = owner or me, instanceID = 3065, instanceType = "party",
+            difficultyID = difficulty or 1, startedAt = at, endedAt = at + 70,
+            pulls = { { id = id or 3493, name = "Faldrim Anvilmar", start = at + 1, stop = at + 60,
+                outcome = outcome, killed = outcome == "success" or nil } } })
+    end
+    local old = Visit(4600, me, 1, "unknown")
+    Visit(4700, "Player-1-ALT", 1, "unknown")
+    Visit(4800, me, 2, "unknown")
+    Visit(4900, me, 1, "unknown", 3494)
+    local failed = Visit(5000, me, 1, "failure")
+    local inferred = Visit(5100, me, 1, "unknown")
+    inferred.bossesKilled = { "Faldrim Anvilmar" }
+    local current = Visit(5300, me, 1, "success")
+    local result = current.pulls[1]
+    Eq(Instances.EarlierUnresolved(current, 5300, 5380), nil, "a legacy success without confirmation gives no link")
+    result.startObserved, result.confirmation, result.confirmedAt = true, "ENCOUNTER_END", 5360
+    Eq(Instances.EarlierUnresolved(current, 5300, 5360), nil, "a result outside this passage gives no link")
+    local earlier, defeated, occurrence = Instances.EarlierUnresolved(current, 5300, 5380)
+    Eq(earlier, failed, "the latest confirmed failed pull is a valid earlier attempt")
+    Eq(defeated, result, "the later visit supplies the confirmed defeat")
+    Eq(occurrence, 5001, "the related passage points to the failed attempt")
+    Eq(Instances.PullOutcome(old.pulls[1]), "unknown", "the older ending stays unresolved")
+
+    local entry = { runs = { current }, from = 5300, to = 5380 }
+    local plan = ns.UI.JourneyText.PlanOuting(entry, ns.Journey.Mine())
+    Eq(plan.episodes[entry].relatedAt, occurrence, "the reader's story links to the exact earlier observation")
+    Instances.Remove(failed.id)
+    Eq(Instances.EarlierUnresolved(current, 5300, 5380), old, "unresolved matching history can still supply a link")
+    Instances.Remove(old.id)
+    Eq(Instances.EarlierUnresolved(current, 5300, 5380), nil, "removing the original visit removes the reference")
+end
+
+Section("observation breaks and repeated entrances preserve only observed inside time")
+do
+    Instances.Close(mock.now)
+    local start = mock.now + 100
+    local info = { instanceID = 3065, name = "The Hall of Thanes", instanceType = "party", difficultyID = 1 }
+    local repeated = Instances.Enter(info, start)
+    for i = 0, 45 do
+        Instances.Leave(start + 10 + i * 20)
+        if i < 45 then Instances.Enter(info, start + (i + 1) * 20) end
+    end
+    Eq(#repeated.spans, 46, "the forty-first and later entrances are still distinct")
+    Eq(Run.Inside(repeated), 460, "none of the observed intervals includes outdoor time")
+
+    local leftAt = start + 46 * 20 + 12
+    mock.now = leftAt - 12
+    local same = Instances.Enter(info, mock.now)
+    Eq(same, repeated, "a nearby reentry retains the visit identity")
+    mock.now = leftAt - 7
+    mock.fire("ENCOUNTER_START", 3493, "Faldrim Anvilmar", 1, 5)
+    local interrupted = repeated.pulls[#repeated.pulls]
+    mock.now = leftAt
+    mock.fire("PLAYER_LEAVING_WORLD")
+    Eq(repeated.spans[#repeated.spans].interrupted, true, "the boundary records an observation break")
+    Eq(interrupted.outcome, "unknown", "the boundary records neither failure nor victory")
+
+    mock.now = leftAt + 120
+    In(info.name, info.instanceID)
+    Eq(Instances.Current(), repeated, "observation resumes within the visit without merging its intervals")
+    mock.fire("ENCOUNTER_END", 3493, "Faldrim Anvilmar", 1, 5, 1)
+    Eq(interrupted.outcome, "unknown", "a new end signal cannot rewrite the interrupted attempt")
+    mock.now = mock.now + 20
+    Out()
+    Eq(Run.Inside(repeated), 492, "unobserved loading time is excluded from the duration")
+    Eq(Run.Inside({ startedAt = 5, endedAt = 100, spans = { { from = 5, to = 5 }, { from = 100, to = 100 } } }),
+        0, "an observed gap with no measurable time cannot fall back to a continuous visit")
+
+    mock.now = mock.now + 20
+    In(info.name, info.instanceID)
+    mock.ghost = true
+    mock.fire("PLAYER_LEAVING_WORLD")
+    local boundary = repeated.spans[#repeated.spans]
+    Check(not boundary.ghost, "the loading event alone does not prove a ghost exit")
+    mock.now = mock.now + 3
+    Out()
+    Eq(boundary.ghost, true, "a subsequent readable outside ghost state corroborates the remembered exit")
+    mock.ghost = nil
+
+    local different = Instances.Enter({ instanceID = info.instanceID, instanceType = "party", difficultyID = 2 }, mock.now)
+    Check(different ~= repeated, "an explicitly different difficulty begins a separate visit")
+    local persisted = different.spans[1]
+    different.deathLog[1] = { time = mock.now + 10 }
+    Instances.Suspend()
+    Eq(persisted.to, mock.now + 10, "restored older visits keep time through the last dated evidence")
+
+    mock.now = mock.now + 20
+    In(info.name, info.instanceID)
+    local polling = Instances.Current()
+    local readable = IsInInstance
+    mock.now = mock.now + 30
+    IsInInstance = function() return mock.secret(true), "party" end
+    ns._test.InstancesCheck(true)
+    local gap = polling.spans[#polling.spans]
+    Eq(gap.interrupted, true, "restricted instance data is an observation break")
+    Eq(gap.ghost, nil, "a restricted observation supplies no exit fact")
+    mock.now = mock.now + 30
+    IsInInstance = readable
+    ns._test.InstancesCheck(true)
+    Eq(Instances.Current(), polling, "readable polling resumes the same visit without a zone event")
+    Eq(polling.spans[#polling.spans].from, mock.now, "poll recovery leaves the unknown interval out")
 end

@@ -49,7 +49,7 @@ local HINDSIGHT = { slack = 120, encounter = 30 * 60 }
 local PLATES = { max = 3, inset = 0.8, window = 0.3 }
 -- The features' kinds are ranked as they register (RegisterMoment
 -- below): those registered from Features/<Name>/ say theirs there.
-local RANK = { session = 1, fight = 1, note = 1, first = 1, death = 3, arrive = 4,
+local RANK = { session = 1, fight = 1, note = 1, first = 1, death = 3, arrive = 4, boat = 4,
     dungeon = 5, stay = 6, road = 7, level = 8 }
 Recap.RANK = RANK
 -- A plate's weight (plate-weight proposal, 13 Oct): it is light when all it
@@ -61,7 +61,7 @@ Recap.RANK = RANK
 -- no one has weighed yet, so a
 -- new kind of moment is given a full plate until someone says otherwise.
 -- (The features' light kinds say so as they register: `light`.)
-local LIGHT = { arrive = true, dungeon = true, stay = true, road = true, level = true }
+local LIGHT = { arrive = true, boat = true, dungeon = true, stay = true, road = true, level = true }
 Recap.LIGHT = LIGHT
 -- What a plate may hold besides a dungeon's door and still be only the
 -- door (Recap.Plates drops it where the run was recorded).
@@ -81,10 +81,23 @@ Recap.DOOR_ONLY = DOOR_ONLY
 --   entry   the entry's field its records are gathered into (e[entry])
 --   list    the route's list they come from (Core/Journey.lua's
 --           RegisterList): those within the entry's time are gathered
---   gather  function(j, a, b, e, ctx), instead of `list`: fills e[entry]
+--   gather  function(j, a, b, e, ctx), in place of the default list read: fills e[entry]
 --           (and any other entry it shares a list with: one list may make
 --           two kinds, the second's gather doing nothing, its entry filled
---           by the first's, which comes first in `order`) itself
+--           by the first's, which comes first in `order`) itself. A kind
+--           may still name its `list` for the dates on which it was seen.
+--   searchItem  expose the record's item name to the diary's search
+--   searchItemAction(record)  optional story action for an item name result
+--   searchTerms  optional function(record, add): add searchable names from the record
+--   passage  optional function(record, authored): factual candidate for the outing's lead
+--   outingActivity  true when a change to this kind of work can start a passage
+--   chapterEvidence  optional function(record) returning a pursuit signal for chapters
+--   encounterName  optional function(record): a verified opponent name for encounter details
+--   contextOnly  optional function(record): a map observation that does not make a card or plate
+--   readingOnly  this feature contributes to the reader and search without map marks
+--   fallbackDetail  optional function(j, record) selecting which detail cards can frame a dated passage
+--   timeOf       effective date of a retained result when record.t is its earlier observation
+--   excerpt  optional function(record): returns a kind and public game label for Keep
 --   field   the moment's field that holds its record (m.call)
 --   rank    its RANK (see above); `light` true makes it a light kind
 --   rankAs  function(m): the RANK key a moment of it ranks as, where it is
@@ -105,11 +118,11 @@ Recap.DOOR_ONLY = DOOR_ONLY
 --           inserted (Core/Custom.lua's header). Without it the kind cannot
 --           be custom
 --
--- An entry with any feature's records is kept, as one with people or time
+-- An entry with a feature's story is kept, as one with people or time
 -- on the road is (Recap.Build's weeks).
 
 local MOMENTS, MOMENT = {}, {}
--- Every registered kind, by name (for tests/kinds.lua; read only).
+-- Every registered kind, by name (read only).
 Recap.MOMENTS = MOMENT
 
 function Recap.RegisterMoment(kind, spec)
@@ -121,6 +134,67 @@ function Recap.RegisterMoment(kind, spec)
     RANK[kind] = spec.rank
     LIGHT[kind] = spec.light or nil
     return spec
+end
+
+Journey.RegisterList("restedLogins", { retain = true })
+Recap.RegisterMoment("rested-login", { list = "restedLogins", readingOnly = true })
+
+function Recap.Excerpt(entry, limit)
+    local facts, seen = {}, {}
+    for _, spec in ipairs(MOMENTS) do
+        if spec.excerpt then
+            for _, record in ipairs(entry[spec.entry] or {}) do
+                if not (record.custom or record.customOf or record.inserted) then
+                    local kind, title = spec.excerpt(record)
+                    title = ns.Diary.Clean(title, 128)
+                    local key = title and kind and kind .. ":" .. title
+                    if key and not seen[key] then
+                        seen[key] = true
+                        facts[#facts + 1] = { kind = kind, title = title }
+                        if #facts == limit then return facts end
+                    end
+                end
+            end
+        end
+    end
+    if #facts > 0 then return facts end
+end
+
+local function CardTime(record, spec)
+    local at = type(record) == "table" and (spec and spec.timeOf and spec.timeOf(record) or record.t)
+    if type(at) == "number" and at >= 0 and at < math.huge
+        and (not record.custom or type(record.custom) == "table") then return at end
+end
+
+-- Dates and search read the retained cards, independently of how a feature
+-- selects a highlight for the page. Detected lists can also be keyed by kind.
+function Recap.VisitCards(j, visit, includeChapterEvidence, from, to, checkpoint)
+    if not j then return false end
+    for _, spec in ipairs(MOMENTS) do
+        if spec.list then
+            local records = from and to and not spec.timeOf and Journey.Retains(spec.list)
+                and Journey.Range(j, spec.list, from, to) or Journey.List(j, spec.list)
+            for _, record in pairs(records) do
+                if checkpoint then checkpoint() end
+                -- Keyed lists can also hold flags, such as a kind already
+                -- owned when recording started. Only records are cards.
+                local visible = CardTime(record, spec) and ns.Custom.Read(record)
+                local at = CardTime(visible, spec)
+                if at then
+                    local context = spec.contextOnly and spec.contextOnly(visible)
+                    if (not context or (includeChapterEvidence and spec.chapterEvidence))
+                        and visit(visible, spec, nil, at, context) then return true end
+                end
+            end
+        end
+    end
+    for _, record in ipairs(Journey.List(j, "custom")) do
+        if checkpoint then checkpoint() end
+        local visible = CardTime(record) and ns.Custom.Read(record)
+        local at = CardTime(visible)
+        if at and visit(visible, MOMENT[visible.kind], true, at) then return true end
+    end
+    return false
 end
 
 -- Above everything, people included (1): a card the player just wrote or
@@ -183,6 +257,9 @@ local function NextWeek(start)
     return ns.DayStart(start + 7 * ns.DAY + 12 * 3600)
 end
 
+Recap.WeekStart = WeekStart
+Recap.BOUNDARY_WINDOW = 30
+
 --------------------------------------------------------------------------
 -- What a stretch of time held
 --------------------------------------------------------------------------
@@ -192,10 +269,14 @@ end
 function Recap.MainActivity(seg)
     local act, seconds = seg.act, seg.seconds or (seg.to - seg.from)
     if not act or seconds <= 0 then return nil end
-    if (act.combat or 0) >= 0.25 * seconds then return "fighting" end
+    local combat = act.combat or 0
+    if combat >= 0.25 * seconds then return "fighting" end
+    -- A capital stop can span a whole visit. Quest events and rested XP
+    -- eligibility there don't describe how the visit was spent.
+    if ns.CapitalMap(seg.mapID, seg.subZone) then return combat > 0 and "fighting" or nil end
     if (act.questsOut or 0) + (act.questsIn or 0) >= 2 then return "questing" end
     if (act.resting or 0) >= 0.5 * seconds then return "resting" end
-    if (act.combat or 0) > 0 then return "fighting" end
+    if combat > 0 then return "fighting" end
     return nil
 end
 
@@ -215,17 +296,153 @@ local function ByTime(a, b)
     return a.t < b.t
 end
 
+-- These sources mean the player chose to add someone; automatic and
+-- example entries are deliberately left out of the story.
+local MANUAL_ADDS = {
+    keybind = true, slash = true, picker = true, nearby = true, journey = true, run = true,
+}
+
+local function ManuallyAdded(entry, me)
+    local source = entry.addedContext and entry.addedContext.source
+    return entry.addedBy == me and (MANUAL_ADDS[source]
+        or (type(source) == "string" and source:sub(1, 5) == "menu:"))
+end
+
+-- Presence on the road comes from the participant's own observations. A
+-- historical total can be used for a fully covered span, but a partial span
+-- with missing stretches can only credit the actual endpoint observations.
+local function Presence(p, session, near, ended, a, b, includeEnd)
+    local before = includeEnd and b + 1 or b
+    local first, last = p.since, p.last
+    if near and #near > 0 then
+        local at, seconds = nil, 0
+        for _, span in ipairs(near) do
+            local from, to = span[1], span[2]
+            if to >= a and from < before then
+                at = at or math.max(a, from)
+                seconds = seconds + Overlap(from, to, a, b)
+            end
+        end
+        return at, seconds, "nearby"
+    end
+    if p.near and session.source ~= "group" then return end
+    local role = session.source == "group" and "grouped" or "legacy"
+    local seconds = p.seconds or 0
+    if first and last then
+        if first >= a and first < before and last <= b then return first, seconds, role end
+        if first >= a and first < before then return first, 0, role end
+        if last >= a and last < before then return last, 0, role end
+        local proofs = p.journeyBoundaries
+        if type(proofs) == "table" then
+            local at
+            for _, proof in pairs(proofs) do
+                if type(proof) == "table" then
+                    for _, sample in pairs({ proof.before, proof.after }) do
+                        if type(sample) == "number" and sample >= a and sample < before then
+                            at = at and math.min(at, sample) or sample
+                        end
+                    end
+                end
+            end
+            if at then return at, 0, role end
+        end
+    elseif session.startedAt >= a and ended <= b and session.startedAt < before then
+        return session.startedAt, seconds, role
+    end
+end
+
+-- Count observed time once, even if old sessions overlap.
+local function NearbyTime(spans)
+    table.sort(spans, function(a, b) return a[1] < b[1] end)
+    local seconds, last = 0, -math.huge
+    for _, span in ipairs(spans) do
+        seconds = seconds + math.max(0, span[2] - math.max(last, span[1]))
+        last = math.max(last, span[2])
+    end
+    return seconds, last
+end
+
+local function People(e, ctx, includeEnd)
+    local byGUID, people, company = {}, {}, {}
+    for _, session in ipairs(ctx.sessions or {}) do
+        local ended = session.endedAt or ns.Sessions.LastTogether(session)
+        if (session.startedAt < e.to or (includeEnd and session.startedAt == e.to)) and ended >= e.from then
+            for guid, participant in pairs(session.participants or {}) do
+                local near = ns.Sessions.NearStretches(session, participant, ctx.interactions and ctx.interactions[guid])
+                local at, seconds, role = Presence(participant, session, near, ended, e.from, e.to, includeEnd)
+                if at then
+                    local person = byGUID[guid]
+                    if not person then
+                        person = { guid = guid, at = at, seconds = 0, groupedSeconds = 0, sessions = 0, sources = {} }
+                        byGUID[guid] = person
+                        people[#people + 1] = person
+                    end
+                    person.at = math.min(person.at, at)
+                    person.sessions = person.sessions + 1
+                    person.sources[#person.sources + 1] = session
+                    if role == "grouped" then
+                        person.grouped = true
+                        person.groupedSeconds = person.groupedSeconds + seconds
+                    else
+                        person.company = true
+                        person.seconds = person.seconds + seconds
+                        if role == "nearby" and session.source == "group" then
+                            person.partyNearAt = math.min(person.partyNearAt or at, at)
+                            if seconds > 0 then
+                                person.partySources = person.partySources or {}
+                                person.partySources[#person.partySources + 1] = session
+                                local spans = person.partySpans or {}
+                                person.partySpans = spans
+                                for _, span in ipairs(near) do
+                                    local first, last = math.max(e.from, span[1]), math.min(e.to, span[2])
+                                    if first < last then spans[#spans + 1] = { first, last } end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    table.sort(people, function(x, y)
+        if x.seconds ~= y.seconds then return x.seconds > y.seconds end
+        if x.groupedSeconds ~= y.groupedSeconds then return x.groupedSeconds > y.groupedSeconds end
+        return x.guid < y.guid
+    end)
+    for _, person in ipairs(people) do
+        if person.company then company[#company + 1] = person end
+        -- Keep local party observations available after the dated reader
+        -- takes only first mentions from the general company list.
+        if person.partyNearAt then
+            e.partyCompany = e.partyCompany or {}
+            e.partyCompany[#e.partyCompany + 1] = person
+        end
+        if person.partySpans then
+            local seconds, through = NearbyTime(person.partySpans)
+            if seconds >= 5 * 60 and seconds > (e.to - e.from) / 2 and ns.Characters.FullName(person.guid) then
+                e.partyCompanions = e.partyCompanions or {}
+                e.partyCompanions[person.guid] = { seconds = seconds, through = through, sources = person.partySources }
+            end
+            person.partySpans, person.partySources = nil, nil
+        end
+    end
+    return people, company
+end
+
 -- Everything between a and b: the places in the order visited with the
 -- time in each, the longest stops in the order made, dungeons, flights, who you were with,
 -- fights and notes.
-local function Gather(j, a, b, ctx)
-    local e = { from = a, to = b, places = {}, stops = {}, dungeons = {}, flights = {},
-        people = {}, fights = {}, notes = {}, deaths = {}, roads = {}, hidden = {}, seconds = 0 }
+local function Gather(j, a, b, ctx, includeEnd, halfOpen)
+    local e = { from = a, to = b, me = ctx.me, places = {}, stops = {}, dungeons = {}, flights = {}, boats = {},
+        people = {}, additions = {}, fights = {}, notes = {}, deaths = {}, roads = {}, hidden = {}, seconds = 0 }
     for _, spec in ipairs(MOMENTS) do e[spec.entry] = {} end
     local byMap = {}
+    local checkpoint = ctx.checkpoint
 
     for _, seg in ipairs(Journey.All(j)) do
-        if Touches(seg, a, b) then
+        if checkpoint then checkpoint() end
+        if Touches(seg, a, b) and (not halfOpen or seg.to > a or seg.from == a
+                or seg.kind == "flight" or seg.kind == "boat") then
             local kind = seg.kind
             if kind == "stop" or kind == "road" then
                 local seconds = Inside(seg, a, b)
@@ -233,7 +450,7 @@ local function Gather(j, a, b, ctx)
                 if seg.mapID then
                     local place = byMap[seg.mapID]
                     if not place then
-                        place = { mapID = seg.mapID, seconds = 0, first = seg.from }
+                        place = { mapID = seg.mapID, seconds = 0, first = seg.from, record = seg }
                         byMap[seg.mapID] = place
                         e.places[#e.places + 1] = place
                     end
@@ -252,9 +469,14 @@ local function Gather(j, a, b, ctx)
                 e.seconds = e.seconds + seconds
                 local d = { seg = seg, name = seg.name, seconds = seconds, visit = VisitFor(seg, ctx.visits) }
                 e.dungeons[#e.dungeons + 1] = d
-                e.places[#e.places + 1] = { dungeon = d, name = seg.name, seconds = seconds, first = seg.from }
-            elseif kind == "flight" then
+                e.places[#e.places + 1] = { dungeon = d, name = seg.name, seconds = seconds, first = seg.from,
+                    record = d.visit or seg }
+            elseif kind == "flight" and (not halfOpen or seg.to < b) then
+                -- The prose names the destination. In a dated passage it
+                -- belongs with the recorded arrival, once per flight.
                 e.flights[#e.flights + 1] = seg
+            elseif kind == "boat" and seg.to >= a and (not halfOpen or seg.to < b) then
+                e.boats[#e.boats + 1] = seg
             end
         end
     end
@@ -268,32 +490,18 @@ local function Gather(j, a, b, ctx)
     e.longestRoad = e.roads[1]
     e.roads = nil
 
-    -- Who you were with: each participant's together time, shared out over
-    -- the part of the session inside the stretch.
-    local people, order = {}, {}
-    for _, session in ipairs(ctx.sessions or {}) do
-        local s1 = session.startedAt
-        local s2 = session.endedAt or ns.Sessions.LastTogether(session)
-        local span = Overlap(s1, s2, a, b)
-        if span > 0 or (s1 >= a and s1 < b) then
-            local whole = math.max(s2 - s1, 1)
-            for guid, p in pairs(session.participants or {}) do
-                local person = people[guid]
-                if not person then
-                    person = { guid = guid, seconds = 0, sessions = 0 }
-                    people[guid] = person
-                    order[#order + 1] = person
-                end
-                person.seconds = person.seconds + (p.seconds or 0) * span / whole
-                person.sessions = person.sessions + 1
-            end
+    e.people, e.company = People(e, ctx, includeEnd)
+    for guid, person in pairs(ctx.diary or {}) do
+        local at = person.addedAt
+        if ManuallyAdded(person, ctx.me) and type(at) == "number"
+            and at >= a and (at < b or (includeEnd and at == b)) then
+            e.additions[#e.additions + 1] = { guid = guid, t = at }
         end
     end
-    table.sort(order, function(x, y)
-        if x.seconds ~= y.seconds then return x.seconds > y.seconds end
+    table.sort(e.additions, function(x, y)
+        if x.t ~= y.t then return x.t < y.t end
         return x.guid < y.guid
     end)
-    e.people = order
 
     for _, mark in ipairs(j.marks or {}) do
         if mark.kind == "fight" and mark.t >= a and mark.t < b then e.fights[#e.fights + 1] = mark end
@@ -307,18 +515,23 @@ local function Gather(j, a, b, ctx)
 
     -- The features' (RegisterMoment): within the entry's time, oldest first.
     for _, spec in ipairs(MOMENTS) do
+        if checkpoint then checkpoint() end
         if spec.gather then
             spec.gather(j, a, b, e, ctx)
         elseif spec.list then
             local into = e[spec.entry]
-            for _, rec in ipairs(Journey.List(j, spec.list)) do
-                if rec.t >= a and rec.t < b then
+            local records = not spec.timeOf and Journey.Retains(spec.list) and Journey.Range(j, spec.list, a, b)
+                or Journey.List(j, spec.list)
+            for _, rec in ipairs(records) do
+                if checkpoint then checkpoint() end
+                local at = CardTime(rec, spec)
+                if at and at >= a and at < b then
                     -- As the player left it (Core/Custom.lua). One hidden is
                     -- off the page, and listed so it can be brought back.
                     local read = ns.Custom.Read(rec)
-                    if read then
+                    if CardTime(read) then
                         into[#into + 1] = read
-                    else
+                    elseif not read then
                         e.hidden[#e.hidden + 1] = { kind = spec.kind, rec = rec }
                     end
                 end
@@ -340,6 +553,62 @@ local function Gather(j, a, b, ctx)
 end
 Recap.Gather = Gather
 
+local function PlayedApart(sittings, from, to)
+    for _, sitting in ipairs(sittings) do
+        if sitting.from >= to then break end
+        if sitting.from > from and sitting.to < to and sitting.to > sitting.from then return true end
+    end
+    return false
+end
+
+-- A return needs a day between meetings and a recorded outing in that
+-- gap. An evening off between shared outings is ordinary company.
+local function Reunions(entry, ctx, sittings)
+    local periods = {}
+    for _, session in ipairs(ctx.sessions or {}) do
+        if session.me == ctx.me and type(session.participants) == "table" then
+            for guid, p in pairs(session.participants) do
+                local from, to = p.since, p.last
+                local exact = type(from) == "number" and type(to) == "number" and to >= from
+                -- Older records can establish company, but cannot date the return or the gap.
+                if not exact then from, to = session.startedAt, session.endedAt or session.startedAt end
+                if type(from) == "number" and type(to) == "number" and to >= from then
+                    local grouped = session.source == "group" and #(p.near or {}) == 0
+                    periods[#periods + 1] = { guid = guid, from = from, to = to, exact = exact, grouped = grouped,
+                        source = session }
+                end
+            end
+        end
+    end
+    table.sort(periods, function(a, b)
+        if a.from ~= b.from then return a.from < b.from end
+        if a.guid ~= b.guid then return a.guid < b.guid end
+        return a.exact and not b.exact
+    end)
+
+    local last, seen, reunions = {}, {}, {}
+    for _, period in ipairs(periods) do
+        local previous = last[period.guid]
+        if previous and previous.exact and period.exact and period.from >= entry.from and period.from < entry.to
+            and not seen[period.guid] then
+            local days = math.floor((period.from - previous.to) / ns.DAY)
+            if days >= 1 and PlayedApart(sittings, previous.to, period.from) then
+                seen[period.guid] = true
+                reunions[#reunions + 1] = { guid = period.guid, days = days, time = period.from, grouped = period.grouped,
+                    sources = { previous.source, period.source } }
+            end
+        end
+        if not previous or period.to > previous.to or (period.to == previous.to and period.exact) then
+            last[period.guid] = period
+        end
+    end
+    table.sort(reunions, function(a, b)
+        if a.time ~= b.time then return a.time < b.time end
+        return a.guid < b.guid
+    end)
+    return reunions
+end
+
 -- Where a level was reached, with the dungeon it was reached in, if any.
 local function Reached(j, n)
     local rec = j.levels and j.levels[n]
@@ -360,13 +629,67 @@ end
 -- The recap
 --------------------------------------------------------------------------
 
--- Whether an entry has anything to tell.
-local function Anything(e)
-    if e.seconds > 0 or #e.people > 0 or #e.fights > 0 or #e.notes > 0 or #e.flights > 0 then return true end
+-- Whether a feature brought a story to the entry.
+local function HasStories(e)
     for _, spec in ipairs(MOMENTS) do
-        if #e[spec.entry] > 0 then return true end
+        for _, rec in ipairs(e[spec.entry]) do
+            if not spec.contextOnly or not spec.contextOnly(rec) then return true end
+        end
     end
     return false
+end
+
+-- Whether an entry has anything to tell.
+local function Anything(e)
+    if e.seconds > 0 or #e.people > 0 or #e.additions > 0 or #e.fights > 0 or #e.notes > 0
+        or #e.flights > 0 or #e.boats > 0 then
+        return true
+    end
+    return HasStories(e)
+end
+
+-- Captured boundary observations are kept on their participant. Older near
+-- spans can merge sightings or assume proximity in an instance, so they
+-- cannot stand in for these observations.
+local function NoDeparture(ctx, guid, a, b)
+    local rows = ctx.interactions and ctx.interactions[guid]
+    if type(rows) ~= "table" then return false end
+    for _, row in ipairs(rows) do
+        if row.type == "group_leave" and (row.me == nil or row.me == ctx.me)
+            and (type(row.time) ~= "number" or (row.time >= a and row.time <= b)) then
+            return false
+        end
+    end
+    return true
+end
+
+local function Continuing(previous, entry, ctx)
+    if not ctx.me or previous.to ~= entry.from or previous.from >= previous.to or entry.from >= entry.to then return end
+    local boundary, before = entry.from, {}
+    for _, person in ipairs(previous.people) do before[person.guid] = true end
+    local continuing = {}
+    for _, session in ipairs(ctx.sessions or {}) do
+        if session.me == ctx.me and type(session.startedAt) == "number" and session.startedAt < boundary then
+            local finish = session.endedAt or ns.Sessions.LastTogether(session)
+            if type(finish) == "number" and finish > boundary then
+                for guid, p in pairs(session.participants or {}) do
+                    local proof = type(p.journeyBoundaries) == "table" and p.journeyBoundaries[boundary]
+                    if before[guid] and type(proof) == "table"
+                        and type(proof.before) == "number" and type(proof.after) == "number"
+                        and proof.before >= previous.from and proof.before < boundary
+                        and proof.after >= boundary and proof.after < entry.to
+                        and boundary - proof.before <= Recap.BOUNDARY_WINDOW
+                        and proof.after - boundary <= Recap.BOUNDARY_WINDOW
+                        and NoDeparture(ctx, guid, proof.before, proof.after) then
+                        continuing[guid] = true
+                    end
+                end
+            end
+        end
+    end
+    for _, person in ipairs(entry.people) do
+        if continuing[person.guid] then person.continuing = true end
+    end
 end
 
 -- `ctx`: now, level (the character's now), maxLevel, sessions (theirs),
@@ -415,7 +738,7 @@ function Recap.Build(j, ctx)
         end
         local from = starts[n]
         if from or n == top then
-            local e = Gather(j, from or to, to, ctx)
+            local e = Gather(j, from or to, to, ctx, n == top)
             if n == top or n > first or Anything(e) then
                 e.kind, e.level, e.known, e.current = "level", n, from ~= nil, n == top
                 e.reached = n > first and Reached(j, n) or nil
@@ -463,6 +786,11 @@ function Recap.Build(j, ctx)
         end
     end
 
+    local sittings = ns.Sittings.List(j)
+    for _, entry in ipairs(recap.entries) do
+        entry.reunions = Reunions(entry, ctx, sittings)
+    end
+    for i = 2, #recap.entries do Continuing(recap.entries[i - 1], recap.entries[i], ctx) end
     recap.zones = Recap.Zones(j)
 
     -- JRN-22, JRN-23: first sightings in hindsight, on the entry they fell
@@ -514,13 +842,17 @@ Recap.SLIVER = SLIVER
 local DAY_TURNS = 5
 Recap.DAY_TURNS = DAY_TURNS
 
--- A run earns a page of its own with a boss killed, or a kill only its loot
--- told of (the user, 28 Oct). Anything less is the ledger's line and the
--- door's plate.
+-- A named encounter with a recorded outcome earns a page. An unknown
+-- ending remains in the ledger and on the door's plate.
 function Recap.RunWorthy(visit)
     if not visit then return false end
     if visit.bossesKilled and #visit.bossesKilled > 0 then return true end
-    return type(visit.inferred) == "table" and next(visit.inferred) ~= nil
+    if type(visit.inferred) == "table" and next(visit.inferred) ~= nil then return true end
+    for _, pull in ipairs(visit.pulls or {}) do
+        if not pull.secret and pull.id and pull.name and pull.name ~= "" and pull.stop
+            and ns.Instances.PullOutcome(pull) == "failure" then return true end
+    end
+    return false
 end
 
 -- The runs begun in [a, b) that earned a page, oldest first.
@@ -545,13 +877,10 @@ end
 
 local function Notable(p)
     if #p.people > 0 or #p.fights > 0 or #p.notes > 0 or #p.deaths > 0 or #p.runs > 0
-        or #p.hindsight > 0 or #(p.battlegrounds or {}) > 0 then
+        or #p.hindsight > 0 or #(p.battlegrounds or {}) > 0 or #p.additions > 0 or #p.reunions > 0 then
         return true
     end
-    for _, spec in ipairs(MOMENTS) do
-        if #p[spec.entry] > 0 then return true end
-    end
-    return false
+    return HasStories(p)
 end
 Recap.Notable = Notable
 
@@ -605,7 +934,7 @@ function Recap.Pieces(j, e, ctx)
     for _, range in ipairs(ranges) do
         local pa, pb = range[1], range[2]
         do
-            local p = Gather(j, pa, pb, ctx)
+            local p = Gather(j, pa, pb, ctx, e.current and pb == b)
             p.kind, p.level, p.week, p.known, p.first = e.kind, e.level, e.week, e.known, e.first
             p.current = e.current and pb == b or nil
             p.reached = pa == a and e.reached or nil
@@ -625,6 +954,20 @@ function Recap.Pieces(j, e, ctx)
             -- The battleground sessions begun here (Core/Matches.lua): a
             -- session belongs to the piece it began in, whole (Jan, 9 Nov).
             p.battlegrounds = ctx.me and ns.Matches.Between(ctx.me, pa, pb) or {}
+            -- A return belongs to the sitting in which they came back.
+            -- Continuing company belongs to the piece across the entry's
+            -- boundary, and only if that piece records the companion too.
+            p.reunions = {}
+            for _, reunion in ipairs(e.reunions or {}) do
+                if reunion.time >= pa and reunion.time < pb then p.reunions[#p.reunions + 1] = reunion end
+            end
+            if pa == a then
+                local continuing = {}
+                for _, person in ipairs(e.people) do
+                    if person.continuing then continuing[person.guid] = true end
+                end
+                for _, person in ipairs(p.people) do person.continuing = continuing[person.guid] end
+            end
             p.hindsight = {}
             for _, f in ipairs(e.hindsight or {}) do
                 if f.t >= pa and f.t < pb then p.hindsight[#p.hindsight + 1] = f end
@@ -682,7 +1025,8 @@ end
 function Recap.Settle(j, a, b, mapID)
     local best, most = nil, -1
     for _, seg in ipairs(Journey.All(j)) do
-        if seg.kind ~= "flight" and seg.mapID and (not mapID or seg.mapID == mapID) and Touches(seg, a, b + 1) then
+        if seg.kind ~= "flight" and seg.kind ~= "boat" and seg.mapID
+            and (not mapID or seg.mapID == mapID) and Touches(seg, a, b + 1) then
             local span = Overlap(seg.from, seg.to, a, b)
             if span > most then best, most = seg, span end
         end
@@ -731,7 +1075,7 @@ end
 -- meetings placed on it -- each { kind, t, x, y, level, ... }.
 function Recap.Sheet(j, mapID, ctx)
     ctx = ctx or {}
-    local sheet = { mapID = mapID, stops = {}, roads = {}, flights = {}, dungeons = {}, pins = {}, meetings = {} }
+    local sheet = { mapID = mapID, stops = {}, roads = {}, flights = {}, boats = {}, dungeons = {}, pins = {}, meetings = {} }
     if not j then return sheet end
 
     for _, seg in ipairs(Journey.All(j)) do
@@ -742,6 +1086,8 @@ function Recap.Sheet(j, mapID, ctx)
             sheet.roads[#sheet.roads + 1] = seg
         elseif kind == "flight" and (seg.mapID1 == mapID or seg.mapID2 == mapID) then
             sheet.flights[#sheet.flights + 1] = seg
+        elseif kind == "boat" and (seg.mapID1 == mapID or seg.mapID2 == mapID) then
+            sheet.boats[#sheet.boats + 1] = seg
         elseif kind == "dungeon" and seg.mapID == mapID and seg.x then
             sheet.dungeons[#sheet.dungeons + 1] = seg
         end
@@ -909,7 +1255,7 @@ end
 -- pass the same way; neither returns anything different for it.)
 function Recap.OnRoads(t)
     if not t then return nil end
-    for me, j in pairs(ns.db.journey or {}) do
+    for me, j in pairs(ns.history.journey or {}) do
         if (j.startedAt or math.huge) <= t then
             local map, x, y, seg = Recap.WhereAt(j, t)
             if x then return me, j, map, x, y, seg end
@@ -922,8 +1268,8 @@ end
 -- the user's characters' roads it happened, once they mattered. Nil when
 -- the gate is not passed or no road was there.
 function Recap.FirstSightingOf(guid, now)
-    local ctx = { now = now or ns.Now(), diary = ns.db.diary, interactions = ns.db.interactions,
-        characters = ns.db.characters, own = ns.OwnCharacters() }
+    local ctx = { now = now or ns.Now(), diary = ns.history.diary, interactions = ns.history.interactions,
+        characters = ns.history.characters, own = ns.OwnCharacters() }
     local record = ctx.characters[guid]
     if not (record and record.firstSeen) or record.isSelf or ctx.own[guid] then return nil end
     local t = record.firstSeen
@@ -959,13 +1305,8 @@ function Recap.Faces(e, ctx)
         seen[guid] = face
         list[#list + 1] = face
     end
-    for _, session in ipairs(ctx.sessions or {}) do
-        local s1 = session.startedAt
-        local s2 = session.endedAt or ns.Sessions.LastTogether(session)
-        if Overlap(s1, s2, e.from, e.to) > 0 or (s1 >= e.from and s1 < e.to) then
-            for guid in pairs(session.participants or {}) do Add(guid, math.max(s1, e.from)) end
-        end
-    end
+    local people = e.people or People(e, ctx)
+    for _, person in ipairs(people) do Add(person.guid, person.at or e.from) end
     for _, mark in ipairs(e.fights or {}) do Add(mark.guid, mark.t) end
     for _, note in ipairs(e.notes or {}) do
         for guid in pairs(note.about or {}) do Add(guid, note.time) end
@@ -987,7 +1328,7 @@ end
 
 -- What put an entry's places on the page (JRN-21): every moment of `e`
 -- with a spot on a zone map, each { kind, mapID, x, y, t, ... }.
-function Recap.Moments(j, e, ctx)
+function Recap.Moments(j, e, ctx, forPlates)
     local list = {}
     local function Add(m, map, x, y)
         if not (map and x) then return end
@@ -1000,26 +1341,14 @@ function Recap.Moments(j, e, ctx)
         local s2 = session.endedAt or ns.Sessions.LastTogether(session)
         local a, b = math.max(s1, e.from), math.min(s2, e.to)
         if b > a or (s1 >= e.from and s1 < e.to) then
-            -- At the time it was where it is marked, not when the entry
-            -- began: a session already under way would share that moment
-            -- with the level's own pin, a plate away.
-            -- Its time together is this entry's share of it, as the entry's
-            -- people have it (Gather), not the whole session's: a session
-            -- over three levels is not three times as long (11 Oct, in the
-            -- client: "2 h 41 min together" under levels 8, 9 and 10).
-            -- Each face where that person was near the user (SettleNear
-            -- over their `near`, 6 Nov 2026): one who was grouped from
-            -- across the map has no face on the user's own road; one from
-            -- before `near` was kept is near throughout, settled as the
-            -- session is.
-            local map, x, y, t = Recap.Settle(j, a, math.max(a, b))
-            local share = Overlap(s1, s2, e.from, e.to) / math.max(s2 - s1, 1)
             for guid, p in pairs(session.participants or {}) do
-                local near = ns.Sessions.NearStretches(session, p)
-                local pm, px, py, pt = map, x, y, t
-                if near then pm, px, py, pt = Recap.SettleNear(j, near, a, math.max(a, b)) end
-                Add({ kind = "session", guid = guid, t = pt or a, session = session,
-                    seconds = (p.seconds or 0) * share }, pm, px, py)
+                local near = ns.Sessions.NearStretches(session, p, ctx.interactions and ctx.interactions[guid])
+                local present, seconds = Presence(p, session, near, s2, e.from, e.to)
+                if near and present then
+                    local map, x, y, at = Recap.SettleNear(j, near, a, math.max(a, b))
+                    Add({ kind = "session", guid = guid, t = at or present, session = session,
+                        seconds = seconds }, map, x, y)
+                end
             end
         end
     end
@@ -1049,26 +1378,51 @@ function Recap.Moments(j, e, ctx)
     end
     -- The features' (RegisterMoment), each record where it happened.
     for _, spec in ipairs(MOMENTS) do
-        for _, rec in ipairs(e[spec.entry] or {}) do
-            if spec.moment then
-                Add(spec.moment(j, rec, Own))
-            else
-                local map, x, y = Own(j, rec.mapID, rec.x, rec.y, rec.t)
-                Add({ kind = spec.kind, t = rec.t, [spec.field] = rec }, map, x, y)
+        if not spec.readingOnly then
+            for _, rec in ipairs(e[spec.entry] or {}) do
+                local contextOnly = spec.contextOnly and spec.contextOnly(rec)
+                if not (forPlates and contextOnly) then
+                    local m, map, x, y
+                    if spec.moment then
+                        m, map, x, y = spec.moment(j, rec, Own)
+                    else
+                        map, x, y = Own(j, rec.mapID, rec.x, rec.y, rec.t)
+                        m = { kind = spec.kind, t = rec.t, [spec.field] = rec }
+                    end
+                    if m then
+                        m.contextOnly = contextOnly or nil
+                        if m.kind ~= spec.kind then m.sourceKind = spec.kind end
+                    end
+                    Add(m, map, x, y)
+                end
             end
         end
     end
-    -- A zone new to the road: its first spot, when this entry holds it.
+    -- First visits by ship use the pier at disembarkation. The offshore
+    -- leg is travel and doesn't choose the framing for a visit ashore.
     local firsts = {}
-    for _, seg in ipairs(Journey.All(j)) do
-        if (seg.kind == "stop" or seg.kind == "road") and seg.mapID and not firsts[seg.mapID] then
-            firsts[seg.mapID] = seg
+    local function FirstAt(map, t, seg, x, y)
+        if map and x and (not firsts[map] or t < firsts[map].t) then
+            firsts[map] = { kind = "arrive", t = t, seg = seg, x = x, y = y }
         end
     end
-    for map, seg in pairs(firsts) do
-        if seg.from >= e.from and seg.from < e.to then
+    for _, seg in ipairs(Journey.All(j)) do
+        if (seg.kind == "stop" or seg.kind == "road") and seg.mapID and not firsts[seg.mapID] then
             local _, x, y = Journey.PointIn(seg, seg.from)
-            Add({ kind = "arrive", t = seg.from, seg = seg }, map, x, y)
+            FirstAt(seg.mapID, seg.from, seg, x, y)
+        elseif seg.kind == "boat" then
+            FirstAt(seg.mapID2, seg.to, seg, seg.x2, seg.y2)
+            if seg.from >= e.from and seg.from < e.to then
+                Add({ kind = "boat", t = seg.from, seg = seg, departing = true }, seg.mapID1, seg.x1, seg.y1)
+            end
+            if seg.to >= e.from and seg.to < e.to then
+                Add({ kind = "boat", t = seg.to, seg = seg }, seg.mapID2, seg.x2, seg.y2)
+            end
+        end
+    end
+    for map, arrival in pairs(firsts) do
+        if arrival.t >= e.from and arrival.t < e.to then
+            Add(arrival, map, arrival.x, arrival.y)
         end
     end
     for _, d in ipairs(e.dungeons or {}) do
@@ -1115,7 +1469,7 @@ end
 -- rank, moments, light }, its moments in time order, `light` when every
 -- one of them is a LIGHT kind.
 function Recap.Plates(j, e, ctx, cover)
-    local moments = Recap.Moments(j, e, ctx or {})
+    local moments = Recap.Moments(j, e, ctx or {}, true)
     -- A level's pins rank last, so they are placed after everything else:
     -- one joins the plate of whatever happened where it was reached, and
     -- never stretches a plate's box before a moment that matters is in.
@@ -1197,19 +1551,11 @@ end
 -- judged from (JRN-23): the diary, the buffer, the records, and the user's
 -- own characters.
 function Recap.Context(guid, now)
-    local ctx = { me = guid, now = now or ns.Now(), maxLevel = Journey.MaxLevel(), sessions = {}, notes = {}, visits = {},
-        diary = ns.db.diary, interactions = ns.db.interactions, characters = ns.db.characters,
+    local history = ns.History.ContextRecords(guid)
+    local ctx = { me = guid, now = now or ns.Now(), maxLevel = Journey.MaxLevel(),
+        sessions = history.sessions, notes = history.notes, visits = history.visits,
+        diary = ns.history.diary, interactions = ns.history.interactions, characters = ns.history.characters,
         own = ns.OwnCharacters() }
-    for _, session in pairs(ns.db.sessions) do
-        if session.me == guid then ctx.sessions[#ctx.sessions + 1] = session end
-    end
-    table.sort(ctx.sessions, function(a, b) return a.startedAt < b.startedAt end)
-    for _, note in pairs(ns.db.notes) do
-        if note.me == guid then ctx.notes[#ctx.notes + 1] = note end
-    end
-    for _, visit in pairs(ns.db.instances) do
-        if visit.me == guid then ctx.visits[#ctx.visits + 1] = visit end
-    end
     if guid == ns.ownGUID then
         ctx.level = ns.Plain(UnitLevel("player"))
     end

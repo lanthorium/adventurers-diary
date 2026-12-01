@@ -1,0 +1,132 @@
+-- Select a finite character history directly from retained developments.
+-- Candidates arrive in history order and carry the source of their wording.
+local _, ns = ...
+local Memoir = {}
+ns.Memoir = Memoir
+
+local function Subject(row, kind)
+    for _, subject in ipairs(row.subjects or {}) do
+        if subject.kind == kind then return subject end
+    end
+end
+
+local function Quest(row)
+    local q = Subject(row, "quest")
+    if q and q.cycle then return ns.History.SubjectKey(q) end
+end
+
+local function Place(row)
+    local place = Subject(row, "place")
+    return place and (ns.ZoneOf(place.id) or place.id)
+end
+
+function Memoir.Admit(row)
+    local domain, kind = row.domain, row.kind
+    if domain == "questEpisodes" then return Quest(row) ~= nil end
+    if domain == "interactions" then return kind == "trade" end
+    if domain == "workmanship" then return kind == "craft" or kind == "learn" end
+    return domain == "levels" or domain == "visits" or domain == "matches" or domain == "tames"
+        or domain == "skillTraining" or domain == "skillCaps" or domain == "upgrades"
+        or domain == "ownRares" or domain == "campfires" or domain == "reputationChanges"
+end
+
+local function VisitContrast(row)
+    local outcomes = {}
+    for _, pull in ipairs(row.record.pulls or {}) do
+        local outcome, id = ns.Instances.PullOutcome(pull), pull.id
+        if id and (outcome == "failure" or outcome == "success") then
+            if outcomes[id] and outcomes[id] ~= outcome then return true end
+            outcomes[id] = outcome
+        end
+    end
+end
+
+local function Boundaries(candidates)
+    local boundaries, undertakings, pets, recipes = {}, {}, {}, {}
+    local region, arrival, arrivedDay, activityDays, sinceBoundary
+    for i, candidate in ipairs(candidates) do
+        local row, day = candidate.row, ns.DayStart(candidate.row.at)
+        local q, map = Quest(row), Place(row)
+        if q then
+            undertakings[q] = undertakings[q] or day
+            if row.record.state == "turnedIn" and day > undertakings[q]
+                and candidates[i + 1] and candidates[i + 2]
+                and Quest(candidates[i + 1].row) ~= q and Quest(candidates[i + 2].row) ~= q then
+                boundaries[i + 1] = true
+            end
+        end
+        if map then
+            if not region then region = map end
+            if map == region then
+                arrival, arrivedDay, activityDays = nil, nil, nil
+            elseif not arrival or Place(candidates[arrival].row) ~= map then
+                arrival, arrivedDay, activityDays = i, day, 1
+            elseif day ~= arrivedDay then
+                activityDays = activityDays + 1
+                if activityDays >= 2 then
+                    boundaries[arrival], region = true, map
+                    arrival, arrivedDay, activityDays = nil, nil, nil
+                end
+            end
+        end
+        local companion = row.domain == "tames" and Subject(row, "companion")
+        if companion and not pets[companion.id] then
+            if next(pets) then boundaries[i] = true end
+            pets[companion.id] = true
+        end
+        local recipe = row.domain == "workmanship" and Subject(row, "recipe")
+        if recipe and row.kind == "learn" then recipes[recipe.id] = i end
+        if recipe and row.kind == "craft" and recipes[recipe.id] then
+            boundaries[recipes[recipe.id]], recipes[recipe.id] = true, nil
+        end
+        if row.domain == "visits" and VisitContrast(row) and candidates[i + 2] then boundaries[i + 1] = true end
+    end
+
+    local kept = {}
+    for i = 2, #candidates do
+        if boundaries[i] then
+            local at = candidates[i].row.at
+            if at > candidates[i - 1].row.at and (not sinceBoundary or at > sinceBoundary + 7 * ns.DAY) then
+                kept[i], sinceBoundary = true, at
+            end
+        end
+    end
+    return kept
+end
+
+local function RepeatKey(row)
+    local quest = Quest(row)
+    if quest then return quest .. ":" .. row.record.state end
+    if row.domain == "visits" or row.domain == "matches" or row.domain == "upgrades"
+        or row.domain == "tames" or row.domain == "levels" or row.domain == "ownRares" then return end
+    local skill = Subject(row, "profession")
+    local item = Subject(row, "item")
+    local person = Subject(row, "person")
+    if row.domain == "workmanship" then
+        if row.record.itemGUID and (row.record.wear or row.record.tradeId and row.record.recipient) then return end
+        local recipe = Subject(row, "recipe")
+        if item or recipe then return row.domain .. ":" .. (item or recipe).id .. ":" .. (row.kind or "") end
+    end
+    if skill then return row.domain .. ":" .. skill.id .. ":" .. (row.record.rank or row.record.limit or row.kind or "") end
+    if item then return row.domain .. ":" .. item.id .. ":" .. (row.kind or "") end
+    if person then return row.domain .. ":" .. person.id end
+    if row.domain == "campfires" then return row.domain .. ":" .. (Place(row) or "") end
+end
+
+function Memoir.Chapters(candidates)
+    local cuts = Boundaries(candidates)
+    local chapters, chapter, seen = {}, nil, nil
+    for i, candidate in ipairs(candidates) do
+        if not chapter or cuts[i] then
+            chapter, seen = { from = candidate.row.at, blocks = {}, chapter = true }, {}
+            chapters[#chapters + 1] = chapter
+        end
+        local key = RepeatKey(candidate.row)
+        if not key or not seen[key] then
+            chapter.blocks[#chapter.blocks + 1] = candidate.block
+            if key then seen[key] = true end
+        end
+        chapter.to = candidate.row.at + 1
+    end
+    return chapters
+end

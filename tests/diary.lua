@@ -43,6 +43,18 @@ Eq(ns.Diary.Count(), 1, "diary count after a duplicate add")
 Eq(ns.Diary.Add("Creature-0-4620-1-6-3098-1", {}), nil, "a creature entered the diary")
 Eq(ns.Diary.Add(mock.secret("Player-1-2"), {}), nil, "a secret GUID entered the diary")
 
+-- The picker selected Bram while target still named him. A later target
+-- change cannot enrich the draft with another player's guild or identity.
+mock.SetUnit("target", F.GARRICK)
+mock.guild = "The Other Guild"
+local staleDraft = ns.Diary.Draft(GUID, { unit = "target", source = "picker" })
+Eq(staleDraft and staleDraft.guid, GUID, "a recycled target replaced the selected character")
+Eq(staleDraft.Get(GUID).class, "DRUID", "a recycled target overwrote the selected character's class")
+Eq(staleDraft.Get(GUID).guildAtAdd, nil, "a recycled target donated another character's guild")
+Check(not ns.Diary.IsDiary(F.GARRICK.guid), "the wrong target was added to the diary")
+mock.SetUnit("target", F.STRANGER)
+mock.guild = "The Rusted Wheel"
+
 -- DIA-6: tags.
 Check(ns.Diary.AddTag(GUID, "helper"), "tag not added")
 Check(not ns.Diary.AddTag(GUID, "HELPER"), "the same tag was added twice in another case")

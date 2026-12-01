@@ -632,7 +632,7 @@ function ns.UI.OpenVisit(visitId, guid)
             DungeonPage.Close()
             return false
         end
-        local visit = ns.db.instances and ns.db.instances[visitId]
+        local visit = ns.history.instances and ns.history.instances[visitId]
         if not visit then return false end
         GameTooltip:Hide()
         Open(visit, visit.me or ns.ownGUID, "journey")
@@ -646,7 +646,7 @@ function ns.UI.OpenVisit(visitId, guid)
     local visit = guid and DungeonPage.Visit(guid, visitId)
     if not visit then return false end
     GameTooltip:Hide()
-    if not (ns.UI.JournalShowing("people") and J.selected == guid) then ns.UI.ShowJournal(guid) end
+    if not (ns.UI.JournalShowing("people") and (J.selected == guid or J.glimpse == guid)) then ns.UI.ShowJournal(guid) end
     -- Their page as it is read: the story, not writing or a sheet.
     if J.editing then J.EndEdit() end
     if J.tab ~= "timeline" then
@@ -674,7 +674,7 @@ end
 -- through, UI/Settings/Sections/Dungeons.lua).
 function DungeonPage.Refresh()
     if not (spread and spread:IsShown() and J.visit) then return end
-    local visit = J.visit.from == "journey" and ns.db.instances[J.visit.id] or DungeonPage.Visit(J.visit.guid, J.visit.id)
+    local visit = J.visit.from == "journey" and ns.history.instances[J.visit.id] or DungeonPage.Visit(J.visit.guid, J.visit.id)
     if visit then
         spread.map:Open(visit, J.visit.guid)
         DungeonPage.TutorialLay()

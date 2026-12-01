@@ -29,10 +29,8 @@ ns.ProfessionCaps = ProfessionCaps
 -- The route's list: as far as the training goes
 --------------------------------------------------------------------------
 --
--- A profession's skill climbs to the most its training allows (75, 150,
--- 225, 300 on Forever: probe 12 Oct) and stops there until the next
--- trainer. Reaching it is the moment kept; training, and learning the
--- profession, are not (the user's choice, 12 Oct).
+-- Reaching a cap and gaining headroom are separate observations. A higher
+-- limit does not establish how the character obtained it.
 --
 -- j.skillCaps holds each, oldest first: { t, mapID, x, y, level, skillLine,
 -- name, rank }. `skillLine` is the client's id for the profession (the
@@ -41,6 +39,7 @@ ns.ProfessionCaps = ProfessionCaps
 
 local Journey = ns.Journey
 Journey.RegisterList("skillCaps", { cap = 100 })
+Journey.RegisterList("skillTraining", { cap = 100 })
 
 -- Whether a profession went from below its cap to it between two
 -- readings, each { rank, max }. Only a rank that climbed under a max that
@@ -66,6 +65,12 @@ function ProfessionCaps.List(j)
     return Journey.List(j, "skillCaps")
 end
 
+function ProfessionCaps.RecordLimit(j, line, before, after, at)
+    if not before or before.max <= 0 or after.max <= before.max or after.rank < before.rank then return end
+    return Journey.Append(j, "skillTraining", { t = at, skillLine = line,
+        name = after.name or before.name, before = before.max, limit = after.max })
+end
+
 --------------------------------------------------------------------------
 -- The recap's moment
 --------------------------------------------------------------------------
@@ -81,3 +86,5 @@ end
 -- is given a print, not a full slot. Its order (60) puts it after the
 -- chains' ends among the features' moments.
 ns.JourneyRecap.RegisterMoment("skill", { order = 60, list = "skillCaps", field = "cap", rank = 2, light = true })
+ns.JourneyRecap.RegisterMoment("skill-limit", { order = 61, list = "skillTraining", readingOnly = true,
+    searchTerms = function(record, add) add(record.name) end })

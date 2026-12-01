@@ -10,12 +10,27 @@
 -- Core and Capture say what happened without knowing which window cares,
 -- and let one UI file follow another without a callback slot to assign:
 --
---   SD_REUNION (guid, reason)  a diary entry joined the group ("group") or
+--   SD_REUNION (guid, reason, request)  a diary entry joined the group ("group") or
 --                              came into view ("nearby"). Fired by
 --                              Core/Roster.lua, before Sessions sees the
 --                              join, and Capture/Nearby.lua;
 --                              UI/Windows/Reunion/Queue.lua toasts it
---                              (REU-1, REU-5).
+--                              (REU-1, REU-5). A continuingNearby request
+--                              leaves the foe warning eligible without a card.
+--   SD_GROUP_JOIN_OBSERVED (guid, observation, request)  a join from a
+--                              readable live roster. A return detector
+--                              may reserve the ordinary pre-join snapshot
+--                              on request and gets the saved session ID.
+--   SD_GROUP_LEFT (guid)      a readable leave, after its row is saved.
+--   SD_TOGETHER_PULSE (session)  the current session after its presence
+--                              sample has been recorded.
+--   SD_MEMORY_COMMITTED (notice)    a live saved entry claimed under a
+--                              Fresh Ink rule (Core/MemorableEntries.lua).
+--   SD_CONFIRMED_ENCOUNTER (visit, pull, cause)    a successful
+--                              encounter with a live observed matching start.
+--   SD_INSTANCE_PULL_RECORDED (visit, pull, defeat)  a recorded boss pull
+--                              opened or received a result. A named defeat
+--                              can arrive with no identifiable pull.
 --   SD_MATCH_CLOSED (match)    a battleground match ended, its board read
 --                              or not (Core/Matches.lua's record; state
 --                              "complete", "noboard" or "left"). Fired by
@@ -25,6 +40,29 @@
 --                              entry form, the settings page's deletes,
 --                              /sd testdata. UI/Journal/Book.lua refreshes the
 --                              journal and the loose entry sheet.
+--   SD_DIARY_VIEW_INVALIDATED (owner, ref, guid)  a repair or removal
+--                              committed. Optional scope fields identify
+--                              the affected owner, source, and character.
+--   SD_DIARY_FACTS_CHANGED (owner, sources)  a direct factual revision
+--                              committed. Keys are exact source references.
+--   SD_OWN_QUEST_HAND_IN_RECORDED (journey, record)  a newly recorded own hand-in.
+--   SD_PARTY_ACTIVITY_CHANGED (guid)  a kill or hand-in was recorded with a companion.
+--   SD_CLEAR_PARTY_QUESTS ()    delete this character's imported quest reports and clear pending exchanges.
+--   SD_DIARY_ADDED (guid, unit) a character was saved to the diary. The
+--                              optional unit token can have moved since Add.
+--   SD_GEAR_CHANGED (guid)     an equipment observation was saved or confirmed.
+--   SD_CREATURE_HISTORY_CHANGED (key)  a creature's dated history changed.
+--                              Nil refreshes the whole page after a batch.
+--   SD_ROAD_SAMPLE (j, sample, replayed) a readable outdoor route sample just fed
+--                              to the character's journey.
+--   SD_ROAD_PAUSE (reason)     the route sampler could not provide a
+--                              continuous reading, or was turned off.
+--   SD_TRANSPORT_SAMPLE (j, mode, trip, sample) an in-progress flight or
+--                              moving ferry; only the ferry supplies position.
+--   SD_TRANSPORT_FINISHED (j, mode, trip, arrival) that trip ended; arrival
+--                              is nil when a flight's landing could not be read.
+--   SD_ROUTE_RESUMED ()       the route recorder was enabled and had a
+--                              chance to start the character's route.
 --   SD_PAPER_CHANGED ()        the paper or its grain changed (/sd art, the
 --                              Paper Texture Intensity setting).
 --                              Fired by UI/Style/Art.lua and UI/Style/Book.lua;
@@ -53,7 +91,7 @@
 --                              sight. Whether the route is kept is the
 --                              feature's to ask (ns.Journey.Kept).
 --   SD_QUEST_ACCEPTED (questID)   a quest taken, its id a plain number.
---   SD_QUEST_TURNED_IN (questID)  a quest turned in, likewise. Both fired
+--   SD_QUEST_TURNED_IN (questID, xp, money, at)  a quest turned in. Both fired
 --                              by Capture/Journey.lua straight after the
 --                              route has counted the quest (Journey.Act),
 --                              whether or not the route is kept: a
@@ -73,6 +111,13 @@
 --                              ns.ownGUID: the listener's to skip). Any
 --                              reading counts: a unit token, a roster's
 --                              UNIT_LEVEL, a nameplate.
+--   SD_PARTY_LEVEL_SEEN (guid, level)  UNIT_LEVEL read a visible member of
+--                              the established party, after updating their level.
+--   SD_OTHER_DUEL_RESULT (winner, loser, fled)  a readable system duel
+--                              result naming two players other than the
+--                              user. The names alone convey no location.
+--   SD_MARK_MOMENT_CONTEXT (journey, marker)  fill optional local context on
+--                              an authored marker immediately before saving it.
 --   SD_YOU_DIED (death)        the user died (PLAYER_DEAD). `death` is
 --                              { guess, time, where }: the killer guessed
 --                              at the moment (the deaths' capture's
@@ -93,29 +138,22 @@
 --                              feature once combat is over, before the
 --                              death it keeps takes its killer; never
 --                              when no recap came.
---   SD_TRADE_COMPLETED (guid, received)  a trade the client said was
+--   SD_TRADE_COMPLETED (guid, received, row, exactGiven)  a trade the client said was
 --                              completed, with `guid` (who it was with),
 --                              `received` what came the user's way: the
 --                              trade row's context.received ({ { link,
 --                              count }, ... }, or nil for none). Fired by
 --                              the feature that captures trades as it
 --                              stores the row, now (ns.Now() is its time).
---   SD_FIGHT_SURVIVED (started, ended, taken, max, foe)  a fight the user
---                              came out of alive, as the feature that
---                              judges close calls reads it once the damage
---                              meter does (a moment after combat ends):
---                              from `started` to `ended` (ns.Now() times),
---                              `taken` the damage taken less the healing
---                              the meter lists, `max` the user's maximum
---                              health, `foe` the creature fought most
---                              ({ npcID, name, rank }) or nil. Every
---                              fight judged, close or not (the listener
---                              says what is close enough for it), fired
---                              before the close call is kept; never for a
---                              fight the meter never read, nor while dead,
---                              nor while the route is not kept (the
---                              judge's own gate, ns.Journey.Kept), nor
---                              for a duel's fight (SD_DUEL_FINISHED).
+--                              exactGiven is transient, by trade slot,
+--                              when the actual placed item was observed.
+--   SD_FIGHT_SURVIVED (record, contacts) a mapped fight the user was observed to
+--                              leave alive. `record.t` is its end, and
+--                              `record.seconds` its duration. The game
+--                              supplies the time and place, without an
+--                              estimate of health. Contacts are creatures
+--                              with player threat, keyed by spawn GUID.
+--                              Duels are excluded.
 --   SD_DUEL_STARTED (guid)     a duel the user fights was accepted: its
 --                              countdown began. `guid` the opponent, nil
 --                              when they could not be read. From here to
@@ -273,8 +311,9 @@ end
 -- every delay here is a grace period (a roster settling, a trade result
 -- arriving), and skipping it is better than never running at all.
 function ns.After(seconds, fn)
+    if ns.dbReadOnly then return end
     if C_Timer and C_Timer.After then
-        C_Timer.After(seconds, fn)
+        C_Timer.After(seconds, function() if not ns.dbReadOnly then fn() end end)
     else
         fn()
     end
@@ -303,13 +342,14 @@ local function Call(handler, event, ...)
 end
 
 function ns.Every(seconds, fn)
-    if not (C_Timer and C_Timer.NewTicker) then return nil end
+    if ns.dbReadOnly or not (C_Timer and C_Timer.NewTicker) then return nil end
 
     local jobs = every[seconds]
     if not jobs then
         jobs = {}
         every[seconds] = jobs
         C_Timer.NewTicker(seconds, function()
+            if ns.dbReadOnly then return end
             for i = 1, #jobs do
                 local job = jobs[i]
                 if job then Call(job.fn) end
@@ -337,6 +377,7 @@ end
 
 -- Client events and the addon's messages run through the same loop.
 local function Dispatch(event, ...)
+    if ns.dbReadOnly and event ~= "ADDON_LOADED" then return end
     local list = handlers[event]
     if not list then return end
 
@@ -344,8 +385,10 @@ local function Dispatch(event, ...)
         local handler = list[i]
         if handler then
             Call(handler, event, ...)
+            if ns.dbReadOnly then return end
         end
     end
+    if event == "PLAYER_LOGOUT" then Call(ns.SaveDB) end
 end
 
 frame:SetScript("OnEvent", function(_, event, ...) Dispatch(event, ...) end)
@@ -403,6 +446,10 @@ ns.On("ADDON_LOADED", function(_, loaded)
     -- Whether a language chosen before this load is the one the diary
     -- reads (Locales/Locale.lua).
     ns.Locale.Settle(ns.db.settings.language)
+    if ns.dbPackedReadFailed or ns.dbMigrationFailed then
+        ns.DiaryUnavailable()
+        return
+    end
     -- The tour's example person, left over from a /reload, crash or logout
     -- mid-tour: gone before anything lists people (Core/Sample.lua).
     Call(ns.Sample.Remove)

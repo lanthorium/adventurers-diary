@@ -1,0 +1,362 @@
+local T = ...
+local mock, F = T.mock, T.F
+local Section, Check, Eq = T.Section, T.Check, T.Eq
+local candidates, hooks = {}, {}
+_G.GetMasterLootCandidate = function(slot, index) return candidates[slot] and candidates[slot][index] end
+_G.GiveMasterLoot = function() end
+_G.LootSlot = function() end
+_G.hooksecurefunc = function(name, callback) hooks[name] = callback end
+_G.LOOT_ITEM_SELF = "You receive loot: %s."
+_G.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
+_G.LOOT_ITEM = "%s receives loot: %s."
+local ns = T.Load()
+local History = ns.CreatureHistory
+local base = mock.now
+
+mock.SetUnit("player", F.SELF)
+mock.fire("ADDON_LOADED", ns.addonName)
+ns.TouchOwnCharacter()
+local route = ns.Journey.Begin(F.SELF.guid, base - 600, 5)
+ns.Rares.Add(route, "Briarback", 991, "rare", base - 400, { mapID = 10 })
+local death = ns.Deaths.RecordOwn(base - 300, { mapID = 10 }, "world")
+ns.Deaths.Confirm(death, { source = "recap", npcID = 991, name = "Briarback" })
+ns.Instances.New({ instanceID = 36, name = "Mire Vault", endedAt = base - 100, startedAt = base - 200,
+    pulls = { { id = 2741, name = "Vault Keeper", start = base - 180, stop = base - 150, killed = true } } })
+local groupRare = { npcID = 992, name = "Ashglow", kind = "rareelite", time = base - 300 }
+ns.Sessions.New({ endedAt = base - 200, startedAt = base - 350, participants = {
+    [F.FRIEND.guid] = { rares = { groupRare } }, [F.GARRICK.guid] = { rares = { groupRare } },
+} })
+ns.db.creatureHistory.seeded = nil
+ns.SaveDB()
+mock.fire("ADDON_LOADED", ns.addonName)
+mock.fire("PLAYER_LOGIN")
+ns.db.settings.introSeen = true
+
+local function Profile(key)
+    for _, profile in ipairs(History.List()) do if profile.key == key then return profile end end
+end
+
+local function Unit(id, spawn, name, rank, dead)
+    return { guid = ("Creature-0-1-2-3-%d-%s"):format(id, spawn), name = { name },
+        classification = rank, dead = dead, isPlayer = false, hostile = true }
+end
+
+_G.UnitIsDeadOrGhost = function(unit)
+    if unit == "player" then return mock.dead or mock.ghost end
+    return mock.units[unit] and mock.units[unit].dead
+end
+_G.GetLootSlotInfo = function(slot)
+    local item = mock.loot[slot]
+    if item then return item.icon, nil, nil, nil, nil, item.locked == true, item.quest end
+end
+local function Drop(item, sources)
+    return { link = ("|cffffffff|Hitem:%d:0|h[Find %d]|h|r"):format(item, item),
+        icon = 13000 + item, sources = sources }
+end
+
+Section("Saved evidence fills older dates without turning rolls into drops")
+local briar = Profile(991)
+Eq(#briar.encounters, 2, "the old rare kill and death both carried forward")
+Eq(briar.encounters[1].kind, "kill", "the oldest observed kill comes first")
+Eq(briar.encounters[2].time, base - 300, "the death keeps its recorded date")
+Eq(#Profile(992).encounters, 1, "the same group rare was not counted twice")
+local oldBoss = Profile("encounter:36:2741")
+Eq(oldBoss.encounters[1].kind, "kill", "a named boss pull has its own profile")
+Check(oldBoss.portrait or oldBoss.displayID, "the saved boss has game art")
+Eq(oldBoss.encounters[1].loot, nil, "no items are invented for a historical boss")
+mock.fire("PLAYER_LOGIN")
+Eq(#briar.encounters, 2, "reloading does not import the same history twice")
+
+Section("Exact corpse sources retain drops and counts across encounters")
+local wolf = Unit(991, "1", "Briarback", "rare", true)
+local bat = Unit(994, "2", "Grayshore Bat", "normal", true)
+local living = Unit(995, "3", "Watchful Sentry", "normal", false)
+mock.SetUnit("target", wolf)
+mock.SetUnit("nameplate1", bat)
+mock.SetUnit("nameplate2", living)
+mock.fire("PARTY_KILL", F.SELF.guid, wolf.guid)
+mock.fire("PARTY_KILL", F.SELF.guid, wolf.guid)
+Eq(#briar.encounters, 3, "repeated kill event identifies the same corpse")
+local row = briar.encounters[3]
+mock.loot = {
+    Drop(46, { wolf.guid, 2, bat.guid, 1, living.guid, 1, "GameObject-0-1-2-3-12-1", 1 }),
+    Drop(46, { wolf.guid, 1 }),
+    Drop(47, { mock.secret(wolf.guid), 1, bat.guid, mock.secret(1) }),
+}
+mock.fire("LOOT_OPENED", false, false)
+Eq(#briar.encounters, 3, "opening the wolf's corpse adds loot to the kill")
+Eq(#row.loot, 1, "secret items are skipped")
+Eq(row.loot[1].count, 3, "source counts sum across slots")
+Eq(row.loot[1].icon, 13046, "the icon is taken from the client")
+Eq(Profile(994).encounters[1].kind, "loot", "a dead creature can supply a loot-only encounter")
+Eq(Profile(994).encounters[1].loot[1].count, 1, "area loot is attributed to its actual source")
+Eq(Profile(995), nil, "live pickpocket sources never qualify")
+mock.loot = { Drop(46, { wolf.guid, 1 }) }
+mock.fire("LOOT_OPENED", true, false)
+Eq(row.loot[1].count, 3, "reopening a partial corpse does not erase or multiply a drop")
+mock.loot = { Drop(48, { wolf.guid, 1 }) }
+mock.fire("LOOT_OPENED", false, true)
+Eq(#row.loot, 1, "item-container loot cannot supply a creature drop")
+
+mock.fire("UNIT_SPELLCAST_SENT", "player", "Briarback", "Cast-Skin1", 8613)
+mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-Skin1", 8613)
+mock.fire("LOOT_OPENED", false, false)
+mock.fire("LOOT_CLOSED")
+Eq(#row.loot, 1, "skinning the same corpse supplies no combat drops")
+
+local nextWolf = Unit(991, "4", "Briarback", "rare", true)
+mock.SetUnit("target", nextWolf)
+mock.now = base + 60
+mock.fire("PARTY_KILL", F.SELF.guid, nextWolf.guid)
+Eq(#briar.encounters, 4, "another spawn gets another dated encounter")
+Eq(briar.encounters[4].time, mock.now, "the new kill keeps its date")
+
+Section("Confirmed deaths and surviving mapped fights keep their dates")
+mock.now = mock.now + 60
+ns.Fire("SD_DEATH_RECAP", { time = mock.now, where = { mapID = 10 } },
+    { npcID = 991, name = "Briarback", source = "recap" })
+Eq(briar.encounters[5].kind, "death", "a confirmed death joins the creature's history")
+mock.now = mock.now + 60
+local otherWolf = Unit(991, "5", "Briarback", "rare", false)
+local kind = { npcID = 991, name = "Briarback", rank = "rare" }
+ns.Fire("SD_FIGHT_SURVIVED", { t = mock.now, seconds = 130, mapID = 10, observedFight = true },
+    { [nextWolf.guid] = kind, [otherWolf.guid] = kind })
+Eq(#briar.encounters, 6, "a kill accounts for the matching spawn only")
+Eq(briar.encounters[6].kind, "attempt", "the surviving second spawn retains its dated fight")
+
+Section("A named boss token joins old pulls, new encounters and the actual corpse")
+mock.inInstance = true
+mock.fire("ZONE_CHANGED_NEW_AREA")
+local boss = Unit(997, "7", "Vault Keeper", "worldboss", false)
+mock.SetUnit("boss1", boss)
+mock.fire("ENCOUNTER_START", 2741, "Vault Keeper")
+local keeper = Profile(997)
+Eq(Profile("encounter:36:2741"), nil, "the old boss profile is unified by the named boss token")
+Eq(#keeper.encounters, 2, "start records a separate encounter")
+Eq(keeper.encounters[2].kind, "attempt", "an open pull shows a fight")
+local attemptRef = ns.History.Ref(keeper.encounters[2], "creatures")
+Check(attemptRef, "the observed attempt has a stable owner-scoped reference")
+mock.now = mock.now + 10
+boss.dead = true
+mock.fire("PARTY_KILL", F.SELF.guid, boss.guid)
+mock.fire("ENCOUNTER_END", 2741, "Vault Keeper", 1, 5, 1)
+mock.fire("BOSS_KILL", 2741, "Vault Keeper")
+mock.loot = { Drop(52, { boss.guid, 1 }) }
+mock.fire("LOOT_OPENED", false, false)
+Eq(#keeper.encounters, 2, "only one encounter captures the pull, kill and loot")
+Eq(keeper.encounters[2].kind, "kill", "the result upgrades the pull")
+Eq(keeper.encounters[2].loot[1].link, mock.loot[1].link, "the actual boss drop attaches to the corpse")
+local merged = ns.History.Resolve(ns.ownGUID, attemptRef)
+Eq(merged and merged.record, keeper.encounters[2], "the original attempt resolves to its exact merged corpse")
+Eq(ns.History.Resolve(F.GARRICK.guid, attemptRef), nil, "a different owner cannot resolve the merged occurrence")
+
+local _, visit = ns.Instances.Inside()
+local earlierPull = visit.pulls[#visit.pulls]
+mock.now = mock.now + 5
+mock.SetUnit("boss1", Unit(997, "8", "Vault Keeper", "worldboss", false))
+mock.fire("ENCOUNTER_START", 2741, "Vault Keeper")
+ns.Fire("SD_INSTANCE_PULL_RECORDED", visit, earlierPull)
+mock.loot = { Drop(53, { boss.guid, 1 }) }
+mock.fire("LOOT_OPENED", false, false)
+Eq(#keeper.encounters, 3, "a late result for an earlier pull cannot take the new spawn")
+Eq(keeper.encounters[2].loot[2].link, mock.loot[1].link, "the earlier corpse stays linked to its drop")
+Eq(keeper.encounters[3].kind, "attempt", "the second pull still awaits a result")
+
+mock.SetUnit("boss1", nil)
+mock.now = mock.now + 10
+mock.fire("ENCOUNTER_START", 2743, "Mire Warden")
+mock.now = mock.now + 6
+mock.fire("ENCOUNTER_END", 2743, "Mire Warden", 1, 5, 0)
+mock.now = mock.now + 1
+mock.fire("BOSS_KILL", 2743, "Mire Warden")
+local warden = Profile("encounter:36:2743")
+Eq(#warden.encounters, 2, "a definite boss defeat can be saved without guessing its pull")
+Eq(warden.encounters[1].kind, "attempt", "the known failed attempt stays in history")
+Eq(warden.encounters[2].kind, "kill", "the independent defeat has its own date")
+
+Section("Creature encounters are attributed only to the observing character")
+local reused = "Creature-0-0-0-0-2020-0A"
+local identity = { npcID = 2020, name = "Copperfang" }
+local ownerRow = History.Record(identity, { kind = "kill", me = ns.ownGUID, source = reused, time = mock.now })
+local otherRow = History.Record(identity, { kind = "kill", me = F.GARRICK.guid, source = reused, time = mock.now })
+Check(ownerRow ~= otherRow, "two owners' reports of one spawn do not merge")
+local ownerRef = ns.History.Ref(ownerRow, "creatures")
+Eq(ns.History.Resolve(ns.ownGUID, ownerRef).record, ownerRow, "the current owner sees its exact observation")
+Eq(ns.History.Resolve(F.GARRICK.guid, ownerRef), nil, "the other book cannot borrow the observation")
+
+Section("Creature loot credits require a receipt and an exact corpse slot")
+mock.inInstance = false
+mock.fire("ZONE_CHANGED_NEW_AREA")
+mock.SetUnit("party1", F.FRIEND)
+ns.Characters.ObserveUnit("party1")
+local companion = ns.Characters.FullName(F.FRIEND.guid)
+local scout = Unit(2100, "1", "Redbank Scout", "normal", true)
+local another = Unit(2100, "3", "Redbank Scout", "normal", true)
+local rival = Unit(2101, "2", "Redbank Runner", "normal", true)
+mock.SetUnit("target", scout)
+mock.SetUnit("mouseover", rival)
+local selfDrop = Drop(200, { scout.guid, 2 })
+local oldDrop = Drop(200, { another.guid, 1 })
+local partyDrop = Drop(201, { scout.guid, 1 })
+partyDrop.quest = true
+selfDrop.quest = true
+local disputed = Drop(202, { scout.guid, 1, rival.guid, 1 })
+local function Receipt(line, id, guid)
+    mock.fire("CHAT_MSG_LOOT", line, "", nil, nil, nil, nil, nil, nil, nil, nil, id, guid)
+end
+mock.now = mock.now + 60
+History.Record({ npcID = 2100, name = "Redbank Scout" },
+    { kind = "loot", time = mock.now - 300, me = F.SELF.guid, source = another.guid,
+        loot = { { link = oldDrop.link, icon = oldDrop.icon, count = 1 } } })
+mock.loot = { selfDrop, partyDrop, disputed }
+mock.fire("LOOT_OPENED", false, false)
+local scoutProfile = Profile(2100)
+local current = scoutProfile.encounters[2]
+Receipt(LOOT_ITEM_SELF_MULTIPLE:format(selfDrop.link, 2), 1001, F.SELF.guid)
+Eq(current.lootReceipts, nil, "a receipt on its own is missing a cleared slot")
+Eq(History.FieldNote(scoutProfile, ns.ownGUID), nil, "a visible drop alone does not appear in the field note")
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Eq(current.lootReceipts and current.lootReceipts[1].count, 2, "the exact consumed stack was personally looted")
+Receipt(LOOT_ITEM_SELF_MULTIPLE:format(selfDrop.link, 2), 1001, F.SELF.guid)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Receipt(LOOT_ITEM:format(companion, partyDrop.link), 1002, F.FRIEND.guid)
+Eq(current.lootReceipts and #current.lootReceipts, 1, "party loot chat alone cannot credit a corpse")
+candidates[2] = { companion }
+if hooks.GiveMasterLoot then hooks.GiveMasterLoot(2, 1) end
+mock.fire("LOOT_SLOT_CLEARED", 2)
+Eq(current.lootReceipts and #current.lootReceipts, 1, "an award and clear still need a new receipt")
+Receipt(LOOT_ITEM:format(companion, partyDrop.link), 1003, F.FRIEND.guid)
+Eq(current.lootReceipts and current.lootReceipts[2].recipient, F.FRIEND.guid,
+    "the intended party recipient actually received the source-linked award")
+mock.fire("LOOT_SLOT_CLEARED", 3)
+Receipt(LOOT_ITEM_SELF_MULTIPLE:format(disputed.link, 2), 1004, F.SELF.guid)
+Eq(current.lootReceipts and #current.lootReceipts, 2, "a mixed slot leaves both creatures unattributed")
+mock.fire("LOOT_CLOSED")
+
+local sameItem = Drop(203, { scout.guid, 1 })
+mock.loot = { sameItem, Drop(203, { rival.guid, 1 }) }
+mock.fire("LOOT_OPENED", false, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Receipt(LOOT_ITEM_SELF:format(sameItem.link), 1005, F.SELF.guid)
+Eq(current.lootReceipts and #current.lootReceipts, 2, "two matching sources in one window stay unknown")
+mock.fire("LOOT_CLOSED")
+
+local detail = History.LootDetails and History.LootDetails(scoutProfile)
+Eq(detail and #detail, 3, "the ledger has distinct personal, party and unknown groups")
+Eq(detail and detail[1].items[1].count, 2, "receipt and sighting are the same two units")
+Eq(detail and detail[2].items[1].link, partyDrop.link, "the party group preserves the exact item")
+local oldCount
+for _, item in ipairs(detail and detail[3].items or {}) do
+    if item.link == oldDrop.link then oldCount = item.count end
+end
+Eq(oldCount, 1, "a different, historical corpse with the same item stays unknown")
+Eq(History.FieldNote(scoutProfile, ns.ownGUID), ("I took Find 200 from it for a quest. %s came away with Find 201."):format(companion),
+    "a noteworthy receipt names only its confirmed recipient")
+
+mock.groupSize = 2
+local groupedDrop = Drop(204, { scout.guid, 1 })
+mock.loot = { groupedDrop }
+mock.fire("LOOT_OPENED", false, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Receipt(LOOT_ITEM_SELF:format(groupedDrop.link), 1006, F.SELF.guid)
+Eq(#current.lootReceipts, 2, "in a group, a receipt and disappearing slot might be unrelated")
+mock.fire("LOOT_CLOSED")
+mock.fire("LOOT_OPENED", false, false)
+hooks.LootSlot(1)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+Receipt(LOOT_ITEM_SELF:format(groupedDrop.link), 1007, F.SELF.guid)
+Eq(current.lootReceipts[3] and current.lootReceipts[3].link, groupedDrop.link,
+    "a chosen slot and a delayed receipt confirm the player's group loot")
+local stale = Drop(205, { scout.guid, 1 })
+mock.loot = { stale }
+mock.fire("LOOT_OPENED", false, false)
+hooks.LootSlot(1)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+mock.fire("LOOT_READY", true)
+Receipt(LOOT_ITEM_SELF:format(stale.link), 1008, F.SELF.guid)
+Eq(#current.lootReceipts, 3, "a new loot transaction ends the preceding receipt tail")
+stale.locked = true
+mock.fire("LOOT_OPENED", false, false)
+hooks.LootSlot(1)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Receipt(LOOT_ITEM_SELF:format(stale.link), 1009, F.SELF.guid)
+Eq(#current.lootReceipts, 3, "a failed click on a locked slot is not a local pickup")
+mock.fire("LOOT_CLOSED")
+mock.groupSize = 0
+
+Section("Creature field notes keep place, time and the character's point of view")
+local place = "Redbank Ruins"
+local scoutNote = { name = "Redbank Scout", encounters = {
+    { time = base, kind = "kill", personal = true, me = F.SELF.guid, subZone = place },
+    { time = base + 20, kind = "kill", me = F.SELF.guid, subZone = place },
+    { time = base + 50, kind = "death", me = F.GARRICK.guid, subZone = place },
+    { time = base + 60, kind = "kill", personal = true, me = F.GARRICK.guid, subZone = place },
+} }
+local function Note(profile) return History.FieldNote and History.FieldNote(profile, F.SELF.guid) end
+Eq(Note(scoutNote), "I brought it down at Redbank Ruins.", "the personal victory puts the reader at the recorded place")
+scoutNote.encounters[1].personal = nil
+Eq(Note(scoutNote), nil, "uncredited defeats cannot become personal kills")
+scoutNote.encounters[1].personal = true
+local anotherKill = { time = base + ns.DAY, kind = "kill", personal = true, me = F.SELF.guid }
+table.insert(scoutNote.encounters, anotherKill)
+Eq(Note(scoutNote), "I brought it down.", "the latest personal victory can stand without a recorded place")
+for i = 2, 4 do
+    table.insert(scoutNote.encounters, { time = base + i * ns.DAY, kind = "kill", personal = true, me = F.SELF.guid })
+end
+Eq(Note(scoutNote), "I brought it down.", "the field note leaves repeated results to the dated history")
+local returnNote = { name = "Redbank Scout", encounters = {
+    { time = base, kind = "death", me = F.SELF.guid, subZone = "Dun Modr" },
+    { time = base + ns.DAY, kind = "kill", personal = true, me = F.SELF.guid, subZone = "Dun Modr",
+        source = scout.guid },
+} }
+Eq(Note(returnNote), "It slew me in Dun Modr. The next day I fought there again and won.",
+    "a personal return gets two grounded sentences")
+returnNote.encounters[2].time = base + 1
+Eq(Note(returnNote), "It slew me in Dun Modr. Later that day I fought there again and won.",
+    "a same-day return avoids implying both fights were against the same individual")
+returnNote.encounters[2].personal = nil
+Eq(Note(returnNote), "It slew me in Dun Modr.", "a group kill cannot become a personal return")
+returnNote.encounters[1].subZone = nil
+returnNote.encounters[1].zone = "Elwynn Forest"
+Eq(Note(returnNote), "It slew me in Elwynn Forest.", "a zone uses the appropriate place phrase")
+returnNote.encounters[1].zone = nil
+Eq(Note(returnNote), "It slew me.", "a missing place leaves a direct death note")
+local fightNote = { encounters = {
+    { time = base, kind = "attempt", me = F.SELF.guid, zone = "Elwynn Forest" },
+} }
+Eq(Note(fightNote), "I fought it in Elwynn Forest.", "an ordinary fight names the opponent without claiming a victory")
+fightNote.encounters[1].zone = nil
+Eq(Note(fightNote), "I fought it.", "a fight note can identify the opponent without a place")
+fightNote.encounters[1].visitID = "some-visit"
+Eq(Note(fightNote), nil, "an instance-wide attempt does not prove personal participation")
+local lootNote = { encounters = {
+    { time = base, kind = "loot", me = F.SELF.guid, lootReceipts = {
+        { link = "|cff0070dd|Hitem:209:0|h[Scout's Ring]|h|r", recipient = F.SELF.guid, count = 1 },
+        { link = partyDrop.link, recipient = "Player-1-0000FACE", count = 1, quest = true },
+    } },
+} }
+Eq(Note(lootNote), "I took Scout's Ring from it. A party member came away with Find 201.",
+    "a notable find names its source and credits an unnamed party recipient separately")
+local allyLoot = { kind = "loot", time = base, me = F.GARRICK.guid,
+    loot = { { link = selfDrop.link } }, lootReceipts = { { link = selfDrop.link, count = 1 } } }
+Eq(History.EncounterLoot(allyLoot)[1].label, "Recipient unknown", "a receipt without a readable recipient stays unknown")
+allyLoot.lootReceipts[1].recipient = F.GARRICK.guid
+Eq(History.LootDetails({ encounters = { allyLoot } })[1].label, "Your characters looted",
+    "the aggregate makes its character scope explicit")
+
+Section("The archive survives database reload and follows delete-all")
+ns.SaveDB()
+ns.InitDB()
+Eq(#Profile(991).encounters, 6, "the full observed history is saved")
+local savedReceipts = Profile(2100).encounters[2].lootReceipts
+Eq(savedReceipts and savedReceipts[2].recipient, F.FRIEND.guid, "confirmed attribution survives reload")
+ns.Characters.Forget(F.FRIEND.guid)
+Eq(#Profile(2100).encounters[2].lootReceipts, 2, "forgetting a party member removes their identifying receipts")
+ns.Characters.Forget(F.GARRICK.guid)
+Eq(#Profile(2020).encounters, 1, "forgetting an observer removes their creature sightings only")
+Eq(ns.History.Resolve(ns.ownGUID, ownerRef).record, Profile(2020).encounters[1],
+    "the remaining observer still resolves to its exact sighting")
+ns.WipeData()
+Eq(#History.List(), 0, "delete-all clears the creature history")

@@ -204,12 +204,13 @@ Check(not Line(function(item) return item.match and item.bg.key == evening.key e
     "a match of an evening with an overview has its own line")
 local loneLine = Line(function(item) return item.match == lone.matches[1] end)
 Check(loneLine, "the lone match has no line")
-Eq(loneLine.label, "Arathi Basin, left early", "the lone match's line")
+Eq(loneLine.label, "Arathi Basin, result unknown", "the lone match has no recorded result or observed exit")
 -- Under the sitting it began in.
 local above = at - 1
 while above > 0 and (page.items[above].run or page.items[above].bg) do above = above - 1 end
-Check(page.items[above].sitting ~= nil, "the evening's line is not under a sitting")
-local piece = page.recap.entries[eveningLine.entry].pieces[page.items[above].sitting]
+local eveningSitting = page.items[above].sitting
+Check(eveningSitting ~= nil, "the evening's line is not under a sitting")
+local piece = page.recap.entries[eveningLine.entry].pieces[eveningSitting]
 local found = false
 for _, s in ipairs(piece.battlegrounds) do found = found or s.key == evening.key end
 Check(found, "the evening is listed under another sitting than the one it began in")
@@ -405,7 +406,7 @@ do
     -- (Page.lua's ViewOf, asked of the evening's sitting with its plates and
     -- runs taken away: a capped week spent in battlegrounds)
     local e = page.recap.entries[eveningLine.entry]
-    local k = page.items[above].sitting
+    local k = eveningSitting
     local p = e.pieces[k]
     local plates, runs = p.plates, p.runs
     p.plates, p.runs = {}, {}

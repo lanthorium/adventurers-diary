@@ -1,4 +1,4 @@
-# Social Diary
+# Adventurer’s Diary
 
 A World of Warcraft addon that remembers the people you meet in the open world —
 groups, trades, whispers, fights, deaths, sightings, reunions — and presents them,
@@ -34,13 +34,19 @@ Never commit images (`*.png` is gitignored) or anything recorded from real playe
 
 ## Rules
 
+Use the addon's primary development checkout. Use a separate Git worktree only when the user explicitly requests one or a concrete checkout conflict requires isolation.
+
+Use test-driven development for behavior changes. First write or update a focused test through the addon's normal entry point and verify that it fails for the intended reason on the current code. Then implement the change, rerun the test, and run the affected regression checks. Use offline fixtures for capture, diary views, and Copy, and old-shaped data or isolated copies for migrations. Report any case where the failing baseline could not be demonstrated.
+
+If a worktree is used, merge its completed commits into the intended local branch in the primary checkout, normally `main`, and verify the integrated result in the same run. Before finishing, account for staged, unstaged, untracked, and ignored files, preserve unrelated work, and remove the worktree without force. Delete its temporary branch once it is fully merged and confirm removal with `git worktree list`. If integration or cleanup is blocked, preserve the work and report the blocker.
+
 The addon is live, so players' saved data has to survive every update. Never drop, move or reinterpret saved fields without a migration: bump the matching schema in `Core/DB.lua`, add a `STEPS` entry, and test it on an old-shaped table.
 
 When working on UI, invoke a subagent and supply it with the /frontend-design skill, as this agent has the expertise to design the UI. Give it /controller-support (`.claude/skills/controller-support/`) as well: everything a player can reach must work with WoW Forever's Gamepad UI the way the rest of the diary does, and that skill holds the rules (no Blizzard Gamepad UI calls, the focus model, the chosen look, the button map, tests).
 
 Work on Your Diary's plates (layouts, captions, margin notes and cards, marks, the full zone page) goes to a subagent that loads /plates (`.claude/skills/plates/`) as well as /frontend-design.
 
-If you work on more text a player reads, give it to the /copywriter skill (`.claude/skills/copywriter/`) using a subagent.
+If you work on text a player reads, have another agent apply the /copywriter skill (`.claude/skills/copywriter/`) and independently review the resulting copy before completion. For diary prose, send the generated passage in context.
 Every such string goes through `L["..."]`; then regenerate
 `Locales/enUS.lua` (`luajit Dev/Locale/extract.lua`) and run
 `luajit tests/run.lua`.
@@ -54,3 +60,45 @@ design and its decisions are in `.claude/rules/pace.md`.
 New detections (`Features/<Name>/`) go through /new-feature (`.claude/skills/new-feature/`), from the first idea to the in-client rounds. It is the reference for what a feature touches; when a run teaches something new, update the skill.
 
 Releases go through /release-version (`.claude/skills/release-version/`).
+
+## Fix generated diary writing in the addon
+
+Write all generated diary prose in first person. The player character is the
+default author. When the circumstances support it, another person may contribute
+an entry to the player character's diary. Clearly credit the guest author and
+write the contribution in their first-person voice.
+
+On companion pages and in diary prose, describe the recorded action or
+relationship that matters. Say "while we were grouped" when party membership
+is known. Use proximity wording only when physical closeness matters to what
+happened. Credit each person's action by name when it helps the reader and
+write "we both" only when the diary has evidence for both people's actions.
+
+Keep the names of other addons out of generated diary prose, titles, Details, and copied diary text in every locale. Describe the in-world event or evidence in the diary’s voice. Tell each auction sale in one concise sentence.
+
+When a generated entry reads badly, treat it as a defect in the writer.
+**Never hand-edit generated entries, exports, published text, or replay
+output to fix their writing.** A suggested rewrite can illustrate the
+intended result. The production addon must generate the accepted result
+from recorded evidence. Keep player-authored notes verbatim.
+
+1. Reproduce the problem through the normal diary writer using synthetic
+   records or a private read-only replay. Identify which stage needs a
+   change: evidence capture, fact eligibility, scene selection, ordering
+   and grouping, or localized realization.
+2. Fix that stage in the addon with a rule that applies to other outings
+   with comparable evidence. Never key a wording fix to a character,
+   date, or example outing. Keep routine details in the existing details
+   path when they do not carry the scene. Keep item and enemy references
+   tied to the records that support them.
+3. Verify the generated result by replaying the original case and a
+   contrasting case. Use the journal or its native Copy path to check
+   composition changes. Keep real player records and private outputs
+   out of Git. Existing published text changes only through the addon's
+   authorized rewrite or factual repair paths.
+
+The completed dungeon generator is one example. `UI/Journey/Text/DungeonStory.lua`
+checks recorded evidence and builds an ordered outline of sentence roles
+and paragraph breaks. `UI/Journey/Text/Run.lua` realizes the outline with
+localized forms and source-linked labels. `UI/Journey/Text/Chapters.lua`
+passes the current reading's evidence to the normal story selection path.

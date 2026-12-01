@@ -70,6 +70,7 @@ local function Journal() return Pad.Scope("journal") end
 -- What a widget on a pane is, by what it is made of (lowercase fields:
 -- the widgets' own, and safe to read on any frame).
 local function Kind(w)
+    if w.command and w.description then return "read" end
     if w.diaryMacro then return "book" end
     if w.keycap and w.bind and rawget(w, "Listen") then return "setter" end
     if w.slider then return "slider" end
@@ -123,9 +124,13 @@ local PROMPT = {
 
 local scope
 
-local function Item(pane, sectionKey, i, found)
+local function Item(pane, sectionKey, i, found, last)
     local w, kind = found.frame, found.kind
     local item = { key = sectionKey .. ":" .. i, frame = w, kind = kind }
+    if pane.scrollContent then
+        item.clip = pane.scrollContent
+        item.reveal = function() pane:Reveal(w, i == 1, last) end
+    end
     item.available = function()
         return pane:IsShown() and Shown(w) and not w.unavailable
     end
@@ -162,6 +167,9 @@ local function Item(pane, sectionKey, i, found)
             return pane:IsShown() and Shown(w) and not w.listening
         end
         item.press = function() w.bind:Click("LeftButton") end
+    elseif kind == "read" then
+        item.words, item.encloses = w.command, { w.description }
+        item.press = function() end
     end
     return item
 end
@@ -303,8 +311,9 @@ function scope.build(f)
     for _, s in ipairs(SettingsUI.Sections()) do
         local pane = page.panes[s.key]
         if pane then
-            for i, found in ipairs(Collect(pane, {}, page.quiet)) do
-                f:Add("pane", Item(pane, s.key, i, found))
+            local controls = Collect(pane, {}, page.quiet)
+            for i, found in ipairs(controls) do
+                f:Add("pane", Item(pane, s.key, i, found, i == #controls))
             end
             if page.quiet and page.quiet:GetParent() == pane then QuietItems(f, pane) end
             local lines = pane.padItems

@@ -233,13 +233,20 @@ bookAt = { 960, 540 }
 mock.fire("DISPLAY_SIZE_CHANGED")
 Eq(host:GetScale(), 1, "not fitted again as the screen grew")
 UIParent.width = 800
-bookAt = { 400, 540 }
+local compact = ns.UI.Scale.For(panel:GetWidth(), panel.recorded.height)
+bookAt = { 400 / compact, 540 / compact }
 mock.fire("UI_SCALE_CHANGED")
-Check(Near(host:GetScale(), s), "not fitted again as the UI scale changed")
+Check(Near(panel:GetScale(), compact), "the book did not fit the newly undersized viewport")
+local _, _, compactSpread = Lie(800 / compact, 1080 / compact, bookAt[1], bookAt[2], map.w, map.h, host.flank, 0)
+Check(Near(host:GetScale(), compact * compactSpread), "the spread did not follow the fitted book")
+local smallBook = Points(panel)
 ns.UI.OpenVisit(RFK.id, G)
-Eq(Points(panel), before, "the book moved on a small screen")
+Eq(Points(panel), smallBook, "reopening a run moved the fitted book")
 UIParent.width, UIParent.height = 1920, 1080
 bookAt = { 960, 540 }
+mock.fire("DISPLAY_SIZE_CHANGED")
+before = Points(panel)
+panel.recorded.calls.SetScale = nil
 
 --------------------------------------------------------------------------
 Section("every test map's floors: the sheet their shape, on the screen, the book still")

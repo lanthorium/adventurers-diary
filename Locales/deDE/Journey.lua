@@ -52,9 +52,9 @@ ns.Locale.Add("deDE", {
         "Ein Rückblick, wo du warst und mit wem. Es zählt keine Quests und führt keine Punkte.",
     ["Only your own position, never anyone else's."] = "Nur deine eigene Position, nie die von anderen.",
     ["Each level gets an entry, like this:"] = "Jede Stufe bekommt einen Eintrag, etwa so:",
-    ["Reached on 6 October at the Crossroads, The Barrens."] = "Erreicht am 6. Oktober am Wegekreuz, Brachland.",
-    ["An hour of quests round the Crossroads. Then Lushwater Oasis."] =
-        "Eine Stunde lang Quests rund um das Wegekreuz. Dann die Oase von Lushwater.",
+    ["You reached level 12 on 6 October at the Crossroads, The Barrens."] = "Du hast am 6. Oktober am Wegekreuz (Brachland) Stufe 12 erreicht.",
+    ["You had quest business at the Crossroads. Later, a rest at Lushwater Oasis."] =
+        "Du hattest am Wegekreuz mit Quests zu tun. Später eine Rast in der Oase von Lushwater.",
     ["With Thex Theximus for forty minutes."] = "Mit Thex Theximus, vierzig Minuten lang.",
     ["1 h 20"] = "1:20 Std.",
     ["40 min"] = "40 Min.",
@@ -99,11 +99,8 @@ ns.Locale.Add("deDE", {
     -- UI/Journey/Text/Caption.lua
     ["Somewhere"] = "Irgendwo",
     ["%1$s, %2$s##zone"] = "%1$s, %2$s",
-    ["A fight, lost"] = "Ein Kampf, verloren",
     ["%s fight|%s fights##plural"] = "%s Kampf|%s Kämpfe",
     ["Where the diary began"] = "Wo das Tagebuch begann",
-    ["Into a new zone for the first time"] = "Zum ersten Mal in einem neuen Gebiet",
-    ["%s for the first time##zone"] = "Zum ersten Mal %s",
     ["The way into a dungeon"] = "Der Weg in einen Dungeon",
     ["The way %s##zone"] = "Der Weg %s",
     ["A long stay"] = "Ein langer Aufenthalt",
@@ -111,62 +108,65 @@ ns.Locale.Add("deDE", {
     ["In good company"] = "In guter Gesellschaft",
     ["On the road"] = "Unterwegs",
 
+    -- UI/Journey/Text/Grammar.lua: a stranger described (Grammar.lua's
+    -- G.FoeName fills these and makes "ein" "eine" before a woman's class:
+    -- "eine Jägerin der Stufe 16 (Zwerg)"). The race goes in brackets, as
+    -- the client gives it in one form only.
+    ["a level %1$d %2$s %3$s##foe"] = "ein %3$s der Stufe %1$d (%2$s)",
+    ["a level %1$d %2$s##foe"] = "ein %2$s der Stufe %1$d",
+    ["someone at level %d##foe"] = "jemand auf Stufe %d",
+    ["a %1$s %2$s##foe"] = "ein %2$s (%1$s)",
+    ["an %1$s %2$s##foe"] = "ein %2$s (%1$s)",
+    ["a %s##foe"] = "ein %s",
+    ["an %s##foe"] = "ein %s",
+
     -- UI/Journey/Text/Margin.lua
     ["one more note|%s more notes##plural"] = "noch eine Notiz|noch %s Notizen",
     ["a note|%s notes##plural"] = "eine Notiz|%s Notizen",
-    ["a fight, lost"] = "ein Kampf, verloren",
-    ["a fight, won"] = "ein Kampf, gewonnen",
-    ["you won the fight"] = "du hast den Kampf gewonnen",
     ["you'd meet again"] = "ihr würdet euch wiedersehen",
     ["you'd meet again at level %d"] = "ihr würdet euch auf Stufe %d wiedersehen",
     ["first seen, and %s"] = "zuerst gesehen, und %s",
     ["with someone"] = "mit jemandem",
+    -- A fight, under the foe's name, the foe its subject ("Mika / hat dich
+    -- wieder getötet"); the ordinals are "first##time"'s ("zum dritten Mal").
+    ["killed you again"] = "hat dich wieder getötet",
+    ["killed you for the %s time"] = "hat dich zum %s Mal getötet",
+    ["fell to you"] = "ist dir unterlegen",
+    ["fell to you again"] = "ist dir wieder unterlegen",
+    ["fell to you for the %s time"] = "ist dir zum %s Mal unterlegen",
+    ["killed you again, with %s"] = "hat dich wieder mit %s getötet",
+    ["killed you for the %1$s time, with %2$s"] = "hat dich zum %1$s Mal mit %2$s getötet",
+    ["once|%s times##spoken##plural"] = "einmal|%smal",
+    ["killed you, then fell to you"] = "hat dich getötet und ist dir dann unterlegen",
+    ["fell to you, then killed you"] = "ist dir unterlegen und hat dich dann getötet",
+    ["%1$s. You killed them %2$s.##fight, then the score"] = "%1$s. Du hast <they:ihn/sie> %2$s getötet.",
+    ["%1$s. They killed you %2$s.##fight, then the score"] = "%1$s. <they:Er/Sie> hat dich %2$s getötet.",
+    -- The fight needs its subject after "dann" in German ("dann hat er
+    -- dich getötet"), so the two stand apart: "Zusammen 35 Min. – hat dich
+    -- getötet".
+    ["%1$s, then %2$s##company, then fight"] = "%1$s – %2$s",
+    ["someone##foe"] = "jemand",
 
     -- UI/Journey/Text/Notes.lua
     ["And one more note.|And %d more notes.##plural"] = "Und noch eine Notiz.|Und noch %d Notizen.",
 
+    -- UI/Journey/Left.lua
+    ["Hide details"] = "Details ausblenden",
+    ["Show details"] = "Details zeigen",
+
     -- UI/Journey/Text/Prose.lua
-    ["This diary began at level %1$d, %2$s, on %3$s.##zone"] = "Dieses Tagebuch begann am %3$s auf Stufe %1$d, %2$s.",
-    ["This diary began at level %1$d, on %2$s."] = "Dieses Tagebuch begann am %2$s auf Stufe %1$d.",
     ["Week of %s"] = "Woche vom %s",
-    ["Reached level %1$d %2$s, %3$s, on %4$s. The road goes on.##zone"] =
-        "Erreichte am %4$s Stufe %1$d %2$s, %3$s. Der Weg geht weiter.",
-    ["Reached level %1$d %2$s, on %3$s. The road goes on.##zone"] =
-        "Erreichte am %3$s Stufe %1$d %2$s. Der Weg geht weiter.",
-    ["Reached level %1$d, on %2$s. The road goes on."] = "Erreichte am %2$s Stufe %1$d. Der Weg geht weiter.",
-    ["Your road begins here, on %1$s, %2$s.##zone"] = "Hier beginnt dein Weg, am %1$s %2$s.",
-    ["Your road begins here, on %s."] = "Hier beginnt dein Weg, am %s.",
-    ["Reached on %1$s %2$s, %3$s.##zone"] = "Erreicht am %1$s %2$s, %3$s.",
-    ["Reached on %1$s %2$s.##zone"] = "Erreicht am %1$s %2$s.",
-    ["Reached on %s."] = "Erreicht am %s.",
-    ["%1$s of fighting %3$s.##zone"] = "%1$s lang Kämpfe %3$s.",
-    ["%3$s kept you fighting for %2$s."] = "%3$s hielt dich %2$s lang mit Kämpfen auf.",
-    ["%1$s of quests %3$s.##zone"] = "%1$s lang Quests %3$s erledigt.",
-    ["Quests kept you %3$s for %2$s.##zone"] = "Quests hielten dich %2$s lang %3$s.",
-    ["%1$s resting %3$s.##zone"] = "%1$s lang Rast %3$s.",
-    ["You rested %2$s %3$s.##zone"] = "Du machtest %2$s lang Rast %3$s.",
-    ["%1$s %3$s.##zone"] = "%1$s %3$s.",
-    ["You lingered %3$s for %2$s.##zone"] = "Du verweiltest %2$s lang %3$s.",
-    ["fighting %s##zone"] = "Kämpfe %s",
-    ["quests %s##zone"] = "Quests %s",
-    ["a rest %s##zone"] = "eine Rast %s",
-    ["After that, %s."] = "Danach %s.",
-    ["Later, %s."] = "Später gab es %s.",
-    ["Flew %s.##zone"] = "Flog %s.",
     ["%1$s for %2$s##with"] = "%1$s, %2$s lang",
-    ["%s briefly"] = "%s kurz",
-    ["With %s."] = "Mit %s.",
     ["beat %s"] = "besiegte %s",
     ["won a fight"] = "gewann einen Kampf",
     ["lost a fight"] = "verlor einen Kampf",
     ["lost to %s"] = "verlor gegen %s",
-    ["Nothing on the road at this level."] = "Auf dieser Stufe blieb der Weg still.",
+    -- A stranger described (G.FoeName, nominative): "<acc>" turns its
+    -- "ein" into "einen" (Grammar.lua's G.Agree).
+    ["beat %s##foe"] = "besiegte <acc>%s",
+    ["lost to %s##foe"] = "verlor gegen <acc>%s",
     ["so far"] = "bisher",
     ["someone##whom"] = "jemanden",
-    ["You first saw %1$s %2$s.##zone"] = "Du sahst %1$s zum ersten Mal %2$s.",
-    ["You first saw %s."] = "Du sahst %s zum ersten Mal.",
-    ["You'd meet again at level %d."] = "Ihr würdet euch auf Stufe %d wiedersehen.",
-    ["You'd meet again before the level was out."] = "Ihr würdet euch noch auf dieser Stufe wiedersehen.",
 
     -- UI/Journey/Text/Run.lua
     ["fourteen"] = "vierzehn",
@@ -187,8 +187,6 @@ ns.Locale.Add("deDE", {
     ["yours"] = "deins",
     ["yours at last"] = "endlich deins",
     ["someone's"] = "von jemandem",
-    ["we fell twice"] = "wir fielen zweimal",
-    ["we fell once|we fell %s times##plural"] = "wir fielen einmal|wir fielen %smal",
     ["%s twice"] = "%s zweimal",
     ["%s thrice"] = "%s dreimal",
     ["%1$s %2$s time|%1$s %2$s times##plural"] = "%1$s %2$smal|%1$s %2$smal",
@@ -204,6 +202,9 @@ ns.Locale.Add("deDE", {
     ["Click to open its map."] = "Klicken, um die Karte zu öffnen.",
     ["Click to open its sheet."] = "Klicken, um das Blatt zu öffnen.",
     ["A dungeon"] = "Ein Dungeon",
+
+    ["I was still with %s."] = "Ich war immer noch mit %s unterwegs.",
+    ["I was with %s."] = "Ich war mit %s unterwegs.",
 
     -- UI/Journey/Text/Time.lua
     ["%s minute|%s minutes##plural"] = "%s Minute|%s Minuten",
@@ -223,6 +224,11 @@ ns.Locale.Add("deDE", {
     ["About %s"] = "Über %s",
     ["First seen: %s"] = "Zuerst gesehen: %s",
     ["A fight, won"] = "Ein Kampf, gewonnen",
+
+    ["Boat %s##zone"] = "Schiff %s",
+    ["Arrived by boat"] = "Ankunft per Schiff",
+    ["Boarded a boat"] = "Schiff bestiegen",
+    ["Boat trips"] = "Schiffsfahrten",
 
     -- UI/Journey/Text/Zones.lua
     ["Map %s"] = "Karte %s",

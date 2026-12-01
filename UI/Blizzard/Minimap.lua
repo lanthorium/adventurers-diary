@@ -123,7 +123,7 @@ local function Build()
     button:SetHighlightTexture(Style.Art("minimapHover"))
 
     Style.Tooltip(button, function()
-        return Style.TipList("Social Diary", {
+        return Style.TipList(L["Adventurer’s Diary"], {
             L["Click to open or close the journal."],
             L["Right-click to open the settings."],
             L["Drag to move this button."],

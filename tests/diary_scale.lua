@@ -1,6 +1,6 @@
 -- "Diary Size" (Settings > Interface): the setting's default, the scale it
 -- gives a window (UI/Kit/Scale.lua: the size chosen, held to what fits the
--- screen, never under 1), the windows following it and going back to their
+-- screen), the windows following it and going back to their
 -- place, the toast kept where it was put at any size, and the slider on
 -- the page: written when the mouse lets go, at once from the pad.
 
@@ -29,6 +29,7 @@ Near(Scale.Chosen(), 1, "the default's scale")
 Near(Scale.For(840, 600), 1, "the default does not leave the book as designed")
 
 local book = ns.UI.JournalFrame()
+local bookHeight = book.recorded.height
 Near(book:GetScale(), 1, "the book's scale at the default")
 Eq(book.recorded.calls.SetScale, nil, "the book was given a scale at the default")
 
@@ -44,9 +45,10 @@ Near(Scale.For(840, 600), 1.71, "200% not held to 95% of a 1080 screen's height"
 UIParent.width, UIParent.height = 1024, 768
 Near(Scale.For(840, 600), 1024 * 0.95 / 840, "not held to a small screen's width")
 UIParent.width, UIParent.height = 800, 600
-Near(Scale.For(840, 600), 1, "a screen too small for the book shrank it under 1")
+Near(Scale.For(840, 600), 800 * 0.95 / 840, "an undersized screen still fits the full book")
 ns.SetSetting("diaryScale", 100)
-Near(Scale.For(840, 600), 1, "100% on a small screen")
+Near(Scale.For(840, 600), 800 * 0.95 / 840, "100% also fits an undersized screen")
+Near(Scale.For(790, 580), 1, "the base size is preserved when it physically fits")
 
 -- Odd values are put on the scale.
 ns.SetSetting("diaryScale", 999)
@@ -86,7 +88,7 @@ Eq(book.recorded.points[1].point, "TOPLEFT", "a book of the same size was moved"
 -- The screen changing holds it to the screen.
 UIParent.width, UIParent.height = 1024, 768
 mock.fire("DISPLAY_SIZE_CHANGED")
-Near(book:GetScale(), 1024 * 0.95 / 840, "the book not fitted to a smaller screen")
+Near(book:GetScale(), 1024 * 0.95 / book:GetWidth(), "the book not fitted to a smaller screen")
 UIParent.width, UIParent.height = 1920, 1080
 mock.fire("UI_SCALE_CHANGED")
 Near(book:GetScale(), 1.5, "the book not grown again on a larger screen")
@@ -102,6 +104,35 @@ ns.SetSetting("diaryScale", 100)
 Scale.Apply()
 Near(book:GetScale(), 1, "the book not back to its size")
 Near(quick:GetScale(), 1, "the quick note not back to its size")
+
+--------------------------------------------------------------------------
+Section("physical metrics invalidate drawing even at the same local size")
+
+local previousPhysicalSize = GetPhysicalScreenSize
+local screenW, screenH = 1920, 1080
+GetPhysicalScreenSize = function() return screenW, screenH end
+book.effectiveScale = 0.64
+local redraws = 0
+Scale.OnChange(function() redraws = redraws + 1 end)
+mock.fire("DISPLAY_SIZE_CHANGED")
+Near(Scale.PixelsPerUnit(book), 0.9, "physical pixels at 1080p and 0.64 effective scale")
+Eq(redraws, 1, "resolution invalidation")
+mock.fire("DISPLAY_SIZE_CHANGED")
+Eq(redraws, 1, "identical metrics did not redraw")
+book.effectiveScale = 0.8
+mock.fire("UI_SCALE_CHANGED")
+Eq(redraws, 2, "effective scale invalidation with stable local scale")
+Near(book:GetScale(), 1, "the parent settings did not alter local scale")
+screenW, screenH = 2560, 1440
+mock.fire("DISPLAY_SIZE_CHANGED")
+Eq(redraws, 3, "new physical resolution invalidated drawing")
+Near(Scale.PixelsPerUnit(book), 1.5, "physical pixels at 1440p")
+screenW, screenH = 3840, 2160
+mock.fire("DISPLAY_SIZE_CHANGED")
+Eq(redraws, 4, "4K resolution invalidation")
+Near(Scale.PixelsPerUnit(book), 2.25, "physical pixels at 4K")
+book.effectiveScale = nil
+GetPhysicalScreenSize = previousPhysicalSize
 
 --------------------------------------------------------------------------
 Section("the toast stays where it was put")
@@ -168,7 +199,7 @@ Eq(ns.db.settings.diaryScale, 100, "written under the drag")
 Near(book:GetScale(), 1, "the book grew under the drag")
 slider.scripts.OnMouseUp(slider, "LeftButton")
 Eq(ns.db.settings.diaryScale, 170, "not written when the mouse let go")
-Near(book:GetScale(), 1.7, "the book did not grow when the mouse let go")
+Near(book:GetScale(), UIParent:GetHeight() * 0.95 / bookHeight, "the book did not grow to fit when the mouse let go")
 
 -- The paper's grain still writes as it goes.
 local grain = P.paperGrain.slider
@@ -203,9 +234,9 @@ Eq(At().frame, P.diaryScale, "the pad never landed on Diary Size")
 Eq(At().kind, "slider", "its kind")
 Press("PADDRIGHT")
 Eq(ns.db.settings.diaryScale, 180, "right did not step it")
-Near(book:GetScale(), 1080 * 0.95 / 600, "the book did not follow the pad's step, held to the screen")
+Near(book:GetScale(), 1080 * 0.95 / bookHeight, "the book did not follow the pad's step, held to the screen")
 Eq(At().frame, P.diaryScale, "the book's new size moved the pad off the slider")
 Press("PADDLEFT")
 Press("PADDLEFT")
 Eq(ns.db.settings.diaryScale, 160, "left did not step it back")
-Near(book:GetScale(), 1.6, "the book did not follow back")
+Near(book:GetScale(), math.min(1.6, 1080 * 0.95 / bookHeight), "the book did not follow back")

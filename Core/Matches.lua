@@ -17,7 +17,8 @@
 --   winner          0 or 1; nil when there was none or it went unread
 --   state           "open" while it runs; then "complete" (the board was
 --                   read), "noboard" (it ended, the board never read) or
---                   "left" (the user left before the end)
+--                   "left" (no completed result, recording closed)
+--   leftObserved   a readable exit from the battleground was seen
 --   deaths          { t, ... } the user's deaths, epoch seconds;
 --   killers         { [i] = "First Surname" } who dealt the i-th death, when
 --                   the death recap named a player (unproven in a match)
@@ -94,7 +95,7 @@ Matches.STAT = { FLAG_CAPTURED = 42, FLAG_RETURNED = 44 }
 -- this old with nobody coming back to it.
 local STALE = 2 * 60 * 60
 -- Caps, so one long match cannot grow a record without end.
-local MAX_PLAYERS, MAX_DEATHS = 100, 40
+local MAX_PLAYERS = 100
 -- Full boards kept by default; the setting is `battlegroundBoards`.
 Matches.KEEP = 100
 -- The roll-up warnings: this many full boards before roll-up starts.
@@ -176,6 +177,12 @@ end
 -- The store
 --------------------------------------------------------------------------
 
+local participantStore, participantOwner, participantHistory
+
+local function ParticipantsChanged(match)
+    if match and match.endedAt and match.me == participantOwner then participantHistory = nil end
+end
+
 function Matches.New(match)
     local meta = ns.db.meta
     local id = meta.nextMatchId or 1
@@ -184,18 +191,19 @@ function Matches.New(match)
     match.me = match.me or ns.ownGUID
     match.players = match.players or {}
     match.deaths = match.deaths or {}
-    ns.db.matches[id] = match
+    ns.history.matches[id] = match
+    ParticipantsChanged(match)
     return match
 end
 
 function Matches.Get(id)
-    return id and ns.db.matches[id] or nil
+    return id and ns.history.matches[id] or nil
 end
 
 -- A character's matches (all of them with nil), oldest first.
 function Matches.All(me)
     local list = {}
-    for _, m in pairs(ns.db.matches) do
+    for _, m in pairs(ns.history.matches) do
         if me == nil or m.me == me then list[#list + 1] = m end
     end
     table.sort(list, function(a, b)
@@ -206,7 +214,8 @@ function Matches.All(me)
 end
 
 function Matches.Remove(id)
-    ns.db.matches[id] = nil
+    ParticipantsChanged(ns.history.matches[id])
+    ns.history.matches[id] = nil
     if ns.db.meta.openMatch == id then ns.db.meta.openMatch = nil end
 end
 
@@ -223,6 +232,10 @@ function Matches.Won(match)
     return match.winner == match.faction
 end
 
+function Matches.ObservedExit(match)
+    return match.state == "left" and match.leftObserved == true
+end
+
 --------------------------------------------------------------------------
 -- During play
 --------------------------------------------------------------------------
@@ -237,7 +250,7 @@ function Matches.Enter(info, now)
             open.seenAt = now
             return open, false
         end
-        Matches.Close(open, "left", now)
+        Matches.Close(open, open.completeAt and "noboard" or "left", open.seenAt or open.startedAt)
     end
     local m = Matches.New({ map = info.map, mapName = info.mapName, faction = info.faction,
         level = info.level, startedAt = now, seenAt = now, state = "open" })
@@ -265,22 +278,43 @@ function Matches.Seen(match, p)
         for _, f in ipairs({ "guid", "name", "side", "class", "race" }) do
             if row[f] == nil and p[f] ~= nil then row[f] = p[f] changed = true end
         end
-        if changed then match.players[i] = Matches.Pack(row) end
+        if changed then
+            match.players[i] = Matches.Pack(row)
+            ParticipantsChanged(match)
+        end
         return row, false
     end
     if #match.players >= MAX_PLAYERS then return nil end
     match.players[#match.players + 1] = Matches.Pack(p)
+    ParticipantsChanged(match)
     return p, true
 end
 
 -- The user died in the match.
-function Matches.Death(match, now, killer)
-    if not match or #match.deaths >= MAX_DEATHS then return end
-    match.deaths[#match.deaths + 1] = now or ns.Now()
+function Matches.SetDeathKiller(match, index, killer)
+    if not (match and index and match.deaths[index]) then return end
     if killer then
         match.killers = match.killers or {}
-        match.killers[#match.deaths] = killer
+        match.killers[index] = killer
+        ns.Touch()
     end
+end
+
+function Matches.RegisterDeathRecap(reader)
+    Matches.ReadDeathRecap = reader
+end
+
+function Matches.Death(match, now, killer, deathID)
+    if not match then return end
+    local index = #match.deaths + 1
+    match.deaths[index] = now or ns.Now()
+    if deathID then
+        match.deathIDs = match.deathIDs or {}
+        match.deathIDs[index] = deathID
+    end
+    Matches.SetDeathKiller(match, index, killer)
+    ns.Touch()
+    return index
 end
 
 -- The match ended: winner and length as the client gave them.
@@ -291,6 +325,8 @@ function Matches.Complete(match, winner, duration, now)
     if type(duration) == "number" and duration > 0 then match.duration = duration end
     match.endedAt = match.endedAt or now
     match.completeAt = now
+    ParticipantsChanged(match)
+    ns.History.RecordRevision(match.me, match, "matches")
 end
 
 -- The final board: rows = { { guid, name, side, class, race, kb, hk,
@@ -317,6 +353,7 @@ function Matches.Board(match, rows)
     end
     match.players = kept
     match.board = true
+    ParticipantsChanged(match)
 end
 
 --------------------------------------------------------------------------
@@ -443,15 +480,17 @@ function Matches.Close(match, state, now)
     match.duration = match.duration or (match.endedAt - match.startedAt)
     match.seenAt = nil
     match.meter = nil
+    ParticipantsChanged(match)
     if ns.db.meta.openMatch == match.id then ns.db.meta.openMatch = nil end
+    ns.History.RecordRevision(match.me, match, "matches")
 end
 
--- An open match nobody came back to is over.
+-- Stop an abandoned recording at its last observation.
 function Matches.Expire(now)
     now = now or ns.Now()
     local open = Matches.Current()
     if open and now - (open.seenAt or open.startedAt) >= STALE then
-        Matches.Close(open, open.completeAt and "noboard" or "left", open.seenAt or now)
+        Matches.Close(open, open.completeAt and "noboard" or "left", open.seenAt or open.startedAt)
     end
 end
 
@@ -471,31 +510,69 @@ local function SameName(a, b)
 end
 Matches.SameName = SameName
 
--- The diary's people with their names: { { guid, name } }.
-local function DiaryNames()
-    local list = {}
-    for guid in pairs(ns.db.diary) do
-        local name = ns.Characters.FullName(guid)
-        if name then list[#list + 1] = { guid = guid, name = name } end
+local function NameIndex()
+    return { first = {}, partial = {}, full = {} }
+end
+
+local function RememberName(index, key, guid)
+    local known = index[key]
+    index[key] = (known == nil or known == guid) and guid or false
+end
+
+local function IndexName(names, name, guid)
+    local key = Key(name)
+    local first = key and key:match("^%S+")
+    if not first then return end
+    RememberName(names.first, first, guid)
+    if key == first then
+        RememberName(names.partial, first, guid)
+    else
+        RememberName(names.full, key, guid)
     end
-    return list
+end
+
+-- Name evidence for a diary lookup. Include known strangers so their
+-- partial names cannot accidentally resolve to a saved person.
+local function DiaryNames()
+    local names = NameIndex()
+    for guid in pairs(ns.history.characters) do
+        IndexName(names, ns.Characters.FullName(guid), guid)
+    end
+    return names
 end
 Matches.DiaryNames = DiaryNames
 
--- The diary entry a row is, or nil: by GUID, else by name when exactly one
--- diary person goes by it (a name is not a key, Characters.FindByName).
-function Matches.Who(p, names)
+-- A reliable identity for a row, by GUID or unique compatible name.
+function Matches.Resolve(p, names)
     if not p then return nil end
-    if p.guid then return ns.db.diary[p.guid] and p.guid or nil end
-    if not p.name then return nil end
-    local hit
-    for _, d in ipairs(names or DiaryNames()) do
-        if SameName(d.name, p.name) then
-            if hit and hit ~= d.guid then return nil end
-            hit = d.guid
+    if p.guid then return ns.SafeGUID(p.guid) end
+    local key = Key(p.name)
+    local first = key and key:match("^%S+")
+    if not first then return nil end
+    names = names or DiaryNames()
+    if key == first then return names.first[first] or nil end
+    local full, partial = names.full[key], names.partial[first]
+    if full == false or partial == false or (full and partial and full ~= partial) then return nil end
+    return full or partial
+end
+
+function Matches.Who(p, names)
+    local guid = Matches.Resolve(p, names)
+    return guid and ns.history.diary[guid] and guid or nil
+end
+
+-- Prefer a confirmed GUID row over a name-only row in the same match.
+function Matches.Player(match, guid, names)
+    local found
+    for _, packed in ipairs(match.players) do
+        local player = Matches.Unpack(packed)
+        if player and player.guid == guid then return player end
+        if not found and player and not player.guid then
+            names = names or DiaryNames()
+            if Matches.Resolve(player, names) == guid then found = player end
         end
     end
-    return hit
+    return found
 end
 
 -- With you or against you: "with", "against", or nil (side unknown).
@@ -504,22 +581,54 @@ function Matches.Side(match, p)
     return p.side == match.faction and "with" or "against"
 end
 
+-- Unit tooltips use exact identities and one observation per match. Keep
+-- both sides of a person's history even if their latest match was against us.
+function Matches.ParticipantHistory(guid, owner)
+    local store = ns.history.matches
+    if not participantHistory or participantStore ~= store or participantOwner ~= owner then
+        local index = {}
+        for _, match in pairs(store) do
+            if match.me == owner and match.endedAt then
+                local sides = {}
+                for _, packed in ipairs(match.players) do
+                    local row = Matches.Unpack(packed)
+                    local who = row and ns.SafeGUID(row.guid)
+                    local side = who and Matches.Side(match, row)
+                    if side and sides[who] ~= false then
+                        sides[who] = (not sides[who] or sides[who] == side) and side or false
+                    end
+                end
+                for who, side in pairs(sides) do
+                    if side then
+                        local tally = ns.ListFor(index, who)
+                        local history = tally[side] or { count = 0 }
+                        tally[side] = history
+                        history.count = history.count + 1
+                        local last = history.latest
+                        if not last or match.endedAt > last.endedAt
+                            or (match.endedAt == last.endedAt and match.id > last.id) then
+                            history.latest = match
+                        end
+                    end
+                end
+            end
+        end
+        participantStore, participantOwner, participantHistory = store, owner, index
+    end
+    return participantHistory[guid]
+end
+
 -- Every match a character was in, oldest first: { { match, row, side } }.
 -- By GUID, and by name for the rows that never had one (Jan: count every
 -- meeting, rolled-up matches too).
 function Matches.For(guid, me)
     guid = ns.SafeGUID(guid)
     if not guid then return {} end
-    local name = ns.Characters.FullName(guid)
+    local names = DiaryNames()
     local out = {}
     for _, m in ipairs(Matches.All(me)) do
-        for _, s in ipairs(m.players) do
-            local p = Matches.Unpack(s)
-            if p.guid == guid or (not p.guid and SameName(name, p.name)) then
-                out[#out + 1] = { match = m, row = p, side = Matches.Side(m, p) }
-                break
-            end
-        end
+        local p = Matches.Player(m, guid, names)
+        if p then out[#out + 1] = { match = m, row = p, side = Matches.Side(m, p) } end
     end
     return out
 end
@@ -587,11 +696,26 @@ function Matches.SessionOf(match)
 end
 
 -- The sessions that began in [a, b), oldest first: the journey's piece they
--- belong to (Core/JourneyRecap.lua's Pieces).
-function Matches.Between(me, a, b)
+-- belong to (Core/JourneyRecap.lua's Pieces). A dated chapter can begin
+-- within a sitting, so its reading can clip the session to its own matches.
+function Matches.Between(me, a, b, clip)
     local out = {}
     for _, s in ipairs(Matches.Sessions(me)) do
-        if s.startedAt >= a and s.startedAt < b then out[#out + 1] = s end
+        if not clip then
+            if s.startedAt >= a and s.startedAt < b then out[#out + 1] = s end
+        elseif s.startedAt < b and s.endedAt >= a then
+            local matches = {}
+            for _, match in ipairs(s.matches) do
+                if match.startedAt >= a and match.startedAt < b then matches[#matches + 1] = match end
+            end
+            if #matches == #s.matches then
+                out[#out + 1] = s
+            elseif #matches > 0 then
+                local first, last = matches[1], matches[#matches]
+                out[#out + 1] = { matches = matches, sitting = s.sitting, startedAt = first.startedAt,
+                    endedAt = last.endedAt or last.startedAt, level = first.level, index = s.index, key = s.key }
+            end
+        end
     end
     return out
 end
@@ -619,7 +743,7 @@ end
 -- Matches with their full board still, newest first.
 local function Full()
     local list = {}
-    for _, m in pairs(ns.db.matches) do
+    for _, m in pairs(ns.history.matches) do
         if not m.rolled and m.state ~= "open" then list[#list + 1] = m end
     end
     table.sort(list, function(a, b)
@@ -677,6 +801,7 @@ function Matches.Rollup(now, keep)
         m.players = kept
         m.lost = (m.lost or 0) + lost
         m.rolled = true
+        if lost > 0 then ParticipantsChanged(m) end
         -- The story keeps its shape (branches, stains, crosses); only the
         -- strangers' names in it go, as their rows did.
         for j, n in ipairs(m.pool or {}) do
@@ -689,27 +814,66 @@ end
 -- Forgetting
 --------------------------------------------------------------------------
 
--- PRV-3: a forgotten person's row leaves every match, by GUID and by the
--- name they went by. The match itself stays: it is the user's history.
--- nil forgets every match.
-function Matches.Forget(guid)
+-- Snapshot aliases before the character store goes away. A full board can
+-- also identify a character we never observed outside the battleground.
+local function ForgetNames(forgotten)
+    local names = NameIndex()
+    names.forgottenAliases = {}
+    local function Add(name, guid)
+        IndexName(names, name, guid)
+        if name and guid == forgotten then names.forgottenAliases[name] = true end
+    end
+    for guid, record in pairs(ns.history.characters) do
+        for _, name in ipairs(record.names or {}) do
+            Add(ns.JoinName(name.first, name.surname), guid)
+        end
+    end
+    for _, match in pairs(ns.history.matches) do
+        for _, player in ipairs(Matches.Players(match)) do
+            local guid = ns.SafeGUID(player.guid)
+            if guid then Add(player.name, guid) end
+        end
+    end
+    return names
+end
+
+-- PRV-3: remove identified rows. An ambiguous name that may have been
+-- theirs becomes anonymous, so forgetting cannot attribute it to someone
+-- else. Keep the associated score and the user's match history.
+function Matches.Forget(guid, names)
+    participantHistory = nil
     if guid == nil then
-        wipe(ns.db.matches)
+        wipe(ns.history.matches)
         ns.db.meta.openMatch = nil
         ns.db.meta.matchWarned = nil
         return
     end
-    local name = ns.Characters.FullName(guid)
-    for _, m in pairs(ns.db.matches) do
+    names = names or ForgetNames(guid)
+    local function AmbiguousAlias(name)
+        for alias in pairs(names.forgottenAliases) do
+            if SameName(alias, name) then return true end
+        end
+        return false
+    end
+    for _, m in pairs(ns.history.matches) do
         for i = #m.players, 1, -1 do
-            local p = Matches.Unpack(m.players[i])
-            if p.guid == guid or (not p.guid and SameName(name, p.name)) then
+            local player = Matches.Unpack(m.players[i])
+            local owner = Matches.Resolve(player, names)
+            if owner == guid then
                 table.remove(m.players, i)
+            elseif not owner and player and not player.guid and AmbiguousAlias(player.name) then
+                player.name = nil
+                m.players[i] = Matches.Pack(player)
             end
         end
         for j, n in ipairs(m.pool or {}) do
-            if name and SameName(name, n) then m.pool[j] = "" end
+            local owner = Matches.Resolve({ name = n }, names)
+            if owner == guid or (not owner and AmbiguousAlias(n)) then m.pool[j] = "" end
+        end
+        for i, name in pairs(m.killers or {}) do
+            local owner = Matches.Resolve({ name = name }, names)
+            if owner == guid or (not owner and AmbiguousAlias(name)) then m.killers[i] = nil end
         end
     end
 end
-ns.RegisterStore("matches", Matches.Forget)
+ns.RegisterStore("matches", Matches.Forget, ForgetNames)

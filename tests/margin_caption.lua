@@ -39,7 +39,9 @@ local function Paragraphs()
     for _, p in ipairs(Text.Paragraphs()) do list[#list + 1] = p.key .. " " .. p.at end
     return table.concat(list, ", ")
 end
-Eq(Paragraphs(), "opening 10, time 20, people 30, find 40, upgrade 45, finale 50, skill 60, close 70, hunts 75", "the prose's paragraphs")
+local expectedParagraphs = "opening 10, time 20, people 30, level-milestone 31, find 40, upgrade 45, local-trade 48, finale 50, quest 51, lastQuestObjective 51.5, chapter-evidence 52, reputation 59, reputation-points 59.1, skill 60, skill-limit 61, class-learning 62, "
+    .. "gathering 65, workmanship 67, death-event 68, combat-story 68.5, witness-aid 69, bad-pull 69.5, close 70, resurrection 70.5, shared_drink 71, small-favor 71.3, shared_play 71.5, shared_travel 71.6, own-rare 72, aid-return 73, earlier-encounter 74, hunts 75, partial-hunt 76, memorable-place 78, landmark-return 78.1, duel 79, travel 80, campfire 81, tame 82, worldMoment 83, world-participation 83.5, auctionSale 84, auctionPurchase 85, outing-atmosphere 90"
+Eq(Paragraphs(), expectedParagraphs, "the prose's paragraphs")
 
 --------------------------------------------------------------------------
 Section("a paragraph registered by a later file")
@@ -61,14 +63,13 @@ do
     for i, line in ipairs(lines) do
         if line:find("The end of", 1, true) then at.finale = i end
         if line == "A scrap." then at.scrap = i end
-        if line:find("First Aid reached 75", 1, true) then at.skill = i end
+        if line:find("I reached the skill limit of 75 in First Aid.", 1, true) then at.skill = i end
     end
     Check(at.finale and at.scrap and at.skill and at.finale < at.scrap and at.scrap < at.skill,
         "the scrap's paragraph is out of place: " .. table.concat(lines, " / "))
     Text.RemoveLines("scrap")
     Eq(table.concat(Text.Lines(e, now, {}), " / "), table.concat(before, " / "), "the scrap's paragraph stayed")
-    Eq(Paragraphs(), "opening 10, time 20, people 30, find 40, upgrade 45, finale 50, skill 60, close 70, hunts 75",
-        "the paragraphs after the scrap left")
+    Eq(Paragraphs(), expectedParagraphs, "the paragraphs after the scrap left")
 
     -- Kinds sharing a `run` write one paragraph: the close calls (70) and
     -- the luck with a quest's drops (75) are the fights' ("combat"), one
@@ -76,8 +77,8 @@ do
     -- between them, and where the close calls have nothing to say, it
     -- starts the paragraph in its place.
     local NB = "\194\160"
-    local FIGHT = "Got away from a Plainstrider with 6%" .. NB .. "health."
-    local HUNT = "It took 31" .. NB .. "Plainstriders to get 7" .. NB .. "Plainstrider Meat."
+    local FIGHT = "A close call with a Plainstrider at 6%" .. NB .. "health."
+    local HUNT = "I collected 7" .. NB .. "Plainstrider Meat. It took 31" .. NB .. "Plainstriders."
     local function Has(lines, text)
         for _, line in ipairs(lines) do if line == text then return true end end
         return false
@@ -130,6 +131,23 @@ Eq(Caption({ SCRAP, { kind = "level", level = 9 } }, { hidden = true }), "Level 
 Eq(Caption({ DEATH }, { scrap = 2 }), "A death. Scraps beside it: 2.", "its coda after the words")
 Eq(Caption({ DEATH, SCRAP }, { death = "a Plainstrider", scrap = 1 }),
     "A death, to a Plainstrider, and a scrap. Scraps beside it: 1.", "its words with the margin's")
+
+--------------------------------------------------------------------------
+Section("a stay is called long only when it was")
+
+-- A plate's stay is one of the level's longest stops, however short: a
+-- 13-minute stop in Ironforge read "A long stay, 13 min." (the user, 17 Nov).
+do
+    local function Stay(seconds)
+        local seg = { kind = "stop", mapID = 1412, from = 0, to = seconds }
+        return Caption({ { kind = "stay", seg = seg, seconds = seconds } }):match("^(.-),")
+    end
+    Eq(Stay(60), "A short stop", "a minute's stop")
+    Eq(Stay(13 * 60), "A short stop", "a 13-minute stop")
+    Eq(Stay(30 * 60 - 1), "A short stop", "just under half an hour")
+    Eq(Stay(30 * 60), "A long stay", "half an hour")
+    Eq(Stay(2 * 3600), "A long stay", "two hours")
+end
 
 --------------------------------------------------------------------------
 Section("a margin kind registered by a later file")
@@ -268,15 +286,16 @@ Section("at equal numbers, the diary's own first")
 -- at their numbers (the registries' core entries, Core/Registry.lua): a
 -- kind at the same number goes after them, never before.
 Text.RegisterLines("tie", { at = 30, lines = function() return nil end })
-Eq(Paragraphs(), "opening 10, time 20, people 30, tie 30, find 40, upgrade 45, finale 50, skill 60, close 70, hunts 75",
+Eq(Paragraphs(), (expectedParagraphs:gsub("people 30,", "people 30, tie 30,")),
     "a paragraph at the people's number went before them")
 Text.RemoveLines("tie")
 
 Text.RegisterCaption("tie", { moment = "tie",
     lead = { at = 45, say = function() return "A tie" end },
-    tail = { at = 45, say = function() return "a tie" end } })
-Eq(Caption({ { kind = "fight", outcome = "won" }, { kind = "tie" } }), "A fight, won, and a tie.",
+    tail = { at = 45, say = function() return "a tied duel" end } })
+Eq(Caption({ { kind = "fight", outcome = "won" }, { kind = "tie" } }), "I won a fight. A tied duel.",
     "a lead at the fights' number led before them")
+Eq(Caption({ { kind = "fight" } }), "I fought.", "an unknown outcome does not become a loss")
 Text.RemoveCaption("tie")
 
 local function Tier(it)

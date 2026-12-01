@@ -611,14 +611,14 @@ Check(view:IsShown() and view.plan, "the sheet is not out")
 local vp = view.plan
 Check(vp.path and vp.path.course, "the sheet's way has no course")
 local vnotes = vp.notes
-Eq(#vnotes.wipes, 1, "half the group dead on the way")
+Eq(#vnotes.clusters, 1, "half the group dead on the way")
 -- Every pencil cross on the way sits where LegPoint puts its death, or
 -- its wipe's (a wipe is one pull), fanned round it, placed by the model.
 local pencil = 0
 for _, cr in ipairs(vp.crosses) do if cr.pencil then pencil = pencil + 1 end end
 Eq(pencil, 5, "the deaths on the way drawn")
 local together = {}
-for _, list in ipairs({ vnotes.wipes, vnotes.near or {} }) do
+for _, list in ipairs({ vnotes.clusters, vnotes.near or {} }) do
     for _, w in ipairs(list) do for _, d in ipairs(w.deaths) do together[d] = w end end
 end
 for _, l in ipairs(vnotes.legs) do
@@ -631,8 +631,8 @@ for _, l in ipairs(vnotes.legs) do
     Check(hit, "no cross where the model puts a death")
 end
 -- The wipe's strip points where the model puts its first death.
-local wt = vp.targets["wipe:1"]
-local wx, wy = Page.LegPoint(vp.path, vnotes.wipes[1])
+local wt = vp.targets["cluster:1"]
+local wx, wy = Page.LegPoint(vp.path, vnotes.clusters[1])
 Check(wt and Near(wt.x, wx) and Near(wt.y, wy), "the wipe's target not where the model says")
 local strip
 for _, e in ipairs(view.noteStrips) do
@@ -653,7 +653,7 @@ Check(text:find("fit: floor 213 by its art bounds; DCF's pins against the spawns
     "the report's fit: " .. text)
 Check(text:find("leg to Oggleflint: 535 yd", 1, true), "the report's legs")
 Check(select(2, text:gsub(": pace[^\n]- at ", "")) >= 5, "the report's moments placed by the model")
-Check(text:find(": pace, with its wipe at ", 1, true), "the report's deaths with their wipe")
+Check(text:find(": pace, with its cluster at ", 1, true), "the report's grouped deaths")
 Check(text:find("your pauses kept: 0; inside ", 1, true), "the report's pauses and time getting on")
 Check(text:find("Oggleflint killed 10:00", 1, true), "the report's kills")
 -- Each moment in yards along the way.
@@ -811,8 +811,8 @@ Check(placed[2].yd > course.cum[i1] and placed[2].yd < course.cum[i2], "the Elem
 local myd = Pace.Place(rpath.course, i1, i2, placed[2].l.dt, placed[2].l.known)
 Check(not Holds(NearestPull(myd), 11321), "the time alone already at an Elemental pull")
 -- The wipe's strip points at the Elementals too.
-Eq(#rn.wipes, 1, "the Elementals' wipe")
-local _, _, whow2 = Page.LegPoint(rpath, rn.wipes[1])
+Eq(#rn.clusters, 1, "the Elementals' wipe")
+local _, _, whow2 = Page.LegPoint(rpath, rn.clusters[1])
 Eq(whow2, "killer", "the wipe not placed by its killer")
 -- Past Taragaman: the Enforcer, and the Warlock's Voidwalker at a Warlock.
 Check(placed[5].yd > course.cum[i2] and placed[5].yd < course.cum[i3], "the Enforcer off the leg to Jergosh")
@@ -916,9 +916,9 @@ local twice = {
     },
 }
 local tn = Run.Notes(twice)
-Eq(#tn.wipes, 2, "the two wipes")
-Eq(#tn.wipes[1].deaths, 3, "the first wipe's deaths")
-Eq(#tn.wipes[2].deaths, 4, "the second wipe's deaths")
+Eq(#tn.clusters, 2, "the two wipes")
+Eq(#tn.clusters[1].deaths, 3, "the first wipe's deaths")
+Eq(#tn.clusters[2].deaths, 4, "the second wipe's deaths")
 local tplan = Page.Plan({ visit = twice, floor = floor, box = { x = 0, y = 0, w = W, h = H }, At = At, notes = tn,
     route = true })
 local tpath = tplan.path
@@ -927,7 +927,7 @@ local function YdAt(x, y) return (Pace.Project(tpath.course, fit.ToGame(x / W, y
 -- Earthborer death at 2:05, an anchor), at the Trogg pull where, along the
 -- way, its two Trogg deaths' weight together (their seconds since that
 -- anchor, Pace.Weights) passes half.
-local w2x, w2y, w2how, w2info = Page.LegPoint(tpath, tn.wipes[2])
+local w2x, w2y, w2how, w2info = Page.LegPoint(tpath, tn.clusters[2])
 Check(w2info and w2info.anchor, "the second wipe not placed from an anchor")
 Eq(w2info.anchor.dt, 125, "the second wipe's anchor not the last sure death before it")
 local anchorPull = NearestPull(w2info.anchor.yd)
@@ -959,7 +959,7 @@ Check(Near(YdAt(w2x, w2y), leg1t.from + leg1t.pulls[want2].at, 0.5),
 -- Its first death, alone, has no killer; the wipe is not where that alone
 -- puts it, nor where its first Trogg death alone does, necessarily: one
 -- place for all.
-local w1x, w1y = Page.LegPoint(tpath, tn.wipes[1])
+local w1x, w1y = Page.LegPoint(tpath, tn.clusters[1])
 local firstEarthborer
 for _, p in ipairs(tpath.course.pulls) do
     if Holds(p, 11320) and (not firstEarthborer or p.at < firstEarthborer.at) then firstEarthborer = p end
@@ -973,8 +973,8 @@ ns.db.instances[twice.id] = twice
 Check(ns.UI.OpenVisit(twice.id, "journey"), "the second run did not open")
 local tv = Page.Spread().map
 local tvp = tv.plan
-for wi, w in ipairs(tvp.notes.wipes) do
-    local t = tvp.targets["wipe:" .. wi]
+for wi, w in ipairs(tvp.notes.clusters) do
+    local t = tvp.targets["cluster:" .. wi]
     Check(t, "no target for wipe " .. wi)
     local crosses = 0
     for _, d in ipairs(w.deaths) do
@@ -989,7 +989,7 @@ for wi, w in ipairs(tvp.notes.wipes) do
 end
 -- Pencil crosses round wipe 2's target: its four deaths, fanned.
 local round = 0
-local t2 = tvp.targets["wipe:2"]
+local t2 = tvp.targets["cluster:2"]
 for _, cr in ipairs(tvp.crosses) do
     if cr.pencil and (cr.x - t2.x) ^ 2 + (cr.y - t2.y) ^ 2 <= (Page.DEATH.ring + 1e-6) ^ 2 then round = round + 1 end
 end
@@ -1107,14 +1107,14 @@ local function Placed(visit)
     local plan = Page.Plan({ visit = visit, floor = floor, box = { x = 0, y = 0, w = W, h = H }, At = At, notes = n,
         route = true })
     local out = {}
-    for i, w in ipairs(n.wipes) do
+    for i, w in ipairs(n.clusters) do
         local x, y, how, info = Page.LegPoint(plan.path, w)
         out[i] = { yd = Pace.Project(plan.path.course, fit.ToGame(x / W, y / H)), how = how, info = info }
     end
     return out, n, plan
 end
 local p, an = Placed(again)
-Eq(#an.wipes, 2, "the two wipes")
+Eq(#an.clusters, 2, "the two wipes")
 Eq(p[1].how, "killer", "the first wipe not by its killers")
 Eq(p[2].how, "killer", "the second wipe not by its killers")
 Check(p[2].info.anchor, "the second wipe not placed from the first")
@@ -1128,7 +1128,7 @@ Check(q[2].yd > q[1].yd + 30, ("without the pauses kept the second wipe stays: %
 -- Nothing placed from an anchor lies behind it: moments after the first
 -- wipe, at any time (a roll found on the way, as Anchor asks).
 local _, _, aplan = Placed(again)
-local first = an.wipes[1]
+local first = an.clusters[1]
 local behind = 0
 for later = 10, 1500, 50 do
     local leg = Run.When(again, an, first.deaths[1].time + later)
@@ -1145,7 +1145,7 @@ Check(behind > 20, "moments after the wipe not placed from it: " .. behind)
 -- After a wipe, with the pauses kept: the clock starts again where the
 -- pause after it ends (the next fight).
 local ra = p[2].info.anchor
-Eq(ra.wipe, true, "the first wipe's anchor not a wipe's")
+Eq(ra.cluster, true, "the first anchor is a larger death cluster")
 Check(Near(p[2].info.shift, ra.dt + Run.Active(again, ra.time, S3 + 950), 1e-6),
     "the clock not started again at the first fight after the wipe")
 
@@ -1162,7 +1162,7 @@ Check(a, "after a run back, no anchor")
 Check(Near(r[2].info.shift, a.dt + a.yd / Model.DEFAULTS.speed, 1e-6),
     ("the walk back not taken off: shift %.1f, anchor %.1f s at %.0f yd"):format(r[2].info.shift, a.dt, a.yd))
 Check(Near(q[2].info.shift, q[2].info.anchor.dt, 1e-6), "a walk back taken off without going out")
-Eq(#rn2.wipes, 2, "the wipes after a run back")
+Eq(#rn2.clusters, 2, "the wipes after a run back")
 
 -- A leg whose boss fell: from the anchor, the rest of the leg's time.
 local closed = {}
@@ -1183,5 +1183,5 @@ SlashCmdList.SOCIALDIARY("pace")
 DEFAULT_CHAT_FRAME.AddMessage = add2
 local text2 = table.concat(said2, "\n")
 Check(text2:find("your pauses kept: 3", 1, true), "the report's pauses: " .. text2)
-Check(text2:find("placed on from the sure place at %d+ yd %(a wipe"), "the report's anchor: " .. text2)
+Check(text2:find("placed on from the sure place at %d+ yd %(a death cluster"), "the report's anchor: " .. text2)
 ns.db.instances[again.id] = nil

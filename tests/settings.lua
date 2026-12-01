@@ -23,9 +23,24 @@ ns.Diary.Add(A, { source = "test", tags = { "friend" } })
 -- settings keep a signpost to them, registered once however many logins
 -- fire.
 Eq(#mock.settingsCategories, 1, "signpost registered more or less than once")
-Eq(mock.settingsCategories[1].name, "Social Diary", "signpost category name")
+Eq(mock.settingsCategories[1].name, "Adventurer’s Diary", "signpost category name")
 
+-- Wrapped hint text can put the last Memory controls beyond the viewport.
+local Text = ns.Style.Text
+ns.Style.Text = function(...)
+    local text = Text(...)
+    local measure = text.GetStringHeight
+    function text:GetStringHeight()
+        local words = self:GetText()
+        if words:find("Imagine adding a stranger", 1, true) == 1 then return 70 end
+        if words:find("diary is stored on this computer", 1, true) then return 42 end
+        if words:find("One person: Remove", 1, true) == 1 then return 42 end
+        return measure(self)
+    end
+    return text
+end
 SlashCmdList.SOCIALDIARY("settings")
+ns.Style.Text = Text
 Check(_G.SocialDiaryJournalFrame:IsShown(), "/sd settings did not open the journal")
 Eq(ns.UI.JournalView(), "settings", "/sd settings did not turn to the settings")
 local book = ns.UI.JournalFrame()
@@ -47,6 +62,48 @@ Check(P.panes.recording:IsShown() and not P.panes.interface:IsShown()
     and not P.panes.memory:IsShown(), "more or less than the open section shown")
 Check(P.nav.recording.selected:IsShown() and not P.nav.memory.selected:IsShown(),
     "the open section is not marked on the left")
+do
+    local intro = P.intro.recorded.points[1].args
+    Check(-intro[4] <= 536, "the introduction link reaches the rough foot of the page")
+    P.nav.about:Click()
+    for _, row in pairs(P.nav) do
+        if row:IsShown() then
+            local point = row.recorded.points[1].args
+            Check(point[1] >= 42 and point[1] + row:GetWidth() <= 348,
+                "the settings index crowds the parchment edge or binding")
+            Check(-point[2] + row:GetHeight() < -intro[4] - P.intro:GetHeight(),
+                "the expanded settings index overlaps the introduction link")
+        end
+    end
+    P.nav.recording:Click()
+    for _, pane in pairs(P.panes) do
+        local point = pane.recorded.points[1].args
+        Check(point[1] >= 404 and point[1] + pane:GetWidth() <= 852
+            and -point[2] + pane:GetHeight() <= 536, "a settings pane exceeds the margins of the right leaf")
+    end
+    local changelog = P.changelog
+    local top = -changelog.recorded.points[1].args[4]
+    Check(changelog:GetWidth() <= P.panes.changelog:GetWidth()
+        and top + changelog:GetHeight() <= P.panes.changelog:GetHeight(),
+        "the changelog must scroll within the pane")
+    local quiet = P.quiet
+    top = -quiet.recorded.points[1].args[4]
+    Check(quiet:GetWidth() <= P.panes.toasts:GetWidth()
+        and top + quiet:GetHeight() <= P.panes.toasts:GetHeight(),
+        "the blacklist must scroll within the pane")
+    Check(P.size:GetWidth() <= P.panes.memory:GetWidth() and P.sizeWarning:GetWidth() <= P.panes.memory:GetWidth(),
+        "the storage summaries must wrap within the pane")
+    P.nav.memory:Click()
+    local memory = P.panes.memory
+    local scroll, bar = memory:GetChildren()
+    Check(scroll and scroll.frameType == "ScrollFrame" and bar:IsShown(),
+        "wrapped Memory text needs a bounded scroll body")
+    local last = P.wipeRoute
+    local bottom = -last.recorded.points[1].args[4] + last:GetHeight()
+    memory:Reveal(last)
+    Check(bottom <= scroll:GetVerticalScroll() + scroll:GetHeight(), "the last deletion controls must be reachable")
+    P.nav.recording:Click()
+end
 P.nav.memory:Click()
 Eq(P:Section(), "memory", "clicking a section did not open it")
 Check(P.panes.memory:IsShown() and not P.panes.recording:IsShown(), "the panes did not swap")
@@ -80,13 +137,14 @@ for i, credit in ipairs(credits) do
         "an artist not credited for their maps: " .. licence[3 + i])
 end
 Check(licence[#licence]:find("SIL Open Font License 1%.1"), "no licence for the font")
-Eq(P.questieCredit:GetText(), "Questie and QuestieDB, which Social Diary reads from while the game runs, if you have"
+Eq(P.questieCredit:GetText(), "Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have"
     .. " them installed.", "the credit for Questie")
 P.nav.recording:Click()
 
 -- Interface's subpages: always listed, under it, each with its own pane.
 -- Open, a subpage is marked and its section's name goes dark with it.
-local SUBPAGES = { toasts = "Toasts", shortcuts = "Keybinds & Shortcuts", dungeons = "Dungeons and Raids" }
+local SUBPAGES = { toasts = "Toasts", shortcuts = "Keybinds & Shortcuts", dungeons = "Dungeons and Raids",
+    developer = "Developer" }
 for key, label in pairs(SUBPAGES) do
     Check(P.nav[key] and P.panes[key], "no row or pane for the subpage " .. key)
     Eq(P.nav[key].label:GetText(), label, "the subpage's name on the left")
@@ -126,10 +184,22 @@ for _, name in ipairs({ "toasts", "nearbyToasts", "toastCooldown", "foeToastsUnc
     Eq(P[name].parent, P.panes.toasts, name .. " is not on the Toasts page")
 end
 Eq(P.quietSearch.holder.parent, P.panes.toasts, "the blacklist's search is not on the Toasts page")
-for _, name in ipairs({ "tooltips", "tooltipSeen", "bookStack", "flatSheets", "revealMap" }) do
-    Eq(P[name].parent, P.panes.interface, name .. " left the Interface page")
+for _, name in ipairs({ "tooltips", "tooltipSeen", "largeStoryText", "bookStack", "flatSheets", "revealMap" }) do
+    Eq(P[name].parent, P.panes.interface.scrollContent, name .. " left the Interface page")
 end
 Eq(P.panes.interface.about:GetText() or "", "", "Interface has small print beside its title (the pages have none)")
+P.nav.developer:Click()
+Eq(P:Section(), "developer", "the Developer submenu did not open")
+Eq(Font(P.nav.interface), ns.Style.FONT.strong, "Developer opens under Interface")
+Eq(P.weatherPreview:GetParent(), P.panes.developer, "Weather preview belongs to Developer")
+Eq(P.paperGrain:GetParent(), P.panes.interface.scrollContent, "Paper Texture Intensity stays in Interface")
+P.nav.interface:Click()
+
+Eq(ns.Setting("largeStoryText"), false, "larger story text should be opt-in")
+P.largeStoryText:Click()
+Eq(SocialDiaryDB.settings.largeStoryText, true, "the reader's preference applies across characters")
+P.largeStoryText:Click()
+Eq(ns.Setting("largeStoryText"), false, "the reader can return to standard text")
 
 -- Move the toast comes back to Toasts, whatever was opened meanwhile.
 P:ShowSection("toasts")
@@ -169,7 +239,7 @@ Check(P.panes.integrations:IsShown() and not P.panes.sounds:IsShown(), "the Inte
 Eq(P.questie.parent, P.panes.integrations, "Questie installed is not on the Integrations page")
 Eq(P.questie.label:GetText(), "Questie installed", "the Questie tick's label")
 Eq(P.questie.hint:GetText(), "Mobs get their real names and quest drops are checked against real drop"
-    .. " rates. Social Diary only reads from it.", "the Questie tick's small print")
+    .. " rates. Adventurer’s Diary only reads from it.", "the Questie tick's small print")
 
 Eq(ns.QuestieBridge.Status(), "off", "Questie is there before the test brings it")
 Eq(P.questie:GetChecked(), false, "Questie installed is ticked without QuestieDB")
@@ -330,17 +400,17 @@ Check(P.tooltipSeen.unavailable, "'seen N times' available with tooltips off")
 P.tooltips:Click()
 Check(not P.tooltipSeen.unavailable, "'seen N times' did not come back with tooltips")
 
--- The pages beneath: one entry, so five pages with the settings last; off,
+-- The pages beneath: one entry, so seven pages with the settings last. Off,
 -- a full even stack, at once.
 local book = _G.SocialDiaryJournalFrame.book
 local function Stack() return book.stackPages[1] .. "/" .. book.stackPages[2] end
 Eq(ns.db.settings.bookStack, true, "the growing stack is off by default")
-Eq(Stack(), "4/2", "the settings' stack")
+Eq(Stack(), "6/2", "the settings' stack")
 P.bookStack:Click()
 Eq(ns.db.settings.bookStack, false, "the box did not switch the growing stack off")
 Eq(Stack(), "6/6", "the stack did not go still")
 P.bookStack:Click()
-Eq(Stack(), "4/2", "the stack did not come back")
+Eq(Stack(), "6/2", "the stack did not come back")
 
 -- Loose sheets bend by default; the box lays them flat.
 Eq(ns.db.settings.flatSheets, false, "loose sheets are flat by default")
@@ -455,6 +525,7 @@ ns.db.settings.chatLines = 50
 ns.Characters.Forget(TALKER)
 
 -- The size warning, past ns.SIZE_WARNING only.
+Check(P.size:GetText():find("before compression", 1, true), "the size identifies its uncompressed basis")
 Eq(P.sizeWarning:GetText(), "", "a size warning for a small diary")
 local limit = ns.SIZE_WARNING
 ns.SIZE_WARNING = 10
@@ -513,8 +584,8 @@ Eq(ns.Diary.Count(), 0, "the diary survived 'delete everything'")
 Eq(next(ns.db.characters), nil, "characters survived 'delete everything'")
 Eq(ns.Recent.Get("whisper"), nil, "the recent list survived 'delete everything'")
 Eq(ns.db.settings.storeChat, false, "'delete everything' reset the settings")
-Eq(_G.SocialDiaryCharDB.data.diary, ns.db.diary, "the saved table was replaced, so the wipe would not be saved")
-Eq(ns.db.schema, 5, "schema missing after the wipe")
+Eq(_G.SocialDiaryCharDB.data.graph.relationships.diary, ns.db.diary, "the saved table was replaced, so the wipe would not be saved")
+Eq(ns.db.schema, 18, "schema missing after the wipe")
 Check(ns.OwnCharacters()[SELF.guid], "the user's own characters went with the wipe")
 Check(ns.db.meta.begun[SELF.guid], "the bookplate stamp was not taken again after the wipe")
 Check(type(ns.db.meta.roster.members) == "table", "roster defaults missing after the wipe")
@@ -561,7 +632,7 @@ Eq(P.shareDiary:GetChecked(), false, "the box shows the choice, not the diary lo
 
 -- The next load: shared. The copy names the account file and the shared
 -- diary, and deleting everything deletes that one.
-_G.SocialDiaryCharDB.data.characters["Player-1-9"] = { guid = "Player-1-9" }
+_G.SocialDiaryCharDB.data.graph.entities.characters["Player-1-9"] = { guid = "Player-1-9" }
 ns.InitDB()
 Eq(ns.diaryShared, true, "the shared diary was not loaded")
 P:Refresh()
@@ -576,8 +647,8 @@ Check(asked:find("Delete the shared diary?", 1, true) and asked:find("every char
 Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.button1, "Delete", "Delete lost its name after the switch")
 Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.showAlert, true, "Delete lost its alert after the switch")
 mock.AnswerPopup("accept")
-Eq(_G.SocialDiaryDB.shared.characters["Player-1-8"], nil, "the shared diary survived 'delete everything'")
-Check(_G.SocialDiaryCharDB.data.characters["Player-1-9"], "the character's own diary went with the shared one")
+Eq(_G.SocialDiaryDB.shared.graph.entities.characters["Player-1-8"], nil, "the shared diary survived 'delete everything'")
+Check(_G.SocialDiaryCharDB.data.graph.entities.characters["Player-1-9"], "the character's own diary went with the shared one")
 
 -- Back to one each: the question names this character's own diary.
 reloads = mock.reloads
@@ -609,7 +680,7 @@ Eq(S.state, "wrapped", "the parcel did not arrive wrapped")
 Check(S.wrapped:IsShown() and not S.torn:IsShown(), "the wrapped parcel is not the one shown")
 
 -- Its label only names the diary; the days are the book's.
-Eq(S.label.title:GetText(), "SOCIAL DIARY", "the label does not name the diary")
+Eq(S.label.title:GetText(), "Adventurer’s Diary", "the label does not name the diary")
 Check(not S.label.keeps and not S.label.italic, "the label says more than the diary's name")
 Check(not S.aside, "the wrapped parcel still points to /sd")
 
@@ -913,6 +984,7 @@ Eq(ns.db.settings.detectSightings, true, "the sightings switch did not switch ba
 Check(not stormwind.unavailable, "the cities did not come back with sightings")
 
 Eq(stormwind.label:GetText(), ns.MapName(1453) or "map 1453", "a city box is not named after its map")
+Eq(P.cities.Dalaran.label:GetText(), "Dalaran", "Dalaran is missing from the city settings")
 -- Ticked is noticing people there; the defaults pause, so they start unticked.
 Eq(stormwind:GetChecked(), false, "a city it pauses in shows ticked")
 stormwind:Click()
@@ -930,7 +1002,7 @@ Section("keybinds and shortcuts: both keys, the book for a bar, /sd")
 local Keys = ns.UI.Keys
 P:ShowSection("shortcuts")
 local JOURNAL, REMEMBER = P.keys.SOCIALDIARY_JOURNAL, P.keys.SOCIALDIARY_REMEMBER
-Check(JOURNAL and REMEMBER, "a binding from Bindings.xml has no key on the page")
+Check(JOURNAL and REMEMBER and P.keys.SOCIALDIARY_MARK, "a binding from Bindings.xml has no key on the page")
 
 -- Both keys, unbound to begin with, bound from here as the empty People
 -- page binds Remember this (UI/Kit/Keys.lua).
@@ -1046,7 +1118,7 @@ mock.bindings = {}
 -- The book: no macro until it is dragged or clicked, whatever logged in.
 Eq(#mock.macros, 0, "a macro was made before anybody asked for one")
 local B = P.macroBooks.journal
-Eq(B.label:GetText(), "Open Social Diary", "the journal's book is not named")
+Eq(B.label:GetText(), "Open Adventurer’s Diary", "the journal's book is not named")
 Check(not B.unavailable, "the book is faded out of combat")
 B.scripts.OnDragStart(B)
 Eq(#mock.macros, 1, "dragging the book did not make the macro")

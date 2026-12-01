@@ -35,16 +35,15 @@ local Journey = ns.Journey
 --
 -- Turning in the last quest of a chain the user chose (Data.lua):
 -- "The end of “Crown of the Earth”, a chain of nine begun in Shadowglen
--- five days before." The server will not hand in a quest whose chain is
--- not done, so the turn-in is the whole proof; the quests of the chain the
--- client says are done give its length, as far as it can tell. Where it
--- began is known only when the diary saw its first quest taken.
+-- five days before." Turning in a curated finale proves the ending. A
+-- length needs a fully supported route, and a beginning needs an observed
+-- acceptance.
 --
 -- j.chainStarts[questID] = { t, mapID, x, y, level }: a chain's first
 -- quest taken, kept by that quest (one first quest may open several
 -- chains). j.finales holds each finale, oldest first: { t, mapID, x, y,
--- level, questID, title, n, started }, `n` the quests of the chain done,
--- the finale with them, `started` the chain's start as kept, if it was.
+-- level, questID, title, chainLength, started }. Legacy records may carry
+-- `n`, which was sometimes partial or assumed, so it cannot certify length.
 -- The newest 200 finales are kept a character.
 
 Journey.RegisterList("finales", { cap = 200 })
@@ -79,9 +78,7 @@ end
 
 -- Quest `questID` turned in: a finale where it ends a chosen chain. `rec`
 -- is { t, level, title, Done }: `title` the client's name for the quest,
--- Done(questID) whether the client has a quest down as done (nil where it
--- cannot say: the chain is then taken as done in full). The route counted
--- is the one most done. Returns the record kept, or nil.
+-- Done(questID) the client's completion flag when available.
 function QuestFinales.Add(j, questID, rec, where)
     local chain = j and QuestFinales.CHAINS and QuestFinales.CHAINS[questID]
     if not chain then return nil end
@@ -89,18 +86,34 @@ function QuestFinales.Add(j, questID, rec, where)
         if f.questID == questID then return nil end
     end
     rec = rec or {}
-    local best, n = nil, -1
-    for _, route in ipairs(chain.routes or {}) do
-        local done = 1
+    local routes = chain.routes or {}
+    local possible, hasComplete = {}, false
+    for _, route in ipairs(routes) do
+        local complete, ruledOut = true, false
         for i = 1, #route - 1 do
-            if not rec.Done or rec.Done(route[i]) then done = done + 1 end
+            local done = rec.Done and rec.Done(route[i])
+            if done == false then ruledOut = true; break end
+            if done ~= true then complete = false end
         end
-        if done > n then best, n = route, done end
+        if not ruledOut then
+            possible[#possible + 1] = route
+            hasComplete = hasComplete or complete
+        end
     end
-    if not best then return nil end
-    local started = j.chainStarts and j.chainStarts[best[1]]
-    return Journey.Append(j, "finales", { t = rec.t, level = rec.level, questID = questID,
-        title = rec.title or chain.title, n = n,
+    -- Unreadable flags leave a route possible. Length needs at least
+    -- one fully supported route, and alternate routes can still disagree.
+    local candidates = #possible > 0 and possible or routes
+    local length = hasComplete and #candidates[1] or nil
+    local first = candidates[1] and candidates[1][1]
+    for _, route in ipairs(candidates) do
+        if length ~= #route then length = nil end
+        if first ~= route[1] then first = nil end
+    end
+    local at = rec.t or ns.Now()
+    local started = first and j.chainStarts and j.chainStarts[first]
+    if started and (type(started.t) ~= "number" or started.t > at) then started = nil end
+    return Journey.Append(j, "finales", { t = at, level = rec.level, questID = questID,
+        title = rec.title or chain.title, chainLength = length,
         started = started and { t = started.t, mapID = started.mapID, x = started.x, y = started.y,
             level = started.level } or nil }, where)
 end
@@ -123,4 +136,13 @@ end
 -- plate of finales and places alone is given a print, not a full slot.
 -- Its order (50) puts it after the finds and the luck, before the
 -- profession caps (60).
-ns.JourneyRecap.RegisterMoment("finale", { order = 50, list = "finales", field = "finale", rank = 2, light = true })
+ns.JourneyRecap.RegisterMoment("finale", { order = 50, list = "finales", field = "finale", rank = 2, light = true,
+    outingActivity = true,
+    chapterEvidence = function(rec)
+        return { kind = "quest", id = rec.questID, handIn = true }
+    end,
+    excerpt = function(rec) return "quest", rec.title end,
+    searchTerms = function(rec, add) add(rec.title) end,
+    passage = function(rec)
+        if rec.title and rec.title ~= "" then return { kind = "quest", name = rec.title } end
+    end })

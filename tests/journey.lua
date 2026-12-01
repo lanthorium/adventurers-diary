@@ -120,16 +120,40 @@ for i = 0, 80 do
     t = t + 5
     samples = samples + 1
 end
+-- The last reading is closer than a breadcrumb step but still ends the road.
+J.Feed(j, S(t, 3105, 1000 + math.sin(math.pi / 3) * 400))
+local preview = J.All(j)[1]
+Check(preview and preview.open, "the open road is available before it is written")
+Eq(#j.segments, 0, "reading the open road does not put it in the saved route")
 J.Settle(j)
 Eq(Kinds(j, "road"), 1, "steady travel made more or less than one road")
 Eq(Kinds(j, "stop"), 0, "steady travel made a stop")
 local road = Of(j, "road")[1]
+Eq(road.pts, preview.pts, "settling keeps the road that was drawn while walking")
+local reopened = J.Segments({ segments = { j.segments[1] } })[1]
+Eq(reopened.pts, preview.pts, "a fresh reader sees the same saved geometry")
+Eq(J.All(j)[1].open, nil, "the cached open road is replaced by the settled road")
 local n = #J.Points(road) / 2
 Check(n >= 3 and n < samples / 3, "the road was not thinned: " .. n .. " of " .. samples)
 Check(n <= TUNE.points, "a road over its point cap")
 Eq(J.Points(road)[1], J.Round(300 / 5000), "the road starts where the player did")
 
 --------------------------------------------------------------------------
+Section("turning back on the same line keeps the turn in the saved road")
+
+j = Fresh()
+for i, x in ipairs({ 300, 360, 420, 480, 540, 600, 660, 600, 540, 480 }) do
+    J.Feed(j, S(2200000 + i * 5, x, 700))
+end
+J.Settle(j)
+local retraced = Of(j, "road")
+Eq(#retraced, 1, "reversing direction keeps one observed road")
+local points = J.Points(retraced[1])
+local farthest = 0
+for i = 1, #points, 2 do farthest = math.max(farthest, points[i]) end
+Eq(farthest, J.Round(660 / 5000), "the road keeps the farthest point before turning back")
+Eq(points[#points - 1], J.Round(480 / 5000), "the road still ends at the last reading")
+
 Section("a teleport ends the road, with nothing drawn across (JRN-4)")
 
 j = Fresh()
@@ -331,8 +355,8 @@ local function Step(seconds)
     mock.now = mock.now + (seconds or 5)
     Tick()
 end
--- IsMounted is never asked: true on a flight path as well (JRN-2).
-_G.IsMounted = function() error("IsMounted was asked") end
+-- Mounted travel stays on the ground route. Only UnitOnTaxi makes a flight.
+_G.IsMounted = function() return true end
 
 Eq(ns.db.journey[SELF.guid], nil, "a route before the first tick")
 At(1000, 1000)
@@ -678,38 +702,36 @@ Eq(e13.level, 13, "the unseen level has an entry")
 Eq(e13.current, true, "the level being played is not marked")
 Eq(Text.Title(e10), "LEVEL 10", "an entry's title")
 local lines = Text.Lines(e10, t0 + 10000)
-Check(lines[1]:find("^Your road begins here"), "the first entry's opening: " .. lines[1])
+Check(lines[1]:find("^My first entry was on"), "the first entry's opening: " .. lines[1])
 local joined = table.concat(lines, " | ")
 -- No zone list and no "Went into": the ledger rows under the entry carry
 -- the zones, their times and the dungeons; the prose tells the rest.
 Check(not joined:find("Mulgore for") and not joined:find("for 40 min") and not joined:find(", then "),
     "the zone-list sentence is still in the prose: " .. joined)
 Check(not joined:find("Went into"), "the dungeon sentence is still in the prose: " .. joined)
-Check(joined:find("Half an hour of fighting at Red Cloud Mesa%."), "the stops sentence: " .. joined)
-Check(not joined:find("mostly fighting") and not joined:find("Longest"), "the stops read like a log: " .. joined)
-Check(joined:find("Flew to The Barrens"), "the flight line")
--- Where the time went and the flight are one paragraph.
-Check(lines[2] and lines[2]:find("Red Cloud Mesa%. Flew to The Barrens%.$"),
-    "the stops and the flight are not one paragraph")
+Check(joined:find("I spent half an hour at Red Cloud Mesa, including fifteen minutes of fighting%."),
+    "the stop describes the time spent and the separate combat duration: " .. joined)
+Check(lines[2]:find("fighting%. I flew to The Barrens%. I spent half an hour in The Barrens%."),
+    "the journey follows the arrival before the destination stop")
 Check(not Text.Lines(e11, t0 + 10000)[2] or not Text.Lines(e11, t0 + 10000)[2]:find("Wailing Caverns"),
     "the dungeon is told in the prose")
--- The wording varies from entry to entry, the same for the same entry.
+
 do
-    local stop = { seg = { subZone = "Razormane Grounds", mapID = BARRENS }, seconds = 3600, main = "fighting" }
-    local later = { seg = { subZone = "Windshear Crag", mapID = BARRENS }, seconds = 1500, main = "fighting" }
-    local quest = { seg = { subZone = "The Crossroads", mapID = BARRENS }, seconds = 1200, main = "questing" }
-    local function Entry(level)
-        return { kind = "level", level = level, known = true, places = {}, stops = { stop, later, quest },
-            flights = {}, people = {}, fights = {}, notes = {}, seconds = 6300 }
-    end
-    local a, b = Text.Lines(Entry(20))[1], Text.Lines(Entry(21))[1]
-    Check(a ~= b, "two entries say their stops the same way: " .. a)
-    Eq(Text.Lines(Entry(20))[1], a, "an entry's wording changed between drawings")
-    for _, line in ipairs({ a, b }) do
-        local _, n = line:gsub("fighting", "")
-        Check(n == 1, "the deed is repeated: " .. line)
-        Check(line:find("Windshear Crag") and line:find("quests at The Crossroads"), "the later stops: " .. line)
-    end
+    local start, finish = t0, t0 + 3600
+    local seg = { kind = "stop", from = start, to = finish, seconds = 3600,
+        subZone = "Red Cloud Mesa", mapID = MULGORE, act = { combat = 60 } }
+    local flight = { kind = "flight", from = finish, to = finish + 300, mapID1 = MULGORE, mapID2 = BARRENS }
+    local route = { startedAt = start, segments = { seg, flight } }
+    local whole = Text.Lines(R.Gather(route, start, finish + 1, {}))[1]
+    Eq(whole, "I spent an hour at Red Cloud Mesa. I fought briefly there.", "a short fight stays short")
+    local cut = Text.Lines(R.Gather(route, start + 1800, finish + 300, {}))[1]
+    Eq(cut, "I spent half an hour at Red Cloud Mesa.", "clipping the stop cannot place the fight or flight in the earlier entry")
+    seg.seconds = 2400
+    local prorated = Text.Lines(R.Gather(route, start + 1800, finish + 300, {}))[1]
+    Eq(prorated, "I stopped at Red Cloud Mesa.", "a prorated slice keeps the recorded stop without a duration")
+
+    local next = Text.Lines(R.Gather(route, finish + 300, finish + 400, {}))[1]
+    Eq(next, "I flew to The Barrens.", "the flight appears on the arrival side of the boundary")
 end
 -- The stops are told from then to now, not longest first: a short fight,
 -- a rest, then the long stay that came last. The shortest of four goes.
@@ -732,8 +754,41 @@ do
     e.kind, e.level, e.known, e.places, e.flights, e.people, e.fights, e.notes =
         "level", 7, true, {}, {}, {}, {}, {}
     local line = Text.Lines(e)[1]
-    local a, b, c = line:find("Fargodeep Mine"), line:find("Goldshire"), line:find("Crystal Lake")
-    Check(a and b and c and a < b and b < c, "the stops are told out of order: " .. line)
+    local a, b = line:find("Fargodeep Mine"), line:find("Goldshire")
+    Check(a and b and a < b, "the stops are told out of order: " .. line)
+    Check(line:find("Crystal Lake") and not line:find("rest"),
+        "a quiet stop stays visible without inferring rest from eligibility: " .. line)
+end
+-- Dated route details can name routine stops in one passage.
+do
+    local start = t0
+    local function Stop(at, map, place, combat)
+        return { kind = "stop", from = start + at, to = start + at + 180,
+            seconds = 180, mapID = map, subZone = place, act = { combat = combat } }
+    end
+    local function Read(segments, offset)
+        local entry = R.Gather({ startedAt = start, segments = segments }, start + (offset or 0), start + 800, {})
+        entry.kind = "day"
+        return Text.Lines(entry)[1]
+    end
+    local first = Stop(0, MULGORE, "Red Cloud Mesa", 50)
+    local second = Stop(200, MULGORE, "Palemane Rock", 0)
+    local returned = Stop(400, MULGORE, "Red Cloud Mesa", 0)
+    Eq(Read({ first, second, returned }),
+        "I stopped at Red Cloud Mesa and at Palemane Rock, then at Red Cloud Mesa. I fought briefly along the way.",
+        "the condensed route keeps a real return and mentions observed combat once")
+    Eq(Read({ first, second, returned }, 30), "I stopped at Red Cloud Mesa and at Palemane Rock, then at Red Cloud Mesa.",
+        "a clipped stop cannot lend its whole combat counter to the passage")
+    local same = Stop(200, MULGORE, "Red Cloud Mesa", 30)
+    same.act.questsOut = 2
+    Eq(Read({ first, same, Stop(400, MULGORE, "Palemane Rock", 0) }),
+        "I stopped at Red Cloud Mesa, then at Palemane Rock. I fought briefly along the way.",
+        "adjacent observations of the same place share one mention even if their activity tags differ")
+    local flight = { kind = "flight", from = start + 180, to = start + 200, mapID1 = MULGORE, mapID2 = BARRENS }
+    local reached = Stop(200, BARRENS, "The Crossroads", 0)
+    Eq(Read({ first, flight, reached }), "I spent a few minutes at Red Cloud Mesa. I fought briefly there. "
+        .. "I flew to The Barrens. I spent a few minutes at The Crossroads.",
+        "a flight retains its place between the observed stops")
 end
 -- Times in what wraps hold together; spoken times in the prose.
 Eq(Text.Duration(55 * 60), "55\194\160min", "a time can break between its number and unit")
@@ -756,7 +811,9 @@ do
     noted.notes = {}
     Eq(Text.Note(noted), nil, "a note without one")
 end
-Check(Text.Lines(e11, t0 + 10000)[1]:find("^Reached on .* in The Crossroads, The Barrens"), "level 11's opening")
+Eq(Text.Lines(e11, t0 + 10000)[1],
+    "I reached level 11 on " .. Text.Day(e11.reached.at, t0 + 10000) .. " in The Crossroads, The Barrens.",
+    "the opening names the level reached, its date, and its location")
 for _, line in ipairs(lines) do
     Check(not line:find("%d+/%d+") and not line:find("%%"), "a counter in the recap: " .. line)
 end
@@ -798,7 +855,7 @@ do
     Check(r.entries[1].known and r.entries[1].first and r.entries[1].current, "level 20 does not open the road")
     Eq(r.entries[1].seconds, 600, "level 20 does not hold its road")
     Eq(r.prologue and r.prologue.level, 20, "the prologue does not name the first entry")
-    Check(Text.Lines(r.entries[1], d0 + 6000)[1]:find("^Your road begins here"), "level 20's opening")
+    Check(Text.Lines(r.entries[1], d0 + 6000)[1]:find("^My first entry was on"), "level 20's opening")
 
     -- Level 7 played, then 8 to 13 away, then 14 played.
     local gap = Fresh(7, BARRENS, d0)
@@ -814,7 +871,7 @@ do
     r = R.Build(back, { now = d0 + 10, level = 20, maxLevel = 60 })
     Eq(Levels(r), "20", "the level being played is not the one entry")
     Eq(r.entries[1].known, false, "a level with nothing walked has a start")
-    Eq(Text.Lines(r.entries[1], d0 + 10)[1], "Nothing on the road at this level.", "a level just come back to")
+    Eq(Text.Lines(r.entries[1], d0 + 10)[1], "I have no entry for the road at this level.", "a level just come back to")
 
     -- A level filled in later appears.
     late.levels[12] = { at = d0 + 100, mapID = BARRENS, x = 0.5, y = 0.5 }
@@ -829,9 +886,9 @@ j = Fresh(30, BARRENS, t0)
 recap = R.Build(j, { now = t0 + 100, level = 30, maxLevel = 60 })
 Eq(recap.prologue.level, 30, "the prologue's level")
 local line = Text.Prologue(recap.prologue)
-Check(line:find("^This diary began at level 30, in The Barrens"), "the prologue line: " .. line)
+Check(line:find("^I was level 30 in The Barrens when this diary began"), "the prologue line: " .. line)
 Eq(#recap.entries, 1, "a fresh route has its level's entry")
-Check(Text.Lines(recap.entries[1], t0 + 100)[#Text.Lines(recap.entries[1], t0 + 100)]:find("Nothing on the road"),
+Check(Text.Lines(recap.entries[1], t0 + 100)[#Text.Lines(recap.entries[1], t0 + 100)]:find("I have no entry for the road"),
     "a quiet level says so")
 
 --------------------------------------------------------------------------
@@ -864,7 +921,7 @@ Eq(date("%w", weeks[1].week), "1", "a week does not start on Monday")
 Eq(date("%H:%M", weeks[1].week), "00:00", "a week does not start at midnight")
 Eq(#weeks[1].places, 2, "the first week's zones")
 Eq(weeks[1].reached.subZone, "Bloodhoof Village", "where the cap was reached")
-Check(Text.Lines(weeks[1], base)[1]:find("^Reached level 12 in Bloodhoof Village"), "the cap line: "
+Check(Text.Lines(weeks[1], base)[1]:find("^I reached level 12 in Bloodhoof Village"), "the cap line: "
     .. Text.Lines(weeks[1], base)[1])
 Check(Text.Title(weeks[2]):find("^WEEK OF "), "a week's title")
 mock.maxLevel = 60
@@ -944,16 +1001,97 @@ Eq(mark.mapID, MULGORE, "the fight's zone")
 Eq(mark.t, row.time, "the mark's time is the row's")
 local index = J.FightIndex()
 Eq(Text.Fight(mark, index), "beat Tullus Hostilius", "a stranger named while the buffer has them")
--- The buffer lets them go: only the outcome is left.
+-- What they looked like is kept on the mark, not who they were (20 Nov
+-- 2026): this one's record had only a level.
+Eq(mark.foe and mark.foe.level, 20, "the stranger's level not kept on the mark")
+Eq(mark.foe and (mark.foe.race or mark.foe.class), nil, "a race or class made up for the stranger")
+-- The buffer lets them go: the outcome is left, and their description.
 ns.Interactions.Prune(mock.now + 40 * DAY)
 index = J.FightIndex()
-Eq(Text.Fight(mark, index), "won a fight", "a stranger named after the buffer")
+Eq(Text.Fight(mark, index), "beat someone at level 20", "a stranger described after the buffer")
+mark.foe = nil
+Eq(Text.Fight(mark, index), "won a fight", "a stranger with nothing kept of them after the buffer")
+
+-- A stranger described in full: level, race, class (and sex), by tokens and
+-- IDs, the words found when shown; never a name or a GUID.
+do
+    local FOE = F.Player{ guid = "Player-4620-00F0E001", "Grimbald", "Stoutarm", class = "WARRIOR", race = "Human",
+        level = 16, sex = 2 }
+    mock.SetUnit("target", FOE)
+    ns.Characters.ObserveUnit("target")
+    ns.WorldPvP.Kill(FOE.guid)
+    local won = mine.marks[#mine.marks]
+    Eq(won.guid, nil, "a described stranger's GUID kept on the mark")
+    local foe = won.foe or {}
+    Eq(table.concat({ foe.level or "-", foe.race or "-", foe.raceID or "-", foe.class or "-", foe.classID or "-",
+        foe.sex or "-" }, " "), "16 Human 1 WARRIOR 1 2", "the description kept on the mark")
+    for key in pairs(foe) do
+        Check(key ~= "name" and key ~= "first" and key ~= "guid" and key ~= "surname", "the mark keeps their " .. key)
+    end
+    Eq(Text.Fight(won, J.FightIndex()), "beat Grimbald Stoutarm", "a described stranger named while buffered")
+    local name, shorter = Text.FoeStrip(won, J.FightIndex())
+    Eq(name, "a level 16 Human Warrior", "a fight strip's heading")
+    Eq(table.concat(shorter or {}, " / "), "a level 16 Warrior / a Warrior", "the heading's shorter forms")
+    -- An old mark (before 20 Nov) has no `foe`: the buffer's record while
+    -- it has them, then nothing.
+    won.foe = nil
+    Eq((Text.FoeStrip(won, J.FightIndex())), "a level 16 Human Warrior", "an old mark not described from the buffer")
+    ns.Interactions.Prune(mock.now + 40 * DAY)
+    Eq((Text.FoeStrip(won, J.FightIndex())), "someone", "an old mark past the buffer")
+    Eq(Text.Fight(won, J.FightIndex()), "won a fight", "an old mark's words past the buffer")
+    won.foe = foe
+    Eq(Text.Fight(won, J.FightIndex()), "beat a level 16 Human Warrior", "a described stranger's words past the buffer")
+    Eq(Text.MarginWhat({ { kind = "fight", outcome = "won", mark = won } }, 16), "fell\194\160to\194\160you",
+        "a won fight's strip")
+    Eq(Text.MarginWhat({ { kind = "fight", outcome = "lost", mark = won } }, 16), "killed\194\160you",
+        "a lost fight's strip")
+end
+
+-- Partial descriptions read whole, and English takes "an" before a vowel.
+Eq(Text.FoeName({ level = 16, race = "Dwarf", class = "HUNTER" }), "a level 16 Dwarf Hunter", "level, race, class")
+Eq(Text.FoeName({ race = "Dwarf", class = "HUNTER" }), "a Dwarf Hunter", "a skull's level")
+Eq(Text.FoeName({ level = 16, class = "HUNTER" }), "a level 16 Hunter", "no race")
+Eq(Text.FoeName({ level = 16, race = "Scourge" }), "a level 16 Undead", "no class")
+Eq(Text.FoeName({ race = "Orc", class = "WARRIOR" }), "an Orc Warrior", "an before a vowel")
+Eq(Text.FoeName({ race = "Scourge" }), "an Undead", "a race alone")
+Eq(Text.FoeName({ class = "MAGE" }), "a Mage", "a class alone")
+Eq(Text.FoeName({ level = 7 }), "someone at level 7", "a level alone")
+Eq(Text.FoeName({ sex = 3 }), nil, "nothing to say")
+Eq(Text.FoeName(nil), nil, "no description")
+Eq(table.concat(Text.FoeNames({ level = 60, race = "NightElf", class = "WARRIOR" }), " / "),
+    "a level 60 Night Elf Warrior / a level 60 Warrior / a Warrior", "a long description's shorter forms")
+Eq(table.concat(Text.FoeNames({ race = "Orc", class = "WARRIOR" }), " / "), "an Orc Warrior / a Warrior",
+    "no form said twice")
+Eq(J.Foe(nil), nil, "a description of no one")
 
 -- Someone in the diary keeps their name, from the diary.
 local died = ns.WorldPvP.Died({ player = true, guid = TESTER }, mock.now, ns.Where())
 Eq(died.mark.guid, TESTER, "a diary entry's GUID not kept on the mark")
 Eq(died.mark.outcome, "lost", "a death's outcome")
 Eq(Text.Fight(died.mark, J.FightIndex()), "lost to Tester Testerson", "a diary fight's words")
+Check(died.mark.foe ~= nil, "a diary person's fight keeps no description")
+-- The recap names someone else: the mark, and its description, move to them.
+do
+    local guess = F.Player{ guid = "Player-4620-00F0E002", "Wrongo", "Guess", class = "MAGE", race = "Human",
+        level = 30, sex = 2 }
+    local real = F.Player{ guid = "Player-4620-00F0E003", "Real", "Killer", class = "ROGUE", race = "Tauren",
+        level = 18, sex = 3 }
+    for _, who in ipairs({ guess, real }) do
+        mock.SetUnit("target", who)
+        ns.Characters.ObserveUnit("target")
+    end
+    local fight = ns.WorldPvP.Died({ player = true, guid = guess.guid }, mock.now, ns.Where())
+    Eq(fight.mark.foe and fight.mark.foe.class, "MAGE", "setup: the guess described")
+    local moved = ns.WorldPvP.Resolve(fight, { player = true, guid = real.guid }, mock.now, ns.Where())
+    Eq(moved.mark, fight.mark, "setup: the mark moved")
+    Eq(Text.FoeName(moved.mark.foe), "a level 18 Tauren Rogue", "the description did not move with the fight")
+    Eq(moved.mark.guid, nil, "a stranger's GUID kept on a moved mark")
+    -- Moved to someone the diary knows nothing of: no description, not the
+    -- guess's.
+    J.Refight(mine, moved.mark, "Player-4620-00F0E0FF")
+    Eq(moved.mark.foe, nil, "a moved mark kept the guess's description")
+    J.Refight(mine, moved.mark, false)
+end
 -- The recap says it was a creature after all: the mark goes.
 local marks = #mine.marks
 ns.WorldPvP.Resolve(died, { player = false, npcID = 3 }, mock.now, ns.Where())
@@ -1478,7 +1616,8 @@ Check(math.abs(slant.rho) > 0.9, "a diagonal stop does not lean: " .. tostring(s
 
 -- Saved with its shape, and read back; a line from before shapes reads too.
 local back = J.Unpack(J.Pack(long))
-Eq(J.Pack(long):sub(1, 1), "S", "a shaped stop is not saved as one")
+Eq(J.Pack(long):match("^%d+|(%a);"), "S", "a shaped stop keeps its compact kind and source identity")
+Eq(back.diaryRecordID, long.diaryRecordID, "the shaped stop's identity reads back")
 Check(math.abs(back.sdx - long.sdx) < 0.00002 and math.abs(back.sdy - long.sdy) < 0.00002, "the shape read back wrong")
 Check(math.abs(back.rho - long.rho) < 0.01, "the lean read back wrong")
 local old = J.Unpack("s;1789680679;300;1412;5;;420;610;30;;c120;Red Cloud Mesa")
@@ -1501,13 +1640,14 @@ for i = 1, 50 do walk[#walk + 1] = { 1000 + (i % 3) * 10, 1000 } end
 for i = 1, 8 do walk[#walk + 1] = { 1000 + i * 30, 1000 } end
 for i = 1, 8 do walk[#walk + 1] = { 1240 - i * 30, 1000 } end
 for i = 1, 50 do walk[#walk + 1] = { 1000 + (i % 3) * 10, 1005 } end
-local stripped = false
+local stripped, diaryRecordID = false, nil
 for _, at in ipairs(walk) do
     J.Feed(j, S(t, at[1], at[2]))
     t = t + 5
     local held = j.open.held
     if held and not stripped then
         Check(held.zxx, "the stop before was held without its shape")
+        diaryRecordID = J.Segments(j)[held.index].diaryRecordID
         held.zxx, held.zyy, held.zxy = nil, nil, nil
         stripped = true
     end
@@ -1517,6 +1657,7 @@ Check(j.open.c and j.open.c.stop and j.open.c.zxx == nil, "the merged stop still
 J.Settle(j)
 Eq(Kinds(j, "stop"), 1, "the stops across the update did not merge")
 local merged = Of(j, "stop")[1]
+Eq(merged.diaryRecordID, diaryRecordID, "extending the same stop preserves its durable source identity")
 Eq(merged.sdx, nil, "a stop merged with one without a shape was given one")
 Check(merged.seconds >= 400 and merged.r, "the shapeless merge lost its time or spread")
 
@@ -1819,8 +1960,10 @@ J.Touch()
 local P1, P2 = G(30), G(31)
 local ctxP = { now = d0 + 11000, level = 4, maxLevel = 60, diary = { [P1] = { tags = {} }, [P2] = { tags = {} } },
     sessions = {
-        { startedAt = d0 + 100, endedAt = d0 + 500, participants = { [P1] = { seconds = 400 } } },
-        { startedAt = d0 + 1500, endedAt = d0 + 1900, participants = { [P2] = { seconds = 400 } } },
+        { startedAt = d0 + 100, endedAt = d0 + 500,
+            participants = { [P1] = { seconds = 400, near = { { d0 + 100, d0 + 500 } } } } },
+        { startedAt = d0 + 1500, endedAt = d0 + 1900,
+            participants = { [P2] = { seconds = 400, near = { { d0 + 1500, d0 + 1900 } } } } },
     } }
 recap = R.Build(j, ctxP)
 local e4 = recap.entries[1]
@@ -1851,7 +1994,8 @@ for i = 2, #plates do Check(plates[i - 1].t <= plates[i].t, "plates out of time 
 -- where it is marked, not at the level's start: the plates' "later" counts
 -- from it (10 Oct, in the client: "A moment later" two plates apart).
 do
-    local long = { startedAt = d0 - 3000, endedAt = d0 + 2700, participants = { [P1] = { seconds = 5700 } } }
+    local long = { startedAt = d0 - 3000, endedAt = d0 + 2700,
+        participants = { [P1] = { seconds = 5700, near = { { d0 - 3000, d0 + 2700 } } } } }
     local ctxL = { now = d0 + 11000, level = 4, maxLevel = 60, diary = ctxP.diary, sessions = { long } }
     local found
     for _, m in ipairs(R.Moments(j, R.Build(j, ctxL).entries[1], ctxL)) do
@@ -1866,9 +2010,8 @@ end
 
 -- Each face is settled over the stretches that person was near the user
 -- (Sessions' `near`, 6 Nov 2026): one grouped from across the map has no
--- face on the user's own road. Over the whole session the second stop on
--- the hillside wins; P1 was only near at the far stop, P2 never, P3 is
--- from before `near` was kept.
+-- face on the user's own road. P1 was only near at the far stop, P2
+-- never was, and P3's older record does not establish presence.
 do
     local P3 = G(32)
     local three = { startedAt = d0 + 100, endedAt = d0 + 2700, participants = {
@@ -1883,8 +2026,8 @@ do
     Check(faces[P1] and faces[P1].x == 0.60 and faces[P1].y == 0.30, "P1's face is not where P1 was near")
     Check(faces[P1] and faces[P1].t >= d0 + 2150 and faces[P1].t <= d0 + 2650, "P1's face is not in P1's stretch")
     Eq(faces[P2], nil, "someone never near has a face")
-    Check(faces[P3] and faces[P3].x == 0.24, "a face from before `near` was kept is not settled over the span")
-    Check(math.abs(faces[P1].seconds - 2600) < 1, "P1's time together is not the session's")
+    Eq(faces[P3], nil, "a legacy group record does not establish a place")
+    Eq(faces[P1].seconds, 500, "the map reports nearby time instead of the grouped total")
     -- Near only in another level's part of the session: no face here.
     three.participants[P1].near = { { d0 + 20000, d0 + 20100 } }
     local none
@@ -1908,7 +2051,8 @@ do
     jp.levels[3] = { at = d0 + 700, mapID = MULGORE, x = 0.8, y = 0.8 }
     J.Touch()
     local ctxJ = { now = d0 + 2000, level = 3, maxLevel = 60, diary = ctxP.diary,
-        sessions = { { startedAt = d0 + 100, endedAt = d0 + 500, participants = { [P1] = { seconds = 400 } } } } }
+        sessions = { { startedAt = d0 + 100, endedAt = d0 + 500,
+            participants = { [P1] = { seconds = 400, near = { { d0 + 100, d0 + 500 } } } } } } }
     local rj = R.Build(jp, ctxJ)
     local before = R.Plates(jp, rj.entries[1], ctxJ, Cover)
     Eq(#before, 1, "the level-up far from the session took a plate of its own")
@@ -2050,7 +2194,7 @@ do
     local light = {}
     for kind in pairs(R.LIGHT) do light[#light + 1] = kind end
     table.sort(light)
-    Eq(table.concat(light, ","), "arrive,campfire,duel,dungeon,finale,fortune,level,piece,road,skill,stay", "the light kinds")
+    Eq(table.concat(light, ","), "arrive,boat,campfire,duel,dungeon,finale,fortune,gathering,level,piece,road,skill,stay,travel,travelnote,workmanship,worldMoment", "the light kinds")
     for _, kind in ipairs({ "session", "fight", "note", "first", "gift", "find", "death", "close", "luck" }) do
         Check(R.LIGHT[kind] == nil, kind .. " counts as light")
     end
@@ -2066,7 +2210,8 @@ Seg2("stop", d0 + 1900, d0 + 4000, BARRENS, { x = 0.2, y = 0.5, r = 30, seconds 
 J.Touch()
 do
     local ctxW = { now = d0 + 5000, level = 4, maxLevel = 60, diary = ctxP.diary,
-        sessions = { { startedAt = d0 + 100, endedAt = d0 + 500, participants = { [P1] = { seconds = 400 } } } } }
+        sessions = { { startedAt = d0 + 100, endedAt = d0 + 500,
+            participants = { [P1] = { seconds = 400, near = { { d0 + 100, d0 + 500 } } } } } } }
     local weighed = R.Plates(j, R.Build(j, ctxW).entries[1], ctxW, Cover)
     local said = {}
     for _, p in ipairs(weighed) do
@@ -2213,15 +2358,15 @@ Eq(Text.PlateCaption(plate, nil, { named = { [KOKO] = true } }), "In good compan
 plate.moments = { { kind = "level", level = 5, t = d0 } }
 Eq(Text.PlateCaption(plate), "Level 5.", "a plate with only the level-up")
 plate.moments = { { kind = "level", level = 5, t = d0 }, { kind = "arrive", t = d0 + 50 } }
-Eq(Text.PlateCaption(plate, d0), "Into Mulgore for the first time.", "a new zone leads before the level-up")
+Eq(Text.PlateCaption(plate, d0), "My first recorded visit to Mulgore.", "a new zone leads before the level-up")
 plate.moments = { { kind = "level", level = 5, t = d0 }, { kind = "road", t = d0, seg = {}, seconds = 600 } }
 Eq(Text.PlateCaption(plate), "Level 5.", "the level-up leads before an empty road")
 plate.moments = { { kind = "fight", outcome = "won", t = d0 } }
 Eq(Text.PlateCaption(plate, nil, { named = { someone = 1 } }), "Where the fighting was.", "a caption tells a stranger's strip again")
 plate.moments = { { kind = "fight", outcome = "won", t = d0 } }
-Eq(Text.PlateCaption(plate), "A fight, won.", "a stranger's fight")
+Eq(Text.PlateCaption(plate), "I won a fight.", "a stranger's fight")
 plate.moments = { { kind = "arrive", t = d0 + 50 } }
-Eq(Text.PlateCaption(plate, d0), "Into Mulgore for the first time.", "a new zone's caption")
+Eq(Text.PlateCaption(plate, d0), "My first recorded visit to Mulgore.", "a new zone's caption is scoped to the diary")
 Eq(Text.PlateCaption(plate, d0 + 50), "Where the diary began.", "the first place's caption")
 local what = Text.MarginWhat({ { kind = "session", seconds = 2100 }, { kind = "note" } }, 5)
 -- The time held together by a no-break space, so the strip never wraps
@@ -2270,11 +2415,31 @@ Eq(Text.Written("one|ntwo\n\nthree"), "one two three", "a note's line breaks are
 Eq(Text.MarginQuote({ { kind = "note", t = 1, note = { text = "|cffff0000Mean|r" } } }), "Mean",
     "a quoted note keeps its colour code")
 Eq(Text.Hindsight({ guid = KOKO, mapID = MULGORE, level = 1, metLevel = 4 }),
-    "You first saw Koko in Mulgore. You'd meet again at level 4.", "the hindsight line")
+    "I first saw Koko in Mulgore. We met again while I was level 4.", "the hindsight line")
 local tip = Text.FirstSeen({ guid = KOKO, t = d0, level = 1 }, now)
 Eq(tip, "First seen: Koko Skybluff", "the lozenge's tooltip")
-Eq((select(2, Text.Stop({ seconds = 1500, act = { questsOut = 2 }, from = 0, to = 1500 })))[1], "Quested here for 25 min",
-    "a pool's tooltip")
+do
+    local _, lines = Text.Stop({ seconds = 1500, act = { questsOut = 2 }, from = 0, to = 1500 })
+    Eq(lines[1] .. "|" .. lines[2], "Stayed here for 25 min|Handed in 2 quests",
+        "an outdoor stop's duration is separate from its turn-ins")
+
+    local city = 1454
+    local stop = { kind = "stop", from = d0, to = d0 + 33 * 60, seconds = 33 * 60, mapID = city,
+        act = { questsIn = 1, questsOut = 2, resting = 33 * 60 } }
+    local e = R.Gather({ segments = { stop } }, stop.from, stop.to, {})
+    e.kind, e.level, e.known = "level", 12, true
+    Eq(Text.Lines(e)[1], "I spent half an hour in Orgrimmar.", "a capital is a stay in the recap")
+
+    local district = 2665
+    local oldName, oldParent, oldCity = mock.mapNames[district], mock.mapParents[district], ns.db.settings.cities[city]
+    mock.mapNames[district], mock.mapParents[district], ns.db.settings.cities[city] = "The Drag", city, false
+    stop.mapID = district
+    Eq(Text.StopKind(stop), nil, "a saved city district is a neutral stay even with sightings enabled")
+    stop.act.combat = 2 * 60
+    _, lines = Text.Stop(stop, now)
+    Eq(lines[1], "Fought here for 2 min", "measured city combat still has its own duration")
+    mock.mapNames[district], mock.mapParents[district], ns.db.settings.cities[city] = oldName, oldParent, oldCity
+end
 Eq(Text.ZoneFoot({ levelMin = 1, levelMax = 5, seconds = 6 * 3600 }, { "Dos", "Koko" }, 2),
     "levels 1 to 5, 6 h, with Dos and Koko, 2 fights", "the full page's foot line")
 
@@ -2367,3 +2532,53 @@ local oldDungeon = J.Unpack("d;100;300;;13;;43;party;;;300;Wailing; Caverns")
 Eq(oldDungeon.name, "Wailing; Caverns", "an old dungeon's name")
 Eq(oldDungeon.seconds, 300, "an old dungeon's seconds")
 Eq(oldDungeon.act, nil, "an old dungeon grew an act")
+
+--------------------------------------------------------------------------
+Section("an Alterac route has a named city stop only in Dalaran")
+
+local function DalaranRoute()
+    local alterac = 1416
+    mock.mapNames[alterac] = "Alterac Mountains"
+    RECT[alterac] = { 0, 0, 5000, 3333 }
+    mock.mapRects[alterac] = RECT[alterac]
+    mock.zone, mock.subZone, mock.resting = "Alterac Mountains", "Dalaran", true
+    mock.inInstance, mock.inCombat, mock.afk, mock.dead, mock.ghost, mock.onTaxi = false, false, false, false, false, false
+    ns.db.journey[SELF.guid] = nil
+    for i = 1, 19 do
+        if i > 9 then mock.subZone = "The Eventide" end
+        At(1450 - math.cos(i * 0.4) * 150, 1000 + math.sin(i * 0.4) * 150, alterac)
+        Step()
+    end
+    local route = J.Mine()
+    local open = J.All(route)[1]
+    Eq(open.subZone, "Dalaran", "the live stop lost the shared-map city's name")
+    Eq(open.kind, "stop", "moving across city districts drew a road")
+    local cityFrom, cityTo = open.from, open.to
+
+    mock.subZone, mock.resting = "Old Dalaran Ruins", false
+    for i = 1, 45 do
+        At(1450 - math.cos(i * 0.11) * 2, 1000 + math.sin(i * 0.11) * 2, alterac)
+        Step()
+    end
+    J.Settle(route)
+    local stops = Of(route, "stop")
+    Eq(#stops, 2, "a nearby stop merged with the city")
+    Eq(stops[1].mapID, alterac, "the saved city coordinates lost their map")
+    Eq(stops[1].subZone, "Dalaran", "the saved city stop lost its name")
+    Eq(stops[2].subZone, "Old Dalaran Ruins", "the outdoor stop was renamed as a city")
+    for _, road in ipairs(Of(route, "road")) do
+        Check(road.from >= cityTo or road.to <= cityFrom, "a road runs through Dalaran")
+    end
+
+    local saved = J.Unpack(J.Pack(stops[1]))
+    saved.subZone = "The Eventide" -- a stop recorded before Dalaran had city rules
+    saved.act = { resting = saved.seconds, questsOut = 2 }
+    ns.db.settings.cities.Dalaran = false
+    Eq(Text.StopKind(saved), nil, "old Dalaran stays were treated as questing or resting")
+    local e = R.Gather({ segments = { saved } }, saved.from, saved.to, {})
+    e.kind, e.level, e.known = "level", 12, true
+    Check(Text.Lines(e)[1]:find("in Dalaran", 1, true) ~= nil, "the old recap omitted Dalaran")
+    saved.subZone = "Old Dalaran Ruins"
+    Eq(Text.StopKind(saved), "questing", "the ruins acquired the capital recap rules")
+end
+DalaranRoute()

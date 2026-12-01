@@ -28,7 +28,7 @@ Check(P:IsShown() and h, "the test entry's page is not open")
 --------------------------------------------------------------------------
 Section("the header is written on the page and scrolls with the list")
 
-local EDGE = -J.BOOK.TOP
+local EDGE = 20 - J.CONTENT.RIGHT_TOP
 local NAME, WHO, GOOD = H.NAME, H.WHO, H.GOOD
 local DIARY_ENTRY = ns.Diary.Get(G)
 local RECORD = ns.People.Stats(G).record
@@ -36,8 +36,8 @@ local RECORD = ns.People.Stats(G).record
 for _, gone in ipairs({ "paper", "edge", "sheen", "grain", "dent", "clip", "clipShadow", "shadows", "edit" }) do
     Eq(h[gone], nil, "the header still has its " .. gone)
 end
--- The list starts at the paper's top edge, its first writing under the header.
-Eq(SHEET.listTop, EDGE, "the list does not start at the paper's top edge")
+-- The list starts at the upper margin, its first writing under the header.
+Eq(SHEET.listTop, EDGE, "the list does not start at the upper margin")
 Eq(P.timeline.recorded.points[1].args[4], -SHEET.listTop, "the list is not placed at its top")
 Eq(ns.UI.Clippings.BLOCK.pad, SHEET.first - SHEET.listTop, "the top block does not start under the header")
 Check(WHO.y + WHO.h <= SHEET.first, "the who line runs into the first writing")
@@ -141,6 +141,13 @@ Check(not h.arced and h.name:GetAlpha() == 1, "a name past the pool is not strai
 h:Set(RECORD, "Feivel Emmenthal", "Level 16 Human Warrior", DIARY_ENTRY, false)
 Check(h.arced, "the arc did not come back")
 
+for _, name in ipairs({ "Łucja", "Jose\204\129", "Mira Жукова", "云影", "새봄" }) do
+    h:Set(RECORD, name, "Level 16 Human Warrior", DIARY_ENTRY, false)
+    Check(not h.arced and h.name:GetAlpha() == 1, "a name needing whole-string layout was split")
+    Eq(h.name:GetText(), name, "straight type lost part of the name")
+    for _, letter in ipairs(h.letters) do Check(not letter:IsShown(), "a letter from an earlier name still shows") end
+end
+
 --------------------------------------------------------------------------
 Section("the who line and the tags")
 
@@ -200,6 +207,10 @@ Eq(h.nameSize, "personNameLeast", "a name too long for its room is not at the sm
 local nameW = h.name.recorded.width
 Check(nameW and nameW <= H.NAME.room, "a name too long for its room is laid wider than it")
 Check(not h.arced, "a name past its room is arced")
+Check(h.nameTip:IsShown(), "a clipped profile name has no hover target")
+h.nameTip:GetScript("OnEnter")(h.nameTip)
+Eq(GameTooltip.text, ("Bartholomew Thistlewaite "):rep(3), "the clipped name is missing from the tooltip")
+h.nameTip:GetScript("OnLeave")(h.nameTip)
 ns.UI.RefreshJournal()
 
 --------------------------------------------------------------------------
@@ -366,3 +377,100 @@ _, text = ns.UI.DescribeItem(session, G)
 Check(not text:find(" in ", 1, true) and not text:find("through", 1, true), "no named zone still names a place: " .. text)
 session.zones = zones
 ns.db.journey = road
+
+Section("a named gathering encounter appears on the person's page and links back")
+SlashCmdList.SOCIALDIARY("testdata remove")
+local gathered = T.F.STRANGER.guid
+local otherPerson = T.F.PUG.guid
+ns.Characters.Observe(gathered, { first = "Nera", surname = "Test" })
+ns.Characters.Observe(otherPerson, { first = "Mira", surname = "Test" })
+local day = ns.DayStart(mock.now) - 2 * T.DAY + 3600
+local later = day + T.DAY
+local j = ns.Journey.Begin(ns.ownGUID, day, 12, 1442)
+local where = { mapID = 1442, x = 0.7, y = 0.6 }
+mock.mapNames[where.mapID] = "Stonetalon Mountains"
+local function Encounter(at, spawn, person)
+    local node = "GameObject-0-1-2-3-1731-" .. spawn
+    local rec = ns.Journey.Append(j, "gathering", { t = at, skill = "mining",
+        outcome = "attempted", subject = "Copper Vein", site = spawn, subZone = "Windshear Crag",
+        contests = { [node] = { at = at, reason = "busy", guid = person } } }, where)
+    return rec, node
+end
+for _, at in ipairs({ day, later }) do
+    j.segments[#j.segments + 1] = ns.Journey.Pack({ kind = "stop", from = at, to = at + 300, seconds = 300,
+        mapID = where.mapID, x = where.x, y = where.y, r = 25, subZone = "Windshear Crag", levelFrom = 12, levelTo = 12 })
+end
+j.sittings = ns.Sittings.Lines({ { from = day, to = day + 300 }, { from = later, to = later + 300 } })
+Encounter(day + 20, 1, gathered)
+local first, node = Encounter(day + 40, 2, gathered)
+local latest, latestNode = Encounter(later + 30, 3, gathered)
+Encounter(later + 60, 4, otherPerson)
+Encounter(later + 100, 5)
+ns.Journey.Touch()
+
+ns.UI.ShowJournal(gathered, "people")
+local glimpse = J.journal.glimpse
+Check(glimpse:IsShown() and glimpse.linkedEntry and glimpse.linkedEntry:IsShown(),
+    "a named stranger’s pencilled page links to the gathering outing")
+Check(glimpse.foot <= ns.UI.Glimpse.GLIMPSE.strip.foot, "the gathering link and add action fit on the glimpse")
+Check(not ns.Diary.IsDiary(gathered), "confirming who gathered does not ink them into People")
+local diary = ns.UI.YourDiary
+local openEncounter, opened = diary.OpenGatheringEncounter
+diary.OpenGatheringEncounter = function(rec, target)
+    opened = { rec, target }
+    return openEncounter(rec, target)
+end
+local function ReturnLink()
+    for _, item in ipairs(diary.page.items) do
+        if item.chapterKey == "chapter-person-return" then return item.action() end
+    end
+end
+glimpse.linkedEntry:Click("LeftButton")
+Check(ns.UI.JournalShowing("journey") and opened and opened[1] == latest and opened[2] == latestNode,
+    "the glimpse opens its newest exact encounter")
+local gatheringCard = ns.Gathering.Card.View()
+Check(diary.page.fullMap == where.mapID and gatheringCard and gatheringCard:IsShown(),
+    ("the exact source opens on its outing map with the gathering card (map %s, card %s, recorded %s)")
+        :format(tostring(diary.page.fullMap), tostring(gatheringCard and gatheringCard:IsShown()), tostring(latest.mapID)))
+gatheringCard.back:Click("LeftButton")
+Check(ReturnLink() and J.glimpse == gathered and glimpse:IsShown(),
+    "returning from the outing reopens the uninked page")
+ns.Diary.Add(gathered, { quiet = true })
+ns.UI.ShowJournal(gathered, "people")
+local entries = {}
+for index, line in ipairs(P.timeline.data) do
+    if line.action and line.text:find("Crossed paths while mining", 1, true) then
+        entries[#entries + 1] = { index = index, line = line }
+    end
+end
+Eq(#entries, 2, "only the named encounters make dated entries, with nearby repeated veins grouped")
+Check(entries[1].line.when == ns.UI.Format.Clock(later + 30) and entries[2].line.when == ns.UI.Format.Clock(day + 40),
+    "the person's page preserves the two outing dates and the time of the last contested vein")
+
+local selected = entries[2]
+P.timeline:Reveal(selected.index)
+local row = P.timeline:RowOf(selected.index)
+Check(row and row:IsShown(), "the dated link is readable on the person page")
+opened = nil
+row.scripts.OnMouseUp(row, "LeftButton")
+Check(ns.UI.JournalShowing("journey") and opened and opened[1] == first and opened[2] == node,
+    "clicking the older entry opens its exact gathering source")
+gatheringCard.back:Click("LeftButton")
+Check(ReturnLink(), "the outing has a way back to the person’s link")
+Check(ns.UI.JournalShowing("people") and J.selected == gathered and P.timeline:RowOf(selected.index),
+    "returning reopens the same person and dated row")
+
+mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+local focus = ns.UI.Pad.Scope("people").focus
+local link
+for _, item in ipairs(focus.groups.page.items) do
+    if item.index == selected.index then link = item; break end
+end
+Check(link and focus:Focus(link.key, "page"), "the controller can reach the dated gathering link")
+opened = nil
+local catcher = ns.UI.Pad.Catcher(J.journal)
+mock.PadPress(catcher, "PAD1", true)
+mock.PadPress(catcher, "PAD1", false)
+Check(opened and opened[1] == first, "the controller opens the same source as the mouse")
+diary.OpenGatheringEncounter = openEncounter

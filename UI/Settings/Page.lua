@@ -49,7 +49,7 @@ local addonName, ns = ...
 local Style = ns.Style
 local L = ns.L
 local FONT = Style.FONT
-local BOOK = ns.UI.Journal.BOOK
+local CONTENT = ns.UI.Journal.CONTENT
 
 local page
 
@@ -90,6 +90,7 @@ ns.UI.Settings = SettingsUI
 --                           Optional on a section with subpages: without
 --                           it the section has no pane, and turning to it
 --                           opens its first subpage (About opens Feedback)
+--       scroll = true,     optional, scrolls a column measured by its builder
 --       open = function(),  optional: run each time it is turned to (the
 --                           Changelog counts as read)
 --   })
@@ -140,7 +141,7 @@ end
 -- (No shipped section has small print under its name any more (Jan, 10
 -- Nov 2026), so every row of theirs is a plain one; NAV_ROW is a section's
 -- that brings an `about`.)
-local NAV_TOP, NAV_ROW, NAV_PLAIN, SUB_ROW, SUB_INDENT, SUB_AFTER = 58, 42, 28, 24, 18, 6
+local NAV_TOP, NAV_ROW, NAV_PLAIN, SUB_ROW, SUB_INDENT, SUB_AFTER = CONTENT.TOP + 34, 42, 28, 21, 18, 6
 local BRACKET = { x = 10, foot = 6, ink = 0.30, open = 0.65 }
 
 -- The open section, kept across opens within a login: the first listed to
@@ -188,7 +189,10 @@ local function RefreshPage(keepScroll)
         local row = page.nav[s.key]
         local isOpen = s.key == section
         local pane = page.panes[s.key]
-        if pane then pane:SetShown(isOpen) end
+        if pane then
+            pane:SetShown(isOpen)
+            if isOpen and pane.paintScrollbar then pane.paintScrollbar() end
+        end
         row.selected:SetShown(isOpen)
         row.label:SetFontObject((isOpen or s.key == parent) and FONT.strong or FONT.body)
     end
@@ -277,7 +281,7 @@ end
 -- foot of its section's row down to its last subpage listed.
 function SettingsUI.LayoutNav()
     if not (page and page.nav) then return end
-    local x, y = BOOK.LEFT_X - 6, NAV_TOP
+    local x, y = CONTENT.LEFT_X - 2, NAV_TOP
     local feet, bottoms, afterSub = {}, {}, false
     for _, s in ipairs(sections:Ordered()) do
         local row = page.nav[s.key]
@@ -334,7 +338,7 @@ local function BuildNav(parent)
         end)
         row.height = sub and SUB_ROW or plain and NAV_PLAIN or NAV_ROW
         row.indent = sub and SUB_INDENT or 0
-        row:SetSize(BOOK.LEFT_W + 12 - row.indent, row.height)
+        row:SetSize(CONTENT.LEFT_W + 10 - row.indent, row.height)
         row:SetHeading(s)
         row.label:SetText(s.label)
         if row.about then row.about:SetText(s.about) end
@@ -353,7 +357,7 @@ local function BuildNav(parent)
         ns.UI.ShowIntro()
     end)
     page.intro:SetText(L["Show the introduction again"])
-    page.intro:SetPoint("BOTTOMRIGHT", parent, "TOPLEFT", BOOK.LEFT_X + BOOK.LEFT_W, -BOOK.BOOK_H + 22)
+    page.intro:SetPoint("BOTTOMRIGHT", parent, "TOPLEFT", CONTENT.LEFT_X + CONTENT.LEFT_W, -CONTENT.FOOT)
 end
 
 --------------------------------------------------------------------------
@@ -373,7 +377,8 @@ local function BuildPage(parent)
     for _, s in ipairs(list) do
         if s.build then
             local pane, c = SettingsUI.Kit.Pane(s)
-            s.build(pane, c)
+            s.build(pane.scrollContent or pane, c)
+            if c.Finish then c:Finish() end
         end
     end
     function page:Refresh() RefreshPage(true) end

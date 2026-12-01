@@ -27,6 +27,7 @@ ProfessionCaps.MARK = MARK
 -- (order 20): its steps climbed by the best cap on the spot (`arg`).
 ns.UI.JourneyPlate.RegisterMark("skill", {
     order = 20, cap = 10, count = "skills",
+    sourceRecord = function(moment) return moment.cap end,
     radius = MARK.steps * MARK.w / 2 + 1, halo = MARK.halo, hover = MARK.halo,
     tip = function(m, now) return ProfessionCaps.Tip(m.cap, now) end,
     -- Every cap reached on the spot told once together (ProfessionCaps.Tips).

@@ -11,7 +11,7 @@ ns.version = C_AddOns and C_AddOns.GetAddOnMetadata(addonName, "Version") or "0.
 -- means a test-only function never passes for part of the API.
 ns._test = {}
 
-local CHAT_PREFIX = "|cff7db8ffSocial Diary|r "
+local CHAT_PREFIX = "|cff7db8ffAdventurer’s Diary|r "
 
 function ns.Print(msg, ...)
     if select("#", ...) > 0 then
@@ -144,11 +144,18 @@ end
 -- by both or by neither -- never by one and not the other.
 local stores = {}
 
-function ns.RegisterStore(name, forget)
-    stores[#stores + 1] = { name = name, forget = forget }
+function ns.RegisterStore(name, forget, prepareForget)
+    stores[#stores + 1] = { name = name, forget = forget, prepareForget = prepareForget }
 end
 
--- In registration order, which is load order.
+-- Capture context from the intact stores before any deletion. Deletion
+-- still runs in registration order, which is load order.
 function ns.ForgetEverywhere(guid)
-    for i = 1, #stores do stores[i].forget(guid) end
+    local context = {}
+    if guid then
+        for i, store in ipairs(stores) do
+            if store.prepareForget then context[i] = store.prepareForget(guid) end
+        end
+    end
+    for i, store in ipairs(stores) do store.forget(guid, context[i]) end
 end

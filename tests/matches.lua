@@ -151,8 +151,11 @@ Eq(tullus and tullus.guid, nil, "a secret GUID was kept from a nameplate")
 
 -- The user dies.
 mock.fire("PLAYER_DEAD")
-mock.RunTimers()
 Eq(#m.deaths, 1, "the death in the match was not kept")
+local ownDeath = ns.Deaths.History(SELF.guid, mock.now, mock.now + 1)[1]
+Check(ownDeath and ownDeath.matchID == m.id and ownDeath.id == m.deathIDs[1],
+    "own death history and the match did not get the same immediate reference")
+mock.RunTimers()
 
 -- A reload mid-match carries on with the same record.
 mock.fire("PLAYER_ENTERING_WORLD", false, true)
@@ -213,9 +216,15 @@ mock.now = mock.now + 300
 Enter(30, "Alterac Valley")
 local m3 = Matches.Current()
 mock.now = mock.now + 600
+local instanceState = IsInInstance
+_G.IsInInstance = function() return true, nil end
+ns._test.MatchCheck()
+_G.IsInInstance = instanceState
+Eq(m3.state, "open", "unreadable location is not an observed exit")
 Out()
 Eq(m3.state, "left", "leaving before the end")
 Eq(m3.endedAt, mock.now, "the time it was left")
+Eq(m3.leftObserved, true, "a readable departure establishes when the player left")
 
 --------------------------------------------------------------------------
 Section("meetings, sessions, the overview")
@@ -285,6 +294,58 @@ Eq(#Matches.For(HOSTILE.guid), 0, "a forgotten person stayed in a match")
 Eq(#Matches.All(SELF.guid), 4, "forgetting someone removed a match")
 ns.ForgetEverywhere(nil)
 Eq(#Matches.All(), 0, "forgetting everything kept a match")
+
+--------------------------------------------------------------------------
+Section("name-only rows resolve consistently and forgetting preserves ambiguity")
+
+local other = GARRICK.guid
+ns.Characters.Observe(STRANGER.guid, { first = "Bram", surname = "Redfen" })
+ns.Characters.Observe(other, { first = "Bram", surname = "Brightwater" })
+ns.Diary.Add(STRANGER.guid, { source = "test" })
+ns.Diary.Add(other, { source = "test" })
+
+local ambiguous = Matches.Enter({ map = 489, mapName = "Warsong Gulch", faction = 0, level = 60 }, mock.now)
+Matches.Seen(ambiguous, { name = "Bram", side = 1, damage = 800 })
+Eq(Matches.Who({ name = "Bram" }), nil, "an ambiguous first name resolves to a diary entry")
+Eq(#Matches.For(STRANGER.guid), 0, "the first diary person inherited an ambiguous match")
+Eq(#Matches.For(other), 0, "the second diary person inherited an ambiguous match")
+Eq(ns.Reunions.InMatch(STRANGER.guid), nil, "a reunion inherited an ambiguous match")
+local boardIndex = ns.MatchPage.Index(Matches.All())
+Eq(ns.MatchPage.Count(boardIndex, { guid = other, name = "Bram Brightwater" }, ambiguous, "against"),
+    0, "the match index credited the ambiguous row to someone")
+
+Matches.Seen(ambiguous, { name = "Bram Redfen", side = 1 })
+Eq(Matches.Who({ name = "Bram Redfen" }), STRANGER.guid, "a unique full name no longer resolves")
+Eq(#Matches.For(STRANGER.guid), 1, "a unique full name is missing from the timeline")
+Eq(ns.Reunions.InMatch(STRANGER.guid), ambiguous, "a unique full name is missing from the reunion")
+
+-- A readable GUID takes precedence over the older name row and any side
+-- recorded on it. The old full name must still be removed after a rename.
+ns.Characters.Observe(STRANGER.guid, { first = "Bram", surname = "Newfen" })
+Matches.Seen(ambiguous, { guid = STRANGER.guid, name = "Bram Newfen", side = 0 })
+local _, side = ns.Reunions.InMatch(STRANGER.guid)
+Eq(side, "with", "a name-only row overrode a readable GUID row")
+Matches.Seen(ambiguous, { guid = other, name = "Bram Brightwater", side = 1 })
+ambiguous.pool = { "Bram", "Bram Redfen", "Bram Newfen", "Bram Brightwater" }
+Matches.Death(ambiguous, mock.now, "Bram Redfen")
+Matches.Death(ambiguous, mock.now + 1, "Bram")
+
+Check(ns.Characters.Forget(STRANGER.guid), "the character was not forgotten")
+local rows = Matches.Players(ambiguous)
+Eq(#rows, 2, "forgetting left a named row or removed someone else's row")
+Eq(rows[1].name, nil, "an ambiguous name can no longer be attributed after forgetting")
+Eq(rows[1].damage, 800, "forgetting kept the ambiguous row's score")
+Eq(Matches.Who(rows[1]), nil, "the anonymous score did not become someone else's row")
+Eq(rows[2].guid, other, "another player's identified row was removed")
+Eq(ambiguous.pool[1], "", "an ambiguous name reference was retained")
+Eq(ambiguous.pool[2], "", "a previous full-name reference was kept")
+Eq(ambiguous.pool[3], "", "a current full-name reference was kept")
+Eq(ambiguous.pool[4], "Bram Brightwater", "another player's full name was removed")
+Eq(ambiguous.killers[1], nil, "an identified old killer name remained in the match")
+Eq(ambiguous.killers[2], nil, "an ambiguous killer name was retained")
+Eq(#ambiguous.deaths, 2, "forgetting someone removed the player's own deaths")
+Eq(Matches.Get(ambiguous.id), ambiguous, "forgetting someone removed the player's match")
+ns.ForgetEverywhere(nil)
 
 --------------------------------------------------------------------------
 Section("/sd testdata: an evening of four and a lone match left early")

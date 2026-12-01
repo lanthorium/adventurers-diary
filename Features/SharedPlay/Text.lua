@@ -1,0 +1,172 @@
+local _, ns = ...
+local Play, Text = ns.SharedPlay, ns.UI.JourneyText
+local L, Fmt = ns.L, ns.Fmt
+local Narrative = Text.Narrative
+
+local WORDS = {
+    wave = { title = L["A wave returned"], prose = L["I exchanged waves with %s."],
+        again = L["I exchanged waves with %s again."], ledger = L["{You} exchanged waves with %s"], quiet = true },
+    bow = { title = L["A bow returned"], prose = L["I exchanged bows with %s."],
+        again = L["I exchanged bows with %s again."], ledger = L["{You} exchanged bows with %s"], quiet = true },
+    dance = { title = L["A dance together"], prose = L["I danced with %s."],
+        again = L["I danced with %s again."], ledger = L["{You} danced with %s"],
+        afterDrink = L["I danced with %s after our drink."], againAfterDrink = L["I danced with %s again after our drink."] },
+    cheer = { title = L["Cheers"], prose = L["I cheered with %s."],
+        again = L["I cheered with %s again."], ledger = L["{You} cheered with %s"],
+        afterDrink = L["I cheered with %s after our drink."], againAfterDrink = L["I cheered with %s again after our drink."] },
+    salute = { title = L["A salute returned"], prose = L["I exchanged salutes with %s."],
+        again = L["I exchanged salutes with %s again."], ledger = L["{You} exchanged salutes with %s"], quiet = true },
+    hug = { title = L["A hug"], prose = L["I shared a hug with %s."],
+        again = L["I shared another hug with %s."], ledger = L["{You} shared a hug with %s"] },
+    highfive = { title = L["High fives"], prose = L["I traded high fives with %s."],
+        again = L["I traded high fives with %s again."], ledger = L["{You} traded high fives with %s"] },
+    laugh = { title = L["A shared laugh"], prose = L["I laughed with %s."],
+        again = L["I laughed with %s again."], ledger = L["{You} laughed with %s"] },
+}
+local FIELDS = { "guid", "kind", "directed", "t", "yourAt", "theirAt", "gathering", "mapID", "subZone", "x", "y" }
+local DRINK_FIELDS = { "guid", "t", "confirmedAt", "gathering", "mapID", "subZone", "x", "y" }
+
+local function Reference(id) return id and (Play.row .. ":" .. id) end
+
+local function Line(group, prior, drink)
+    local words = WORDS[group.kind]
+    local template = drink and (prior and words.againAfterDrink or words.afterDrink) or (prior and words.again or words.prose)
+    local line = Fmt(template, Text.List(group.names))
+    local sources = {}
+    for _, record in ipairs(group.records) do sources[#sources + 1] = { record = record, fields = FIELDS } end
+    if prior then sources[#sources + 1] = { record = prior, fields = FIELDS } end
+    if drink then sources[#sources + 1] = { record = drink, fields = DRINK_FIELDS } end
+    local claim = Narrative.Claim(prior and "social.play-repeated" or "social.played-together",
+        drink and "recorded-play-after-shared-drink" or "recorded-shared-emotes", group.at, line, sources,
+        { activity = group.kind, counterpart = group.person, repeated = prior ~= nil, afterDrink = drink ~= nil })
+    return line, claim
+end
+
+local function Groups(entry)
+    local byID, ordered = {}, {}
+    for _, record in ipairs(entry[Play.list] or {}) do
+        local name = Text.Who(record.guid)
+        if name and WORDS[record.kind] then
+            local id = record.gathering or record.diaryRecordID
+            local key = id or record
+            local group = byID[key]
+            if not group then
+                group = { at = record.t, kind = record.kind, id = Reference(id),
+                    records = {}, names = {}, people = {}, actors = {} }
+                byID[key], ordered[#ordered + 1] = group, group
+            end
+            group.records[#group.records + 1] = record
+            group.names[#group.names + 1] = Text.Written(name)
+            group.people[#group.people + 1] = record.guid
+            group.actors[record.guid] = true
+        end
+    end
+    for _, group in ipairs(ordered) do
+        table.sort(group.names)
+        if #group.people == 1 then group.person = group.people[1] end
+    end
+    return ordered
+end
+
+local function Visible(record)
+    return not record.hidden and not (type(record.custom) == "table" and record.custom.hidden)
+end
+
+-- These domains are capped. Select candidates directly from their sources
+-- so each paragraph does not build a new history index. The claim and link
+-- bind to the selected facts by their normal history references.
+local function Earlier(group, journey)
+    if not group.person then return end
+    local before = ns.DayStart(group.at)
+    local records = ns.Journey.List(journey, Play.list)
+    for i = #records, 1, -1 do
+        local record = records[i]
+        if record.t < before and record.guid == group.person and record.kind == group.kind
+            and Visible(record) and ns.History.Ref(record) then return record end
+    end
+end
+
+local function RecentDrink(group, entry, journey)
+    if not group.person or not WORDS[group.kind].afterDrink or not ns.SharedDrinks then return end
+    local play = group.records[1]
+    if not (play.x and play.y and play.yourAt and play.theirAt) then return end
+    local before = math.min(play.yourAt, play.theirAt)
+    local from = math.max(entry.from or 0, before - 120)
+    local records = ns.Journey.List(journey, ns.SharedDrinks.list)
+    for i = #records, 1, -1 do
+        local record = records[i]
+        local at = record.confirmedAt or not record.gathering and record.t
+        if at and at >= from and at < before and record.guid == group.person
+            and record.x and record.y and Visible(record) and Play.SamePlace(record, play)
+            and ns.History.Ref(record) then return record end
+    end
+end
+
+Play.history.historyLabel = L["Shared play"]
+Play.history.historyWords = function(record, row)
+    local name = WORDS[record.kind] and Text.Who(record.guid)
+    if not name then return end
+    local words, claim = Line({ kind = record.kind, names = { Text.Written(name) }, records = { record },
+        at = row.at, person = record.guid })
+    claim.sources[1].ref = row.ref
+    return words, record.guid, { claim }
+end
+
+ns.Rows.Register(Play.row, {
+    proximity = true,
+    icon = "together",
+    moment = function() return true end,
+    anchorID = function(row) return row.context and row.context.source end,
+    reason = L["shared an emote"],
+    text = function(row, guid)
+        local words, name = row.context and WORDS[row.context.kind], Text.Who(guid)
+        if words and name then return ns.UI.Format.You(row.me, Fmt(words.ledger, name)) end
+        return ns.UI.Format.You(row.me, L["{You} shared an emote"])
+    end,
+})
+
+Text.RegisterLines(Play.row, { at = 71.5,
+    lines = function(entry)
+        local lines, claims = {}, {}
+        for _, group in ipairs(Groups(entry)) do
+            local line, claim = Line(group)
+            lines[#lines + 1], claims[#claims + 1] = line, claim
+        end
+        return #lines > 0 and table.concat(lines, " ") or nil, nil, claims
+    end,
+    episodes = function(entry, journey, add)
+        for _, group in ipairs(Groups(entry)) do
+            local earlier = Earlier(group, journey)
+            local line, claim = Line(group, earlier, RecentDrink(group, entry, journey))
+            local beat = { id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
+                at = group.at, priority = WORDS[group.kind].quiet and 53 or 78,
+                records = group.records, person = group.person, people = group.people, actors = group.actors }
+            if earlier then
+                local owner, ref = entry.me or ns.ownGUID, ns.History.Ref(earlier)
+                Text.LinkEarlier(beat, journey, Play.list, earlier, group.at, L["Read the earlier gathering"])
+                local available = beat.relatedAvailable
+                beat.relatedAvailable = function()
+                    if not available() then return false end
+                    local fact = ns.History.Resolve(owner, ref)
+                    return fact and fact.record == earlier and not fact.hidden
+                end
+            end
+            add(Text.Story(beat))
+        end
+    end,
+})
+
+ns.SharedStories.Register(function(item, guid, owner, add)
+    local name = Text.Who(guid)
+    if not name then return end
+    local function Include(row)
+        if not row or row.type ~= Play.row or row.me ~= owner then return end
+        local context = row.context or {}
+        local words = WORDS[context.kind]
+        if words then add({ kind = Play.row, source = row, at = context.at or row.time,
+            title = words.title, priority = 70, encounterRef = Reference(context.id), encounterAt = context.at or row.time,
+            words = function() return Fmt(words.prose, name) end }) end
+    end
+    Include(item.row)
+    for _, child in ipairs(item.all or {}) do Include(child.row) end
+end)

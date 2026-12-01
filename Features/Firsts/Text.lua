@@ -69,25 +69,22 @@ function Firsts.Heading(what, short)
     return "Your first " .. text .. "!"
 end
 
--- The line under a first found card's item, for a gift whose giver has
--- no margin note of their own beside the plate (`named`, as
--- Text.PlateCaption takes it): "from Koko" for someone in the diary, "a
--- gift" for anyone else; nil for what was not given, or whose giver's
--- note says so already.
-function Firsts.GiftLine(rec, named)
-    if not rec or rec.from ~= "trade" then return nil end
-    local giver = rec.guid and ns.db.characters[rec.guid] and rec.guid or nil
-    if giver and named and named[giver] then return nil end
-    if giver and ns.Diary.IsDiary(giver) then
-        local name = Text.Short(giver)
-        if name then return Fmt(L["from %s"], name) end
-    end
-    return L["a gift"]
+-- Who supplied a first in a trade, while the diary still knows them.
+local function Trader(rec)
+    return rec.from == "trade" and ns.Characters.Get(rec.guid) and rec.guid or nil
 end
 
--- Who gave a first, while the diary still knows them.
-local function Giver(rec)
-    return rec.from == "trade" and rec.guid and ns.db.characters[rec.guid] and rec.guid or nil
+-- A trade is mentioned under the item unless the trader's margin note
+-- already says it. The short form names the trader when they are in the diary.
+function Firsts.TradeLine(rec, named)
+    if not rec or rec.from ~= "trade" then return nil end
+    local trader = Trader(rec)
+    if trader and named and named[trader] then return nil end
+    if trader and ns.Diary.IsDiary(trader) then
+        local name = Text.Short(trader)
+        if name then return Fmt(L["from %s"], name) end
+    end
+    return L["from a trade"]
 end
 
 -- One first in a sentence, how it came and where: "Found your first
@@ -99,12 +96,8 @@ function Firsts.Sentence(kind, rec)
     zone = zone and ns.ZoneIn(rec.mapID, zone)
     local text
     if rec.from == "trade" then
-        local giver = Giver(rec)
-        text = giver and Fmt(L["%1$s gave you %2$s"], Who(giver), yours) or Capital(Fmt(L["%s was a gift"], yours))
-    elseif rec.from == "quest" then
-        text = Fmt(L["A quest gave you %s"], yours)
-    elseif rec.from == "vendor" then
-        text = zone and Fmt(L["Bought %1$s %2$s##zone"], yours, zone) or Fmt(L["Bought %s"], yours)
+        local trader = Who(Trader(rec))
+        text = trader and Fmt(L["%1$s traded you %2$s"], trader, yours) or Fmt(L["Received %s in a trade"], yours)
     elseif rec.from == "craft" then
         text = zone and Fmt(L["Made %1$s %2$s##zone"], yours, zone) or Fmt(L["Made %s"], yours)
     elseif rec.from == "mail" then
@@ -117,29 +110,57 @@ function Firsts.Sentence(kind, rec)
     return Fmt(L["%s."], text)
 end
 
+local FIRST_RECORDED = {
+    bag = L["my first recorded bag"], shoulder = L["my first recorded shoulder piece"],
+    uncommon = L["my first recorded green item"], rare = L["my first recorded blue item"],
+    epic = L["my first recorded epic item"],
+}
+
+local function JournalFind(kind, rec)
+    local first, name = FIRST_RECORDED[kind] or L["my first recorded find"], Name(rec)
+    local item = name and Text.Written(name) or first
+    local zone = MapName(rec.mapID)
+    zone = zone and ns.ZoneIn(rec.mapID, zone)
+    local line
+    if rec.from == "trade" then
+        local trader = Who(Trader(rec))
+        line = trader and Fmt(L["I received %1$s in a trade with %2$s."], item, trader)
+            or Fmt(L["I received %s in a trade."], item)
+    elseif rec.from == "craft" then
+        line = zone and Fmt(L["I made %1$s %2$s.##zone"], item, zone) or Fmt(L["I made %s."], item)
+    elseif rec.from == "mail" then
+        line = Fmt(L["I received %s by mail."], item)
+    else
+        line = zone and Fmt(L["I found %1$s %2$s.##zone"], item, zone) or Fmt(L["I found %s."], item)
+    end
+    return name and Fmt(L["%1$s That was %2$s."], line, first) or line
+end
+
 -- The entry's firsts (e.finds, the recap's), a sentence each: its
 -- paragraph in the level's prose.
 function Firsts.Lines(e)
     local lines = {}
-    for _, f in ipairs(e.finds or {}) do lines[#lines + 1] = Firsts.Sentence(f.kind, f.rec) end
+    for _, f in ipairs(e.finds or {}) do lines[#lines + 1] = JournalFind(f.kind, f.rec) end
     if #lines == 0 then return nil end
     return table.concat(lines, " ")
 end
 
 -- A first's mark on a plate, for its tooltip: the heading ("Your first
 -- bag") and the line under it, the sentence without the heading's words
--- ("Small Brown Pouch, bought at level 5, 6 October"); `bare` leaves the
+-- ("Small Brown Pouch, found at level 5, 6 October"); `bare` leaves the
 -- item's name out, for under the item's own tooltip (Card.lua).
--- How a first came, for its tooltip: "looted", "bought", "from Koko
--- Skybluff", "a gift"; "found" where it could not be told.
-local HOW = { quest = L["a quest's reward"], vendor = L["bought"], craft = L["made by hand"], mail = L["by mail"],
-    loot = L["looted"] }
+-- How a first came, for its tooltip: "looted", "made by hand", "traded by Koko
+-- Skybluff", "from a trade". Unknown sources read "found".
+-- An open loot, quest, or merchant window can coincide with any arrival.
+-- The first only has item-specific proof of loot when its chat line matched.
+local HOW = { craft = L["made by hand"], mail = L["by mail"] }
 
 local function How(rec)
     if rec.from == "trade" then
-        local giver = Giver(rec)
-        return giver and Fmt(L["from %s"], Who(giver)) or L["a gift"]
+        local trader = Who(Trader(rec))
+        return trader and Fmt(L["traded by %s"], trader) or L["from a trade"]
     end
+    if rec.from == "loot" and rec.lootReceipt then return L["looted"] end
     return HOW[rec.from] or L["found"]
 end
 
@@ -250,16 +271,16 @@ function Firsts.Tips(list, now, bare)
     return Firsts.TipHeading(whats), lines
 end
 
--- A gift is its giver's moment too (Kind.lua's moment: `person`): on
+-- A first from a trade is its trader's moment too (Kind.lua's `person`): on
 -- their margin note it is something done together (tier 1, as time
--- together is), and the first thing said under their name, "gave you
+-- together is), and the first thing said under their name, "traded you
 -- your first blue" (UI/Journey/Text/Margin.lua's MarginWhat), held together by
 -- no-break spaces as the note's other phrases are.
 Firsts.PERSON = {
     tier = 1,
     say = function(m)
         local _, yours = Words(m.what)
-        return Fmt(L["gave you %s"], Glue(yours))
+        return Fmt(L["traded you %s"], Glue(yours))
     end,
 }
 
@@ -269,7 +290,11 @@ Firsts.PERSON = {
 
 -- The firsts found, a sentence each, after who was there (the diary's
 -- people, 30) and before a chain's finales (50).
-Text.RegisterLines("find", { at = 40, lines = function(e) return Firsts.Lines(e) end })
+Text.RegisterLines("find", { at = 40, lines = Firsts.Lines,
+    episodes = Text.RecordEpisodes("finds", 39, function(find)
+        local name = Name(find.rec)
+        if name then return { text = JournalFind(find.kind, find.rec), title = Text.Written(name) } end
+    end) })
 
 --------------------------------------------------------------------------
 -- The plates' caption words
@@ -279,10 +304,10 @@ Text.RegisterLines("find", { at = 40, lines = function(e) return Firsts.Lines(e)
 -- `said.find` is the firsts whose cards are drawn beside the plate,
 -- [moment] = true (or [its record] = true, as a plate's marks and its
 -- moments are not the same tables): their card shows the item and says
--- who gave it, so the words only name the first ("A first green."); one
+-- who traded it, so the words only name the first ("A first green."); one
 -- with no card keeps its item's name here ("A first green: Wolfskin
 -- Bracers."), unless a death is told with it. A first in a few words: "a
--- first bag", "a first bag from Koko" when Koko gave it and no margin
+-- first bag", "a first bag from Koko" when Koko traded it and no margin
 -- note of hers says so already. They lead after the people (20), and are
 -- the first of the tail (10): ", a first bag, and two deaths".
 do
@@ -291,13 +316,14 @@ do
         local shown = c.said.find or {}
         return shown[m] or (m.find ~= nil and shown[m.find]) or false
     end
-    -- The second value: whether who gave it is said, here or on her note.
+    -- The second value says whether the trade is mentioned elsewhere.
     local function Found(m, c)
         local text = Words(m.what)
-        local giver = m.gift and Giver(m.find or m)
+        local trader = m.gift and Trader(m.find or m)
         if m.gift and Shown(m, c) then return text, true end
-        if giver and c.named[giver] then return text, true end
-        if giver and ns.Diary.IsDiary(giver) then return Fmt(L["%1$s from %2$s"], text, Short(giver)), true end
+        if trader and c.named[trader] then return text, true end
+        local short = trader and ns.Diary.IsDiary(trader) and Short(trader)
+        if short then return Fmt(L["%1$s from %2$s"], text, short), true end
         return text, false
     end
     Text.RegisterCaption("find", {
@@ -310,7 +336,7 @@ do
             for _, f in ipairs(finds) do words[#words + 1] = (Found(f, c)) end
             local text = Capital(List(words))
             if name then text = Fmt(L["%1$s: %2$s"], text, name) end
-            if #finds == 1 and m.gift and not select(2, Found(m, c)) then text = Fmt(L["%s, a gift"], text) end
+            if #finds == 1 and m.gift and not select(2, Found(m, c)) then text = Fmt(L["%s from a trade"], text) end
             return text
         end },
         tail = { at = 10, say = function(finds, c)

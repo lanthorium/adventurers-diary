@@ -21,14 +21,14 @@
 --                 most TRIES times (wow-pvp-history's sweep). Unproven on
 --                 this client: a board that never reads closes the match
 --                 as "noboard", with the names gathered during play.
---   deaths        PLAYER_DEAD. Who killed you: the death recap, if it names
---                 a player plainly (unproven inside a match).
+--   deaths        Features/Deaths records PLAYER_DEAD and confirms a killer
+--                 if the match recap identifies the death.
 --   not used      PARTY_KILL (both GUIDs secret in a match, probe), the
 --                 combat log (closed), match chat (secret).
 --
 -- After Capture/Instances.lua in the TOC; independent of it (Instances
 -- takes party and raid only). The rest of the diary stays off in a match
--- (ns.InBattleground): this file is the only one that writes there.
+-- (ns.InBattleground): this file and the death reader write match evidence.
 -- Everything uncertain says so under /sd debug, so the next match in the
 -- client settles it.
 
@@ -63,12 +63,14 @@ local function Call(fn, ...)
     return P(a), P(b)
 end
 
--- In a battleground now: { map, mapName }, or nil. Arenas are not matches
--- here (non-goal).
+-- The battleground, or nil and true when the client confirms we are outside
+-- one. Leave the second value absent when the location is unreadable.
 local function Here()
     if not IsInInstance then return nil end
     local inside, kind = IsInInstance()
-    if P(inside) ~= true or P(kind) ~= "pvp" then return nil end
+    inside, kind = P(inside), P(kind)
+    if inside == false or (inside == true and type(kind) == "string" and kind ~= "pvp") then return nil, true end
+    if inside ~= true or kind ~= "pvp" then return nil end
     local name, _, _, _, _, _, _, id = GetInstanceInfo()
     id = P(id)
     if type(id) ~= "number" then return nil end
@@ -255,7 +257,8 @@ local function Sources(id, kind)
     local out = {}
     for _, src in ipairs(list) do
         local okS, r = pcall(function()
-            return { name = P(src.name), class = P(src.classFilename), me = P(src.isLocalPlayer),
+            return { name = P(src.name), guid = ns.SafeGUID(src.sourceGUID),
+                class = P(src.classFilename), me = P(src.isLocalPlayer),
                 enemy = P(src.factionGroup) ~= nil or P(src.sourceDisplayType) == SIDE_ENEMY,
                 at = P(src.deathTimeSeconds), recap = P(src.deathRecapID) }
         end)
@@ -264,17 +267,16 @@ local function Sources(id, kind)
     return out
 end
 
--- Who dealt a death, by its recap: the overkill event's source name.
-local function RecapKiller(recapID)
-    if type(recapID) ~= "number" or recapID <= 0 or not (C_DeathRecap and C_DeathRecap.GetRecapEvents) then return nil end
+-- The meter's recap ID locates the report; the report still has to match
+-- the victim and the estimated time before it can name an opponent.
+local function RecapKiller(recapID, victim, at)
+    if not (victim and at and type(recapID) == "number" and recapID > 0
+        and C_DeathRecap and C_DeathRecap.GetRecapEvents) then return end
     local ok, events = pcall(C_DeathRecap.GetRecapEvents, recapID)
-    if not ok or type(events) ~= "table" or ns.IsSecret(events) then return nil end
-    local killer
-    for _, e in ipairs(events) do
-        local okE, overkill, name = pcall(function() return e.overkill, e.sourceName end)
-        if okE and type(P(overkill)) == "number" and P(overkill) > 0 then killer = Matches.Name(P(name)) end
+    local killer = ok and Matches.ReadDeathRecap and Matches.ReadDeathRecap(events, victim, at)
+    if killer and killer.player and killer.guid ~= victim and not ns.AutoAdd.Declined(killer.guid) then
+        return Matches.Name(killer.name)
     end
-    return killer
 end
 
 local fightEnds = {}   -- epoch seconds your fights ended, not yet walked
@@ -289,8 +291,8 @@ local function Walk(match)
     for _, s in ipairs(Sessions()) do
         if s.id > meter.seen then
             meter.seen = s.id
-            local ended = table.remove(fightEnds, 1) or ns.Now()
-            local f = { t = Matches.Rel(match, ended - s.dur), dur = s.dur, us = {}, them = {}, deaths = {} }
+            local ended = table.remove(fightEnds, 1)
+            local f = { t = Matches.Rel(match, (ended or ns.Now()) - s.dur), dur = s.dur, us = {}, them = {}, deaths = {} }
             for _, src in ipairs(Sources(s.id, DMG)) do
                 local name = Matches.Name(src.name)
                 if src.class and (name or src.me) then
@@ -309,7 +311,8 @@ local function Walk(match)
                 local name = Matches.Name(src.name)
                 local who = src.me and "0" or Matches.Ref(match, name, own)
                 if who then
-                    local killer = RecapKiller(src.recap)
+                    local at = ended and type(src.at) == "number" and ended - s.dur + src.at
+                    local killer = RecapKiller(src.recap, src.me and match.me or src.guid, at)
                     f.deaths[#f.deaths + 1] = { who = who,
                         at = f.t + (type(src.at) == "number" and src.at or 0),
                         killer = killer and Matches.Ref(match, killer, own) or nil }
@@ -461,19 +464,21 @@ local Finish
 local function Check()
     if not ns.ownGUID then return end
     Matches.Expire(ns.Now())
-    local info = Here()
+    local info, outside = Here()
     if info then
         if finishedHere or Over() then return end
         Open(info)
         return
     end
+    if not outside then return end
     finishedHere = false
     local open = Matches.Current()
     if open then
         if open.completeAt then
             Finish(open, true)
         else
-            ns.Debug("Match left before its end.")
+            ns.Debug("Battleground exit observed.")
+            open.leftObserved = true
             Matches.Close(open, "left")
             ns.Fire("SD_MATCH_CLOSED", open)
         end
@@ -552,41 +557,6 @@ local function Complete(winner, duration)
     ns.After(FIRST, function() Sweep(match, 1) end)
 end
 ns._test.MatchComplete = Complete
-
---------------------------------------------------------------------------
--- Deaths
---------------------------------------------------------------------------
-
--- Who dealt the killing blow, if the recap names a player plainly. The
--- recap's id is in the "You died" chat line, which is secret in a match;
--- asked without one, as the newest. Unproven: says so under /sd debug.
-local function Killer()
-    if not (C_DeathRecap and C_DeathRecap.GetRecapEvents) then return nil end
-    local ok, events = pcall(C_DeathRecap.GetRecapEvents)
-    if not ok or type(events) ~= "table" or ns.IsSecret(events) then return nil end
-    local killer
-    for _, e in ipairs(events) do
-        local okE, overkill, name, guid = pcall(function() return e.overkill, e.sourceName, e.sourceGUID end)
-        if okE then
-            overkill, name, guid = P(overkill), P(name), P(guid)
-            if type(overkill) == "number" and overkill > 0 and ns.SafeGUID(guid) then
-                killer = Matches.Name(name)
-            end
-        end
-    end
-    return killer
-end
-
-ns.On("PLAYER_DEAD", function()
-    local match = Matches.Current()
-    if not match or ns.Feigning("player") then return end
-    local now = ns.Now()
-    ns.After(1, function()
-        local killer = Killer()
-        ns.Debug("Died in the match; the recap named %s.", killer and "a player" or "no one")
-        Matches.Death(match, now, killer)
-    end)
-end)
 
 --------------------------------------------------------------------------
 -- Wiring

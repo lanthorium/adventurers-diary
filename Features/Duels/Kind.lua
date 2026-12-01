@@ -179,9 +179,21 @@ end
 
 local function Always() return true end
 
+local function RecordedSeries(row)
+    local c = row.context
+    return c and ((c.won or 0) > 0 or (c.lost or 0) > 0 or (c.fled or 0) > 0 or (c.theyFled or 0) > 0)
+end
+
 -- The picker's reason, the same whoever challenged (it isn't kept).
 ns.Rows.Register(KIND, { proximity = true, plate = 6, moment = Always, reason = L["you duelled them"],
-    text = Line, icon = KIND })
+    pastEncounter = RecordedSeries, text = Line, icon = KIND,
+    relationship = function(row) if RecordedSeries(row) then return "duel" end end,
+    recollection = function(row)
+        if not RecordedSeries(row) then return end
+        local place = Place(row)
+        return place and Fmt(L["We duelled %s.##zone"], place) or L["We duelled."]
+    end,
+})
 
 -- Its icon: Challenging Shout's, a raised war cry (15 Oct, not yet seen in
 -- the client: /sd art shows which file won).
@@ -291,15 +303,19 @@ local function Count(rec, outcome, ended)
     rec.ended = ended
 end
 
--- The series with `guid` a duel started at `since` belongs to: the newest
--- duel row on them, if its latest duel ended at most SERIES_GAP before.
+local function InSeries(ended, since)
+    if not ended then return false end
+    local gap = since - ended
+    return gap >= 0 and gap <= SERIES_GAP
+end
+
+-- The current author's newest series with this opponent in this diary.
 local function SeriesRow(guid, since)
-    local rows = ns.db.interactions[guid]
+    local rows = ns.history.interactions[guid]
     for i = #(rows or {}), 1, -1 do
         local row = rows[i]
-        if row.type == KIND then
-            local ended = row.context and row.context.ended
-            if ended and since - ended <= SERIES_GAP then return row end
+        if row.type == KIND and row.me == ns.ownGUID then
+            if InSeries(row.context and row.context.ended, since) then return row end
             return nil
         end
     end
@@ -316,7 +332,7 @@ local function SeriesRecord(j, guid, since)
     for i = #(list or {}), 1, -1 do
         local rec = list[i]
         if rec.guid == guid then
-            if rec.ended and since - rec.ended <= SERIES_GAP then return rec end
+            if InSeries(rec.ended, since) then return rec end
             return nil
         end
     end
@@ -330,12 +346,15 @@ end
 -- the route's record (either may be nil).
 function Duels.Added(guid, outcome, since, ended, where)
     if not COUNT[outcome] then return nil end
-    since, ended = since or ended, ended or ns.Now()
+    ended = ended or ns.Now()
+    since = since or ended
     local row
     if guid then
         row = SeriesRow(guid, since)
         if row then
             Count(row.context, outcome, ended)
+            if ns.Diary.IsDiary(guid) then ns.Touch() end
+            ns.TouchSeen()
         else
             local c = { subZone = where and where.subZone or nil }
             Count(c, outcome, ended)
@@ -350,6 +369,7 @@ function Duels.Added(guid, outcome, since, ended, where)
         rec = guid and SeriesRecord(j, guid, since)
         if rec then
             Count(rec, outcome, ended)
+            Journey.Touch()
         else
             rec = { t = since, guid = guid, subZone = where and where.subZone or nil,
                 zone = where and where.zone or nil }

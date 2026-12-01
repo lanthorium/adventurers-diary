@@ -33,7 +33,7 @@ ns.UI.Suggest = Suggest
 
 -- Where an issue goes, and its form (.github/ISSUE_TEMPLATE/translation.yml:
 -- the field ids are the query's names).
-Suggest.ISSUE = "https://github.com/social-diary/social_diary/issues/new"
+Suggest.ISSUE = "https://github.com/lanthorium/adventurers-diary/issues/new"
 Suggest.TEMPLATE = "translation.yml"
 Suggest.FIELDS = { locale = "locale", version = "addon-version", english = "english",
     current = "current", suggestion = "suggestion" }

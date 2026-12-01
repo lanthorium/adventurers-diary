@@ -1,5 +1,5 @@
 -- The creature that nearly got you, on Your Diary's plates (JRN-25): the
--- killer card (Features/Deaths/Card.lua, ns.Deaths.Card, "Cut in ink")
+-- killer card (Features/Deaths/Card.lua, ns.Deaths.Card)
 -- worn with a face of its own (Deaths' Card.RegisterFace), beside its
 -- killer's card, if any: a close call and a death are two fights, even
 -- with the same creature (the user's choice, 11 Oct). The same card under
@@ -8,7 +8,7 @@
 -- leader to the cross in outline (Mark.lua); in the margin after the
 -- killer's, so it is left off first.
 --
--- The card is Deaths': its slip, its picture ladder (the silhouette, the
+-- The card is Deaths': its slip, its picture ladder (the lit model, the
 -- print, the name alone), its name and tooltip, its pool in the margin
 -- (page.killerPool), reached as ns.Deaths.Card at call time (New, KILLER,
 -- RANK), so this folder loads after Deaths'. What is the close call's is
@@ -49,7 +49,7 @@ CloseCalls.Card = Card
 --               turned `turn` degrees (within, seeded by its words), with a
 --               hair of `shadow`. Where the column is too narrow for it on
 --               one line, the rank on a line under the level
---   the bar     the health you came out with: a box ruled in ink at
+--   the bar     when the player entered their health: a box ruled in ink at
 --               `edge`, `w` by `h` (`narrow` under KILLER.narrow.below),
 --               filled from the left in rubric to the health left (at least
 --               `least` px, so 1 % still shows), the rest the slip's paper;
@@ -91,8 +91,8 @@ local HAND = Style.NEUTON_ITALIC
 -- is on the page) }. A close call the player changed or wrote is not among
 -- them: it has a card of its own (Card.Customs).
 local function Foe(call, mark)
-    local display = ns.Plain(call.display)
-    return { npcID = call.npcID, name = call.name, rank = call.rank, call = call, mark = mark,
+    local display = ns.Plain(CloseCalls.CreatureFact(call, "display"))
+    return { npcID = CloseCalls.CreatureFact(call, "npcID"), name = call.name, rank = CloseCalls.CreatureFact(call, "rank"), call = call, mark = mark,
         display = type(display) == "number" and display > 0 and display or nil }
 end
 
@@ -104,7 +104,7 @@ function Card.Customs(marks)
     for _, mark in ipairs(marks or {}) do
         for _, m in ipairs(mark.list or {}) do
             local call = m.call
-            if call and call.customOf and type(call.name) == "string" and call.name ~= "" then
+            if call and call.customOf and type(CloseCalls.CreatureFact(call, "name")) == "string" and call.name ~= "" then
                 list[#list + 1] = Foe(call, mark.at)
             end
         end
@@ -119,14 +119,16 @@ function Card.Choose(marks)
     for _, mark in ipairs(marks or {}) do
         for _, m in ipairs(mark.list or {}) do
             local call = m.call
-            if call and not call.customOf and type(call.name) == "string" and call.name ~= "" then
+            if call and not call.customOf and type(CloseCalls.CreatureFact(call, "name")) == "string" and call.name ~= "" then
                 local better = not best
                 if best then
                     local ra, rb = RANK[call.rank] or 0, RANK[best.call.rank] or 0
+                    local ha = CloseCalls.HealthPct(call) or math.huge
+                    local hb = CloseCalls.HealthPct(best.call) or math.huge
                     if ra ~= rb then
                         better = ra > rb
-                    elseif (call.pct or 0) ~= (best.call.pct or 0) then
-                        better = (call.pct or 0) < (best.call.pct or 0)
+                    elseif ha ~= hb then
+                        better = ha < hb
                     else
                         better = (call.t or 0) > (best.call.t or 0)
                     end
@@ -191,7 +193,7 @@ local function Figure(card, f)
     local v = Vitals(card)
     v.figure:SetFontObject(Style.FONT.noteWritten)
     v.figure:SetFont(HAND, VITALS.figure.size, "")
-    v.figure:SetText(((f.call and f.call.pct) or 0) .. "%")
+    v.figure:SetText(f.call.pct .. "%")
     return Width(v.figure) + 2, math.max(math.ceil(v.figure:GetStringHeight() or 0), VITALS.figure.size)
 end
 
@@ -229,11 +231,11 @@ end
 -- `inline`: the deed on the row.
 local function DrawVitals(card, barW, inline)
     local f, room = card.foe, card.under
-    if not (f and room) then return end
+    if not (f and room and barW) then return end
     local v, B, R, INK = Vitals(card), VITALS.bar, Style.RUBRIC, Style.INK
     -- The bar's empty part is the slip's own stock.
     local P = card:Paper()
-    local pct = math.max(0, math.min(100, (f.call and f.call.pct) or 0))
+    local pct = math.max(0, math.min(100, f.call.pct))
     -- The bar at the room's left, its foot on the room's.
     local left, foot = room.lx - room.w / 2, room.ly + room.h / 2
     local bx, by = left + barW / 2, foot - B.h / 2 - 1
@@ -241,9 +243,12 @@ local function DrawVitals(card, barW, inline)
     card:Lay(v.edge, bx, by, barW + 2, B.h + 2)
     v.paper:SetColorTexture(P[1], P[2], P[3], 1)
     card:Lay(v.paper, bx, by, barW, B.h)
-    local fw = math.max(B.least, barW * pct / 100)
-    v.fill:SetColorTexture(R[1], R[2], R[3], 0.95)
-    card:Lay(v.fill, left + fw / 2, by, fw, B.h)
+    if pct > 0 then
+        local fw = math.max(B.least, barW * pct / 100)
+        v.fill:SetColorTexture(R[1], R[2], R[3], 0.95)
+        card:Lay(v.fill, left + fw / 2, by, fw, B.h)
+        v.fill:Show()
+    end
     local G, T = Style.GRAPHITE, B.tick
     v.tick:SetColorTexture(G[1], G[2], G[3], T.alpha)
     card:Lay(v.tick, left + barW * T.at, by, T.width, B.h + 2 + 2 * T.over)
@@ -251,7 +256,7 @@ local function DrawVitals(card, barW, inline)
     local fW, fH = Figure(card, f)
     v.figure:SetTextColor(R[1], R[2], R[3])
     card:Lay(v.figure, left + barW + VITALS.figure.gap + fW / 2, foot - fH / 2 + 2, fW, fH)
-    for _, key in ipairs({ "edge", "paper", "fill", "tick", "figure" }) do v[key]:Show() end
+    for _, key in ipairs({ "edge", "paper", "tick", "figure" }) do v[key]:Show() end
     if inline then
         local dW, dH = Deed(card, f)
         v.deed:SetTextColor(INK[1], INK[2], INK[3])
@@ -348,16 +353,20 @@ FACE = ns.Deaths.Card.RegisterFace("foe", {
     plan = function(card, note, width, room, pic, Least)
         local KILLER = ns.Deaths.Card.KILLER
         local f = card.foe
-        local barW = width < KILLER.narrow.below and VITALS.narrow or VITALS.bar.w
-        local fW, fH = Figure(card, f)
-        local dW = Deed(card, f)
-        local row = barW + VITALS.figure.gap + fW
         local deed = not card.bare and CloseCalls.Deed(f.call or {}) or ""
-        local inline = deed ~= "" and row + VITALS.deed.gap + dW <= room
-        if inline then row = row + VITALS.deed.gap + dW end
+        local barW, inline
+        note.under = nil
+        if f.call and CloseCalls.HealthPct(f.call) then
+            barW = width < KILLER.narrow.below and VITALS.narrow or VITALS.bar.w
+            local fW, fH = Figure(card, f)
+            local dW = Deed(card, f)
+            local row = barW + VITALS.figure.gap + fW
+            inline = deed ~= "" and row + VITALS.deed.gap + dW <= room
+            if inline then row = row + VITALS.deed.gap + dW end
+            note.under = { w = row, h = math.max(fH, VITALS.bar.h + 2), gap = VITALS.room.gap,
+                after = VITALS.room.after }
+        end
         note.what = not inline and deed or ""
-        note.under = { w = row, h = math.max(fH, VITALS.bar.h + 2), gap = VITALS.room.gap,
-            after = VITALS.room.after }
         if pic and card.compact then pic = VITALS.compact end
         local hw, hh = Heading(card)
         if Least(hw, VITALS.tapeAt) > width then hw, hh = Heading(card, KILLER.small) end

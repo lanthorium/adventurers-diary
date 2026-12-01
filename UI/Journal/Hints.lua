@@ -31,7 +31,7 @@ end
 -- teaches, done before it came (an edited card retires it as it is made,
 -- Core/Custom.lua).
 local function AnyCustom()
-    for _, j in pairs(ns.db.journey or {}) do
+    for _, j in pairs(ns.history.journey or {}) do
         if type(j) == "table" and type(j.custom) == "table" and j.custom[1] then return true end
     end
     return false
@@ -99,7 +99,7 @@ Hints.Register("major-update", {
     words = function()
         local version = Hints.Update() or ns.version
         return { title = L["Fresh Pages"],
-            body = Fmt(L["Social Diary %s is here, with a few new things to find."], version),
+            body = Fmt(L["Adventurer’s Diary %s is here, with a few new things to find."], version),
             link = L["See what’s new"], onLink = function() ns.UI.ShowSettings("changelog") end }
     end,
 })

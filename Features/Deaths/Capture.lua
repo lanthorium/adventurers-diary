@@ -177,40 +177,70 @@ end
 -- The killer from a list of recap events, or nil when the list is unreadable
 -- or is not this death's: its killing blow must have hit `victim` within
 -- RECAP_SLACK of `at`.
-function Deaths.FromRecap(events, victim, at)
+local function Damage(event)
+    local kind = Field(event, "event", "string")
+    if kind then return kind:find("_DAMAGE", 1, true) ~= nil or kind == "DAMAGE_SHIELD" or kind == "DAMAGE_SPLIT" end
+    return Field(event, "causedDeath", "boolean") == true or (Field(event, "overkill", "number") or 0) > 0
+        or Field(event, "environmentalType", "string") ~= nil
+end
+
+local function Fatality(event)
+    local caused = Field(event, "causedDeath", "boolean")
+    if caused ~= nil then return caused and 2 or -1 end
+    return (Field(event, "overkill", "number") or 0) > 0 and 1 or 0
+end
+
+function Deaths.FromRecap(events, victim, at, lifeAfter, acceptFatalTime)
     events = ns.Plain(events)
     if type(events) ~= "table" then return nil end
 
     local plain = {}
     for i = 1, #events do
         local event = ns.Plain(events[i])
-        if type(event) == "table" then plain[#plain + 1] = event end
+        if type(event) == "table" and Field(event, "destGUID", "string") == victim and Damage(event) then
+            local t = Field(event, "timestamp", "number")
+            if t and t >= at - RECAP_SLACK and t <= at + RECAP_SLACK and (not lifeAfter or t > lifeAfter) then
+                plain[#plain + 1] = event
+            end
+        end
     end
 
-    -- The killing blow is the latest hit: first in the list as the client
-    -- hands it over, but taken by time rather than trusted to the order.
-    local blow, blowTime
+    -- Prefer the same marker the client uses for its tombstone. Older
+    -- recaps without it can still identify their terminal damaging hit.
+    local blow, blowTime, strength, tied
     for _, event in ipairs(plain) do
         local time = Field(event, "timestamp", "number")
-        if time and (not blowTime or time > blowTime) then blow, blowTime = event, time end
+        local fatal = Fatality(event)
+        if fatal >= 0 and (not strength or fatal > strength or (fatal == strength and time > blowTime)) then
+            blow, blowTime, strength, tied = event, time, fatal, false
+        elseif fatal == strength and time == blowTime and event ~= blow then
+            tied = true
+        end
     end
-    if not blow or Field(blow, "destGUID", "string") ~= victim then return nil end
-    if math.abs(blowTime - at) > RECAP_SLACK then return nil end
+    if not blow or tied or (acceptFatalTime and not acceptFatalTime(blowTime)) then return nil end
 
-    local killer = { source = "recap" }
+    local killer = { source = "recap", fatalAt = blowTime,
+        periodic = Field(blow, "event", "string") == "SPELL_PERIODIC_DAMAGE" or nil }
     local source = Field(blow, "sourceGUID", "string")
     if source then Identify(killer, source) end
     killer.spell = Field(blow, "spellName", "string")
     killer.environment = Field(blow, "environmentalType", "string")
 
     -- Everyone who hit in the recap, and every name the killer went by.
-    local attackers, names = {}, {}
+    local attackers, names, prior = {}, {}, nil
     for _, event in ipairs(plain) do
+        local t = Field(event, "timestamp", "number")
         local from = Field(event, "sourceGUID", "string")
-        if from then attackers[from] = true end
+        if from and from ~= victim and t <= blowTime then attackers[from] = true end
         local name = Field(event, "sourceName", "string")
-        if name and from and (from == source or (killer.npcID and ns.NpcID(from) == killer.npcID)) then
+        if name and from and t <= blowTime and (from == source or (killer.npcID and ns.NpcID(from) == killer.npcID)) then
             names[#names + 1] = name
+        end
+        if t < blowTime and from ~= source and from ~= victim and ns.NpcID(from) and name
+            and (not prior or t > prior.t) then
+            prior = { t = t, npcID = ns.NpcID(from), name = name, spell = Field(event, "spellName", "string") }
+        elseif prior and t == prior.t and from ~= source and from ~= victim and ns.NpcID(from) and name then
+            prior.tied = true
         end
     end
     killer.attackers = ns.CountKeys(attackers)
@@ -221,8 +251,11 @@ function Deaths.FromRecap(events, victim, at)
     end
 
     if not (killer.name or killer.environment) then return nil end
-    return killer
+    if prior and not prior.tied then killer.prior = prior end
+    return killer, source
 end
+
+ns.Matches.RegisterDeathRecap(Deaths.FromRecap)
 
 -- The recap ID the damage meter keeps for a victim's latest death, if it
 -- lists them. Only read outside combat, where its fields are plain.
@@ -271,7 +304,12 @@ local function RecapFor(item)
 
     local ok, events = pcall(recap.GetRecapEvents, id)
     if not ok then return nil end
-    return Deaths.FromRecap(events, item.guid, item.time)
+    return Deaths.FromRecap(events, item.guid, item.time, item.previousDeath, function(at)
+        local previous, following = item.previousDeath, item.followingDeath
+        local difference = math.abs(at - item.time)
+        return (not previous or difference < math.abs(at - previous))
+            and (not following or difference < math.abs(at - following))
+    end)
 end
 
 --------------------------------------------------------------------------
@@ -312,7 +350,10 @@ end
 -- to a unit reads 0 (probe, 10 Oct), so a creature that comes in several
 -- looks is kept as the cache shows it.
 
-local LOOK_SECONDS, LOOK_TRIES = 1, 5
+-- Open portraits get two early reads, then the same one-second cadence
+-- and five-second limit as background capture.
+local CAPTURE_POLLS = { 1, 1, 1, 1, 1 }
+local PORTRAIT_POLLS = { 0.10, 0.15, 0.75, 1, 1, 1, 1 }
 
 local frame
 
@@ -331,7 +372,13 @@ local function Model()
 end
 
 local function SetCreature(model, npcID)
-    return model and type(model.SetCreature) == "function" and pcall(model.SetCreature, model, npcID)
+    if not model then return false end
+    return pcall(function()
+        -- The next creature may need another frame before its display
+        -- arrives. Start empty so a read can't return the previous one.
+        model:ClearModel()
+        model:SetCreature(npcID)
+    end)
 end
 
 local function DisplayOf(model)
@@ -342,40 +389,78 @@ local function DisplayOf(model)
     return nil
 end
 
--- Deaths whose creature still wants its display: { death, npcID, tries }.
-local looks = {}
-local looking = false
+-- Share a lookup between capture and open cards. A failed card lookup is
+-- remembered for this session. A new observation can try that creature again.
+local looks, pendingLooks, cardDisplays = {}, {}, {}
+local active, looking
 
 local function Look()
-    local item = looks[1]
+    local item = active
+    if not item then
+        -- Take the first open portrait ahead of background capture, but
+        -- leave the model alone until its active lookup has finished.
+        local nextLook = 1
+        for i, waiting in ipairs(looks) do
+            if waiting.foreground then nextLook = i; break end
+        end
+        item = table.remove(looks, nextLook)
+        if item then
+            item.polls = item.foreground and PORTRAIT_POLLS or CAPTURE_POLLS
+            active = item
+        end
+    end
     if not item then
         looking = false
         return
     end
-    looking = true
-    local death, model = item.death, Model()
-    -- Read already, or put down to someone else since: nothing to do.
-    if death.display or death.npcID ~= item.npcID or not model then
-        table.remove(looks, 1)
-        return Look()
-    end
-
-    if item.tries == 0 and not SetCreature(model, item.npcID) then item.tries = LOOK_TRIES end
-    local display = item.tries > 0 and DisplayOf(model)
-    if display or item.tries >= LOOK_TRIES then
-        if display then Deaths.Display(death, item.npcID, display) end
-        table.remove(looks, 1)
+    local model = Model()
+    local failed = not model or (item.tries == 0 and not SetCreature(model, item.npcID))
+    local display = not failed and item.tries > 0 and DisplayOf(model) or nil
+    local wait = item.polls[item.tries + 1]
+    if failed or display or not wait then
+        active = nil
+        pendingLooks[item.npcID] = nil
+        cardDisplays[item.npcID] = display or false
+        for _, resolved in ipairs(item.callbacks) do resolved(display) end
         return Look()
     end
     item.tries = item.tries + 1
-    ns.After(LOOK_SECONDS, Look)
+    ns.After(wait, Look)
+end
+
+local function QueueLook(npcID, resolved, foreground)
+    local item = pendingLooks[npcID]
+    if not item then
+        item = { npcID = npcID, tries = 0, callbacks = {} }
+        pendingLooks[npcID] = item
+        looks[#looks + 1] = item
+    end
+    if foreground then item.foreground = true end
+    item.callbacks[#item.callbacks + 1] = resolved
+    if not looking then
+        looking = true
+        ns.After(0, Look)
+    end
+end
+
+-- A card for an older death can verify its saved creature without writing
+-- back to the history. Only the fresh display is used on the card.
+function Deaths.CardDisplay(npcID, resolved)
+    if type(npcID) ~= "number" or npcID <= 0 then return nil, false end
+    local display = cardDisplays[npcID]
+    if resolved and not display and (display == nil or pendingLooks[npcID]) then
+        QueueLook(npcID, resolved, true)
+    end
+    return cardDisplays[npcID] or nil, pendingLooks[npcID] ~= nil
 end
 
 -- The display of the creature `death` is put down to, unless it has one.
 function Deaths.LookUp(death)
     if not (death and death.npcID) or death.display then return end
-    looks[#looks + 1] = { death = death, npcID = death.npcID, tries = 0 }
-    if not looking then Look() end
+    local npcID = death.npcID
+    QueueLook(npcID, function(display)
+        if display and not death.display then Deaths.Display(death, npcID, display) end
+    end)
 end
 
 --------------------------------------------------------------------------
@@ -384,6 +469,8 @@ end
 
 local pending = {}
 local waiting = false
+local lastDeath = {}
+local recovering, recoveryRoute
 
 -- One pass over the deaths still waiting. Nothing is read in combat: the
 -- recap and the meter are secret until it ends.
@@ -393,9 +480,11 @@ local function Try()
     local now = ns.Now()
     for i = #pending, 1, -1 do
         local item = pending[i]
-        local killer = RecapFor(item)
+        local killer, source
+        if item.generation == (ns.wipeGeneration or 0) then killer, source = RecapFor(item) end
         item.tries = item.tries + 1
 
+        if killer and item.forgotten and item.forgotten[killer.guid] then killer = nil end
         if killer then
             -- The nameplate's name beats the recap's, for the same mob.
             local guess = item.guess
@@ -406,10 +495,22 @@ local function Try()
             elseif killer.npcID and killer.name then
                 killer.name = ns.CreatureNames.Clean(ns.Journey.Mine(), killer.npcID, killer.name)
             end
+            local prior = killer.prior
+            if prior then prior.name = ns.CreatureNames.Clean(ns.Journey.Mine(), prior.npcID, prior.name) end
             if item.death then ns.Sessions.SetKiller(item.death, killer) end
             if item.run then ns.Instances.SetKiller(item.run, killer) end
-            if item.guid == ns.ownGUID then
-                ns.Fire("SD_DEATH_RECAP", item.told, killer)
+            Deaths.Confirm(item.history, killer)
+            if item.match then
+                local friends = C_FriendList
+                if killer.player and killer.guid and not ns.AutoAdd.Declined(killer.guid)
+                    and not (friends and friends.IsIgnoredByGuid and ns.Plain(friends.IsIgnoredByGuid(killer.guid)) == true) then
+                    ns.Matches.SetDeathKiller(item.match, item.matchIndex, ns.Matches.Name(killer.name))
+                end
+            elseif item.guid == ns.ownGUID and item.told then
+                local observed = {}
+                for field, value in pairs(killer) do observed[field] = value end
+                observed.sourceGUID = source
+                ns.Fire("SD_DEATH_RECAP", item.told, observed)
                 Deaths.Killer(item.slain, Ranked(killer, item.ranks))
                 Deaths.LookUp(item.slain)
             end
@@ -440,21 +541,47 @@ end
 -- the recap. None in a battleground (ns.InBattleground): a match's deaths
 -- are no session's, no fight with a stranger and no spot on the route.
 local function Died(guid)
-    if ns.InBattleground() then return end
-    local death = ns.Sessions.Death(guid) or nil
-    local run = ns.Instances.Death(guid) or nil
-    local own = guid == ns.ownGUID
+    local own, battleground = guid == ns.ownGUID, ns.InBattleground()
+    if battleground and not own then return end
+    local at, where = ns.Now(), ns.Where()
+    local match = battleground and where.instanceType == "pvp" and ns.Matches.Current()
+    if match and where.instanceID and where.instanceID ~= match.map then match = nil end
+    local inside, visit = ns.Instances.Inside()
+    if battleground or not inside then visit = nil end
+    local mode = battleground and (where.instanceType == "arena" and "arena" or "battleground")
+        or ((visit or where.instanceID) and "instance" or "world")
+    local capture = ns.CombatStories
+    local encounter = own and capture and capture.DeathEncounterID and capture.DeathEncounterID()
+    local history = own and Deaths.RecordOwn(at, where, mode, visit, match, encounter)
+    if own then recovering, recoveryRoute = history, history and ns.Journey.Kept() end
+    local matchIndex = match and ns.Matches.Death(match, at, nil, history and history.id)
+    if battleground and not match then return end
+
+    local death = not battleground and ns.Sessions.Death(guid) or nil
+    local run = not battleground and ns.Instances.Death(guid, nil, at) or nil
     if not death and not run and not own then return end
 
-    local guess = Guess(guid)
-    local item = { guid = guid, death = death, run = run, guess = guess, tries = 0,
-        time = death and death.time or ns.Now(), where = ns.Where() }
+    local guess = not battleground and Guess(guid) or nil
+    local previous = lastDeath[guid]
+    local item = { guid = guid, death = death, run = run, guess = guess, tries = 0, time = at, where = where,
+        history = history, match = match, matchIndex = matchIndex, previousDeath = previous and previous.time,
+        generation = ns.wipeGeneration or 0 }
+    if previous then previous.followingDeath = at end
+    for actor, earlier in pairs(lastDeath) do
+        if at - earlier.time > RECAP_SLACK * 2 then lastDeath[actor] = nil end
+    end
+    lastDeath[guid] = item
     if death then ns.Sessions.SetKiller(death, guess) end
     if run then ns.Instances.SetKiller(run, guess) end
-    if own then
-        item.told = { guess = guess, time = item.time, where = item.where }
+    if history then
+        if death then death.deathID = history.id end
+        if run then run.deathID = history.id end
+    end
+    if own and not battleground then
+        item.told = { guess = guess, time = item.time, where = item.where, deathID = history and history.id,
+            record = history }
         ns.Fire("SD_YOU_DIED", item.told)
-        item.slain = Deaths.Died(item.time, item.where)
+        item.slain = Deaths.Died(item.time, item.where, history)
         item.ranks = Ranks()
         Deaths.Killer(item.slain, Ranked(guess, item.ranks))
     end
@@ -469,6 +596,41 @@ end
 ns.On("PLAYER_DEAD", function()
     if ns.Feigning("player") then return end
     Died(ns.ownGUID)
+end)
+
+-- These events establish a change of state. The offer and the exact way
+-- back to life need their own evidence.
+local function Recovery(release)
+    if not recovering or ns.Journey.Kept() ~= recoveryRoute then return end
+    if release and UnitIsGhost and ns.Plain(UnitIsGhost("player")) == true then
+        recovering.releasedAt = recovering.releasedAt or ns.Now()
+        ns.Journey.RecordRevision(recoveryRoute, recovering, "deathHistory")
+    elseif UnitIsDeadOrGhost and ns.Plain(UnitIsDeadOrGhost("player")) == false then
+        recovering.aliveAt = ns.Now()
+        ns.Journey.RecordRevision(recoveryRoute, recovering, "deathHistory")
+        recovering, recoveryRoute = nil, nil
+    else
+        return
+    end
+    ns.Journey.Touch()
+end
+ns.On("PLAYER_ALIVE", function() Recovery(true) end)
+ns.On("PLAYER_UNGHOST", function() Recovery(false) end)
+ns.On("PLAYER_LOGOUT", function() recovering, recoveryRoute = nil, nil end)
+ns.On("SD_SETTING_CHANGED", function(_, key, enabled)
+    if key == "keepRoute" and not enabled then recovering, recoveryRoute = nil, nil end
+end)
+
+ns.RegisterStore("pending death attribution", function(guid)
+    if guid == nil then
+        pending, lastDeath, recovering, recoveryRoute, lastFoe = {}, {}, nil, nil, nil
+    else
+        lastDeath[guid] = nil
+        for _, item in ipairs(pending) do
+            item.forgotten = item.forgotten or {}
+            item.forgotten[guid] = true
+        end
+    end
 end)
 
 -- UNIT_DIED carries a readable GUID for group members (feasibility report

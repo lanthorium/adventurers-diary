@@ -5,8 +5,19 @@ __pycache__/
 # Images bloat history and agents write them all the time (renders, mockups).
 *.png
 
+# Private Stormwind reference pages included only in local installations.
+/Art/Cartography/
+
 # The design trail (PRD, plans, research, mockups) stays local. Only the
 # agent tooling is public: skills and project rules.
 .claude/*
 !.claude/skills/
 !.claude/rules/
+
+# Local gameplay recordings and generated replay reports.
+Dev/Replay/Local/
+
+# Local-only quest research drafts and generated research catalogue.
+/Dev/QuestPassages/*Draft*.jsonl
+/Dev/QuestPassages/Eastern_Kingdoms_Quest_Encyclopedia_and_Diary_v0.1.0.jsonl
+/Dev/QuestPassages/ResearchData.lua

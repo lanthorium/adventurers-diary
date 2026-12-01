@@ -73,13 +73,17 @@ function Text.StoryResult(story)
     return nil
 end
 
--- Under the title: "Won in 7 minutes", "Lost in 24 minutes" (locked, Jan);
--- with no winner read, "Over in 12 minutes".
+-- Under the title: the result or the time the player spent before leaving.
 function Text.StorySub(story)
+    local match = story.match
+    if ns.Matches.ObservedExit(match) then
+        return match.duration and match.duration > 0 and Fmt(L["I left after %s"], Text.RunDuration(match.duration))
+            or L["I left the battleground##match"]
+    end
     local minutes = math.max(1, math.floor(story.T / 60 + 0.5))
     if story.won == true then return ns.Plural(minutes, L["Won in a minute|Won in %s minutes##plural"], minutes) end
     if story.won == false then return ns.Plural(minutes, L["Lost in a minute|Lost in %s minutes##plural"], minutes) end
-    return ns.Plural(minutes, L["Over in a minute|Over in %s minutes##plural"], minutes)
+    return Text.MatchSubtitle(match)
 end
 
 -- The stub's link to the board view.
@@ -89,14 +93,16 @@ end
 
 -- A phase's name, by Core/MatchStory.lua's key. Locked (Jan's mockup):
 -- opening, lastflag, standoff, level, bothout, broken, theirs. Worded to
--- match them: clock (the stretch after the last capture, the time ran out
--- on it), nocap (one phase, no capture all match), ours (ended by our
+-- match them: aftercap (the stretch after the last capture), nocap (one
+-- phase, no capture seen), left (before the player left), ours (ended by our
 -- capture, nothing rarer in it; the mirror of "They broke in").
 local PHASES = {
     opening = L["The opening"],
     lastflag = L["The last flag"],
-    clock = L["The clock ran out"],
-    nocap = L["No flag came home"],
+    aftercap = L["After the last capture I saw"],
+    left = L["Before I left"],
+    recordend = L["End of my record"],
+    nocap = L["No captures seen"],
     standoff = L["The long stand-off"],
     level = L["Level again"],
     bothout = L["Both flags out"],
@@ -136,13 +142,13 @@ function Text.StoryStrip(s, story)
     local w = {}
     if k == "friend" then
         -- "Feivel killed you twice" / "2:52 and 4:01"
-        w.head = Fmt(L["%1$s killed you %2$s"], name, Times(#(s.times or {})))
+        w.head = Fmt(L["%1$s killed me %2$s"], name, Times(#(s.times or {})))
         w.print = Clocks(s.times)
     elseif k == "nemesis" then
         -- "Ilsabet, a third time" / "2:07, 7:10 and 11:20" / "and you never got them"
         w.head = Fmt(L["%1$s, a %2$s time"], name, Format.Nth(#(s.times or {}), NTH_TIME))
         w.print = Clocks(s.times)
-        w.graphite = L["and you never got them"]
+        w.graphite = L["and I never got them"]
     elseif k == "zerg" then
         -- "Seven minutes, no flag out" / "9 fights" / "3 of ours fell, 5 of theirs"
         local minutes = math.max(1, math.floor(((s.to or 0) - (s.from or 0)) / 60 + 0.5))
@@ -151,41 +157,35 @@ function Text.StoryStrip(s, story)
         w.graphite = Fallen(s.ours or 0, s.theirs or 0)
     elseif k == "acquaintance" then
         -- "Koko, beside you"
-        w.head = Fmt(L["%1$s, beside you"], name)
+        w.head = Fmt(L["%1$s, beside me"], name)
     elseif k == "evening" then
-        -- "Hesk, again" / "your third match against them tonight"
         w.head = Fmt(L["%1$s, again"], name)
-        local nth = Format.Nth(s.count or 3, Format.NTH_MATCH)
-        if s.side == "with" then
-            w.print = Fmt(L["your %s match with them tonight"], nth)
-        else
-            w.print = Fmt(L["your %s match against them tonight"], nth)
-        end
+        w.print = ns.Plural(s.count, L["They were in %s of my matches|They were in %s of my matches##plural"], Said(s.count))
     elseif k == "duel" then
         -- "You against Aldous" / "25 s" / "you won"
-        w.head = name and Fmt(L["You against %1$s"], name) or L["You against one of theirs"]
+        w.head = name and Fmt(L["I fought %1$s"], name) or L["I fought one of theirs"]
         w.print = Secs(s.secs)
-        if s.won == true then w.graphite = L["you won##duel"] elseif s.won == false then w.graphite = L["you fell##duel"] end
+        if s.won == true then w.graphite = L["I won##duel"] elseif s.won == false then w.graphite = L["I fell##duel"] end
     elseif k == "revenge" then
         -- "Halvard killed Feivel" / "You killed Feivel" / "who had killed you twice"
         if s.by == true then
-            w.head = Fmt(L["You killed %1$s"], name)
+            w.head = Fmt(L["I killed %1$s"], name)
         else
             local by = type(s.by) == "string" and s.by:match("^(%S+)") or nil
             w.head = by and Fmt(L["%1$s killed %2$s"], by, name) or Fmt(L["One of ours killed %1$s"], name)
         end
-        w.graphite = Fmt(L["who had killed you %s"], Times(s.times or 1))
+        w.graphite = Fmt(L["who had killed me %s"], Times(s.times or 1))
     elseif k == "person" then
         -- "Brannoc, with you" / "Brannoc, against you"
-        w.head = s.side == "against" and Fmt(L["%1$s, against you"], name) or Fmt(L["%1$s, with you"], name)
+        w.head = s.side == "against" and Fmt(L["%1$s, against me"], name) or Fmt(L["%1$s, with me"], name)
     elseif k == "carry" then
         -- "You carried their flag" / "You carried their flag home" / "26 s"
-        w.head = s.home and L["You carried their flag home"] or L["You carried their flag"]
+        w.head = s.home and L["I carried their flag home"] or L["I carried their flag"]
         w.print = Secs(s.secs)
     elseif k == "return" then
         -- "You killed Hesk and brought our flag back" / "5:34"
-        w.head = (s.killed and name) and Fmt(L["You killed %1$s and brought our flag back"], name)
-            or L["You brought our flag back"]
+        w.head = (s.killed and name) and Fmt(L["I killed %1$s and brought our flag back"], name)
+            or L["I brought our flag back"]
         w.print = Text.StoryClock(s.t)
     elseif k == "outnumbered" then
         -- "Two against four" / "17 s"
@@ -193,12 +193,12 @@ function Text.StoryStrip(s, story)
         w.print = Secs(s.secs)
     elseif k == "escort" then
         -- "You ran with Brannoc" / "35 s" / "the flag came home"
-        w.head = name and Fmt(L["You ran with %1$s"], name) or L["You ran with our flag carrier"]
+        w.head = name and Fmt(L["I ran with %1$s"], name) or L["I ran with our flag carrier"]
         w.print = Secs(s.secs)
         if s.home then w.graphite = L["the flag came home"] end
     elseif k == "together" then
         -- "You and Koko fell" / "five seconds apart"
-        w.head = name and Fmt(L["You and %1$s fell"], name) or L["You and one of ours fell"]
+        w.head = name and Fmt(L["%1$s and I fell"], name) or L["One of ours fell with me"]
         local apart = math.floor((s.apart or 0) + 0.5)
         if apart < 1 then
             w.print = L["in the same second"]
@@ -215,7 +215,7 @@ end
 -- once", "you never fell".
 function Text.StoryFoot(story)
     local n = #(story.mine or {})
-    if n == 0 then return L["you never fell"] end
+    if n == 0 then return L["I never fell"] end
     local by, top, most = {}, nil, 0
     for _, d in ipairs(story.mine) do
         if d.killer then
@@ -225,10 +225,78 @@ function Text.StoryFoot(story)
     end
     if top and most >= 2 then
         local who = top:match("^(%S+)")
-        if most == n and n == 2 then return Fmt(L["you fell twice, both times to %s"], who) end
-        if most == n then return Fmt(L["you fell %1$s, every time to %2$s"], Times(n), who) end
-        return ns.Plural(most, L["you fell %1$s, %2$s of them to %3$s|you fell %1$s, %2$s of them to %3$s##plural"],
+        if most == n and n == 2 then return Fmt(L["I fell twice, both times to %s"], who) end
+        if most == n then return Fmt(L["I fell %1$s, every time to %2$s"], Times(n), who) end
+        return ns.Plural(most, L["I fell %1$s, %2$s of them to %3$s|I fell %1$s, %2$s of them to %3$s##plural"],
             Times(n), Said(most), who)
     end
-    return Fmt(L["you fell %s"], Times(n))
+    return Fmt(L["I fell %s"], Times(n))
+end
+
+-- A personal objective can lead the reading page and the match itself.
+local function PersonalObjectives(board, before)
+    local capture, recovery
+    for _, carry in ipairs(board.carries or {}) do
+        if carry.by == "0" and carry.to < before then
+            if carry.side == "us" and carry.ends == "captured" then
+                capture = capture or carry
+            elseif carry.side == "them" and carry.ends == "returned" then
+                recovery = recovery or carry
+            end
+        end
+    end
+    return capture, recovery
+end
+
+local function BetweenObjectives(board, from, to)
+    local otherCapture, ourCapture
+    for _, cap in ipairs(board.caps or {}) do
+        if from < cap.t and cap.t < to then
+            if cap.side == "them" then otherCapture = true else ourCapture = true end
+        end
+    end
+    return otherCapture, ourCapture
+end
+
+function Text.MatchTurningPoint(match, through)
+    if not match or type(match.startedAt) ~= "number" or (match.faction ~= 0 and match.faction ~= 1) then return end
+    local board = ns.MatchStory.Build(match)
+    if not board then return end
+    local gates = match.startedAt + board.t0
+    local capture, recovery = PersonalObjectives(board, through and through - gates or math.huge)
+    if not (capture or recovery) then return end
+    local broughtHome, returned = L["I brought the enemy flag home."], L["I brought our flag back."]
+    local paragraph = {}
+    local objectiveFields = { "map", "flags", "faction", "startedAt", "t0", "completeAt", "endedAt", "duration" }
+    local function Add(words, predicate, at, fields)
+        local claim = at and Text.Narrative.Claim(predicate, "recorded-match-sequence", at, words,
+            { { record = match, fields = fields } }, { match = match.id })
+        paragraph[#paragraph + 1] = { text = words, claims = claim and { claim } }
+    end
+    local function Objective(words, predicate, carry)
+        Add(words, predicate, gates + carry.to, objectiveFields)
+    end
+    if capture and recovery and recovery.to < capture.to then
+        local otherCapture, ourCapture = BetweenObjectives(board, recovery.to, capture.to)
+        if otherCapture then
+            Objective(returned, "battleground.returned-flag", recovery)
+            Objective(L["The other side captured it before I brought theirs home."],
+                "battleground.opposing-capture-before-player", capture)
+        elseif ourCapture then
+            Objective(returned, "battleground.returned-flag", recovery)
+            Objective(broughtHome, "battleground.captured-flag", capture)
+        else
+            Objective(L["I brought our flag back, then carried theirs home."], "battleground.return-and-capture", capture)
+        end
+    else
+        if capture then Objective(broughtHome, "battleground.captured-flag", capture) end
+        if recovery then Objective(returned, "battleground.returned-flag", recovery) end
+    end
+    local endedAt = match.completeAt or match.endedAt
+    if (match.winner == 0 or match.winner == 1) and (not through or endedAt and endedAt < through) then
+        local words = ns.Matches.Won(match) and L["My side won the match."] or L["My side lost the match."]
+        Add(words, "battleground.result", endedAt, { "winner", "faction", "completeAt", "endedAt" })
+    end
+    local lines, claims = Text.Narrative.Write({ paragraph })
+    return lines[1], match.startedAt, claims[1]
 end

@@ -203,7 +203,7 @@ Section("HNT-10: Show hints, and Show hints again")
 
 ns.UI.ShowSettings("interface")
 local P = ns.UI.SettingsPage()
-Eq(P.showHints.parent, P.panes.interface, "Show hints is not on the Interface page")
+Eq(P.showHints.parent, P.panes.interface.scrollContent, "Show hints is not on the Interface page")
 Check(P.showHints.hint and P.showHints.hint:GetText():find("Applies to every character.", 1, true),
     "the account setting does not say so")
 Check(P.showHints:GetChecked(), "Show hints not ticked to begin with")
@@ -216,7 +216,7 @@ P.showHints:Click()
 Eq(ns.Setting("showHints"), true, "the switch did not turn it on again")
 
 S.seen["custom-events"], S.seen["remember-bind"], S.lastShown = 1, 2, S.played
-Eq(P.hintsAgain.parent, P.panes.interface, "Show hints again is not on the Interface page")
+Eq(P.hintsAgain.parent, P.panes.interface.scrollContent, "Show hints again is not on the Interface page")
 P.hintsAgain:Click()
 Check(next(S.seen) == nil, "the hints seen were kept")
 Eq(S.lastShown, nil, "the cooldown was kept")

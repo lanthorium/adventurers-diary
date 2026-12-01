@@ -30,7 +30,10 @@ local function Completed()
     local Q = C_QuestLog
     local Is = Q and Q.IsQuestFlaggedCompleted or IsQuestFlaggedCompleted
     if not Is then return nil end
-    return function(questID) return ns.Plain(Is(questID)) == true end
+    return function(questID)
+        local ok, done = pcall(Is, questID)
+        if ok then return ns.Plain(done) end
+    end
 end
 
 -- A chain's first quest taken is kept, for where it began.
@@ -44,8 +47,15 @@ ns.On("SD_QUEST_TURNED_IN", function(_, questID)
     local j = ns.Journey.Kept()
     if not j or not QuestFinales.CHAINS[questID] then return end
     local Q = C_QuestLog
-    local title = Q and Q.GetTitleForQuestID and ns.Plain(Q.GetTitleForQuestID(questID))
+    local title
+    if Q and Q.GetTitleForQuestID then
+        local ok, value = pcall(Q.GetTitleForQuestID, questID)
+        if ok then title = ns.Plain(value) end
+    end
     local finale = QuestFinales.Add(j, questID, { t = ns.Now(), level = Level(),
         title = type(title) == "string" and title ~= "" and title or nil, Done = Completed() })
-    if finale then ns.Debug("chain finale: %s, %d quests", tostring(finale.title), finale.n) end
+    if finale then
+        ns.Debug("chain finale: %s", tostring(finale.title))
+        QuestFinales.FinalizeChapter(finale)
+    end
 end)

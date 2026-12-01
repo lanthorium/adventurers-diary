@@ -44,10 +44,12 @@ local function Record(kind, text, sender, guid, lineID)
         return
     end
 
+    text = ns.Plain(text)
     local first, surname = ns.NormalizeName(sender)
     ns.Characters.Observe(guid, { first = first, surname = surname })
 
-    ns.Interactions.Add(guid, kind, { excerpt = text })
+    ns.Interactions.Add(guid, kind, { excerpt = text,
+        readableContact = first ~= nil and type(text) == "string" and text ~= "" })
 
     if kind == "whisper_in" then
         ns.Recent.Set("whisper", guid)

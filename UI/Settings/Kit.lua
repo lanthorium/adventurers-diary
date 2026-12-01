@@ -10,7 +10,7 @@ local addonName, ns = ...
 local Style = ns.Style
 local FONT = Style.FONT
 local INK = Style.INK
-local BOOK = ns.UI.Journal.BOOK
+local CONTENT = ns.UI.Journal.CONTENT
 local SettingsUI = ns.UI.Settings
 
 local INDENT = 20               -- a setting that depends on the one above it
@@ -19,6 +19,8 @@ local SCALE_W, READING_W = 170, 38  -- a slider's scale, and what it reads, on t
 local CHOICE_GAP = 12            -- between a choice's sentence and what is chosen
 local SECTION_GAP = 14
 local HINT_GAP = 2               -- between a slider's row and its hint, as a switch's
+local BODY_TOP = 48
+local SCROLL_GUTTER, SCROLLBAR_GAP, WHEEL_STEP = 8, 2, 54
 
 --------------------------------------------------------------------------
 -- Laying out a column
@@ -32,6 +34,7 @@ local function Column(parent, x, y, width)
 
     function column:Place(widget, height, indent, gap)
         widget:SetPoint("TOPLEFT", self.parent, "TOPLEFT", self.x + (indent or 0), self.y)
+        if self.bounds then self.bounds[widget] = { top = -self.y, bottom = -self.y + height } end
         self.y = self.y - height - (gap or 6)
         return widget
     end
@@ -88,14 +91,15 @@ local function Column(parent, x, y, width)
 
         row.label = Style.Text(row, FONT.body)
         row.label:SetPoint("TOPLEFT")
-        row.label:SetWidth(self.width - FIELD_W - UNIT_W - 8)
         row.label:SetText(text)
-
-        row.box = Style.NumberField(row, FIELD_W, min, max, get, set)
-        row.box:SetPoint("TOPRIGHT", row, "TOPRIGHT", -UNIT_W, 1)
 
         row.unit = Style.Text(row, FONT.body)
         row.unit:SetText(unit)
+        local unitWidth = math.max(UNIT_W, row.unit:GetStringWidth() + 6)
+        row.label:SetWidth(self.width - FIELD_W - unitWidth - 8)
+
+        row.box = Style.NumberField(row, FIELD_W, min, max, get, set)
+        row.box:SetPoint("TOPRIGHT", row, "TOPRIGHT", -unitWidth, 1)
         row.unit:SetPoint("LEFT", row.box, "RIGHT", 6, 0)
 
         local height = math.max(18, row.label:GetStringHeight())
@@ -212,6 +216,89 @@ local function Saved() return ns.db.settings end
 -- Right page: one pane per section
 --------------------------------------------------------------------------
 
+local function ScrollColumn(pane)
+    local top = BODY_TOP - SCROLL_GUTTER
+    local barWidth = ns.UI.SCROLLBAR_WIDTH
+    local width = pane:GetWidth() + SCROLL_GUTTER - barWidth - SCROLLBAR_GAP
+    local height = pane:GetHeight() - top
+    local scroll = CreateFrame("ScrollFrame", nil, pane)
+    scroll:SetPoint("TOPLEFT", pane, "TOPLEFT", -SCROLL_GUTTER, -top)
+    scroll:SetSize(width, height)
+
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetPoint("TOPLEFT")
+    content:SetSize(width, height)
+    scroll:SetScrollChild(content)
+
+    local bar = CreateFrame("Slider", nil, pane)
+    bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", SCROLLBAR_GAP, 0)
+    bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", SCROLLBAR_GAP, 0)
+    bar:SetWidth(barWidth)
+    bar:SetOrientation("VERTICAL")
+    bar:SetFrameLevel(scroll:GetFrameLevel() + 1)
+    bar:EnableMouse(true)
+    local _, _, paint = ns.UI.BookScrollbar(bar)
+    pane.paintScrollbar = paint
+
+    bar:SetScript("OnValueChanged", function(_, value) scroll:SetVerticalScroll(value) end)
+    local function Wheel(_, delta)
+        bar:SetValue(bar:GetValue() - delta * WHEEL_STEP)
+    end
+
+    -- A switch, link or slider may take the mouse before the viewport does.
+    local function BindWheel(frame)
+        for _, child in ipairs({ frame:GetChildren() }) do
+            if not child:GetScript("OnMouseWheel") then
+                child:EnableMouseWheel(true)
+                child:SetScript("OnMouseWheel", Wheel)
+            end
+            BindWheel(child)
+        end
+    end
+
+    local column = Column(content, SCROLL_GUTTER, -SCROLL_GUTTER, width - 2 * SCROLL_GUTTER)
+    column.bounds = {}
+
+    function column:Restart()
+        self.y, self.first, self.group = -SCROLL_GUTTER, true, nil
+        wipe(self.bounds)
+    end
+
+    function column:Finish()
+        local contentHeight = math.max(height, -self.y)
+        local range = contentHeight - height
+        local offset = math.min(bar:GetValue() or 0, range)
+        content:SetHeight(contentHeight)
+        scroll:UpdateScrollChildRect()
+        bar:SetMinMaxValues(0, range)
+        bar:SetValue(offset)
+        scroll:SetVerticalScroll(bar:GetValue())
+        bar:SetShown(range > 0)
+        if range == 0 then return end
+        for _, frame in ipairs({ scroll, bar }) do
+            frame:EnableMouseWheel(true)
+            frame:SetScript("OnMouseWheel", Wheel)
+        end
+        BindWheel(content)
+    end
+
+    pane.scrollContent = content
+    function pane:Reveal(widget, first, last)
+        local bounds = column.bounds[widget]
+        if not bounds then return end
+        local offset = bar:GetValue()
+        local top = first and 0 or bounds.top - SCROLL_GUTTER
+        local bottom = last and content:GetHeight() or bounds.bottom + SCROLL_GUTTER
+        if top < offset then
+            bar:SetValue(top)
+        elseif bottom > offset + height then
+            bar:SetValue(math.min(top, bottom - height))
+        end
+    end
+
+    return column
+end
+
 -- A pane on the right page, headed with the section's name in capitals and
 -- what it covers beside it, as the Recently nearby page heads a day. A
 -- subpage's name is a size smaller, as its row is on the left.
@@ -219,8 +306,8 @@ local function Saved() return ns.db.settings end
 local function Pane(s)
     local page = SettingsUI.page
     local pane = CreateFrame("Frame", nil, page)
-    pane:SetPoint("TOPLEFT", BOOK.RIGHT_X, -BOOK.TOP)
-    pane:SetSize(BOOK.RIGHT_W, BOOK.RIGHT_H)
+    pane:SetPoint("TOPLEFT", CONTENT.RIGHT_X, -CONTENT.TOP)
+    pane:SetSize(CONTENT.RIGHT_W, CONTENT.FOOT - CONTENT.TOP)
     page.panes[s.key] = pane
 
     pane.title = Style.Text(pane, s.parent and FONT.titleSmall or FONT.title)
@@ -232,7 +319,7 @@ local function Pane(s)
     pane.about:SetPoint("BOTTOMLEFT", pane.title, "BOTTOMRIGHT", 10, 5)
     pane.about:SetText(s.about or "")
 
-    return pane, Column(pane, 0, -48, BOOK.RIGHT_W)
+    return pane, s.scroll and ScrollColumn(pane) or Column(pane, 0, -BODY_TOP, pane:GetWidth())
 end
 
 -- A setting from the saved table, in column `c`, refreshed with the page.

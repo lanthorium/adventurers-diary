@@ -757,19 +757,7 @@ function ns.UI.LooseSheet(parent, W, H, opts)
             measure:Hide()
             measures[font] = measure
         end
-        local lines, line = {}, ""
-        for word in text:gmatch("%S+") do
-            local try = line == "" and word or (line .. " " .. word)
-            measure:SetText(try)
-            if line ~= "" and Width(measure) > width then
-                lines[#lines + 1] = line
-                line = word
-            else
-                line = try
-            end
-        end
-        if line ~= "" then lines[#lines + 1] = line end
-        return lines
+        return Style.WrapLines(measure, text, width)
     end
 
     ----------------------------------------------------------------------
@@ -864,7 +852,7 @@ function ns.UI.LooseSheet(parent, W, H, opts)
         end
     end
 
-    function K.Lay()
+    function K.Lay(printOnPage)
         view.flat = ns.Setting("flatSheets") == true
         view.bends = view.canBend and not view.flat and not opts.glued
         S:ClearAllPoints()
@@ -879,7 +867,16 @@ function ns.UI.LooseSheet(parent, W, H, opts)
         else
             S:SetPoint("CENTER", view, "CENTER", view.dx or 0, view.dy or 0)
         end
-        LayPaper()
+        if printOnPage then
+            -- The atlas uses the mount to position and clip its map ink.
+            -- Expose the book's own paper around the printed map.
+            for _, pool in ipairs({ inkPool, paperPool, grainPool }) do
+                pool:Begin()
+                pool:Finish()
+            end
+        else
+            LayPaper()
+        end
     end
 
     ----------------------------------------------------------------------

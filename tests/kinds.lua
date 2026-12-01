@@ -47,12 +47,14 @@ local Recap, Plate = ns.JourneyRecap, ns.UI.JourneyPlate
 local orders = {}
 for _, kind in ipairs(Sorted(Recap.MOMENTS)) do
     local spec = Recap.MOMENTS[kind]
-    Check(type(Recap.RANK[kind]) == "number", kind .. " has no rank")
     Check(spec.entry ~= nil, kind .. " gathers into no entry field")
     Check(spec.gather ~= nil or (spec.list ~= nil and ns.Journey.LISTS[spec.list] ~= nil),
         kind .. " gathers from a list nobody registered")
-    Check(spec.moment ~= nil or spec.field ~= nil, kind .. " puts its record in no field of the moment")
-    Check(Plate.MARKS[kind] ~= nil, kind .. " has no mark on the plates")
+    if not spec.readingOnly then
+        Check(type(Recap.RANK[kind]) == "number", kind .. " has no rank")
+        Check(spec.moment ~= nil or spec.field ~= nil, kind .. " puts its record in no field of the moment")
+        Check(Plate.MARKS[kind] ~= nil, kind .. " has no mark on the plates")
+    end
     Check(not orders[spec.order], kind .. " shares its order with " .. tostring(orders[spec.order]))
     orders[spec.order or 0] = kind
 end

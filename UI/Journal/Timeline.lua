@@ -1,6 +1,6 @@
 -- The profile's timeline (JNL-2, TLN-3 to TLN-7): ns.Timeline's items laid
 -- out as page lines, and the rows that draw them -- a day's label on a
--- taped strip, episodes with their details line, dungeon runs on a taped
+-- taped strip, shared stories with their own details, dungeon runs on a taped
 -- card, your notes on small slips, and the ink bracket an episode hangs
 -- off: drawn when open, dashed when folded. Every other row stays a quiet
 -- line of ink straight on the page (the person-page proposal, variant A:
@@ -8,8 +8,8 @@
 -- puts its own line above them (`clippings`: the plate, the facts and
 -- your note, UI/Journal/Clippings.lua), which scrolls with the timeline.
 --
--- The words are UI/Words/Timeline.lua's. The profile (UI/Journal/Profile.lua)
--- owns the list and fills it, through the three functions at the end.
+-- StoryText writes the accounts; TimelineText writes the supporting ledger.
+-- The profile owns the list and fills it.
 
 local addonName, ns = ...
 
@@ -20,6 +20,7 @@ local Style = ns.Style
 local FONT = Style.FONT
 local INK = Style.INK
 local J = ns.UI.Journal
+local ItemLinks = ns.UI.JourneyText.ItemLinks
 
 -- The ink bracket an episode's rows hang off, down the margin under the
 -- episode's own icon: how dark the stroke is, how much that varies from line
@@ -89,6 +90,17 @@ local function Openable(item)
     return IsEpisode(item) and item.hidden > 0 and item.kind ~= "visit" and item.kind ~= "match"
 end
 
+local function EpisodeKey(item)
+    return item.key or item.row
+end
+
+local function ToggleEpisode(item)
+    local key = EpisodeKey(item)
+    openEpisodes[key] = not openEpisodes[key] or nil
+    GameTooltip:Hide()
+    ns.UI.RefreshTimeline()
+end
+
 -- Opens a match's page on Your Diary's right page, where the page's own
 -- file offers it (UI/Journey/, looked up when clicked: it loads later,
 -- and may not be there yet). True when it did.
@@ -99,15 +111,35 @@ local function CanOpenMatch(match)
 end
 J.CanOpenMatch = CanOpenMatch
 
-local function OpenMatch(match)
+local function OpenMatch(match, item)
     if not CanOpenMatch(match) then return false end
     local YD = ns.UI.YourDiary
+    local profile = J.journal and J.journal.profile
+    local anchor = item and ns.Timeline.Anchor and ns.Timeline.Anchor(item)
+    if profile and J.selected and anchor then
+        J.matchStoryReturn = { match = match.id, guid = J.selected, anchor = anchor, position = profile.timeline.pos }
+    end
     -- The book turns to Your Diary first: the match's page is drawn there.
     ns.UI.SetJournalView("journey")
     YD.OpenMatch(match.id)
     return true
 end
 J.OpenMatch = OpenMatch
+
+function J.MatchStoryReturn(id)
+    local origin = J.matchStoryReturn
+    return origin and origin.match == id and ns.Diary.IsDiary(origin.guid) and origin or nil
+end
+
+function J.ReturnToSharedStory(id)
+    local origin = J.MatchStoryReturn(id)
+    if not origin then return false end
+    J.matchStoryReturn = nil
+    ns.UI.SetJournalView("people")
+    if J.selected ~= origin.guid then ns.UI.SelectPerson(origin.guid) end
+    J.RevealSharedStory(origin.anchor, origin.position, true)
+    return true
+end
 
 -- What a click on a visit's card does, for its tooltip: lays the run's map
 -- out, or, with that run out already, puts it away.
@@ -158,11 +190,11 @@ local function There(list)
     end
 end
 
-local function TimelineLines(items, guid)
+local function TimelineLines(items, guid, links)
     local lines, lastDay, days = {}, nil, 0
     local now = ns.Now()
 
-    local function Add(item)
+    local function Add(item, ledger, link)
         if not item.depth then
             local day = date("%Y-%m-%d", item.time)
             if day ~= lastDay then
@@ -170,6 +202,13 @@ local function TimelineLines(items, guid)
                 lines[#lines + 1] = { header = DayLabel(item.time, now), day = days, height = DAY.height }
                 lastDay = day
             end
+        end
+
+        if link then
+            lines[#lines + 1] = { item = item, when = Format.Clock(item.time),
+                text = item.text, font = FONT.body, actionKey = "chapter", uncut = true,
+                action = function() J.FollowPersonEntry(item) end }
+            return
         end
 
         -- TLN-4: a visit stands apart, with space above and below.
@@ -182,15 +221,20 @@ local function TimelineLines(items, guid)
         end
 
         local when, text, sub, icon, story = ns.UI.DescribeItem(item, guid)
+        local prose = not ledger and ns.UI.StoryText and ns.UI.StoryText.For(item, guid)
+        local anchor = prose and ns.Timeline.Anchor and ns.Timeline.Anchor(item)
+        local expandable = prose and EpisodeKey(item)
+            and (anchor or sub or item.row or #(prose.details or {}) > 0 or #(item.all or {}) > 0)
+        local isOpen = (expandable or Openable(item)) and openEpisodes[EpisodeKey(item)]
+        local isFolded = false
+        if not prose then isFolded = Openable(item) and not isOpen end
         local font = FONT.body
         if IsEpisode(item) then font = FONT.strong end
         if item.kind == "added" or item.kind == "around" or item.kind == "first" then font = FONT.faded end
         if item.kind == "note" then font = FONT.noteWritten end
 
         local full = story or (sub and (text .. "\n" .. sub) or text)
-        local isOpen = Openable(item) and openEpisodes[item.key]
-        local isFolded = Openable(item) and not isOpen
-        if Openable(item) then
+        if not prose and Openable(item) then
             full = full .. "\n" .. (isOpen and L["Click to fold it up again."]
                 or Fmt(L["Click to show all %d."], #item.all))
         elseif isVisit then
@@ -206,47 +250,84 @@ local function TimelineLines(items, guid)
         -- than an icon's, so what hangs under it goes a level further too.
         local inset = isVisit and 1 or 0
         local function Bracket()
-            if not (isOpen or isFolded) then return nil end
+            if prose or not (isOpen or isFolded) then return nil end
             inked = inked + 1
             return { depth = depth, dashed = isFolded or nil,
                 x = isVisit and (IconLeft(depth) + VISIT.padX + VISIT.medallion / 2) or nil,
                 alpha = BRACKET.ink + (Style.Noise(item.time + inked) - 0.5) * BRACKET.wobble }
         end
 
+        local function Action(name, label, press, depth)
+            lines[#lines + 1] = { item = item, actionKey = name, action = press, text = label,
+                depth = depth or item.depth, font = FONT.body, uncut = true }
+        end
+        local function StoryLine(words, depth, font, key)
+            local records = {}
+            if item.row then records[item.row] = true end
+            if item.visit then records[item.visit] = true end
+            for _, child in ipairs(item.all or {}) do
+                if child.row then records[child.row] = true end
+            end
+            local linked, items = ItemLinks.Render(words, records)
+            return { item = item, text = words, linked = linked, itemLinks = items, linkKey = key,
+                font = font, depth = depth, uncut = true }
+        end
+
         -- Where the episode's own line is; anything hung under it follows.
         local head
+        if prose and not isVisit and item.kind ~= "match" then
+            lines[#lines + 1] = { item = item, storyHead = true, when = when, text = prose.title, icon = icon,
+                font = FONT.strong, depth = item.depth, uncut = true }
+        end
         if isVisit then
             -- One tall entry; the details it leaves out are in the tooltip.
             local visit = item.visit
             local aside = Format.Duration(item.seconds)
             if visit.difficulty and visit.difficulty ~= "Normal" then aside = Fmt(L["%1$s, %2$s"], aside, visit.difficulty) end
-            local losses = {}
-            if (visit.deaths or 0) > 0 then losses[#losses + 1] = ns.Plural(visit.deaths, L["%d death|%d deaths##plural"]) end
-            local wipes = ns.DungeonRun.Wipes(visit)
-            if wipes > 0 then losses[#losses + 1] = ns.Plural(wipes, L["%d wipe|%d wipes##plural"]) end
+            local deaths = visit.deaths or 0
             lines[#lines + 1] = { item = item, when = when, text = visit.name or L["An instance"],
                 font = FONT.runTitle, depth = item.depth, full = full, height = VISIT.height,
-                visit = { visit = visit, aside = aside, losses = ns.UI.TimelineText.Join(losses),
+                visit = { visit = visit, aside = aside, losses = deaths > 0 and ns.Plural(deaths, L["%d death|%d deaths##plural"]) or "",
                     members = OtherMembers(visit, guid) } }
             sub = nil
             head = #lines
             -- Its own lines start as far under the plate as the line above
             -- ends over it. A visit never folds, so they hang on no bracket.
             local under = isOpen and item.all or item.lines
-            if #under > 0 or (item.notes and #item.notes > 0) then
+            if not prose and (#under > 0 or (item.notes and #item.notes > 0)) then
                 lines[#lines + 1] = { item = item, height = VISIT.above, bracket = Bracket() }
             end
-        else
+        elseif not prose or item.kind == "match" then
             lines[#lines + 1] = { item = item, when = when, text = text, icon = icon, font = font,
                 depth = item.depth, full = full, note = item.note, slip = item.kind == "note" or nil,
                 match = item.match }
             head = #lines
         end
+        if prose then
+            local storyFont = ns.Setting("largeStoryText") and Style.FontVariant(FONT.reading, 18) or FONT.reading
+            -- A specialist card already names the place. Let it be the
+            -- title and keep the story immediately below it.
+            local line = StoryLine(prose.passage, item.depth, storyFont, "passage")
+            line.passage = true
+            lines[#lines + 1] = line
+            local earlier = prose.previous or prose.earlier
+            if earlier and earlier.anchor then
+                local label = prose.previous and L["Read the earlier attempt"] or L["Read the earlier entry"]
+                Action("earlier", label, function() J.RevealSharedStory(earlier.anchor, nil, prose.previous ~= nil) end)
+            end
+            local anchor = ns.Timeline.Anchor(item)
+            local at = item.time
+            local journey = ns.Journey.Mine()
+            if anchor and at and journey and ns.Journey.At(journey, at)
+                and anchor.me == ns.ownGUID then
+                Action("chapter", L["Read in Your Diary"], function() ns.UI.YourDiary.FromPersonStory(at, anchor) end)
+            end
+        end
         local function Details()
             lines[#lines + 1] = { item = item, text = sub, font = FONT.small, depth = item.depth,
                 full = full, bracket = Bracket() }
         end
-        if sub and not (isOpen or isFolded) then Details() end
+        if sub and not prose and not (isOpen or isFolded) then Details() end
         -- TLN-10: what the user wrote during the run, part of its own
         -- description, so it shows folded or open. With its icon, like a note
         -- of its own, one level in, clear of the bracket under the run's.
@@ -256,7 +337,48 @@ local function TimelineLines(items, guid)
                 depth = depth + 1 + inset, full = noteFull, note = note, bracket = Bracket(), slip = true }
         end
 
-        if isOpen or isFolded then
+        if prose then
+            local shared = item.visit or item.match
+            local ref = prose.encounterRef or (shared and ((item.visit and "run:" or "match:") .. shared.id))
+            local owner = prose.owner or (anchor and anchor.me) or (shared and shared.me)
+            if ref and owner then
+                local encounter = { ref = ref, at = prose.encounterAt or (shared and shared.startedAt) or item.time,
+                    mapID = (shared and shared.mapID) or (anchor and anchor.mapID) }
+                local note = ns.JournalMemories.GetEncounterNote(owner, ref)
+                if note then
+                    lines[#lines + 1] = { item = item, text = L["Your note"] .. "\n" .. note.note:gsub("|", "||"),
+                        font = FONT.noteWritten, depth = depth + 1, uncut = true }
+                end
+                if owner == ns.ownGUID and not ns.dbReadOnly then
+                    Action("encounter-note", note and L["Edit note"] or L["Add note"], function()
+                        ns.UI.YourDiary.WriteEncounterNote(owner, encounter, ns.UI.RefreshJournal)
+                    end, depth + 1)
+                end
+            end
+            if expandable then
+                Action("details", isOpen and L["Hide details"] or L["Show details"], function() ToggleEpisode(item) end)
+            end
+            if isOpen then
+                for i, detail in ipairs(prose.details or {}) do
+                    lines[#lines + 1] = StoryLine(detail, depth + 1, FONT.small, "detail:" .. i)
+                end
+                if item.row then
+                    lines[#lines + 1] = { item = item, text = text, full = full, icon = icon,
+                        font = FONT.body, depth = depth + 1 }
+                end
+                if sub then Details() end
+                if anchor then
+                    Action("write", L["Add a note"], function() J.WriteSharedNote(anchor) end, depth + 1)
+                end
+            end
+            local inside = isOpen and item.all or item.lines
+            There(inside or {})
+            for _, child in ipairs(inside or {}) do
+                local specialist = child.kind == "visit" or child.kind == "match"
+                if isOpen or specialist then Add(child, not specialist) end
+            end
+            lines[#lines + 1] = { height = BRACKET.below }
+        elseif isOpen or isFolded then
             local inside, shown = isOpen and item.all or item.lines, when
             There(inside)
             for i = 1, #inside do
@@ -295,9 +417,29 @@ local function TimelineLines(items, guid)
         end
     end
 
-    for i = 1, #items do Add(items[i]) end
+    links = links or {}
+    local nextLink = 1
+    for _, item in ipairs(items) do
+        while links[nextLink] and links[nextLink].time >= item.time do
+            Add(links[nextLink], nil, true)
+            nextLink = nextLink + 1
+        end
+        Add(item)
+    end
+    for i = nextLink, #links do Add(links[i], nil, true) end
 
     return lines
+end
+
+function J.OpenSharedStoryBranch(items, anchor)
+    for _, item in ipairs(items or {}) do
+        if ns.Timeline.SameAnchor(ns.Timeline.Anchor(item), anchor) then return true end
+        if item.all and J.OpenSharedStoryBranch(item.all, anchor) then
+            local key = EpisodeKey(item)
+            if key then openEpisodes[key] = true end
+            return true
+        end
+    end
 end
 
 -- A visit's duration, then its deaths and wipes, under its name.
@@ -420,7 +562,7 @@ local function FitTimelineLines(lines, list)
             end
         elseif line.text and not line.height then
             local width = rowW - 2 - TextLeft(line)
-            local extra, single = Wrapped(list, line.font, line.text, width, line.maxLines or WRAP_LINES)
+            local extra, single = Wrapped(list, line.font, line.text, width, line.uncut and 0 or WRAP_LINES)
             if extra > 0 then
                 line.height, line.top = ROW_H + extra, (ROW_H - single) / 2
             end
@@ -474,6 +616,17 @@ end
 local function BuildTimelineRow(list)
     local row = CreateFrame("Frame", nil, list)
     row:EnableMouse(true)
+    if row.SetHyperlinksEnabled then row:SetHyperlinksEnabled(true) end
+    local function ShowItem(self, link)
+        for _, item in ipairs(self.diaryItems or {}) do
+            if link == "sditem:" .. item.payload then return ItemLinks.Show(self, item) end
+        end
+    end
+    row:SetScript("OnHyperlinkEnter", ShowItem)
+    row:SetScript("OnHyperlinkClick", ShowItem)
+    row:SetScript("OnHyperlinkLeave", ItemLinks.Hide)
+    row:HookScript("OnLeave", ItemLinks.Hide)
+    row:HookScript("OnHide", ItemLinks.Hide)
 
     row.when = Style.Text(row, FONT.small)
     row.when:SetPoint("LEFT", row, "TOPLEFT", 0, -ROW_H / 2)
@@ -484,7 +637,12 @@ local function BuildTimelineRow(list)
 
     row.text = Style.Text(row, FONT.body)
     row.text:SetWordWrap(true)
+    row.text:SetNonSpaceWrap(true)
     row.text:SetSpacing(LEADING)
+    row.actionRule = row:CreateTexture(nil, "ARTWORK")
+    row.actionRule:SetHeight(1)
+    row.actionRule:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -1)
+    row.actionRule:SetColorTexture(Style.ACCENT[1], Style.ACCENT[2], Style.ACCENT[3], Style.HAIRLINE)
 
     -- A day's paraph and its rule; its label's strip is made the first time
     -- a day lands on the row (DayStrip), a note's slip the first time a
@@ -525,6 +683,11 @@ local function BuildTimelineRow(list)
     -- something folded away opens and folds; all its other lines answer,
     -- open or folded, the rows on its bracket too.
     row:SetScript("OnMouseUp", function(self)
+        if self.item and self.item.action then
+            GameTooltip:Hide()
+            self.item.action()
+            return
+        end
         if self.item and self.item.note and J.EditNote then
             GameTooltip:Hide()
             J.EditNote(self.item.note)
@@ -537,16 +700,15 @@ local function BuildTimelineRow(list)
         end
         -- A match's line, or its details: its page on Your Diary.
         local ep = self.item and self.item.item
-        if ep and ep.kind == "match" then
+        if self.item and self.item.match then
             GameTooltip:Hide()
-            OpenMatch(ep.match)
+            OpenMatch(self.item.match, ep)
             return
         end
+        if self.item and (self.item.storyHead or self.item.passage) then return end
         local item = self.item and (self.item.fold or self.item.item)
         if not Openable(item) then return end
-        openEpisodes[item.key] = not openEpisodes[item.key] or nil
-        GameTooltip:Hide()
-        ns.UI.RefreshTimeline()
+        ToggleEpisode(item)
     end)
 
     return row
@@ -738,6 +900,8 @@ local function NoteSlip(row, line)
 end
 
 local function UpdateTimelineRow(row, line)
+    if row.diaryWords ~= line.linked then ItemLinks.Hide(row) end
+    row.diaryItems, row.diaryWords = line.itemLinks, line.linked
     -- The profile's own line: its block of plate, strips and note lies on
     -- this row while it shows (UI/Journal/Clippings.lua).
     if row.clippings and row.clippings ~= line.clippings then
@@ -755,6 +919,7 @@ local function UpdateTimelineRow(row, line)
     if row.slip then row.slip:SetShown(isSlip) end
     row.when:SetShown(not isHeader and not isGap and not isBlock)
     row.text:SetShown(not isHeader and not isGap and not isBlock and not isSlip)
+    row.actionRule:SetShown(line.action ~= nil)
 
     -- The stroke runs down the middle of the episode's icon, through the
     -- whole line; on the last line it stops beside the first line of text
@@ -800,7 +965,12 @@ local function UpdateTimelineRow(row, line)
 
     row.when:SetText(line.when or "")
     row.text:SetFontObject(line.font)
-    row.text:SetText(Style.Inkify(line.text))
+    row.text:SetText(Style.Inkify(line.linked or line.text))
+    if line.action then
+        row.text:SetTextColor(unpack(Style.ACCENT))
+    else
+        row.text:SetTextColor(line.font:GetTextColor())
+    end
     row.full = line.full
 
     if line.visit then
@@ -831,13 +1001,17 @@ local function UpdateTimelineRow(row, line)
     end
 
     row.text:ClearAllPoints()
-    row.text:SetMaxLines(line.maxLines or WRAP_LINES)
+    row.text:SetMaxLines(line.uncut and 0 or WRAP_LINES)
     if line.top then
         row.text:SetPoint("TOPLEFT", row, "TOPLEFT", TextLeft(line), -line.top)
         row.text:SetPoint("TOPRIGHT", row, "TOPRIGHT", -2, -line.top)
     else
         row.text:SetPoint("LEFT", TextLeft(line), 0)
         row.text:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+    end
+    if line.action then
+        row.actionRule:SetWidth(math.min(row.text:GetStringWidth(), row.list:GetWidth() - TextLeft(line)
+            - ns.UI.SCROLLBAR_WIDTH - 4))
     end
 end
 

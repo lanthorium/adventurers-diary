@@ -22,6 +22,155 @@ function Style.Text(parent, font, layer)
     return text
 end
 
+
+-- Read text as visible units with the formatting that spans them. A break
+-- can reopen a colour or link on the next FontString without cutting an
+-- escape, a UTF-8 character, or a combining mark from its base.
+local UTF8 = "[%z\1-\127\194-\244][\128-\191]*"
+local MARKS = {
+    { 0x0300, 0x036f }, { 0x0483, 0x0489 }, { 0x0591, 0x05bd },
+    { 0x05bf, 0x05c7 }, { 0x0610, 0x061a }, { 0x064b, 0x065f },
+    { 0x06d6, 0x06ed }, { 0x1ab0, 0x1aff }, { 0x1dc0, 0x1dff },
+    { 0x20d0, 0x20ff }, { 0x302a, 0x302f }, { 0x3099, 0x309a },
+    { 0xfe00, 0xfe0f }, { 0xfe20, 0xfe2f }, { 0x1f3fb, 0x1f3ff },
+    { 0xe0020, 0xe007f }, { 0xe0100, 0xe01ef },
+}
+
+local function Codepoint(char)
+    local first = char:byte()
+    if #char == 1 then return first end
+    local value = first % (2 ^ (7 - #char))
+    for i = 2, #char do value = value * 64 + char:byte(i) - 128 end
+    return value
+end
+
+local function Mark(code)
+    if code < 0x0300 then return false end
+    for _, range in ipairs(MARKS) do
+        if code >= range[1] and code <= range[2] then return true end
+    end
+    return false
+end
+
+local function Units(text)
+    local units, i, first = {}, 1, 1
+    local color, link, startColor, startLink, previous
+    while i <= #text do
+        local escape = text:sub(i, i) == "|" and text:sub(i, i + 1)
+        local openColor = (escape == "|c" and (text:match("^|c%x%x%x%x%x%x%x%x", i)
+            or text:match("^|cn[%w_]+:", i))) or nil
+        local openLink = escape == "|H" and text:match("^|H[^|]*|h", i)
+        if openColor or openLink then
+            if openColor then color = openColor else link = openLink end
+            i = i + #(openColor or openLink)
+        elseif escape == "|r" or escape == "|h" then
+            if escape == "|r" then color = nil else link = nil end
+            i = i + 2
+            local unit = units[#units]
+            if unit and unit.last + 1 == first and first == i - 2 then
+                unit.last, unit.endColor, unit.endLink = i - 1, color, link
+                first, startColor, startLink = i, color, link
+            end
+        else
+            local inline = (escape == "||" and escape)
+                or (escape == "|T" and text:match("^|T.-|t", i))
+                or (escape == "|A" and text:match("^|A.-|a", i))
+                or (escape == "|K" and text:match("^|K.-|k", i))
+            local char = inline or text:match("^" .. UTF8, i) or text:sub(i, i)
+            local code = not inline and Codepoint(char)
+            local regional = code and code >= 0x1f1e6 and code <= 0x1f1ff
+            local unit = units[#units]
+            i = i + #char
+            if unit and not unit.space and code and (Mark(code) or code == 0x200d or previous == 0x200d
+                or (regional and unit.regional)) then
+                unit.last, unit.endColor, unit.endLink, unit.regional = i - 1, color, link, false
+            else
+                units[#units + 1] = {
+                    first = first, last = i - 1, color = startColor, link = startLink,
+                    endColor = color, endLink = link, regional = regional,
+                    space = char:match("^%s$"), newline = char == "\n",
+                }
+            end
+            first, startColor, startLink, previous = i, color, link, code
+        end
+    end
+    return units
+end
+
+local function TextRange(text, units, first, last)
+    local a, b = units[first], units[last]
+    return (a.color or "") .. (a.link or "") .. text:sub(a.first, b.last)
+        .. (b.endLink and "|h" or "") .. (b.endColor and "|r" or "")
+end
+
+function Style.TextPrefix(text, limit)
+    if limit <= 0 then return "", text ~= "" end
+    local units = Units(text)
+    if #units <= limit then return text, false end
+    return TextRange(text, units, 1, limit), true
+end
+
+-- Append a truncation marker after the longest prefix that fits. The
+-- marker is outside any original hyperlink or colour span.
+function Style.FitText(probe, text, width, suffix)
+    local units = Units(text)
+    local lo, hi, result = 1, #units, suffix
+    while lo <= hi do
+        local mid = math.floor((lo + hi) / 2)
+        local candidate = TextRange(text, units, 1, mid):gsub("%s+$", "") .. suffix
+        probe:SetText(candidate)
+        local measured = probe.GetUnboundedStringWidth and probe:GetUnboundedStringWidth() or probe:GetStringWidth()
+        if measured <= width then
+            result, lo = candidate, mid + 1
+        else
+            hi = mid - 1
+        end
+    end
+    return result
+end
+
+-- For independently positioned lines on turned paper. Preserve word
+-- boundaries when possible, then break oversized words on visible units.
+-- The probe is unbounded and uses the same font object as the final lines.
+function Style.WrapLines(probe, text, width, keepWords)
+    text = text or ""
+    local units, lines = Units(text), {}
+    local function Fits(first, last)
+        probe:SetText(TextRange(text, units, first, last))
+        local measured = probe.GetUnboundedStringWidth and probe:GetUnboundedStringWidth() or probe:GetStringWidth()
+        return measured <= width
+    end
+
+    local first, last
+    local i = 1
+    while i <= #units do
+        if units[i].newline then
+            lines[#lines + 1] = first and TextRange(text, units, first, last) or ""
+            first, last = nil, nil
+        elseif not units[i].space then
+            local word = i
+            while units[i + 1] and not units[i + 1].space do i = i + 1 end
+            if first and not Fits(first, i) then
+                lines[#lines + 1] = TextRange(text, units, first, last)
+                first = nil
+            end
+            first = first or word
+            if first == word and not keepWords and not Fits(word, i) then
+                for stop = word + 1, i do
+                    if not Fits(first, stop) then
+                        lines[#lines + 1] = TextRange(text, units, first, stop - 1)
+                        first = stop
+                    end
+                end
+            end
+            last = i
+        end
+        i = i + 1
+    end
+    if first then lines[#lines + 1] = TextRange(text, units, first, last) end
+    return lines
+end
+
 -- A thin ink rule that fades out at both ends.
 function Style.Rule(parent, width)
     local rule = CreateFrame("Frame", nil, parent)
@@ -29,6 +178,7 @@ function Style.Rule(parent, width)
     local INK = Style.INK
     for i, alpha in ipairs({ { 0, Style.HAIRLINE }, { Style.HAIRLINE, 0 } }) do
         local half = rule:CreateTexture(nil, "ARTWORK")
+        if half.SetRoundLayoutToNearestPixel then half:SetRoundLayoutToNearestPixel(true) end
         half:SetSize(width / 2, 1)
         half:SetPoint(i == 1 and "LEFT" or "RIGHT")
         Style.Shade(half, "HORIZONTAL", INK[1], INK[2], INK[3], alpha[1], alpha[2])

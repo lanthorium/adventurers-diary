@@ -1,0 +1,443 @@
+local T = ...
+local mock, Check, Eq = T.mock, T.Check, T.Eq
+local ns = T.Boot(true)
+local Diary, owner = ns.UI.YourDiary, ns.ownGUID
+local History, Subject = Diary.MemoryHistory, Diary.SubjectHistory
+local day = ns.DayStart(mock.now)
+local start, map, questID = day + 9 * 3600, 1436, 91001
+mock.mapNames[map] = "Westfall"
+local journey = ns.Journey.Begin(owner, start, 12, map)
+local where = { mapID = map, zone = "Westfall", subZone = "Sentinel Hill", x = 0.55, y = 0.5 }
+journey.segments = { { kind = "stop", from = start, to = start + 900, seconds = 900,
+    mapID = map, subZone = where.subZone, x = where.x, y = where.y, r = 20, levelFrom = 12, levelTo = 12 } }
+journey.sittings = ns.Sittings.Lines({ { from = start, to = start + 900 } })
+local function Record(offset, state, cycle, title)
+    return ns.Journey.Append(journey, "questEpisodes", {
+        t = start + offset, state = state, cycle = cycle, title = title, questID = questID,
+    }, where)
+end
+local first = Record(30, "accepted", 1, "A Letter Home")
+local last = Record(500, "turnedIn", 1, "A Letter Home")
+Record(550, "accepted", 2, "A Letter Home")
+local thing = { kind = "itemCopy", id = "Item-1-0-ABC", label = "Small Brown Pouch" }
+local make = ns.Workmanship.Add(journey, { kind = "craft", t = start + 60, quantity = 1,
+    itemID = 4496, itemGUID = thing.id, link = "|Hitem:4496|h[Small Brown Pouch]|h", profession = "Tailoring",
+}, where)
+ns.Workmanship.Wear(journey, thing.id, 12, start + 90)
+ns.Workmanship.Add(journey, { kind = "craft", t = start + 120, quantity = 1,
+    itemID = 4496, itemGUID = "Item-1-0-DEF", name = "Small Brown Pouch", profession = "Tailoring",
+}, where)
+local note = "My own words |Q| remain."
+local occurrence = { ref = "work:" .. make.diaryRecordID, at = start + 60, mapID = map, subZone = where.subZone }
+Check(ns.JournalMemories.SetEncounterNote(owner, occurrence, note), "write an author's note")
+local companion = T.F.FRIEND.guid
+ns.Characters.Observe(companion, { first = "Mira", surname = "Reed" })
+ns.Diary.Add(companion, { source = "test" })
+ns.Interactions.Add(companion, "trade", { time = start + 165, where = where, context = { tradeId = 51 } })
+mock.now = start + 1000
+ns.Journey.Touch()
+
+local quest = { kind = "quest", id = questID, cycle = 1, label = "A Letter Home" }
+local data = assert(Subject.Reading(owner, quest))
+Eq(#data.rows, 2, "quest history keeps two phases of the exact cycle")
+Check(not data.edition and data.writable, "viewing an unwritten history leaves its manuscript empty")
+local bookKey = Subject.Key(quest)
+Check(not ns.PublishedBook.SubjectGet(owner, bookKey), "opening a subject does not publish it")
+
+ns.UI.ShowJournal(nil, "journey")
+Check(Diary.OpenOutingAt(start), "open an actual dated outing")
+local page = ns.UI.JourneyPage()
+page.dayHistory:Click()
+page.archive.tools:Click()
+local index
+for _, item in ipairs(page.items) do
+    if item.memoryKey == "subject-histories" then index = item; break end
+end
+Check(index and index.action(), "Histories is reachable from the reader's History menu")
+local function IndexWords(key)
+    for _, item in ipairs(History.View().rows.data) do
+        if item.key == key then return item.words end
+    end
+end
+local personKey = Subject.Key({ kind = "person", id = companion })
+local placeKey = Subject.Key({ kind = "place", id = map })
+Eq(IndexWords(personKey), "Mira Reed\nI traded with Mira Reed.", "the person's index entry recalls a recorded moment")
+Eq(IndexWords(placeKey), "Westfall\nI visited Sentinel Hill.", "the place's index entry recalls a distinct recorded landmark")
+local function Choose(key)
+    local view = assert(History.View())
+    for i, item in ipairs(view.rows.data) do
+        if item.key == key then
+            view.rows:Reveal(i)
+            view.rows:RowOf(i):Click()
+            return true
+        end
+    end
+    return false
+end
+Check(Choose(personKey), "the memory preview still opens the selected person")
+Eq(History.View().heading:GetText(), "Mira Reed", "the preview preserves the original destination")
+History.View().back:Click()
+Eq(IndexWords(personKey), "Mira Reed\nI traded with Mira Reed.", "Back restores the index with its recognition line")
+Check(Choose(bookKey), "open the precise quest subject from the index")
+local shortHistory = History.View()
+Check(shortHistory.rows.smooth < 226 and not shortHistory.rows.bar:IsShown(),
+    "a short quest history fits its rows without opening an empty scroll area")
+local dates = 0
+for _, row in ipairs(shortHistory.rows.data) do
+    if row.date == ns.UI.Format.DayMonth(first.t, mock.now) then dates = dates + 1 end
+end
+Eq(dates, 1, "the two memories share one date heading")
+Check(Choose("write"), "an explicit write action publishes the history")
+local edition = assert(ns.PublishedBook.SubjectGet(owner, bookKey))
+Eq(#edition.parts[1].blocks, 2, "the written chapter contains only the requested cycle")
+Check(edition.titleClaimsComplete and edition.titleClaims[1].predicate == "heading.subject",
+    "the subject title is certified from the exact quest and cycle")
+Eq(edition.titleClaims[1].arguments.cycle, 1, "the title excludes the other cycle")
+
+local show = StaticPopup_Show
+StaticPopup_Show = function(...)
+    local dialog = show(...)
+    dialog.EditBox = {
+        SetMultiLine = function(self, value) self.multi = value end,
+        SetText = function(self, value) self.text = value end,
+        SetFocus = function() end,
+        HighlightText = function(self) self.highlighted = true end,
+    }
+    return dialog
+end
+Check(Choose("copy"), "written subject history uses the native Copy action")
+local popup = mock.popups[#mock.popups]
+Eq(popup.which, "SOCIAL_DIARY_COPY_SUBJECT", "Copy is the subject reader's native edit field")
+Eq(popup.EditBox.text, Subject.Copy(Subject.Reading(owner, quest)), "display and Copy use the same edition")
+Check(popup.EditBox.multi and popup.EditBox.highlighted, "Copy selects the whole reading")
+
+local opening = edition.parts[1].blocks[1]
+Check(Choose("reading:" .. opening.key), "a written paragraph opens its original occurrence")
+Check(Diary.ReturnToOuting() and History.View(), "Back returns to the subject history")
+last.title = "Letters for Home"
+ns.Journey.Touch()
+local repaired = assert(Subject.Reading(owner, quest).edition)
+Eq(repaired.parts[1].blocks[1], opening, "repair keeps independent literal blocks")
+Check(repaired.parts[1].blocks[2].text:find("Letters for Home", 1, true), "repair renders the corrected wording")
+first.title = "A Letter for Home"
+ns.Journey.Touch()
+Eq(Subject.Reading(owner, quest).edition.title, "A Letter for Home", "a corrected source repairs its subject heading")
+Check(not Subject.Write(owner, quest), "ordinary reading and repeated writing cannot replace the edition")
+local base = assert(Subject.Reading(owner, quest).edition)
+local added = Record(700, "objectivesMet", 1, "A Letter for Home")
+ns.Journey.Touch()
+Eq(Subject.Reading(owner, quest).edition, base, "newly observed facts leave the published prefix unchanged while browsing")
+History.Refresh()
+Check(Choose("write"), "the reader can explicitly continue an existing history")
+local continued = assert(Subject.Reading(owner, quest).edition)
+Eq(continued.parts[1], base.parts[1], "continuation retains the exact earlier part")
+Eq(continued.parts[2].blocks[1].source, ns.History.Ref(added), "continuation only appends the newer evidence")
+
+local item = assert(Subject.Reading(owner, thing))
+Eq(#item.rows, 1, "the exact copy excludes same-type copies")
+Check(item.rows[1].words:find("put it on later", 1, true), "exact copy keeps the observed wear")
+Check(History.OpenSubject(thing), "open the exact item's history")
+local function PouchRow()
+    for _, row in ipairs(History.View().rows.data) do
+        if row.linked and row.linked:find("|Hsditem:item:4496|h", 1, true) then return row end
+    end
+end
+Check(PouchRow(), "the exact item's factual history links its retained item")
+Check(Choose("write"), "write the item's observed history")
+local writtenPouch = PouchRow()
+Check(writtenPouch and writtenPouch.key:find("^reading:"), "the written history keeps its source-backed item link")
+Check(not writtenPouch.words:find("|H", 1, true), "the written history keeps the original words")
+
+local place = { kind = "place", id = map }
+Check(Subject.Write(owner, place), "a place can write its own history using the same facts")
+Check(Subject.Copy(Subject.Reading(owner, place)):find(note, 1, true), "authored note words survive Copy unchanged")
+for _, part in ipairs(Subject.Reading(owner, place).edition.parts) do
+    for _, block in ipairs(part.blocks) do
+        Check(not block.text:find(note, 1, true), "the authored note never enters the preserved manuscript")
+    end
+end
+Check(History.OpenSubject(place) and Choose("copy"), "open place Copy with the current authored note")
+local noteCopy = mock.popups[#mock.popups].EditBox
+Check(noteCopy.text:find(note, 1, true), "the native Copy field includes the live note")
+local newNote = "My updated memory."
+Check(ns.JournalMemories.SetEncounterNote(owner, occurrence, newNote), "edit the actual encounter note")
+Eq(noteCopy.text, "", "editing clears the already open Copy")
+Check(Choose("copy"), "open a fresh Copy after editing")
+local newCopy = mock.popups[#mock.popups].EditBox
+Check(newCopy.text:find(newNote, 1, true) and not newCopy.text:find(note, 1, true), "fresh Copy uses the edited note only")
+Check(ns.JournalMemories.SetEncounterNote(owner, occurrence, ""), "delete the actual encounter note")
+Eq(newCopy.text, "", "deletion clears the already open Copy")
+Check(Choose("copy"), "open a fresh Copy after deleting")
+local lastCopy = mock.popups[#mock.popups].EditBox.text
+Check(not lastCopy:find(note, 1, true) and not lastCopy:find(newNote, 1, true), "fresh Copy cannot expose the deleted note")
+
+ns.PublishedBook.InvalidateSource(owner, opening.source)
+local afterErase = Subject.Copy(Subject.Reading(owner, quest))
+Check(afterErase and not afterErase:find(opening.text, 1, true), "explicit erasure removes the dependent subject paragraph")
+Eq(Subject.Reading(owner, quest).edition.title, "Quests", "erasure removes the supported heading as well")
+
+T.Section("subject histories keep identity and attribution")
+local profession = assert(Subject.Reading(owner, { kind = "profession", id = "Tailoring", label = "Tailoring" }))
+Eq(#profession.rows, 2, "a profession keeps both independently made copies")
+local firstTame = ns.Journey.Append(journey, "tames", { t = start + 130, npcID = 1512, beast = "a wolf", name = "Blue" }, where)
+local secondTame = ns.Journey.Append(journey, "tames", { t = start + 160, npcID = 1512, beast = "a wolf" }, where)
+local tame = assert(Subject.Reading(owner, { kind = "companion", id = "tame:" .. firstTame.diaryRecordID }))
+Eq(#tame.rows, 1, "two tames of the same species remain individual companion histories")
+Eq(tame.rows[1].words, "I tamed a wolf. I came to know this pet as Blue.", "the companion history remembers the verified name")
+local unnamed = assert(Subject.Reading(owner, { kind = "companion", id = "tame:" .. secondTame.diaryRecordID }))
+Eq(unnamed.rows[1].words, "I tamed a wolf.", "a second wolf does not borrow the first wolf's name")
+local beast = { key = 1512, npcID = 1512, name = "A wolf", rank = "rare" }
+ns.CreatureHistory.Record(beast, { kind = "kill", time = start + 170, me = owner }, true)
+ns.CreatureHistory.Record(beast, { kind = "kill", time = start + 180, me = owner, personal = true }, true)
+local creature = assert(Subject.Reading(owner, { kind = "creature", id = 1512 }))
+Eq(creature.rows[#creature.rows - 1].words, "A wolf was defeated.", "an observed kill leaves credit open")
+Eq(creature.rows[#creature.rows].words, "I defeated A wolf.", "only confirmed personal credit uses first person")
+ns.Instances.New({ me = owner, startedAt = start + 200, endedAt = start + 800, instanceType = "party",
+    instanceID = 777, name = "A Cave", pulls = { { id = 31, name = "The Keeper", outcome = "unknown" } },
+    members = { { guid = companion, joined = start + 235 } } })
+ns.Touch()
+local instance = assert(Subject.Reading(owner, { kind = "instance", id = 777 }))
+Eq(instance.rows[1].words, "I went to A Cave.", "instance history comes from the recorded visit")
+local person = assert(Subject.Reading(owner, { kind = "person", id = companion }))
+local groupWords
+for _, row in ipairs(person.rows) do
+    if row.at == start + 235 then groupWords = row.words end
+end
+Eq(groupWords, "I was in A Cave while Mira Reed was in my group.",
+    "membership in a group does not place a companion inside the dungeon")
+local boss = assert(Subject.Reading(owner, { kind = "creature", id = "encounter:777:31", label = "The Keeper" }))
+Eq(boss.rows[1].words, "I faced The Keeper.", "a named attempt with unknown outcome never claims victory")
+
+T.Section("long histories publish atomically")
+for i = 1, 81 do
+    ns.Journey.Append(journey, "questEpisodes", { t = start + 600 + i, state = "accepted", cycle = 1,
+        title = "A Wide Circuit " .. i, questID = questID + 1 }, where)
+end
+for _ = 1, 3 do mock.RunTimers() end
+local wide = { kind = "quest", id = questID + 1 }
+local wideKey = Subject.Key(wide)
+local active, result = true, nil
+local function Active() return active end
+local function Done(success) result = success end
+Check(Subject.Write(owner, wide, Active, Done), "a long subject starts writing in pages")
+Check(not ns.PublishedBook.SubjectGet(owner, wideKey), "a partial manuscript never becomes visible")
+active = false
+mock.RunTimers()
+Check(not ns.PublishedBook.SubjectGet(owner, wideKey) and result == nil, "closing cancels the uncommitted write")
+active = true
+Check(Subject.Write(owner, wide, Active, Done), "a cancelled history can be retried")
+mock.RunTimers()
+Check(result, "the retry completes")
+Eq(#assert(ns.PublishedBook.SubjectGet(owner, wideKey)).parts[1].blocks, 81, "all pages publish once together")
+
+T.Section("the memoir writes a finite independent reading through History")
+journey.levels[13] = { at = start + 180, mapID = map, diaryRecordID = ns.NewJourneyID() }
+Check(ns.JournalMemories.SetNote(owner, day, map, "My earlier note stays exactly |as| written."), "keep a live authored anchor")
+ns.Journey.Touch()
+local memoir = { kind = "memoir", id = owner }
+Check(History.OpenMemoir() and not Subject.Reading(owner, memoir).edition, "opening the memoir does not publish it")
+Check(Choose("write"), "explicitly write the memoir from the existing history sheet")
+for _ = 1, 3 do mock.RunTimers() end
+local memoirFirst = assert(Subject.Reading(owner, memoir).edition)
+Check(#memoirFirst.parts >= 2 and memoirFirst.parts[1].chapter, "a supported companion change divides an independent reading")
+local levelClaim
+for _, part in ipairs(memoirFirst.parts) do
+    for _, block in ipairs(part.blocks) do
+        if block.text == "I reached level 13." then
+            levelClaim = block.claimsComplete and block.claims[1]
+        end
+    end
+end
+Check(levelClaim and levelClaim.predicate == "character.leveled", "the memoir binds a typed level milestone")
+local levelSource = levelClaim.sources[1]
+Eq(ns.History.ResolveAt(owner, levelSource.ref, levelClaim.knowledge).level, 13,
+    "the claimed level resolves from the archived history posting")
+Check(Choose("copy"), "the memoir takes the native Copy route")
+local memoirWords = mock.popups[#mock.popups].EditBox.text
+Check(memoirWords:find("I reached level 13.", 1, true), "a native sparse level appears in the memoir")
+Check(memoirWords:find("My earlier note stays exactly |as| written.", 1, true), "Copy preserves the exact author's bytes")
+Check(memoirWords:find("My earlier note", 1, true) < memoirWords:find("I reached level", 1, true),
+    "an earlier note appears before later events")
+Check(Subject.Reading(T.F.GARRICK.guid, memoir) == nil, "the memoir request cannot be re-used on a different owner")
+local futureDay = day + T.DAY
+mock.now = mock.now + T.DAY
+Check(ns.JournalMemories.SetNote(owner, futureDay, map, "A new day’s note."), "save a note outside the memoir horizon")
+Check(not Subject.Copy(Subject.Reading(owner, memoir)):find("new day’s note", 1, true), "the published horizon remains finite")
+History.Refresh()
+Check(Choose("write"), "continue a memoir with an authored date and no new generated facts")
+for _ = 1, 3 do mock.RunTimers() end
+local memoirLater = assert(Subject.Reading(owner, memoir).edition)
+Eq(memoirLater.parts[1], memoirFirst.parts[1], "continuation preserves the earlier chapter object")
+Check(Subject.Copy(Subject.Reading(owner, memoir)):find("new day’s note", 1, true), "the continued horizon includes the authored date")
+ns.JournalMemories.SetNote(owner, day, map, "The anchor has my corrected note.")
+Check(Subject.Copy(Subject.Reading(owner, memoir)):find("my corrected note", 1, true), "an edit inside the horizon updates live wording")
+
+T.Section("copy reads all authored anchors and drillback needs an exact original")
+local firstPage = Subject.Reading(owner, place)
+Check(firstPage.cursor and Subject.Reading(owner, place, firstPage.cursor), "the place spans pages of recorded facts")
+Eq(Subject.Copy(firstPage), Subject.Copy(Subject.Reading(owner, place, firstPage.cursor)),
+    "the complete manuscript and live notes copy identically from a later page")
+local lonely = ns.CreatureHistory.Record(beast, { kind = "kill", time = first.t, me = owner }, true)
+local loneRef = assert(ns.History.RefFor(owner, lonely))
+Eq(Subject.OpenSource(owner, loneRef, { kind = "creature", id = 1512 }), false,
+    "a creature observation does not jump to an unrelated event with the same timestamp")
+
+T.Section("enrichment does not rewrite an already true sentence")
+local laterCopy = { kind = "itemCopy", id = "Item-1-0-DEF" }
+Check(Subject.Write(owner, laterCopy), "publish the documented craft before observing wear")
+local madeOnly = Subject.Copy(Subject.Reading(owner, laterCopy))
+Check(madeOnly:find("I made Small Brown Pouch.", 1, true), "the edition prints only the supported claim")
+local oldForm = ns.L["I made %s."]
+ns.L["I made %s."] = "I crafted %s."
+ns.Workmanship.Wear(journey, laterCopy.id, 12, mock.now)
+Eq(Subject.Copy(Subject.Reading(owner, laterCopy)), madeOnly, "later use preserves literal wording even after the form changes")
+ns.L["I made %s."] = oldForm
+
+T.Section("read a deliberately kept outing from Histories")
+local stories = ns.JournalMemories
+local function KeptLabel()
+    for _, row in ipairs(History.View().rows.data) do
+        if row.key == "kept-story" then return row.words end
+    end
+end
+Check(History.OpenIndex(), "open the native Histories sheet")
+Check(not KeptLabel(), "the link is hidden until an outing is kept")
+History.View().back:Click()
+Check(Diary.OpenOutingAt(start), "open the outing to keep")
+local keptEntry, keptIndex = Diary.OutingAt(start)
+ns.JourneyDays.Prepare(page.recap, keptEntry, journey, page.ctx)
+Check(stories.KeepOuting(owner, keptEntry, keptIndex), "keep the outing using the reader's original entry")
+local saved = stories.Outings(owner, day)[1]
+Check(saved and saved.entryRef, "the kept outing can name its exact chapter")
+Check(Diary.OpenDay(page.recap.dates[futureDay].index), "open a different date before opening Histories")
+Check(History.OpenIndex(), "reopen Histories after keeping the outing")
+Eq(KeptLabel(), "Read a kept outing", "Histories exposes a single kept outing action")
+Check(Choose("kept-story"), "open the kept story from the index")
+Eq(page.recap.entries[page.open].day, day, "the link opens the outing's day")
+Eq(page.piece, keptIndex, "the link opens the exact chapter")
+Check(Diary.ReturnToOuting() and History.View(), "Back restores the Histories sheet")
+Eq(page.recap.entries[page.open].day, futureDay, "Back restores the original date")
+
+local pad = ns.UI.Pad
+mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+pad.Opened(ns.UI.JournalFrame())
+local catcher = pad.Catcher(ns.UI.JournalFrame())
+local function Press(key)
+    mock.PadPress(catcher, key, true)
+    mock.PadPress(catcher, key, false)
+end
+local historyScope = pad.Scope("memoryHistory")
+Check(historyScope.focus:Focus("kept-story", "pages"), "the kept outing action is controller-reachable")
+Press("PAD1")
+Check(not History.View() and page.piece == keptIndex, "controller A opens the same exact chapter")
+Press("PAD2")
+Check(History.View(), "controller Back returns to Histories")
+Eq(historyScope.focus:Current().key, "kept-story", "controller Back restores the kept outing focus")
+mock.pad.ui = false
+mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+
+local detachedRef = "e:999999"
+stories.GetOuting(owner, day, saved.ref, saved.entryRef).entryRef = detachedRef
+ns.Touch()
+Check(Choose("kept-story"), "the same link opens a detached excerpt")
+Eq(page.piece, 0, "a detached reference does not jump to another chapter at the same time")
+local excerpt
+for i, item in ipairs(page.items) do
+    if item.memoryKey == "outing:" .. detachedRef .. ":heading" then excerpt = page.entries:RowOf(i); break end
+end
+Check(excerpt, "the preserved excerpt is revealed on its own date")
+Check(Diary.ReturnToOuting() and History.View(), "Back from the excerpt returns to Histories")
+Check(stories.UnkeepOuting(owner, day, saved.ref, detachedRef), "remove the kept excerpt")
+History.Refresh()
+Check(not KeptLabel(), "the refreshed index hides the removed shortcut")
+
+T.Section("quest details open beside the dated history")
+local oldObjective = "Take the letter to the watch commander."
+ns.ChapterEvidence.Append(journey, { kind = "dialogue", t = start + 23, questID = questID,
+    title = quest.label, objective = oldObjective }, where)
+local originalCopy = Subject.Copy(Subject.Reading(owner, quest))
+Check(History.OpenSubject(quest), "open a completed quest with an older dialogue observation")
+Eq(IndexWords("quest-details"), "Quest details", "older objective text gives the history a details action")
+Check(not IndexWords("quest-details:summary"), "the dated entries are readable before opening details")
+Check(Choose("quest-details"), "the details action opens the retained quest wording")
+Eq(IndexWords("quest-details:summary"), oldObjective, "show the objective already retained in older diaries")
+Check(not IndexWords("quest-details:description"), "show only the available text")
+
+local description = ("The watch has long waited for word from the coast. "):rep(65)
+    .. "\n\nThe final instructions are here."
+ns.Quests.RememberBrief(journey, questID, description, nil, { { key = "Spare Parchment", need = 3 } })
+Eq(IndexWords("quest-details:objective:1"), "Spare Parchment (3 required)",
+    "an open history picks up newly retained requirements")
+Check(History.View().rows.bar:IsShown(), "a longer history keeps the book's scrollbar")
+local lastChunk, lastIndex
+for i, item in ipairs(History.View().rows.data) do
+    if item.key:match("^quest%-details:description") then
+        Check(item.height <= 226, "each description chunk fits in the reading area")
+        lastChunk, lastIndex = item, i
+    end
+end
+Check(lastChunk and lastChunk.key ~= "quest-details:description"
+    and lastChunk.words:find("The final instructions are here.", 1, true), "the full description is reachable")
+mock.pad.ui = true
+mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+pad.Opened(ns.UI.JournalFrame())
+Check(historyScope.focus:Focus(lastChunk.key, "pages"), "the controller can reach the last description chunk")
+Check(History.View().rows:RowOf(lastIndex), "the controller reveals the focused description")
+Press("PAD1")
+Check(History.View(), "static quest wording does not open a source or close the sheet")
+Check(Choose("quest-details"), "the details can be collapsed again")
+Check(not IndexWords("quest-details:description"), "collapsing returns to dated history")
+Check(History.View().rows.pos == 0 and not History.View().rows.bar:IsShown(),
+    "collapsing a short history brings the reader back into the fitted sheet")
+Eq(Subject.Copy(Subject.Reading(owner, quest)), originalCopy, "quest reference text leaves the written history intact")
+
+T.Section("a known later wear continues the story of the same copy")
+local craftedAt = mock.now + 100
+local wornAt = craftedAt + T.DAY
+local datedCopy = { kind = "itemCopy", id = "Item-1-0-GHI", label = "Brown Linen Vest" }
+local datedCraft = ns.Workmanship.Add(journey, { kind = "craft", t = craftedAt, quantity = 1,
+    itemID = 2566, itemGUID = datedCopy.id, name = datedCopy.label, profession = "Tailoring",
+}, where)
+ns.Workmanship.Wear(journey, datedCopy.id, 13, wornAt)
+mock.now = wornAt + 100
+ns.Journey.Touch()
+local datedWords = "I made Brown Linen Vest. I wore it on " .. ns.UI.Format.DayMonth(wornAt, craftedAt) .. "."
+Eq(Subject.Reading(owner, datedCopy).rows[1].words, datedWords,
+    "the exact copy's history tells the wear as a linked action on its observed date")
+Check(Subject.Write(owner, datedCopy), "publish the dated item history")
+local datedEdition = assert(Subject.Reading(owner, datedCopy).edition)
+Check(Subject.Copy(Subject.Reading(owner, datedCopy)):find(datedWords, 1, true), "Copy carries the later date")
+local datedBlock = datedEdition.parts[1].blocks[1]
+Check(datedBlock.claimsComplete and datedBlock.claims[1].predicate == "item.crafted"
+    and datedBlock.claims[2].predicate == "item.worn", "the two actions retain both exact-copy claims")
+-- This changes the source date, so preserving the original wording would preserve a false claim.
+local correctedAt = craftedAt + 2 * T.DAY
+mock.now = correctedAt + 100
+datedCraft.wear.t = correctedAt
+ns.Journey.Revise(journey, "workmanship", datedCraft)
+local correctedWords = Subject.Copy(Subject.Reading(owner, datedCopy))
+Check(correctedWords and correctedWords:find("I wore it on " .. ns.UI.Format.DayMonth(correctedAt, craftedAt) .. ".", 1, true)
+    and not correctedWords:find(datedWords, 1, true), "repair replaces the contradicted date")
+
+T.Section("the memoir connects a proved retry and leaves a distinct fight separate")
+local known = { id = 71, name = "Flintkeeper", start = correctedAt + 130, stop = correctedAt + 140, outcome = "failure" }
+local retry = { id = 71, name = "Flintkeeper", start = correctedAt + 150, stop = correctedAt + 160, outcome = "success" }
+local separate = { id = 72, name = "Emberwatch", start = correctedAt + 170, stop = correctedAt + 180, outcome = "success" }
+local laterVisit = ns.Instances.New({ me = owner, startedAt = correctedAt + 120, endedAt = correctedAt + 200, instanceType = "party",
+    instanceID = 778, name = "Alder Tunnels", pulls = { known, retry, separate } })
+mock.now = correctedAt + 250
+ns.Touch()
+Check(Subject.Write(owner, memoir), "continue the memoir with an independently recorded visit")
+local visitSource, visitBlock = ns.History.RefFor(owner, laterVisit)
+for _, part in ipairs(Subject.Reading(owner, memoir).edition.parts) do
+    for _, block in ipairs(part.blocks) do
+        if block.source == visitSource then visitBlock = block; break end
+    end
+end
+Check(visitBlock, "the memoir retains the visit link")
+Eq(visitBlock.text, "I went to Alder Tunnels. The encounter with Flintkeeper ended in defeat. "
+    .. "A later attempt against Flintkeeper succeeded. The encounter with Emberwatch ended in victory.",
+    "the later result resolves only the matching encounter")
+Check(visitBlock.claimsComplete and #visitBlock.claims == 5,
+    "the linked retry binds both attempts without absorbing the independent success")

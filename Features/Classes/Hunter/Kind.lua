@@ -86,7 +86,7 @@ function Hunter.Tamed(j, rec, where)
         -- The earlier beast's portrait goes with it; the new one is looked up.
         last.display = nil
         last.n = (last.n or 1) + 1
-        Journey.Touch()
+        Journey.Revise(j, "tames", last)
         return last
     end
     return Journey.Append(j, "tames", { t = t, level = rec.level, npcID = rec.npcID, beast = rec.beast,
@@ -99,19 +99,16 @@ end
 -- its name.
 Hunter.NAMING = 7 * ns.DAY
 
--- A name read off the pet now (`npcID` its creature, `family` its
--- family's name): the newest tame's, where it is that creature, still
--- has no name, and was tamed within Hunter.NAMING. A name that is the
--- family's is the client's, not the hunter's. Returns the tame named, or
--- nil.
-function Hunter.Named(j, npcID, name, family, now)
+-- The capture still has the exact observed tame. Its newest record may
+-- receive a name within Hunter.NAMING if the hunter has named the pet.
+function Hunter.Named(j, observed, npcID, name, family, now)
     local list = Journey.List(j, "tames")
     local last = list[#list]
-    if not (last and npcID and last.npcID == npcID and last.name == nil) then return nil end
+    if not (last and last == observed and npcID and last.npcID == npcID and last.name == nil) then return nil end
     if type(name) ~= "string" or name == "" or name == family or name == last.family then return nil end
     if (now or ns.Now()) - last.t > Hunter.NAMING then return nil end
     last.name = name
-    Journey.Touch()
+    Journey.Revise(j, "tames", last)
     return last
 end
 
@@ -141,6 +138,7 @@ end
 -- not on the form: a card written by the player stands for one tame. The
 -- words are the copywriter's (phase 7, 4 Nov).
 ns.JourneyRecap.RegisterMoment("tame", { order = 90, list = "tames", field = "tame", rank = 1,
+    searchTerms = function(rec, add) add(rec.beast); add(rec.name) end,
     custom = {
         creature = "beast",
         label = L["Tamed Pet"],

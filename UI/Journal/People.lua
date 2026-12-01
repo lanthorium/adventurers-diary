@@ -13,13 +13,20 @@ local G = ns.Locale.grammar
 
 local Style = ns.Style
 local FONT = Style.FONT
+local Width = ns.UI.Surface.Width
 local J = ns.UI.Journal
 
-local BOOK = ns.UI.Journal.BOOK
-local BOOK_H, LEFT_X, LEFT_W = BOOK.BOOK_H, BOOK.LEFT_X, BOOK.LEFT_W
-local PEOPLE_TOP = 114
+local PAGE = J.CONTENT
+local LEFT_X, LEFT_W = PAGE.LEFT_X, PAGE.LEFT_W
+local PEOPLE_TOP = PAGE.TOP + 88
 local PEOPLE_ROW_HEIGHT = Style.ROW_HEIGHT
-local PEOPLE_ROWS = math.floor((BOOK_H - PEOPLE_TOP - 14) / PEOPLE_ROW_HEIGHT)
+local PEOPLE_ROWS = math.floor((PAGE.FOOT - PEOPLE_TOP) / PEOPLE_ROW_HEIGHT)
+local NAME_INSET, END_INSET, COLUMN_GAP = 27, 4, 8
+local LIST_LEFT_PAD, SCROLLBAR_SPACE = 2, ns.UI.SCROLLBAR_WIDTH + 2
+local SORT_GAP, FILTER_GAP = 5, 8
+local CONTROL_SIZES = { 13, 11 }
+local REASON_LIMIT, REASON_PAD = 42, 5
+local DETAIL_LINES = 2
 local DAY = ns.DAY
 
 --------------------------------------------------------------------------
@@ -71,14 +78,38 @@ local function Group(s, now)
     return L["Earlier"]
 end
 
-local function WithGroups(list)
+local function WithGroups(list, panel)
     local now = ns.Now()
     local out, last = {}, nil
-    for i = 1, #list do
-        local group = Group(list[i], now)
+    local room = panel.people:GetWidth() - SCROLLBAR_SPACE - NAME_INSET - END_INSET
+    local name, detail, reason = panel.nameMeasure, panel.detailMeasure, panel.reasonMeasure
+    detail:SetWidth(room)
+    reason:SetWidth(room)
+    for _, item in ipairs(list) do
+        local group = Group(item, now)
         if group and group ~= last then out[#out + 1] = { header = group } end
         last = group
-        out[#out + 1] = list[i]
+
+        -- Reserve the wider name style so selecting the row leaves it in place.
+        name:SetText(item.name)
+        local nameWidth = math.ceil(Width(name)) + 2
+        item.detail = item.match and not item.entry and L["Pencilled in"] or PersonDetail(item)
+        detail:SetText(item.detail)
+        local detailWidth = item.detail ~= "" and math.ceil(Width(detail)) + 2 or 0
+        local reservation = detailWidth > 0 and detailWidth + COLUMN_GAP or 0
+        item.stacked = detailWidth > 0 and nameWidth + reservation > room
+        item.nameRoom = item.stacked and room or room - reservation
+        item.detailWidth = item.stacked and room or detailWidth
+        item.detailHeight = item.stacked and math.ceil(detail:GetStringHeight() or 0) or PEOPLE_ROW_HEIGHT
+        item.nameClipped = nameWidth > item.nameRoom
+        item.headerHeight = PEOPLE_ROW_HEIGHT + (item.stacked and item.detailHeight or 0)
+        item.height = item.headerHeight
+        if item.match then
+            reason:SetText(Style.Inkify(item.match.text))
+            item.reasonHeight = math.max(14, math.min(REASON_LIMIT, math.ceil(reason:GetStringHeight() or 0)))
+            item.height = item.height + item.reasonHeight + REASON_PAD
+        end
+        out[#out + 1] = item
     end
     return out
 end
@@ -102,21 +133,39 @@ local function ActiveFilters()
     return parts
 end
 
+local function LabelControls(panel, sortLabel, filterLabel)
+    local sortedBy, sort, filter = panel.sortedBy, panel.sortButton, panel.filterButton
+    for _, size in ipairs(CONTROL_SIZES) do
+        sortedBy:SetFontObject(Style.FontVariant(FONT.faded, size))
+        sort.label:SetFontObject(Style.FontVariant(FONT.body, size))
+        filter.label:SetFontObject(Style.FontVariant(FONT.body, size))
+        sort:SetText(sortLabel)
+        filter:SetText(filterLabel)
+        local width = Width(sortedBy) + SORT_GAP + sort:GetWidth() + FILTER_GAP + filter:GetWidth()
+        if width <= LEFT_W then break end
+    end
+end
+
 local function RefreshList(keepScroll)
     if not J.journal then return end
 
     local list = ns.People.Query(J.query)
-    J.journal.people:SetData(WithGroups(list), keepScroll)
+    J.journal.people:SetData(WithGroups(list, J.journal), keepScroll)
 
     local total = ns.Diary.Count()
-    J.journal.count:SetText(total == 0 and L["nobody yet"] or #list == total and Fmt(L["%d in the diary"], total)
+    local searching = (J.query.search or ""):find("%S") ~= nil
+    J.journal.count:SetText(searching and ns.Plural(#list, L["%d match|%d matches##plural"])
+        or total == 0 and L["nobody yet"] or #list == total and Fmt(L["%d in the diary"], total)
         or Fmt(L["%1$d of %2$d"], #list, total))
 
-    -- An empty diary has nothing to search or sort: the page teaches how
-    -- someone gets in instead (UI/Journal/Empty.lua).
-    local empty = total == 0
+    -- Until the first entry is inked, keep the welcome beneath the search.
+    -- Typing switches that space to the results already in pencil.
+    local empty = total == 0 and not searching
+    local showSearch = not empty or ns.People.HasPencilled()
     for _, control in ipairs(J.journal.listControls) do control:SetShown(not empty) end
-    J.RefreshWelcome(empty)
+    J.journal.search.holder:SetShown(showSearch)
+    J.RefreshWelcome(empty, showSearch)
+    if not (J.selected or J.glimpse) then J.journal.emptyProfile:SetShown(not empty and #list > 0) end
 
     if empty then
         J.journal.emptyList:SetText("")
@@ -127,34 +176,59 @@ local function RefreshList(keepScroll)
     end
 
     local filters = ActiveFilters()
-    J.journal.sortButton:SetText(SortLabel())
-    J.journal.filterButton:SetText(#filters == 0 and L["All people"] or ns.Plural(#filters, L["%d filter|%d filters##plural"]))
+    LabelControls(J.journal, SortLabel(),
+        #filters == 0 and L["All people"] or ns.Plural(#filters, L["%d filter|%d filters##plural"]))
     J.journal.filters:SetText(#filters > 0 and table.concat(filters, ", ") or "")
     -- The pad's rows were handed round (UI/Journal/PeoplePad.lua); with
     -- the pad down this does nothing.
     ns.UI.Pad.Refresh()
 end
 
+local function OpenResult(item)
+    if not (item and item.guid) then return end
+    GameTooltip:Hide()
+    local match = item.match
+    if match and (match.row or match.visit) then J.tab = "timeline" end
+    local route = ns.UI.SelectPerson(item.guid, match)
+    if route and match and match.visit then ns.UI.OpenVisit(match.visit.id, item.guid) end
+    return route
+end
+J.OpenPeopleResult = OpenResult
+
 local function BuildPersonRow(list)
     local row = Style.GroupedRow(list, function(row)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetSize(16, 16)
-        row.icon:SetPoint("LEFT", 4, 0)
+        row.icon:SetPoint("TOPLEFT", 4, -(PEOPLE_ROW_HEIGHT - 16) / 2)
 
         row.name = Style.Text(row, FONT.body)
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 7, 0)
-        row.name:SetPoint("RIGHT", row, "RIGHT", -72, 0)
+        row.name:SetPoint("TOPLEFT", NAME_INSET, 0)
+        row.name:SetHeight(PEOPLE_ROW_HEIGHT)
         row.name:SetWordWrap(false)
 
-        row.detail = Style.Text(row, FONT.small)
-        row.detail:SetPoint("RIGHT", -4, 0)
-        row.detail:SetJustifyH("RIGHT")
+        row.detail = Style.Text(row, FONT.secondary)
+        row.detail:SetWordWrap(true)
+        row.detail:SetNonSpaceWrap(true)
+        row.detail:SetMaxLines(DETAIL_LINES)
 
-        return { row.icon, row.name, row.detail }
+        row.reason = Style.Text(row, FONT.secondary)
+        row.reason:SetWordWrap(true)
+        row.reason:SetNonSpaceWrap(true)
+        row.reason:SetMaxLines(3)
+        return { row.icon, row.name, row.detail, row.reason }
     end)
 
     row:SetScript("OnClick", function(self)
-        if self.item and self.item.guid then ns.UI.SelectPerson(self.item.guid) end
+        OpenResult(self.item)
+    end)
+    Style.Tooltip(row, function(self)
+        local item = self.item
+        if item and (item.match or item.nameClipped or item.stacked) then
+            local lines = {}
+            if item.match then lines[#lines + 1] = item.match.text end
+            if item.detail ~= "" then lines[#lines + 1] = item.detail end
+            return Style.TipList(item.name, lines)
+        end
     end)
 
     return row
@@ -163,10 +237,31 @@ end
 local function UpdatePersonRow(row, item)
     if row:SetHeading(item) then return end
 
-    local isSelected = item.guid == J.selected
+    local isSelected = item.guid == J.selected or item.guid == J.glimpse
     row.name:SetText(item.name)
     row.name:SetFontObject(isSelected and FONT.strong or FONT.body)
-    row.detail:SetText(PersonDetail(item))
+    row.name:SetWidth(item.nameRoom)
+
+    row.detail:SetText(item.detail)
+    row.detail:SetShown(item.detailWidth > 0)
+    if item.detailWidth > 0 then
+        row.detail:ClearAllPoints()
+        if item.stacked then
+            row.detail:SetPoint("TOPLEFT", NAME_INSET, -PEOPLE_ROW_HEIGHT)
+        else
+            row.detail:SetPoint("TOPRIGHT", -END_INSET, 0)
+        end
+        row.detail:SetJustifyH(item.stacked and "LEFT" or "RIGHT")
+        row.detail:SetSize(item.detailWidth, item.detailHeight)
+    end
+    row.reason:SetShown(item.match ~= nil)
+    if item.match then
+        row.reason:ClearAllPoints()
+        row.reason:SetPoint("TOPLEFT", NAME_INSET, -item.headerHeight)
+        row.reason:SetPoint("TOPRIGHT", -END_INSET, -item.headerHeight)
+        row.reason:SetHeight(item.reasonHeight)
+        row.reason:SetText(Style.Inkify(item.match.text))
+    end
     row.selected:SetShown(isSelected)
 
     Style.ClassIconOrInk(row.icon, item.record and item.record.class)
@@ -222,7 +317,7 @@ end
 -- The filter's menu's generator (the facets as they are now), for the
 -- mouse's menu and the pad's alike.
 local function FilterMenu()
-    local facets = ns.People.Facets()
+    local facets = ns.People.Facets(J.query.search)
 
     return function(_, root)
         root:CreateButton(L["Clear filters"], function()
@@ -257,35 +352,58 @@ local function BuildLeftPage(panel, book)
     J.query.sort = SavedSort()
 
     panel.count, panel.peopleTitle = J.PageHeading(book, L["People"])
+    panel.outingBack = Style.Link(book, FONT.small, function() ns.UI.YourDiary.ReturnFromPerson() end)
+    panel.outingBack:SetPoint("BOTTOMRIGHT", panel.count, "BOTTOMRIGHT")
+    panel.outingBack:SetText(L["Back to chapter"])
+    panel.outingBack:Hide()
+    local function LeaveOutingLink()
+        J.outingReturn = nil
+        panel.outingBack:Hide()
+        panel.count:Show()
+    end
+    book:HookScript("OnHide", LeaveOutingLink)
+    panel:HookScript("OnHide", LeaveOutingLink)
 
-    panel.search = Style.PageSearch(book, LEFT_X, -48, LEFT_W, L["Search names, tags, notes"],
+    panel.search = Style.PageSearch(book, LEFT_X, -PAGE.TOP - 26, LEFT_W, L["Search names, items, places…"],
         Style.SearchInto(J.query, RefreshList))
 
     local sortedBy = Style.Text(book, FONT.faded)
     panel.sortedBy = sortedBy
-    sortedBy:SetPoint("LEFT", book, "TOPLEFT", LEFT_X, -86)
+    sortedBy:SetPoint("LEFT", book, "TOPLEFT", LEFT_X, -PAGE.TOP - 62)
     sortedBy:SetText(L["Sorted by"])
 
     panel.sortButton = Style.Link(book, FONT.body, function(self) ShowSortMenu(self) end)
-    panel.sortButton:SetPoint("LEFT", sortedBy, "RIGHT", 5, 0)
+    panel.sortButton:SetPoint("LEFT", sortedBy, "RIGHT", SORT_GAP, 0)
 
     panel.filterButton = Style.Link(book, FONT.body, function(self) ShowFilterMenu(self) end)
-    panel.filterButton:SetPoint("RIGHT", book, "TOPLEFT", LEFT_X + LEFT_W, -86)
+    panel.filterButton:SetPoint("RIGHT", book, "TOPLEFT", LEFT_X + LEFT_W, -PAGE.TOP - 62)
 
     panel.filters = Style.Text(book, FONT.small)
-    panel.filters:SetPoint("TOPLEFT", LEFT_X, -100)
+    panel.filters:SetPoint("TOPLEFT", LEFT_X, -PAGE.TOP - 75)
     panel.filters:SetWidth(LEFT_W)
     panel.filters:SetWordWrap(false)
 
     panel.people = J.List(book, PEOPLE_ROW_HEIGHT, PEOPLE_ROWS, BuildPersonRow, UpdatePersonRow,
-        LEFT_W + 20, "TOPLEFT", LEFT_X - 6, -PEOPLE_TOP)
+        LEFT_W + LIST_LEFT_PAD + END_INSET + SCROLLBAR_SPACE, "TOPLEFT", LEFT_X - LIST_LEFT_PAD, -PEOPLE_TOP)
+    panel.nameMeasure = Style.Text(panel.people, FONT.strong)
+    panel.nameMeasure:SetWordWrap(false)
+    panel.nameMeasure:Hide()
+    panel.detailMeasure = Style.Text(panel.people, FONT.secondary)
+    panel.reasonMeasure = Style.Text(panel.people, FONT.secondary)
+    for _, measure in ipairs({ panel.detailMeasure, panel.reasonMeasure }) do
+        measure:SetWordWrap(true)
+        measure:SetNonSpaceWrap(true)
+        measure:Hide()
+    end
+    panel.detailMeasure:SetMaxLines(DETAIL_LINES)
+    panel.reasonMeasure:SetMaxLines(3)
 
     panel.emptyList = Style.Text(book, FONT.faded)
     panel.emptyList:SetPoint("TOPLEFT", LEFT_X, -PEOPLE_TOP - 6)
     panel.emptyList:SetWidth(LEFT_W)
 
     -- What an empty diary hides.
-    panel.listControls = { panel.search.holder, panel.sortedBy, panel.sortButton, panel.filterButton,
+    panel.listControls = { panel.sortedBy, panel.sortButton, panel.filterButton,
         panel.filters, panel.people }
 end
 
@@ -294,6 +412,10 @@ end
 J.RefreshList, J.SetSort = RefreshList, SetSort
 -- (the menus' generators, for the pad's menu: UI/Journal/PeoplePad.lua)
 J.SortMenu, J.FilterMenu = SortMenu, FilterMenu
+
+ns.UI.Scale.OnChange(function()
+    if ns.UI.JournalShowing("people") then RefreshList(true) end
+end)
 
 -- The red ribbon's page, second in the book (UI/Journal/Pages.lua): the
 -- list on the left page, the selected person's page on the right
@@ -306,7 +428,7 @@ J.SortMenu, J.FilterMenu = SortMenu, FilterMenu
 -- for the first time is given (the user's decision 1 on the stranger-glimpse
 -- proposal, 5 Nov 2026: whatever is simplest and breaks nothing).
 J.RegisterPage("people", {
-    order = 20, ribbon = { colour = "red", label = L["People"] }, leaf = 2, buildOrder = 10,
+    order = 20, ribbon = { colour = "red", label = L["People"] }, leaf = 3, buildOrder = 10,
     leaves = function() return J.EntryLeaf(J.selected) end,
     title = function() return J.journal and J.journal.peopleTitle end,
     build = function(people, panel)
@@ -314,7 +436,8 @@ J.RegisterPage("people", {
         panel.profile = J.BuildProfile(panel, people)
 
         panel.emptyProfile = Style.Text(people, FONT.faded)
-        panel.emptyProfile:SetPoint("TOPLEFT", BOOK.RIGHT_X, -BOOK.TOP - 8)
+        panel.emptyProfile:SetPoint("TOPLEFT", PAGE.RIGHT_X, -PAGE.TOP)
+        panel.emptyProfile:SetWidth(PAGE.RIGHT_W)
         panel.emptyProfile:SetText(L["Choose someone from the list to read their page."])
 
         -- An empty diary's People page: how someone gets in, and what their

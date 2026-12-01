@@ -110,6 +110,55 @@ do
 end
 
 --------------------------------------------------------------------------
+Section("the death mark uses the diary's artwork, with client and engraved alternatives")
+
+do
+    local Plate = ns.UI.JourneyPlate
+    local artwork = "Interface\\AddOns\\" .. ns.addonName .. "\\Art\\Journal\\map-icons.tga"
+    local frame = CreateFrame("Frame")
+    local create = frame.CreateTexture
+    local atlas, position, painted, reject
+    function frame:CreateTexture(...)
+        local texture = create(self, ...)
+        local setAtlas = texture.SetAtlas
+        function texture:SetAtlas(name, ...)
+            atlas = name
+            if reject then return false end
+            return setAtlas(self, name, ...)
+        end
+        return texture
+    end
+    local kit = Plate.MarkKit(frame, function(region, x, y)
+        local calls = region.recorded.calls
+        if calls.SetTexture and calls.SetTexture[1] == artwork then painted = region end
+        if painted == region or calls.SetAtlas then position = { x, y } end
+    end, function() return false end, { 1, 1, 1 })
+    local before = C_Texture
+    C_Texture = { GetAtlasInfo = function(name)
+        if name == "poi-graveyard-neutral" then return { width = 32, height = 32 } end
+    end }
+    local function DrawMark()
+        kit:Begin()
+        Plate.MARKS.killedBy.draw(kit, 11, 12)
+        kit:Finish()
+    end
+    mock.loadedTextures[artwork] = true
+    DrawMark()
+    Check(painted and painted:IsShown(), "the original atlas draws the death icon")
+    Eq(atlas, nil, "the original icon takes priority over the client's graveyard artwork")
+    Check(position and position[1] == 11 and position[2] == 12, "the icon stays centred on the mark")
+    Eq(kit.inner.used, 0, "there is no second symbol over the artwork")
+    mock.loadedTextures[artwork] = nil
+    DrawMark()
+    Eq(atlas, "poi-graveyard-neutral", "the client graveyard sign is used when the diary's atlas is missing")
+    Eq(kit.inner.used, 0, "the fallback atlas draws without the engraved strokes")
+    reject = true
+    DrawMark()
+    Eq(kit.inner.used, 2, "when neither atlas can draw, two strokes make the engraved cross")
+    C_Texture = before
+end
+
+--------------------------------------------------------------------------
 Section("a death inserted")
 
 local made
@@ -208,8 +257,8 @@ do
     Eq(Words(Moments("killedBy", "killedBy")), "Two deaths.", "two inserted")
     Eq(Words(Moments("death", "killedBy")), "Two deaths.", "beside the route's, one count")
     Eq(Words(Moments("death", "death", "killedBy")), "Three deaths.", "three")
-    Eq(Words(Moments("death", "killedBy"), { named = {}, death = "a Plainstrider" }), "Two deaths, to a Plainstrider.",
-        "a card left off names its creature")
+    Eq(Words(Moments("death", "killedBy"), { named = {}, death = "a Plainstrider" }), "Two deaths.",
+        "a left-off card does not identify the cause of the other death")
     Eq(Words(Moments("death")), "A death.", "the route's alone as it was")
 
     local close = Moments("killedBy", "close")
@@ -222,8 +271,8 @@ do
     fought.moments[3].outcome = "lost"
     fought.moments[3].guid = "Player-1-0CCCCCCC"
     local words = Words(fought)
-    Eq(words:find("A fight, lost", 1, true), 1, "the fight leads")
-    Check(words:find("a death", 1, true) ~= nil, "the inserted one is still told")
+    Eq(words:find("I lost a fight", 1, true), 1, "the fight leads")
+    Check(words:find("A death", 1, true) ~= nil, "the inserted one is still told on its own")
     Check(words:find("two deaths", 1, true) == nil, "and the route's is not added to it")
 end
 

@@ -22,7 +22,8 @@
 
 local addonName, ns = ...
 
--- SIG-4: at most one row per character per zone per hour.
+-- SIG-4: at most one row per character per zone per hour, and a meeting
+-- that crosses a zone line stays on its first row (#42).
 local BUCKET_SECONDS = 60 * 60
 local DAY = ns.DAY
 local DayStart = ns.DayStart
@@ -40,6 +41,7 @@ ns.Sightings = Sightings
 -- [guid] = { last, before, newRow }. In memory only: after a /reload an
 -- encounter already under way has `before = false`, "not known".
 local ENCOUNTER_GAP = 5 * 60
+Sightings.ENCOUNTER_GAP = ENCOUNTER_GAP
 local encounters = {}
 
 local function Last(row)
@@ -99,20 +101,38 @@ function Sightings.Record(guid, data, where, now)
     if not guid then return nil end
     now = now or ns.Now()
 
-    local rows = ns.ListFor(ns.db.sightings, guid)
+    local rows = ns.ListFor(ns.history.sightings, guid)
 
     local enc = Encounter(guid, rows, now)
+
+    local function Extend(row)
+        if now > Last(row) then
+            row.last = now
+            if ns.Diary.IsDiary(guid) then ns.TouchSeen() end
+        end
+        if data.level then row.level = data.level end
+        if data.hostile then row.hostile = true end
+        return "updated", row
+    end
 
     -- Rows are appended in time order, so the last hour is a suffix.
     for i = #rows, 1, -1 do
         local row = rows[i]
         if row.time <= now - BUCKET_SECONDS then break end
 
-        if SamePlace(row, where) and row.me == ns.ownGUID then
-            if now > Last(row) then row.last = now end
-            if data.level then row.level = data.level end
-            if data.hostile then row.hostile = true end
-            return "updated", row
+        if SamePlace(row, where) and row.me == ns.ownGUID then return Extend(row) end
+    end
+
+    -- #42: a zone line crossed together -- a zeppelin or boat full of
+    -- people, or someone walking beside you -- is still the one meeting,
+    -- not a second occasion. Seen within ENCOUNTER_GAP, they stay on the
+    -- row it began on (inside its hour, as SIG-4), filed where it began.
+    -- The rows, not the in-memory encounter, so a /reload mid-ride holds.
+    if #rows > 0 then
+        local latest = LatestRow(rows)
+        if latest.me == ns.ownGUID and latest.time > now - BUCKET_SECONDS
+            and now - Last(latest) <= ENCOUNTER_GAP then
+            return Extend(latest)
         end
     end
 
@@ -141,14 +161,17 @@ end
 -- records, "Seen N times" would outlive the rows it was counted from.
 function Sightings.Forget(guid)
     if guid == nil then
-        wipe(ns.db.sightings)
+        if next(ns.history.sightings) then ns.TouchSeen() end
+        wipe(ns.history.sightings)
         wipe(encounters)
-        for _, record in pairs(ns.db.characters) do record.sightingSummary = nil end
+        for _, record in pairs(ns.history.characters) do record.sightingSummary = nil end
+        ns.Fire("SD_SIGHTINGS_CLEARED")
         return
     end
-    ns.db.sightings[guid] = nil
+    if ns.history.sightings[guid] then ns.TouchSeen() end
+    ns.history.sightings[guid] = nil
     encounters[guid] = nil
-    local record = ns.db.characters[guid]
+    local record = ns.history.characters[guid]
     if record then record.sightingSummary = nil end
 end
 ns.RegisterStore("sightings", Sightings.Forget)
@@ -159,7 +182,7 @@ ns.RegisterStore("sightings", Sightings.Forget)
 -- Returns how many records went.
 function Sightings.DeleteAll()
     Sightings.Forget(nil)
-    for guid, record in pairs(ns.db.characters) do
+    for guid, record in pairs(ns.history.characters) do
         if not ns.Diary.IsDiary(guid) then record.seen = nil end
     end
     return ns.Characters.Prune(math.huge)
@@ -208,12 +231,12 @@ function Sightings.Rollup(now, days)
     local cutoff = ns.Cutoff(now, days)
 
     local rolled, touched = 0, 0
-    for guid, rows in pairs(ns.db.sightings) do
+    for guid, rows in pairs(ns.history.sightings) do
         local first = 1
         while rows[first] and rows[first].time < cutoff do first = first + 1 end
 
         if first > 1 then
-            local record = ns.db.characters[guid]
+            local record = ns.history.characters[guid]
             if record then
                 record.sightingSummary = record.sightingSummary or {}
                 for i = 1, first - 1 do Fold(record.sightingSummary, rows[i]) end
@@ -221,13 +244,14 @@ function Sightings.Rollup(now, days)
 
             local kept = {}
             for i = first, #rows do kept[#kept + 1] = rows[i] end
-            ns.db.sightings[guid] = #kept > 0 and kept or nil
+            ns.history.sightings[guid] = #kept > 0 and kept or nil
 
             rolled = rolled + first - 1
             touched = touched + 1
         end
     end
 
+    if rolled > 0 then ns.TouchSeen() end
     return rolled, touched
 end
 
@@ -237,7 +261,7 @@ end
 
 function Sightings.For(guid)
     guid = ns.SafeGUID(guid)
-    return guid and ns.db.sightings[guid] or {}
+    return guid and ns.history.sightings[guid] or {}
 end
 
 -- When and where they were last sighted, in the shape of a character
@@ -261,7 +285,7 @@ end
 -- Rows and characters.
 function Sightings.Count()
     local rows, characters = 0, 0
-    for _, list in pairs(ns.db.sightings) do
+    for _, list in pairs(ns.history.sightings) do
         rows = rows + #list
         characters = characters + 1
     end
@@ -272,7 +296,7 @@ end
 -- shape JNL-3's "recently nearby" and DIA-3's picker both want.
 function Sightings.Since(since)
     local list = {}
-    for guid, rows in pairs(ns.db.sightings) do
+    for guid, rows in pairs(ns.history.sightings) do
         local row = LatestRow(rows)
         if row and Last(row) >= since then
             list[#list + 1] = { guid = guid, row = row }
@@ -358,7 +382,7 @@ function Sightings.Days()
     local people = {}
     local DayOf = DayFinder()
 
-    for _, rows in pairs(ns.db.sightings) do
+    for _, rows in pairs(ns.history.sightings) do
         local on = {}
         for i = 1, #rows do
             on[DayOf(rows[i].time)] = true
@@ -380,7 +404,7 @@ function Sightings.OnDay(dayStart)
     local dayEnd = dayStart + DAY
     local list = {}
 
-    for guid, rows in pairs(ns.db.sightings) do
+    for guid, rows in pairs(ns.history.sightings) do
         local best, hostile
         for i = 1, #rows do
             local row = rows[i]
@@ -415,22 +439,28 @@ local function ZoneName(row)
     return ns.RowZone(row) or "?"
 end
 
--- The strongest thing done with them between `from` and `to`, and when.
+-- The strongest contact or activity between `from` and `to`, with its row.
 local function Dealt(guid, from, to)
-    local kind, at
+    local kind, contact
     local rows = ns.Interactions.For(guid) or {}
     for i = 1, #rows do
         local row = rows[i]
         local k = row.time >= from and row.time < to and ns.Rows.Get(row.type).dealt
-        if k and (not kind or DEALT_RANK[k] > DEALT_RANK[kind]) then kind, at = k, row.time end
+        if k and (not kind or DEALT_RANK[k] > DEALT_RANK[kind]) then kind, contact = k, row end
     end
-    return kind, at
+    return kind, contact
+end
+
+local function FirstLevel(guid, summary)
+    local first = summary and Sightings.For(guid)[1]
+    -- A merged row has the last level read. A roll-up has only the range.
+    if first and first.time == summary.first and Last(first) == first.time then return first.level end
 end
 
 -- Everyone seen on the day starting at `dayStart`, but the user's own
 -- characters: { guid, record, row, name, zone, subZone (nil when it is the
 -- zone's own name), level, last, hostile, days, first, firstLevel, dealt
--- ("together", "trade", "talk" or nil), dealtAt, haystack }. Unsorted;
+-- ("together", "trade", "talk" or nil), contact, dealtAt, haystack }. Unsorted;
 -- QueryDay filters and sorts.
 function Sightings.DayEntries(dayStart)
     local list = {}
@@ -438,7 +468,7 @@ function Sightings.DayEntries(dayStart)
         local record = ns.Characters.Get(seen.guid)
         if record and not record.isSelf then
             local summary = Sightings.Summary(seen.guid)
-            local kind, at = Dealt(seen.guid, dayStart, dayStart + DAY)
+            local kind, contact = Dealt(seen.guid, dayStart, dayStart + DAY)
             local name = ns.Characters.FullName(seen.guid) or "?"
             local zone = ZoneName(seen.row)
             -- The subzone only when it says more than the zone does.
@@ -455,9 +485,10 @@ function Sightings.DayEntries(dayStart)
                 hostile = seen.hostile,
                 days = summary and (summary.days or summary.count) or 1,
                 first = summary and summary.first,
-                firstLevel = summary and summary.levelMin,
+                firstLevel = FirstLevel(seen.guid, summary),
                 dealt = kind,
-                dealtAt = at,
+                contact = contact,
+                dealtAt = contact and contact.time,
                 haystack = (name .. " " .. zone .. " " .. (subZone or "")):lower(),
             }
         end

@@ -1,0 +1,745 @@
+-- The diary words come from the recorded result. A cast with no confirmed
+-- ending can still place an attempt without saying that the player took loot.
+local _, ns = ...
+local G, Text, Format = ns.Gathering, ns.UI.JourneyText, ns.UI.Format
+local L, Fmt = ns.L, ns.Fmt
+
+local SKILLS = {
+    mining = {
+        name = L["Mining"], success = L["You mined here."], named = L["You mined %s."],
+        interrupted = L["Your mining was interrupted."], started = L["You tried to mine here."],
+    },
+    herbalism = {
+        name = L["Herbalism"], success = L["You gathered herbs here."], named = L["You picked %s."],
+        interrupted = L["You were interrupted while picking herbs."], started = L["You tried to gather herbs here."],
+    },
+    skinning = {
+        name = L["Skinning"], success = L["You skinned a beast here."], named = L["You skinned %s."],
+        interrupted = L["Your skinning was interrupted."], started = L["You tried to skin a beast here."],
+    },
+}
+
+local JOURNAL_SKILLS = {
+    mining = { success = L["I mined here."], named = L["I mined %s."],
+        interrupted = L["I was interrupted while mining."], started = L["I tried to mine here."] },
+    herbalism = { success = L["I gathered herbs here."], named = L["I picked %s."],
+        interrupted = L["I was interrupted while picking herbs."], started = L["I tried to gather herbs here."] },
+    skinning = { success = L["I skinned a beast here."], named = L["I skinned %s."],
+        interrupted = L["I was interrupted while skinning."], started = L["I tried to skin a beast here."] },
+}
+
+local CONTEST_SPAN = 10 * 60
+local CONTEST = {
+    mining = {
+        busy = L["You tried a vein that was already being worked.|You tried %d veins that were already being worked.##plural"],
+        depleted = L["You tried a vein that had already been mined.|You tried %d veins that had already been mined.##plural"],
+        repeatedBusy = L["I kept finding veins that were already being worked."],
+        repeatedDepleted = L["I kept finding veins that had already been mined."],
+        mixed = L["I kept finding veins that were already being worked or had already been mined."],
+        seenBusy = L["I saw %s working a vein I’d come to mine."],
+        seenFirst = L["I reached a vein just after %s mined it."],
+        seenAgain = L["%s got to another vein first too."],
+        seenWitness = L["I saw %s mining here."],
+        seenWitnessAgain = L["I saw %s mining again at another vein."],
+        edit = L["I saw who mined it"],
+        unknownBusy = L["One vein was already being worked."],
+        unknownDepleted = L["One vein had already been mined."],
+        familiar = L["I’d crossed paths with %s at the veins before."],
+        earlier = L["Read the earlier mining outing"],
+        witnessed = L["You saw %s mining here."],
+        closing = L["A little later, I mined %s."], unnamedClosing = L["A little later, I mined a vein."],
+        elsewhere = L["I mined %1$s %2$s.##zone"],
+    },
+    herbalism = {
+        busy = L["You tried to gather a herb that was already being picked.|You tried to gather %d herbs that were already being picked.##plural"],
+        depleted = L["You tried to gather a herb that had already been picked.|You tried to gather %d herbs that had already been picked.##plural"],
+        repeatedBusy = L["I kept finding herbs that were already being picked."],
+        repeatedDepleted = L["I kept finding herbs that had already been picked."],
+        mixed = L["I kept finding herbs that were already being picked or had already been picked."],
+        seenBusy = L["I saw %s picking a herb I’d stopped for."],
+        seenFirst = L["I reached a herb just after %s picked it."],
+        seenAgain = L["%s got to another herb first too."],
+        seenWitness = L["I saw %s gathering herbs here."],
+        seenWitnessAgain = L["I saw %s gathering herbs again at another stop."],
+        edit = L["I saw who picked it"],
+        unknownBusy = L["One herb was already being picked."],
+        unknownDepleted = L["One herb had already been picked."],
+        familiar = L["I’d crossed paths with %s while gathering herbs before."],
+        earlier = L["Read the earlier herb-gathering outing"],
+        witnessed = L["You saw %s gathering herbs here."],
+        closing = L["A little later, I picked %s."], unnamedClosing = L["A little later, I gathered some herbs."],
+        elsewhere = L["I picked %1$s %2$s.##zone"],
+    },
+}
+
+function G.Title(rec)
+    if rec.skill == "loot" then return L["Loot find"] end
+    return (SKILLS[rec.skill] and SKILLS[rec.skill].name) or L["Gathering"]
+end
+
+-- Use the recorded item name, or take it out of the client link.
+function G.ItemName(item)
+    if type(item.name) == "string" and item.name ~= "" then return Text.Written(item.name) end
+    return type(item.link) == "string" and (item.link:match("|h%[(.-)%]|h") or item.link:match("^%[(.-)%]$")) or nil
+end
+
+local function Harvest(rec)
+    local ordinary, notable, first = {}, {}, {}
+    for _, item in ipairs(rec.yield or {}) do
+        local name = G.ItemName(item)
+        if name then
+            local list = G.NotableYield(rec, item) and (item.first and first or notable) or ordinary
+            list[#list + 1] = item.count and item.count > 1 and Fmt(L["%1$d × %2$s"], item.count, name) or name
+        end
+    end
+    return Format.List(ordinary), Format.List(notable), Format.List(first)
+end
+
+local function HeadCount(n)
+    return Text.NUMBER[n] and Text.Capital(Text.NUMBER[n]) or tostring(n)
+end
+
+local function Result(rec, journal)
+    local skill = (journal and JOURNAL_SKILLS or SKILLS)[rec.skill]
+    if not skill then return journal and L["I stopped to gather here."] or L["You stopped to gather here."] end
+    if rec.outcome == "gathered" then
+        if type(rec.subject) == "string" and rec.subject ~= "" then return Fmt(skill.named, Text.Written(rec.subject)) end
+        return skill.success
+    elseif rec.outcome == "interrupted" then
+        return skill.interrupted
+    end
+    return skill.started
+end
+
+local function Danger(rec, includeContext, journal)
+    local d = G.Encounter(rec)
+    local lines = {}
+    local afterHarvest = d.combatAfter and rec.outcome == "gathered"
+    local attack = d.attacker and d.attacker ~= d.killer
+        and Fmt((journal and L["%s came after me."] or L["%s came after you."]), Text.Written(d.attacker))
+    if afterHarvest then
+        lines[#lines + 1] = journal and L["The fight began just after I finished gathering."]
+            or L["Combat began just after you gathered."]
+        lines[#lines + 1] = attack
+    end
+    if d.killer then lines[#lines + 1] = Fmt((journal and L["%s killed me."] or L["You were killed by %s."]), Text.Written(d.killer))
+    elseif d.death then lines[#lines + 1] = (not rec.encounter or d.deathInFight) and (journal and L["I died in the fight."] or L["You died in the fight."])
+            or (journal and L["I died near the spot."] or L["You died near the spot."])
+    elseif d.escape then lines[#lines + 1] = rec.outcome == "gathered" and (journal and L["I got away."] or L["You got away."])
+            or (journal and L["I got away before I could gather anything."] or L["You got away before you could gather anything."])
+    elseif d.retreat then lines[#lines + 1] = rec.leftBehind and (journal and L["I left without gathering while the fight was underway."] or L["You left without gathering while the fight was underway."])
+            or (journal and L["I moved away while the fight was underway."] or L["You moved away while the fight was underway."])
+    end
+    if rec.leftBehind and not (d.escape or d.death or d.retreat) then
+        lines[#lines + 1] = (journal and L["I left without gathering."] or L["You left the spot without gathering."])
+    end
+    if includeContext or G.DangerScore(rec) > 0 then
+        if d.duringCombat or rec.duringCombat then lines[#lines + 1] = (journal and L["I started gathering during the fight."] or L["You started gathering during combat."]) end
+        if d.duringCast then lines[#lines + 1] = (journal and L["The fight began while I was gathering."] or L["Combat began while you were gathering."]) end
+        if not afterHarvest then lines[#lines + 1] = attack end
+    end
+    return #lines > 0 and table.concat(lines, " ") or nil
+end
+
+local function Recovery(r, journal)
+    if r.death then return r.returned and (journal and L["I went back after I died."] or L["You came back after dying."]) or (journal and L["I died before I could gather anything."] or L["You died before gathering."]) end
+    if r.returned and r.sameVein then return (journal and L["I went back to the same vein after the fight."] or L["You came back to the same vein after the fight."]) end
+    if r.returned then return (journal and L["I went back after the fight."] or L["You came back after the fight."]) end
+    if r.retreat then return (journal and L["I moved away while the fight was underway."] or L["You moved away while the fight was underway."]) end
+end
+
+local function Summary(rec, includeContext, link, omitDanger, journal)
+    if rec.outcome == "witnessed" then
+        local entry = G.ContestEntries(rec)[1]
+        local name = entry and ns.Characters.FullName(entry.guid)
+        if name and CONTEST[rec.skill] then
+            return Fmt(journal and CONTEST[rec.skill].seenWitness or CONTEST[rec.skill].witnessed, Text.Written(name))
+        end
+        return journal and L["I marked a gathering stop here."] or L["You marked a gathering stop here."]
+    end
+    local ordinary, notable, first = Harvest(rec)
+    if rec.skill == "loot" then
+        if rec.subject and notable then
+            return Fmt((journal and L["I looted %1$s from %2$s."] or L["You looted %1$s from %2$s."]), notable, Text.Written(rec.subject))
+        end
+        return notable and Fmt((journal and L["I looted %s."] or L["You looted %s."]), notable) or (journal and L["I found something here."] or L["You found something here."])
+    end
+    local lines = {}
+    local recovery = G.RecoveryScore(rec) > 0 and rec.recovery
+    local direct = recovery and rec.encounter and rec.encounter.t == recovery.t
+        and rec.encounter.started == recovery.started
+    local danger = not omitDanger and Danger(rec, includeContext or link, journal) or nil
+    local call, details
+    if link and link.call then
+        call, details = (journal and ns.CloseCalls.JournalStory or ns.CloseCalls.StoryNote)(link.call)
+    end
+    local aid = link and link.aid and (journal and ns.Witnesses.JournalAid or ns.Witnesses.OutcomeAid)(link.aid)
+    if recovery and (not direct or recovery.returned) then lines[#lines + 1] = Recovery(recovery, journal) end
+    if link and link.after then
+        lines[#lines + 1] = call
+        lines[#lines + 1] = aid
+    end
+    local afterHarvest = rec.outcome == "gathered" and G.Encounter(rec).combatAfter
+    local dangerFirst = not afterHarvest and (direct or (rec.encounter and not recovery
+        and (rec.encounter.escape or rec.encounter.retreat or rec.encounter.death)))
+    if dangerFirst then lines[#lines + 1] = danger end
+    lines[#lines + 1] = Result(rec, journal)
+    if recovery and ordinary then lines[#lines + 1] = Fmt((journal and L["I came away with %s."] or L["You brought away %s."]), ordinary) end
+    if first then lines[#lines + 1] = Fmt((journal and L["It was my first recorded find of %s."] or L["Your first recorded find of %s."]), first) end
+    if notable then lines[#lines + 1] = Fmt((journal and L["I found %s."] or L["You found %s."]), notable) end
+    if not dangerFirst then lines[#lines + 1] = danger end
+    if link and not link.after then
+        lines[#lines + 1] = call
+        lines[#lines + 1] = aid
+    end
+    return table.concat(lines, " "), details
+end
+
+function G.Summary(rec, link)
+    return Summary(rec, true, link)
+end
+
+function G.Details(rec)
+    local small = {}
+    if rec.contests and CONTEST[rec.skill] then
+        local reasons = {}
+        for _, blocked in pairs(rec.contests) do
+            local reason = blocked.reason
+            if reason == "busy" or reason == "depleted" then reasons[reason] = (reasons[reason] or 0) + 1 end
+        end
+        local words = CONTEST[rec.skill]
+        if reasons.busy then small[#small + 1] = ns.Plural(reasons.busy, words.busy) end
+        if reasons.depleted then small[#small + 1] = ns.Plural(reasons.depleted, words.depleted) end
+    end
+    if rec.firstBeast then small[#small + 1] = L["It was the first of its kind in your diary."] end
+    local harvest = Harvest(rec)
+    if harvest and G.RecoveryScore(rec) == 0 then small[#small + 1] = Fmt(L["You brought away %s."], harvest) end
+    local first = {}
+    for _, item in ipairs(rec.yield or {}) do
+        if item.first and not G.NotableYield(rec, item) then first[#first + 1] = G.ItemName(item) end
+    end
+    local discoveries = Format.List(first)
+    if discoveries then small[#small + 1] = Fmt(L["Your first recorded find of %s."], discoveries) end
+    if rec.early and rec.level then
+        small[#small + 1] = Fmt(L["You were level %1$d in an area recommended from level %2$d."], rec.level, rec.early)
+    end
+    if rec.returns and rec.returns > 0 and not (rec.returns == 1 and rec.recovery and rec.recovery.returned) then
+        local sameVein = rec.exactReturn and rec.skill == "mining"
+        local words = sameVein and L["You came back to the same vein %s."] or L["You came back here %s."]
+        small[#small + 1] = Fmt(words, Format.Times(sameVein and (rec.exactReturns or 1) or rec.returns))
+    elseif rec.attempts and rec.attempts > 1 then
+        small[#small + 1] = ns.Plural(rec.attempts, L["You made %d attempt.|You made %d attempts.##plural"])
+    end
+    if rec.outcome == "gathered" and (rec.interruptions or 0) > 0 then
+        local n = rec.interruptions
+        small[#small + 1] = ns.Plural(n, L["One attempt was interrupted.|%s attempts were interrupted.##plural"],
+            HeadCount(n))
+    end
+    if (rec.activeThreat or 0) > 0 then
+        local n = rec.activeThreat
+        small[#small + 1] = ns.Plural(n, L["One hostile creature was nearby.|%s hostile creatures were nearby.##plural"],
+            HeadCount(n))
+        if (rec.highestFoe or 0) > 0 then
+            small[#small + 1] = Fmt(L["The highest was level %d."], rec.highestFoe)
+        end
+    end
+    local killer = rec.skill == "skinning" and rec.killBy and ns.Characters.FullName(rec.killBy)
+    if killer then small[#small + 1] = Fmt(L["%s brought it down."], killer) end
+    return #small > 0 and table.concat(small, " ") or nil
+end
+
+function G.Tip(rec, now)
+    local lines = { G.Summary(rec) }
+    lines[#lines + 1] = G.Details(rec)
+    lines[#lines + 1] = Format.At(rec.t, now)
+    return G.Title(rec), lines
+end
+
+local function IncludeOtherStops(summary, lead, records)
+    local form = CONTEST[lead.skill]
+    if not (form and lead.contests and lead.outcome ~= "gathered" and type(lead.t) == "number"
+        and type(lead.subZone) == "string" and lead.subZone ~= "") then
+        return summary
+    end
+    local details, places = {}, {}
+    for _, rec in ipairs(records) do
+        local at, name = rec.gatheredAt, rec.subject
+        if rec.outcome == "gathered" and rec.skill == lead.skill and rec.mapID == lead.mapID
+            and rec.subZone and rec.subZone ~= "" and rec.subZone ~= lead.subZone and not places[rec.subZone]
+            and type(at) == "number" and at > lead.t and at <= lead.t + CONTEST_SPAN
+            and type(name) == "string" and name ~= "" then
+            local place = Text.Narrative.Place(rec)
+            if place then
+                places[rec.subZone] = true
+                local words = Fmt(form.elsewhere, Text.Written(name), place)
+                local claim = Text.Narrative.Claim("gathering.harvested", "recorded-harvest-at-stop", at, words, {
+                    { record = rec, fields = { "gatheredAt", "skill", "outcome", "subject", "mapID", "subZone", "zone" } },
+                })
+                details[#details + 1] = { key = "harvest:" .. (rec.diaryRecordID or at), text = words, claims = { claim } }
+            end
+        end
+    end
+    if #details == 0 then return summary end
+    table.insert(details, 1, { key = "summary", text = summary })
+    return details
+end
+
+local function Lines(entry)
+    local records = entry.gathering or {}
+    local lead, special = entry.gatheringStory or G.Lead(records), nil
+    local counts, seen, gathered = {}, {}, 0
+    for _, rec in ipairs(records) do
+        if not special and G.HasNotableYield(rec) then special = rec end
+        local stop = rec.site and (rec.site .. ":" .. (rec.visit or 1)) or rec
+        if rec.skill and rec.outcome == "gathered" then
+            gathered = gathered + 1
+            if not seen[stop] then
+                seen[stop] = true
+                counts[rec.skill] = (counts[rec.skill] or 0) + 1
+            end
+        end
+    end
+    if lead then
+        local words = Summary(lead, false, lead == entry.gatheringStory and entry.gatheringLink or nil, nil, true)
+        if special and not G.HasNotableYield(lead) then
+            local _, notable, first = Harvest(special)
+            local finds = first and notable and Format.List({ first, notable }) or first or notable
+            if special.skill == "loot" then
+                words = words .. " " .. Summary(special, true, nil, nil, true)
+            elseif finds then
+                words = words .. " " .. Fmt(L["I also found %s while gathering."], finds)
+            end
+        end
+        return IncludeOtherStops(words, lead, records)
+    end
+    if gathered == 0 then return nil end
+    local lines = {}
+    local function Stops(skill, words)
+        local n = counts[skill]
+        if n then lines[#lines + 1] = ns.Plural(n, words, Text.NUMBER[n] or tostring(n)) end
+    end
+    Stops("mining", L["I did some mining.|I mined at %s stops.##plural"])
+    Stops("herbalism", L["I gathered herbs.|I gathered herbs at %s stops.##plural"])
+    Stops("skinning", L["I did some skinning.|I skinned beasts at %s stops.##plural"])
+    return #lines > 0 and table.concat(lines, " ") or nil
+end
+
+local function BeforeReturn(lead, records)
+    local recovery, earlier = lead.recovery
+    if not (lead.site and recovery.started and recovery.t) then return end
+    for _, rec in ipairs(records or {}) do
+        local fight = G.Encounter(rec)
+        if rec.site == lead.site and rec.skill == lead.skill and rec.t < lead.t and rec.outcome ~= "gathered"
+            and not (rec.custom or rec.customOf or rec.inserted)
+            and fight.started == recovery.started and fight.t == recovery.t
+            and (not earlier or rec.t < earlier.t) then
+            earlier = rec
+        end
+    end
+    return earlier
+end
+
+local function ReturnStory(lead, earlier)
+    local ordinary, notable, first = Harvest(lead)
+    local finds, lines, events = {}, {}, {}
+    if ordinary then finds[#finds + 1] = ordinary end
+    if notable then finds[#finds + 1] = notable end
+    if first then finds[#finds + 1] = first end
+    local function Tell(words, record, at)
+        if not words then return end
+        lines[#lines + 1] = words
+        events[#events + 1] = { at = at, text = words, record = record, series = lead }
+    end
+    local returnWords = Recovery(lead.recovery, true)
+    if earlier then
+        local fight = G.Encounter(earlier)
+        local attacker = fight.attacker ~= fight.killer and Text.KillerName({ name = fight.attacker })
+        local attack = attacker and Text.Capital(Fmt(L["%s came after me."], Text.Written(attacker)))
+        if fight.started < earlier.t then Tell(attack, earlier, fight.started) end
+        Tell(Result(earlier, true), earlier, earlier.t)
+        if fight.started >= earlier.t then Tell(attack, earlier, fight.started) end
+        local killer = Text.KillerName({ name = fight.killer })
+        if killer then
+            Tell(Fmt(L["%s killed me."], Text.Written(killer)), earlier, fight.t)
+            returnWords = lead.recovery.sameVein and L["I went back to the same vein."] or L["I went back to the spot."]
+        end
+    end
+    Tell(returnWords, lead, lead.last or lead.t)
+    local what = Format.List(finds)
+    Tell(what and Fmt(L["This time I gathered %s."], what) or Result(lead, true), lead, lead.gatheredAt or lead.t)
+    return table.concat(lines, " "), events
+end
+
+local function HarvestEncounter(rec, fights)
+    local at, linked = rec.gatheredAt, rec.encounter
+    if rec.outcome ~= "gathered" or type(at) ~= "number" or (rec.taps or 1) ~= 1 then return end
+    local match
+    for _, fight in ipairs(fights) do
+        local started, ended = fight.started, fight.ended
+        if ns.JourneyID(fight.diaryRecordID) and started and ended and at >= started and at <= ended then
+            if rec.harvestFight == fight.diaryRecordID then
+                return { id = fight.diaryRecordID, started = started, ended = ended }
+            end
+            if not rec.harvestFight and linked and not linked.combatAfter and linked.started == started and linked.t == ended
+                and at > started and at < ended and linked.mapID and linked.mapID == fight.mapID then
+                if match then return end
+                match = { id = fight.diaryRecordID, started = started, ended = ended }
+            end
+        end
+    end
+    return match
+end
+
+-- A fatal fight is owned by the combat story when both captures identify
+-- the same span. The harvest and the onset keep their own times.
+local function FightAfterHarvest(rec, fights, scope)
+    local d, at = rec.encounter, rec.gatheredAt
+    if not (rec.outcome == "gathered" and d and d.combatAfter and d.deathInFight and d.mapID
+        and at and d.started and d.t and at < d.started and d.started <= d.t
+        and (not scope.to or d.t < scope.to)) then return end
+    local fight = ns.CombatStories.MatchFatalSpan(fights, d.started, d.t, d.mapID)
+    if fight then
+        return { id = fight.diaryRecordID, started = d.started, ended = d.t,
+            mapID = fight.mapID, subZone = fight.subZone }
+    end
+end
+
+local IN_FIGHT = {
+    herbalism = { L["I picked %s."], L["I picked %s during another fight."] },
+    mining = { L["I mined %s."], L["I mined %s during another fight."] },
+    skinning = { L["I skinned %s."], L["I skinned %s during another fight."] },
+}
+
+local function FightHarvest(rec, later)
+    local skill = IN_FIGHT[rec.skill]
+    local subject = type(rec.subject) == "string" and rec.subject ~= "" and Text.Written(rec.subject)
+    local lines = { skill and subject and Fmt(skill[later and 2 or 1], subject)
+        or L["I gathered something during the fight."] }
+    local _, notable, first = Harvest(rec)
+    if first then lines[#lines + 1] = Fmt(L["It was my first recorded find of %s."], first) end
+    if notable then lines[#lines + 1] = Fmt(L["I found %s."], notable) end
+    return table.concat(lines, " ")
+end
+
+local function Episode(e, lead, fights, add)
+    local link = lead == e.gatheringStory and e.gatheringLink or nil
+    local priority = G.StoryScore(lead, link)
+    if priority == 0 and not (lead.outcome == "gathered" and lead.subject and ns.JourneyID(lead.diaryRecordID)) then return end
+    local records, sources, evidence = { lead }, {}, {}
+    local returned = G.StoryReturn(lead, link)
+    local afterHarvest = not returned and FightAfterHarvest(lead, fights, e)
+    if link and not afterHarvest then
+        local used = returned and evidence or records
+        if link.call then used[#used + 1] = link.call end
+        if link.aid then used[#used + 1] = link.aid.row or link.aid end
+    end
+    local words, encounter, events
+    if returned then
+        local earlier = BeforeReturn(lead, e.gathering)
+        if earlier then records[#records + 1] = earlier end
+        if link then
+            if link.call then sources[#sources + 1] = ns.CloseCalls.StoryNote(link.call) end
+            if link.aid then sources[#sources + 1] = ns.Witnesses.OutcomeAid(link.aid) end
+        end
+        words, events = ReturnStory(lead, earlier)
+    else
+        encounter = afterHarvest or HarvestEncounter(lead, fights)
+        if afterHarvest then
+            local harvest = Summary(lead, false, nil, true, true)
+            local onset = L["The fight began just after I finished gathering."]
+            words = harvest .. " " .. onset
+            events = {
+                { at = lead.gatheredAt, text = harvest, record = lead, encounter = afterHarvest },
+                { at = afterHarvest.started, text = onset, record = lead, encounter = afterHarvest, fightContext = true },
+            }
+        elseif encounter then
+            records, evidence = { lead }, {}
+            words = FightHarvest(lead)
+        else
+            local situation = G.Encounter(lead)
+            local details
+            words, details = Summary(lead, false, link,
+                lead.outcome == "gathered" and not (situation.escape or situation.death), true)
+            sources = details or sources
+        end
+    end
+    local subject = type(lead.subject) == "string" and lead.subject ~= "" and Text.Written(lead.subject)
+    local at = lead.gatheredAt or lead.t
+    if encounter then priority = math.max(55, priority) end
+    local condensed = not (returned or afterHarvest) and lead.outcome == "gathered"
+        and (encounter or not (G.Encounter(lead).escape or G.Encounter(lead).death))
+    local notes = condensed and Danger(lead, true, true) or nil
+    local id = ns.JourneyID(lead.diaryRecordID)
+    local _, notable, first = Harvest(lead)
+    add(Text.Story({ backgroundGathering = condensed and not (notable or first), text = words, at = at, priority = math.max(priority, 32), automatic = priority > 0,
+        title = subject or G.Title(lead), encounter = encounter, events = events, records = records, evidence = evidence, sources = sources,
+        words = encounter and not afterHarvest and function(introduced, later)
+            return later and not introduced and FightHarvest(lead, true) or words
+        end or nil,
+        extraStory = notes and id and Text.Story({ text = notes, at = lead.t, priority = 30, automatic = false,
+            title = G.Title(lead), id = "gathering-context:" .. id, detail = true, evidence = { lead } }),
+    }))
+end
+
+local COMPANION_SPAN, COMPANION_MINIMUM = 10 * 60, 3
+local COMPANION_GATHERING = {
+    mining = L["I saw %1$s mine %2$s %3$s.##zone"],
+    herbalism = L["I saw %1$s gather herbs %2$s %3$s.##zone"],
+    skinning = L["I saw %1$s skin carcasses %2$s %3$s.##zone"],
+}
+
+local function CompanionOreWords(group, name)
+    local items, byID = {}, {}
+    for _, rec in ipairs(group) do
+        local item = byID[rec.itemID]
+        if item then
+            item.count = item.count + rec.count
+        else
+            item = { name = rec.name, count = rec.count, itemID = rec.itemID }
+            items[#items + 1], byID[rec.itemID] = item, item
+        end
+    end
+    table.sort(items, function(a, b) return a.count > b.count or (a.count == b.count and a.itemID < b.itemID) end)
+    local names = {}
+    for _, item in ipairs(items) do names[#names + 1] = Text.Count(item.count, Text.Written(item.name)) end
+    local ore = group[1]
+    local place = ore.subZone and ns.ZoneIn(nil, Text.Written(ore.subZone)) or Text.Narrative.Place(ore)
+    if place then return Fmt(L["%1$s, I saw %2$s pick up %3$s.##zone"], Text.Capital(place), name, Format.List(names)) end
+end
+
+local function CompanionGathering(e, add)
+    local groups, latest = {}, {}
+    for _, rec in ipairs(e.companionGathering or {}) do
+        if COMPANION_GATHERING[rec.skill] then
+            local key = rec.guid .. ":" .. (rec.itemID and "ore" or rec.skill)
+            local group = latest[key]
+            local first = group and group[1]
+            if not first or first.mapID ~= rec.mapID
+                or rec.t - (rec.itemID and group[#group].t or first.t) > COMPANION_SPAN
+                or (rec.itemID and first.subZone ~= rec.subZone) then
+                group = {}
+                groups[#groups + 1], latest[key] = group, group
+            end
+            group[#group + 1] = rec
+        end
+    end
+    local receiptGroups = {}
+    for _, group in ipairs(groups) do
+        local first = group[1]
+        if first.itemID and #group >= COMPANION_MINIMUM then
+            local spans = ns.ListFor(receiptGroups, first.guid)
+            spans[#spans + 1] = group
+        end
+    end
+    for _, group in ipairs(groups) do
+        if #group >= COMPANION_MINIMUM then
+            local first, last = group[1], group[#group]
+            local covered
+            if not first.itemID and first.skill == "mining" then
+                for _, receipts in ipairs(receiptGroups[first.guid] or {}) do
+                    if receipts[1].mapID == first.mapID and receipts[1].t <= last.t
+                        and first.t <= receipts[#receipts].t then
+                        covered = true
+                        break
+                    end
+                end
+            end
+            local name = ns.Characters.FullName(first.guid)
+            local id = ns.JourneyID(first.diaryRecordID)
+            if name and id then
+                local storyID = "companion-gathering:" .. id
+                name = Text.Written(name)
+                ns.Locale.Says(name, ns.Characters.Get(first.guid).sex)
+                local words
+                if first.itemID then
+                    words = CompanionOreWords(group, name)
+                else
+                    local place, count = Text.Narrative.Place(first), #group
+                    local spoken = count <= 10 and Text.WORDS[count] or tostring(count)
+                    local times = Text.Glue(ns.Plural(count, L["once|%s times##plural"], spoken))
+                    if place then words = Fmt(COMPANION_GATHERING[first.skill], name, times, place) end
+                end
+                local annotated = covered and ns.JournalMemories.GetEncounterNote(e.me or ns.ownGUID, storyID)
+                add(Text.Story({ text = words, title = G.Title(first), at = last.t, priority = 51, person = first.guid,
+                    records = group, automatic = not covered or annotated ~= nil, id = storyID }))
+            end
+        end
+    end
+end
+
+local function NamedCompetition(group, words, journey)
+    local lines, people, named, unknown = {}, {}, {}, {}
+    local prior
+    local sitting = ns.Sittings.At(journey, group.first.at)
+    for _, entry in ipairs(group.nodes) do
+        local guid = entry.guid
+        local name = guid and ns.Characters.FullName(guid)
+        if name then
+            local earlier = named[guid]
+            if not earlier then
+                named[guid] = entry
+                people[#people + 1] = guid
+                local line = entry.reason == "witnessed" and words.seenWitness
+                    or entry.reason == "busy" and words.seenBusy or words.seenFirst
+                lines[#lines + 1] = Fmt(line, Text.Written(name))
+                for _, before in ipairs(G.EncountersWith(journey, guid)) do
+                    if before.at < ns.DayStart(group.first.at) and before.skill == entry.skill
+                        and (not sitting or before.at < sitting.from)
+                        and (not prior or before.at > prior.at) then
+                        prior = before
+                        prior.name = name
+                    end
+                end
+            elseif earlier ~= true then
+                local witness = earlier.reason == "witnessed" or entry.reason == "witnessed"
+                lines[#lines + 1] = Fmt(witness and words.seenWitnessAgain or words.seenAgain, Text.Written(name))
+                named[guid] = true
+            end
+        elseif not unknown[entry.reason] then
+            unknown[entry.reason] = true
+            lines[#lines + 1] = entry.reason == "busy" and words.unknownBusy or words.unknownDepleted
+        end
+    end
+    if prior then lines[#lines + 1] = Fmt(words.familiar, Text.Written(prior.name)) end
+    if #people > 0 then return table.concat(lines, " "), people, prior end
+end
+
+local function Competition(e, journey, add)
+    local representatives, attempts = {}, {}
+    for _, attempt in ipairs(e.gatheringContests or {}) do
+        local prior = representatives[attempt.node]
+        if not prior or (attempt.guid and not prior.guid)
+            or ((not not prior.guid) == (not not attempt.guid) and attempt.at < prior.at) then
+            representatives[attempt.node] = attempt
+        end
+    end
+    for _, attempt in pairs(representatives) do attempts[#attempts + 1] = attempt end
+    table.sort(attempts, function(a, b)
+        return a.at < b.at or (a.at == b.at and a.node < b.node)
+    end)
+    local groups, latest = {}, {}
+    for _, attempt in ipairs(attempts) do
+        local rec = attempt.rec
+        if CONTEST[rec.skill] then
+            local key = rec.skill .. ":" .. attempt.mapID
+            local group = latest[key]
+            if not group or group.first.subZone ~= attempt.subZone or attempt.at - group.first.at > CONTEST_SPAN then
+                group = { first = attempt, evidence = {}, sources = {}, reasons = {}, nodes = {} }
+                groups[#groups + 1], latest[key] = group, group
+            end
+            group.nodes[#group.nodes + 1], group.lastAt = attempt, attempt.at
+            if not group.sources[rec] then
+                group.sources[rec] = true
+                group.evidence[#group.evidence + 1] = rec
+            end
+            group.reasons[attempt.reason] = true
+        end
+    end
+    local completed = {}
+    for index, group in ipairs(groups) do
+        local first, reasons = group.first, group.reasons
+        local rec = first.rec
+        local words = CONTEST[rec.skill]
+        local text, people, prior = NamedCompetition(group, words, journey)
+        if text or #group.nodes >= 2 then
+            local at = group.lastAt
+            local id = ns.JourneyID(rec.diaryRecordID)
+            local episode = {
+                text = text or (reasons.busy and (reasons.depleted and words.mixed or words.repeatedBusy) or words.repeatedDepleted),
+                at = at, priority = 51, title = G.Title(rec), evidence = group.evidence, people = people,
+                id = id and "gathering-competition:" .. id .. ":" .. first.at or nil,
+                relatedAt = prior and prior.at, relatedLabel = prior and words.earlier,
+            }
+            if prior then
+                if not group.sources[prior.rec] then episode.evidence[#episode.evidence + 1] = prior.rec end
+                local who = prior.rec.contests[prior.node].guid
+                episode.relatedAvailable = function()
+                    local event = G.ContestAt(prior.rec, prior.node)
+                    return event and event.guid == who
+                end
+            end
+            if people and first.subZone and first.subZone ~= "" then
+                local deadline = at + CONTEST_SPAN + 1
+                for sibling = index + 1, #groups do
+                    local nextGroup = groups[sibling].first
+                    if nextGroup.mapID == first.mapID and nextGroup.skill == first.skill and nextGroup.subZone == first.subZone then
+                        deadline = math.min(deadline, nextGroup.at)
+                        break
+                    end
+                end
+                local harvest
+                for _, candidate in ipairs(e.gathering or {}) do
+                    local t = candidate.gatheredAt
+                    if candidate.outcome == "gathered" and t and t > at and t < deadline and not completed[candidate]
+                        and candidate.mapID == first.mapID and candidate.skill == first.skill and candidate.subZone == first.subZone
+                        and G.StoryScore(candidate) == 0 and (not harvest or t < harvest.gatheredAt) then
+                        harvest = candidate
+                    end
+                end
+                if harvest then
+                    completed[harvest] = true
+                    local subject = type(harvest.subject) == "string" and harvest.subject ~= "" and Text.Written(harvest.subject)
+                    local ending = subject and Fmt(words.closing, subject) or words.unnamedClosing
+                    episode.events = { { at = at, text = episode.text, record = rec },
+                        { at = harvest.gatheredAt, text = ending, record = harvest } }
+                    episode.records = { harvest }
+                    episode.text = episode.text .. " " .. episode.events[2].text
+                end
+            end
+            add(Text.Story(episode))
+        end
+    end
+end
+
+function ns.UI.YourDiary.OpenGatheringEncounter(rec, node)
+    local event = G.ContestAt(rec, node)
+    if not event or not ns.UI.YourDiary.OpenOutingMapAt(event.at, event.mapID, event.x, event.y) then return false end
+    G.Card.OpenContest(event.rec, node)
+    return true
+end
+
+local function ContestActions(phase, owner, notes, list)
+    if owner ~= ns.ownGUID then return end
+    for _, event in ipairs(phase.gatheringContests or {}) do
+        local words = CONTEST[event.skill]
+        local id = ns.History.Ref(event.rec)
+        if words and id then
+            local key = id .. ":" .. event.node
+            local clock = Format.Clock(event.at)
+            local name = event.subject and Text.Written(event.subject) or G.Title(event.rec)
+            list[#list + 1] = { key = "gathering-node:" .. key, at = event.at,
+                text = Fmt(L["%1$s, %2$s"], clock, name),
+                action = function() return ns.UI.YourDiary.OpenGatheringEncounter(event.rec, event.node) end }
+            if not ns.dbReadOnly then
+                local who = event.guid and ns.Characters.FullName(event.guid)
+                local edit = who and Fmt(L["Change who gathered here (%s)"], Text.Written(who)) or words.edit
+                list[#list + 1] = { key = "gathering-witness:" .. key, at = event.at,
+                    text = Fmt(L["%1$s, %2$s"], clock, edit),
+                    action = function() return G.Card.EditContest(event.rec, event.node) end }
+            end
+        end
+    end
+    for _, marker in ipairs(notes) do
+        if marker.marker and G.CanReportContest(marker) and not G.ContestForMarker(marker) then
+            list[#list + 1] = { key = "gathering-report:" .. marker.ref, at = marker.at,
+                text = Fmt(L["%1$s, %2$s"], Format.Clock(marker.at), L["I saw someone gather here"]),
+                action = function() return G.Card.OpenReport(marker) end }
+        end
+    end
+end
+
+local function Episodes(e, journey, add)
+    CompanionGathering(e, add)
+    Competition(e, journey, add)
+    local lead = e.gatheringStory or G.Lead(e.gathering, nil, G.StoryScore)
+    local fights = journey and ns.CombatStories.List(journey) or e.combatEncounters or {}
+    if lead then Episode(e, lead, fights, add) end
+    for _, rec in ipairs(e.gathering or {}) do
+        if rec ~= lead and rec.outcome == "gathered" and type(rec.subject) == "string" and rec.subject ~= ""
+            and not (rec.custom or rec.customOf or rec.inserted) then
+            Episode(e, rec, fights, add)
+        end
+    end
+end
+
+Text.RegisterLines("gathering", { at = 65, lines = Lines, outing = false, episodes = Episodes, detailActions = ContestActions })

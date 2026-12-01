@@ -2,8 +2,8 @@
 -- signed 4 Nov: .claude/ui-proposal/hunter-tames.md), its mark's tooltip
 -- (Mark.lua), and a custom card's line in a menu. The custom card's picker
 -- title, heading and form labels are on the moment's spec (Kind.lua, which
--- loads first). No caption words and no paragraph on the left page (the scope); neither
--- the hunter's level nor the tries merged (`n`) is said anywhere (the
+-- loads first). The outing can recall a named beast. Neither the
+-- hunter’s level nor the tries merged (`n`) is said anywhere (the
 -- user's sign-off, 4 Nov). Copy changes go through the copywriter skill,
 -- as every player-read word does.
 --
@@ -59,6 +59,21 @@ local W = Hunter.WORDS
 function Hunter.Hand(tame)
     return tame.name or tame.beast
 end
+
+Text.RegisterLines("tame", { at = 82, lines = function() end,
+    episodes = Text.RecordEpisodes("tames", 44, function(tame)
+        local beast = tame.beast and Text.KillerName({ name = Text.Written(tame.beast) })
+        local name = tame.name and Text.Written(tame.name)
+        if not beast and not name then return end
+        -- The name was read at a summon. Its naming time is unknown.
+        local sentence = beast and Fmt(L["I tamed %s."], beast) or L["I tamed a new pet."]
+        if name then sentence = sentence .. " " .. Fmt(L["I came to know this pet as %s."], name) end
+        local title = name or Text.Written(tame.beast)
+        local claim = Text.Narrative.Claim("companion.named-tame", "recorded-tame-caption", tame.t, title,
+            { { record = tame, fields = { "$domain", "t", name and "name" or "beast" } } },
+            { creature = tame.npcID })
+        return { text = sentence, title = title, titleClaims = { claim } }
+    end) })
 
 -- The printed line under the hand: "Wolf, Prairie Stalker" under a given
 -- name; the family alone under the beast's name; nil knowing neither.

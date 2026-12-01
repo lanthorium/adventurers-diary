@@ -227,9 +227,11 @@ Eq(ns.Rows.Get("pvp_death").fight, "death", "pvp_death's flag")
 ns.Rows.Register("scrap_fight", { fight = "kill" })
 local SCRAP = F.STRANGER2.guid
 local scrap = ns.Interactions.Add(SCRAP, "scrap_fight", { context = { by = STRANGER.guid } })
+ns.Journey.Begin(SELF.guid, mock.now)
+local scrapMark = ns.Journey.Fought("won", SCRAP, scrap)
 Eq(ns.Interactions.Fights(SCRAP).kills, 1, "a kind with the flag counted as a fight")
 Eq(ns.Interactions.Fights(SCRAP).yours, 0, "context.by read as the group's blow")
-Eq(ns.Journey.FightIndex()[scrap.time], SCRAP, "a kind with the flag indexed by its time")
+Eq(ns.Journey.FightWho(scrapMark, ns.Journey.FightIndex()), SCRAP, "a kind with the flag links to its mark")
 ns.Interactions.Remove(SCRAP, scrap)
 
 -- Deaths tells the user's own death as SD_YOU_DIED, then SD_DEATH_RECAP
@@ -253,3 +255,85 @@ Check(told[2] and told[2].death == told[1].death, "the recap told another death'
 Eq(told[2] and told[2].killer.guid, FOE, "the recap's killer told")
 ns.Off("SD_YOU_DIED", Heard)
 ns.Off("SD_DEATH_RECAP", Heard)
+
+--------------------------------------------------------------------------
+Section("same-second fights resolve to their own opponents")
+
+ns.ShareDiary(true)
+ns.InitDB()
+local J, Text = ns.Journey, ns.UI.JourneyText
+J.Begin(SELF.guid, mock.now)
+local function Kill(who)
+    mock.SetUnit("target", who)
+    mock.fire("PARTY_KILL", ns.ownGUID, who.guid)
+    local route = J.Mine()
+    return route.marks[#route.marks]
+end
+
+local first, second = Kill(HOSTILE), Kill(F.STRANGER2)
+local alt = F.FRIEND.guid
+ns.ownGUID = alt
+J.Begin(alt, mock.now)
+local third = Kill(STRANGER)
+ns.ownGUID = SELF.guid
+Eq(first.t, second.t, "the two fights happened in the same second")
+Eq(first.t, third.t, "the other author's fight happened in the same second")
+local index = J.FightIndex()
+Eq(Text.Fight(first, index), "beat Romulus Lupa", "the first stranger's prose")
+Eq(J.FightWho(second, index), OTHER, "the second stranger's destination")
+Eq(J.FightWho(third, index), STRANGER.guid, "the other author's destination")
+Eq(first.guid, nil, "the stranger's identity stays in the interaction buffer")
+
+ns.Characters.Forget(FOE)
+ns.InitDB()
+index = J.FightIndex()
+Eq(J.FightWho(first, index), nil, "a forgotten foe stays anonymous after reopening the diary")
+Eq(J.FightWho(second, index), OTHER, "the other same-second fight keeps its link")
+Eq(J.FightWho({ t = second.t, outcome = "won" }, index), nil,
+    "an older anonymous mark cannot borrow a fight at the same time")
+
+local death1 = ns.WorldPvP.Resolve(nil, { player = true, guid = OTHER, spell = "Ambush" }, mock.now, ns.Where())
+local death2 = ns.WorldPvP.Resolve(nil, { player = true, guid = OTHER, spell = "Backstab" }, mock.now, ns.Where())
+Eq(J.FightSpell(death1.mark, OTHER), "Ambush", "the first death reads its own spell")
+Eq(J.FightSpell(death2.mark, OTHER), "Backstab", "the second death reads its own spell")
+
+--------------------------------------------------------------------------
+Section("deleting history while death attribution is pending")
+
+local function PendingDeath(target)
+    mock.now = mock.now + 600
+    recaps.latest = nil
+    mock.SetUnit("target", target)
+    mock.inCombat = true
+    mock.fire("PLAYER_DEAD")
+    Eq(ns._test.DeathsPending(), 1, "the death is waiting on its recap")
+    return mock.now
+end
+
+local function FinishDeath(guid, name, at)
+    recaps.latest = Blow(guid, name, at, "Ambush")
+    mock.inCombat = false
+    mock.fire("PLAYER_REGEN_ENABLED")
+end
+
+local oldDeath = PendingDeath(nil)
+ns.WipeData()
+Eq(ns._test.DeathsPending(), 0, "deleting everything discards pending deaths")
+FinishDeath(FOE, "Romulus", oldDeath)
+Eq(J.Mine(), nil, "a recap cannot recreate a deleted route")
+mock.now = mock.now + 3
+mock.RunTimers()
+Eq(T.Rows(FOE, "pvp_death"), 0, "a recap cannot recreate a deleted PvP row")
+Eq(ns.Characters.Get(FOE), nil, "a recap cannot recreate a deleted character")
+
+local newDeath = PendingDeath(nil)
+FinishDeath(FOE, "Romulus", newDeath)
+Eq(T.Rows(FOE, "pvp_death"), 1, "a new death can still be attributed")
+
+local forgottenDeath = PendingDeath(HOSTILE)
+ns.Characters.Forget(FOE)
+FinishDeath(FOE, "Romulus", forgottenDeath)
+Eq(T.Rows(FOE, "pvp_death"), 0, "a matching late recap cannot restore a forgotten opponent")
+FinishDeath(OTHER, "Tullus", forgottenDeath)
+Eq(T.Rows(FOE, "pvp_death"), 0, "a changed killer leaves the forgotten opponent erased")
+Eq(T.Rows(OTHER, "pvp_death"), 1, "a late recap can still identify another opponent")

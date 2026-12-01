@@ -1,0 +1,656 @@
+-- Put recorded actions in reading order before joining them into paragraphs.
+-- A scene may carry several actions from the same identified encounter.
+local _, ns = ...
+local Narrative = {}
+local Text, L = ns.UI.JourneyText, ns.L
+Text.Narrative = Narrative
+local MAX_GROUP = 4
+local HAND_IN_WINDOW = 15
+local NAMED_HAND_IN_WINDOW = 5 * 60
+local ROUTINE_HAND_IN_WINDOW = 90
+local REPEATED_FATAL_WINDOW = 10 * 60
+local CROWD_KILLS = 4
+
+function Narrative.Source(value)
+    if type(value) ~= "table" then return value end
+    local record = type(value.rec) == "table" and value.rec or type(value.row) == "table" and value.row or value
+    return record.customOf or record
+end
+
+-- The construction which emits the words declares their claim. Several
+-- predicates may share one indivisible localized construction.
+function Narrative.Claim(predicate, form, at, words, sources, arguments, unit)
+    return { predicate = predicate, form = form, at = at, words = words, sources = sources,
+        arguments = arguments, unit = unit }
+end
+
+local function AddClaims(into, claims)
+    for _, claim in ipairs(claims or {}) do into[#into + 1] = claim end
+end
+
+local function Sentence(unit, context)
+    if unit.write then return unit.write(context) end
+    return unit.text, unit.claims
+end
+
+-- Turn a story outline into paragraphs. A sentence can supply its words
+-- and claims together once the outline has chosen where it belongs.
+function Narrative.Write(outline, context)
+    local lines, claims = {}, {}
+    for _, paragraph in ipairs(outline) do
+        local sentences, evidence = {}, {}
+        for _, unit in ipairs(paragraph) do
+            local words, supports = Sentence(unit, context)
+            if words and words ~= "" then
+                sentences[#sentences + 1] = words
+                AddClaims(evidence, supports)
+            end
+        end
+        if #sentences > 0 then
+            lines[#lines + 1] = table.concat(sentences, " ")
+            claims[#lines] = #evidence > 0 and evidence or nil
+        end
+    end
+    return lines, claims
+end
+
+function Narrative.Words(beat, context)
+    local outline = beat.outline
+    if not outline then return beat.text, beat.claims end
+    if #outline == 1 then return Sentence(outline[1], context) end
+    local lines, claims = Narrative.Write({ outline }, context)
+    return lines[1], claims[1]
+end
+
+local function Realized(beat, context)
+    if not beat.outline then return beat end
+    local written = {}
+    for key, value in pairs(beat) do written[key] = value end
+    written.text, written.claims = Narrative.Words(beat, context)
+    return written
+end
+
+function Narrative.Earlier(a, b)
+    if a.at ~= b.at then return a.at < b.at end
+    return a.order < b.order
+end
+
+function Narrative.CanJoin(previous, next)
+    return previous.compose and previous.compose == next.compose
+        and previous.join and previous.join(previous, next)
+end
+
+function Narrative.Location(beat)
+    if beat.mapID then return beat.mapID end
+    for _, value in ipairs(beat.records or {}) do
+        local record = Narrative.Source(value)
+        if type(record) == "table" and record.mapID
+            and (record.t == beat.at or record.time == beat.at or record.gatheredAt == beat.at) then
+            return record.mapID
+        end
+    end
+end
+
+function Narrative.Place(record)
+    if not record then return end
+    local zone = Text.MapName(record.mapID) or record.zone
+    local landmark = record.subZone
+    if landmark and landmark ~= "" and landmark ~= zone then
+        local capital, name = ns.CapitalMap(record.mapID, landmark, zone)
+        return ns.ZoneIn(nil, Text.Written(name or landmark), capital and "in" or "at")
+    end
+    if zone and zone ~= "" then return ns.ZoneIn(record.mapID, Text.Written(zone)) end
+end
+
+local function SameArrival(beat, arrival)
+    local map = Narrative.Location(beat)
+    if not map or not arrival.t or beat.at < arrival.t or beat.at - arrival.t > 5 * 60 then return false end
+    local zone = ns.ZoneOf(map) or map
+    return arrival.mapID and ((ns.ZoneOf(arrival.mapID) or arrival.mapID) == zone)
+        or arrival.zone and ns.MapName(zone) == arrival.zone
+end
+
+function Narrative.Mentioned(beats)
+    local people = {}
+    for _, beat in ipairs(beats) do
+        if beat.person then people[beat.person] = true end
+        for _, guid in ipairs(beat.people or {}) do people[guid] = true end
+    end
+    return people
+end
+
+local function Events(beats)
+    local events = {}
+    for _, beat in ipairs(beats) do
+        for _, fact in ipairs(beat.events or { beat }) do
+            local encounter = fact.encounter or beat.encounter
+            events[#events + 1] = { fact = fact, beat = beat, at = fact.at, order = beat.order, sequence = #events + 1,
+                encounter = encounter, scene = encounter and encounter.id or fact.series }
+        end
+    end
+    table.sort(events, function(a, b)
+        if a.at ~= b.at or a.order ~= b.order then return Narrative.Earlier(a, b) end
+        return a.sequence < b.sequence
+    end)
+    return events
+end
+
+local function HasNote(beat, owner)
+    return beat.noteAnchor or beat.id and ns.JournalMemories.GetEncounterNote(owner, beat.id)
+end
+
+local function Protected(beat, owner)
+    return beat.manuallyChosen or beat.authored or HasNote(beat, owner)
+end
+
+-- A cluster of confirmed personal hand-ins can share one sentence. Keep
+-- same-titled stages, different landmarks and any intervening beat distinct.
+local function HandInBatch(beats, index, owner)
+    local first = beats[index]
+    local a = first and first.quest
+    if not (a and a.handIn) or Protected(first, owner) then return end
+    local group, titles, ids, seen = { first }, { a.quoted }, { [a.id] = true }, { [a.title] = true }
+    for i = index + 1, math.min(#beats, index + MAX_GROUP - 1) do
+        local next = beats[i]
+        local b = next.quest
+        if not (b and b.handIn) or next.at - first.at > HAND_IN_WINDOW or ids[b.id] or seen[b.title]
+            or a.handIn.mapID ~= b.handIn.mapID or a.handIn.subZone ~= b.handIn.subZone
+            or a.handIn.handInNpcID ~= b.handIn.handInNpcID or a.recipient ~= b.recipient
+            or Protected(next, owner) then break end
+        group[#group + 1], titles[#titles + 1] = next, b.quoted
+        ids[b.id], seen[b.title] = true, true
+    end
+    if #group > 1 then
+        local titlesText = ns.UI.Format.List(titles)
+        local place = a.place
+        local words = a.recipient and Text.NamedQuestHandIn(a.handIn, titlesText, place)
+            or ns.Fmt(L["I turned in %1$s %2$s.##zone"], titlesText, Narrative.Place(a.handIn))
+        local lines = { words }
+        local unit, claims = {}, {}
+        for _, beat in ipairs(group) do
+            local quest = beat.quest
+            local fact = { record = quest.handIn, fields = { "questID", "cycle", "state", "title", "t", "mapID", "subZone" } }
+            claims[#claims + 1] = a.recipient and Text.NamedQuestHandInClaim(quest.handIn, words, place, unit)
+                or Narrative.Claim("quest.turned-in", "hand-in-at-shared-place", beat.at, words, { fact },
+                { quest = quest.id, cycle = quest.cycle, map = quest.handIn.mapID, subzone = quest.handIn.subZone }, unit)
+            if quest.earlierStep then
+                lines[#lines + 1] = ns.StoryChapters.EarlierHandIn(quest.earlierStep, quest.handIn, true)
+            end
+        end
+        return group, table.concat(lines, " "), claims
+    end
+end
+
+local function SameQuest(a, b)
+    return a and b and a.id == b.id and a.cycle == b.cycle
+end
+
+-- Keep the chronological lead-in when its story beats all belong to the
+-- same hand-in stop. An independent incident still gets its own paragraph.
+local function HandInStory(beats, index, owner)
+    local stop = index
+    while beats[stop] and beats[stop].questProgress and stop - index < MAX_GROUP
+        and not Protected(beats[stop], owner) do
+        stop = stop + 1
+    end
+    local outcomes, closing, closingClaims = HandInBatch(beats, stop, owner)
+    if not outcomes or stop == index then return outcomes, closing, closingClaims end
+    if #outcomes + stop - index > MAX_GROUP then return end
+    local group, lines, claims = {}, {}, {}
+    for i = index, stop - 1 do
+        local beat = beats[i]
+        local linked
+        for _, outcome in ipairs(outcomes) do
+            if SameQuest(beat.questProgress, outcome.quest) then linked = true; break end
+        end
+        if not linked then return end
+        for _, member in ipairs(beat.members or {}) do
+            if Protected(member, owner) then return end
+        end
+        group[#group + 1], lines[#lines + 1] = beat, beat.text
+        AddClaims(claims, beat.claims)
+    end
+    for _, outcome in ipairs(outcomes) do group[#group + 1] = outcome end
+    lines[#lines + 1] = closing
+    AddClaims(claims, closingClaims)
+    return group, table.concat(lines, " "), claims
+end
+
+-- Two different recipients at one recorded place make one sentence. Each
+-- title keeps its own recipient and any acceptance stays in Details.
+local function NamedHandInPair(first, second, owner, details, detailClaims)
+    local a, b = first.quest, second and second.quest
+    if not (owner and a and b and a.namedHandIn and b.namedHandIn)
+        or a.id == b.id or a.title == b.title or a.recipient == b.recipient
+        or a.record.handInNpcID == b.record.handInNpcID
+        or a.record.mapID ~= b.record.mapID or a.record.subZone ~= b.record.subZone
+        or second.at - first.at > NAMED_HAND_IN_WINDOW
+        or Protected(first, owner) or Protected(second, owner) then return end
+    local words = Text.Capital(ns.Fmt(L["%1$s, I handed in %2$s to %3$s and %4$s to %5$s.##zone"],
+        a.place, a.quoted, a.recipient, b.quoted, b.recipient))
+    for _, quest in ipairs({ a, b }) do
+        local detail = quest.acceptanceDetail
+        if detail then
+            details[#details + 1] = detail.text
+            detailClaims[#details] = detail.claims
+        end
+    end
+    local unit = {}
+    return { first, second }, words, {
+        Text.NamedQuestHandInClaim(a.record, words, a.place, unit),
+        Text.NamedQuestHandInClaim(b.record, words, b.place, unit),
+    }
+end
+
+local function DirectedPairAt(events, i, owner)
+    local event = events[i]
+    local pair = event.fact.pair
+    if not (pair and pair.directed and event.encounter and not Protected(event.beat, owner)) then return end
+    local k = i + 1
+    while events[k] and events[k].scene == event.scene and events[k].fact.backgroundKill
+        and not Protected(events[k].beat, owner) do k = k + 1 end
+    if events[k] and events[k].beat == event.beat and events[k].fact == pair.next then return pair end
+end
+
+-- A full outing can give a witnessed scene the foreground. The surrounding
+-- hand-ins and ordinary actions still belong to their original Details.
+local function TurnInSource(beat, phase)
+    local record = Narrative.Source(beat.records and beat.records[1])
+    if not record then return end
+    if record.mapID and record.subZone and record.subZone ~= "" then return record end
+    for _, stop in ipairs(phase.stops or {}) do
+        local segment = stop.seg
+        if segment and segment.mapID and (not record.mapID or segment.mapID == record.mapID)
+            and segment.subZone and segment.subZone ~= ""
+            and segment.from <= beat.at and beat.at < segment.to then return segment end
+    end
+end
+
+local function SameWitnesses(a, b)
+    local seen = {}
+    for _, guid in ipairs(a.quest.witnesses or {}) do seen[guid] = true end
+    for _, guid in ipairs(b.quest.witnesses or {}) do
+        if not seen[guid] then return false end
+        seen[guid] = nil
+    end
+    return next(seen) == nil
+end
+
+function Narrative.OutingBackground(phases, stories, owner, levelLog)
+    if not owner or not (levelLog or ns.Locale.Is("enUS")) then return end
+    local focus
+    for _, phase in ipairs(phases) do
+        local events = Events(stories[phase])
+        for i, event in ipairs(events) do
+            if DirectedPairAt(events, i, owner) then
+                focus = event.beat
+                break
+            end
+        end
+        if focus then break end
+    end
+    if not (focus or levelLog) then return end
+
+    local skip, summaries = {}, {}
+    local summary = levelLog and L["I handed in several quests."]
+        or focus.questProgress and L["I handed in several other quests along the way."]
+        or L["I handed in several quests along the way."]
+    for _, phase in ipairs(phases) do
+        local run, first = {}, nil
+        local function FinishRun()
+            if #run >= 3 then
+                local records = {}
+                for _, beat in ipairs(run) do
+                    skip[beat] = true
+                    for _, record in ipairs(beat.records or {}) do records[#records + 1] = record end
+                end
+                local entries = ns.ListFor(summaries, phase)
+                entries[#entries + 1] = { records = records, text = summary, at = run[#run].at }
+            end
+            run, first = {}, nil
+        end
+        local notes = levelLog and ns.JournalMemories.EncounterNotes(owner, phase.from, phase.to) or {}
+        local noteIndex = 1
+        for _, entry in ipairs(Events(stories[phase])) do
+            while notes[noteIndex] and notes[noteIndex].at <= entry.at do
+                FinishRun()
+                noteIndex = noteIndex + 1
+            end
+            local beat = entry.beat
+            local source = entry.fact == beat and beat.routineTurnIn and beat.quest.id and beat.quest.cycle
+                and TurnInSource(beat, phase)
+            if Protected(beat, owner) or focus and SameQuest(focus.questProgress, beat.quest) then source = nil end
+            if not source or first and (source.mapID ~= first.mapID or source.subZone ~= first.subZone
+                or beat.at - run[1].at > ROUTINE_HAND_IN_WINDOW or not SameWitnesses(run[1], beat)) then
+                FinishRun()
+            end
+            if source then
+                first = first or source
+                run[#run + 1] = beat
+            end
+        end
+        FinishRun()
+    end
+    if not next(summaries) then return end
+    return { skip = skip, summaries = summaries }
+end
+
+-- A named action can carry the fighting at a place. Keep a representative
+-- credited kill when routine kills are the only combat evidence there.
+-- Without a recorded place, only actions in the same encounter can compete.
+local function CombatPlace(encounter)
+    if encounter.mapID and encounter.subZone and encounter.subZone ~= "" then
+        return encounter.mapID .. ":" .. encounter.subZone
+    end
+    return encounter.id or encounter
+end
+
+-- A long player-group fight can have many supported finishing blows. Each
+-- still belongs to its own Details, but the encounter needs one subject.
+local function CrowdedFights(events, owner)
+    local fights = {}
+    for _, event in ipairs(events) do
+        if event.encounter and event.scene then
+            local fight = fights[event.scene]
+            if not fight then
+                fight = { count = 0 }
+                fights[event.scene] = fight
+            end
+            local fact = event.fact
+            if Protected(event.beat, owner) then fight.protected = true end
+            if fact.groupedKill then
+                fight.count = fight.count + 1
+                fight.first = fight.first or event
+                if fact.opening then fight.named = event end
+                if fact.focus then fight.focus = event end
+            else
+                fight.hasOtherAction = true
+            end
+        end
+    end
+    for id, fight in pairs(fights) do
+        if fight.count < CROWD_KILLS or fight.protected then
+            fights[id] = nil
+        else
+            fight.keep = fight.focus or not fight.hasOtherAction and (fight.named or fight.first)
+        end
+    end
+    return fights
+end
+
+local function CompactRoutine(events, details, detailClaims, owner)
+    local representative, routine, paired, omitted = {}, {}, {}, {}
+    local crowded = CrowdedFights(events, owner)
+    if ns.Locale.Is("enUS") then
+        for i, event in ipairs(events) do
+            local pair = DirectedPairAt(events, i, owner)
+            if pair then paired[event.encounter.id] = { [event.fact] = true, [pair.next] = true } end
+        end
+    end
+    for _, event in ipairs(events) do
+        if event.encounter then
+            local beat, place = event.beat, CombatPlace(event.encounter)
+            local fight, pair = crowded[event.scene], paired[event.encounter.id]
+            if fight and event.fact.groupedKill then
+                if pair and pair[event.fact] or not pair and fight.keep == event then
+                    representative[place] = false
+                else
+                    omitted[event] = true
+                end
+            elseif (event.fact.routineKill or event.fact.backgroundKill and pair) and not Protected(beat, owner) then
+                routine[event] = place
+                if representative[place] == nil then representative[place] = event end
+            elseif (event.fact.fightContext and not event.fact.progress) or event.fact.routineKill then
+                -- A more specific action or a reader's choice tells this part.
+                representative[place] = false
+            end
+        end
+    end
+
+    local kept = {}
+    for _, event in ipairs(events) do
+        local place = routine[event]
+        if omitted[event] or place and representative[place] ~= event then
+            details[#details + 1] = event.fact.text
+            detailClaims[#details] = event.fact.claims
+        else
+            kept[#kept + 1] = event
+        end
+    end
+    return kept
+end
+
+local function RecallDeath(scene, current, previous, owner)
+    local later, earlier = current.record, previous.record
+    if earlier.id == later.id or earlier.t >= later.t
+        or earlier.mapID ~= later.mapID or earlier.subZone ~= later.subZone
+        or #ns.JournalMemories.EncounterNotes(owner, earlier.t, later.t + 1) > 0 then return end
+    local words = ns.Fmt(L["Later, I died again %s.##zone"], current.place)
+    scene.text = words
+    scene.claims = { Narrative.Claim("death.died", "repeated-death-at-recorded-place", later.t,
+        words, { current.source, previous.source }, { death = later.id, map = later.mapID }) }
+end
+
+local function DeathAfterPlace(event, previous)
+    local death = event.fact.deathPlace
+    local place = previous and previous.fact.placeMention
+    if not (death and place) or previous.at >= event.at
+        or death.mapID ~= place.mapID or death.subZone ~= place.subZone then return end
+    local words = L["Then I died there."]
+    return words, Narrative.Claim("death.died", "death-at-established-place", death.t, words, {
+        { record = death, fields = { "id", "t", "mapID", "subZone" } },
+        { record = place, fields = { "questID", "cycle", "t", "mapID", "subZone" } },
+    }, { death = death.id, map = death.mapID })
+end
+
+local function Scenes(beats, details, detailClaims, owner)
+    local scenes, events, i = {}, Events(beats), 1
+    local compose = owner and ns.Locale.Is("enUS")
+    if owner then events = CompactRoutine(events, details, detailClaims, owner) end
+    for _, event in ipairs(events) do
+        local anchor = owner and event.fact.noteAnchor
+        local note = anchor and ns.JournalMemories.GetEncounterNote(owner, anchor.ref)
+        if note and note.at == anchor.at then event.noteAnchor = anchor end
+    end
+    local previousFight, previousDeath
+    while i <= #events do
+        local first = events[i]
+        if not first.scene and first.fact == first.beat then
+            scenes[#scenes + 1] = first.beat
+            if first.beat.arrival or first.beat.key == "time" or first.beat.crossing
+                or owner and Protected(first.beat, owner) then previousDeath = nil end
+            i = i + 1
+        else
+            local lines, afterSetup, members, seen, claims = {}, {}, {}, {}, {}
+            local lead, progress, last, mentionedFight = first.beat
+            local laterFight = first.encounter and previousFight and first.encounter.id ~= previousFight.id
+                and first.encounter.started > previousFight.ended
+            repeat
+                local event = events[i]
+                local fact, beat = event.fact, event.beat
+                if not seen[beat] then
+                    members[#members + 1], seen[beat] = beat, true
+                    if (beat.interestScore or beat.priority) > (lead.interestScore or lead.priority) then lead = beat end
+                end
+                -- A construction may say two adjacent actions in one sentence.
+                -- An intervening beat keeps both actions in their original order.
+                local pair, following = fact.pair, events[i + 1]
+                local joined = pair and following and following.beat == beat and following.fact == pair.next
+                    and not (event.noteAnchor or following.noteAnchor)
+                    and (pair.directed and compose and not Protected(beat, owner)
+                        or not pair.directed and not mentionedFight and (not previousFight or previousFight.id ~= event.scene))
+                local deathWords, deathClaim = DeathAfterPlace(event, last)
+                local words = deathWords or joined and pair.text or (compose and not mentionedFight and fact.opening)
+                    or (fact.words and fact.words(mentionedFight, laterFight) or fact.text)
+                if deathClaim then
+                    claims[#claims + 1] = deathClaim
+                elseif joined then
+                    AddClaims(claims, pair.claims)
+                elseif words == fact.text then
+                    AddClaims(claims, fact.claims)
+                end
+                mentionedFight = mentionedFight or fact.fightContext
+                lines[#lines + 1] = words
+                afterSetup[#afterSetup + 1] = (joined and pair.afterSetup) or fact.afterSetup or words
+                progress = fact.progress or progress
+                last, i = event, i + 1
+                if joined then last, i = following, i + 1 end
+            until not (first.scene and events[i] and events[i].scene == first.scene
+                and not (first.noteAnchor or events[i].noteAnchor)
+                and (events[i].beat == last.beat
+                    or not (HasNote(last.beat, owner) or HasNote(events[i].beat, owner))))
+            local scene = {}
+            for key, value in pairs(lead) do scene[key] = value end
+            scene.at, scene.endAt = first.at, last.at
+            scene.text, scene.members, scene.claims = table.concat(lines, " "), members, claims
+            if first.noteAnchor then
+                scene.noteAnchor, scene.separateFromArrival = first.noteAnchor, true
+            end
+            scene.fatal = first == last and first.fact.fatal or nil
+            scene.objectiveCompletion = first == last and first.fact.objectiveCompletion or nil
+            scene.questProgress = progress and { id = progress.id, cycle = progress.cycle,
+                started = progress.started, afterSetup = table.concat(afterSetup, " ") }
+            local focus = compose and first.fact.focus
+            if focus and #lines == 2 and last.fact == focus.next and not Protected(lead, owner)
+                and (not first.fact.pair or not first.fact.pair.directed or lines[1] == first.fact.pair.text) then
+                scene.text = focus.opening .. " " .. focus.completion
+                scene.claims = focus.claims
+                scene.questProgress.afterSetup = focus.opening .. " " .. focus.afterSetup
+                scene.questProgress.focus = focus
+            end
+            local plain = first == last and first.fact.plainDeath
+            if owner and (scene.noteAnchor or Protected(lead, owner)) then
+                previousDeath = nil
+            elseif owner and plain then
+                if previousDeath then RecallDeath(scene, plain, previousDeath, owner) end
+                previousDeath = plain
+            elseif scene.fatal then
+                previousDeath = nil
+            end
+            scenes[#scenes + 1] = scene
+            if mentionedFight and first.encounter then previousFight = first.encounter end
+        end
+    end
+    return scenes
+end
+
+-- The second fatality can refer back to the first one's place. Keep both
+-- encounters in the paragraph so their sources and notes stay independent.
+local function FatalPair(first, second, owner)
+    local a, b = first.fatal, second and second.fatal
+    if not (owner and a and b) or Protected(first, owner) or Protected(second, owner) then return end
+    local earlier, later = a.record, b.record
+    if earlier.id == later.id or earlier.encounterID == later.encounterID
+        or second.at <= first.at or second.at - first.at > REPEATED_FATAL_WINDOW
+        or earlier.mapID ~= later.mapID or earlier.subZone ~= later.subZone
+        or #ns.JournalMemories.EncounterNotes(owner, first.at, second.at + 1) > 0 then return end
+    local claims = {}
+    AddClaims(claims, first.claims)
+    claims[#claims + 1] = Narrative.Claim("death.killed", "repeated-fatal-fight", second.at, b.text, {
+        b.source, { record = earlier, fields = { "id", "t", "mapID", "subZone" } },
+    }, { death = later.id, creature = later.npcID, map = later.mapID })
+    return { first, second }, first.text .. " " .. b.text, claims
+end
+
+local function ItemCompletionPair(first, second, owner)
+    if not (second and first.at == second.at) or Protected(first, owner) or Protected(second, owner) then return end
+    local find, outcome = first, second
+    if second.itemCompletion then find, outcome = second, first end
+    local completion = find.itemCompletion
+    if completion and completion.record == outcome.objectiveCompletion then
+        return { first, second }, completion.text, completion.claims
+    end
+end
+
+function Narrative.Compose(beats, owner, context)
+    for i, beat in ipairs(beats) do beats[i] = Realized(beat, context and context[beat]) end
+    local routineDetails, detailClaims = {}, {}
+    beats = Scenes(beats, routineDetails, detailClaims, owner)
+    local paragraphs, i, previousAt = {}, 1, -math.huge
+    while i <= #beats do
+        local opening, beat = nil, beats[i]
+        local primary
+        i = i + 1
+        if beat.arrival and beats[i] and not (beats[i].key or beats[i].separateFromArrival
+            or HasNote(beat, owner) or HasNote(beats[i], owner)) and SameArrival(beats[i], beat.arrival) then
+            opening, beat = beat, beats[i]
+            i = i + 1
+        end
+        local group, line, claims = HandInStory(beats, i - 1, owner)
+        if not group then group, line, claims = NamedHandInPair(beat, beats[i], owner, routineDetails, detailClaims) end
+        if not group then group, line, claims = FatalPair(beat, beats[i], owner) end
+        if not group then group, line, claims = ItemCompletionPair(beat, beats[i], owner) end
+        if group then
+            i = i + #group - 1
+        else
+            group = { beat }
+            while #group < MAX_GROUP and beats[i] and not (HasNote(group[#group], owner) or HasNote(beats[i], owner))
+                and Narrative.CanJoin(group[#group], beats[i]) do
+                group[#group + 1] = beats[i]
+                i = i + 1
+            end
+            if beat.compose and #group > 1 then
+                local background
+                line, claims, background = beat.compose(group, owner, opening)
+                for _, part in ipairs(background or {}) do
+                    routineDetails[#routineDetails + 1] = part.text
+                    detailClaims[#routineDetails] = part.claims
+                    table.remove(group, 1)
+                end
+                beat = group[1]
+            end
+            local quest, noted = beat.quest, paragraphs[#paragraphs]
+            if not line and #group == 1 and quest and quest.afterProgress and quest.handInAfterNote
+                and noted and noted.noteAnchor then
+                local previous = paragraphs[#paragraphs - 1]
+                if previous and previous.beat.id == noted.beat.id and SameQuest(previous.beat.questProgress, quest) then
+                    line, claims = quest.handInAfterNote()
+                    routineDetails[#routineDetails + 1] = quest.beforeProgress.text
+                    detailClaims[#routineDetails] = quest.beforeProgress.claims
+                end
+            end
+            if not line then line, claims = beat.text, beat.claims end
+        end
+        local next = beats[i]
+        if #group == 1 and next and next.follow and not (HasNote(beat, owner) or HasNote(next, owner)
+            or HandInBatch(beats, i, owner)) then
+            local continuation, earlier, setupAt, omittedSetup, continuationClaims, omittedClaims = next.follow(beat)
+            if continuation and (not setupAt or setupAt >= (opening and opening.at or previousAt)) then
+                local joined = {}
+                if earlier == nil or earlier == line then AddClaims(joined, claims) end
+                AddClaims(joined, continuationClaims)
+                claims = joined
+                line = earlier == "" and continuation or (earlier or line) .. " " .. continuation
+                if omittedSetup then
+                    routineDetails[#routineDetails + 1] = omittedSetup
+                    detailClaims[#routineDetails] = omittedClaims
+                end
+                group[2], i = next, i + 1
+                if beat.questProgress and beat.questProgress.preferOutcome then primary = next end
+            end
+        end
+        if opening then
+            local opened = {}
+            AddClaims(opened, opening.claims)
+            AddClaims(opened, claims)
+            claims = opened
+            line = opening.text .. " " .. line
+            if not opening.key then
+                table.insert(group, 1, opening)
+                beat = opening
+            end
+        end
+        if line and line ~= "" then
+            local members, seen = {}, {}
+            for _, part in ipairs(group) do
+                for _, member in ipairs(part.members or { part }) do
+                    if not seen[member] then members[#members + 1], seen[member] = member, true end
+                end
+            end
+            previousAt = group[#group].endAt or group[#group].at
+            paragraphs[#paragraphs + 1] = { text = line, beat = primary or beat, group = members, opening = opening, claims = claims,
+                startAt = (opening or group[1]).at, endAt = previousAt, noteAnchor = beat.noteAnchor }
+        end
+    end
+    return paragraphs, routineDetails, detailClaims
+end

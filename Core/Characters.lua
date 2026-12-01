@@ -27,7 +27,7 @@ local FILLABLE = {
 function Characters.Get(guid)
     guid = ns.SafeGUID(guid)
     if not guid then return nil end
-    return ns.db.characters[guid]
+    return ns.history.characters[guid]
 end
 
 -- D12: names are stored as parts and joined here.
@@ -67,7 +67,7 @@ function Characters.FindByName(name, surname)
     if last then last = last:lower() end
 
     local match, hits = nil, 0
-    for guid in pairs(ns.db.characters) do
+    for guid in pairs(ns.history.characters) do
         local f, s = Characters.Name(guid)
         if f and f:lower() == first and (last == nil or (s and s:lower() == last)) then
             hits = hits + 1
@@ -80,7 +80,7 @@ function Characters.FindByName(name, surname)
 end
 
 function Characters.Count()
-    return ns.CountKeys(ns.db.characters)
+    return ns.CountKeys(ns.history.characters)
 end
 
 --------------------------------------------------------------------------
@@ -106,9 +106,14 @@ local function RecordName(record, first, surname, now)
     local names = record.names
     local latest = names[#names]
 
+    if latest and surname == nil then
+        latest.lastSeen = now
+        return false
+    end
+
     -- Safe to compare: both sides came through ns.Plain in Observe.
     if latest and latest.first == first then
-        if surname == nil or latest.surname == surname then
+        if latest.surname == surname then
             latest.lastSeen = now
             return false
         end
@@ -144,11 +149,11 @@ function Characters.Observe(guid, info)
     info = info or {}
     local now = info.time or ns.Now()
 
-    local record = ns.db.characters[guid]
+    local record = ns.history.characters[guid]
     local changed = record == nil
     if not record then
         record = { guid = guid, names = {}, firstSeen = now }
-        ns.db.characters[guid] = record
+        ns.history.characters[guid] = record
     end
     record.lastSeen = now
 
@@ -261,8 +266,8 @@ end
 -- observed since `cutoff` -- taking its sighting summary and last-seen place
 -- with it. Diary entries and the user's own characters are never pruned.
 --
--- Only the record goes. What other stores copied out of it stays: an
--- instance visit keeps its members' names, a death its killer's.
+-- Its gear observations go with the record. An instance visit still keeps
+-- its members' names and a death still keeps its killer's name.
 --
 -- `cutoff` defaults to the buffer window; math.huge drops everyone outside
 -- the diary with nothing left. Returns how many records went.
@@ -271,12 +276,13 @@ function Characters.Prune(cutoff)
     local own = ns.OwnCharacters()
     local dropped = 0
 
-    for guid, record in pairs(ns.db.characters) do
+    for guid, record in pairs(ns.history.characters) do
         if not record.isSelf and not own[guid] and guid ~= ns.ownGUID
             and not ns.Diary.IsDiary(guid)
-            and ns.db.interactions[guid] == nil and ns.db.sightings[guid] == nil
+            and ns.history.interactions[guid] == nil and ns.history.sightings[guid] == nil
             and (record.lastSeen or record.firstSeen or 0) < cutoff then
-            ns.db.characters[guid] = nil
+            ns.history.characters[guid] = nil
+            ns.GearHistory.Forget(guid)
             dropped = dropped + 1
         end
     end
@@ -288,7 +294,7 @@ end
 
 -- The records themselves, as one of the stores Forget walks.
 ns.RegisterStore("characters", function(guid)
-    if guid == nil then wipe(ns.db.characters) else ns.db.characters[guid] = nil end
+    if guid == nil then wipe(ns.history.characters) else ns.history.characters[guid] = nil end
 end)
 
 -- PRV-3: delete one character outright, from every store registered with
@@ -299,8 +305,8 @@ function Characters.Forget(guid)
     guid = ns.SafeGUID(guid)
     if not guid then return false end
 
-    local known = ns.db.characters[guid] ~= nil or ns.db.diary[guid] ~= nil
-        or ns.db.interactions[guid] ~= nil or ns.db.sightings[guid] ~= nil
+    local known = ns.history.characters[guid] ~= nil or ns.history.diary[guid] ~= nil
+        or ns.history.interactions[guid] ~= nil or ns.history.sightings[guid] ~= nil
 
     ns.ForgetEverywhere(guid)
     ns.Touch()

@@ -74,15 +74,225 @@ local L, Fmt = ns.L, ns.Fmt
 -- name is read off a unit (Core/Journey.lua's name cache).
 
 local LIST = "deaths"
-ns.Journey.RegisterList(LIST, { cap = 500, named = true })
+ns.Journey.RegisterList(LIST, { cap = 500, named = true, prune = function(route, now)
+    local cutoff = ns.Cutoff(now)
+    for _, deaths in pairs(route.deathHistory or {}) do
+        for _, death in ipairs(deaths) do
+            if death.killerGUID and death.t < cutoff and not ns.Diary.IsDiary(death.killerGUID) then
+                death.killerGUID, death.spell = nil, nil
+            end
+        end
+    end
+end })
 
-local KILLER = { "npcID", "name", "spell", "display", "environment", "rank", "probable" }
+-- The detailed route marks remain bounded. This smaller history is owned by
+-- the same route, so deleting that route also deletes the durable entries.
+local function Day(at)
+    if type(at) == "number" and at > -math.huge and at < math.huge then
+        return date("%Y-%m-%d", at)
+    end
+end
+
+local function Bucket(route, at)
+    route.deathHistory = route.deathHistory or {}
+    local day = Day(at)
+    local deaths = route.deathHistory[day] or {}
+    route.deathHistory[day] = deaths
+    return deaths
+end
+
+function Deaths.RecordOwn(at, where, mode, visit, match, encounterID)
+    local route = not ns.dbReadOnly and ns.Journey.Kept()
+    if not route then return end
+    local id = ns.NewJourneyID()
+    if not id then return end
+    local death = {
+        id = id, t = at, mode = mode, encounterID = encounterID,
+        mapID = where.mapID, x = where.x, y = where.y,
+        zone = not where.mapID and where.zone or nil, subZone = where.subZone,
+        instanceID = where.instanceID or (match and match.map), visitID = visit and visit.id, matchID = match and match.id,
+    }
+    local list = Bucket(route, at)
+    list[#list + 1] = death
+    ns.Journey.RecordRevision(route, death, "deathHistory")
+    ns.Journey.Touch()
+    return death
+end
+
+function Deaths.Confirm(death, killer)
+    if not (death and killer and killer.source == "recap") then return end
+    local guid = killer.player and ns.SafeGUID(killer.guid)
+    local list = C_FriendList
+    if guid and (ns.AutoAdd.Declined(guid)
+        or (list and list.IsIgnoredByGuid and ns.Plain(list.IsIgnoredByGuid(guid)) == true)) then return end
+    death.killerGUID = guid
+    death.npcID, death.name = killer.npcID, not killer.player and killer.name or nil
+    death.spell, death.environment = killer.spell, killer.environment
+    death.attackerCount, death.fatalAt, death.periodic = killer.attackers, killer.fatalAt, killer.periodic
+    death.prior = killer.prior
+    local route = ns.Journey.Kept()
+    -- Confirmation can be delivered after combat. Use the exact retained
+    -- record rather than attaching a stale recap to the selected book.
+    for _, stored in ipairs(route and route.deathHistory and route.deathHistory[Day(death.t)] or {}) do
+        if stored == death then ns.Journey.RecordRevision(route, death, "deathHistory"); break end
+    end
+    ns.Journey.Touch()
+end
+
+-- Range bounds mirror the outing reader's half-open intervals.
+local function History(route, from, to)
+    local history = route and route.deathHistory
+    local list = {}
+    if not history then return list end
+    local first, last = from and Day(from), to and Day(to)
+    local function Add(deaths)
+        for _, death in ipairs(deaths or {}) do
+            if (not from or death.t >= from) and (not to or death.t < to) then
+                list[#list + 1] = death
+            end
+        end
+    end
+    if first and first == last then
+        Add(history[first])
+    else
+        for day, deaths in pairs(history) do
+            if (not first or day >= first) and (not last or day <= last) then Add(deaths) end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.t ~= b.t then return a.t < b.t end
+        return a.id < b.id
+    end)
+    return list
+end
+
+function Deaths.History(owner, from, to)
+    return History(ns.Journey.For(owner), from, to)
+end
+
+function Deaths.HistoryDays(owner)
+    local route, days = ns.Journey.For(owner), {}
+    for day, deaths in pairs(route and route.deathHistory or {}) do
+        for _, death in ipairs(deaths) do days[day] = math.min(days[day] or death.t, death.t) end
+    end
+    return days
+end
+
+ns.Journey.DeathHistory = Deaths.History
+ns.Journey.DeathHistoryDays = Deaths.HistoryDays
+
+-- Older sources can supply individual deaths, never a timeline from a
+-- count. Merge simultaneous world records only when each store has one
+-- observation. A battleground has its own clock and owner.
+function Deaths.MigrateHistory(db)
+    local routes = type(db.journey) == "table" and db.journey
+    if not routes then return end
+    local grouped = {}
+    local function Add(owner, at, kind, data, run, match, index)
+        if type(routes[owner]) ~= "table" or type(at) ~= "number" or at <= 0 or at >= math.huge then return end
+        grouped[owner] = grouped[owner] or {}
+        local key = (match and "m:" .. tostring(match.id) or "w") .. ":" .. at
+        local group = grouped[owner][key] or { t = at, entries = {}, kinds = {} }
+        grouped[owner][key] = group
+        group.entries[#group.entries + 1] = { kind = kind, data = data, run = run, match = match, index = index }
+        group.kinds[kind] = (group.kinds[kind] or 0) + 1
+    end
+    for owner, route in pairs(routes) do
+        if type(route) == "table" then
+            for _, data in ipairs(route.deaths or {}) do Add(owner, data.t, "route", data) end
+        end
+    end
+    for _, run in pairs(db.instances or {}) do
+        for _, data in ipairs(run.deathLog or {}) do
+            if data.guid == run.me then Add(run.me, data.time, "instance", data, run) end
+        end
+    end
+    for _, session in pairs(db.sessions or {}) do
+        for _, data in ipairs(session.deathLog or {}) do
+            if data.guid == session.me then Add(session.me, data.time, "session", data) end
+        end
+    end
+    for _, match in pairs(db.matches or {}) do
+        for i, at in ipairs(match.deaths or {}) do Add(match.me, at, "match", {}, nil, match, i) end
+    end
+    if type(db.meta) ~= "table" then db.meta = {} end
+    local nextID = ns.JourneyID(db.meta.nextJourneyID) or 1
+    local owners = {}
+    for owner in pairs(grouped) do owners[#owners + 1] = owner end
+    table.sort(owners)
+    for _, owner in ipairs(owners) do
+        local groups = grouped[owner]
+        local route = routes[owner]
+        local existing = {}
+        for _, deaths in pairs(route.deathHistory or {}) do
+            for _, rec in ipairs(deaths) do existing[rec.id] = rec end
+        end
+        local keys = {}
+        for key in pairs(groups) do keys[#keys + 1] = key end
+        table.sort(keys)
+        for _, key in ipairs(keys) do
+            local group = groups[key]
+            local merge = true
+            for _, count in pairs(group.kinds) do if count > 1 then merge = false end end
+            local shared
+            for _, entry in ipairs(group.entries) do
+                local data, run, match = entry.data, entry.run, entry.match
+                local matchIDs = match and match.deathIDs
+                local id = matchIDs and matchIDs[entry.index] or data.deathID
+                local death = existing[id] or (merge and shared)
+                if not death then
+                    death = { id = nextID, t = group.t, mode = "world" }
+                    nextID = nextID + 1
+                    local list = Bucket(route, group.t)
+                    list[#list + 1] = death
+                    existing[death.id] = death
+                end
+                if merge then shared = death end
+                if match then
+                    match.deathIDs = matchIDs or {}
+                    match.deathIDs[entry.index] = death.id
+                    death.matchID, death.instanceID, death.mode = match.id, match.map, "battleground"
+                else
+                    data.deathID = death.id
+                    death.zone, death.subZone = death.zone or data.zone, death.subZone or data.subZone
+                    death.mapID, death.x, death.y = death.mapID or data.mapID, death.x or data.x, death.y or data.y
+                    if run then
+                        death.visitID, death.instanceID, death.mode = run.id, run.instanceID, "instance"
+                    end
+                    local cause = entry.kind == "route" and not data.probable and data or data.killer
+                    if cause and (entry.kind == "route" or cause.source == "recap") then
+                        death.npcID = death.npcID or cause.npcID
+                        death.name = death.name or (cause.npcID and cause.name)
+                        death.environment, death.spell = death.environment or cause.environment, death.spell or cause.spell
+                        death.attackerCount = death.attackerCount or cause.attackers
+                    end
+                end
+            end
+        end
+    end
+    db.meta.nextJourneyID = nextID
+end
+ns.RegisterDiaryMigration(10, Deaths.MigrateHistory)
+
+ns.RegisterStore("death history identities", function(guid)
+    for _, route in pairs(ns.history.journey or {}) do
+        for _, deaths in pairs(route.deathHistory or {}) do
+            for _, death in ipairs(deaths) do
+                if death.killerGUID and (guid == nil or death.killerGUID == guid) then
+                    death.killerGUID, death.spell = nil, nil
+                end
+            end
+        end
+    end
+end)
+
+local KILLER = { "npcID", "name", "spell", "display", "displayVerified", "environment", "rank", "probable" }
 
 -- A death of the user's, here and now (`where` in ns.Where's shape, as
 -- Journey.Fought takes it). Returns the record Killer and Display fill in,
 -- or nil while the route is not kept.
-function Deaths.Died(t, where)
-    return ns.Journey.Append(ns.Journey.Kept(), LIST, { t = t or ns.Now() }, where)
+function Deaths.Died(t, where, history)
+    return ns.Journey.Append(ns.Journey.Kept(), LIST, { t = t or ns.Now(), deathID = history and history.id }, where)
 end
 
 -- What killed `death`: Capture.lua's killer, a creature or the world; a
@@ -90,14 +300,14 @@ end
 -- while the creature is the same.
 function Deaths.Killer(death, killer)
     if not death then return end
-    local display = death.display
+    local display, verified = death.display, death.displayVerified
     local same = killer and killer.npcID and killer.npcID == death.npcID
     for _, key in ipairs(KILLER) do death[key] = nil end
     if killer and not killer.player then
         death.npcID, death.name, death.spell = killer.npcID, killer.name, killer.spell
         death.environment, death.rank = killer.environment, killer.rank
         death.probable = killer.source ~= "recap" or nil
-        if same then death.display = display end
+        if same then death.display, death.displayVerified = display, verified end
     end
     ns.Journey.Touch()
 end
@@ -107,7 +317,7 @@ end
 -- Dropped when the record has been put down to another creature since.
 function Deaths.Display(death, npcID, display)
     if not (death and npcID and death.npcID == npcID) then return end
-    death.display = display
+    death.display, death.displayVerified = display, true
     ns.Journey.Touch()
 end
 
@@ -128,8 +338,11 @@ end
 -- name has no card. Without this the player could lose the way to their own edit.
 function Deaths.Read(rec)
     local read = ns.Custom.Read(rec)
-    if read and read ~= rec and not read.name and rec.name then
-        read.name, read.npcID, read.display = rec.name, rec.npcID, rec.display
+    if read and read ~= rec then
+        if not read.name and rec.name then
+            read.name, read.npcID, read.display = rec.name, rec.npcID, rec.display
+        end
+        if read.npcID ~= rec.npcID or read.display ~= rec.display then read.displayVerified = nil end
     end
     return read
 end
@@ -156,10 +369,20 @@ end
 -- twice" is the plate's merging of detected deaths, and an inserted card is
 -- one death.
 ns.JourneyRecap.RegisterMoment("killedBy", { order = 15, entry = "killedBy", field = "killedBy", rank = 3,
+    list = LIST,
+    passage = function(rec, authored)
+        if not authored then return { kind = "death", deathMap = rec.mapID } end
+    end,
     gather = function(j, a, b, e)
+        e.deathDetails = History(j, a, b)
+        e.observedDeaths = {}
         for _, rec in ipairs(Deaths.List(j)) do
-            if rec.t >= a and rec.t < b and rec.custom and rec.custom.hidden then
-                e.hidden[#e.hidden + 1] = { kind = "killedBy", rec = rec }
+            if rec.t >= a and rec.t < b then
+                if rec.custom and rec.custom.hidden then
+                    e.hidden[#e.hidden + 1] = { kind = "killedBy", rec = rec }
+                elseif not rec.custom and not rec.probable and rec.name then
+                    e.observedDeaths[#e.observedDeaths + 1] = rec
+                end
             end
         end
     end,

@@ -17,7 +17,7 @@ mock.fire("ADDON_LOADED", "some_other_addon")
 Check(ns.db == nil, "DB initialised for the wrong addon")
 
 mock.fire("ADDON_LOADED", "social_diary")
-Check(ns.db and ns.db.schema == 5, "DB not initialised")
+Check(ns.db and ns.db.schema == 18, "DB not initialised")
 Eq(ns.dbRestored, false, "an empty first load reported as restored")
 
 -- The whole point of the flag: a load that did get its data back says so, so
@@ -36,7 +36,7 @@ Section("version numbers, for migrations")
 -- Each file and the diary in use carry their own number.
 Eq(_G.SocialDiaryDB.schema, 2, "the account file has no version")
 Eq(_G.SocialDiaryCharDB.schema, 2, "the per-character file has no version")
-Eq(_G.SocialDiaryCharDB.data.schema, 5, "the diary has no version")
+Eq(_G.SocialDiaryCharDB.data.schema, 18, "the diary has no version")
 
 -- The steps: oldest first, each once, on the table as saved.
 local Migrate, ran = ns._test.Migrate, {}
@@ -61,7 +61,7 @@ Section("one diary per character, or one shared (DAT-1)")
 
 -- Each character's own diary, by default, in the per-character file.
 Eq(ns.diaryShared, false, "the diary is shared by default")
-Eq(ns.db.diary, _G.SocialDiaryCharDB.data.diary, "the diary is not the character's own file")
+Eq(ns.db.diary, _G.SocialDiaryCharDB.data.graph.relationships.diary, "the diary is not the character's own file")
 Eq(_G.SocialDiaryDB.shared, nil, "a shared diary was made without sharing")
 
 -- Settings: the account's few in the account file, the rest per character.
@@ -87,9 +87,9 @@ ns.ShareDiary(true)
 Eq(ns.diaryShared, false, "sharing took effect before the next load")
 ns.InitDB()
 Eq(ns.diaryShared, true, "sharing was not loaded")
-Eq(ns.db.diary, _G.SocialDiaryDB.shared.diary, "the diary is not the shared one")
+Eq(ns.db.diary, _G.SocialDiaryDB.shared.graph.relationships.diary, "the diary is not the shared one")
 Eq(ns.db.characters["Player-1-3"], nil, "the shared diary began with the character's records")
-Check(_G.SocialDiaryCharDB.data.characters["Player-1-3"], "the character's own diary went when sharing")
+Check(_G.SocialDiaryCharDB.data.graph.entities.characters["Player-1-3"], "the character's own diary went when sharing")
 Eq(ns.db.settings.frontRead, true, "an account setting was lost when sharing")
 ns.ShareDiary(false)
 ns.InitDB()
@@ -124,6 +124,139 @@ local me = ns.OwnCharacters()[SELF.guid]
 Eq(me.first, "Ulverston", "own first name")
 Eq(me.surname, "Nye", "own surname")
 Eq(me.realm, "Classic Beta PvE", "own realm is the realm, not the surname")
+
+local function Copy(tree)
+    if type(tree) ~= "table" then return tree end
+    local out = {}
+    for k, v in pairs(tree) do out[k] = Copy(v) end
+    return out
+end
+
+local function Same(actual, expected)
+    if type(actual) ~= "table" or type(expected) ~= "table" then return actual == expected end
+    for k, v in pairs(expected) do if not Same(actual[k], v) then return false end end
+    for k in pairs(actual) do if expected[k] == nil then return false end end
+    return true
+end
+
+Section("schema 8 gives retained routes stable identities")
+
+local function OldRoute()
+    return {
+        startedAt = 100, startLevel = 10, sittings = { "100;200", "300;400", "malformed" },
+        levels = { [11] = { at = 120 } },
+        segments = { "s;100;50;1412;10;;100;200;15;;;A name; with a semicolon", "bad route row" },
+        marks = { { t = 155, kind = "fight" }, { t = 155, kind = "fight" } },
+        firsts = { uncommon = { t = 160, link = "A test item" }, rare = false },
+        gathering = { { t = 165, skill = "skinning", sourceID = 2956, subject = "Adult Plainstrider" } },
+        custom = { { t = 170, kind = "find", name = "Player's literal words" }, { kind = "find", name = "No known date" } },
+        questEpisodes = { { t = 180, questID = 90101, cycle = 1, title = "Recorded quest" },
+            { t = "unknown", title = "A damaged observation" }, "unreadable" },
+    }
+end
+local pOwner, qOwner = "Player-1-15", "Player-1-35"
+local function OldBook(reverse)
+    local routes = {}
+    if reverse then
+        routes[qOwner], routes[pOwner] = OldRoute(), OldRoute()
+    else
+        routes[pOwner], routes[qOwner] = OldRoute(), OldRoute()
+    end
+    routes[qOwner].sittings[2] = "100;100"
+    return { schema = 7, journey = routes, journalOutings = {
+        [pOwner] = { ["2026-11-07"] = { [100] = { note = "Walked the winding road", kept = { maps = { 1412 } } },
+            [300] = { note = "One civil date" } }, ["2026-11-08"] = { [300] = { note = "Another civil date" } } },
+        [qOwner] = { ["2026-11-07"] = { [100] = { note = "An ambiguous start" } } },
+    } }
+end
+
+local previous = OldBook(false)
+local route = previous.journey[pOwner]
+local packed = route.segments[1]
+Check(ns.Journey.All(route)[1].diaryRecordID == nil, "the warmed legacy route has no assigned IDs")
+Migrate(previous, 8, ns._test.DiarySteps)
+Eq(previous.schema, 8, "the completed migration advances the version")
+local first = ns.Sittings.List(route)[1]
+Check(first.id and first.entryID and first.id ~= first.entryID, "a sitting and its canonical entry have separate identities")
+Eq(route.sittings[3], "malformed", "an invalid interval remains in the saved file")
+Eq(route.segments[2], "bad route row", "an invalid segment remains in the saved file")
+local segment = ns.Journey.All(route)[1]
+Eq(route.segments[1], segment.diaryRecordID .. "|" .. packed, "the original segment payload is preserved")
+Eq(segment.subZone, "A name; with a semicolon", "decoding keeps text beyond the first semicolon")
+Check(route.marks[1].diaryRecordID ~= route.marks[2].diaryRecordID, "equal time and type do not merge two occurrences")
+Check(route.levels[11].diaryRecordID and route.firsts.uncommon.diaryRecordID, "owned keyed records receive stable IDs")
+Eq(route.gathering[1].sourceID, 2956, "migration preserves Gathering's creature identifier")
+Check(route.gathering[1].diaryRecordID, "a migrated gathering observation receives independent identity")
+Eq(route.custom[1].name, "Player's literal words", "authored wording is preserved")
+Eq(route.custom[2].diaryRecordID, nil, "an undated malformed source receives no reference")
+local gathered = ns.JourneyRecap.Gather(route, 100, 200, {})
+Eq(#gathered.questEpisodes, 1, "malformed cards cannot become part of automatic prose")
+Eq(route.questEpisodes[2].title, "A damaged observation", "skipping a malformed card does not erase it")
+Eq(route.custom[2].name, "No known date", "skipping an undated card leaves the author's words saved")
+local bound = previous.journalOutings[pOwner]["2026-11-07"]
+Eq(bound[100].entryRef, "e:" .. first.entryID, "a unique old note stays attached to the canonical entry")
+Eq(bound[100].kept.maps[1], 1412, "its existing kept evidence stays attached")
+Eq(bound[300].entryRef, nil, "two stored date scopes with the same start remain ambiguous")
+Eq(previous.journalOutings[qOwner]["2026-11-07"][100].entryRef, nil, "duplicate sitting starts remain ambiguous")
+
+local replay = OldBook(true)
+Migrate(replay, 8, ns._test.DiarySteps)
+Check(Same(replay, previous), "table insertion order does not affect assignments")
+local partial = OldBook(false)
+partial.journey[pOwner].sittings[1] = route.sittings[1]
+partial.meta = { nextJourneyID = first.entryID + 1 }
+Migrate(partial, 8, ns._test.DiarySteps)
+Check(Same(partial, previous), "resuming after an assigned sitting yields the same complete saved state")
+local completed = Copy(previous)
+Migrate(previous, 8, ns._test.DiarySteps)
+Check(Same(previous, completed), "reloading a migrated book does not allocate more IDs")
+
+Section("future saved stores are preserved without capture or defaults")
+
+local futureBook = { schema = 19, authors = { { text = "From a newer diary" } }, notes = "new layout" }
+local function Preserved(savedAccount, savedCharacter, label)
+    local expectedAccount, expectedCharacter = Copy(savedAccount), Copy(savedCharacter)
+    _G.SocialDiaryDB, _G.SocialDiaryCharDB = savedAccount, savedCharacter
+    local pendingRan
+    ns.After(1, function() pendingRan = true end)
+    mock.fire("ADDON_LOADED", "social_diary")
+    Check(ns.dbReadOnly, label .. " requires a newer build")
+    Check(SocialDiaryDB == savedAccount and SocialDiaryCharDB == savedCharacter, label .. " kept both global tables")
+    mock.fire("PLAYER_LOGIN")
+    mock.RunTimers()
+    mock.fire("PLAYER_LOGOUT")
+    Eq(ns.ownGUID, nil, label .. " blocked login capture")
+    Eq(pendingRan, nil, label .. " blocked an already queued callback")
+    SlashCmdList.SOCIALDIARY("add")
+    ns.UI.OpenJournal()
+    Check(not ns.UI.JournalShowing(), label .. " did not open a seemingly empty replacement book")
+    ns.WipeData()
+    Check(Same(savedAccount, expectedAccount) and Same(savedCharacter, expectedCharacter), label .. " left saved content intact")
+    _G.SocialDiaryDB, _G.SocialDiaryCharDB = account, character
+    ns.InitDB()
+end
+
+Preserved({ schema = 3, settings = { shareDiary = true }, own = { [SELF.guid] = {} }, shared = futureBook },
+    { schema = 2, data = {} }, "future account")
+Preserved({ schema = 2, settings = { shareDiary = true }, shared = {} },
+    { schema = 3, data = futureBook }, "future character")
+Preserved({ schema = 2, settings = { shareDiary = true }, shared = futureBook },
+    { schema = 2, data = {} }, "future shared diary")
+Preserved({ schema = 2, settings = { shareDiary = false } }, { schema = 2, data = futureBook }, "future own diary")
+Preserved({ schema = 2, settings = { shareDiary = false } },
+    { schema = 2, data = { schema = 12, characters = {}, sightings = {} } }, "untagged same-number diary")
+Preserved({ schema = 2, settings = { shareDiary = true }, shared = { schema = 8, chosen = {}, diary = {} } },
+    { schema = 2, data = {} }, "incompatible public lineage")
+
+_G.SocialDiaryDB = { schema = 2, settings = { shareDiary = true }, shared = {} }
+_G.SocialDiaryCharDB = { schema = 2, data = futureBook }
+ns.InitDB()
+Check(not ns.dbReadOnly, "a future inactive book does not block the compatible shared book")
+Check(SocialDiaryCharDB.data == futureBook and futureBook.schema == 19 and futureBook.notes == "new layout",
+    "activating a compatible book leaves the inactive future book intact")
+_G.SocialDiaryDB, _G.SocialDiaryCharDB = account, character
+ns.InitDB()
+mock.fire("PLAYER_LOGIN")
 
 --------------------------------------------------------------------------
 Section("GUIDs")
@@ -347,3 +480,84 @@ Eq(p.last, started, "an undrawn mouseover counted as together")
 FAR.visible = nil
 ns._test.TogetherTick()
 Eq(p.last, mock.now, "a drawn mouseover did not count as together")
+
+--------------------------------------------------------------------------
+Section("a thin identity read cannot undo a confirmed rename")
+
+do
+    local guid = "Player-4620-00EEEE04"
+    local record = ns.Characters.Observe(guid, { first = "Alder", surname = "Reed" })
+    mock.now = mock.now + 60
+    ns.Characters.Observe(guid, { first = "Rowan", surname = "Reed" })
+    Eq(ns.Characters.FullName(guid), "Rowan Reed", "a full first-name change was not recorded")
+    Eq(#record.names, 2, "a full first-name change lost its history")
+
+    -- The GUID cache still has the old first name, without a surname.
+    mock.SetUnit("cached", F.Player{ guid = guid, "Alder", "Reed", class = "MAGE" })
+    mock.now = mock.now + 60
+    ns.Characters.ObserveGUID(guid)
+    Eq(ns.Characters.FullName(guid), "Rowan Reed", "a stale thin read undid the confirmed rename")
+    Eq(#record.names, 2, "an incomplete identity added a false rename")
+    Eq(record.lastSeen, mock.now, "the incomplete observation was lost")
+    Eq(record.names[2].lastSeen, mock.now, "the confirmed name's last observation was not refreshed")
+
+    ns.Characters.Observe(guid, { first = "Willow", surname = mock.secret("Brook") })
+    Eq(ns.Characters.FullName(guid), "Rowan Reed", "an unreadable surname replaced a confirmed name")
+    Eq(#record.names, 2, "an unreadable surname added a false rename")
+
+    ns.Characters.Observe(guid, { first = "Willow", surname = "Brook" })
+    Eq(ns.Characters.FullName(guid), "Willow Brook", "a later complete rename was ignored")
+    Eq(#record.names, 3, "the later confirmed rename was not kept")
+    Eq(record.names[1].first, "Alder", "the original name was lost")
+end
+
+Section("saved references survive live extension and are never reassigned")
+
+do
+    local now = mock.now + 60
+    local Journey, Sittings = ns.Journey, ns.Sittings
+    local routeGUID = "Player-1-9797"
+    local route = Journey.Begin(routeGUID, now, 10, 1412)
+    Sittings.Note(route, now)
+    local first = Sittings.List(route)[1]
+    Sittings.Note(route, now + 60)
+    Eq(Sittings.List(route)[1].id, first.id, "extending an active sitting keeps its ID")
+    Eq(Sittings.List(route)[1].entryID, first.entryID, "extending a live outing keeps its entry ID")
+    Journey.Level(route, 11, now + 30)
+    local firstLevel = route.levels[11].diaryRecordID
+    Check(firstLevel > first.entryID, "the level owner allocates independently")
+    local card = Journey.Append(route, "questEpisodes", { t = now + 30, title = "A short walk" })
+    local other = Journey.Append(route, "questEpisodes", { t = now + 30, title = "A short walk" })
+    Check(other.diaryRecordID > card.diaryRecordID and card.diaryRecordID > firstLevel, "equal-time records have separate live IDs")
+    local gathering = Journey.Append(route, "gathering", { t = now + 30, skill = "skinning", sourceID = 2956 })
+    Eq(gathering.sourceID, 2956, "live capture preserves Gathering's creature identifier")
+    Check(gathering.diaryRecordID > other.diaryRecordID, "live gathering uses a different field for its diary identity")
+    Journey.InDungeon(route, { instanceID = 123, name = "An example dungeon", instanceType = "party" }, now + 45)
+    local detachedBefore = ns.db.meta.nextJourneyID
+    local deadEnd = Journey.Append({}, "questEpisodes", { t = now + 50 })
+    Eq(deadEnd.diaryRecordID, nil, "a detached fixture does not receive a durable identity")
+    Eq(ns.db.meta.nextJourneyID, detachedBefore, "detached sources cannot advance the serial")
+    local segment = Journey.LeaveDungeon(route)
+    Eq(Journey.Unpack(route.segments[1]).diaryRecordID, segment.diaryRecordID, "a new route observation persists its ID")
+
+    ns.InitDB()
+    route = Journey.For(routeGUID)
+    Eq(Sittings.List(route)[1].entryID, first.entryID, "reload retains the canonical entry")
+    Sittings.Note(route, now + Sittings.GAP + 90)
+    local newest = Sittings.List(route)[2]
+    Check(newest.id > segment.diaryRecordID and newest.entryID > newest.id, "a later outing receives unused serials")
+
+    local deleted = route
+    Journey.Delete(routeGUID)
+    route = Journey.Begin(routeGUID, now, 10, 1412)
+    Sittings.Note(route, now)
+    local revived = Sittings.List(route)[1]
+    Check(revived.id > newest.entryID, "recreating a route at the same time cannot reuse its old IDs")
+    Eq(Journey.NewID(deleted), nil, "the erased owner can never allocate against the replacement route")
+    local generation, serial = ns.JourneyReferenceGeneration(), ns.db.meta.nextJourneyID
+    ns.WipeData()
+    Eq(ns.db.meta.nextJourneyID, serial, "the next route ID survives a full diary wipe")
+    Eq(ns.JourneyReferenceGeneration(), generation + 1, "the wipe invalidates other domain IDs that can restart")
+    ns.InitDB()
+    Eq(ns.JourneyReferenceGeneration(), generation + 1, "the reference generation survives reload")
+end

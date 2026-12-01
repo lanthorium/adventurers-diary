@@ -1,0 +1,195 @@
+local T = ...
+local ns, mock = T.Boot(), T.mock
+local Check, Eq = T.Check, T.Eq
+local J, Days, Diary = ns.Journey, ns.JourneyDays, ns.UI.YourDiary
+local me = ns.ownGUID
+local duskwood, stranglethorn, city = 1431, 1434, 1453
+mock.mapNames[duskwood], mock.mapNames[stranglethorn], mock.mapNames[city] = "Duskwood", "Stranglethorn Vale", "Stormwind City"
+local first = os.time({ year = 2026, month = 11, day = 12, hour = 12 })
+local second, third, fourth = first + T.DAY, first + 2 * T.DAY, first + 3 * T.DAY
+local j = J.Begin(me, first, 25, duskwood)
+
+local function Sitting(at)
+    local sitting = { from = at, to = at + 5400, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    local sittings = ns.Sittings.List(j)
+    sittings[#sittings + 1] = sitting
+    j.sittings = ns.Sittings.Lines(sittings)
+    return "e:" .. sitting.entryID
+end
+
+local function Quest(at, zone, id, state, untitled)
+    return J.Append(j, "questEpisodes", { t = at, questID = id, cycle = id, state = state,
+        title = not untitled and ("Field notes " .. id) or nil }, { mapID = zone, x = 0.4, y = 0.4 })
+end
+
+local function Stop(at, to, zone)
+    local stop = { kind = "stop", from = at, to = to, seconds = to - at, levelFrom = 25,
+        levelTo = 25, mapID = zone, x = 0.4, y = 0.4, r = 20, act = { combat = 200 } }
+    j.segments[#j.segments + 1] = stop
+    return stop
+end
+
+local function Build()
+    J.Touch()
+    local recap, ctx = ns.JourneyRecap.For(me)
+    return Days.Build(j, ctx, recap), ctx
+end
+
+local function At(index, at)
+    local day, k = Days.OutingAt(index, at)
+    Check(day and k, "each retained quest has a dated destination")
+    return day.outings[k], day, k
+end
+
+T.Section("one chapter covers a recurring pursuit and a detour")
+mock.now = second + 6000
+local openingRef = Sitting(first)
+Stop(first, first + 600, duskwood)
+Quest(first + 100, duskwood, 201, "accepted")
+Quest(first + 300, stranglethorn, 301, "accepted")
+Quest(first + 500, stranglethorn, 301, "progress")
+Quest(first + 700, stranglethorn, 301, "turnedIn")
+Quest(first + 1100, duskwood, 201, "progress")
+Quest(first + 1400, duskwood, 202, "progress")
+local secondSitting = Sitting(second)
+local arrival = second + 800
+local departure = Stop(second, arrival, duskwood)
+Quest(second + 500, duskwood, 203, "progress")
+local change = second + 1400
+local rest = second + 1100
+local arrivalStop = Stop(arrival, rest, stranglethorn)
+arrivalStop.act = nil
+local restingStop = Stop(rest, second + 1800, stranglethorn)
+restingStop.act = { resting = 600 }
+local camp = J.Append(j, "campfires", { t = rest + 60 },
+    { mapID = stranglethorn, subZone = "Scouts' Camp" })
+Quest(change, stranglethorn, 302, "accepted")
+Quest(change + 400, stranglethorn, 302, "progress")
+J.Append(j, ns.JourneyRecap.MOMENTS.workmanship.list, { t = change + 450, kind = "craft", profession = "Tailoring",
+    name = "Linen Pouch" }, { mapID = city, x = 0.4, y = 0.4 })
+local index = Build()
+local original, day1 = At(index, first + 500)
+local pending, day2 = At(index, change)
+Eq(original.focusZone, duskwood, "evidenced Duskwood work establishes the pursuit before a single foreign quest")
+Eq(pending, original, "one destination quest is still a passage, even with several lifecycle events")
+Eq(day1.outings[1].ref, day2.outings[1].ref, "both dates share one chapter identity")
+Eq(Days.ReferenceAt(index, change), secondSitting, "an exact link keeps the source sitting of the pending quest")
+local exactRef = Days.ReferenceAt(index, change)
+Check(ns.JournalMemories.SetOutingNote(me, day1.day, original.from, "A note on the Duskwood chapter.", original.ref),
+    "attach an authored note before later evidence confirms the move")
+local choices = ns.StoryChapters
+Check(choices.Set(me, openingRef, "hide", "first-story"), "keep a first-sitting story choice")
+Check(choices.Set(me, secondSitting, "hide", "second-story"), "keep a second-sitting story choice")
+Days.Prepare(index, day2, j, select(2, ns.JourneyRecap.For(me)))
+local combined = choices.ReadingPreferences(me, day2.pieces[1], openingRef)
+Check(combined.hidden["first-story"] and combined.hidden["second-story"], "both former sittings keep their story choices")
+Eq(choices.ChoiceSource(combined, "restore", "second-story"), secondSitting, "restoring opens the original choice for editing")
+ns.UI.ShowJournal(nil, "journey")
+ns.UI.RefreshJourneyPage()
+local page = ns.UI.JourneyPage()
+if not page.daily then Diary.ToggleOrder() end
+local pendingLink = Diary.OutingDestination(change, true)
+Check(pendingLink, "an exact link can be saved while the new pursuit is unconfirmed")
+
+T.Section("continuing the new pursuit opens it at its recorded arrival")
+mock.now = third + 6000
+Sitting(third)
+Stop(third, third + 1200, stranglethorn)
+Quest(third + 900, stranglethorn, 303, "progress", true)
+local ctx
+departure.mapID = nil
+index, ctx = Build()
+local bookmarked, bookmarkDay, bookmarkChapter = At(index, change)
+local bookmarkedPiece = Days.Prepare(index, bookmarkDay, j, ctx).pieces[bookmarkChapter]
+local opening = Days.Passages(bookmarkedPiece, j, ctx)[1]
+Eq(opening.from, change, "without a documented departure the chapter opens at the first quest")
+local openingPassageRef = Days.PassageRef(bookmarkedPiece, opening)
+Check(openingPassageRef, "the opening already has a permanent reading reference")
+departure.mapID = duskwood
+index, ctx = Build()
+local old = At(index, first + 500)
+local after, middle, secondChapter = At(index, change)
+local later, day3, thirdChapter = At(index, third + 900)
+Eq(old.ref, openingRef, "the earlier chapter retains its reference")
+Check(old ~= after and later == after, "the two periods are distinct, with the second spanning two dates")
+Eq(after.focusZone, stranglethorn, "titleless recorded quest progress can confirm a new pursuit")
+Eq(after.ref, bookmarked.ref, "earlier arrival keeps the existing chapter identity")
+Eq(after.from, arrival, "confirmed work starts its chapter at the recorded arrival")
+Eq(At(index, camp.t), after, "the camp on arrival belongs to the destination chapter")
+Eq(At(index, arrival - 1), old, "the preceding chapter retains the approach to the destination")
+Eq(#middle.outings, 2, "History date contains both chapters on the transition day")
+Eq(Days.PlaceAt(Days.ChapterDate(middle, after), duskwood), nil,
+    "an outgoing route segment ending at arrival leaves no origin visit in the destination chapter")
+Eq(Days.ChapterDate(day3, later).from, third, "the next date has its own starting point")
+Eq(Days.PlaceAt(Days.ChapterDate(day3, later), city), nil, "a location on an earlier date does not leak into this day map")
+Eq(Days.OutingAt(index, second + 7200), nil, "the offline interval does not acquire a timed destination")
+local redirected, redirectedChapter = Days.ResolveOuting(index, exactRef, change)
+Eq(redirected, middle, "an earlier exact link resolves after the work separates")
+Eq(redirectedChapter, secondChapter, "the exact link follows its evidence into the new chapter")
+Eq(ns.JournalMemories.OutingAttachments(me, index.entries[1], 1)[1].memory.note, "A note on the Duskwood chapter.",
+    "earlier writing remains with the chapter where it was saved")
+Days.Prepare(index, middle, j, ctx)
+Days.Prepare(index, day3, j, ctx)
+local piece = day3.pieces[thirdChapter]
+Eq(piece, middle.pieces[secondChapter], "both dates prepare the same complete chapter")
+local previous = middle.pieces[secondChapter - 1]
+Eq(#previous.campfires, 0, "the preceding chapter cannot tell the destination campfire")
+Eq(piece.campfires[1], camp, "the destination chapter gathers the campfire from its own time range")
+local phases = Days.Passages(piece, j, ctx)
+Eq(phases[2].from, rest, "a sustained rest can have its own passage after the arrival")
+local restored = Days.ResolvePassage(piece, j, ctx, openingPassageRef)
+Check(restored and restored.from <= change and restored.to > change,
+    "the bookmarked quest opening stays with the passage containing the quest")
+Check(phases[1].passageRef and phases[1].passageRef ~= openingPassageRef,
+    "the newly included arrival has a distinct reading reference")
+Eq(phases[#phases].from, third, "the new sitting supplies a distinct dated passage inside the chapter")
+
+T.Section("History resumes the selected date and arrows turn entire chapters")
+ns.UI.RefreshJourneyPage()
+Check(Diary.OpenOutingDestination(pendingLink), "open the exact earlier link after the detour becomes a chapter")
+Eq(page.recap.entries[page.open].outings[page.piece].from, arrival, "the old link reaches the new chapter")
+Check(Diary.OpenDay(day3.index), "the later date opens from History")
+Eq(page.recap.entries[page.open].day, day3.day, "the chapter stays on the chosen History date")
+Check(Diary.TurnChapter(-1), "the previous chapter is reachable from the second date")
+local turn = page.recap.entries[page.open].outings[page.piece]
+Eq(turn.ref, openingRef, "chapter turns skip a duplicate view of the same pursuit")
+Check(Diary.TurnChapter(1), "the next chapter is reachable from the earlier chapter")
+Eq(page.recap.entries[page.open].outings[page.piece].from, arrival, "forward turn reaches the arrival of the new pursuit")
+
+T.Section("a substantial return starts a later chapter")
+mock.now = fourth + 6000
+Sitting(fourth)
+Quest(fourth + 500, duskwood, 204, "progress")
+Quest(fourth + 1000, duskwood, 205, "progress")
+index = Build()
+local returned = At(index, fourth + 500)
+Eq(returned.focusZone, duskwood, "the later return has its own Duskwood chapter")
+Check(returned.ref ~= old.ref and returned.ref ~= after.ref, "the return neither reopens the first period nor extends the second")
+
+T.Section("a batch of hand-ins stays an errand, sustained work can change the chapter in place")
+Quest(fourth + 1250, city, 304, "turnedIn")
+Quest(fourth + 1250, city, 305, "turnedIn")
+Quest(fourth + 1500, duskwood, 206, "progress")
+local work = fourth + 1800
+for n = 0, 2 do
+    J.Append(j, ns.JourneyRecap.MOMENTS.workmanship.list, { t = work + 400 * n, kind = "craft",
+        profession = "Tailoring", name = "Travel Pouch" }, { mapID = duskwood, x = 0.4, y = 0.4 })
+end
+index = Build()
+local errands = At(index, fourth + 1250)
+Eq(errands.ref, returned.ref, "two simultaneous hand-ins stay with the existing work")
+local tailoring = At(index, work)
+Eq(tailoring.focusName, "Tailoring", "sustained crafting establishes a different pursuit in the same zone")
+Eq(tailoring.from, work, "the new activity opens at its first recorded work")
+
+T.Section("an exact quest hand-in elsewhere can close the original pursuit on a later date")
+j = { segments = {}, marks = {}, test = true }
+Sitting(first)
+Quest(first + 500, duskwood, 401, "progress")
+Sitting(second)
+Quest(second + 900, city, 401, "turnedIn")
+index = Build()
+local started = At(index, first + 500)
+local delivered = At(index, second + 900)
+Eq(delivered, started, "the same quest cycle links the later delivery to the work in Duskwood")
+Eq(delivered.focusZone, duskwood, "the hand-in does not make the destination the main pursuit")

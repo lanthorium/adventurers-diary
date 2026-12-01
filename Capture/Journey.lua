@@ -41,10 +41,14 @@ local Capture = {}
 ns.JourneyCapture = Capture
 
 local ticker
+local roadInterrupted
 -- After the spirit is released the position lags a moment behind (JRN-4):
 -- nothing is sampled until then, so the jump to the graveyard is no road.
 local ignoreUntil
 local GHOST_LAG = 3
+-- A known site can count before it becomes a full stop on the route.
+local PLACE_DWELL = 2 * T.tick
+local placeStop
 -- Seconds after entering the world before what the character holds (its
 -- bags, its skills) is read: SD_WORLD_SETTLED.
 local SETTLE = 3
@@ -71,8 +75,9 @@ local function Sample(now)
     if not mapID then return nil end
     local wx, wy, inst = ns.WorldWhere()
     if not wx then return nil end
+    local city, cityName = ns.City()
     return { t = now, wx = wx, wy = wy, inst = inst, mapID = mapID, x = x, y = y, fx = fx, fy = fy, level = Level(),
-        city = ns.City() ~= nil, resting = ns.Plain(IsResting and IsResting()) == true, subZone = SubZone() }
+        city = city ~= nil, cityName = cityName, resting = ns.Plain(IsResting and IsResting()) == true, subZone = SubZone() }
 end
 
 -- The logged-in character's route, begun now if it was not yet (D10: from
@@ -94,7 +99,46 @@ local status = { ticks = 0, errors = 0 }
 Capture.status = status
 
 local function Skip(reason)
+    placeStop = nil
     status.skip = reason
+    ns.Fire("SD_ROAD_PAUSE", reason)
+end
+
+local function RememberPlace(j, sample)
+    if ns.dbReadOnly then placeStop = nil; return end
+    local stop = placeStop
+    if stop and stop.journey == j and stop.anchor.mapID == sample.mapID
+        and stop.anchor.subZone == sample.subZone and stop.anchor.inst == sample.inst
+        and sample.t >= stop.last and sample.t - stop.last <= T.roadSampleGap then
+        local dx, dy = sample.wx - stop.anchor.wx, sample.wy - stop.anchor.wy
+        if dx * dx + dy * dy <= T.step * T.step then
+            stop.last = sample.t
+            if not stop.checked and sample.t - stop.anchor.t >= PLACE_DWELL then
+                stop.checked = true
+                ns.MemorablePlaces.Record(j, sample, stop.id, stop.anchor.t)
+            end
+            return
+        end
+    end
+    local id = ns.MemorablePlaces.ID(sample.mapID, sample.subZone)
+    placeStop = id and { journey = j, anchor = sample, last = sample.t, id = id } or nil
+end
+
+local function KeepSample(j, s, replayed)
+    -- Keep combat time on the stretch where it started. Cut the drawn
+    -- road when the next position comes in, after the fight was counted.
+    if roadInterrupted or (not status.skip and status.sample and s.t - status.sample.t > T.roadSampleGap) then
+        Journey.InterruptRoad(j, s)
+    end
+    roadInterrupted = nil
+    Journey.Raw(s)
+    Journey.Feed(j, s)
+    status.skip, status.sample = nil, s
+    ns.Fire("SD_ROAD_SAMPLE", j, s, replayed)
+end
+
+local function Replay(j, samples)
+    for _, s in ipairs(samples or {}) do KeepSample(j, s, true) end
 end
 
 local function Tick()
@@ -103,10 +147,11 @@ local function Tick()
     local now = ns.Now()
     local j = Mine(now)
     -- /sd testdata's made-up route is looked at, never added to.
-    if j.test then return Skip("test data") end
+    if j.test then ns.BoatCapture.Reset(); return Skip("test data") end
     Journey.Tick(j, now)
 
     if Flag(UnitIsAFK, "player") then
+        Replay(j, ns.BoatCapture.Reset(j))
         Journey.Settle(j)
         return Skip("AFK")
     end
@@ -116,6 +161,7 @@ local function Tick()
 
     local inside, kind = IsInInstance()
     if ns.Plain(inside) == true then
+        Replay(j, ns.BoatCapture.Reset(j))
         kind = ns.Plain(kind)
         if kind == "party" or kind == "raid" then
             local name, _, _, _, _, _, _, id = GetInstanceInfo()
@@ -126,36 +172,52 @@ local function Tick()
         return Skip("in an instance (" .. tostring(kind) .. ")")
     end
     local dead = Flag(UnitIsDeadOrGhost, "player")
+    if dead then Replay(j, ns.BoatCapture.Reset(j)) end
     if Journey.Outside(j, dead) then return Skip("corpse run") end
     if dead then
         Journey.Settle(j)
         return Skip("dead or a ghost")
     end
 
-    if Flag(UnitOnTaxi, "player") then
-        Journey.TakeOff(j, now)
+    local onTaxi = UnitOnTaxi and ns.Plain(UnitOnTaxi("player"))
+    if onTaxi == true then
+        Replay(j, ns.BoatCapture.Reset(j))
+        local trip = Journey.TakeOff(j, now)
+        ns.Fire("SD_TRANSPORT_SAMPLE", j, "flight", trip)
         return Skip("on a taxi")
     end
-    if Flag(InCombatLockdown) or Flag(UnitAffectingCombat, "player") then return Skip("in combat") end
+    if onTaxi == nil and Journey.OnTaxi(j) then return Skip("taxi unreadable") end
+    local locked = InCombatLockdown and ns.Plain(InCombatLockdown())
+    local fighting = UnitAffectingCombat and ns.Plain(UnitAffectingCombat("player"))
+    if locked == true or fighting == true then
+        roadInterrupted = true
+        return Skip("in combat")
+    end
+    if locked ~= false or fighting ~= false then
+        roadInterrupted = true
+        return Skip("combat unreadable")
+    end
     if ignoreUntil and now < ignoreUntil then return Skip("spirit just released") end
 
     local s = Sample(now)
     if Journey.OnTaxi(j) then Journey.Land(j, s, now) end
+    local onBoat, replay = ns.BoatCapture.Observe(j, s, now)
+    if replay then Replay(j, replay) end
+    if onBoat then return Skip("on a boat") end
     if not s then
         Journey.Settle(j)
         local zone = ns.ZoneWhere()
         return Skip(zone and "no world position (UnitPosition)" or "no zone position")
     end
-    Journey.Raw(s)
-    Journey.Feed(j, s)
-    status.skip, status.sample = nil, s
+    KeepSample(j, s)
+    RememberPlace(j, s)
 end
 ns._test.JourneyTick = Tick
 
 local function Start()
     if not Capture.On() or not ns.ownGUID then return end
-    Mine()
-    if ticker or not (C_Timer and C_Timer.NewTicker) then return end
+    local j = Mine()
+    if ticker or not (C_Timer and C_Timer.NewTicker) then return j end
     -- Protected: an error must not end the timer for the rest of the
     -- session (a ticker whose callback errors may never run again). It
     -- goes to the error frame, once, and is kept for /sd journey stats.
@@ -165,21 +227,32 @@ local function Start()
         status.errors, status.lastError, status.errorAt = status.errors + 1, tostring(err), ns.Now()
         if status.errors == 1 and geterrorhandler then geterrorhandler()(err) end
     end)
+    return j
 end
 
 local function Halt()
+    placeStop = nil
     if ticker then
         ticker:Cancel()
         ticker = nil
     end
-    Journey.Stop(Journey.Mine())
+    local j = Journey.Mine()
+    Replay(j, ns.BoatCapture.Reset(j))
+    Journey.Stop(j)
+    roadInterrupted = nil
 end
 
 -- The setting (JRN-17). Off writes what was open and stops the timer; the
 -- route kept so far stays.
 function Capture.SetEnabled(on)
     ns.SetSetting("keepRoute", on == true)
-    if on then Start() else Halt() end
+    if on then
+        Start()
+        ns.Fire("SD_ROUTE_RESUMED")
+    else
+        Halt()
+        ns.Fire("SD_ROAD_PAUSE", "off")
+    end
     Journey.Touch()
 end
 
@@ -193,12 +266,12 @@ end
 
 -- Capture/Together.lua's QUEST_TURNED_IN handler calls this: counted on
 -- the road, then passed on to the features (SD_QUEST_TURNED_IN, Core/
--- Events.lua) with the quest's id, whether or not the route is kept: a
+-- Events.lua) with the quest's id and event rewards, whether or not the route is kept: a
 -- feature asks that itself (ns.Journey.Kept).
-function Capture.QuestTurnedIn(questID)
+function Capture.QuestTurnedIn(questID, xpReward, moneyReward, now)
     Journey.Act(Journey.Kept(), "questsOut", 1)
     questID = ns.Plain(questID)
-    if type(questID) == "number" then ns.Fire("SD_QUEST_TURNED_IN", questID) end
+    if type(questID) == "number" then ns.Fire("SD_QUEST_TURNED_IN", questID, xpReward, moneyReward, now) end
 end
 
 -- Capture/Together.lua's PLAYER_LEVEL_UP handler calls this. Where the
@@ -209,7 +282,9 @@ function Capture.LevelUp(level)
     level = ns.Plain(level)
     if not j or type(level) ~= "number" then return end
     local mapID, x, y = ns.ZoneWhere()
-    Journey.Level(j, level, ns.Now(), { mapID = mapID, x = x, y = y, subZone = mapID and SubZone() or nil })
+    local now = ns.Now()
+    Journey.Level(j, level, now, { mapID = mapID, x = x, y = y, subZone = mapID and SubZone() or nil })
+    return now
 end
 
 -- Counted on the road, then passed on to the features (SD_QUEST_ACCEPTED,
@@ -242,7 +317,10 @@ end)
 
 ns.On("PLAYER_REGEN_DISABLED", function()
     local j = Journey.Kept()
-    if j and not ns.InBattleground() then Journey.FightStart(j, ns.Now()) end
+    if j and not ns.InBattleground() then
+        roadInterrupted = true
+        Journey.FightStart(j, ns.Now())
+    end
 end)
 
 -- A duel's fight is no fighting on the route (SD_DUEL_FINISHED,
@@ -263,11 +341,27 @@ end)
 
 ns.On("PLAYER_LOGIN", function()
     Journey.Prune()
+    ns.JourneySegments.CompactHistory(ns.history.journey)
 end)
 
 -- The features' first reading of what the character holds
 -- (SD_WORLD_SETTLED), SETTLE seconds after entering the world.
-ns.On("PLAYER_ENTERING_WORLD", function()
-    Start()
-    ns.After(SETTLE, function() ns.Fire("SD_WORLD_SETTLED") end)
+local worldGeneration = 0
+ns.On("PLAYER_LEAVING_WORLD", function()
+    placeStop = nil
+    worldGeneration = worldGeneration + 1
+end)
+ns.On("PLAYER_ENTERING_WORLD", function(_, isLogin, isReload)
+    placeStop = nil
+    local j = Start()
+    if j and not j.test and isLogin == true and not isReload and Flag(IsResting) then
+        local at, where = ns.Now(), ns.Where()
+        ns.Sittings.Note(j, at)
+        Journey.Append(j, "restedLogins", { t = at, zone = where.zone, subZone = SubZone() }, where)
+    end
+    worldGeneration = worldGeneration + 1
+    local generation = worldGeneration
+    ns.After(SETTLE, function()
+        if generation == worldGeneration then ns.Fire("SD_WORLD_SETTLED") end
+    end)
 end)

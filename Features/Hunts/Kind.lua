@@ -92,16 +92,34 @@ Hunts.T = T
 -- those count with the user's own, so the kills are set against every
 -- item the group's kills gave: `shared`, the group's copies.
 --
+-- Not so what a corpse gives everyone on the quest, a copy each (22 Nov,
+-- in the client: Baron Vardus's head, the user's and the group member's
+-- off the one kill, kept as 1 kill for 2 where 2 were expected: good
+-- luck). QuestieDB says which items are (Hunts.EachOwn): a group member's
+-- copy of one takes none from the user and is not counted. A hunt kept
+-- with such copies counted keeps them, marked `each`, which leaves them
+-- out of every reckoning (Hunts.Items); the mark is made when the hunt is
+-- next read with QuestieDB here (Hunts.Rated).
+--
+-- Only the items the user looted count as the kills' (20 Nov, in the
+-- client: 2 Turtle Meat looted off 2 Snapjaws, 8 bought at the auction
+-- house and mailed over, kept as 2 kills for 10, good luck). The user's
+-- own loot lines say what was looted (`looted`); mail, a trade, the bank
+-- or a vendor give none. A hunt whose want was met with fewer looted than
+-- it wanted is no hunt and keeps nothing (Hunts.Short).
+--
 -- j.hunting[key] is a hunt under way, key "questID:objective": { questID,
 -- index, title, item, itemID, need, since, kills = { [npcID] = n }, from =
--- { [npcID] = true }, names = { [npcID] = name }, shared }. Kills are counted for
+-- { [npcID] = true }, names = { [npcID] = name }, shared, looted }.
+-- `looted` is nil on a hunt begun before it was counted (20 Nov), which
+-- is judged as before. Kills are counted for
 -- every kind, because the first drop is what says which kind counted.
 -- Saved, so a hunt carries over a logout; given up after T.huntAge (the
 -- list's `prune`, at login), or when the quest leaves the log.
 --
 -- j.hunts holds each one finished, oldest first: { t, mapID, x, y, level,
--- questID, title, item, itemID, need, shared, kills, npcID, name, byKind,
--- expected, display }. `itemID` from QuestieDB, else from the loot link
+-- questID, title, item, itemID, need, shared, each, kills, npcID, name,
+-- byKind, expected, display }. `itemID` from QuestieDB, else from the loot link
 -- (for the item's icon; older records have none). The creature is the kind that dropped it most often killed;
 -- `byKind` each kind's own kills, { [npcID] = { n, name } }, where there
 -- were more kinds than one; `expected` the kills the drop rates said it
@@ -119,6 +137,7 @@ Hunts.T = T
 -- names.
 
 local LIST = "hunts"
+local MAX_DUNGEON_SOURCES = 500
 
 Journey.RegisterList(LIST, { cap = 400,
     readNames = function(j, npcID)
@@ -155,21 +174,39 @@ function Hunts.Begin(j, info)
     j.hunting = j.hunting or {}
     if j.hunting[key] then return j.hunting[key] end
     local hunt = { questID = info.questID, index = info.index, title = info.title, item = info.item,
-        itemID = info.itemID, need = info.need, since = info.t or ns.Now(), kills = {}, from = {}, names = {} }
+        itemID = info.itemID, need = info.need, since = info.t or ns.Now(), kills = {}, from = {}, names = {},
+        looted = 0, partial = false }
     for _, npcID in ipairs(info.droppers or {}) do hunt.from[npcID] = true end
     j.hunting[key] = hunt
     return hunt
 end
 
--- A creature of kind `npcID` killed by the user or their group, counted
--- in every hunt under way. `name` when it could be read.
-function Hunts.Kill(j, npcID, name)
+-- Count a readable kill, or a distinct creature corpse seen in dungeon
+-- loot. Both signals can name the same corpse. Keep its GUID while the
+-- hunt is open so reopening loot or reloading cannot count it again.
+function Hunts.Kill(j, npcID, name, source, inDungeon)
     if not (j and j.hunting and npcID) then return end
     for _, hunt in pairs(j.hunting) do
-        hunt.kills[npcID] = (hunt.kills[npcID] or 0) + 1
+        local count = not (source and hunt.dungeonSources and hunt.dungeonSources[source])
+        if source and inDungeon then
+            hunt.partial = true
+            hunt.dungeonSources = hunt.dungeonSources or {}
+            local n = hunt.dungeonCount or 0
+            count = count and n < MAX_DUNGEON_SOURCES
+            if count then
+                hunt.dungeonSources[source], hunt.dungeonCount = true, n + 1
+            end
+        end
+        if count then hunt.kills[npcID] = (hunt.kills[npcID] or 0) + 1 end
         if name and not hunt.names[npcID] then hunt.names[npcID] = name end
     end
     ns.CreatureNames.Note(npcID, name)
+end
+
+-- The client can withhold the identities of dungeon kills. Even when
+-- some are readable, the diary cannot know it saw every eligible kill.
+function Hunts.MarkPartial(j)
+    for _, hunt in pairs(j and j.hunting or {}) do hunt.partial = true end
 end
 
 -- Whether a looted item (`item` its name, `itemID` where the link says)
@@ -205,14 +242,22 @@ function Hunts.Drop(j, item, npcID, name, itemID)
     return any
 end
 
+-- Whether item `itemID` is one a corpse gives everyone on its quest, so
+-- that a group member's copy takes none from the user: where QuestieDB
+-- says (EXT-2). Without it no item is known to be.
+function Hunts.EachOwn(itemID)
+    local Q = ns.QuestieBridge
+    return itemID ~= nil and Q ~= nil and Q.PartyLoot(itemID) == true
+end
+
 -- Item `item` (its name, `itemID` where the link says), `n` of them,
--- looted by a group member: gone from the user's hunts for it. Whether any
--- was.
+-- looted by a group member: gone from the user's hunts for it, unless
+-- everyone loots their own (Hunts.EachOwn). Whether any was.
 function Hunts.Shared(j, item, itemID, n)
     if not (j and j.hunting and item) then return false end
     local any = false
     for _, hunt in pairs(j.hunting) do
-        if (itemID and hunt.itemID == itemID) or hunt.item == item then
+        if ((itemID and hunt.itemID == itemID) or hunt.item == item) and not Hunts.EachOwn(hunt.itemID or itemID) then
             hunt.shared = (hunt.shared or 0) + (n or 1)
             any = true
         end
@@ -221,10 +266,43 @@ function Hunts.Shared(j, item, itemID, n)
     return any
 end
 
+-- Item `item` (its name, `itemID` where the link says), `n` of them,
+-- looted by the user: counted in every hunt for it. Whether any was.
+function Hunts.Looted(j, item, itemID, n, inDungeon)
+    if not (j and j.hunting and item) then return false end
+    local any = false
+    for _, hunt in pairs(j.hunting) do
+        if hunt.looted and Same(hunt, item, itemID) then
+            hunt.looted = hunt.looted + (n or 1)
+            if inDungeon then hunt.partial, hunt.dungeonLoot = true, true end
+            any = true
+        end
+    end
+    if any then Journey.Touch() end
+    return any
+end
+
+-- Whether `hunt` under way has looted fewer than it wants: the rest came
+-- some other way (mail, a trade, the bank, a vendor).
+function Hunts.Short(hunt)
+    return hunt ~= nil and hunt.looted ~= nil and hunt.looted < hunt.need
+end
+
 -- How many items a finished hunt's kills gave: the user's, and the
--- group's copies (`shared`).
+-- group's copies (`shared`), unless those were each their own (`each`).
 function Hunts.Items(hunt)
-    return (hunt.need or 0) + (hunt.shared or 0)
+    return (hunt.need or 0) + (hunt.each and 0 or hunt.shared or 0)
+end
+
+-- The group's copies of a finished hunt, counted before it was known that
+-- everyone loots their own of the item (Hunts.EachOwn): marked `each`,
+-- which leaves them out, and the expectation reckoned with them dropped,
+-- for the caller to read again. Only ever the mark: what was caught of
+-- the group stays in the record.
+local function Each(hunt)
+    if hunt.shared and not hunt.each and Hunts.EachOwn(hunt.itemID) then
+        hunt.each, hunt.expected = true, nil
+    end
 end
 
 -- How likely a hunt is at least this slow: `kills` for `items` where
@@ -280,16 +358,27 @@ local function Rated(byKind, kills, items, rates)
     return nil
 end
 
+local function OverlapsDungeon(j, from, to)
+    if not from then return false end
+    for _, segment in ipairs(Journey.All(j)) do
+        if segment.from > to then break end
+        if segment.kind == "dungeon" and segment.to >= from then return true end
+    end
+    return false
+end
+
 -- The hunt for objective `index` of `questID` done, here and now unless
 -- `where` says otherwise. `rec` is { t, level, Rates }: Rate(itemID,
 -- npcID) functions, the drop rate in percent where it is known (EXT-2),
 -- the best source first, the next where the first cannot be believed. Returns the record
--- kept, or nil when there was nothing to count.
+-- kept, or nil when there was nothing to count or the user looted fewer
+-- than it wanted (Hunts.Short).
 function Hunts.Done(j, questID, index, rec, where)
     local key = Hunts.Key(questID, index)
     local hunt = j and j.hunting and j.hunting[key]
     if not hunt then return nil end
     j.hunting[key] = nil
+    if Hunts.Short(hunt) then return nil end
     local kills, npcID, most, byKind, kinds = 0, nil, -1, {}, 0
     for id in pairs(hunt.from) do
         local n = hunt.kills[id] or 0
@@ -299,17 +388,24 @@ function Hunts.Done(j, questID, index, rec, where)
             if n > most or (n == most and id < npcID) then npcID, most = id, n end
         end
     end
-    if kills == 0 then return nil end
+    local at = rec and rec.t or ns.Now()
+    local partial = hunt.partial == true or (hunt.partial == nil and OverlapsDungeon(j, hunt.since, at))
+    if kills == 0 and not (partial and hunt.dungeonLoot and hunt.looted) then return nil end
     local rates = {}
     for _, Rate in ipairs(hunt.itemID and rec and rec.Rates or {}) do
         rates[#rates + 1] = function(id) return Rate(hunt.itemID, id) end
     end
     local spot = Journey.Spot(where)
     local shared = hunt.shared and hunt.shared > 0 and hunt.shared or nil
-    local done = { t = rec and rec.t or ns.Now(), mapID = spot.mapID, x = spot.x, y = spot.y,
+    local done = { t = at, mapID = spot.mapID, x = spot.x, y = spot.y,
+        diaryRecordID = Journey.NewID(j),
         level = rec and rec.level, questID = questID, title = hunt.title, item = hunt.item, itemID = hunt.itemID, need = hunt.need,
-        shared = shared, kills = kills, npcID = npcID, name = byKind[npcID].name, byKind = kinds > 1 and byKind or nil,
-        expected = Rated(byKind, kills, hunt.need + (shared or 0), rates) }
+        shared = shared, kills = kills, npcID = npcID, name = npcID and byKind[npcID].name,
+        byKind = kinds > 1 and byKind or nil, partial = partial }
+    -- Copies counted while QuestieDB was away, and known now for each
+    -- their own, are left out of what was expected from the start.
+    Each(done)
+    if not partial then done.expected = Rated(byKind, kills, Hunts.Items(done), rates) end
     -- On the list as Journey.Append keeps one (the newest T.hunts), with
     -- the record's fields in their own order. As there, the oldest goes past
     -- any the player has changed, which do not count against the cap either:
@@ -347,11 +443,35 @@ function Hunts.List(j)
     return Journey.List(j, LIST)
 end
 
+local function RecordedDungeon(j, at, ctx)
+    local segment = Journey.At(j, at)
+    if segment and segment.kind == "dungeon" then return true end
+    for _, visit in ipairs(ctx and ctx.visits or {}) do
+        for _, span in ipairs(visit.spans or {}) do
+            if at >= span.from and at <= (span.to or ctx.now or ns.Now()) then return true end
+        end
+    end
+    return false
+end
+
+-- Older records lack coverage. Look for a recorded dungeon at the end of
+-- the hunt once per recap context, which is shared by the day and passages.
+local function Incomplete(j, hunt, ctx)
+    if hunt.partial ~= nil then return hunt.partial end
+    if not (j and hunt.t) then return false end
+    if not ctx then return RecordedDungeon(j, hunt.t) end
+    ctx.huntCoverage = ctx.huntCoverage or {}
+    if ctx.huntCoverage[hunt] == nil then ctx.huntCoverage[hunt] = RecordedDungeon(j, hunt.t, ctx) end
+    return ctx.huntCoverage[hunt]
+end
+
 -- The character's usual kills an item: the median over its hunts, once
 -- T.luckKnown have been counted.
-function Hunts.UsualLuck(j)
+function Hunts.UsualLuck(j, ctx)
     local ratios = {}
-    for _, hunt in ipairs(Hunts.List(j)) do ratios[#ratios + 1] = hunt.kills / Hunts.Items(hunt) end
+    for _, hunt in ipairs(Hunts.List(j)) do
+        if not Incomplete(j, hunt, ctx) then ratios[#ratios + 1] = hunt.kills / Hunts.Items(hunt) end
+    end
     if #ratios < T.luckKnown then return nil end
     table.sort(ratios)
     local mid = (#ratios + 1) / 2
@@ -366,7 +486,7 @@ end
 -- times it. `usual` saves working it out again (false: too few hunts to
 -- know).
 function Hunts.BadLuck(j, hunt, usual)
-    if not hunt then return false end
+    if not hunt or Incomplete(j, hunt) then return false end
     if hunt.expected then
         return hunt.kills >= hunt.expected + T.luckExtra and hunt.kills >= hunt.expected * T.luckOver
     end
@@ -385,17 +505,19 @@ end
 -- Bandanas, from before, had no rate, and its card none to show). The
 -- kinds are the ones it kept: one, or its `byKind`. A rate kept that
 -- cannot be believed (Hunts.Believable) is read again the same way, and
--- dropped where no source can be. Whether it has a rate.
+-- dropped where no source can be. So is one reckoned with the group's
+-- copies of an item everyone loots their own of (Each, above; 22 Nov).
+-- Whether it has a rate.
 --
 -- Only ever a detected record's own values: a copy the player's words are on
 -- (Hunts.Read, an inserted card's too) says what they said. Its typed item
 -- is no quest's, and its expected is theirs, or theirs to have left empty, so
 -- no rate is looked up for it, and nothing is written over what it shows.
 function Hunts.Rated(hunt)
-    if not hunt then return false end
+    if not hunt or hunt.partial then return false end
     if hunt.customOf then return hunt.expected ~= nil end
-    local items = Hunts.Items(hunt)
-    if hunt.expected and Hunts.Believable(hunt.kills or 0, items, hunt.expected) then return true end
+    Each(hunt)
+    if hunt.expected and Hunts.Believable(hunt.kills or 0, Hunts.Items(hunt), hunt.expected) then return true end
     local Q = ns.QuestieBridge
     if not (Q and Q.On() and hunt.questID and hunt.need and hunt.kills and hunt.kills > 0) then
         return hunt.expected ~= nil
@@ -404,7 +526,9 @@ function Hunts.Rated(hunt)
     local byKind = hunt.byKind or (hunt.npcID and { [hunt.npcID] = { n = hunt.kills } })
     if not (itemID and byKind) then return hunt.expected ~= nil end
     hunt.itemID = itemID
-    hunt.expected = Rated(byKind, hunt.kills, items, {
+    -- Again, for a hunt whose item is only now known.
+    Each(hunt)
+    hunt.expected = Rated(byKind, hunt.kills, Hunts.Items(hunt), {
         function(id) return Q.DropRate(itemID, id) end,
         function(id) return Q.WowheadRate(itemID, id) end,
     })
@@ -414,7 +538,7 @@ end
 -- Whether `hunt` was good luck (EXT-3): with the drop rates known,
 -- half of the kills expected or fewer (T.fortune). Never without them.
 function Hunts.GoodLuck(hunt)
-    return hunt ~= nil and hunt.expected ~= nil and hunt.kills * T.fortune <= hunt.expected
+    return hunt ~= nil and not hunt.partial and hunt.expected ~= nil and hunt.kills * T.fortune <= hunt.expected
 end
 
 --------------------------------------------------------------------------
@@ -466,7 +590,7 @@ function Hunts.Read(hunt)
     local read = ns.Custom.Read(hunt)
     if not read or read == hunt then return read end
     local changes = hunt.custom
-    if changes.item ~= nil then read.itemID, read.questID = nil, nil end
+    if changes.item ~= nil then read.itemID, read.questID, read.title = nil, nil, nil end
     if changes.name ~= nil then read.npcID = nil end
     if changes.name ~= nil or changes.kills ~= nil then read.byKind = nil end
     if changes.need ~= nil then read.shared = nil end
@@ -501,16 +625,21 @@ end
 
 ns.JourneyRecap.RegisterMoment("luck", { order = 30, entry = "hunts", field = "hunt", rank = 3,
     custom = CustomSpec(L["Bad Luck"], L["Unlucky Quest Drops"], 1, { need = 5, kills = 30 }),
-    gather = function(j, a, b, e)
-        local usual = Hunts.UsualLuck(j) or false
+    gather = function(j, a, b, e, ctx)
+        local usual = Hunts.UsualLuck(j, ctx) or false
+        e.partialHunts = {}
         for _, hunt in ipairs(Hunts.List(j)) do
             if hunt.t >= a and hunt.t < b then
-                Hunts.Rated(hunt)
                 local kind, into
-                if Hunts.BadLuck(j, hunt, usual) then
-                    kind, into = "luck", e.hunts
-                elseif Hunts.GoodLuck(hunt) then
-                    kind, into = "fortune", e.fortunes
+                if Incomplete(j, hunt, ctx) then
+                    kind, into = Hunts.GoodLuck(hunt) and "fortune" or "luck", e.partialHunts
+                else
+                    Hunts.Rated(hunt)
+                    if Hunts.BadLuck(j, hunt, usual) then
+                        kind, into = "luck", e.hunts
+                    elseif Hunts.GoodLuck(hunt) then
+                        kind, into = "fortune", e.fortunes
+                    end
                 end
                 if kind then
                     local read = Hunts.Read(hunt)

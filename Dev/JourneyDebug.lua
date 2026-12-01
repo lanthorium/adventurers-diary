@@ -77,7 +77,8 @@ end
 
 local function Stats(j)
     local counts, kinds = {}, {}
-    for _, seg in ipairs(Journey.Segments(j)) do
+    local segments = Journey.Segments(j)
+    for _, seg in ipairs(segments) do
         if not counts[seg.kind] then kinds[#kinds + 1] = seg.kind end
         counts[seg.kind] = (counts[seg.kind] or 0) + 1
     end
@@ -89,7 +90,7 @@ local function Stats(j)
         ns.JourneyCapture.On() and "the setting is on" or "|cffc04040the setting is off|r")
     Line("begun %s at level %s in %s%s", Clock(j.startedAt), tostring(j.startLevel), MapName(j.startMapID),
         j.test and "  |cffffd100(test data)|r" or "")
-    Line("%d segment(s): %s", #j.segments, #parts > 0 and table.concat(parts, ", ") or "none")
+    Line("%d segment(s): %s", #segments, #parts > 0 and table.concat(parts, ", ") or "none")
     Line("%d level(s) reached, %d fight mark(s)", levels, #(j.marks or {}))
     Open(j)
     local st = ns.JourneyCapture.status

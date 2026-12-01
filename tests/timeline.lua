@@ -134,11 +134,32 @@ Eq(#ex.lines, 0, "white trades shown as moments")
 Eq(ex.hidden, 9, "folded-away count")
 
 local _, text, sub, icon, story = ns.UI.DescribeItem(ex, PAL)
-local zone = ex.zones[1]
-Eq(text, "Traded for 1 min" .. (zone and (" in " .. zone) or ""), "exchange headline")
+Eq(text, "Traded", "the span of messages and trade receipts is not a trade duration")
 Eq(sub, "2 trades: gave 3x " .. JERKY_LINK .. "; got 3x " .. JERKY_LINK .. ", 7 messages", "exchange details")
 Eq(icon, "trade", "exchange icon is its headline's")
-Check(story:find("and chatted\n"), "the tooltip does not name every activity: " .. story)
+Check(story:find("^Trades and messages\n"), "the tooltip names the separate kinds of activity: " .. story)
+
+for _, example in ipairs({
+    { "whisper_in", "You received 3 whispers" },
+    { "whisper_out", "You sent 3 whispers" },
+    { "party", "3 messages in party chat" },
+    { "yell", "Heard them yell nearby" },
+}) do
+    Fresh(t0)
+    for i = 1, 3 do
+        Row(example[1], t0 + i * 60, { where = { zone = i == 1 and "Mulgore" or "Westfall" } })
+    end
+    local exchange = ns.Timeline.For(PAL)[1]
+    Eq(exchange.kind, "exchange", "three messages still fold into the exchange row")
+    Eq(select(2, ns.UI.DescribeItem(exchange, PAL)), example[2], "message history keeps direction or channel without a shared route")
+end
+
+Fresh(t0)
+Row("whisper_in", t0 + 10)
+Row("whisper_out", t0 + 30)
+Row("whisper_in", t0 + 60)
+Eq(select(2, ns.UI.DescribeItem(ns.Timeline.For(PAL)[1], PAL)), "Whispers sent and received",
+    "two-way whispers name both directions")
 
 -- Two rows stay single lines; a long pause starts a new run. An add before
 -- a run goes below it.
@@ -189,10 +210,10 @@ Eq(short.lines[1].kind, "rare", "the rare is a moment")
 Eq(short.lines[2].row.context.given[1].link, SWORD_LINK, "the green trade is a moment")
 Eq(short.hidden, 2, "the white trade and the whisper fold away")
 _, text, sub = ns.UI.DescribeItem(short, PAL)
-Eq(text, "Hunted Mor\226\128\153Ladim together in Duskwood over 20 min", "short session headline: the rare is its story")
+Eq(text, "Noted Mor\226\128\153Ladim while grouped in Duskwood over 20 min", "short session headline: the rare is its story")
 Eq(sub, "1 quest, 1 trade", "short session details count only the chatter, and not one message")
 _, text, _, icon = ns.UI.DescribeItem(short.lines[1], PAL)
-Eq(text, "Killed Mor'Ladim", "rare moment line")
+Eq(text, "Noted Mor'Ladim while grouped", "rare moment line")
 Eq(icon, "rare", "rare moment icon")
 
 -- The same rare killed again after a respawn is one name on the headline,
@@ -206,7 +227,7 @@ Fresh(t0, {
 })
 tl = ns.Timeline.For(PAL)
 _, text = ns.UI.DescribeItem(tl[1], PAL)
-Eq(text, "Hunted Mor\226\128\153Ladim and Rakk together in Duskwood over 20 min", "a rare killed twice is named twice")
+Eq(text, "Noted Mor\226\128\153Ladim and Rakk while grouped in Duskwood over 20 min", "a rare killed twice is named twice")
 local kills = 0
 for _, item in ipairs(tl[1].all) do if item.kind == "rare" then kills = kills + 1 end end
 Eq(kills, 3, "a kill lost its moment")
@@ -215,7 +236,7 @@ Eq(kills, 3, "a kill lost its moment")
 -- details line, not repeated as lines (TLN-6).
 Eq(#long.lines, 0, "named moments repeated as lines")
 _, text, sub = ns.UI.DescribeItem(long, PAL)
-Eq(text, "Hunted Mor\226\128\153Ladim together in Westfall and Duskwood over 3 h 5 min; Trade reached lv 24",
+Eq(text, "Noted Mor\226\128\153Ladim while grouped in Westfall and Duskwood over 3 h 5 min; Trade was level 24 by then",
     "long session headline: the rare, and past an hour the level after it")
 Eq(sub, "18 quests, gave " .. SWORD_LINK .. ", 2 deaths, 5 messages",
     "long session details: nothing the headline says")
@@ -228,7 +249,7 @@ Fresh(t0, {
 for i = 1, 3 do Row("whisper_in", t0 + 1100 + i, { excerpt = "x" .. i }, SHORT) end
 Row("trade", t0 + 1200, { context = { given = JERKY } }, SHORT)
 _, text, sub, _, story = ns.UI.DescribeItem(ns.Timeline.For(PAL)[1], PAL)
-Eq(text, "Trade reached lv 6 with you in Duskwood", "a short session's level is its story")
+Eq(text, "Trade was level 6 by then in Duskwood", "a short session's level is its story")
 Eq(sub, "1 quest, 1 trade, 1 death", "details not cut to the budget")
 Check(story:find("1 death\n3 messages", 1, true), "the tooltip lost the cut fact: " .. story)
 
@@ -360,7 +381,7 @@ Eq(rfk.visit.name, "Razorfen Kraul", "the dungeon-only session did not give way"
 Eq(rfk.hidden, 3, "the session's chat did not go with the visit")
 local _, text, sub = ns.UI.DescribeItem(rfk, G)
 Eq(text, "Razorfen Kraul, 35 min, 4 of 6 bosses", "visit headline")
-Check(sub:find("^6 deaths, 1 wipe, with Brom, Kaelith and Zuri"), "visit details: " .. sub)
+Check(sub:find("^6 deaths, grouped with Brom, Kaelith and Zuri"), "visit details: " .. sub)
 
 -- Inside a session, the visit is always shown and only counted on the
 -- session's details.
@@ -389,7 +410,7 @@ for _, child in ipairs(wc.all) do
 end
 Eq(inWC, 20, "the level-up during the dungeon is not the dungeon's")
 _, text, sub = ns.UI.DescribeItem(long, G)
-Eq(text, "Hunted Humar the Pridelord together in The Barrens over 3 h 5 min; ran Wailing Caverns",
+Eq(text, "Noted Humar the Pridelord while grouped in The Barrens over 3 h 5 min; ran Wailing Caverns",
     "long session: past an hour, the run follows the story")
 Check(not sub:find("dungeon"), "the session counts the run its headline names: " .. sub)
 -- Three deaths, two of them with lines: only the third is counted.
@@ -424,12 +445,14 @@ Eq(entry.text, "Razorfen Kraul", "the visit name is not as written")
 Eq(entry.font, ns.Style.FONT.runTitle, "the visit name is not in the run card's title")
 Check(entry.height and entry.height > 20, "the visit entry is not taller than a line")
 Eq(entry.visit.aside, "35 min", "the visit's duration")
-Eq(entry.visit.losses, "6 deaths, 1 wipe", "the visit's deaths and wipes")
+Eq(entry.visit.losses, "6 deaths", "recorded deaths do not assert the whole group wiped")
 Eq(#entry.visit.members, 3, "the party, less the user and the page's person")
-for i = 1, #lines do
-    Check(not (lines[i].item == entry.item and lines[i] ~= entry and lines[i].text),
-        "the visit still has a details line")
+local passage
+for _, line in ipairs(lines) do
+    if line.item == entry.item and line.passage then passage = line end
 end
+Check(passage, "the visit's passage is missing below its specialist card")
+Check(passage.uncut, "the visit's account is readable without hovering")
 -- (Scrolled to: the test data's matches stand above it.)
 for i = 1, #lines do
     if lines[i] == entry then _G.SocialDiaryJournalFrame.profile.timeline:Reveal(i) end
@@ -493,7 +516,7 @@ Eq(LevelRows(), "6>7", "a backfilled reading recorded a level-up")
 ns.Characters.Observe(PAL, { level = 5 })
 ns.Characters.Observe(PAL, { level = 10 })
 Eq(LevelRows(), "6>7,5>10", "a fall was recorded, or a jump missed")
-ns.Characters.Observe(PAL, { first = "Kaelith" })
+ns.Characters.Observe(PAL, { first = "Kaelith", surname = "Partner" })
 Eq(LevelRows(), "6>7,5>10", "a reading without a level recorded one")
 
 -- Strangers too: the row waits in the buffer, so it is on their profile
@@ -570,7 +593,7 @@ Eq(#s401.lines, 1, "the level-up is not a line under its session")
 Eq(s401.lines[1].row.type, "level_up", "the line under the session")
 Eq(table.concat(s401.activities, ","), "quest,chat", "a level-up added an activity")
 local _, s401text, s401sub = ns.UI.DescribeItem(s401, PAL)
-Eq(s401text, "Trade reached lv 7 with you in Duskwood over 20 min", "a level-up is the session's story")
+Eq(s401text, "Trade was level 7 by then in Duskwood over 20 min", "a level-up is the session's story")
 Eq(s401sub, "1 quest", "the level said again, or one message counted, on the details line")
 
 -- Level-ups seen in passing are single lines, not an exchange: only
@@ -680,59 +703,69 @@ local flap = {}
 for i = 1, 20 do flap[#flap + 1] = i % 2 == 1 and "Stormwind City" or "Deeprun Tram" end
 flap[#flap + 1] = "Elwynn Forest"
 local text = Said({ Session(500, t0 + 1000, 40 * 60, { quests = { 1, 2 } }, { zones = flap }) })
-Eq(text, "Quested together in Stormwind City and around for 40 min", "flapping zones, read each once")
+Eq(text, "Your quest turn-ins while grouped in Stormwind City and around for 40 min", "flapping zones, read each once")
 Eq(ns.Timeline.Unique(flap)[3], "Elwynn Forest", "a zone repeated after reading")
 Eq(#ns.Timeline.Unique(flap), 3, "the zones read each once")
 
 -- Never more than two names, never "and N more".
 text = Said({ Session(502, t0 + 1000, 40 * 60, { quests = { 1 } },
     { zones = { "Westfall", "Duskwood", "Redridge Mountains", "Elwynn Forest" } }) })
-Eq(text, "Quested together in Westfall and around for 40 min", "four zones")
+Eq(text, "Your quest turn-ins while grouped in Westfall and around for 40 min", "four zones")
 text = Said({ Session(504, t0 + 1000, 40 * 60, { quests = { 1 } }, { zones = { "Westfall", "Duskwood" } }) })
-Eq(text, "Quested together in Westfall and Duskwood for 40 min", "two zones")
+Eq(text, "Your quest turn-ins while grouped in Westfall and Duskwood for 40 min", "two zones")
 
 -- Under 15 min, no duration.
 text = Said({ Session(506, t0 + 1000, 10 * 60, { quests = { 1 } }, { zones = { "Westfall" } }) })
-Eq(text, "Quested together in Westfall", "a short session gave its length")
+Eq(text, "Your quest turn-ins while grouped in Westfall", "a short session gave its length")
+do
+    local row = ns.Timeline.For(PAL)[1]
+    local alt = "Player-4620-00CC0001"
+    ns.Characters.Observe(alt, { first = "Aster" })
+    local shared = ns.diaryShared
+    ns.diaryShared, row.session.me = true, alt
+    local _, words = ns.UI.DescribeItem(row, PAL)
+    Check(words:find("Aster's quest turn-ins", 1, true), "the shared diary names the character who turned quests in")
+    ns.diaryShared, row.session.me = shared, SELF.guid
+end
 
 -- A capital and the tram: company kept, never questing.
 text = Said({ Session(508, t0 + 1000, 40 * 60, { quests = { 1 } },
     { zones = { "Deeprun Tram", "Stormwind City", "Deeprun Tram" } }) })
-Eq(text, "Kept company in Stormwind City for 40 min", "a capital session")
+Eq(text, "Your quest turn-ins while grouped in Deeprun Tram and Stormwind City for 40 min", "a capital session")
 text = Said({ Session(509, t0 + 1000, 40 * 60, {}, { zones = { "Deeprun Tram" } }) })
-Eq(text, "Kept each other company on the Deeprun Tram for 40 min", "the tram alone, the other variant")
+Eq(text, "Grouped in Deeprun Tram for 40 min", "the tram alone, the other variant")
 
 -- Settled: most of the time in one zone (from the user's road); its
 -- subzone only once it alone had half of it.
 local settled = { Seg("stop", 1000, 1600, 9001, "Sentinel Hill"), Seg("road", 2600, 400, 9001),
     Seg("stop", 3000, 1400, 9001, "Saldean's Farm"), Seg("stop", 4400, 600, 9002) }
 text = Said({ Session(510, t0 + 1000, 4000, { quests = { 1 } }, { zones = { "Duskwood" } }) }, settled)
-Eq(text, "Quested together in Westfall for 1 h 6 min", "settled in a zone")
+Eq(text, "Your quest turn-ins while grouped in Westfall for 1 h 6 min", "settled in a zone")
 settled[3].subZone = "Sentinel Hill"
 text = Said({ Session(510, t0 + 1000, 4000, { quests = { 1 } }) }, settled)
-Eq(text, "Quested together at Sentinel Hill in Westfall for 1 h 6 min", "settled at a subzone")
+Eq(text, "Your quest turn-ins while grouped at Sentinel Hill in Westfall for 1 h 6 min", "settled at a subzone")
 
 -- A journey: a quarter of the time on the road, and a fifth in the zone
 -- it ended in.
 local journey = { Seg("stop", 1000, 1000, 9001), Seg("road", 2000, 1200, 9001),
     Seg("road", 3200, 400, 9002), Seg("stop", 3600, 1400, 9002) }
 text = Said({ Session(512, t0 + 1000, 4000, { quests = { 1 } }) }, journey)
-Eq(text, "Went from Westfall to Duskwood together over 1 h 6 min", "a journey")
+Eq(text, "You travelled from Westfall to Duskwood over 1 h 6 min", "a journey")
 -- Not when the end zone had little of it.
 journey[4].to = journey[4].from + 100
 text = Said({ Session(512, t0 + 1000, 4000, { quests = { 1 } }) }, journey)
-Check(not text:find("^Went from"), "a journey into a zone barely reached: " .. text)
+Check(not text:find("^You travelled from"), "a journey into a zone barely reached: " .. text)
 journey[4].to = journey[4].from + 1400
 
 -- Only the road while they were near the user counts (Sessions' `near`,
 -- 6 Nov 2026): grouped from across the map, the user's road is no journey
 -- made together, and never near, the session has no place at all.
 text = Said({ Session(512, t0 + 1000, 4000, { quests = { 1 }, near = { { t0 + 1000, t0 + 2000 } } }) }, journey)
-Eq(text, "Quested together in Westfall for 1 h 6 min", "near only before the road")
+Eq(text, "Your quest turn-ins while grouped in Westfall for 1 h 6 min", "near only before the road")
 text = Said({ Session(512, t0 + 1000, 4000, { quests = { 1 }, near = { { t0 + 1000, t0 + 1000 } } }) }, journey)
-Eq(text, "Quested together in Duskwood for 1 h 6 min", "near at one pulse: the session's own zones")
+Eq(text, "Your quest turn-ins while grouped in Duskwood for 1 h 6 min", "near at one pulse: the session's own zones")
 text = Said({ Session(512, t0 + 1000, 4000, { quests = { 1 }, near = {} }) }, journey)
-Eq(text, "Quested together for 1 h 6 min", "never near")
+Eq(text, "Your quest turn-ins while grouped for 1 h 6 min", "never near")
 
 -- Rough patches: the user's deaths, theirs, or both; three, or two close.
 local function Deaths(...)
@@ -743,12 +776,12 @@ end
 local sub
 text, sub = Said({ Session(514, t0 + 1000, 20 * 60, { quests = { 1 } },
     { deathLog = Deaths(SELF.guid, SELF.guid, SELF.guid) }) })
-Eq(text, "You died 3 times with Trade close by in Duskwood over 20 min", "a rough patch, the user's")
+Eq(text, "You died 3 times in Duskwood over 20 min", "a rough patch, the user's")
 Eq(sub, "1 quest", "the deaths said again on the details line")
 text = Said({ Session(516, t0 + 1000, 10 * 60, { quests = { 1 } }, { deathLog = Deaths(PAL, PAL) }) })
-Eq(text, "Trade died twice at your side in Duskwood", "a rough patch, theirs: two close together")
+Eq(text, "Trade died twice in Duskwood", "a rough patch, theirs: two close together")
 text = Said({ Session(517, t0 + 1000, 10 * 60, { quests = { 1 } }, { deathLog = Deaths(PAL, PAL) }) })
-Eq(text, "Trade died twice with you close by in Duskwood", "a rough patch, theirs, the other variant")
+Eq(text, "Trade died twice in Duskwood", "a rough patch, theirs, the other variant")
 text = Said({ Session(518, t0 + 1000, 20 * 60, { quests = { 1 } },
     { deathLog = Deaths(SELF.guid, PAL, SELF.guid, PAL) }) })
 Eq(text, "You and Trade died 4 times between you in Duskwood over 20 min", "a rough patch, both")
@@ -757,27 +790,27 @@ text = Said({ Session(519, t0 + 1000, 20 * 60, { quests = { 1 } },
 Eq(text, "4 deaths between you and Trade in Duskwood over 20 min", "a rough patch, both, the other variant")
 local apart = { { time = t0 + 1100, guid = PAL }, { time = t0 + 3000, guid = SELF.guid } }
 text = Said({ Session(520, t0 + 1000, 40 * 60, { quests = { 1 } }, { deathLog = apart }) })
-Eq(text, "Quested together in Duskwood for 40 min", "two deaths far apart made a rough patch")
+Eq(text, "Your quest turn-ins while grouped in Duskwood for 40 min", "two deaths far apart made a rough patch")
 
 -- A level reached: both, theirs, the user's.
 text, sub = Said({ Session(522, t0 + 1000, 30 * 60, { quests = { 1 }, levelStart = 15, levelEnd = 16 },
     { myLevelStart = 15, myLevelEnd = 16 }) })
-Eq(text, "Reached lv 16 together in Duskwood over 30 min", "both levelled")
+Eq(text, "You reached lv 16, Trade lv 16 in Duskwood over 30 min", "both levelled")
 Eq(sub, "1 quest", "the level said again on the details line")
 text = Said({ Session(524, t0 + 1000, 30 * 60, { quests = { 1 }, levelStart = 15, levelEnd = 16 }) })
-Eq(text, "Trade reached lv 16 at your side in Duskwood over 30 min", "they levelled")
+Eq(text, "Trade was level 16 by then in Duskwood over 30 min", "they levelled")
 text = Said({ Session(526, t0 + 1000, 30 * 60, { quests = { 1 } }, { myLevelStart = 19, myLevelEnd = 20 }) })
-Eq(text, "You reached lv 20 while questing with Trade in Duskwood over 30 min", "the user levelled")
+Eq(text, "You reached lv 20 in Duskwood over 30 min", "the user levelled")
 
 -- A level outweighs a rough patch and a rare.
 text = Said({ Session(528, t0 + 1000, 30 * 60, { quests = { 1 }, levelStart = 15, levelEnd = 16,
     rares = { { name = "Mor'Ladim", time = t0 + 1100 } } }, { deathLog = Deaths(PAL, PAL, PAL) }) })
-Check(text:find("^Trade reached lv 16"), "the level is not the story: " .. text)
+Check(text:find("^Trade was level 16 by then"), "the level is not the story: " .. text)
 
 -- Past an hour, the place leads and the level follows.
 text, sub = Said({ Session(530, t0 + 1000, 100 * 60, { quests = { 1, 2 }, levelStart = 19, levelEnd = 20 },
     { zones = { "Westfall" } }) })
-Eq(text, "Quested together in Westfall for 1 h 40 min; Trade reached lv 20", "a second story after an hour")
+Eq(text, "Your quest turn-ins while grouped in Westfall for 1 h 40 min; Trade was level 20 by then", "a second story after an hour")
 Eq(sub, "2 quests", "the second story said again on the details line")
 
 -- A run is the strongest story; under an hour, the only one.
@@ -785,8 +818,8 @@ local item
 _, _, item = Said({ Session(532, t0 + 1000, 30 * 60, { quests = { 1 }, levelStart = 15, levelEnd = 16 }) })
 item.all[#item.all + 1] = { kind = "visit", time = t0 + 1200, all = {}, visit = { name = "Wailing Caverns" } }
 _, text, sub = ns.UI.DescribeItem(item, PAL)
-Eq(text, "Together for 30 min; ran Wailing Caverns", "a run is the story, and the time is the session's")
-Check(not sub:find("dungeon") and sub:find("Trade reached lv 16", 1, true), "the run's details line: " .. sub)
+Eq(text, "Grouped for 30 min; ran Wailing Caverns", "a run is the story, and the time is the session's")
+Check(not sub:find("dungeon") and sub:find("Trade was level 16 by then", 1, true), "the run's details line: " .. sub)
 
 -- Every run is told, in the order they happened; the time stays the session's.
 local function Runs(seconds, ...)
@@ -801,15 +834,15 @@ local WC, SFK, MC = { name = "Wailing Caverns" }, { name = "Shadowfang Keep" },
     { name = "Molten Core", instanceType = "raid" }
 local ONY = { name = "Onyxia's Lair", instanceType = "raid" }
 text, sub = Runs(42 * 60, SFK, WC)
-Eq(text, "Together for 42 min; ran Wailing Caverns and Shadowfang Keep", "two runs")
+Eq(text, "Grouped for 42 min; ran Wailing Caverns and Shadowfang Keep", "two runs")
 Check(not sub:find("dungeon"), "two runs counted again: " .. sub)
-Eq((Runs(10 * 60, SFK, WC)), "Ran Wailing Caverns and Shadowfang Keep together", "two runs, too short to time")
-Eq((Runs(42 * 60, WC, WC)), "Together for 42 min; ran Wailing Caverns twice", "the same run twice")
-Eq((Runs(42 * 60, WC, MC)), "Together for 42 min; raided Molten Core and ran Wailing Caverns", "a raid and a dungeon")
-Eq((Runs(42 * 60, MC, ONY)), "Together for 42 min; raided Onyxia's Lair and Molten Core", "two raids")
-Eq((Runs(42 * 60, WC, SFK, WC)), "Together for 42 min; ran 3 dungeons", "three dungeons")
-Eq((Runs(42 * 60, MC, ONY, MC)), "Together for 42 min; raided 3 times", "three raids")
-Eq((Runs(42 * 60, WC, SFK, MC)), "Together for 42 min; ran 2 dungeons and 1 raid", "a mix of three")
+Eq((Runs(10 * 60, SFK, WC)), "Ran Wailing Caverns and Shadowfang Keep", "two runs, too short to time")
+Eq((Runs(42 * 60, WC, WC)), "Grouped for 42 min; ran Wailing Caverns twice", "the same run twice")
+Eq((Runs(42 * 60, WC, MC)), "Grouped for 42 min; raided Molten Core and ran Wailing Caverns", "a raid and a dungeon")
+Eq((Runs(42 * 60, MC, ONY)), "Grouped for 42 min; raided Onyxia's Lair and Molten Core", "two raids")
+Eq((Runs(42 * 60, WC, SFK, WC)), "Grouped for 42 min; ran 3 dungeons", "three dungeons")
+Eq((Runs(42 * 60, MC, ONY, MC)), "Grouped for 42 min; raided 3 times", "three raids")
+Eq((Runs(42 * 60, WC, SFK, MC)), "Grouped for 42 min; ran 2 dungeons and 1 raid", "a mix of three")
 Eq((Runs(100 * 60, WC)):match("; .*$"), "; ran Wailing Caverns", "after an hour, the run follows")
 ns.db.journey = {}
 
@@ -911,17 +944,15 @@ local early = ns.Notes.Add(PAL, "Waiting for the tank.", { time = t0 + 1100 })
 tl = ns.Timeline.For(PAL)
 Eq(Kinds(tl), "visit,added", "the session did not give way to the visit")
 Eq(tl[1].notes and tl[1].notes[1], early, "a note in the session's time is not the visit's")
--- On the page its note starts as far under the plate as the plate starts
--- under the line above it.
+-- On the page the note follows the visit's own account.
 local vlines = J.TimelineLines(tl, PAL)
 local plateAt
 for i, line in ipairs(vlines) do
     if line.visit then plateAt = i end
 end
 Check(vlines[plateAt - 1].height and not vlines[plateAt - 1].text, "no gap above the plate")
-Check(vlines[plateAt + 1].height and not vlines[plateAt + 1].text, "no gap under the plate before its note")
-Eq(vlines[plateAt + 1].height, vlines[plateAt - 1].height, "the gaps over and under the plate differ")
-Eq(vlines[plateAt + 2].note, early, "the visit's note is not under the gap")
+Check(vlines[plateAt + 1].passage, "the visit's passage is missing below the plate")
+Eq(vlines[plateAt + 2].note, early, "the visit's note is not under the passage")
 -- Two levels in: the visit's bracket runs down its medallion, a level
 -- further in than an icon's, and must clear the icons under it.
 Eq(vlines[plateAt + 2].depth, 2, "what hangs under a visit is not clear of its medallion")
@@ -965,7 +996,8 @@ function measure:SetText(text) self.text = text end
 function measure:GetStringWidth() return #self.text * 7 end
 function measure:GetStringHeight()
     local perLine = self.width > 0 and math.floor(self.width / 7) or math.huge
-    local n = math.min(self.maxLines, math.max(1, math.ceil(#self.text / perLine)))
+    local n = math.min(self.maxLines > 0 and self.maxLines or math.huge,
+        math.max(1, math.ceil(#self.text / perLine)))
     return n * 14 + (n - 1) * 3
 end
 local list = { measure = measure, GetWidth = function() return 400 end }
@@ -979,6 +1011,7 @@ local wrap = J.FitTimelineLines({
     { height = 6 },
     { text = ("X"):rep(80), font = FONT.rubric, height = 58,
         visit = { aside = "35 min", losses = "" } },
+    { text = ("The southern patrol went through Moonbrook. "):rep(6), font = FONT.reading, uncut = true },
 }, list)
 Eq(wrap[1].height, nil, "a day heading changed height")
 -- 386 wide rows; at depth 1 the text has 386 - 2 - 78 = 306, 43 a line:
@@ -995,6 +1028,7 @@ Eq(wrap[5].height, 6, "a gap changed height")
 -- more than one, so 20; the card (64 high, three lines) grows by that and
 -- takes the row's width.
 Eq(wrap[6].visit.extra, 20, "a long dungeon name did not grow its plate")
+Check(wrap[7].height > wrap[2].height, "a full story can use more than four lines")
 Eq(wrap[6].height, 64 + 20, "the plate's height")
 Eq(wrap[6].visit.nameTop, 6 + (22 - 14) / 2, "where a wrapped name starts")
 Eq(wrap[6].visit.cardW, 386 - 2 - 2 - 40, "a card with a wrapped name is not as wide as its row lets it be")

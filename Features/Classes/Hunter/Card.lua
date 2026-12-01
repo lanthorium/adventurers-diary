@@ -67,6 +67,7 @@ local ORDER = { "XL", "L", "M" }
 -- The portrait: `down` px below the slip's top margin (its corners clear
 -- of the tape), the writing `gap` px to its right.
 local PICTURE = { down = 3, gap = 7 }
+local PRINT = { tint = { 1, 0.88, 0.68 }, edge = 0.55, corner = 7, ink = { 0.29, 0.19, 0.105 }, alpha = 0.95 }
 -- Turned writing is drawn in a box tall enough for its turn: a line w px
 -- long turned t lifts its ends w * sin t, and `room` px more (the strip's
 -- own rule for its lines, UI/Paper/Strip.lua's TURNED).
@@ -329,14 +330,13 @@ function TameCard.New(parent)
         text:Show()
     end
 
-    -- The portrait in its window (the killer card's print, KILLER.print's
-    -- look): a square portrait shown through the window's shape, its full
-    -- width and a band of its height a little above the middle (the head).
+    -- A square portrait shown through the window's shape, its full width
+    -- and a band of its height a little above the middle (the head).
     -- False where it would not draw.
     local function Portrait(pic, lx, ly)
         local texture = card.print
         if not (Prints() and pcall(SetPortraitTextureFromCreatureDisplayID, texture, card.display)) then return false end
-        local P, INK = ns.Deaths.Card.KILLER.print, Style.INK
+        local P, INK = PRINT, Style.INK
         texture:SetDesaturated(true)
         texture:SetVertexColor(P.tint[1], P.tint[2], P.tint[3], 1)
         local share = math.min(1, pic.h / pic.w)

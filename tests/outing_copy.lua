@@ -1,0 +1,822 @@
+local T = ...
+local mock, Eq, Check = T.mock, T.Eq, T.Check
+local ns = T.Boot()
+local day = ns.DayStart(mock.now)
+local start = day + 9 * 3600
+local map = 1412
+local journey = ns.Journey.Begin(ns.ownGUID, start, 10, map)
+journey.segments = { { kind = "stop", from = start, to = start + 600, seconds = 600,
+    mapID = map, subZone = "Red Rocks", x = 0.44, y = 0.54, r = 20, act = { questsIn = 1 },
+    levelFrom = 10, levelTo = 10 } }
+journey.sittings = ns.Sittings.Lines({ { from = start, to = start + 600,
+    id = ns.NewJourneyID(), entryID = ns.NewJourneyID() } })
+mock.now = start + 650
+ns.Journey.Touch()
+ns.UI.ShowJournal(nil, "journey")
+Check(ns.UI.YourDiary.OpenOutingAt(start), "open the retained outing")
+local page = ns.UI.JourneyPage()
+local ref = ns.JournalMemories.OutingRef(page.recap.dates[day], page.piece)
+Check(ns.JournalMemories.SetOutingNote(ns.ownGUID, day, ref, "The trail looked like |Q|."), "save a note")
+ns.UI.RefreshJourneyPage(false)
+
+local original = StaticPopup_Show
+StaticPopup_Show = function(...)
+    local dialog = original(...)
+    dialog.EditBox = {
+        SetMultiLine = function(self, on) self.multiline = on end,
+        SetText = function(self, text) self.text = text end,
+        SetFocus = function() end,
+        HighlightText = function(self) self.selected = true end,
+    }
+    return dialog
+end
+local function CopyAction(key)
+    for _, item in ipairs(page.items) do
+        if item.memoryKey == (key or "copy-outing") then return item.action end
+    end
+end
+
+Check(not CopyAction(), "the reader has no copy control")
+page.dayHistory:Click()
+page.archive.tools:Click()
+for i, item in ipairs(page.items) do
+    if item.memoryKey == "manage-page" then
+        page.entries:Reveal(i)
+        page.entries:RowOf(i):Click()
+        break
+    end
+end
+local action = CopyAction()
+Check(action, "the History management view offers the copy action")
+action()
+local popup = mock.popups[#mock.popups]
+Eq(popup.which, "SOCIAL_DIARY_COPY_OUTING", "select the account in one native text field")
+Check(popup.EditBox.multiline and popup.EditBox.selected, "the multiline account is selected")
+Check(popup.EditBox.text:find("Red Rocks", 1, true), "the copied text includes the displayed account")
+Check(popup.EditBox.text:find("The trail looked like |Q|.", 1, true), "literal author text stays readable")
+Check(not popup.EditBox.text:find("|H", 1, true), "no link metadata is copied")
+
+local letterAction = CopyAction("copy-outing-letter")
+Check(letterAction, "History offers a letter draft for the selected outing")
+letterAction()
+local letter = mock.popups[#mock.popups]
+local body = popup.EditBox.text:match("^.-\n\n(.*)$")
+local dateline = ns.UI.Format.ShortDate(day, true) .. ", Red Rocks"
+Eq(letter.EditBox.text, dateline .. "\n\nDear …,\n\n" .. body .. "\n\nUntil next time,",
+    "the letter uses the same reading and author's note between an editable opening and closing")
+Eq(letter.args[1], "Draft a letter from this outing", "the native popup reflects the chosen action")
+Check(letter.EditBox.multiline and letter.EditBox.selected, "the native field selects the editable letter")
+
+do
+    local Pad = ns.UI.Pad
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    local book = ns.UI.JournalFrame()
+    Pad.Opened(book)
+    local catcher = Pad.Catcher(book)
+    Check(Pad.Scope("yourdiary").focus:Focus("memory:copy-outing-letter", "left"),
+        "the controller can focus the letter action in History")
+    mock.PadPress(catcher, "PAD1", true)
+    mock.PadPress(catcher, "PAD1", false)
+    local fromPad = mock.popups[#mock.popups]
+    Check(fromPad ~= letter and fromPad.EditBox.text == letter.EditBox.text,
+        "the controller opens the same letter draft")
+    mock.pad.ui = false
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+end
+
+local before = #mock.popups
+local previous = ns.JourneyDays.OutingRef(page.recap.entries[page.open].outings[page.piece])
+journey.sittings = ns.Sittings.Lines({ { from = start, to = start + 600,
+    id = ns.NewJourneyID(), entryID = ns.NewJourneyID() } })
+ns.Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(ns.UI.YourDiary.OpenOutingAt(start), "a replacement chapter begins at the same time")
+Check(ns.JourneyDays.OutingRef(page.recap.entries[page.open].outings[page.piece]) ~= previous,
+    "the replacement has a different canonical identity")
+action()
+letterAction()
+Eq(#mock.popups, before, "the old Copy action cannot select a replacement chapter at the same time")
+ns.WipeData()
+action()
+letterAction()
+Eq(#mock.popups, before, "a stale action cannot reopen a wiped account")
+
+T.Section("a quiet fire and two independent moments in complete Copy")
+local quiet, busy = start + T.DAY, start + 2 * T.DAY
+local westfall = { mapID = 1436, zone = "Westfall", subZone = "Sentinel Hill", x = 0.54, y = 0.51 }
+mock.now = busy + 1700
+ns.Characters.Observe(T.F.STRANGER.guid, { first = "Alder", surname = "Moss" })
+ns.Characters.Observe(T.F.FRIEND.guid, { first = "Mira", surname = "Reed" })
+local outing = ns.Journey.Begin(ns.ownGUID, quiet, 10, westfall.mapID)
+local function Stop(at, seconds)
+    return { kind = "stop", from = at, to = at + seconds, seconds = seconds, mapID = westfall.mapID,
+        subZone = westfall.subZone, x = westfall.x, y = westfall.y, r = 20, levelFrom = 10, levelTo = 10 }
+end
+outing.segments = { Stop(quiet, 160), Stop(busy, 1680) }
+outing.sittings = ns.Sittings.Lines({ { from = quiet, to = quiet + 160 }, { from = busy, to = busy + 1680 } })
+local fire = ns.Campfire.Add(outing, quiet + 95, westfall)
+ns.Campfire.Add(outing, busy + 95, westfall)
+local opponent = T.F.STRANGER.guid
+local prior = ns.Journey.Append(outing, "duels", { t = busy + 185, ended = busy + 209, guid = opponent,
+    lost = 1, last = "lost", subZone = westfall.subZone }, westfall)
+ns.Journey.Append(outing, "duels", { t = busy + 1265, ended = busy + 1289, guid = opponent,
+    won = 1, last = "won", subZone = westfall.subZone }, westfall)
+local link = "|Hitem:4496|h[Small Brown Pouch]|h"
+local item = ns.Workmanship.Add(outing, { t = busy + 1470, kind = "craft", itemID = 4496, name = "Small Brown Pouch",
+    quantity = 1, itemGUID = "Item-1-0-97", link = link }, westfall)
+local recipient = T.F.FRIEND.guid
+local trade = ns.Interactions.Add(recipient, "trade", { time = busy + 1535, where = westfall,
+    context = { tradeId = 97, given = { { name = item.name, link = link, count = 1, slot = 1,
+        itemGUID = item.itemGUID } } } })
+ns.Workmanship.Transfer(outing, item.itemGUID, recipient, trade, 1)
+ns.Journey.Touch()
+
+local function CopyBody(at)
+    ns.UI.ShowJournal(nil, "journey")
+    ns.UI.RefreshJourneyPage(false)
+    Check(ns.UI.YourDiary.OpenOutingAt(at), "open the test outing")
+    local data = assert(ns.UI.YourDiary.OutingCopyItem(page, page.recap.entries[page.open]))
+    data.action()
+    return mock.popups[#mock.popups].EditBox.text:match("^.-\n\n(.*)$")
+end
+
+Eq(CopyBody(quiet), "I rested by a campfire at Sentinel Hill.", "a recorded fire carries the complete quiet reading")
+fire.subZone = westfall.zone
+ns.Journey.Touch()
+Eq(CopyBody(quiet), "I rested by a campfire in Westfall.", "a repeated zone label keeps zone grammar")
+local madeAndTraded = "I gave Mira Reed the Small Brown Pouch I’d made at Sentinel Hill."
+Eq(CopyBody(busy), "Alder had beaten me in a duel. I won when we duelled again.\n\n" .. madeAndTraded,
+    "the automatic copy keeps the exact rematch and craft-to-trade as separate paragraphs")
+do
+    local index
+    for i, row in ipairs(page.items) do
+        if row.text == madeAndTraded then index = i; break end
+    end
+    Check(index, "find the item in the dated reading")
+    page.entries:Reveal(index)
+    local row = page.entries:RowOf(index)
+    Check(row.text:GetText():find("|Hsditem:item:4496|h", 1, true), "the crafted pouch is linked in the actual diary row")
+    row.scripts.OnHyperlinkEnter(row, "sditem:item:4496", "Small Brown Pouch")
+    Eq(GameTooltip.link, "item:4496", "the tooltip opens the recorded item")
+    row.scripts.OnHyperlinkLeave(row)
+
+    local Pad, book = ns.UI.Pad, ns.UI.JournalFrame()
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    Pad.Opened(book)
+    local catcher = Pad.Catcher(book)
+    local function Press(key) mock.PadPress(catcher, key, true); mock.PadPress(catcher, key, false) end
+    local focus, key = Pad.Scope("yourdiary").focus, page.items[index].readKey
+    Check(focus:Focus(key, "left"), "the controller can focus the item passage")
+    GameTooltip.link = nil
+    Press("PAD1")
+    Eq(GameTooltip.link, "item:4496", "the controller opens the same item tooltip")
+    Check(GameTooltip.shown, "the item tooltip remains open")
+    Press("PAD2")
+    Check(not GameTooltip.shown and focus:Current().key == key, "Back closes the tooltip and stays on the passage")
+    mock.pad.ui = false
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+end
+ns.Campfire.Add(outing, busy + 1289, { mapID = westfall.mapID, zone = westfall.zone, subZone = "Saldean’s Farm" })
+ns.Campfire.Add(outing, busy + 1350, westfall)
+ns.Campfire.Add(outing, busy + 1410, westfall)
+ns.Journey.Touch()
+Eq(CopyBody(busy), "Alder had beaten me in a duel. I won when we duelled again.\n\n"
+    .. "I rested by a campfire at Sentinel Hill.\n\n" .. madeAndTraded,
+    "only the first quiet rest between two distinct stories joins the account")
+prior.lost = 2
+ns.Journey.Touch()
+Eq(CopyBody(busy), madeAndTraded, "an aggregate gives no reversal story and a rest before a lone story stays in Details")
+
+T.Section("an exact-copy trade recalls the previous day and keeps an ordinary trade independent")
+C_Item = setmetatable({ GetItemMaxStackSizeByID = function() return 1 end }, { __index = C_Item })
+local madeDay, soldDay = start + 3 * T.DAY, start + 4 * T.DAY
+outing.segments[#outing.segments + 1] = Stop(madeDay, 180)
+outing.segments[#outing.segments + 1] = Stop(soldDay, 180)
+outing.sittings = ns.Sittings.Lines({ { from = quiet, to = quiet + 160 }, { from = busy, to = busy + 1680 },
+    { from = madeDay, to = madeDay + 180 }, { from = soldDay, to = soldDay + 180 } })
+mock.now = soldDay + 185
+local secondPouch = ns.Workmanship.Add(outing, { t = madeDay + 60, kind = "craft", itemID = 4496,
+    recipeID = 6686, name = item.name, quantity = 1, itemGUID = "Item-1-0-98", link = link }, westfall)
+ns.Journey.Touch()
+local originalCraft = CopyBody(madeDay)
+Eq(originalCraft, "I made a Small Brown Pouch at Sentinel Hill.", "the copy states the craft plainly")
+local independent = ns.Interactions.Add(recipient, "trade", { time = soldDay + 60, where = westfall,
+    context = { tradeId = 98, given = { { name = item.name, link = link, count = 1, slot = 1 } } } })
+ns.Journey.Touch()
+Eq(CopyBody(soldDay), "I gave a Small Brown Pouch to Mira Reed.", "an unlinked one-way transfer stands on its own")
+independent.context.given[1].itemGUID = secondPouch.itemGUID
+ns.Workmanship.Transfer(outing, secondPouch.itemGUID, recipient, independent, 1)
+Eq(CopyBody(soldDay), "I gave Mira Reed the Small Brown Pouch I’d made yesterday.",
+    "the actual linked copy gets one trade-led callback")
+Eq(CopyBody(madeDay), originalCraft, "the subsequent transfer does not alter the prior dated copy")
+
+T.Section("a dated account gives two directed deeds room on a busy questing day")
+local packedDay = soldDay + T.DAY
+mock.now = packedDay + 2840
+local camp = Stop(packedDay, 1150)
+camp.act = { combat = 35 }
+local road = Stop(packedDay + 1150, 1650)
+road.act = { questsIn = 3 }
+outing.segments[#outing.segments + 1] = camp
+outing.segments[#outing.segments + 1] = road
+local sittings = ns.Sittings.List(outing)
+sittings[#sittings + 1] = { from = packedDay, to = packedDay + 2800 }
+outing.sittings = ns.Sittings.Lines(sittings)
+local firstActor, secondActor, threatened = opponent, T.F.PUG.guid, recipient
+ns.Characters.Observe(secondActor, { first = "Bram", surname = "Ash" })
+local fight = ns.Journey.Append(outing, "combatEncounters", { t = packedDay + 120, started = packedDay + 120,
+    ended = packedDay + 162, result = "left", subZone = westfall.subZone }, westfall)
+local secondDeed = { action = "kill", actor = secondActor, recipient = threatened,
+    name = "River Guard", rank = "elite", grouped = true, at = packedDay + 150 }
+ns.CombatStories.AddAid(fight, {
+    { action = "kill", recipient = threatened, name = "River Stalker", rank = "elite",
+        grouped = true, at = packedDay + 125 },
+    { action = "kill", actor = firstActor, recipient = threatened,
+        name = "River Scout", rank = "elite", grouped = true, at = packedDay + 130 },
+    { action = "kill", recipient = threatened, name = "River Lookout", rank = "elite",
+        grouped = true, at = packedDay + 140 },
+    secondDeed,
+})
+ns.Journey.Append(outing, "badPulls", { t = fight.ended, started = fight.started, outcome = "observed",
+    encounter = fight.diaryRecordID, name = "River Scout", added = 1 }, westfall)
+ns.Journey.Append(outing, "questEpisodes", { t = packedDay + 154, questID = 97001, cycle = 1,
+    title = "Across the Reed Beds", state = "objectivesMet", encounter = fight.diaryRecordID }, westfall)
+local handIns, retainedTurnIns = {}, {}
+for i, title in ipairs({ "Across the Reed Beds", "The Ferryman", "River Stones", "Water from the Hill" }) do
+    local at = i == 1 and packedDay + 200 or packedDay + 1300 + i * 20
+    retainedTurnIns[i] = ns.Journey.Append(outing, "questEpisodes", { t = at, questID = 97000 + i, cycle = i,
+        title = title, state = "turnedIn" }, westfall)
+    handIns[#handIns + 1] = { t = at, questID = 97000 + i, participants = { [threatened] = "nearby" } }
+end
+ns.Sessions.New({ source = "group", startedAt = packedDay, endedAt = packedDay + 2500,
+    participants = { [threatened] = { since = packedDay, last = packedDay + 2500, seconds = 2500 } },
+    questTurnIns = handIns })
+ns.Journey.Touch()
+local focused = "I was fighting when a River Scout went for Mira Reed. Alder Moss brought it down. "
+    .. "Later, Bram Ash brought down a River Guard when it went for Mira. "
+    .. "I finished the objectives for “Across the Reed Beds” during that fight and turned it in later."
+local grouped = "I handed in several other quests along the way."
+Eq(CopyBody(packedDay), focused .. "\n\n" .. grouped,
+    "main Copy tells both deeds and their quest, and groups routine hand-ins across passages")
+do
+    local Diary, Pad = ns.UI.YourDiary, ns.UI.Pad
+    local index, passage
+    for i, item in ipairs(page.items) do
+        if item.text and item.text:find("Across the Reed Beds", 1, true) then
+            index, passage = i, item
+            break
+        end
+    end
+    Check(passage, "the outing prints the named quest")
+    local note = page.items[index + 1]
+    Check(not (note and note.chapterKey and note.chapterKey:match("^encounter%-note%-action:")),
+        "the scene reads without a blank note prompt after it")
+    local companion = {}
+    Diary.HighlightMarginReading(companion, firstActor, {}, { { record = retainedTurnIns[1] } })
+    page.entries:Reveal(index)
+    local row = page.entries:RowOf(index)
+    Check(row.readingMark:IsShown(), "the named companion's recorded quest marks the matching passage")
+    Diary.HighlightMarginReading(companion, firstActor, {}, { { record = {} } })
+    Check(not row.readingMark:IsShown(), "another source cannot mark the passage through the shared name alone")
+    Diary.ClearMarginReading(companion)
+    Check(row.text:GetText():find("|Hsdquest:97001|h", 1, true), "the printed quest title is a link")
+    row.scripts.OnHyperlinkClick(row, "sdquest:97002")
+    Check(not Diary.MemoryHistory.View(), "another quest ID cannot open from this passage")
+    row.scripts.OnHyperlinkClick(row, "sdquest:97001", "Across the Reed Beds")
+    local history = Diary.MemoryHistory.View()
+    Eq(history and history.heading:GetText(), "Across the Reed Beds", "the link opens the recorded quest history")
+    Check(history and #history.rows.data >= 1, "the quest sheet contains recorded activity")
+    history.back:Click()
+    Eq(page.items[index].readKey, passage.readKey, "closing history leaves the outing passage in place")
+
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    local journal = ns.UI.JournalFrame()
+    Pad.Opened(journal)
+    local catcher = Pad.Catcher(journal)
+    local function Press(key) mock.PadPress(catcher, key, true); mock.PadPress(catcher, key, false) end
+    local focus = Pad.Scope("yourdiary").focus
+    Check(focus:Focus(passage.readKey, "left"), "the controller can focus the linked quest passage")
+    Press("PAD1")
+    Eq(Pad.Top(), Pad.Scope("memoryHistory"), "A opens the same quest history")
+    Press("PAD2")
+    Eq(focus:Current().key, passage.readKey, "B returns to the quest passage")
+    mock.pad.ui = false
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+end
+for _, row in ipairs(page.items) do
+    if row.chapterKey == "outing-details" then row.action(); break end
+end
+Check(page.outingDetails ~= nil, "the focused account has details")
+local expandedCopy = assert(ns.UI.YourDiary.OutingCopyItem(page, page.recap.entries[page.open]))
+expandedCopy.action()
+local expanded = mock.popups[#mock.popups].EditBox.text
+Check(expanded:find("I brought down a River Lookout with Mira Reed in the party.", 1, true)
+    and expanded:find("Mira Reed was nearby for the hand-in of “Across the Reed Beds”.", 1, true)
+    and expanded:find("I turned in “Water from the Hill”.", 1, true), "expanded Copy keeps individual deeds and turn-ins")
+for _, row in ipairs(page.items) do
+    if row.chapterKey == "outing-details" then row.action(); break end
+end
+local originalHandInMap = retainedTurnIns[1].mapID
+retainedTurnIns[1].mapID, retainedTurnIns[1].subZone = westfall.mapID, "Moonbrook"
+ns.Journey.Touch()
+local locatedOutcome = CopyBody(packedDay)
+Check(locatedOutcome:find("turned it in at Moonbrook.", 1, true) and locatedOutcome:find("River Guard", 1, true),
+    "the recorded hand-in location survives the linked fight account")
+retainedTurnIns[1].mapID, retainedTurnIns[1].subZone = originalHandInMap, nil
+ns.Journey.Touch()
+
+secondDeed.recipient = firstActor
+ns.Journey.Touch()
+local separate = CopyBody(packedDay)
+Check(not separate:find(grouped, 1, true)
+    and not separate:find("Later, Bram Ash brought down a River Guard when it went for Mira.", 1, true),
+    "different threatened people cannot trigger the combined account")
+
+secondDeed.recipient = threatened
+ns.CombatStories.AddAid(fight, { { actor = firstActor, recipient = threatened, action = "heal",
+    substantial = true, at = packedDay + 128 } })
+local withHealing = CopyBody(packedDay)
+Check(withHealing:find("Alder Moss healed Mira Reed.", 1, true)
+    and withHealing:find("Later, Bram Ash brought down a River Guard when it went for Mira.", 1, true)
+    and withHealing:find(grouped, 1, true), "an earlier significant deed remains before the paired scene")
+
+T.Section("routine hand-ins respect the place, witnesses, and attached writing")
+retainedTurnIns[3].mapID, retainedTurnIns[3].subZone = westfall.mapID, "Moonbrook"
+ns.Journey.Touch()
+local differentPlace = CopyBody(packedDay)
+Check(not differentPlace:find(grouped, 1, true) and differentPlace:find("River Stones", 1, true),
+    "a distinct hand-in place breaks the routine run")
+retainedTurnIns[3].subZone = nil
+ns.Journey.Touch()
+handIns[3].participants[threatened] = nil
+ns.Touch()
+local differentWitness = CopyBody(packedDay)
+Check(not differentWitness:find(grouped, 1, true) and differentWitness:find("The Ferryman", 1, true)
+    and differentWitness:find("Water from the Hill", 1, true), "changed participation breaks the routine run")
+handIns[3].participants[threatened] = "nearby"
+ns.Touch()
+local noted = { at = retainedTurnIns[3].t, ref = "quest:97003:3" }
+Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, noted, "The ferry bell was ringing."), "attach the player's words")
+local withNote = CopyBody(packedDay)
+Check(not withNote:find(grouped, 1, true) and withNote:find("River Stones", 1, true)
+    and withNote:find("The ferry bell was ringing.", 1, true), "an authored hand-in stays visible in Copy")
+do
+    local function Details()
+        for _, row in ipairs(page.items) do
+            if row.chapterKey == "outing-details" then return row end
+        end
+    end
+    local function Offers()
+        local count, refs = 0, {}
+        for _, row in ipairs(page.items) do
+            if row.chapterKey and row.chapterKey:find("^encounter%-note%-action:") and row.action
+                and row.text:find("Across the Reed Beds", 1, true) then
+                count = count + 1
+                refs[row.encounter.ref] = true
+            end
+        end
+        return count, refs
+    end
+    if Details().text == ns.L["Hide details"] then Details().action() end
+    Eq(Offers(), 0, "unwritten note prompts stay out of the prose")
+    Eq(Details().text, ns.L["Notes and details"], "the entry tells the reader where to add a note")
+    Details().action()
+    local count, refs = Offers()
+    local first = next(refs)
+    Check(count == 2 and first and next(refs, first), "Details keeps both distinct note actions available")
+    local deferred
+    for _, row in ipairs(page.items) do
+        if row.encounter and refs[row.encounter.ref] and row.action and row.text:match("^%d") then
+            deferred = row.encounter
+        end
+    end
+    Check(deferred, "the extra note action shows the encounter's recorded time")
+    Details().action()
+    Check(ns.UI.YourDiary.RevealReadingEncounter(deferred), "the exact deferred note can be followed")
+    Check(Offers() == 2 and Details().text == ns.L["Hide details"], "following the deferred note opens its action in Details")
+    Details().action()
+end
+ns.JournalMemories.SetEncounterNote(ns.ownGUID, noted, "")
+
+for i, quest in ipairs({ { 97101, "A Bell for the Ferry" }, { 97102, "Storm Glass" }, { 97101, "A Bell for the Ferry" } }) do
+    ns.ChapterEvidence.Append(outing, { kind = "partyQuest", state = "acceptedShare", t = packedDay + 2200 + i * 30,
+        questID = quest[1], title = quest[2], guid = threatened }, westfall)
+end
+ns.Journey.Touch()
+Check(CopyBody(packedDay):find("I shared “A Bell for the Ferry” and “Storm Glass” with Mira Reed, who took them on.", 1, true),
+    "an acceptance observed twice does not erase the other named quest from the shared reading")
+
+T.Section("a correction to observed company reaches settled Copy")
+local companyDay = packedDay + T.DAY
+local excursion = Stop(companyDay, 180)
+excursion.diaryRecordID = ns.NewJourneyID()
+outing.segments[#outing.segments + 1] = excursion
+sittings[#sittings + 1] = { from = companyDay, to = companyDay + 180 }
+outing.sittings = ns.Sittings.Lines(sittings)
+local source = ns.Sessions.New({ source = "group", startedAt = companyDay, endedAt = companyDay + 180,
+    participants = { [secondActor] = { since = companyDay, last = companyDay + 180, seconds = 180,
+        near = { { companyDay + 10, companyDay + 150 } } } } })
+mock.now = companyDay + 180 + ns.Sittings.GAP + 120
+ns.Journey.Touch()
+ns.UI.YourDiary.BookText.Settle(mock.now)
+local account = CopyBody(companyDay)
+Check(account:find("I spent some time with Bram Ash.", 1, true), "Copy prints the observed company")
+local key = ns.JourneyDays.OutingRef(page.recap.entries[page.open].outings[page.piece])
+local edition = assert(ns.PublishedBook.Get(ns.ownGUID, key), "the company outing is settled")
+local supported
+for _, part in ipairs(edition.parts) do
+    for _, block in ipairs(part.blocks) do
+        if block.key == "company" then supported = block.support["s:" .. source.id] ~= nil end
+    end
+end
+Check(supported, "the company paragraph depends on its canonical session")
+source.participants[secondActor].near = {}
+ns.Touch()
+local corrected = CopyBody(companyDay)
+Check(not corrected:find("Bram Ash", 1, true) and corrected:find("Sentinel Hill", 1, true),
+    "the contradicted company is removed while unrelated setting stays literal")
+
+T.Section("expanded facts have their own archived claim versions and Copy invalidation")
+local detailsDay = companyDay + T.DAY
+local detailStop = Stop(detailsDay, 600)
+detailStop.diaryRecordID = ns.NewJourneyID()
+outing.segments[#outing.segments + 1] = detailStop
+ns.Journey.RecordRevision(outing, detailStop, "route")
+sittings[#sittings + 1] = { from = detailsDay, to = detailsDay + 600 }
+outing.sittings = ns.Sittings.Lines(sittings)
+local detailFire = ns.Campfire.Add(outing, detailsDay + 100, westfall)
+ns.Journey.Append(outing, "questEpisodes", { t = detailsDay + 40, kind = "accepted", state = "accepted",
+    questID = 17901, cycle = 1, title = "A Lantern in the Marsh", subZone = westfall.subZone }, westfall)
+ns.Journey.Append(outing, "finales", { t = detailsDay + 360, title = "A Lantern in the Marsh",
+    questID = 17901, n = 2, level = 10, subZone = westfall.subZone }, westfall)
+mock.now = detailsDay + 600 + ns.Sittings.GAP + 120
+ns.Journey.Touch()
+ns.UI.YourDiary.BookText.Settle(mock.now)
+local oldWords = "I rested by a campfire at Sentinel Hill."
+local correctedWords = "I rested by a campfire in Westfall."
+local collapsed = CopyBody(detailsDay)
+local collapsedBox = mock.popups[#mock.popups].EditBox
+Check(not collapsed:find(oldWords, 1, true) and not collapsed:find("\n\nDetails\n\n", 1, true),
+    "ordinary Copy contains the account without the expanded facts or their heading")
+local function FireRow()
+    for _, row in ipairs(page.items) do
+        if row.readBlock == "campfire" and not row.action then return row end
+    end
+end
+local function Expand()
+    if page.outingDetails then return end
+    for _, row in ipairs(page.items) do
+        if row.chapterKey == "outing-details" then row.action(); return end
+    end
+end
+local function ReviseFire(subzone)
+    detailFire.subZone = subzone
+    ns.Journey.RecordRevision(outing, detailFire, "campfires")
+    ns.Journey.Touch()
+end
+
+ReviseFire(westfall.zone)
+Check(collapsedBox.text ~= "", "correcting a source present only in hidden Details keeps collapsed Copy open")
+ReviseFire(westfall.subZone)
+Expand()
+local expandedFire = assert(FireRow(), "the expanded campfire row was not rendered")
+local evidence = assert(expandedFire.detailEvidence, "the expanded campfire has no claim evidence")
+Check(expandedFire.expandedDetail, "a certified campfire row is marked as expanded Details")
+local claim = assert(evidence.claims[1])
+local binding = assert(claim.sources[1])
+Eq(evidence.text:sub(claim.first, claim.last), oldWords, "the claim spans this campfire sentence")
+Eq(claim.predicate, "campfire.rested", "the detail declares the recorded action")
+Check(evidence.claimsComplete and evidence.support[binding.ref], "the expanded fire is fully supported")
+local originalFire = assert(ns.History.ResolveAt(ns.ownGUID, binding.ref, claim.knowledge))
+Eq(originalFire.record.subZone, westfall.subZone, "the certificate opens the original observed place")
+Eq(originalFire.knownFrom, binding.version, "the detail pins its exact observed version")
+local expandedCopy = CopyBody(detailsDay)
+local detailsStart = expandedCopy:find("\n\nDetails\n\n", 1, true)
+local acceptanceAt = expandedCopy:find("I took on “A Lantern in the Marsh”.", 1, true)
+local fireAt = expandedCopy:find(oldWords, 1, true)
+Check(detailsStart and acceptanceAt and fireAt and detailsStart < acceptanceAt and acceptanceAt < fireAt,
+    "expanded Copy labels its extra facts and puts the earlier quest acceptance before the later fire: " .. expandedCopy)
+local expandedBox = mock.popups[#mock.popups].EditBox
+ReviseFire(westfall.zone)
+Eq(expandedBox.text, "", "correcting the displayed detail clears the already-open Copy")
+local revisedCopy = CopyBody(detailsDay)
+Check(revisedCopy:find(correctedWords, 1, true) and not revisedCopy:find(oldWords, 1, true),
+    "fresh expanded Copy uses the corrected detail without the stale version")
+local revisedFire = assert(FireRow(), "the corrected detail is missing")
+local revised = assert(revisedFire.detailEvidence.claims[1])
+Check(revised.sources[1].version ~= binding.version, "the revised sentence pins the new source version")
+Eq(ns.History.ResolveAt(ns.ownGUID, binding.ref, claim.knowledge).record.subZone, westfall.subZone,
+    "the earlier observation remains available at its own cutoff")
+
+T.Section("a harvest and the fight that followed share one death in Copy")
+mock.mapNames[westfall.mapID] = westfall.zone
+local fieldDay = detailsDay + T.DAY
+mock.now = fieldDay + 515
+sittings[#sittings + 1] = { from = fieldDay, to = fieldDay + 510 }
+outing.sittings = ns.Sittings.Lines(sittings)
+local unknownFlight = { kind = "flight", from = fieldDay, to = fieldDay + 20,
+    mapID1 = westfall.mapID, mapID2 = westfall.mapID, x1 = 0.3, y1 = 0.3, x2 = 0.5, y2 = 0.5 }
+outing.segments[#outing.segments + 1] = unknownFlight
+outing.segments[#outing.segments + 1] = Stop(fieldDay + 20, 490)
+local function FatalFight(began, ended, name, spell)
+    local encounter = ns.Journey.Append(outing, "combatEncounters",
+        { t = began, started = began, ended = ended, result = "died" }, westfall)
+    Eq(encounter.mapID, westfall.mapID, "the fatal fight has a recorded map")
+    local death = ns.Deaths.RecordOwn(ended, westfall, "world", nil, nil, encounter.diaryRecordID)
+    ns.Deaths.Confirm(death, { source = "recap", name = name or "Ridge Gnoll", spell = spell, npcID = 90199, attackers = 1 })
+    return encounter
+end
+FatalFight(fieldDay + 45, fieldDay + 55)
+local picked, began, ended = fieldDay + 85, fieldDay + 86, fieldDay + 96
+FatalFight(began, ended)
+ns.Journey.Append(outing, "travels", { t = ended, died = true, subZone = westfall.subZone,
+    combatStarted = began, combatEnded = ended, combatMapID = westfall.mapID, returned = ended + 10 }, westfall)
+local herb = ns.Journey.Append(outing, "gathering", {
+    t = picked - 3, gatheredAt = picked, site = 4, skill = "herbalism", subject = "Briarthorn",
+    outcome = "gathered", encounter = { mapID = westfall.mapID, started = began, t = ended,
+        combatAfter = true, death = true, deathInFight = true, killer = "Ridge Gnoll" },
+}, westfall)
+ns.Journey.Touch()
+local field = CopyBody(fieldDay)
+local harvest = field:find("I picked Briarthorn.", 1, true)
+local firstDeath = field:find("Ridge Gnoll killed me at Sentinel Hill.", 1, true)
+local laterDeath = firstDeath and field:find("Ridge Gnoll killed me at Sentinel Hill.", firstDeath + 1, true)
+Check(firstDeath and harvest and firstDeath < harvest and laterDeath and harvest < laterDeath,
+    "two distinct deaths bracket the successful herb pick")
+local _, tells = field:gsub("killed me", "")
+Eq(tells, 2, "the two accounts of the same later death give it one consequence")
+Check(not field:find("I took a flight.", 1, true), "unlocated travel does not interrupt the substantial scenes")
+if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+Expand()
+local expandedField = CopyBody(fieldDay)
+Check(expandedField:find("I took a flight.", 1, true), "the unlocated flight remains in Details")
+Check(expandedField:find("I went back to the area later.", 1, true), "the separately observed return remains in Details")
+Check(not expandedField:find("I died at Sentinel Hill.", 1, true), "route Details do not retell the fight's fatal outcome")
+herb.encounter.started = herb.encounter.started + 1
+herb.encounter.attacker = "A Ridge Scout"
+ns.Journey.Touch()
+local unlinked = ns.Gathering.Summary(herb)
+Eq(unlinked, "You picked Briarthorn. Combat began just after you gathered. A Ridge Scout came after you. "
+    .. "You were killed by Ridge Gnoll.",
+    "without a matching fight, the harvest, attack and death still read in order")
+
+T.Section("two consecutive fatal fights use their shared recorded landmark once")
+local ruinsDay = fieldDay + T.DAY
+mock.now = ruinsDay + 600
+sittings[#sittings + 1] = { from = ruinsDay, to = mock.now }
+outing.sittings = ns.Sittings.Lines(sittings)
+outing.segments[#outing.segments + 1] = Stop(ruinsDay, 600)
+local firstFight = FatalFight(ruinsDay + 25, ruinsDay + 30, "Ridge Gnoll")
+local secondFight = FatalFight(ruinsDay + 441, ruinsDay + 450, "Ridge Mystic", "Lightning Bolt")
+ns.Journey.Touch()
+local disaster = "A Ridge Gnoll killed me at Sentinel Hill. I fell there again, this time to a Ridge Mystic’s Lightning Bolt."
+local body = CopyBody(ruinsDay)
+Check(body:find(disaster, 1, true), "the adjacent deaths share one passage with both recorded causes: " .. body)
+local notes = ns.JournalMemories
+Check(notes.SetEncounterNote(ns.ownGUID,
+    { ref = "fight:" .. secondFight.diaryRecordID, at = secondFight.ended, mapID = westfall.mapID }, "I came back for my pack."),
+    "the second fight keeps its own note target")
+body = CopyBody(ruinsDay)
+Check(not body:find(disaster, 1, true) and body:find("I came back for my pack.", 1, true),
+    "a note keeps its original fight and breaks the pair")
+Check(firstFight.diaryRecordID ~= secondFight.diaryRecordID, "the fights retain distinct identities")
+
+T.Section("a long party fight reads as an encounter and keeps the blows in Details")
+local partyDay = ruinsDay + T.DAY
+mock.now = partyDay + 330
+sittings[#sittings + 1] = { from = partyDay, to = partyDay + 300 }
+outing.sittings = ns.Sittings.Lines(sittings)
+outing.segments[#outing.segments + 1] = Stop(partyDay, 300)
+local melee = ns.Journey.Append(outing, "combatEncounters",
+    { t = partyDay + 10, started = partyDay + 10, ended = partyDay + 70, result = "left" }, westfall)
+ns.CombatStories.AddAid(melee, {
+    { action = "kill", recipient = threatened, name = "Ridge Scout", substantial = true, grouped = true, at = partyDay + 15 },
+    { action = "kill", recipient = secondActor, name = "Ridge Hunter", substantial = true, grouped = true, at = partyDay + 20 },
+    { action = "kill", actor = firstActor, recipient = secondActor, name = "Ridge Hexer",
+        substantial = true, grouped = true, at = partyDay + 22 },
+    { action = "kill", actor = secondActor, recipient = threatened, name = "Ridge Mystic",
+        substantial = true, grouped = true, at = partyDay + 31 },
+    { action = "kill", actor = secondActor, recipient = threatened, name = "Ridge Mystic",
+        substantial = true, grouped = true, at = partyDay + 45 },
+    { action = "kill", actor = firstActor, recipient = threatened, name = "Ridge Beastmaster",
+        substantial = true, grouped = true, at = partyDay + 53 },
+})
+ns.Journey.Touch()
+if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+local crowded = CopyBody(partyDay)
+Check(crowded:find("Ridge Beastmaster", 1, true) and not crowded:find("Ridge Mystic", 1, true)
+    and not crowded:find("in the party", 1, true), "one credited action carries the quiet fight: " .. crowded)
+Expand()
+local fullFight = CopyBody(partyDay)
+Check(fullFight:find("I brought down a Ridge Scout with Mira Reed in the party.", 1, true)
+    and fullFight:find("Bram Ash killed a Ridge Mystic that had gone for Mira Reed.", 1, true)
+    and fullFight:find("Alder Moss killed a Ridge Hexer that had gone for Bram Ash.", 1, true),
+    "expanded Copy keeps the source attribution for the omitted actions")
+if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+ns.CombatStories.AddAid(melee, {
+    { action = "heal", actor = firstActor, recipient = threatened, substantial = true, at = partyDay + 61 },
+})
+ns.Journey.Touch()
+local withAid = CopyBody(partyDay)
+Check(withAid:find("Alder Moss healed Mira Reed.", 1, true) and not withAid:find("Ridge Beastmaster", 1, true),
+    "a distinct recorded action carries the fight instead of a representative kill")
+
+T.Section("rested login and a road leading to a recorded hand-in")
+ns.WipeData()
+local login = partyDay + T.DAY
+mock.now, mock.mapID, mock.zone, mock.subZone = login, 1431, "Duskwood", "Darkshire"
+mock.mapNames[1431], mock.mapNames[1436] = "Duskwood", "Westfall"
+mock.position, mock.resting = { x = 0.7, y = 0.45 }, true
+ns.JourneyCapture.SetEnabled(true)
+mock.fire("PLAYER_ENTERING_WORLD", true, false)
+local trip = ns.Journey.Mine()
+local logins = ns.Journey.List(trip, "restedLogins")
+Eq(#logins, 1, "the initial login captures the resting place before the first route tick")
+Eq(logins[1] and logins[1].subZone, "Darkshire", "the login keeps its local place")
+mock.now = login + 5
+mock.fire("PLAYER_ENTERING_WORLD", false, true)
+mock.fire("PLAYER_ENTERING_WORLD", false, false)
+Eq(#ns.Journey.List(trip, "restedLogins"), 1, "reload and loading screens do not add another login")
+mock.resting = false
+mock.fire("PLAYER_ENTERING_WORLD", true, false)
+Eq(#ns.Journey.List(trip, "restedLogins"), 1, "an ordinary world login does not imply rest")
+ns.JourneyCapture.SetEnabled(false)
+mock.resting = true
+mock.fire("PLAYER_ENTERING_WORLD", true, false)
+Eq(#ns.Journey.List(trip, "restedLogins"), 1, "route capture respects the off setting")
+Eq(CopyBody(login), "I was in Darkshire when I logged in.",
+    "logging in and leaving before the first route tick can still be read")
+
+local arrived = login + 150
+trip.sittings = ns.Sittings.Lines({ { from = login, to = login + 400 } })
+trip.segments = { Stop(arrived, 250) }
+mock.mapNames[1429] = "Elwynn Forest"
+ns.Journey.Append(trip, "travels", { t = login + 90, from = login + 30,
+    origin = { mapID = 1431, name = "Darkshire" },
+    arrival = { mapID = 1429, name = "Elwynn Forest" }, subZone = "Elwynn Forest" }, { mapID = 1429 })
+ns.Journey.Append(trip, "travels", { t = arrived, from = login + 90,
+    origin = { mapID = 1429, name = "Elwynn Forest" },
+    arrival = { mapID = 1436, name = "Sentinel Hill" }, subZone = "Sentinel Hill" }, westfall)
+local handIn = ns.Journey.Append(trip, "questEpisodes", { t = arrived + 25, questID = 91231, cycle = 1,
+    state = "turnedIn", title = "Supplies for the Watch", subZone = "Sentinel Hill",
+    handInNpcID = 99221, handInNpcName = "Captain Reed" }, westfall)
+mock.now = login + 420
+ns.Journey.Touch()
+local account = CopyBody(login)
+Check(account:find("I was in Darkshire when I logged in.", 1, true),
+    "the rested place appears in native Copy: " .. account)
+Check(account:find("I reached Westfall. I handed in “Supplies for the Watch” to Captain Reed at Sentinel Hill.", 1, true),
+    "the main reading joins the arrival to the recorded activity: " .. account)
+Check(not account:find("Elwynn Forest", 1, true),
+    "an intervening crossing stays out of the main reading: " .. account)
+handIn.subZone = "Moonbrook"
+ns.Journey.Touch()
+account = CopyBody(login)
+Check(account:find("Supplies for the Watch", 1, true) and not account:find("I reached Westfall.", 1, true),
+    "activity elsewhere in the same zone cannot give a waypoint a purpose: " .. account)
+
+T.Section("Details adds stop time and connects a road note to its existing account")
+local quietDay = login + T.DAY
+local quietTrip = ns.Journey.Begin(ns.ownGUID, quietDay, 12, westfall.mapID)
+quietTrip.sittings = ns.Sittings.Lines({ { from = quietDay, to = quietDay + 600 } })
+quietTrip.segments = { Stop(quietDay, 140), Stop(quietDay + 200, 160) }
+local quietRoad = ns.Journey.Append(quietTrip, "travels", { t = quietDay + 333, from = quietDay + 323,
+    origin = { mapID = 1436, name = "Sentinel Hill" }, arrival = { mapID = 1436, name = "Moonbrook" },
+    subZone = "Moonbrook", firstArrival = true }, westfall)
+mock.now = quietDay + 650
+ns.Journey.Touch()
+CopyBody(quietDay)
+for _, row in ipairs(page.items) do
+    if row.chapterKey == "outing-details" and page.outingDetails ~= row.detailScope then row.action(); break end
+end
+local copy = CopyBody(quietDay)
+local _, occurrences = copy:gsub("I stopped at Sentinel Hill%.", "")
+Eq(occurrences, 1, "the generic stop only appears in the main entry")
+Check(copy:find("I spent a few minutes at Sentinel Hill.", 1, true), "Details adds the recorded stop time: " .. copy)
+local roadRef = "travel:" .. quietRoad.diaryRecordID
+local action
+for _, row in ipairs(page.items) do
+    Check(row.readKey ~= "encounter-detail:" .. roadRef, "a road with prose does not repeat its title")
+    if row.chapterKey == "encounter-note-action:" .. roadRef then action = row end
+end
+Check(action and action.action and action.text:find("The road to Moonbrook", 1, true),
+    "the covered road keeps a specific note action")
+
+T.Section("multiple quest titles in one passage")
+local questDay = quietDay + T.DAY
+local quests = ns.Journey.Begin(ns.ownGUID, questDay, 12, westfall.mapID)
+quests.sittings = ns.Sittings.Lines({ { from = questDay, to = questDay + 400 } })
+quests.segments = { Stop(questDay, 400) }
+local titles = { "A Basket of Apples", "“Little” Pears" }
+for _, state in ipairs({ "objectivesMet", "turnedIn" }) do
+    for i, title in ipairs(titles) do
+        local at = questDay + (state == "objectivesMet" and 10 + i * 10 or 60 + i)
+        ns.Journey.Append(quests, "questEpisodes", { questID = 97200 + i, cycle = i, title = title, t = at,
+            state = state, mapID = westfall.mapID, subZone = westfall.subZone }, westfall)
+    end
+end
+mock.now = questDay + 600
+ns.Journey.Touch()
+local questCopy = CopyBody(questDay)
+Check(questCopy:find("A Basket of Apples", 1, true) and questCopy:find("“Little” Pears", 1, true),
+    "Copy keeps both titles, including a name with inner quotes")
+local key
+for i, item in ipairs(page.items) do
+    if item.text and item.text:find("A Basket of Apples", 1, true) and item.text:find("“Little” Pears", 1, true) then
+        key = item.readKey
+        page.entries:Reveal(i)
+        local words = page.entries:RowOf(i).text:GetText()
+        Check(words:find("|Hsdquest:97201|h", 1, true) and words:find("|Hsdquest:97202|h", 1, true),
+            "each title has its own link in the same paragraph")
+        break
+    end
+end
+Check(key, "the quest outcomes are grouped into one passage: " .. questCopy)
+local Pad, Diary = ns.UI.Pad, ns.UI.YourDiary
+mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+Pad.Opened(ns.UI.JournalFrame())
+local catcher = Pad.Catcher(ns.UI.JournalFrame())
+local function Press(key) mock.PadPress(catcher, key, true); mock.PadPress(catcher, key, false) end
+local focus = Pad.Scope("yourdiary").focus
+Check(focus:Focus(key, "left"), "the controller can focus the paragraph with two links")
+Press("PAD1")
+Eq(Pad.Top(), Pad.Scope("menu"), "A shows both quest choices")
+Press("PADDDOWN")
+Press("PAD1")
+local history = Diary.MemoryHistory.View()
+Eq(history and history.heading:GetText(), "“Little” Pears", "the second choice opens the second quest")
+Eq(Pad.Top(), Pad.Scope("memoryHistory"), "the quest history takes controller focus")
+Press("PAD2")
+Eq(focus:Current().key, key, "closing the quest history restores focus to the paragraph")
+
+T.Section("named hand-ins share their recorded place in native Copy")
+do
+    mock.pad.ui = false
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+    ns.WipeData()
+    local morning = start + 24 * T.DAY
+    local afternoon = morning + 2 * 60 * 60
+    local lake = { mapID = 1433, zone = "Redridge Mountains", subZone = "Lakeshire" }
+    local corner = { mapID = 1433, zone = "Redridge Mountains", subZone = "Three Corners" }
+    mock.mapNames[lake.mapID] = lake.zone
+    mock.now = afternoon + 610
+    local journey = ns.Journey.Begin(ns.ownGUID, morning, 20, lake.mapID)
+    journey.sittings = ns.Sittings.Lines({
+        { from = morning, to = morning + 180 }, { from = afternoon, to = afternoon + 600 },
+    })
+    journey.segments = {
+        { kind = "stop", from = morning, to = morning + 180, mapID = lake.mapID, subZone = lake.subZone },
+        { kind = "stop", from = afternoon, to = afternoon + 300, mapID = lake.mapID, subZone = lake.subZone },
+        { kind = "stop", from = afternoon + 340, to = afternoon + 600, mapID = corner.mapID, subZone = corner.subZone },
+    }
+    local takenAt = morning + 30
+    ns.Journey.Append(journey, "questEpisodes", { t = takenAt, questID = 99701, cycle = 1,
+        state = "accepted", title = "Ink for the Watch", subZone = lake.subZone }, lake)
+    local function HandIn(id, title, npc, at, where, acceptedAt)
+        return ns.Journey.Append(journey, "questEpisodes", { t = at, questID = id, cycle = 1,
+            state = "turnedIn", title = title, subZone = where.subZone, acceptedAt = acceptedAt,
+            handInNpcID = id + 100, handInNpcName = npc }, where)
+    end
+    HandIn(99701, "Ink for the Watch", "Foreman Reed", afternoon + 60, lake, takenAt)
+    local second = HandIn(99702, "The Watchman’s Tally", "Guard Bell", afternoon + 140, lake)
+    HandIn(99703, "The Sealed Parcel", "Marta Flint", afternoon + 475, corner)
+    ns.Characters.Observe(secondActor, { first = "Bram", surname = "Ash" })
+    ns.Sessions.New({ source = "group", startedAt = afternoon + 360, endedAt = afternoon + 550,
+        participants = { [secondActor] = { since = afternoon + 360, last = afternoon + 550,
+            seconds = 190, near = { { afternoon + 370, afternoon + 540 } } } } })
+    ns.Journey.Touch()
+
+    local combined = "At Lakeshire, I handed in “Ink for the Watch” to Foreman Reed and “The Watchman’s Tally” to Guard Bell."
+    local account = CopyBody(afternoon)
+    Check(account:find(combined, 1, true), "adjacent hand-ins keep both title and recipient pairings: " .. account)
+    Check(not account:find("earlier that day", 1, true), "the earlier acceptance stays out of the main paragraph")
+    Check(account:find("I handed in “The Sealed Parcel” to Marta Flint at Three Corners.", 1, true),
+        "a change of place begins its own account: " .. account)
+    Check(account:find("I spent some time with Bram Ash.", 1, true),
+        "company stands on its own: " .. account)
+    for _, row in ipairs(page.items) do
+        if row.chapterKey == "outing-details" and page.outingDetails ~= row.detailScope then row.action(); break end
+    end
+    Check(CopyBody(afternoon):find("I took on “Ink for the Watch” earlier that day.", 1, true),
+        "expanded Copy retains the earlier acceptance")
+    if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+    second.subZone = "Stonewatch Keep"
+    ns.Journey.Touch()
+    account = CopyBody(afternoon)
+    Check(not account:find(combined, 1, true)
+        and account:find("I handed in “The Watchman’s Tally” to Guard Bell at Stonewatch Keep.", 1, true),
+        "distinct recorded places keep their own turn-ins: " .. account)
+    second.subZone = lake.subZone
+    local note = "The guard counted it twice."
+    Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, { at = second.t, ref = "quest:99702:1" }, note),
+        "attach a note to the second hand-in")
+    ns.Journey.Touch()
+    account = CopyBody(afternoon)
+    Check(not account:find(combined, 1, true)
+        and account:find("I handed in “The Watchman’s Tally” to Guard Bell at Lakeshire.", 1, true)
+        and account:find(note, 1, true), "the writer keeps a hand-in with a personal note separate: " .. account)
+end

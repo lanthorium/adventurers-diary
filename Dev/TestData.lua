@@ -45,6 +45,7 @@ end
 -- Closed, so it never becomes the open session.
 local function Session(start, seconds, zones, p, extra)
     p.since, p.last, p.seconds = start, start + seconds, seconds
+    p.near, p.zones = { { p.since, p.last } }, zones
     local opts = {
         source = "group", test = true, startedAt = start, endedAt = start + seconds,
         participants = { [GUID] = p }, zones = zones,
@@ -150,13 +151,13 @@ local JOURNEY_CAP = 16
 
 function TestData.RemoveJourney()
     local guid = ns.ownGUID
-    local j = guid and ns.db.journey[guid]
+    local j = guid and ns.history.journey[guid]
     if not (j and j.test) then return false end
-    local parked = ns.db.journeyParked
-    ns.db.journey[guid] = parked and parked[guid] or nil
+    local parked = ns.history.journeyParked
+    ns.history.journey[guid] = parked and parked[guid] or nil
     if parked then
         parked[guid] = nil
-        if next(parked) == nil then ns.db.journeyParked = nil end
+        if next(parked) == nil then ns.history.journeyParked = nil end
     end
     ns.Journey.Touch()
     return true
@@ -167,15 +168,15 @@ function TestData.WriteJourney(now)
     local guid = ns.ownGUID
     if not guid then return nil end
     local J = ns.Journey
-    if ns.db.journey[guid] then
-        ns.db.journeyParked = ns.db.journeyParked or {}
-        ns.db.journeyParked[guid] = ns.db.journey[guid]
+    if ns.history.journey[guid] then
+        ns.history.journeyParked = ns.history.journeyParked or {}
+        ns.history.journeyParked[guid] = ns.history.journey[guid]
     end
 
     local start = ns.DayStart(now - 20 * DAY) + 18 * HOUR
     local j = { startedAt = start, startLevel = 10, startMapID = DUROTAR, levels = {}, segments = {}, marks = {},
         test = { maxLevel = JOURNEY_CAP, level = JOURNEY_CAP } }
-    ns.db.journey[guid] = j
+    ns.history.journey[guid] = j
 
     local level, t = 10, start
     local stops = {}
@@ -307,14 +308,14 @@ end
 function TestData.Remove()
     TestData.RemoveJourney()
     Point("remove", {})
-    local had = ns.db.characters[GUID] ~= nil
+    local had = ns.history.characters[GUID] ~= nil
     -- Every test session has Tester as its only participant, so forgetting
     -- them drops those sessions. A visit outlives one member, though, so the
     -- made-up ones go by their mark.
     ns.Characters.Forget(GUID)
     -- And the runs' other members.
     for _, m in ipairs({ BROM, KAELITH, ZURI }) do
-        if ns.db.characters[m.guid] and not ns.Diary.IsDiary(m.guid) then ns.Characters.Forget(m.guid) end
+        if ns.history.characters[m.guid] and not ns.Diary.IsDiary(m.guid) then ns.Characters.Forget(m.guid) end
     end
     for _, visit in ipairs(ns.Instances.All()) do
         if visit.test then ns.Instances.Remove(visit.id) end
@@ -439,7 +440,7 @@ function TestData.Write(now)
         spans = { { from = at(3), to = at(14), ghost = true }, { from = at(16), to = at(38) } },
         pulls = {
             { id = 2773, name = "Roogug", start = at(7), stop = at(8), killed = true },
-            { id = 2774, name = "Aggem Thorncurse", start = at(12), stop = at(13) },
+            { id = 2774, name = "Aggem Thorncurse", start = at(12), stop = at(13), outcome = "failure", groupDown = true },
             { id = 2774, name = "Aggem Thorncurse", start = at(18), stop = at(20), killed = true },
             { id = 2775, name = "Death Speaker Jargba", start = at(26), stop = at(27), killed = true },
             { id = 2776, name = "Overlord Ramtusk", start = at(28), stop = at(38), killed = true },

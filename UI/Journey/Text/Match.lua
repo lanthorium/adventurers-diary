@@ -74,35 +74,34 @@ local function Long(seconds)
     return Text.RunDuration(seconds)
 end
 
--- The match page's subtitle: "Won, 22 minutes", "Lost, after 2 hours 5
--- minutes", "Neither side won, 40 minutes", "Left before the end, 9
--- minutes" (the subject dropped, as the run's "Level 22, 35 minutes").
+-- The match page's subtitle pairs the result and duration when known.
 function Text.MatchSubtitle(match)
-    local time = Long(match.duration or 0)
-    if match.state == "left" then return Fmt(L["Left before the end, %s"], time) end
+    local time = match.duration and match.duration > 0 and Long(match.duration)
+    if ns.Matches.ObservedExit(match) then
+        return time and Fmt(L["Left after %s"], time) or L["Left the battleground##match"]
+    end
     local won = ns.Matches.Won(match)
-    if won == true then return Fmt(L["Won, %s"], time) end
-    if won == false then return Fmt(L["Lost, after %s"], time) end
-    return Fmt(L["Neither side won, %s"], time)
+    if won == true then return time and Fmt(L["Won, %s"], time) or L["Won##match"] end
+    if won == false then return time and Fmt(L["Lost, after %s"], time) or L["Lost##match"] end
+    if match.state == "left" and time then return Fmt(L["%s recorded##match duration"], time) end
+    return time and Fmt(L["Result unknown, %s"], time) or L["Result unknown"]
 end
 
--- A ticket's result in the hand: "Won", "Lost", "Left early", "No score".
+-- A ticket's result in the hand: "Won", "Lost", "Left the battleground", "Result unknown".
 -- `lower`: the same in a line's middle ("Warsong Gulch, won"), its own
 -- words rather than :lower() on the capitalised ones.
 function Text.TicketResult(match, lower)
     local won = ns.Matches.Won(match)
     if lower then
-        if match.state == "left" then return L["left early##match"] end
-        if match.state == "noboard" and won == nil then return L["no score##match"] end
+        if ns.Matches.ObservedExit(match) then return L["left the battleground##match"] end
         if won == true then return L["won##match"] end
         if won == false then return L["lost##match"] end
-        return L["no winner##match"]
+        return L["result unknown##match"]
     end
-    if match.state == "left" then return L["Left early##match"] end
-    if match.state == "noboard" and won == nil then return L["No score##match"] end
+    if ns.Matches.ObservedExit(match) then return L["Left the battleground##match"] end
     if won == true then return L["Won##match"] end
     if won == false then return L["Lost##match"] end
-    return L["No winner##match"]
+    return L["Result unknown"]
 end
 
 -- A ticket's time, as a figure: "22 min".
@@ -220,7 +219,7 @@ end
 -- of them"; the print's heading, "and everyone else, 111 more".
 function Text.RollKilled(n, of)
     if of == 1 or n == of then
-        return n == 1 and L["killed you"] or ns.Plural(n, L["killed you in all %s|killed you in all %s##plural"], Said(n))
+        return n == 1 and ns.Locale.They(L["killed you"], nil) or ns.Plural(n, L["killed you in all %s|killed you in all %s##plural"], Said(n))
     end
     return ns.Plural(n, L["killed you in %s of them|killed you in %s of them##plural"], Said(n))
 end

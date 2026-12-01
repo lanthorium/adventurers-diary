@@ -139,6 +139,44 @@ end
 for key in pairs(keys) do Check(seen[key], "the D-pad never reaches " .. key) end
 Eq(page.mode, "run", "left or right turned the level on the run's page")
 
+Section("the roster opens an earlier run, and returns to the same line")
+do
+    -- This earlier visit has no boss kill and never got its own contents
+    -- entry. Its roster and map are still a real part of the diary.
+    local previous = ns.Instances.New({ name = "The Deadmines", instanceID = 36, instanceType = "party",
+        startedAt = RUN.startedAt - 3600, endedAt = RUN.startedAt - 600, members = RUN.members })
+    ns.UI.RedrawJourneyPage()
+    Check(Scope().focus:Focus("earlier", "run"), "the repeated party has a reachable link")
+    local before = page.entries.offset
+    local words = GameTooltip.text
+    Check(words:find(previous.name, 1, true), "the reference names its dungeon")
+    local link = At().frame.box
+    Check(link.y + link.h <= YourDiary.RIGHT_H, "the reference stays on the page")
+    for _, part in ipairs(YourDiary.RunParts()) do
+        if part.pad.kind == "add" or part.pad.kind == "sig" or part.pad.kind == "others" then
+            Check(part.box.y + part.box.h <= link.y, "the reference clears the roster's controls")
+        end
+    end
+    Eq(Legend().PAD1, "Open the earlier run", "the link identifies its destination")
+    Press("PAD1")
+    Eq(page.run.visit, previous, "the actual previous visit and its roster are open")
+    Eq(At().key, "title", "focus lands on the linked run")
+    Press("PAD1")
+    Eq(J.visit.id, previous.id, "the linked page opens the linked run's map")
+    DungeonPage.Close()
+    Eq(page.run.visit, previous, "the map returns to the linked page")
+    Press("PAD2")
+    Eq(page.run.visit, RUN, "B restores the run whose roster was being read")
+    Eq(At().key, "earlier", "B restores focus to its reference")
+    Eq(page.entries.offset, before, "the contents keep their scroll position")
+    Press("PAD1")
+    Check(Scope().focus:Focus("returnRun", "run"), "the mouse's return link is also reachable")
+    Press("PAD1")
+    Eq(page.run.visit, RUN, "the visible return link reaches the original run")
+    ns.Instances.Remove(previous.id)
+    ns.UI.RedrawJourneyPage()
+end
+
 --------------------------------------------------------------------------
 Section("a keepsake: outlined, its item's tooltip, and A is never a click")
 

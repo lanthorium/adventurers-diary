@@ -39,7 +39,7 @@ local function BuildIntegrations(pane, c)
     c:Heading("Questie")
     page.questie = c:Checkbox(L["Questie installed"],
         function() return ns.QuestieBridge.Status() == "on" end, nil, nil,
-        L["Mobs get their real names and quest drops are checked against real drop rates. Social Diary only reads from it."])
+        L["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."])
     page.controls[#page.controls + 1] = page.questie
 
     page.questieOld = c:Hint(L["Found, but this version isn't supported."])
@@ -52,6 +52,11 @@ local function BuildIntegrations(pane, c)
         L["Adds permadeath notes in Hardcore. Not available until Hardcore is released."])
     page.trp3 = Placeholder(c, "Total RP 3", L["Total RP 3 installed"],
         L["Adds RP profile data to diary entries. Not available until it's ported to Forever."])
+
+    c:Heading("ForeverChronicle")
+    page.chronicle = Kit.Switch(c, L["Read ForeverChronicle history"], "useChronicle", nil, nil,
+        L["Uses this character’s recorded quests and places to tell earlier stories."])
+    DependsOn(page.chronicle, ns.ChronicleBridge.Available)
 end
 
 SettingsUI.RegisterSection("integrations", { order = 40, label = L["Integrations"],

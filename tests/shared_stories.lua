@@ -1,0 +1,326 @@
+local T = ...
+local Check, Eq, Section = T.Check, T.Eq, T.Section
+local ns = T.Boot()
+local mock, guid = T.mock, T.F.STRANGER.guid
+local me = ns.ownGUID
+local now = mock.now
+local Stories = ns.SharedStories
+local Words = ns.UI.StoryText
+ns.Characters.Observe(guid, { first = "Mira", surname = "Reed" })
+ns.Diary.Add(guid, { quiet = true })
+
+local function Story(item)
+    return Words.For(item, guid)
+end
+
+local function Said(text, fragment)
+    return text and text:find(fragment, 1, true) ~= nil
+end
+
+Section("verified sharing leads and nearby turn-ins stay in the ledger")
+local function Row(kind, at, contextual, zone)
+    return ns.Interactions.Add(guid, kind, { time = at, session = false,
+        where = { zone = zone or "Elwynn Forest", mapID = 9001 }, context = contextual })
+end
+local function Child(row)
+    return { kind = "row", row = row, time = row.time }
+end
+local mapID = 9001
+mock.mapNames[mapID] = "Elwynn Forest"
+local bag = Row("trade", now - 500, { tradeId = 31, received = { { link = "[Linen Bag]", count = 1 } } })
+local camp = Row("campfire", now - 300, { nearby = true })
+local turnIn = { questID = 321, title = "A Handful of Seeds", t = now - 400,
+    zone = "Elwynn Forest", mapID = mapID, participants = { [guid] = "nearby" } }
+local remote = { questID = 322, title = "A Distant Bell", t = now - 390,
+    zone = "Elwynn Forest", mapID = mapID, participants = { [guid] = "grouped" } }
+local group = ns.Sessions.New({ source = "group", startedAt = now - 450, endedAt = now - 250,
+    questTurnIns = { remote, turnIn },
+    participants = { [guid] = { since = now - 450, last = now - 250, seconds = 200, quests = { 321, 322 } } } })
+local item = { kind = "session", time = group.startedAt, session = group,
+    participant = group.participants[guid], all = { Child(camp), Child(bag) } }
+Eq(Story(item), nil, "presence at turn-in and routine exchanges cannot start a shared story")
+local j = ns.Journey.Begin(me, now - 3 * T.DAY, 12, mapID)
+local share = ns.ChapterEvidence.Append(j, { kind = "partyQuest", state = "acceptedShare", t = now - 435,
+    questID = 321, cycle = 1, title = turnIn.title, guid = guid }, { mapID = mapID })
+local plan = Stories.Plan(item, guid)
+Eq(#plan.beats, 1, "the verified quest share carries the passage")
+Eq(plan.beats[1].source, share, "the share retains its source")
+Eq(plan.details[1].source, bag, "the trade retains its source")
+Eq(plan.details[2].source, turnIn, "the nearby turn-in remains context")
+Eq(plan.details[3].source, camp, "the observed camp remains context")
+Eq(Story(Child(bag)), nil, "a common unlinked exchange has only its ledger row")
+Eq(Story(Child(camp)), nil, "campfire presence has only its ledger row")
+local story = Story(item)
+Eq(story.title, "“A Handful of Seeds”", "the shared quest leads")
+Check(Said(story.passage, "I shared “A Handful of Seeds” with Mira Reed, who took it on."), "credit the accepted share")
+Check(not Said(story.passage, "A Distant Bell") and not Said(story.passage, "nearby"), "proximity stays out of the passage")
+item.all = { Child(bag), Child(camp) }
+group.questTurnIns = { turnIn, remote }
+Eq(Story(item).passage, story.passage, "array insertion does not change the choice or chronological order here")
+local secondTurnIn = { questID = 323, title = "A Jar of Sap", t = now - 380, participants = { [guid] = "nearby" } }
+group.questTurnIns[#group.questTurnIns + 1] = secondTurnIn
+local expanded = Story(item)
+Check(not Said(expanded.passage, "A Jar of Sap"), "the passage does not repeat the same kind of beat")
+Check(Said(table.concat(expanded.details, " "), "A Jar of Sap"), "the other timed turn-in is available under details")
+j.chapterEvidence = nil
+
+Section("exact trade identity connects later wear without confusing another copy")
+local coatLink = "|cff1eff00|Hitem:80600|h[Valley Coat]|h|r"
+local first = Row("trade", now - 2 * T.DAY, { tradeId = 33, received = { { link = coatLink } } })
+local second = Row("trade", first.time + 30, { tradeId = 34, received = { { link = coatLink } } })
+local wear = { from = "trade", guid = guid, tradeId = 34, itemGUID = "Item-0000-99",
+    t = now - 100, link = coatLink }
+j.upgrades = { wear }
+ns.Journey.Touch()
+Eq(Story(Child(first)), nil, "identical item name cannot lift the otherwise routine exchange")
+Check(Said(Story(Child(second)).passage, "first wore it on"), "known copy supplies exact later wear")
+Eq(Stories.Plan(Child(second), guid).lead.wear, wear, "the selected history retains the wear evidence")
+wear.custom = { hidden = true }
+ns.Journey.Touch()
+Eq(Story(Child(second)), nil, "hidden wear does not resurface")
+local rareTrade = Row("trade", now - 95, { received = { { link = "|cff0070dd|Hitem:80601|h[Moonstone]|h|r" } } })
+Check(Said(Story(Child(rareTrade)).passage, "I received Moonstone from Mira Reed"),
+    "a one-way transfer names who handed over the item")
+local tradeLines = ns.UI.Journal.TimelineLines({ Child(rareTrade) }, guid)
+local linkedTrade
+for _, line in ipairs(tradeLines) do
+    if Said(line.text, "I received Moonstone from Mira Reed") then linkedTrade = line; break end
+end
+Check(linkedTrade and Said(linkedTrade.linked, "|Hsditem:item:80601|h"), "Together Diary links the item in a written transfer")
+Check(not Said(linkedTrade.text, "|H"), "the shared reading keeps the plain wording")
+local rareGift = Row("trade", now - 94, { given = { { link = "|cff0070dd|Hitem:80602|h[Sunstone]|h|r" } } })
+Check(Said(Story(Child(rareGift)).passage, "I gave Sunstone to Mira Reed"),
+    "the shared diary gives the other person credit only as the recipient")
+
+Section("first failed attempt and a later victory retain separate results")
+local function Visit(at, outcome, withProof)
+    local pull = { id = 71, name = "Ashwing", start = at + 20, stop = at + 70, signal = "encounter",
+        outcome = outcome, secret = withProof == false or nil }
+    local visit = { startedAt = at, endedAt = at + 100, name = "Bramble Caverns", me = me,
+        members = { { guid = guid, joined = at } }, pulls = { pull } }
+    return { kind = "visit", visit = visit, time = at, all = {} }, pull
+end
+local lost, failure = Visit(now - 3 * T.DAY, "failure")
+local unclear = Visit(now - 2 * T.DAY, "failure", false)
+local won = Visit(now - T.DAY, "success")
+Check(Said(Story(lost).passage, "One attempt against Ashwing ended in defeat."), "an explicit failure is told")
+Check(Said(Story(unclear).passage, "no encounter result"), "a restricted result stays unknown")
+Check(not Said(Story(unclear).passage, "defeat"), "an unread defeat was inferred")
+local verifiedFight = Row("pvp_death", unclear.time + 10, {})
+unclear.all = { Child(verifiedFight) }
+Eq(Stories.Plan(unclear, guid).lead.source, verifiedFight, "an unknown dungeon result does not outrank a verified deed")
+local unknownMatch = { kind = "match", side = "with", time = unclear.time, all = unclear.all,
+    match = { me = me, mapName = "Warsong Gulch" } }
+Eq(Stories.Plan(unknownMatch, guid).lead.source, verifiedFight, "an unknown match result does not outrank a verified deed")
+won.previousAttempt = { pull = failure, visit = lost.visit }
+local returnStory = Story(won)
+Check(Said(returnStory.passage, "An earlier attempt against Ashwing had ended in defeat. This time the encounter ended in victory."), "the outcome explains the return")
+Check(Said(returnStory.passage, "I was in the same group as Mira Reed") and not Said(returnStory.passage, "nearby"),
+    "inferred group roster cannot prove that Mira was inside for the result")
+Eq(returnStory.previous.visit, lost.visit, "the prior outcome refers to its real visit")
+local visitTrade = Row("trade", won.time + 10, { tradeId = 35, received = { { link = "[Linen Bag]" } } })
+local visitCamp = Row("campfire", won.time + 8, { nearby = true })
+won.all = { Child(visitTrade), Child(visitCamp) }
+local busy = Story(won)
+Check(Said(busy.passage, "An earlier attempt against Ashwing had ended in defeat. This time the encounter ended in victory."),
+    "other important facts cannot displace the outcome")
+Check(Said(busy.passage, "I was in the same group as Mira Reed"), "the verified result retains the recorded role")
+
+Section("a visit keeps a later distinct setback without assigning it to a group member")
+local mixed, firstWin = Visit(now - 200, "success")
+firstWin.stop = mixed.time + 35
+local secondBoss = { id = 72, name = "The Bramble Keeper", start = mixed.time + 45, stop = mixed.time + 70,
+    outcome = "failure", signal = "encounter" }
+mixed.visit.pulls = { secondBoss, firstWin }
+local mixedStory = Story(mixed)
+local winAt = mixedStory.passage:find("Ashwing ended in victory", 1, true)
+local failAt = mixedStory.passage:find("Later, the encounter with The Bramble Keeper ended in defeat.", 1, true)
+Check(winAt and failAt and winAt < failAt, "the outcomes appear in their own order")
+Check(Said(mixedStory.passage, "I was in the same group as Mira Reed") and not Said(mixedStory.passage, "nearby"),
+    "the roster does not place Mira at either fight")
+Eq(Stories.Plan(mixed, guid).beats[2].source, secondBoss, "the distinct result keeps its own evidence")
+mixed.visit.members[1].left = secondBoss.start - 1
+Check(not Said(Story(mixed).passage, secondBoss.name), "a result after known departure does not enter the shared account")
+mixed.visit.members[1].left = nil
+secondBoss.id = firstWin.id
+Check(not Said(Story(mixed).passage, secondBoss.name), "a second outcome at the same encounter is not a distinct setback")
+secondBoss.id, secondBoss.secret = 72, true
+Check(not Said(Story(mixed).passage, secondBoss.name), "a restricted later outcome cannot become a defeat")
+
+Section("open-world role and legacy proximity fallbacks")
+local unhelped = Row("pvp_death", now - 120, { probable = true })
+Eq(Story(Child(unhelped)), nil, "a target-based probable killer is not a story")
+local defeated = Row("pvp_death", now - 100, {})
+Check(Said(Story(Child(defeated)).passage, "Mira Reed defeated me"), "the confirmed enemy is named as the actor")
+local legacy = Row("campfire", now - 123, {})
+Eq(Story(Child(legacy)), nil, "old camp row cannot establish observed nearby presence")
+local quietStart = now - 175
+j.segments = { { kind = "stop", from = quietStart, to = quietStart + 5, mapID = mapID,
+    subZone = "Willow's Farm", x = 0.1, y = 0.1 } }
+ns.Journey.Touch()
+local quiet = { kind = "session", time = quietStart, session = group, all = {}, participant = {
+    near = { { quietStart, quietStart + 5 } }, zones = { "Elwynn Forest" },
+} }
+group.questTurnIns = nil
+Check(Said(Story(quiet).passage, "I crossed paths with Mira Reed in Willow's Farm."), "a quiet explicit observation can carry the passage")
+quiet.participant.near = nil
+Eq(Story(quiet), nil, "a legacy session cannot make a shared-place story")
+
+Section("a level-up reads as time with a companion only inside their recorded group")
+local levelStart = now - 225
+local levels = ns.Sessions.New({ source = "group", startedAt = levelStart, endedAt = levelStart + 90,
+    participants = { [guid] = { since = levelStart, last = levelStart + 90, seconds = 90 } },
+    levelUps = {
+        { level = 32, t = levelStart + 10, zone = "Elwynn Forest", subZone = "Willow's Farm",
+            participants = { [guid] = "nearby" } },
+        { level = 33, t = levelStart + 40, participants = { [guid] = "nearby" } },
+        { level = 34, t = levelStart + 60, participants = { [guid] = "nearby" } },
+    },
+})
+ns.Interactions.Add(guid, "group_join", { time = levelStart - 5, session = false })
+ns.Interactions.Add(guid, "group_leave", { time = levelStart + 20, session = false })
+ns.Interactions.Add(guid, "group_join", { time = levelStart + 50, session = levels.id })
+local levelItem
+for _, entry in ipairs(ns.Timeline.For(guid)) do
+    if entry.session == levels then levelItem = entry; break end
+end
+local levelStory = Story(levelItem)
+Eq(levelStory.passage, "I reached level 32 in Willow's Farm with Mira Reed.",
+    "a join recorded before the companion was added to the diary still counts")
+Eq(levelStory.details[1], "I reached level 33 with Mira Reed nearby.",
+    "an observed former party member remains nearby company after leaving")
+Eq(levelStory.details[2], "I reached level 34 with Mira Reed.",
+    "a rejoin restores the companion wording even without a known place")
+
+Section("a former adventurer narrates their own account")
+local earlierOwner = T.F.GARRICK.guid
+ns.OwnCharacters()[earlierOwner] = { first = "Rill", surname = "Ironmere" }
+local anotherFight = Row("pvp_kill", now - 90, {})
+anotherFight.me = earlierOwner
+local alternate = Story(Child(anotherFight))
+Eq(alternate.owner, earlierOwner, "the account still identifies the observing character")
+Check(Said(alternate.passage, "From Rill Ironmere’s diary\nI defeated Mira Reed"), "first person belongs to the account’s named author")
+
+Section("a committed correction refreshes the open Together Diary")
+verifiedFight.context.probable = true
+ns.UI.ShowJournal(guid, "people")
+local journal = ns.UI.Journal
+local function VisibleAccount(fragment)
+    for _, line in ipairs(journal.journal.profile.timeline.data) do
+        if line.passage and Said(line.text, fragment) then return true end
+    end
+end
+
+Check(VisibleAccount("Mira Reed defeated me"), "the open page shows the recorded outcome")
+Check(VisibleAccount("I reached level 32 in Willow's Farm with Mira Reed."),
+    "the open Together Diary shows the grouped level-up wording")
+defeated.context.probable = true
+ns.Touch()
+ns.Fire("SD_DIARY_VIEW_INVALIDATED", me)
+mock.RunTimers()
+Check(not VisibleAccount("Mira Reed defeated me"), "the open page no longer credits the contradicted outcome")
+Check(VisibleAccount("I defeated Mira Reed"), "the other character's independent account survives")
+
+ns.Characters.Forget(guid)
+mock.RunTimers()
+Eq(journal.selected, nil, "forgetting the selected person clears the open People reader")
+Check(not journal.journal.profile:IsShown(), "the forgotten person's profile is put away")
+
+Section("closely observed party level-ups share a passage")
+local function Member(id, first, token, visible)
+    local member = T.F.Like(T.F.STRANGER, { guid = ("Player-1-%08d"):format(id),
+        name = { first }, fullName = { first }, level = 32, visible = visible })
+    mock.SetUnit(token, member)
+    return member
+end
+local alder = Member(810, "Alder", "party1", true)
+local briar = Member(811, "Briar", "party2", true)
+local reed = Member(812, "Reed", "party3", false)
+local fern = Member(813, "Fern", "party4", true)
+local function PartyLevel(member, token, level)
+    mock.SetUnit(token, T.F.Like(member, { level = level }))
+    mock.fire("UNIT_LEVEL", token)
+end
+ns.Characters.Observe(alder.guid, { first = "Alder", level = 32 })
+ns.Diary.Add(alder.guid, { quiet = true })
+mock.now = now + 3600
+mock.groupSize = 5
+mock.zone, mock.subZone = "Elwynn Forest", "Willow Farm"
+ns._test.SettleGroup()
+mock.fire("GROUP_ROSTER_UPDATE")
+local outing = ns.Sessions.Current()
+Check(outing and outing.source == "group", "the reader has a group session")
+
+mock.now = mock.now + 10
+PartyLevel(alder, "party1", 33)
+mock.now = mock.now + 1
+mock.fire("PLAYER_LEVEL_UP", 33)
+PartyLevel(briar, "party2", 33)
+PartyLevel(reed, "party3", 33)
+ns.Characters.Observe(fern.guid, { level = 33 })
+
+mock.now = mock.now + 10
+mock.fire("PLAYER_LEVEL_UP", 34)
+PartyLevel(alder, "party1", 34)
+PartyLevel(briar, "party2", 34)
+PartyLevel(fern, "party4", 33)
+
+mock.now = mock.now + 10
+PartyLevel(alder, "party1", 35)
+PartyLevel(fern, "party4", 34)
+mock.now = mock.now + 3
+PartyLevel(alder, "party1", 36)
+
+mock.now = mock.now + 10
+PartyLevel(alder, "party1", 37)
+ns.Characters.Observe(briar.guid, { level = 35 })
+PartyLevel(briar, "party2", 35)
+mock.fire("PLAYER_LEVEL_UP", 35)
+
+mock.now = mock.now + 10
+PartyLevel(alder, "party1", 38)
+mock.now = mock.now + 1
+PartyLevel(briar, "party2", 36)
+mock.now = mock.now + 1
+PartyLevel(fern, "party4", 35)
+
+mock.now = mock.now + 10
+PartyLevel(alder, "party1", 39)
+PartyLevel(briar, "party2", 37)
+PartyLevel(alder, "party1", 40)
+
+mock.now = mock.now + 10
+mock.subZone = ""
+PartyLevel(alder, "party1", 41)
+mock.subZone = "Willow Farm"
+PartyLevel(briar, "party2", 38)
+mock.subZone = "East Grove"
+PartyLevel(fern, "party4", 36)
+
+local function ReadLevels()
+    for _, entry in ipairs(ns.Timeline.For(alder.guid)) do
+        if entry.session == outing then return Words.For(entry, alder.guid) end
+    end
+end
+local partyStory = ReadLevels()
+Eq(partyStory.passage, "Alder, Briar and I reached level 33 together in Willow Farm.",
+    "the same level is shared across both event orders and includes the uninked party member")
+Eq(partyStory.details[1], "Alder, Briar and I reached level 34 together in Willow Farm.",
+    "a later repeat signal for Fern's already recorded level adds no claim")
+Eq(partyStory.details[2], "Alder reached level 35 and Fern reached level 34 at about the same time in Willow Farm.",
+    "a closely observed party-only milestone gives each person their own level")
+Eq(partyStory.details[3], "Alder reached level 36 in Willow Farm.", "a later rise stands on its own")
+Eq(partyStory.details[4], "I reached level 35 in Willow Farm as Alder reached level 37 and Briar reached level 35.",
+    "a same-second party signal corroborates an earlier reading and each number remains attributed")
+Eq(partyStory.details[5], "Alder reached level 38 and Briar reached level 36 at about the same time in Willow Farm.",
+    "an adjacent observation cannot extend the window to a third event")
+Eq(partyStory.details[6], "Alder reached level 39 in Willow Farm.", "multiple rises by one actor in a second are ambiguous")
+Eq(partyStory.details[7], "Alder reached level 40 in Willow Farm.", "each ambiguous rise retains its own level")
+Eq(partyStory.details[8], "Alder reached level 41 and Briar reached level 38 at about the same time in Elwynn Forest.",
+    "a broad location cannot join two otherwise incompatible landmarks")
+Eq(#partyStory.details, 8, "the selected person's account does not report an unrelated standalone level-up")
+ns.UI.ShowJournal(alder.guid, "people")
+Check(VisibleAccount(partyStory.passage), "the shared milestone appears in the mocked Together Diary")
+ns.Characters.Forget(briar.guid)
+Eq(ReadLevels().passage, "Alder and I reached level 33 together in Willow Farm.",
+    "forgetting a third party removes their contribution from the rendered story")

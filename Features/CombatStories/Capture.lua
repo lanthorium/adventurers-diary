@@ -1,0 +1,339 @@
+-- Encounters start and end at the same client boundaries as the feature
+-- that supplies the fight map. Allocate an identity only if something
+-- attributable needs it. Delayed producers keep the original fight object.
+local _, ns = ...
+local Stories, Journey = ns.CombatStories, ns.Journey
+local active, last
+local road, seen, partyRoad = {}, {}, {}
+local aftermath = setmetatable({}, { __mode = "k" })
+local DEATH_GRACE = 2
+local LINGER = 12
+local RETURN_WINDOW, REACH, LEAVE = 120, 18, 35
+local POINTS = { "target", "focus", "mouseover" }
+local NO_PARTY = {}
+
+local function Clock()
+    return GetTime and GetTime() or ns.Now()
+end
+
+local function Live()
+    return not ns.dbReadOnly and Journey.Kept() or nil
+end
+
+local function Place(where)
+    return where.instanceID and "instance:" .. where.instanceID
+        or where.mapID and (ns.ZoneOf(where.mapID) or where.mapID)
+end
+
+function Stories.Current()
+    if active and active.journey == Live() then
+        local here = Place(ns.Where())
+        if here and active.place == here then return active end
+    end
+end
+
+function Stories.Reference(fight)
+    if not fight or fight.journey ~= Live() or fight.discarded then return end
+    if not fight.saved then fight.saved = Stories.Store(fight) end
+    return fight.saved.diaryRecordID
+end
+
+function Stories.DeathEncounterID()
+    local fight = Stories.Current()
+    if not fight and last and last.result == "unknown" and last.journey == Live()
+        and Clock() - last.closedAt <= DEATH_GRACE and last.place == Place(ns.Where()) then
+        fight = last
+    end
+    return Stories.Reference(fight)
+end
+
+local function New(j, where)
+    return { journey = j, where = where, place = Place(where), started = ns.Now(), forgotten = {}, kills = {} }
+end
+
+local function Close(fight, at, outcome)
+    fight.ended, fight.closedAt, fight.result = at, Clock(), outcome
+    if fight.saved then
+        fight.saved.ended, fight.saved.result = at, outcome
+        Journey.Touch()
+    end
+    if active == fight then
+        active, last = nil, fight
+    elseif last == nil or last == fight then
+        last = fight
+    end
+end
+
+ns.On("PLAYER_REGEN_DISABLED", function()
+    if active or not Live() or ns.Duelling() or ns.Feigning("player")
+        or ns.Plain(UnitIsDeadOrGhost("player")) ~= false then return end
+    active, last = New(Live(), ns.Where()), nil
+end)
+
+ns.On("PLAYER_REGEN_ENABLED", function()
+    local fight = Stories.Current()
+    if fight then
+        local alive = ns.Plain(UnitIsDeadOrGhost("player")) == false
+        Close(fight, ns.Now(), alive and "left" or "unknown")
+    elseif active then
+        active.discarded, active = true, nil
+    end
+end)
+
+ns.On("SD_YOU_DIED", function(_, death)
+    local fight = Stories.Current() or last
+    local history = death.record
+    if fight and history and fight.journey == Live() and fight.place == Place(death.where) then
+        if history.encounterID and fight.saved and history.encounterID == fight.saved.diaryRecordID then
+            Close(fight, death.time, "died")
+        end
+        if next(fight.kills) and (not fight.ended or death.time - fight.ended <= LINGER) then
+            aftermath[death] = fight
+        end
+    elseif active then
+        active.discarded, active = true, nil
+    end
+end)
+
+ns.On("PLAYER_DEAD", function()
+    if not ns.InBattleground() or ns.Feigning("player") then return end
+    local fight, at = Stories.Current() or last, ns.Now()
+    ns.After(0, function()
+        if fight and not fight.discarded and fight.saved and fight.journey == Live()
+            and (fight == active or (fight == last and fight.result == "unknown" and at - fight.ended <= DEATH_GRACE)) then
+            Close(fight, at, "died")
+        end
+    end)
+end)
+
+ns.On("PARTY_KILL", function(_, actor, victim)
+    local fight = Stories.Current()
+    victim, actor = ns.Plain(victim), ns.SafeGUID(actor)
+    if not fight or not actor or (actor ~= ns.ownGUID and not ns.Roster.Has(actor)) or not ns.NpcID(victim) then return end
+    if not fight.kills[victim] and (fight.killCount or 0) < 32 then
+        fight.kills[victim] = ns.Now()
+        fight.killCount = (fight.killCount or 0) + 1
+    end
+end)
+
+ns.On("SD_DEATH_RECAP", function(_, death, killer)
+    local fight, record = aftermath[death], death.record
+    aftermath[death] = nil
+    if not fight or not record or not killer.periodic or type(killer.fatalAt) ~= "number" then return end
+    local killed = fight.kills[killer.sourceGUID]
+    if not killed or killed + 1 > killer.fatalAt or death.time - killed > LINGER
+        or (record.encounterID and record.encounterID ~= Stories.Reference(fight)) then return end
+    local id = Stories.Reference(fight)
+    if not id then return end
+    Close(fight, death.time, "died")
+    record.encounterID, record.periodicAfterKill = id, true
+    Journey.Touch()
+end)
+
+local function Near(x, y, point, radius)
+    return (x - point.x)^2 + (y - point.y)^2 <= radius^2
+end
+
+local function Point(token)
+    if not UnitPosition or not UnitIsVisible or ns.Plain(UnitIsVisible(token)) ~= true
+        or ns.Plain(UnitCanAttack("player", token)) ~= false then return end
+    local guid = ns.SafeGUID(UnitGUID(token))
+    if not guid or guid == ns.ownGUID then return end
+    local y, x, _, world = UnitPosition(token)
+    x, y, world = ns.Plain(x), ns.Plain(y), ns.Plain(world)
+    if type(x) == "number" and type(y) == "number" and type(world) == "number" then
+        return guid, x, y, world
+    end
+end
+
+local function Party()
+    if IsInGroup and ns.Plain(IsInGroup()) == true and IsInRaid and ns.Plain(IsInRaid()) == false then
+        return ns.Units.Group()
+    end
+    return NO_PARTY
+end
+
+local function PartyAllowed(guid)
+    return not ns.AutoAdd.Declined(guid) and not (C_FriendList and C_FriendList.IsIgnoredByGuid
+        and ns.Plain(C_FriendList.IsIgnoredByGuid(guid)) == true)
+end
+
+local function SampleParty(sample)
+    local units = Party()
+    if units == NO_PARTY then
+        if next(partyRoad) then partyRoad = {} end
+        return
+    end
+    local current = {}
+    for _, unit in ipairs(units) do
+        local guid, x, y, world = Point(unit)
+        if guid and world == sample.inst and PartyAllowed(guid) then
+            local last = partyRoad[guid]
+            if last and (last.world ~= world or last.mapID ~= sample.mapID or sample.t - last.at > RETURN_WINDOW) then
+                last = nil
+            end
+            local close = Near(sample.wx, sample.wy, { x = x, y = y }, REACH)
+            if close then
+                local returned = last and last.returned
+                if last and last.awayAt and sample.t > last.awayAt
+                    and Near(x, y, last, REACH) and Near(sample.wx, sample.wy, last, REACH) then
+                    returned = { t = sample.t, x = x, y = y, subZone = sample.subZone,
+                        firstAt = last.at, awayAt = last.awayAt }
+                end
+                if returned and sample.t - returned.t > 15 then returned = nil end
+                current[guid] = { at = sample.t, x = x, y = y, world = world, mapID = sample.mapID,
+                    returned = returned }
+            elseif last then
+                -- A visible companion still at the original place establishes
+                -- separation. An unreadable party token cannot do so.
+                if sample.t > last.at and Near(x, y, last, REACH)
+                    and not Near(sample.wx, sample.wy, last, LEAVE)
+                    and not Near(sample.wx, sample.wy, { x = x, y = y }, LEAVE) then
+                    last.awayAt, last.returned = last.awayAt or sample.t, nil
+                end
+                current[guid] = last
+            end
+        end
+    end
+    partyRoad = current
+end
+
+-- A return needs three readings: beside this person, away from them,
+-- beside the same person at the original place. Coordinates are transient.
+ns.On("SD_ROAD_SAMPLE", function(_, journey, sample, replayed)
+    if type(sample.wx) ~= "number" or type(sample.wy) ~= "number" then return end
+    if replayed then
+        partyRoad = {}
+    elseif journey == Live() then
+        SampleParty(sample)
+    end
+    for guid, point in pairs(road) do
+        if point.world ~= sample.inst or sample.t - point.at > RETURN_WINDOW then
+            road[guid] = nil
+        elseif not Near(sample.wx, sample.wy, point, LEAVE) then
+            point.left = true
+        end
+    end
+    for _, token in ipairs(POINTS) do
+        local guid, x, y, world = Point(token)
+        if guid and world == sample.inst and Near(sample.wx, sample.wy, { x = x, y = y }, REACH) then
+            local point = road[guid]
+            if point and point.left and Near(x, y, point, REACH)
+                and Near(sample.wx, sample.wy, point, REACH) then
+                seen[guid] = { at = sample.t, x = x, y = y, world = world }
+            end
+            road[guid] = { at = sample.t, x = x, y = y, world = world }
+        end
+    end
+    for guid, point in pairs(seen) do
+        if point.world ~= sample.inst or sample.t - point.at > 15 then seen[guid] = nil end
+    end
+end)
+
+ns.On("SD_OWN_QUEST_HAND_IN_RECORDED", function(_, journey, quest)
+    if journey ~= Live() or not quest.mapID or not next(partyRoad) then return end
+    local x, y, world = ns.WorldWhere()
+    if type(x) ~= "number" or type(y) ~= "number" then return end
+    for _, unit in ipairs(Party()) do
+        local guid, px, py, partyWorld = Point(unit)
+        local state = guid and partyRoad[guid]
+        local result = state and state.returned
+        if result and quest.t > result.t and quest.t - result.t <= 15 and state.mapID == quest.mapID
+            and state.world == world and partyWorld == world and Near(x, y, result, REACH)
+            and Near(x, y, { x = px, y = py }, REACH) and PartyAllowed(guid) and ns.Characters.ObserveUnit(unit) then
+            state.returned = nil
+            ns.ChapterEvidence.Append(journey, { kind = "questRegroup", guid = guid, me = ns.ownGUID,
+                t = quest.t, questID = quest.questID, cycle = quest.cycle,
+                firstAt = result.firstAt, awayAt = result.awayAt, returnedAt = result.t },
+                { mapID = quest.mapID, subZone = result.subZone })
+        end
+    end
+end)
+
+local function Returned(guid, at)
+    local point = seen[guid]
+    if not point or at < point.at or at - point.at > 15 then return end
+    local x, y, world = ns.WorldWhere()
+    if world == point.world and type(x) == "number" and type(y) == "number" and Near(x, y, point, REACH) then
+        seen[guid] = nil
+        return true
+    end
+end
+
+-- Nil actor or recipient denotes the diary owner. Never retain the owner's
+-- GUID again inside its own saved record.
+function Stories.Aid(fight, facts)
+    if not fight or fight.journey ~= Live() or fight.discarded then return end
+    local kept = {}
+    for _, fact in ipairs(facts) do
+        if not ((fact.actor and fight.forgotten[fact.actor]) or (fact.recipient and fight.forgotten[fact.recipient])) then
+            if not fact.actor and fact.recipient and not fact.returned then
+                fact.returned = Returned(fact.recipient, fact.at or fight.started)
+            end
+            kept[#kept + 1] = fact
+        end
+    end
+    local id = #kept > 0 and Stories.Reference(fight)
+    if not id then return end
+    Stories.AddAid(fight.saved, kept)
+    for _, fact in ipairs(kept) do
+        if not fact.actor and fact.recipient and (fact.returned or fact.recipientFell or fact.substantial
+            or (not fact.grouped and fact.action == "kill") or fight.result == "died") then
+            ns.Interactions.Add(fact.recipient, "combat_aid_given", { time = fact.at or fight.ended or ns.Now(),
+                where = fight.where, session = false, context = {
+                    encounter = id, action = fact.action, name = fact.name, rank = fact.rank,
+                    returned = fact.returned, spellID = fact.spellID, grouped = fact.grouped, recipientFell = fact.recipientFell,
+                    substantial = fact.substantial,
+                } })
+        end
+    end
+end
+
+function Stories.Bandage(record)
+    local j, guid = Live(), record.patient
+    if not (j and guid) then return end
+    local fight = Stories.Current()
+    record.returnedToPatient = Returned(guid, record.t)
+    if not fight and record.returnedToPatient then
+        fight = New(j, ns.Where())
+        fight.ended = record.t
+    end
+    record.encounter = Stories.Reference(fight)
+end
+
+ns.On("SD_ROAD_PAUSE", function(_, reason)
+    partyRoad = {}
+    if reason ~= "in combat" then road, seen = {}, {} end
+end)
+
+ns.On("SD_GROUP_LEFT", function(_, guid) partyRoad[guid] = nil end)
+ns.On("GROUP_ROSTER_UPDATE", function()
+    if not next(partyRoad) then return end
+    local current = {}
+    for _, unit in ipairs(Party()) do
+        local guid = ns.PlayerGUIDFromUnit(unit)
+        if guid then current[guid] = partyRoad[guid] end
+    end
+    partyRoad = current
+end)
+
+local function Clear()
+    if active then active.discarded = true end
+    if last then last.discarded = true end
+    active, last, road, seen, partyRoad = nil, nil, {}, {}, {}
+    aftermath = setmetatable({}, { __mode = "k" })
+end
+
+ns.On("PLAYER_LEAVING_WORLD", Clear)
+ns.On("PLAYER_ENTERING_WORLD", Clear)
+ns.On("SD_DUEL_STARTED", Clear)
+ns.On("SD_DIARY_CHANGED", Clear)
+ns.On("SD_SETTING_CHANGED", function(_, key)
+    if key == "keepRoute" then Clear() end
+end)
+ns.RegisterStore("combat evidence in progress", function(guid)
+    if not guid then Clear(); return end
+    road[guid], seen[guid], partyRoad[guid] = nil, nil, nil
+    if active then active.forgotten[guid] = true end
+    if last then last.forgotten[guid] = true end
+end)

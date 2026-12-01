@@ -29,7 +29,7 @@ local SKILLS = {
 -- The last reading, { [skillLine] = { rank, max, name } }; nil while there
 -- is none since the diary last watched.
 local skills
-local skillsDue = false
+local skillsDue, settled
 
 local function Level()
     local level = ns.Plain(UnitLevel("player"))
@@ -43,17 +43,18 @@ local function Professions()
     local list = {}
     -- pairs: an empty slot (no second profession, no fishing) is a nil.
     for _, index in pairs({ GetProfessions() }) do
+        index = ns.Plain(index)
+        if type(index) ~= "number" or index <= 0 then return nil end
         local name, _, rank, max, _, _, line = GetProfessionInfo(index)
         name, rank, max, line = ns.Plain(name), ns.Plain(rank), ns.Plain(max), ns.Plain(line)
-        if type(line) == "number" and type(rank) == "number" and type(max) == "number" then
-            list[line] = { rank = rank, max = max, name = type(name) == "string" and name ~= "" and name or nil }
-        end
+        if type(line) ~= "number" or type(rank) ~= "number" or type(max) ~= "number" then return nil end
+        list[line] = { rank = rank, max = max, name = type(name) == "string" and name ~= "" and name or nil }
     end
     return list
 end
 
 local function ReadSkills()
-    skillsDue = false
+    skillsDue = nil
     local j = ns.Journey.Kept()
     local now = j and Professions()
     if not now then
@@ -65,7 +66,12 @@ local function ReadSkills()
             if ProfessionCaps.IsCap(skills[line], s) then
                 local cap = ProfessionCaps.Add(j, { t = ns.Now(), level = Level(), skillLine = line, name = s.name,
                     rank = s.rank })
-                if cap then ns.Debug("profession cap: %s %d", tostring(cap.name), cap.rank) end
+                if cap then
+                    ns.Debug("profession cap: %s %d", tostring(cap.name), cap.rank)
+                    ProfessionCaps.FinalizeMastery(j, cap, s)
+                end
+            else
+                ProfessionCaps.RecordLimit(j, line, skills[line], s, ns.Now())
             end
         end
     end
@@ -73,11 +79,18 @@ local function ReadSkills()
 end
 
 local function SkillsChanged()
-    if skillsDue then return end
-    skillsDue = true
-    ns.After(SKILLS.settle, ReadSkills)
+    if not settled or skillsDue then return end
+    local reading = {}
+    skillsDue = reading
+    ns.After(SKILLS.settle, function()
+        if skillsDue == reading then ReadSkills() end
+    end)
 end
 
 ns.On("SKILL_LINES_CHANGED", SkillsChanged)
 ns.On("CHAT_MSG_SKILL", SkillsChanged)
-ns.On("SD_WORLD_SETTLED", function() ReadSkills() end)
+ns.On("SD_WORLD_SETTLED", function() settled = true; ReadSkills() end)
+ns.On("PLAYER_LEAVING_WORLD", function() skills, skillsDue, settled = nil, nil, nil end)
+ns.On("SD_SETTING_CHANGED", function(_, key)
+    if key == "keepRoute" then skills, skillsDue = nil, nil end
+end)

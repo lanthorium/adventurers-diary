@@ -117,8 +117,8 @@ local function ReportDB()
     ns.Print("schema v%d, saved data %s this load", ns.db.schema,
         ns.dbRestored and "|cff40c040restored|r" or "|cffc04040not restored|r")
     ns.Print("characters %d, diary %d, sessions %d, instances %d",
-        Count(ns.db.characters), ns.Diary.Count(),
-        Count(ns.db.sessions), Count(ns.db.instances))
+        Count(ns.history.characters), ns.Diary.Count(),
+        Count(ns.history.sessions), Count(ns.history.instances))
     local rows, characters = ns.Interactions.Totals()
     ns.Print("interactions %d row(s) across %d character(s), kept %d days",
         rows, characters, ns.BufferDays())
@@ -188,7 +188,7 @@ end
 
 local function ReportCharacters()
     local n = 0
-    for guid in pairs(ns.db.characters) do
+    for guid in pairs(ns.history.characters) do
         n = n + 1
         if n <= 20 then
             DEFAULT_CHAT_FRAME:AddMessage(("   %-22s %s%s"):format(
@@ -215,7 +215,7 @@ local function ShowToast(rest)
         ns.Print("|cffffffff%s|r is not in the diary.", ns.Characters.FullName(guid) or guid)
         return
     end
-    guid = guid or next(ns.db.diary)
+    guid = guid or next(ns.history.diary)
     if not guid then
         ns.Print("the diary is empty: add someone first.")
         return
@@ -271,10 +271,29 @@ local function CommandSessions(text)
         #list > 10 and " (newest 10 shown)" or "")
 end
 
+-- Capture metadata to keep alongside a baseline or candidate screenshot.
+-- The source revision comes from the test checkout, beyond the addon's TOC.
+local function ReportRendering(revision)
+    local version, build, _, interface = GetBuildInfo()
+    local width, height
+    if GetPhysicalScreenSize then width, height = GetPhysicalScreenSize() end
+    local book = ns.UI.Journal.journal
+    local tour = ns.UI.Tour and ns.UI.Tour.host
+    ns.Print("client %s build %s, interface %s, addon %s, revision %s", version, build, tostring(interface),
+        ns.version, revision and revision ~= "" and revision or "(pass the checkout hash)")
+    ns.Print("physical %sx%s, client locale %s, diary locale %s", tostring(width), tostring(height),
+        GetLocale(), ns.Locale.id)
+    ns.Print("effective scale UIParent %g, diary %s, tour %s; requested diary size %s%%, flat paper %s",
+        UIParent:GetEffectiveScale(), book and book:IsVisible() and tostring(book:GetEffectiveScale()) or "closed",
+        tour and tour:IsVisible() and tostring(tour:GetEffectiveScale()) or "closed",
+        tostring(ns.Setting("diaryScale")), tostring(ns.Setting("flatSheets")))
+end
+
 local Register = ns.Slash.Register
 local DEV = { dev = true }
 
 Register("env", ReportEnvironment, "client build, interface version and API probe", DEV)
+Register("renderenv", ReportRendering, "capture settings for a screenshot: /sd renderenv <revision>", DEV)
 Register("who", ReportWho, "what every name API returns for the units around you (NAM-1)", DEV)
 Register("observe", ReportObserve, "store your target or mouseover and show the record", DEV)
 Register("chars", ReportCharacters, "list observed characters", DEV)

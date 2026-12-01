@@ -1,13 +1,10 @@
 -- Settings: Interface (UI/Settings/Page.lua lists the sections; the
 -- controls are UI/Settings/Kit.lua's): tooltips, the minimap button, how
 -- the book looks and how large, the hints on the pages and the one after a major update.
--- Its subpages are Toasts.lua, Shortcuts.lua, Dungeons.lua and Language.lua
--- beside it,
--- always listed under it.
 
 local addonName, ns = ...
 
-local L, Fmt = ns.L, ns.Fmt
+local L = ns.L
 
 local Style = ns.Style
 local FONT = Style.FONT
@@ -40,13 +37,23 @@ local function BuildInterface(pane, c)
     page.diaryScale = Kit.Slider(c, L["Diary Size"], "diaryScale", SIZE,
         function() ns.UI.Scale.Apply() end,
         L["On a smaller screen, the diary grows only as large as fits. Applies to every character."])
+    page.largeStoryText = Switch(c, L["Larger text in Your Diary"], "largeStoryText", nil, nil,
+        L["Enlarges the story text. Applies to every character."])
     page.bookStack = Switch(c, L["Simulate Page Turns"], "bookStack", nil,
         function() ns.UI.Journal.TurnStack() end,
         L["New Diary entries add pages, and the book turns to the new page."])
     page.flatSheets = Switch(c, L["Flat paper only"], "flatSheets", nil, nil,
         L["No folds or bends on the sheets, and a person’s name sits straight on their page."])
     page.revealMap = Switch(c, L["Use fully discovered map for map sheets"], "revealMap", nil, nil,
-        nil)
+        L["Outdoor outings can show the terrain beneath your road."])
+    local cartography = ns.UI.Cartography
+    if cartography.Client.HasArtwork() then
+        local review = Style.Link(pane, FONT.body, cartography.Review.Open)
+        review:SetText(L["Review map artwork"])
+        review.group = c.group
+        c:Place(review, 18, INDENT)
+        review:Show()
+    end
 
     -- HNT-10: the hints on the pages (Core/Hints.lua). About the person at
     -- the keyboard, not the character, so an account setting, and it says so.
@@ -73,7 +80,7 @@ local function BuildInterface(pane, c)
 end
 
 SettingsUI.RegisterSection("interface", { order = 20, label = L["Interface"],
-    build = BuildInterface })
+    build = BuildInterface, scroll = true })
 
 -- The saved grain, as soon as the saved settings are there (Core/Events.lua
 -- loads first, so its handler has run) and before anything is built with it.

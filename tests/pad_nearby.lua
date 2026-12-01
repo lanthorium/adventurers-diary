@@ -54,6 +54,28 @@ Section("with the mouse nothing changes")
 
 Check(not Pad.Input.Active(), "the pad in hand with the mouse")
 Eq(J.Nearby.Day(), today, "setup: today not shown first")
+do
+    local days = NP.days.recorded.points[1].args
+    local title = NP.heading.recorded.points[1].args
+    local right = NP.right.recorded.points[1].args
+    local rows = NP.table.recorded.points[1].args
+    Check(title[1] >= 42 and -title[2] >= 28 and days[1] >= 40,
+        "Nearby title and days crowd the outer parchment")
+    Check(days[1] + NP.days:GetWidth() <= 348, "the days' scrollbar crowds the binding")
+    Check(-days[2] + NP.days:GetHeight() <= 536, "the day list reaches the foot of the parchment")
+    Check(right[1] >= 400 and right[1] + NP.table:GetWidth() <= 852,
+        "the sightings table reaches the binding or the outside edge")
+    Check(-right[2] - rows[2] + NP.table:GetHeight() <= 536, "the sightings table reaches the foot of the parchment")
+
+    local measure = NP.hint.GetStringHeight
+    NP.hint.GetStringHeight = function() return 42 end
+    ns.UI.RefreshNearbyPage()
+    local wrappedTop = -NP.days.recorded.points[1].args[2]
+    Check(wrappedTop > -NP.hint.recorded.points[1].args[2] + 42, "the day list overlaps a wrapped hint")
+    Check(wrappedTop + NP.days:GetHeight() <= 536, "a wrapped hint pushes the day list past the page foot")
+    NP.hint.GetStringHeight = measure
+    ns.UI.RefreshNearbyPage()
+end
 
 --------------------------------------------------------------------------
 Section("the pad in hand: the days, landing on one shows nothing")

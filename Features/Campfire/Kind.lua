@@ -31,20 +31,16 @@ ns.Campfire = Campfire
 -- The People row
 --------------------------------------------------------------------------
 
--- A campfire sat by together (Capture.lua): always a line, one a sitting,
--- however many minutes it was renewed. Within arm's reach, so a live row
--- is also "last seen"; offered by the picker as "sat by a campfire
--- together".
---
--- Its line: "You and Bram sat by a campfire together in The Barrens", the
--- user's own words (14 Oct), the place "Subzone, Zone" as everywhere; the
--- zone alone where the client gave no subzone, or one with the zone's own
--- name. Its icon: Basic Campfire's own spell icon.
+-- Two overlapping countdowns do not establish the same fire. New rows
+-- require a visible player; older rows can attest only to overlapping
+-- campfire activity.
 ns.Rows.Register("campfire", {
     proximity = true,
     plate = 6,
     moment = function() return true end,
-    reason = L["sat by a campfire together"],
+    reason = function(row)
+        return row.context and row.context.nearby and L["nearby during a campfire stop"] or L["campfire stop"]
+    end,
     text = function(row, guid, unplaced)
         local TT = ns.UI.TimelineText
         local them = guid and ns.Characters.Name(guid)
@@ -55,16 +51,14 @@ ns.Rows.Register("campfire", {
         -- the zone after it, "in Lushwater Oasis, The Barrens".
         local zone = not unplaced and (subZone and ns.ZoneIn(nil, subZone) or TT.Place(row)) or nil
         local within = zone and subZone and row.zone or nil
-        if them and within then
-            return ns.UI.Format.You(row.me,
-                Fmt(L["{You} and %1$s sat by a campfire together %2$s, %3$s##zone"], them, zone, within))
-        elseif them then
-            return ns.UI.Format.You(row.me, zone and Fmt(L["{You} and %1$s sat by a campfire together %2$s##zone"], them, zone)
-                or Fmt(L["{You} and %s sat by a campfire together"], them))
-        elseif within then
-            return Fmt(L["Sat by a campfire together %1$s, %2$s##zone"], zone, within)
+        local place = within and Fmt(L["%1$s, %2$s"], zone, within) or zone
+        if them and row.context and row.context.nearby then
+            return ns.UI.Format.You(row.me, place
+                and Fmt(L["{You} paused at a campfire %1$s with %2$s nearby##zone"], place, them)
+                or Fmt(L["{You} paused at a campfire with %s nearby"], them))
         end
-        return zone and Fmt(L["Sat by a campfire together %s##zone"], zone) or L["Sat by a campfire together"]
+        return ns.UI.Format.You(row.me, place and Fmt(L["{You} paused at a campfire %s##zone"], place)
+            or L["{You} paused at a campfire"])
     end,
     icon = "campfire",
 })

@@ -92,7 +92,7 @@ local SLIP = {
     gap = 16, glyph = 16, glyphGap = 5, shadow = 6,
     right = -70,            -- in from the book's right edge
 }
-local KEYS = { size = 20, out = 14, down = 36 }  -- LB / RB beside the ribbons
+local KEYS = { size = 20, out = 14 }  -- LB / RB beside the book's tabs
 -- A thing of paper's active state (the user, 7 Nov 2026: a red outline, a
 -- slight red drop shadow, its heading red): the line `gap` px outside its
 -- edges, `width` px of rubric at `alpha`; the shadow a crisp red copy of
@@ -492,11 +492,20 @@ local function QuadOn(texture, frame, pts)
     return ok
 end
 
+-- Quads and pen strokes are measured in their anchor's coordinates, but
+-- their frames may belong to the unscaled journal host.
+local function MatchAnchorScale(frame, anchor)
+    local measured = anchor.GetEffectiveScale and anchor or anchor:GetParent()
+    local scale = measured:GetEffectiveScale() / frame:GetParent():GetEffectiveScale()
+    if frame:GetScale() ~= scale then frame:SetScale(scale) end
+end
+
 local function DrawOutline(host, o, spec)
     local anchor, corners = spec.anchor, spec.corners
     local level = spec.level or (anchor:GetFrameLevel() + 1)
     local sh = OUTLINE.shadow
     for _, f in ipairs({ o.line, o.shadow }) do
+        MatchAnchorScale(f, anchor)
         f:ClearAllPoints()
         f:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
     end
@@ -594,6 +603,7 @@ function Look.Mark(host, item, drawn)
         local d = math.max(frame:GetWidth() or 0, frame:GetHeight() or 0) + 2 * RING.pad
         local pen = p.pen
         pen:SetParent(item.clip or host)
+        MatchAnchorScale(pen, frame)
         pen:SetFrameLevel(math.max(host:GetFrameLevel() + 40, (frame:GetFrameLevel() or 0) + 3))
         pen:ClearAllPoints()
         pen:SetPoint("TOPLEFT", frame, "CENTER", -d / 2, d / 2)
@@ -623,6 +633,7 @@ function Look.Mark(host, item, drawn)
 
         local pen = p.pen
         pen:SetParent(item.clip or host)
+        MatchAnchorScale(pen, anchor)
         pen:SetFrameLevel(math.max(host:GetFrameLevel() + 40, item.level or 0))
         pen:ClearAllPoints()
         pen:SetPoint("TOPLEFT", anchor, "TOPLEFT", x - padL, -y + padY)
@@ -633,6 +644,11 @@ function Look.Mark(host, item, drawn)
     end
 
     -- Where it is: its subheading a rubric, the rule after it fading red.
+    local overlayParent = item.clip or host
+    if p.over:GetParent() ~= overlayParent then
+        p.over:SetParent(overlayParent)
+        p.over:SetFrameLevel(host:GetFrameLevel() + 40)
+    end
     local any = false
     local subhead = item.subhead or (frame and frame.group)
     if IsWords(subhead) then
@@ -823,9 +839,9 @@ local function RibbonKeys(host, e)
     if p.keys.id ~= id or p.keys.beside ~= e.beside then
         for _, g in ipairs(p.keys.made or {}) do g:Hide() end
         local a = Glyph(p.keys, keys[1], KEYS.size, false)
-        a:SetPoint("CENTER", e.beside[1], "TOPLEFT", -KEYS.out, -KEYS.down)
+        a:SetPoint("CENTER", e.beside[1], "LEFT", -KEYS.out, 0)
         local b = Glyph(p.keys, keys[2] or keys[1], KEYS.size, false)
-        b:SetPoint("CENTER", e.beside[2], "TOPRIGHT", KEYS.out, -KEYS.down)
+        b:SetPoint("CENTER", e.beside[2], "RIGHT", KEYS.out, 0)
         p.keys.made, p.keys.id, p.keys.beside = { a, b }, id, e.beside
     end
     p.keys:Show()

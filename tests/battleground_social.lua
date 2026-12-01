@@ -193,6 +193,44 @@ YD.OpenMatch = realOpen
 ns.UI.CloseJournal()
 
 --------------------------------------------------------------------------
+Section("the match opens from a shared story and returns to the same line")
+
+do
+    ns.SetSetting("keepRoute", true)
+    ns.db.journey[SELF.guid] = nil
+    local journal = ns.Journey.Begin(SELF.guid, t0 - 6 * 3600, 30, 1412)
+    journal.segments[1] = { kind = "stop", from = t0 - 6 * 3600, to = t0 - 30, mapID = 1412,
+        x = 0.52, y = 0.48, seconds = 60, levelFrom = 30, levelTo = 30 }
+    ns.UI.ShowJournal(ROMULUS.guid)
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    catcher = Pad.Catcher(_G.SocialDiaryJournalFrame)
+    local match
+    for _, it in ipairs(scope.focus.groups.page.items) do
+        if it.line and it.line.match then match = it; break end
+    end
+    Check(match and scope.focus:Focus(match.key, "page"), "the specialist link can be reached")
+    local pos = TL.pos
+    Press("PAD1")
+    Eq(YD.page.matchId, match.line.match.id, "the specialist page opens on the selected match (view "
+        .. tostring(ns.UI.JournalView()) .. ", state " .. tostring(YD.page.state) .. ", mode "
+        .. tostring(YD.page.mode) .. ")")
+    local back
+    for _, item in ipairs(YD.page.items) do
+        if item.chapterKey == "person-story-return" then back = item; break end
+    end
+    Check(back and back.action, "the page has a visible way back")
+    Press("PAD2")
+    Eq(ns.UI.JournalView(), "people", "back opens the person page")
+    Eq(ns.UI.Journal.selected, ROMULUS.guid, "back returns to the same person")
+    Eq(scope.focus:Current().key, match.key, "back returns focus to the match row")
+    Eq(TL.pos, pos, "back restores the person's reading position")
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = false, false, {}
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+    ns.UI.CloseJournal()
+end
+
+--------------------------------------------------------------------------
 Section("the reunion toast in a match: its words")
 
 local function RT(snap)

@@ -173,6 +173,9 @@ local function Tools(view)
         under = K.Pool("ARTWORK", 0, nil, ink),
         line = K.Pool("ARTWORK", 1, nil, ink),
         marker = K.Pool("ARTWORK", 2, nil, ink),
+        markerBadge = K.Pool("ARTWORK", 3, nil, ink),
+        markerGlyph = K.Pool("ARTWORK", 4, nil, ink),
+        markerIcon = K.Pool("ARTWORK", 4, nil, ink),
         halo = K.Pool("OVERLAY", 0, nil, ink),
         handle = K.Pool("OVERLAY", 1, nil, ink),
         ring = K.Pool("OVERLAY", 2, nil, ink),
@@ -362,6 +365,44 @@ local function Leg(P, pools, ax, ay, bx, by, a, dashed)
     end
 end
 
+local DIRECTION = { up = { 0, -1 }, down = { 0, 1 }, left = { -1, 0 }, right = { 1, 0 } }
+local PORTAL = { entrance = true, exit = true, portal = true }
+
+local function MapMark(P, pools, mark, stock)
+    local x, y, s = mark.sx, mark.sy, PEN.marker
+    if PORTAL[mark.kind] and P.Icon(pools.markerIcon, "dungeon", x, y, s + 1) then
+        P.Dot(pools.marker, x, y, s + 3, stock, 0.85)
+        return
+    end
+    local direction = DIRECTION[mark.kind]
+    if direction then
+        P.Dot(pools.marker, x, y, s + 4, stock, 0.85)
+        local native = P.Badge(pools.markerBadge, x, y, s + 2, false)
+        local r, g, b = Style.MapPinText(false, native)
+        local ink = { r, g, b }
+        local dx, dy = direction[1], direction[2]
+        local ax, ay = x + 3.5 * dx, y + 3.5 * dy
+        if not P.Stroke(pools.markerGlyph, x - 3 * dx, y - 3 * dy, ax, ay, 1.4, ink, 1) then
+            P.Dot(pools.markerGlyph, x, y, 4, ink, 1)
+            return
+        end
+        for _, side in ipairs({ -1, 1 }) do
+            P.Stroke(pools.markerGlyph, ax, ay, x - dy * 2.8 * side, y + dx * 2.8 * side, 1.4, ink, 1)
+        end
+        return
+    end
+    -- Triggers and portals without artwork keep their survey lozenge.
+    P.Lozenge(pools.marker, x, y, s + 3, stock, 0.55)
+    local h = s / 2 * math.sqrt(0.5)
+    local d = s * 0.55
+    local corners = { { x, y - d }, { x + d, y }, { x, y + d }, { x - d, y } }
+    for k = 1, 4 do
+        local a, b = corners[k], corners[k % 4 + 1]
+        P.Stroke(pools.marker, a[1], a[2], b[1], b[2], 1.3, Style.RUBRIC, 0.85)
+    end
+    P.Dot(pools.marker, x, y, h, Style.RUBRIC, 0.85)
+end
+
 -- The way as it stands, its handles, the floor's markers; kept for the
 -- tests as way.drawn = { points, pts, legs, handles, markers, ring, cut }.
 local function Redraw(view)
@@ -374,18 +415,9 @@ local function Redraw(view)
     local gap = pen:Gap()
     local drawn = { points = #points, pts = pts, legs = 0, handles = 0, markers = 0 }
 
-    -- The floor's markers, open lozenges to click.
+    -- These keep the same anchor as the route editor's hit tests.
     for _, m in ipairs(way.markers or {}) do
-        local s = PEN.marker
-        P.Lozenge(pools.marker, m.sx, m.sy, s + 3, stock, 0.55)
-        local h = s / 2 * math.sqrt(0.5)
-        local corners = { { m.sx, m.sy - s / 2 * 1.1 }, { m.sx + s / 2 * 1.1, m.sy }, { m.sx, m.sy + s / 2 * 1.1 },
-            { m.sx - s / 2 * 1.1, m.sy } }
-        for k = 1, 4 do
-            local a, b = corners[k], corners[k % 4 + 1]
-            P.Stroke(pools.marker, a[1], a[2], b[1], b[2], 1.3, Style.RUBRIC, 0.85)
-        end
-        P.Dot(pools.marker, m.sx, m.sy, h, Style.RUBRIC, 0.85)
+        MapMark(P, pools, m, stock)
         drawn.markers = drawn.markers + 1
     end
 

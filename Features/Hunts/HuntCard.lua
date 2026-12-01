@@ -293,7 +293,7 @@ function HuntCard.New(parent)
         if size and size > 0 then text:SetFont(HAND, size, "") end
     end
 
-    function card:SetHunt(chosen, seed, now)
+    function card:SetHunt(chosen, seed, now, atlas)
         local hunt = chosen.hunt
         self.chosen, self.hunt, self.now, self.usual = chosen, hunt, now, chosen.usual
         self.rates = hunt.expected ~= nil
@@ -301,7 +301,7 @@ function HuntCard.New(parent)
         self.step = 0
         -- The heading's words as set on the note: its own copy, for Heading.
         self.nameWords = Hunts.Item(hunt)
-        self:SetNote({ name = self.nameWords, strong = true, seed = seed, turn = HUNT.turn,
+        self:SetNote({ name = self.nameWords, strong = true, seed = seed, turn = HUNT.turn, tack = atlas,
             tip = function()
                 local title, lines = Hunts.CardTip(hunt, now, self.usual)
                 return Style.TipList(title, lines)
@@ -685,8 +685,8 @@ function HuntCard.Preferred(chosen)
 end
 
 -- The icon's tooltip on `owner`: the item's own (by its ID), and under
--- it, in flavour gold, the card's lines (Hunts.CardTip). The item's
--- name alone where there is no ID.
+-- it, in flavour gold, the card's lines (Hunts.CardTip). Without a native
+-- tooltip the hunt supplies the heading.
 function HuntCard.ShowTip(owner, card)
     local hunt = card and card.hunt
     if not hunt then return end
@@ -700,10 +700,9 @@ function HuntCard.ShowTip(owner, card)
             shown = pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. id)
         end
     end
-    if not shown then GameTooltip:SetText(hunt.item or "?") end
     local C = TIP.colour
-    local title, lines = Hunts.CardTip(hunt, card.now, card.usual)
-    GameTooltip:AddLine(title, C[1], C[2], C[3], true)
+    local title, lines = Hunts.CardTip(hunt, card.now, card.usual, shown)
+    if title then GameTooltip:SetText(title) end
     for _, line in ipairs(lines) do GameTooltip:AddLine(line, C[1], C[2], C[3], true) end
     GameTooltip:Show()
 end
@@ -729,7 +728,7 @@ ns.UI.JourneyMargin.Register("hunt", {
     end,
     write = function(card, it, c)
         local hunt = it.hunt.hunt
-        card:SetHunt(it.hunt, c.Seed("hunt", hunt.questID or hunt.item or ""), c.now)
+        card:SetHunt(it.hunt, c.Seed("hunt", hunt.questID or hunt.item or ""), c.now, c.plate.atlas)
     end,
     mark = function(it) return it.hunt.mark end,
     custom = function(it) return "luck", it.hunt.hunt end,
@@ -761,7 +760,7 @@ ns.UI.JourneyMargin.Register("huntCustom", {
     end,
     write = function(card, it, c)
         local hunt = it.hunt.hunt
-        card:SetHunt(it.hunt, c.Seed("hunt", hunt.t or hunt.item), c.now)
+        card:SetHunt(it.hunt, c.Seed("hunt", hunt.t or hunt.item), c.now, c.plate.atlas)
     end,
     mark = function(it) return it.hunt.mark end,
     custom = function(it) return "luck", it.hunt.hunt end,

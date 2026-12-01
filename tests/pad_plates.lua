@@ -87,7 +87,7 @@ Eq(At().plate, 1, "the pad not on the first plate")
 Eq(page.mode, "plates", "crossing changed the page")
 
 --------------------------------------------------------------------------
-Section("every plate and shown note is found, keyed once, with a centre")
+Section("every plate and shown note is found with a centre")
 
 local plates, notes, keys = 0, 0, {}
 for _, item in ipairs(Items("page")) do
@@ -95,7 +95,11 @@ for _, item in ipairs(Items("page")) do
     keys[item.key] = true
     local x, y = item.center()
     Check(type(x) == "number" and type(y) == "number", "no centre: " .. item.key)
-    if item.plate then plates = plates + 1 else notes = notes + 1 end
+    if item.plate then
+        plates = plates + 1
+    elseif item.note then
+        notes = notes + 1
+    end
 end
 local shownPlates, shownNotes = 0, 0
 for i = 1, page.layout do
@@ -110,6 +114,11 @@ end
 Eq(plates, shownPlates, "the plates found")
 Eq(notes, shownNotes, "the notes found")
 Check(notes > 0, "setup: notes on the page")
+Check(not keys["route-map"], "the Map bookmark stays out of the album's spatial group")
+Check(Scope().focus:Focus("route-map", "left"), "the left Map bookmark can take focus")
+Press("PADDRIGHT")
+Eq(At().group, "page", "Right from the Map bookmark enters the facing album")
+Eq(At().plate, 1, "the first plate is still the entry point")
 
 --------------------------------------------------------------------------
 Section("the active state: a red outline, a red shadow, the heading red")
@@ -119,6 +128,13 @@ local parts = Look.parts[book]
 Check(parts and parts.outline, "no outline made")
 local o = parts.outline
 Check(o.line:IsShown() and o.shadow:IsShown(), "the outline or its shadow not shown")
+-- The mock does not compute effective frame scale from its ancestors.
+local albumScale = page.right:GetScale()
+page.right.effectiveScale = book:GetEffectiveScale() * albumScale
+Pad.Refresh()
+Eq(o.line:GetScale(), albumScale, "the controller outline follows the album scale")
+Eq(o.shadow:GetScale(), albumScale, "the controller shadow follows the album scale")
+page.right.effectiveScale = nil
 Check(Red(plate1.heading), "the plate's heading not red")
 Check((plate1.heading:GetShadowOffset()) ~= 1, "the plate's heading made bold")
 Check(not parts.pen:IsShown(), "a pen box drawn round a plate")
@@ -158,17 +174,20 @@ while #queue > 0 do
     for _, dir in ipairs({ "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" }) do
         Scope().focus:Set(from)
         Press(dir)
-        if not reached[At().key] then
+        if At().group == "page" and not reached[At().key] then
             reached[At().key] = true
             queue[#queue + 1] = At()
         end
     end
 end
 for _, item in ipairs(Items("page")) do Check(reached[item.key], "never reached: " .. item.key) end
+-- The walk above also tried the crossing out of this page. Resume the
+-- original crossing from the rubric for the Back checks below.
+Scope().focus:Remember("left", "rubric")
 
 -- On a note: its heading red, the plate's given back.
 local note
-for _, item in ipairs(Items("page")) do if not item.plate then note = item break end end
+for _, item in ipairs(Items("page")) do if item.note then note = item break end end
 Scope().focus:Set(Items("page")[1])
 Scope().focus:Set(note)
 Check(not Red(plate1.heading), "the plate's heading kept its red")
@@ -177,6 +196,29 @@ Check(o.line:IsShown(), "no outline on the note")
 Check(o.shadow:GetFrameLevel() < note.frame:GetFrameLevel(), "the note's shadow over it")
 if note.person then Eq(Legend().PAD1, "Go to their page", "A's prompt on a person's note") end
 Check(Legend().PAD3 == nil, "X on a note")
+
+-- The mouse and the controller share the note's relationship emphasis.
+local linkedNote, edge
+for _, item in ipairs(Items("page")) do
+    for _, link in ipairs(page.links) do
+        if item.note == link.strip and link.dot:IsShown() then
+            linkedNote, edge = item, link.dot
+            break
+        end
+    end
+    if linkedNote then break end
+end
+Check(linkedNote ~= nil, "setup: no reachable note with a visible map relationship")
+Scope().focus:Set(Items("page")[1])
+local rest = edge:GetAlpha()
+linkedNote.frame:GetScript("OnEnter")(linkedNote.frame)
+Check(edge:GetAlpha() > rest, "mouse hover did not emphasize the note's relationship")
+linkedNote.frame:GetScript("OnLeave")(linkedNote.frame)
+Eq(edge:GetAlpha(), rest, "mouse leave kept the note's relationship emphasized")
+Scope().focus:Set(linkedNote)
+Check(edge:GetAlpha() > rest, "controller focus did not emphasize the note's relationship")
+Scope().focus:Set(Items("page")[1])
+Eq(edge:GetAlpha(), rest, "moving controller focus kept the note's relationship emphasized")
 
 --------------------------------------------------------------------------
 Section("given back whole: unmarked, hidden, the mouse")
@@ -352,6 +394,54 @@ for kind in pairs(Plate.MARKS) do if kinds[kind] then registered = registered + 
 Check(registered >= 3, "the features' marks not found on the plates")
 Check(kinds.person and kinds.cross, "the core's marks not found")
 Check(not kinds.pool, "the trail's pools found")
+
+--------------------------------------------------------------------------
+Section("a companion points to the same reading with mouse and pad")
+
+-- The person strip supplies the very moments drawn on this plate for either input.
+local companion, moments
+for _, at in ipairs(T.DiaryPages(page)) do
+    T.OpenDiaryPage(page, at.i, at.k)
+    for _, item in ipairs(Items("page")) do
+        if item.person and item.note.guid then
+            companion = item
+            for i = 1, page.layout do
+                for _, it in ipairs(page.plates[i].margin or {}) do
+                    if it.note == item.note then moments = it.g.moments end
+                end
+            end
+            break
+        end
+    end
+    if companion then break end
+end
+Check(companion and moments, "setup: a named companion on this spread")
+local diary = ns.UI.YourDiary
+local highlight, clear = diary.HighlightMarginReading, diary.ClearMarginReading
+local marked
+diary.HighlightMarginReading = function(strip, guid, evidence)
+    Eq(strip, companion.note, "focused companion strip")
+    Eq(guid, companion.note.guid, "focused person")
+    Eq(evidence, moments, "only this strip's evidence")
+    marked = strip
+end
+diary.ClearMarginReading = function(strip) if marked == strip then marked = nil end end
+companion.frame:GetScript("OnEnter")(companion.frame)
+Eq(marked, companion.note, "mouse points to the companion's reading")
+companion.frame:GetScript("OnLeave")(companion.frame)
+Eq(marked, nil, "mouse leaves the companion's reading")
+Scope().focus:Set(companion)
+Eq(marked, companion.note, "pad points to the same reading")
+Scope().focus:Set(Items("page")[1])
+Eq(marked, nil, "pad leaves the reading")
+companion.frame:GetScript("OnEnter")(companion.frame)
+companion.note:Hide()
+Eq(marked, nil, "hiding the strip clears its reading")
+companion.note:Show()
+companion.frame:GetScript("OnEnter")(companion.frame)
+companion.note:SetNote({ name = "Another slip" })
+Eq(marked, nil, "reusing the strip clears its former reading")
+diary.HighlightMarginReading, diary.ClearMarginReading = highlight, clear
 
 --------------------------------------------------------------------------
 Section("B closes the book from the left page")

@@ -1,33 +1,11 @@
 -- The journal's map: where you saw someone, as heat over the map art, on a
 -- loose sheet of paper lying across both pages of the open book.
 --
--- The map is drawn from the client's own art tiles, the same ones Blizzard's
--- world map canvas uses: C_Map.GetMapArtLayers gives the layer's size and
--- tile size, C_Map.GetMapArtLayerTextures the tile file IDs, row by row,
--- and over them the areas the character has explored, as their own world
--- map has them (UI/Map/Art.lua).
--- Nothing here touches WorldMapFrame, so there is nothing to taint. Both
--- calls are unverified in this build; without them the heat still draws, on
--- a plain background.
---
--- It lies on the book as a loose sheet (UI/Paper/Sheet.lua), fallen a
--- little askew and carried folded, and everything on it is placed, cut
--- and lit with the paper.
---
--- The map is printed on the sheet: the art's own torn edge cropped off (by
--- texture coordinates, as nothing can be clipped at an angle), warmed
--- toward the page, in a border of ink (FRAME).
--- Heat is ink blotted onto the paper: the cells run together into blots
--- (UI/Ink/Blot.lua), a pale wash over all of them, edged with a thin line
--- of ink pooled where it dried, and deeper inks printed over it only where
--- you lingered, so a cluster is one blot with a dark heart, not a pile of
--- coins. A cell's strength is its count blended with its neighbours',
--- against the map's strongest (ns.Heat.Shade): on a busy map a sighting in
--- passing is a pale trace and only where you lingered goes dark, while a
--- map with a few sightings keeps each one strong. Where you
--- last saw them is an inked X. Under the map, a key, and links to the other
--- maps they were seen on. A click on the book beside the sheet puts it
--- away (`onPutAway`).
+-- The map follows the folds of the paper. It uses the client's tiles and
+-- exploration layers (UI/Map/Art.lua), or plain paper when art is unavailable.
+-- Cartography paints the sighting styles over that ground and can replace it
+-- with separately reviewed artwork. The last-seen mark and map links belong
+-- to the sheet so they stay in place across style changes.
 
 local addonName, ns = ...
 
@@ -40,104 +18,27 @@ local Style = ns.Style
 -- room under the header and is fitted into it by its art's shape.
 local SHEET = { w = 600, h = 492, margin = 30, header = 34, mapTop = 58, mapW = 540, mapH = 360,
     key = 20, also = 44 }
-local MAX_CELLS = 600
 local DEFAULT_ASPECT = 1002 / 668  -- a classic zone map
-
--- The printed map: how much of the art's edge is cropped (its torn border),
--- the warm tint the art takes, and how far its colour is drawn toward grey
--- (`desaturate`, where the client can: SetDesaturation), so the heat's
--- ink stands out against the green.
-local PLATE = { crop = 0.022, tint = { 1, 0.94, 0.82 }, desaturate = 0.3 }
--- Its border: a band of ink `width` wide all round, at `alpha`, so the
--- paper shows through it brown, and lit with the folds.
+local NATIVE_TINT = { 1, 1, 1 }
 local FRAME = { width = 4, alpha = 0.65 }
--- The heat's ink runs from `floor` (a trace) to `floor + span` (the
--- strongest).
-local HEAT = { floor = 0.22, span = 0.62 }
--- The heat as blots (UI/Ink/Blot.lua), sizes in grid cells. Three inks,
--- one over another, as the key's three swatches. Each is the ground where
--- the cells' bumps (`sigma` cells) add up past its `edge`, a cell weighing
--- from nothing at strength `from` to all of it at `full`:
---   the first takes every cell, the faintest at 0.4 of full (`from` is
---   below 0), so a lone sighting is a round blot about 2.5 cells across,
---   a passing one on a busy map about 1.5, and a trail walked once a pale
---   path about two cells wide, unbroken even where you rode (a cell every
---   other one)
---   the second and third take only the cells you lingered in: the heart of
---   a lone sighting, the hotspots of a busy map
--- Each is printed so that, over the ones under it, it comes to
--- HeatColor(t), as its swatch does. The first is edged with a rim `rim` px
--- wide in the darkest ink at `rimAlpha`, ink pooled where it dried. The
--- outline is traced on a grid `step` cells fine, coarser past `cap` pieces
--- in all, and wobbles `warp[1]` cells over about `warp[2]`.
-local BLOT = {
-    levels = {
-        { t = 0.15, sigma = 0.70, edge = 0.20, from = -2 / 3, full = 1 },
-        { t = 0.55, sigma = 0.60, edge = 0.29, from = 0.25, full = 0.55 },
-        { t = 1, sigma = 0.55, edge = 0.52, from = 0.6, full = 0.9 },
-    },
-    rim = 1.3, rimAlpha = 0.35, step = 0.3, cap = 1400, warp = { 0.08, 1.7 },
-}
--- The key's swatches, and how many other maps get a link.
-local KEY = { swatch = 8, step = 10, also = 6 }
+local ALSO_LINKS = 6
 
 local function MapName(mapID)
     return ns.MapName(mapID) or Fmt(L["Map %d"], mapID)
-end
-
-local function HeatColor(t)
-    -- Rust for a little, deep red-brown for a lot. The floor is low, as a
-    -- map with a few sightings keeps them high by itself (a lone sighting
-    -- is t = 1), so only passing sightings on a busy map come out faint.
-    return 0.62 - 0.22 * t, 0.16 - 0.08 * t, 0.06, HEAT.floor + HEAT.span * t
-end
-
--- Blot level k's ink: HeatColor at its t, at the alpha that, printed over
--- the levels under it, comes to HeatColor's.
-local function LevelInk(k)
-    local r, g, b, a = HeatColor(BLOT.levels[k].t)
-    local under = k > 1 and select(4, HeatColor(BLOT.levels[k - 1].t)) or 0
-    return r, g, b, 1 - (1 - a) / (1 - under)
-end
-
--- The heat on a map as blots: `cells` and `total` as ns.Heat.Cells gives
--- them, onto the map's box mx, my, mw, mh on the sheet (the art cropped
--- `crop` all round), cut along the folds `cutsX`, `cutsY`. Cells off the
--- part shown still bleed in from beyond the edge, cut there. Returns
--- InkBlot's quads and how many cells lie on the part shown.
-local function HeatBlots(cells, total, mx, my, mw, mh, crop, cutsX, cutsY)
-    local list = ns.Heat.Shade(cells, total)
-    local span = 1 - 2 * crop
-    local cell = mw / span / ns.Heat.GRID
-    local points, shown = {}, 0
-    for i = 1, math.min(#list, MAX_CELLS) do
-        local x, y = ns.Heat.CellXY(list[i].cell)
-        local u, v = (x - crop) / span, (y - crop) / span
-        if u >= 0 and u <= 1 and v >= 0 and v <= 1 then shown = shown + 1 end
-        points[#points + 1] = { x = mx + u * mw, y = my + v * mh, t = list[i].t }
-    end
-    local levels = {}
-    for k, level in ipairs(BLOT.levels) do
-        levels[k] = { sigma = level.sigma * cell, edge = level.edge, from = level.from, full = level.full }
-    end
-    local blot = ns.UI.InkBlot.Build(points, levels, { step = BLOT.step * cell, cap = BLOT.cap,
-        rim = BLOT.rim, warp = { BLOT.warp[1] * cell, BLOT.warp[2] * cell },
-        clip = { mx, my, mx + mw, my + mh }, cutsX = cutsX, cutsY = cutsY })
-    return blot, shown
 end
 
 ns.UI.MapSheet = {}
 
 -- `parent` is what the sheet lies on: it covers it, and a click on it
 -- outside the sheet puts the sheet away.
-function ns.UI.MapSheet.New(parent)
+function ns.UI.MapSheet.New(parent, atmosphere)
     local W, H = SHEET.w, SHEET.h
     local P = Style.PAPER
 
     local view, K = ns.UI.LooseSheet(parent, W, H)
     local S = view.sheet
-    local Place, PlaceButton, PlaceText, Width = K.Place, K.PlaceButton, K.PlaceText, K.Width
-    local Texture, Pool, Split, Bend, Quad, Light, Link = K.Texture, K.Pool, K.Split, K.Bend, K.Quad, K.Light, K.Link
+    local Place, PlaceText, Width = K.Place, K.PlaceText, K.Width
+    local Texture, Pool, Split, Bend, Link = K.Texture, K.Pool, K.Split, K.Bend, K.Link
 
     ----------------------------------------------------------------------
     -- The map
@@ -149,17 +50,73 @@ function ns.UI.MapSheet.New(parent)
     local framePool = Pool("ARTWORK", 3)
     local tilePool = Pool("BORDER", 2)
     local exploredPool = Pool("BORDER", 3)
-    -- The heat's inks, one pool a level, palest lowest, and the rim over
-    -- the palest.
-    local blotPools = { Pool("ARTWORK", -1), Pool("ARTWORK", 1), Pool("ARTWORK", 2) }
-    local rimPool = Pool("ARTWORK", 0)
 
-    -- Whether the client can draw a texture part way to grey (PLATE):
-    -- asked under pcall, as a build without the method may raise on it.
-    local probe = Texture("BORDER", 0)
-    local asked, desaturate = pcall(function() return probe.SetDesaturation end)
-    view.canDesaturate = asked and type(desaturate) == "function"
-    probe:Hide()
+    local weatherPool = Pool("BORDER", 5)
+    local weatherCoats, weatherScale, weatherFacets
+    local function PaintWeather()
+        if not (view:IsShown() and weatherCoats and weatherFacets) then return end
+        weatherPool:Begin()
+        for _, coat in ipairs(weatherCoats) do
+            local file = "Interface\\AddOns\\" .. addonName .. "\\Art\\Journal\\weather-sheet-" .. coat.file .. ".tga"
+            for stage, amount in ipairs(coat) do
+                if amount * weatherScale > 0.006 then
+                    local u, v = (stage - 1) % 2 * 0.5, math.floor((stage - 1) / 2) * 0.5
+                    local tx, ty = 0.5 / 1024, 0.5 / 512
+                    for _, facet in ipairs(weatherFacets) do
+                        local texture = weatherPool:Next()
+                        if texture.weatherFile ~= file then
+                            texture.weatherFile = file
+                            texture.weatherLoaded = texture:SetTexture(file) ~= false
+                        end
+                        if texture.weatherFacet ~= facet or texture.weatherStage ~= stage then
+                            texture.weatherFacet, texture.weatherStage = facet, stage
+                            local x0, y0, x1, y1 = facet.x0, facet.y0, facet.x1, facet.y1
+                            texture:SetTexCoord(u + tx + x0 / W * (0.5 - 2 * tx), u + tx + x1 / W * (0.5 - 2 * tx),
+                                v + ty + y0 / H * (0.5 - 2 * ty), v + ty + y1 / H * (0.5 - 2 * ty))
+                            Bend(texture, x0, y0, x1, y1)
+                        end
+                        if texture.weatherLoaded then
+                            local alpha = amount * weatherScale * facet.wash
+                            if texture.weatherAlpha ~= alpha then
+                                texture.weatherAlpha = alpha
+                                texture:SetAlpha(alpha)
+                            end
+                        else
+                            texture:Hide()
+                        end
+                    end
+                end
+            end
+        end
+        weatherPool:Finish()
+    end
+
+    local function WeatherLayout(mx, my, mw, mh)
+        if not atmosphere then return end
+        weatherFacets = {}
+        local function Facets(x0, y0, x1, y1, wash)
+            local function Add(a, b, c, d)
+                weatherFacets[#weatherFacets + 1] = { x0 = a, y0 = b, x1 = c, y1 = d, wash = wash }
+            end
+            if view.bends then Split(x0, y0, x1, y1, Add) else Add(x0, y0, x1, y1) end
+        end
+        local right, bottom = mx + mw, my + mh
+        -- Printed geographic names share the tiles' layer, so keep the
+        -- weather lighter over the print. The paper margins catch more.
+        Facets(0, 0, W, my, 0.62)
+        Facets(0, bottom, W, H, 0.62)
+        Facets(0, my, mx, bottom, 0.62)
+        Facets(right, my, W, bottom, 0.62)
+        Facets(mx, my, right, bottom, 0.18)
+        PaintWeather()
+    end
+
+    if atmosphere then
+        atmosphere:SetMapPainter(function(coats, scale)
+            weatherCoats, weatherScale = coats, scale
+            PaintWeather()
+        end)
+    end
 
     -- Prints ink over the rectangle x0, y0 to x1, y1, cut along the mesh
     -- and lit with it.
@@ -182,32 +139,40 @@ function ns.UI.MapSheet.New(parent)
         Ink(x1, y0, x1 + d, y1)
     end
 
-    -- The last-seen mark: an inked X, two strokes of red over a paper halo
-    -- so it reads on the busiest part of the art.
-    local function Cross(size, layer)
-        local strokes = {}
-        local length = size * 0.8
-        for _, part in ipairs({ { length + 3, 4.5, P, 0.85, 1 }, { length, 2, Style.RUBRIC, 1, 2 } }) do
-            for _, turn in ipairs({ math.pi / 4, -math.pi / 4 }) do
-                local stroke = Texture(layer, part[5])
-                stroke:SetColorTexture(part[3][1], part[3][2], part[3][3], part[4])
-                strokes[#strokes + 1] = { texture = stroke, w = part[1], h = part[2], turn = turn }
+    -- The same location symbol in the artwork and its key. A paper spot
+    -- keeps it legible on the busiest areas of the map.
+    local function Sighting(size, layer)
+        local parts = {}
+        local icon = Texture(layer, 2)
+        if Style.MapIcon(icon, "sighting") then
+            local halo = Texture(layer, 1)
+            Style.Disc(halo, P[1], P[2], P[3], 0.9)
+            parts = { { texture = halo, w = size + 2, h = size + 2 }, { texture = icon, w = size, h = size } }
+        else
+            icon:Hide()
+            -- An inked X on clients without the location symbol.
+            local length = size * 0.8
+            for _, part in ipairs({ { length + 3, 4.5, P, 0.85, 1 }, { length, 2, Style.RUBRIC, 1, 2 } }) do
+                for _, turn in ipairs({ math.pi / 4, -math.pi / 4 }) do
+                    local stroke = Texture(layer, part[5])
+                    stroke:SetColorTexture(part[3][1], part[3][2], part[3][3], part[4])
+                    parts[#parts + 1] = { texture = stroke, w = part[1], h = part[2], turn = turn }
+                end
             end
         end
-        local cross = { strokes = strokes }
-        function cross:Place(x, y)
-            for _, s in ipairs(self.strokes) do Place(s.texture, x - s.w / 2, y - s.h / 2, s.w, s.h, s.turn) end
+        local mark = {}
+        function mark:Place(x, y)
+            for _, p in ipairs(parts) do Place(p.texture, x - p.w / 2, y - p.h / 2, p.w, p.h, p.turn) end
         end
-        function cross:SetShown(on)
+        function mark:SetShown(on)
             self.shown = on
-            for _, s in ipairs(self.strokes) do s.texture:SetShown(on) end
+            for _, p in ipairs(parts) do p.texture:SetShown(on) end
         end
-        function cross:IsShown() return self.shown == true end
-        function cross:Show() self:SetShown(true) end
-        function cross:Hide() self:SetShown(false) end
-        return cross
+        function mark:IsShown() return self.shown == true end
+        function mark:Hide() self:SetShown(false) end
+        return mark
     end
-    view.marker = Cross(16, "OVERLAY")
+    view.marker = Sighting(16, "OVERLAY")
     view.marker:Hide()
 
     view.empty = Style.Text(S, Style.FONT.faded)
@@ -248,24 +213,14 @@ function ns.UI.MapSheet.New(parent)
     view.bar:SetText("|")
     view.themButton = Link(Style.FONT.body, SetScope(false))
 
-    -- A swatch is its level's ink over the ones under it, as on the map;
-    -- `swatches` holds the top disc of each, `swatchUnder` the others.
-    view.swatches, view.swatchUnder = {}, {}
-    for i = 1, #BLOT.levels do
-        for k = 1, i do
-            local disc = Texture("ARTWORK", k - 1)
-            Style.Disc(disc, LevelInk(k))
-            if k == i then view.swatches[i] = disc else view.swatchUnder[#view.swatchUnder + 1] = { disc, i } end
-        end
-    end
     view.legend = Style.Text(S, Style.FONT.small)
     view.seen = Style.Text(S, Style.FONT.small)
-    view.seenCross = Cross(12, "ARTWORK")
+    view.seenCross = Sighting(12, "ARTWORK")
 
     view.alsoLabel = Style.Text(S, Style.FONT.heading)
     view.alsoLabel:SetText(L["ALSO SEEN IN"])
     view.also = {}
-    for i = 1, KEY.also do
+    for i = 1, ALSO_LINKS do
         view.also[i] = Link(Style.FONT.body, function(self)
             view.mapID = self.mapID
             view:Refresh()
@@ -282,12 +237,10 @@ function ns.UI.MapSheet.New(parent)
         return (W - mw) / 2, SHEET.mapTop, mw, mh
     end
 
-    -- Draws the art into its box, cropped, and returns how a point of the
-    -- map (0..1 across the whole art) lands on the sheet, and the box.
+    -- Keep the complete map extent, including the outermost sighting cells.
     local function DrawArt(mapID)
         local layer, pieces = ns.UI.MapArt.For(mapID)
         local mx, my, mw, mh = MapBox(layer and layer.layerWidth / layer.layerHeight or DEFAULT_ASPECT)
-        local crop = layer and PLATE.crop or 0
 
         backgroundPool:Begin()
         local B = Style.MAP_BACKGROUND
@@ -306,73 +259,30 @@ function ns.UI.MapSheet.New(parent)
         exploredPool:Begin()
         local tiles, explored = 0, 0
         if layer then
-            tiles, explored = ns.UI.MapArt.Print(layer, pieces, crop, mx, my, mw, PLATE.tint, K, tilePool, exploredPool)
-            if view.canDesaturate then
-                for _, pool in ipairs({ tilePool, exploredPool }) do
-                    for i = 1, pool.used do pool[i]:SetDesaturation(PLATE.desaturate) end
-                end
-            end
+            tiles, explored = ns.UI.MapArt.Print(layer, pieces, 0, mx, my, mw, NATIVE_TINT, K, tilePool, exploredPool)
         end
         tilePool:Finish()
         exploredPool:Finish()
         view.tileCount, view.exploredCount = tiles, explored
+        WeatherLayout(mx, my, mw, mh)
 
-        -- A map point onto the sheet; nil off the part shown.
-        local function At(x, y)
-            local u, v = (x - crop) / (1 - 2 * crop), (y - crop) / (1 - 2 * crop)
-            if u < 0 or u > 1 or v < 0 or v > 1 then return nil end
-            return mx + u * mw, my + v * mh
-        end
-        return At, mx, my, mw, mh, crop
+        return { x = mx, y = my, w = mw, h = mh, crop = 0 }
     end
 
-    -- One piece of ink over four points of the sheet, lit with the facet
-    -- it lies on. Where the client cannot move corners, the box round it
-    -- instead.
-    local function Piece(texture, q, r, g, b, a)
-        local light = Light((q[1] + q[3] + q[5] + q[7]) / 4, (q[2] + q[4] + q[6] + q[8]) / 4)
-        texture:SetColorTexture(r * light, g * light, b * light, a)
-        if Quad(texture, q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]) then return end
-        local x0, y0 = math.min(q[1], q[3], q[5], q[7]), math.min(q[2], q[4], q[6], q[8])
-        local x1, y1 = math.max(q[1], q[3], q[5], q[7]), math.max(q[2], q[4], q[6], q[8])
-        Place(texture, x0, y0, x1 - x0, y1 - y0)
-    end
-
-    -- The heat as blots over the map's box, cut along the folds so each
-    -- piece takes its facet's light. The rim needs corners that move: a
-    -- box round each of its slivers would be a smudge.
-    local function DrawHeat(cells, total, mx, my, mw, mh, crop)
-        local cutsX, cutsY = {}, {}
-        Split(mx, my, mx + mw, my + mh, function(x0, y0, x1, y1)
-            cutsX[#cutsX + 1], cutsX[#cutsX + 2] = x0, x1
-            cutsY[#cutsY + 1], cutsY[#cutsY + 2] = y0, y1
-        end)
-        local blot, shown = HeatBlots(cells, total, mx, my, mw, mh, crop, cutsX, cutsY)
-        view.blot, view.cellCount = blot, shown
-        view.box = { x = mx, y = my, w = mw, h = mh, crop = crop }
-
-        for k, pool in ipairs(blotPools) do
-            pool:Begin()
-            local r, g, b, a = LevelInk(k)
-            for _, q in ipairs(blot.levels[k] or {}) do Piece(pool:Next(), q, r, g, b, a) end
-            pool:Finish()
-        end
-        rimPool:Begin()
-        if view.canBend then
-            local r, g, b = HeatColor(1)
-            for _, q in ipairs(blot.rim) do Piece(rimPool:Next(), q, r, g, b, BLOT.rimAlpha) end
-        end
-        rimPool:Finish()
+    local function DrawHeat(cells, box)
+        view.box = box
+        view.cartography:Draw(cells, box)
+        view.cellCount = view.cartography.cellCount or 0
     end
 
     -- The person's last-seen spot, when it is on this map.
-    local function DrawMarker(mapID, At)
+    local function DrawMarker(mapID, box)
         local record = view.guid and not view.everyone and ns.Characters.Get(view.guid)
         local seen = record and record.seen
-        local x, y
-        if seen and seen.mapID == mapID and seen.x and seen.y then x, y = At(seen.x, seen.y) end
-        if x then view.marker:Place(x, y) end
-        view.marker:SetShown(x ~= nil)
+        local visible = seen and seen.mapID == mapID and seen.x and seen.y
+            and seen.x >= 0 and seen.x <= 1 and seen.y >= 0 and seen.y <= 1
+        if visible then view.marker:Place(box.x + seen.x * box.w, box.y + seen.y * box.h) end
+        view.marker:SetShown(visible == true)
     end
 
     ----------------------------------------------------------------------
@@ -392,24 +302,17 @@ function ns.UI.MapSheet.New(parent)
         view.themButton:PlaceAt(left - 4, y, "RIGHT")
     end
 
-    -- The key under the map: the heat, the X when it is on the map, and
+    -- The key under the map: the heat, the last sighting where available, and
     -- links to the other maps. All of it hidden while there are no maps.
     local function FillKey(maps, total, my, mh)
         local any = #maps > 0
+        local styled = view.cartography.plan ~= nil
         local y, left = my + mh + SHEET.key, (W - SHEET.mapW) / 2
-        for i, swatch in ipairs(view.swatches) do
-            swatch:SetShown(any)
-            Place(swatch, left + (i - 1) * KEY.step, y - KEY.swatch / 2, KEY.swatch, KEY.swatch)
-        end
-        for _, under in ipairs(view.swatchUnder) do
-            under[1]:SetShown(any)
-            Place(under[1], left + (under[2] - 1) * KEY.step, y - KEY.swatch / 2, KEY.swatch, KEY.swatch)
-        end
         local n = total or 0
-        local legend = view.everyone and L["Your diary was seen here %d time|Your diary was seen here %d times##plural"]
-            or L["Seen here %d time|Seen here %d times##plural"]
+        local legend = L["%d sighting here|%d sightings here##plural"]
         view.legend:SetText(any and ns.Plural(n, legend) or "")
-        PlaceText(view.legend, left + 2 * KEY.step + KEY.swatch + 6, y)
+        PlaceText(view.legend, left, y)
+        local keyWrap = styled and view.cartography:PlaceKey(left, W - left, y + 16)
 
         local record = view.marker:IsShown() and ns.Characters.Get(view.guid) or nil
         local when = record and record.seen and record.seen.time or nil
@@ -418,7 +321,7 @@ function ns.UI.MapSheet.New(parent)
         view.seenCross:Place(seenLeft - 9, y)
         view.seenCross:SetShown(when ~= nil)
 
-        local alsoY = my + mh + SHEET.also
+        local alsoY = my + mh + SHEET.also + (styled and (keyWrap and 22 or 12) or 0)
         local _, labelW = PlaceText(view.alsoLabel, left, alsoY)
         local x, shown = left + labelW + 8, 0
         for _, entry in ipairs(maps) do
@@ -451,16 +354,16 @@ function ns.UI.MapSheet.New(parent)
         self.everyoneButton:SetCurrent(self.everyone == true)
 
         if #maps == 0 then
-            local _, mx, my, mw, mh, crop = DrawArt(0)
-            DrawHeat({}, 0, mx, my, mw, mh, crop)
+            local box = DrawArt(0)
+            DrawHeat({}, box)
             self.marker:Hide()
             self.mapID = nil
             self.mapButton:SetText(L["No maps yet"])
             self.empty:SetText(self.everyone and L["Nobody from your diary seen on a map yet."]
                 or L["Not seen on a map yet.\nThis fills in as you see them nearby."])
-            PlaceText(self.empty, mx + mw / 2, my + mh / 2, "CENTER")
+            PlaceText(self.empty, box.x + box.w / 2, box.y + box.h / 2, "CENTER")
             FillHeader()
-            FillKey(maps, 0, my, mh)
+            FillKey(maps, 0, box.y, box.h)
             return
         end
         self.empty:SetText("")
@@ -478,14 +381,14 @@ function ns.UI.MapSheet.New(parent)
             end
         end
 
-        local cells, _, total = ns.Heat.Cells(Scope(), self.mapID)
-        local At, mx, my, mw, mh, crop = DrawArt(self.mapID)
-        DrawHeat(cells, total, mx, my, mw, mh, crop)
-        DrawMarker(self.mapID, At)
+        local cells, total = ns.Heat.Cells(Scope(), self.mapID)
+        local box = DrawArt(self.mapID)
+        DrawHeat(cells, box)
+        DrawMarker(self.mapID, box)
 
         self.mapButton:SetText(MapName(self.mapID))
         FillHeader()
-        FillKey(maps, total, my, mh)
+        FillKey(maps, total, box.y, box.h)
     end
 
     -- A new person's sheet falls their way; the scope and map are kept for
@@ -497,6 +400,7 @@ function ns.UI.MapSheet.New(parent)
         self:Refresh()
     end
 
+    ns.UI.Cartography.Attach(view, K)
     view:Hide()
     return view
 end

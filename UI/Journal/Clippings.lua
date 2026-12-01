@@ -29,7 +29,7 @@ local Clippings = {}
 ns.UI.Clippings = Clippings
 
 -- The block (x, y from its top left, which is `pad` px under its line's
--- top: the line starts at the paper's top edge, its first writing under the
+-- top: the line starts at the upper margin, its first writing under the
 -- header; UI/Journal/Header.lua's SHEET.first - SHEET.listTop):
 --   column   the facts' strips with a plate: from `x`, each `step` px
 --            further in than the one above (a hand's stagger), `gap` px
@@ -49,9 +49,10 @@ ns.UI.Clippings = Clippings
 --   level    how far over the plate the strips lie (frame levels)
 -- (20 Oct, in the client: at a fixed 174 px "First met 11 October" ran to
 -- its strip's edge; strips are now sized from their words.)
+local WIDTH = ns.UI.Journal.CONTENT.RIGHT_W
 local BLOCK = {
-    pad = 81, width = 458, foot = 10, level = 20,
-    column = { x = 284, step = 12, gap = 11, top = 10, right = 452, least = 246 },
+    pad = 81, width = WIDTH - 8, foot = 10, level = 20,
+    column = { x = 284, step = 12, gap = 11, top = 10, right = WIDTH - 14, least = 246 },
     alone = { x = 16, right = 204 },
     note = { x = 214, y = 158, tilt = -1.3, most = 6, aloneX = 214, aloneY = 14 },
 }
@@ -75,13 +76,15 @@ function Clippings.New(list, open)
     block.tally = Over(Strips.Fact(frame))
     block.level = Over(Strips.Level(frame))
     block.note = Over(Strips.Written(frame))
+    block.party = Over(Strips.Fact(frame))
 
     -- Lays it for the person `s` (ns.People.Stats) and returns the line's
     -- height. The same person and the same diary lay it once.
     function block:Fill(s, now)
         now = now or ns.Now()
         local key = table.concat({ s.guid, ns.dataVersion or 0, ns.Journey.version or 0, ns.seenVersion or 0,
-            tostring(ns.Setting("flatSheets") == true), ns.DayStart(now) }, ":")
+            tostring(ns.Setting("flatSheets") == true), tostring(ns.Setting("sharePartyQuestHandIns") == true),
+            ns.DayStart(now) }, ":")
         if self.key == key and self.height then return self.height end
         self.key = key
 
@@ -156,6 +159,19 @@ function Clippings.New(list, open)
         self.note:Layout(nx, ny, C.right - nx)
         bottom = math.max(bottom, ny + self.note.box[4])
         if plated then bottom = math.max(bottom, ns.UI.PersonPlate.SLOT.y + ns.UI.PersonPlate.SLOT.h) end
+
+        local title, lines, tip = PersonText.PartyActivity(s.guid, ns.ownGUID)
+        if title then
+            local x = BLOCK.alone.x
+            self.party:SetNote({ name = title, what = table.concat(lines, "\n"), lines = #lines * 2,
+                strong = true, seed = s.guid .. ":party",
+                tip = tip and function() return Style.TipList(title, { tip }) end })
+            local py = bottom + C.gap
+            local _, h = self.party:Layout(x, py, C.right - x)
+            bottom = py + h
+        else
+            self.party:Hide()
+        end
 
         local height = math.ceil(bottom + BLOCK.foot)
         frame:SetSize(BLOCK.width, height)

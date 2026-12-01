@@ -167,14 +167,14 @@ local function Finish(bg)
 end
 
 local function Font(fs, path, size, colour, alpha)
-    fs:SetFont(path, size, "")
+    fs:SetFontObject(Style.FontAt(path, size))
     if colour then fs:SetTextColor(colour[1], colour[2], colour[3], alpha or colour[4] or 1) end
     return fs
 end
 
 local function Measure(bg, words, path, size)
     local m = bg.measure
-    m:SetFont(path, size, "")
+    m:SetFontObject(Style.FontAt(path, size))
     m:SetText(words)
     m:SetSize(0, 0)
     return Surface.Width(m)
@@ -184,22 +184,12 @@ end
 -- short with an ellipsis).
 local ELLIPSIS = "\226\128\166"
 local function Wrap(bg, words, path, size, width, most)
-    local lines, cur = {}, ""
-    for word in tostring(words or ""):gmatch("%S+") do
-        local next = cur == "" and word or (cur .. " " .. word)
-        if cur ~= "" and Measure(bg, next, path, size) > width then
-            lines[#lines + 1] = cur
-            cur = word
-        else
-            cur = next
-        end
-    end
-    if cur ~= "" then lines[#lines + 1] = cur end
+    local m = bg.measure
+    m:SetFontObject(Style.FontAt(path, size))
+    local lines = Style.WrapLines(m, tostring(words or ""), width)
     if #lines > most then
-        local last = table.concat(lines, " ", most)
-        while #last > 1 and Measure(bg, last .. ELLIPSIS, path, size) > width do last = last:sub(1, -2) end
-        for i = #lines, most, -1 do lines[i] = nil end
-        lines[most] = last:gsub("%s+$", "") .. ELLIPSIS
+        lines[most] = Style.FitText(m, lines[most], width, ELLIPSIS)
+        for i = #lines, most + 1, -1 do lines[i] = nil end
     end
     if #lines == 0 then lines[1] = "" end
     return lines

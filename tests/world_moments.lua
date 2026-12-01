@@ -1,0 +1,183 @@
+local T = ...
+local mock, F = T.mock, T.F
+local Check, Eq = T.Check, T.Eq
+local knockout, retreat = DUEL_WINNER_KNOCKOUT, DUEL_WINNER_RETREAT
+DUEL_WINNER_KNOCKOUT = "%1$s has defeated %2$s in a duel"
+DUEL_WINNER_RETREAT = "%2$s has fled from %1$s in a duel"
+
+local dead = UnitIsDeadOrGhost
+UnitIsDeadOrGhost = function(unit)
+    if unit == "player" then return dead(unit) end
+    local subject = mock.units[unit]
+    return subject and subject.dead or false
+end
+local ns = T.Boot()
+mock.position = { x = 0.44, y = 0.52 }
+mock.fire("PLAYER_ENTERING_WORLD")
+local j = ns.Journey.Kept()
+local function Moments() return ns.Journey.List(j, "worldMoments") end
+local function Creature(id, name, classification, fallen)
+    return { guid = "Creature-0-1-1-1-" .. id .. "-0000000001", isPlayer = false,
+        name = { name }, classification = classification, dead = fallen }
+end
+local first = Creature(12345, "The Ashen Stag", "rareelite")
+local fallen = Creature(12346, "The White Hart", "rare", true)
+local common = Creature(12347, "River Doe", "normal")
+
+T.Section("automatic sightings give a rare one place in the outing")
+first.name[1] = UNKNOWNOBJECT or "Unknown"
+mock.SetUnit("nameplate1", first)
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+Eq(#Moments(), 0, "a nameplate whose creature name is still resolving is not recorded")
+first.name[1] = "The Ashen Stag"
+mock.SetUnit("target", first)
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(#Moments(), 1, "a rare comes into view")
+local sighting = Moments()[1]
+Eq(sighting.kind, "rare", "classify the live sighting")
+Eq(sighting.name, "The Ashen Stag", "keep the readable creature name")
+Eq(sighting.x, 0.44, "mark the character's position")
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+mock.SetUnit("mouseover", first)
+mock.fire("UPDATE_MOUSEOVER_UNIT")
+Eq(#Moments(), 1, "target and mouseover of the same rare do not repeat it")
+mock.SetUnit("target", fallen)
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(Moments()[2] and Moments()[2].kind, "rareFallen", "finding a corpse records a discovery")
+mock.SetUnit("target", common)
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(#Moments(), 2, "ordinary beasts are not auto-saved")
+local hidden = Creature(12348, "Unseen Hart", "rare")
+hidden.visible = false
+mock.SetUnit("focus", hidden)
+mock.fire("PLAYER_FOCUS_CHANGED")
+Eq(#Moments(), 2, "an out-of-range unit token isn't a sighting")
+
+T.Section("marking keeps recent readable context without interrupting play")
+mock.now = mock.now + 3
+mock.SetUnit("target", nil)
+mock.fire("PLAYER_TARGET_CHANGED")
+local untilMark = #mock.popups
+SocialDiary_MarkMoment()
+local mark = ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1)[1]
+Check(mark and mark.marker, "the existing binding records an editable marker")
+Eq(mark.subject, "River Doe", "the most recent local target is kept as context")
+Eq(mark.x, 0.44, "the marker keeps the player's coordinates")
+Eq(#mock.popups, untilMark, "marking never opens an editor")
+Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, mark, "The herd scattered."), "caption the marker later")
+Eq(ns.JournalMemories.GetEncounterNote(ns.ownGUID, mark.ref).subject, "River Doe", "captioning preserves the context")
+Eq(ns.JournalMemories.GetEncounterNote(ns.ownGUID, mark.ref).x, 0.44, "captioning preserves the position")
+
+T.Section("only a game duel result with both participants nearby is kept")
+local result = "Bram Redfen has defeated Numa in a duel"
+mock.SetUnit("nameplate2", F.STRANGER)
+mock.fire("CHAT_MSG_SYSTEM", result)
+Eq(#Moments(), 2, "a result alone does not locate the duel")
+mock.SetUnit("nameplate3", F.FRIEND)
+mock.fire("CHAT_MSG_SYSTEM", mock.secret(result))
+Eq(#Moments(), 2, "a restricted result stays unread")
+mock.fire("CHAT_MSG_SYSTEM", "Bram Redfen has defeated Ulverston Nye in a duel")
+Eq(#Moments(), 2, "the user's own duel is not a bystander moment")
+local other, surname = ns.NameFromUnit("nameplate3")
+if surname then other = other .. " " .. surname end
+result = "Bram Redfen has defeated " .. other .. " in a duel"
+mock.fire("CHAT_MSG_SYSTEM", result)
+Eq(#Moments(), 3, "both participants are observable nearby")
+Eq(Moments()[3].winnerGUID, F.STRANGER.guid, "winner matches the nearby player")
+Eq(Moments()[3].loserGUID, F.FRIEND.guid, "loser matches the nearby player")
+mock.fire("CHAT_MSG_SYSTEM", result)
+Eq(#Moments(), 3, "a repeated result is kept once")
+mock.now = mock.now + 20
+mock.fire("CHAT_MSG_SYSTEM", other .. " has fled from Bram Redfen in a duel")
+Eq(Moments()[4] and Moments()[4].kind, "duelFled", "retreat respects the client's argument order")
+
+T.Section("forgetting a player leaves the duel without their identity")
+Check(ns.Characters.Forget(F.STRANGER.guid), "forget the observed winner")
+Eq(#Moments(), 4, "the duel remains")
+Eq(Moments()[3].winnerGUID, nil, "the first duel drops the forgotten player")
+Eq(Moments()[4].winnerGUID, nil, "the retreat drops the forgotten player too")
+ns.SetSetting("bufferDays", 1)
+ns.Journey.Prune(mock.now + 2 * T.DAY)
+Eq(Moments()[3].loserGUID, nil, "a stranger's identity ages out of a retained duel")
+ns.Characters.Observe(F.FRIEND.guid, { first = "Numa" })
+Eq(Moments()[4].loserGUID, nil, "seeing the player again cannot restore their old identity")
+
+T.Section("the photo is optional and never owns the note")
+local screenshot, pictures = Screenshot, 0
+Screenshot = function() pictures = pictures + 1 end
+mock.now = mock.now + 1
+SlashCmdList.SOCIALDIARY("mark photo")
+Eq(pictures, 1, "the photo action requests a game screenshot")
+Eq(#ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1), 1, "the photo has a marker timestamp")
+mock.now = mock.now + 1
+SlashCmdList.SOCIALDIARY("mark")
+Eq(pictures, 1, "an ordinary marker never takes a screenshot")
+Screenshot = function() error("test screenshot failure") end
+mock.now = mock.now + 1
+SlashCmdList.SOCIALDIARY("mark photo")
+Eq(#ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1), 1, "screenshot failure leaves a marker")
+Screenshot = screenshot
+
+T.Section("paused recording and world transitions discard capture context")
+ns.SetSetting("keepRoute", false)
+mock.SetUnit("target", Creature(12348, "Another Hart", "rare"))
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(#Moments(), 4, "automatic capture follows route recording")
+ns.SetSetting("keepRoute", true)
+mock.SetUnit("target", nil)
+mock.SetUnit("mouseover", nil)
+mock.fire("PLAYER_LEAVING_WORLD")
+mock.now = mock.now + 1
+mock.fire("PLAYER_ENTERING_WORLD")
+SocialDiary_MarkMoment()
+mark = ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1)[1]
+Check(mark and not mark.subject, "old context does not cross the loading screen")
+
+T.Section("only the same rare spawn can develop from a sighting into a discovery")
+mock.now = mock.now + 1
+first = Creature(22345, "The Ashen Stag", "rareelite")
+mock.SetUnit("target", first)
+mock.fire("PLAYER_TARGET_CHANGED")
+local encounter = Moments()[5]
+local deadAt = mock.now
+mock.position = { x = 0.57, y = 0.61 }
+first.dead = true
+mock.fire("UNIT_FLAGS", "target")
+Eq(Moments()[5], encounter, "the later sample develops the original record")
+Eq(#Moments(), 5, "a corpse sample of the same spawn creates no extra moment")
+Eq(encounter.fallenAt, deadAt, "a dead state sampled in the same second is kept")
+Eq(encounter.fallenWhere and encounter.fallenWhere.x, 0.57, "the second observation keeps its own position")
+Eq(encounter.x, 0.44, "the original encounter pin stays where the rare was first observed")
+mock.fire("UNIT_FLAGS", "target")
+Eq(#Moments(), 5, "a repeat of the fallen state is quiet")
+mock.now = mock.now + 301
+mock.fire("UNIT_FLAGS", "target")
+Eq(#Moments(), 5, "keeping the same remains in view does not start a new encounter after five minutes")
+
+local otherSpawn = Creature(22345, "The Ashen Stag", "rareelite")
+otherSpawn.guid = otherSpawn.guid:gsub("0000000001$", "0000000002")
+mock.SetUnit("target", otherSpawn)
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(#Moments(), 6, "a different spawn of the same rare creates its own encounter")
+Check(Moments()[6] and not Moments()[6].fallenAt, "the earlier spawn's death does not carry over")
+mock.now = mock.now + 301
+local unitGUID = UnitGUID
+UnitGUID = function(unit)
+    if unit == "target" then return mock.secret(otherSpawn.guid) end
+    return unitGUID(unit)
+end
+mock.fire("UNIT_FLAGS", "target")
+UnitGUID = unitGUID
+ns.Fire("SD_DIARY_CHANGED")
+otherSpawn.dead = true
+local mapID = mock.mapID
+mock.mapID = nil
+mock.fire("UNIT_FLAGS", "target")
+mock.mapID = mapID
+Eq(Moments()[6].fallenAt, mock.now, "a later readable sample develops the same encounter after five minutes")
+Eq(Moments()[6].fallenWhere.mapID, nil, "a missing later position does not prevent identifying the spawn")
+Eq(#Moments(), 6, "the late development stays on the same record")
+mock.position = { x = 0.44, y = 0.52 }
+
+DUEL_WINNER_KNOCKOUT, DUEL_WINNER_RETREAT = knockout, retreat
+UnitIsDeadOrGhost = dead

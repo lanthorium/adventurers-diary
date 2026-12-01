@@ -1,0 +1,199 @@
+local T = ...
+local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+local Trace = dofile(root .. "/Dev/Replay/Trace.lua")
+local Replay = dofile(root .. "/Dev/Replay/Replay.lua")
+local Check, Eq = T.Check, T.Eq
+
+local source = assert(io.open(root .. "/Dev/Replay/Examples/QuestOuting.sdr", "rb"))
+local input = source:read("*a")
+source:close()
+input = input:gsub("\r\n", "\n")
+
+T.Section("data-only import")
+local save = { "SocialDiaryRecorderTrace = {" }
+for line in input:gmatch("[^\n]+") do
+    save[#save + 1] = ('  [%d] = "%s", -- [%d]'):format(#save, line, #save)
+end
+save[#save + 1] = "}"
+local trace = Trace.Parse(input)
+local wrapped = Trace.Parse(table.concat(save, "\r\n"))
+Eq(wrapped.epoch, trace.epoch, "native SavedVariables form preserves the recording clock")
+Eq(#wrapped.frames, #trace.frames, "native and plain fixtures have the same inputs")
+Check(trace.complete, "normal stop supplies an end marker")
+Check(not Trace.Parse(input:gsub("END|435000\n", "")).complete, "cutoff is reported as incomplete")
+Check(not pcall(Trace.Parse, table.concat(save, "\n") .. '\nerror("must never execute")'), "reject executable Lua after the table")
+Check(not pcall(Trace.Parse, input:gsub("QUEST_ACCEPTED", "CHAT_MSG_WHISPER")), "reject events outside the recording contract")
+Check(not pcall(Trace.Parse, input:gsub("435000", "1")), "reject a reversed clock")
+Check(not pcall(Trace.Parse, input:gsub("Dry%%20Rope", "Dry%%z0Rope")), "reject malformed percent escapes")
+
+T.Section("actual capture, reconciliation, and book copy")
+local result = Replay.Run(wrapped, root, root, T.mock)
+local main, details = Replay.Markdown(result), Replay.Markdown(result, true)
+Eq(#result.quests, 4, "production captured all four quest transitions")
+Eq(result.quests[1].state, "accepted", "native quest acceptance reached the lifecycle")
+Eq(result.quests[2].state, "progress", "the deferred quest log read recorded progress")
+Eq(result.quests[3].state, "objectivesMet", "production saw the completed objectives")
+Check(result.quests[3].encounter ~= nil, "completion bound to the active encounter")
+Eq(result.quests[3].subZone, "Thorn Hill", "the objectives keep the landmark observed when they finished")
+Eq(result.quests[4].state, "turnedIn", "turn-in won over an earlier removal signal")
+Eq(result.quests[4].xpReward, 500, "the captured trace carries the original turn-in XP through production")
+Eq(result.quests[4].moneyReward, 0, "the captured trace retains explicit zero copper")
+Eq(result.quests[4].subZone, "The Crossroads", "the hand-in keeps its own observed landmark")
+Eq(result.quests[1].cycle, result.quests[4].cycle, "the same quest cycle closes")
+Check(#result.route > 0 and #result.outings == 1, "capture produced retained travel and a readable outing")
+local itemAction = "I collected the last Dry Rope I needed for “Surveying the Ridge” at Thorn Hill."
+local handIn = "I turned in “Surveying the Ridge” at The Crossroads."
+Check(main:find(itemAction, 1, true) and main:find(handIn, 1, true),
+    "the native copy action describes the actual acquisition and the later hand-in")
+Check(details:find("I made progress on", 1, true) and not main:find("I made progress on", 1, true),
+    "actual detail toggle exposes independent lower-priority prose")
+Eq(Replay.Markdown(Replay.Run(trace, root, root, T.mock)), main, "both inputs reproduce the same book")
+
+local rows = Replay.Facts(result)
+Check(rows:find("\t1\tturnedIn\t\tSurveying the Ridge\n", 1, true), "TSV exposes the retained transition and six columns")
+
+T.Section("the copied scene keeps the acquisition before the death")
+Check(main:find(itemAction .. " Then I died there.\n\n" .. handIn, 1, true),
+    "the copied passage tells the acquisition and the death without repeating the shared landmark")
+Check(not main:find("I took on “Surveying the Ridge”", 1, true)
+    and details:find("I took on “Surveying the Ridge”", 1, true), "the earlier acceptance remains in Details")
+
+T.Section("completion observed after death stays independent in copy")
+local lateUpdate = "Q|65000|1\nL|90100|Surveying%20the%20Ridge|1\n"
+    .. "O|item|Dry%20Rope%3A%202%2F2|2|2|1\nE|65000|QUEST_LOG_UPDATE|~|~|~|~\n"
+local first, last = assert(input:find(lateUpdate, 1, true))
+local withoutCompletion = input:sub(1, first - 1) .. input:sub(last + 1)
+local afterDeath = assert(withoutCompletion:find("S|75000", 1, true))
+local delayed = withoutCompletion:sub(1, afterDeath - 1) .. lateUpdate:gsub("65000", "72500")
+    .. withoutCompletion:sub(afterDeath)
+local separate = Replay.Run(Trace.Parse(delayed), root, root, T.mock)
+local separateCopy = Replay.Markdown(separate)
+Eq(separate.quests[3].state, "objectivesMet", "the later observation remains in the quest history")
+Eq(separate.quests[3].encounter, nil, "the later observation has no binding to the fatal fight")
+Check(separateCopy:find("I died at Thorn Hill.\n\n" .. itemAction .. "\n\n" .. handIn, 1, true),
+    "the copied entry keeps the later acquisition observation separate from the death")
+
+T.Section("same observations with the final confirmation removed")
+local noTurnIn = Trace.Parse(input:gsub("E|200100|QUEST_TURNED_IN[^\n]+\n", ""))
+local variant = Replay.Run(noTurnIn, root, root, T.mock)
+Eq(variant.quests[4].state, "unknown", "the removal timer expires without a verified turn-in")
+Check(not Replay.Markdown(variant, true):find("turned it in", 1, true), "no authored turn-in leaks into the output")
+
+T.Section("baseline and the native event shapes")
+local early = Trace.Parse(input:gsub("|10000|", "|0|"):gsub("LEVEL_UP|11|~|~", "LEVEL_UP|11|24|7"))
+local restored = Replay.Run(early, root, root, T.mock)
+Eq(restored.quests[1].acceptedAt, early.epoch, "recording can accept a quest immediately after starting")
+Eq(restored.quests[1].objectives[1].have, 0, "the first quest snapshot is usable at start")
+Eq(#restored.quests, 4, "level-up deltas and early baseline are handled")
+
+T.Section("a quest still unfinished at a death and resumed on a later outing")
+local questReturn = assert(io.open(root .. "/Dev/Replay/Examples/QuestReturn.sdr", "rb"))
+local returnInput = questReturn:read("*a"):gsub("\r\n", "\n"):gsub("META|%d+", "META|" ..
+    os.time({ year = 2026, month = 11, day = 11, hour = 12 }))
+questReturn:close()
+local returned = Replay.Run(Trace.Parse(returnInput), root, root, T.mock)
+local unfinished = "I still had enemies to kill for “Surveying the Ridge”."
+local resumed = "I went back to “Surveying the Ridge” and finished the objectives."
+Eq(returned.quests[1].cycle, returned.quests[#returned.quests].cycle, "the return uses the original acceptance")
+local returnCopy = Replay.Markdown(returned)
+Check(returnCopy:find(unfinished, 1, true), "the first part tells what was still unfinished")
+Check(returnCopy:find(resumed, 1, true) and returnCopy:find("turned it in", 1, true),
+    "the later part tells the return and confirmed hand-in")
+local expandedReturn = returned.outings[1].expanded
+local details = expandedReturn:match("\n\nDetails\n\n(.*)")
+local firstDate = details and details:find("11 November", 1, true)
+local laterDate = details and details:find("12 November", 1, true)
+local _, dividerCount = expandedReturn:gsub("\n\nDetails\n\n", "")
+Check(dividerCount == 1 and firstDate and laterDate and firstDate < laterDate,
+    "a cross-date account has one Details section whose dated facts remain in their own day")
+local endFirst = assert(returnInput:find("S|79245000", 1, true))
+local firstPart = Replay.Run(Trace.Parse(returnInput:sub(1, endFirst - 1) .. "END|120000\n"), root, root, T.mock)
+Check(Replay.Markdown(firstPart):find(unfinished, 1, true) and not Replay.Markdown(firstPart):find(resumed, 1, true),
+    "the at-death line is supported before the return occurs")
+local beforeReading = assert(returnInput:find("Q|72000", 1, true))
+local firstReading = Replay.Run(Trace.Parse(returnInput:sub(1, beforeReading - 1) .. "END|71000\n"), root, root, T.mock)
+local firstCopy = Replay.Markdown(firstReading)
+Check(firstCopy:find("I died", 1, true) and not firstCopy:find(unfinished, 1, true),
+    "an earlier reading cannot use the post-death observation before it arrives")
+
+local function HasBoundClaim(result, predicate)
+    for _, outing in ipairs(result.outings) do
+        for _, block in ipairs(outing.evidence) do
+            for _, claim in ipairs(block.claims) do
+                if claim.predicate == predicate and claim.bound then return true end
+            end
+        end
+    end
+    return false
+end
+
+Check(HasBoundClaim(returned, "quest.unfinished-at-death"), "the at-death claim links to retained facts")
+Check(HasBoundClaim(returned, "quest.resumed-after-death"), "the return links to retained facts")
+
+local function Gap(before, from, to)
+    local gap = ("E|%d|PLAYER_LEAVING_WORLD|~|~|~|~\nE|%d|PLAYER_ENTERING_WORLD|~|~|~|~\n"):format(from, to)
+    return (returnInput:gsub(before, gap .. "%0", 1))
+end
+
+local broken = Replay.Run(Trace.Parse(Gap("Q|72000", 70500, 71000)), root, root, T.mock)
+local brokenCopy = Replay.Markdown(broken)
+Check(not brokenCopy:find(unfinished, 1, true) and not brokenCopy:find(resumed, 1, true),
+    "a world gap through the proof window suppresses both connections")
+Check(brokenCopy:find("I died", 1, true) and brokenCopy:find("turned it in", 1, true),
+    "the independent death and hand-in remain in the copy")
+Check(broken.quests[1].cycle ~= broken.quests[#broken.quests].cycle, "the gap splits the observed quest cycle")
+
+local laterGap = Replay.Run(Trace.Parse(Gap("S|79245000", 120000, 79240000)), root, root, T.mock)
+Check(laterGap.outings[1].main:find(unfinished, 1, true)
+    and not Replay.Markdown(laterGap):find(resumed, 1, true), "a later gap preserves the earlier state but breaks the return")
+
+local unreadable = "Q|71000|1\nL|90100|Surveying%20the%20Ridge|~\nE|71000|QUEST_LOG_UPDATE|~|~|~|~\n"
+local sameCycleGap = Replay.Run(Trace.Parse((returnInput:gsub("Q|72000", function() return unreadable .. "Q|72000" end, 1))),
+    root, root, T.mock)
+local sameCycleCopy = Replay.Markdown(sameCycleGap)
+Eq(sameCycleGap.quests[1].cycle, sameCycleGap.quests[#sameCycleGap.quests].cycle, "the unreadable objective keeps the cycle")
+Check(not sameCycleCopy:find(unfinished, 1, true) and not sameCycleCopy:find(resumed, 1, true),
+    "the same cycle cannot bridge an unreadable objective")
+
+local items = Replay.Run(Trace.Parse((returnInput:gsub("|monster|", "|item|"))), root, root, T.mock)
+local itemCopy = Replay.Markdown(items)
+Check(not itemCopy:find(unfinished, 1, true) and not itemCopy:find(resumed, 1, true),
+    "reversible objective counts cannot determine what remained at the death")
+
+T.Section("dense Wetlands outing through Copy")
+local Wetlands = dofile(root .. "/tests/fixtures/WetlandsCopy.lua")
+local wetlands = Wetlands.Run(T.mock, root, root)
+local scene = "A Dark Iron Saboteur went for Mira Reed at Saltspray Glen. Bram Ash brought it down. "
+local work = "I collected Dispatch for “A Dispatch for Menethil” at Saltspray Glen."
+local delivered = "I turned in “A Dispatch for Menethil” at Saltspray Glen."
+local _, text = wetlands.main:match("^(.-)\n\n(.*)$")
+Eq(text, scene .. work .. "\n\n" .. delivered,
+    "the complete copied entry gives both actions and closes on the confirmed hand-in")
+local ownKill = "I brought down a Dark Iron Dwarf with Alder Moss in the party."
+Check(wetlands.expanded:find("Mira Reed brought down a Dark Iron Tunneler.", 1, true)
+    and wetlands.expanded:find("Alder Moss brought down a Dark Iron Dwarf.", 1, true)
+    and wetlands.expanded:find(ownKill, 1, true), "expanded Copy keeps the credited routine kills")
+Check(wetlands.expanded:find("I grouped with Mira Reed.", 1, true)
+    and wetlands.expanded:find("I grouped with Bram Ash.", 1, true),
+    "expanded Copy still shows individual confirmed joins")
+
+Check(wetlands.expanded:find("I took on “A Dispatch for Menethil”.", 1, true),
+    "the acceptance omitted from the fight paragraph is still readable")
+local detailHeading = wetlands.expanded:find("\n\nDetails\n\n", 1, true)
+local accepted = wetlands.expanded:find("I took on “A Dispatch for Menethil”.", 1, true)
+local join = wetlands.expanded:find("I grouped with Mira Reed.", 1, true)
+local kill = wetlands.expanded:find("Mira Reed brought down a Dark Iron Tunneler.", 1, true)
+Check(detailHeading and detailHeading < accepted and join < kill,
+    "the expanded Copy labels the extra facts and puts the earlier party join before the kill")
+
+local unconfirmed = Wetlands.Run(T.mock, root, root, "noHandIn")
+local _, withoutHandIn = unconfirmed.main:match("^(.-)\n\n(.*)$")
+Eq(withoutHandIn, scene .. work, "without a hand-in, the scene ends with the recorded acquisition")
+
+local late = Wetlands.Run(T.mock, root, root, "lateObjective")
+local _, laterAccount = late.main:match("^(.-)\n\n(.*)$")
+Eq(laterAccount, scene:match("^(.-) $") .. "\n\n" .. work .. "\n\n" .. delivered,
+    "an acquisition observed outside the fight reads separately before the hand-in")
+Check(late.expanded:find("I took on “A Dispatch for Menethil”.", 1, true)
+    and late.expanded:find("I grouped with Alder Moss.", 1, true)
+    and late.expanded:find(ownKill, 1, true), "the earlier acceptance, join and routine kill remain in expanded Copy")

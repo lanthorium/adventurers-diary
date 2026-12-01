@@ -41,11 +41,9 @@ local Style = ns.Style
 local DungeonPage = {}
 ns.UI.DungeonPage = DungeonPage
 
--- A boss killed with no face to show: on a dot of the sheet's stock
--- (`halo` across, at `haloAlpha`), a lozenge of ink `edge` px with a red
--- one `fill` px in it, the card's boss marks (Style.Pips) at map size.
--- Every kill's number in the order they fell, `size` pt, on a dot of stock
--- `halo` across (where: APART.spots).
+-- A boss killed with no face to show: a dungeon skull on a badge.
+-- `halo` is also the paper underlay for the fallback lozenge (`edge` and
+-- `fill`). The kill order appears beside it on a smaller number plate.
 local KILL = { halo = 15, haloAlpha = 0.75, edge = 10, fill = 6.5,
     number = { size = 10, halo = 11 } }
 -- A boss still standing: a faint ring in chalk (CHALK) drawn by hand, `radius` px,
@@ -64,9 +62,9 @@ local ROUTE = { step = 4, smooth = 2, budget = 700,
 local MEDAL = { kill = 24, standing = 20 }
 -- The square over each mark that takes the mouse.
 local HOVER = 22
--- A death: a small cross, the plates' (UI/Journey/Plate.lua's death
--- shape: a stem `stem` = { w, h } and a bar `bar` `up` px up), on a dot of
--- stock `halo` across. At a boss in ink, `ring` px out from the edge of
+-- A death: a graveyard marker, with a small ink cross where unavailable.
+-- The fallback's stem and bar sit on the same `halo` of stock.
+-- At a boss in ink, `ring` px out from the edge of
 -- its mark, from `start` degrees (y down: the left, clear of its number
 -- at the upper right) `step` degrees apart, at most `most`; on the way in
 -- pencil at `pencil`. Its tooltip takes a square `hit` px. Where nothing
@@ -351,7 +349,7 @@ end
 -- numbers and the door as { x, y, r }, which the folds keep clear of.
 function DungeonPage.Plan(spec)
     local visit, box, At = spec.visit, spec.box, spec.At
-    local notes = spec.notes or { bosses = {}, legs = {}, wipes = {} }
+    local notes = spec.notes or { bosses = {}, legs = {}, clusters = {} }
     local plan = { visit = visit, floor = spec.floor, wing = spec.wing, box = box, At = At, notes = notes,
         hasNotes = spec.notes ~= nil, route = spec.route, names = DungeonPage.Names(notes) }
     plan.seed = (visit.id or 1) * 7.31 + (spec.floor and spec.floor.uiMapID or 0) * 0.013
@@ -423,6 +421,8 @@ end
 --                                            top left, turned `turn` more
 --   P.Dot(pool, x, y, size, c, a)            a round spot on its middle
 --   P.Lozenge(pool, x, y, size, c, a)        a square on its point
+--   P.Icon(pool, key, x, y, size, c, a)     a centred native map glyph, when available
+--   P.Badge(pool, x, y, size, selected)     a centred map pin backplate
 --   P.Stroke(pool, x1, y1, x2, y2, w, c, a)  a straight stroke, or nil
 --   P.Quad(pool, c, a, x1, y1, ... y4)       any four points, or nil where
 --                                            corners cannot move
@@ -432,7 +432,7 @@ end
 --   P.Hit(pool, x, y, size, tip, what)       a square that takes the mouse
 --                                            (`what` it marks, for the pad)
 -- each lit by the facet it lies on; and P.pools, the pools by name: route,
--- tether, halo, ink, fill, crossHalo, cross, medal, sketch, numberHalo,
+-- tether, halo, badge, ink, fill, crossHalo, cross, glyph, medal, sketch, numberHalo,
 -- number, hit. `stock` is the paper's colour, for the dots under marks.
 
 -- The way through (MAP-4) over the art, along `path` (Path): inked from
@@ -500,18 +500,24 @@ local function DrawRoute(P, path)
     return counts
 end
 
--- A boss killed with no face to show (KILL): a red lozenge inked round.
+-- A kill without a portrait wears the dungeon skull, or the inked lozenge
+-- when the client cannot draw the skull.
 local function Killed(P, x, y, stock)
     local pools = P.pools
+    if P.Icon(pools.glyph, "boss", x, y, KILL.edge) then
+        P.Badge(pools.badge, x, y, KILL.halo, true)
+        return
+    end
     P.Dot(pools.halo, x, y, KILL.halo, stock, KILL.haloAlpha)
     P.Lozenge(pools.ink, x, y, KILL.edge, Style.INK_STRONG, 1)
     P.Lozenge(pools.fill, x, y, KILL.fill, Style.RUBRIC, 1)
 end
 
--- A kill's number in the order they fell, at nx, ny on a dot of stock.
-local function Number(P, number, nx, ny, stock)
-    P.Dot(P.pools.numberHalo, nx, ny, KILL.number.halo, stock, KILL.haloAlpha)
-    P.Text(P.pools.number, tostring(number), nx, ny)
+-- A kill's number in the order they fell on a separate badge by its mark.
+local function Number(P, number, nx, ny)
+    local native = P.Badge(P.pools.numberHalo, nx, ny, KILL.number.halo, false)
+    local text = P.Text(P.pools.number, tostring(number), nx, ny)
+    text:SetTextColor(Style.MapPinText(false, native))
 end
 
 -- A boss still standing (STANDING): a ring in pencil, by hand.
@@ -528,6 +534,7 @@ local function Standing(P, x, y, seed, stock)
         if px then P.Stroke(P.pools.ink, px, py, qx, qy, S.width, CHALK.colour, S.alpha) end
         px, py = qx, qy
     end
+    P.Icon(P.pools.glyph, "boss", x, y, KILL.fill, Style.INK_STRONG, S.alpha)
 end
 
 -- The way in: a doorway's arch, as on the plates (their DOOR, MARK.door).
@@ -535,6 +542,7 @@ local function Door(P, x, y, stock)
     local Plate = ns.UI.JourneyPlate
     local d, B, H = Plate.MARK.door, Plate.DOOR.body, Plate.DOOR.head
     P.Dot(P.pools.halo, x, y, KILL.halo, stock, KILL.haloAlpha)
+    if P.Icon(P.pools.glyph, "dungeon", x, y, KILL.halo - 2) then return end
     P.Rect(P.pools.ink, x - d * B.w / 2, y + d * B.y - d * B.h / 2, d * B.w, d * B.h, Style.INK_STRONG, 1)
     P.Dot(P.pools.ink, x, y + d * H.y, d * H.size, Style.INK_STRONG, 1)
 end
@@ -545,8 +553,10 @@ local function Cross(plan, P, x, y, pencil, stock, tip)
     local pools, D = P.pools, DEATH
     local c, a = pencil and Style.GRAPHITE or Style.INK_STRONG, pencil and D.pencil or 1
     P.Dot(pools.crossHalo, x, y, D.halo, stock, D.haloAlpha)
-    P.Rect(pools.cross, x - D.stem[1] / 2, y + 0.5 - D.stem[2] / 2, D.stem[1], D.stem[2], c, a)
-    P.Rect(pools.cross, x - D.bar[1] / 2, y - D.up - D.bar[2] / 2, D.bar[1], D.bar[2], c, a)
+    if not P.Icon(pools.glyph, "death", x, y, D.halo - 1, nil, pencil and 0.65 or 1) then
+        P.Rect(pools.cross, x - D.stem[1] / 2, y + 0.5 - D.stem[2] / 2, D.stem[1], D.stem[2], c, a)
+        P.Rect(pools.cross, x - D.bar[1] / 2, y - D.up - D.bar[2] / 2, D.bar[1], D.bar[2], c, a)
+    end
     P.Hit(pools.hit, x, y, D.hit, tip, "cross")
     plan.crosses[#plan.crosses + 1] = { x = x, y = y, pencil = pencil or nil, tip = tip }
 end
@@ -606,11 +616,11 @@ local function Anchors(path)
     path.anchors = {}
     local notes = path.notes
     if not (notes and path.course) then return path.anchors end
-    local units, grouped, wipes = {}, {}, {}
-    for n, list in ipairs({ notes.wipes or {}, notes.near or {} }) do
+    local units, grouped, dense = {}, {}, {}
+    for n, list in ipairs({ notes.clusters or {}, notes.near or {} }) do
         for _, w in ipairs(list) do
             units[#units + 1] = w
-            if n == 1 then wipes[w] = true end
+            if n == 1 then dense[w] = true end
             for _, d in ipairs(w.deaths or {}) do grouped[d] = true end
         end
     end
@@ -629,7 +639,7 @@ local function Anchors(path)
         if how == "killer" and info and u.dt then
             local list = path.anchors[info.key] or {}
             path.anchors[info.key] = list
-            list[#list + 1] = { dt = u.dt, yd = info.yd, time = TimeOf(u), wipe = wipes[u] or nil }
+            list[#list + 1] = { dt = u.dt, yd = info.yd, time = TimeOf(u), cluster = dense[u] or nil }
         end
     end
     return path.anchors
@@ -669,7 +679,7 @@ local function PacePoint(path, leg, i0, i1, open)
         shift, start = anchor.dt, anchor.yd
         local t, visit, Run = TimeOf(leg), path.visit, ns.DungeonRun
         local pauses = visit and visit.pauses
-        if t and anchor.time and anchor.wipe and type(pauses) == "table" then
+        if t and anchor.time and anchor.cluster and type(pauses) == "table" then
             local resume = anchor.time
             for _, p in ipairs(pauses) do
                 if p.to and p.to > anchor.time and p.from and p.from <= anchor.time + AFTER_WIPE then
@@ -829,7 +839,7 @@ local function Deaths(plan, P, stock)
     -- A wipe's deaths (and a near wipe's) were one pull: each lies where
     -- the wipe does (LegPoint of it, the place its strip points at).
     local together = {}
-    for _, list in ipairs({ notes.wipes or {}, notes.near or {} }) do
+    for _, list in ipairs({ notes.clusters or {}, notes.near or {} }) do
         for _, w in ipairs(list) do
             for _, d in ipairs(w.deaths or {}) do together[d] = w end
         end
@@ -1021,9 +1031,9 @@ local function Scribbles(plan, P, busy)
         if t and (e.wipes or 0) > 0 then At(t.x, t.y, t.r + S.out + r, e.wipes, false, e.boss.name) end
         if t and (e.near or 0) > 0 then At(t.x, t.y, t.r + S.out + r, 1, true, e.boss.name .. ":near") end
     end
-    for i in ipairs(plan.notes.wipes or {}) do
-        local t = plan.targets["wipe:" .. i]
-        if t then At(t.x, t.y, t.r + r + 6, 1, false, "way" .. i) end
+    for i in ipairs(plan.notes.clusters or {}) do
+        local t = plan.targets["cluster:" .. i]
+        if t then At(t.x, t.y, t.r + r + 6, 1, true, "way" .. i) end
     end
     for i in ipairs(plan.notes.near or {}) do
         local t = plan.targets["near:" .. i]
@@ -1139,7 +1149,7 @@ local function Levels(plan, P, busy, stock)
             end
             local U = Stream(plan.visit.id .. ":level:" .. i)
             P.Dot(pools.halo, x, y, L.halo * size / L.size, stock, L.haloAlpha)
-            Star(P, pools.loot, x, y, size, L.width, U)
+            if not P.Icon(pools.glyph, "level", x, y, size + 1) then Star(P, pools.loot, x, y, size, L.width, U) end
             local tx, ty = x + L.text.dx, y + L.text.dy
             if not Free(busy, tx + 6, ty, 8) then tx = x - L.text.dx - 12 end
             local label = P.Text(pools.scrawl, DungeonPage.Words.LevelScrawl(up.level), tx + 6, ty)
@@ -1179,7 +1189,9 @@ local function Finds(plan, P, busy, stock)
             end
             local U = Stream(plan.visit.id .. ":find:" .. i)
             P.Dot(pools.halo, x, y, 2 * (reach + F.pad), stock, F.haloAlpha)
-            P.Dot(pools.ink, x, y, F.pip, Style.INK_STRONG, L.alpha)
+            if not P.Icon(pools.glyph, "loot", x, y, F.radius * 2.25, nil, L.alpha) then
+                P.Dot(pools.ink, x, y, F.pip, Style.INK_STRONG, L.alpha)
+            end
             Hand(P, pools.loot, Loop(x, y, F.radius, L.loops, apart, U, LOOT.wobble), L.width, Style.INK_STRONG,
                 L.alpha, true, nil, 1)
             if tier == "epic" then
@@ -1264,14 +1276,14 @@ function DungeonPage.Ink(plan, P, stock)
             if not mark.face then Killed(P, mark.x, mark.y, stock) end
             -- Numbered in the order they fell; a kill only its loot told
             -- of goes unnumbered, as when it fell is a guess.
-            if mark.number then Number(P, mark.order, mark.number.x, mark.number.y, stock) end
+            if mark.number then Number(P, mark.order, mark.number.x, mark.number.y) end
             local killed = mark.inferred and ns.L["Killed on this run, going by its loot"] or ns.L["Killed on this run"]
             lines = mark.rare and { ns.L["Rare##boss"], killed } or { killed }
             plan.targets[mark.name] = { x = mark.x, y = mark.y, r = mark.face and MEDAL.kill / 2 or KILL.edge / 2 + 1 }
         else
             mark.face = P.Face(pools.sketch, mark.x, mark.y, "standing", mark.boss)
             if not mark.face then Standing(P, mark.x, mark.y, plan.seed + i * 1.7, stock) end
-            lines = { ns.L["Not killed on this run"] }
+            lines = { DungeonPage.Words.Capital(DungeonPage.Words.NO_KILL) }
             plan.targets[mark.name] = { x = mark.x, y = mark.y,
                 r = mark.face and MEDAL.standing / 2 or STANDING.radius + 1 }
         end
@@ -1288,13 +1300,13 @@ function DungeonPage.Ink(plan, P, stock)
     -- Where each wipe on the way lies (MAP-17), for its strip's arrow (step
     -- 2): the leg point of its first death, else by the boss before or
     -- after it.
-    for i, w in ipairs(plan.notes.wipes or {}) do
+    for i, w in ipairs(plan.notes.clusters or {}) do
         local x, y = LegPoint(plan.path, w)
         if not x then
             local t = (w.after and plan.targets[w.after.name]) or (w.before and plan.targets[w.before.name])
             if t then x, y = t.x - (t.r + DEATH.ring) * 0.9, t.y + (t.r + DEATH.ring) * 0.9 end
         end
-        if x then plan.targets["wipe:" .. i] = { x = x, y = y, r = DEATH.halo / 2 } end
+        if x then plan.targets["cluster:" .. i] = { x = x, y = y, r = DEATH.halo / 2 } end
     end
     -- And each near wipe on the way, the same way.
     for i, w in ipairs(plan.notes.near or {}) do

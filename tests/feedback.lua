@@ -1,6 +1,6 @@
 -- Settings: Feedback (UI/Settings/Sections/Feedback.lua), About's first
--- subpage, the one turning to About opens: the two web addresses on
--- read-only slips to copy (Style.CopyField), the version a bug report asks
+-- subpage, the one turning to About opens: the link to GitHub Issues,
+-- the version a bug report asks
 -- for, and /sd debug.
 
 local T = ...
@@ -8,8 +8,7 @@ local mock = T.mock
 local Section, Check, Eq = T.Section, T.Check, T.Eq
 local ns = T.Boot()
 
-local ISSUES = "https://github.com/social-diary/social_diary/issues"
-local COMMENTS = "https://www.curseforge.com/wow/addons/social-diary/comments"
+local ISSUES = "https://github.com/lanthorium/adventurers-diary/issues"
 
 --------------------------------------------------------------------------
 Section("settings: Feedback, the way to report a bug")
@@ -40,12 +39,9 @@ P.nav.feedback:Click()
 Eq(P:Section(), "feedback", "clicking Feedback did not open it")
 Check(P.panes.feedback:IsShown() and not P.panes.credits:IsShown(), "the Feedback page did not open")
 
--- Both addresses, exactly, each on its own slip on the Feedback page.
-local issues, comments = P.feedbackLinks.issues, P.feedbackLinks.comments
+local issues = P.feedbackLinks.issues
 Eq(issues.box:GetText(), ISSUES, "the GitHub issues address")
-Eq(comments.box:GetText(), COMMENTS, "the CurseForge comments address")
 Eq(issues.parent, P.panes.feedback, "the issues slip is not on the Feedback page")
-Eq(comments.parent, P.panes.feedback, "the comments slip is not on the Feedback page")
 Eq(issues.box.frameType, "EditBox", "the address is not in a box to copy from")
 Eq(P.feedbackCopyHint:GetText(), "Copy and Paste this link", "the hint under the addresses")
 
@@ -84,12 +80,6 @@ box.scripts.OnEditFocusLost(box)
 Eq(box:GetText(), ISSUES, "letting go left a changed address")
 local h = box.recorded.calls.HighlightText
 Check(h and h[1] == 0 and h[2] == 0, "letting go left the address selected")
-
--- The other slip is its own: editing one leaves the other alone.
-comments.box.text = "x"
-comments.box.scripts.OnTextChanged(comments.box, true)
-Eq(comments.box:GetText(), COMMENTS, "the comments address was not put back")
-Eq(issues.box:GetText(), ISSUES, "the issues address changed with the other")
 
 -- The version, and the advice on what to write down.
 Check(P.feedbackVersion:GetText():find(ns.version, 1, true), "the version is not shown")

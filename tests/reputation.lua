@@ -1,0 +1,252 @@
+local T = ...
+local Eq, Check, mock = T.Eq, T.Check, T.mock
+local ns = T.Boot()
+local me, map = ns.ownGUID, 1412
+local start = os.time({ year = 2026, month = 11, day = 8, hour = 12 })
+mock.now, mock.mapID = start, map
+local j = ns.Journey.Begin(me, start, 10, map)
+local oldReputation, oldGossip = C_Reputation, C_GossipInfo
+local oldUnfriendly = FACTION_STANDING_LABEL3
+local oldNeutral, oldFriendly, oldHonoured = FACTION_STANDING_LABEL4, FACTION_STANDING_LABEL5, FACTION_STANDING_LABEL6
+FACTION_STANDING_LABEL3 = "Unfriendly"
+FACTION_STANDING_LABEL4, FACTION_STANDING_LABEL5, FACTION_STANDING_LABEL6 = "Neutral", "Friendly", "Honoured"
+
+local rows, factions, major, paragon, friendship = { 81, 92 }, {}, {}, {}, {}
+local function Faction(id, reaction, title)
+    local threshold = ({ [3] = -3000, [4] = 0, [5] = 3000, [6] = 9000, [7] = 21000, [8] = 42000 })[reaction]
+    factions[id] = { factionID = id, name = title or "The River Wardens", reaction = reaction,
+        currentStanding = threshold, currentReactionThreshold = threshold,
+        nextReactionThreshold = reaction == 8 and threshold or threshold + 3000,
+        isHeader = false, isCollapsed = false, isAccountWide = false }
+    return factions[id]
+end
+
+C_Reputation = {
+    GetNumFactions = function() return #rows end,
+    GetFactionDataByIndex = function(i) return factions[rows[i]] end,
+    GetFactionDataByID = function(id) return factions[id] end,
+    IsMajorFaction = function(id) return major[id] == true end,
+    IsFactionParagonForCurrentPlayer = function(id) return paragon[id] == true end,
+}
+C_GossipInfo = { GetFriendshipReputation = function(id) return friendship[id] end }
+
+local function Refresh()
+    mock.now = mock.now + 30
+    mock.fire("UPDATE_FACTION")
+    mock.RunTimers()
+end
+local function History() return j.reputationChanges or {} end
+
+T.Section("standard personal standing changes with a known baseline")
+Faction(81, 4)
+Faction(92, 5, "The Lantern Watch")
+mock.fire("PLAYER_ENTERING_WORLD")
+mock.RunTimers()
+Eq(#History(), 0, "initial readings are baselines")
+rows = { 92, 81 }
+Refresh()
+Eq(#History(), 0, "reordering faction rows preserves their identities")
+factions[81].currentStanding = 2000
+Refresh()
+Eq(#History(), 0, "points inside one tier do not add a milestone")
+mock.now = mock.now + 30
+mock.fire("UPDATE_FACTION")
+mock.fire("UPDATE_FACTION")
+Faction(81, 5)
+mock.RunTimers()
+Eq(#History(), 1, "two refresh cues coalesce to one observed later tier")
+local first = History()[1]
+Eq(first.factionID, 81, "the changed faction has its stable ID")
+Eq(first.before, 4, "source tier retained")
+Eq(first.after, 5, "destination tier retained")
+Check(first.observedSince < first.t, "the fact keeps its observation interval")
+Refresh()
+Eq(#History(), 1, "an unchanged tier is not recorded twice")
+
+T.Section("search and read the known change")
+local ctx = ns.JourneyRecap.Context(me, mock.now)
+local index = ns.JourneyDays.Build(j, ctx, { zones = {} })
+local result = ns.JournalMemories.Find(index, me, "river wardens")[1]
+Eq(result.clue, first.title, "the public faction title is searchable")
+Eq(result.at, first.t, "the title points to the observation")
+local entry = ns.JourneyRecap.Gather(j, start, mock.now + 1, ctx)
+local text = table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
+Check(text:find("I went from Neutral to Friendly with The River Wardens.", 1, true),
+    "the diary describes both known tiers")
+Check(not text:find("first time", 1, true), "the wording never asserts a personal first")
+
+T.Section("missing, unreadable and special rows")
+Faction(81, 6).isCollapsed = true
+Refresh()
+Faction(81, 6)
+Refresh()
+Eq(#History(), 1, "opening a previously collapsed faction takes a baseline")
+Faction(81, 7).isHeader = true
+Refresh()
+Faction(81, 7)
+Refresh()
+Eq(#History(), 1, "a header cannot bridge successive readings")
+Faction(81, 6).currentStanding = mock.secret(9000)
+Refresh()
+Faction(81, 6)
+Refresh()
+Eq(#History(), 1, "a restricted counter breaks the comparison")
+Faction(81, 5).currentStanding = 6000
+Refresh()
+Faction(81, 5)
+Refresh()
+Eq(#History(), 1, "a contradictory threshold is not a verified tier")
+Faction(81, 3)
+Refresh()
+Eq(History()[2].after, 3, "an ordinary decrease is also a recorded change")
+local decline = History()[2]
+local afterDecline = ns.JourneyRecap.Gather(j, decline.t, decline.t + 1, ctx)
+local reading = table.concat(ns.UI.JourneyText.Lines(afterDecline, mock.now), " ")
+Check(reading:find("I went from Friendly to Unfriendly with The River Wardens.", 1, true),
+    "a loss of standing reads in its recorded direction")
+rows = {}
+Refresh()
+rows = { 81, 92 }
+Faction(81, 4)
+Refresh()
+Eq(#History(), 2, "the return after an empty list reads a baseline")
+
+Faction(81, 6).isAccountWide = true
+Faction(92, 6, "The Lantern Watch")
+major[92] = true
+Refresh()
+Eq(#History(), 2, "account-wide and major faction changes do not become personal tier claims")
+Faction(81, 7)
+major[92] = nil
+paragon[81] = true
+friendship[92] = { friendshipFactionID = 92 }
+Refresh()
+Eq(#History(), 2, "special standings use no standard tier claim")
+paragon[81], friendship[92] = nil, nil
+Faction(81, 7)
+Faction(92, 6, "The Lantern Watch")
+Refresh()
+Eq(#History(), 2, "becoming readable only establishes the new baseline")
+
+T.Section("simultaneous readings and capture boundaries")
+Faction(81, 8)
+Faction(92, 7, "The Lantern Watch")
+Refresh()
+Eq(#History(), 4, "two verified factions changed independently")
+Eq(History()[3].factionID, 81, "same-read changes have a stable order")
+Eq(History()[4].factionID, 92, "no first-quest or single-grant attribution is needed")
+
+mock.fire("UPDATE_FACTION")
+mock.fire("PLAYER_LEAVING_WORLD")
+Faction(81, 7)
+mock.RunTimers()
+Eq(#History(), 4, "the previous world's queued read cannot run during loading")
+mock.fire("PLAYER_ENTERING_WORLD")
+mock.RunTimers()
+Eq(#History(), 4, "the new world starts a fresh baseline")
+Faction(81, 6)
+Refresh()
+Eq(#History(), 5, "valid standing changes resume after loading")
+ns.SetSetting("keepRoute", false)
+Faction(81, 5)
+Refresh()
+ns.SetSetting("keepRoute", true)
+Eq(#History(), 5, "enabling capture creates a baseline without claiming the gap")
+Faction(81, 4)
+Refresh()
+Eq(#History(), 6, "capture resumes from the enabled baseline")
+
+for i = 1, 130 do
+    Faction(81, i % 2 == 0 and 4 or 5)
+    Refresh()
+end
+Eq(#History(), 128, "the newest bounded faction milestones are retained")
+Check(History()[1].t > first.t, "old unedited standing rows are pruned")
+T.Section("record the game's point gains and losses between standing tiers")
+local oldIncreased, oldDecreased = FACTION_STANDING_INCREASED, FACTION_STANDING_DECREASED
+FACTION_STANDING_INCREASED = "Reputation with %s increased by %d."
+FACTION_STANDING_DECREASED = "%2$d reputation lost with %1$s."
+local function Receipt(text, line)
+    mock.fire("CHAT_MSG_COMBAT_FACTION_CHANGE", text, "", nil, nil, nil, nil, nil, nil, nil, nil, line)
+end
+local function Points() return j.reputationPoints or {} end
+local receiptsFrom = mock.now + 1
+mock.now = receiptsFrom
+Receipt("Reputation with The River Wardens increased by 20.", 171)
+Receipt("10 reputation lost with The Lantern Watch.", 172)
+Receipt("Reputation with The River Wardens increased by 20.", 171)
+Receipt("Reputation with The River Wardens increased by 20.", 173)
+Receipt("Reputation with The Dune Riders increased by 5.", 0)
+Receipt("Reputation with The Dune Riders increased by 5.", 0)
+Receipt(mock.secret("Reputation with The River Wardens increased by 80."), 174)
+Receipt("A player says reputation increased by 70.", 175)
+Receipt("Reputation with The River Wardens increased by 0.", 176)
+factions[81].currentStanding = 3040
+Refresh()
+
+Eq(#Points(), 5, "capture both directions once per identified game message, including unreadable faction sheets")
+Eq(Points()[1].delta, 20, "a gain saves the actual point amount")
+Eq(Points()[1].factionID, 81, "an exact match to a known faction saves its ID")
+Eq(Points()[1].t, receiptsFrom, "the time belongs to the game message")
+Eq(Points()[2].delta, -10, "a loss preserves its sign and supports reordered locale arguments")
+Eq(Points()[4].title, "The Dune Riders", "a faction outside the pane remains identifiable by name")
+Eq(Points()[4].factionID, nil, "a hidden faction does not receive a guessed ID")
+Check(History()[#History()].t < receiptsFrom, "same-tier grants do not manufacture a tier milestone")
+
+local outingFrom = receiptsFrom - 1
+j.segments = { { kind = "stop", from = outingFrom, to = mock.now, seconds = mock.now - outingFrom,
+    mapID = map, subZone = "Red Rocks", x = 0.44, y = 0.54, r = 20, levelFrom = 10, levelTo = 10 } }
+j.sittings = ns.Sittings.Lines({ { from = outingFrom, to = mock.now } })
+ns.Journey.Touch()
+local diary = ns.UI.YourDiary
+ns.UI.ShowJournal(nil, "journey")
+Check(diary.OpenOutingAt(receiptsFrom), "open the outing containing the faction receipts")
+local page = ns.UI.JourneyPage()
+local gain, loss = "I gained 20 reputation with The River Wardens.", "I lost 10 reputation with The Lantern Watch."
+local function Find(lines, words)
+    for _, row in ipairs(lines) do
+        if row.text == words then return row end
+    end
+end
+Check(not Find(page.items, gain), "routine points stay in Details")
+local toggle = Find(page.items, ns.L["Notes and details"])
+Check(toggle, "the outing offers Details for the receipts")
+toggle.action()
+local shownGain, shownLoss = Find(page.items, gain), Find(page.items, loss)
+Check(shownGain and shownGain.expandedDetail, "the outing Details show gains")
+Check(shownLoss and shownLoss.expandedDetail, "the outing Details show losses")
+Eq(shownGain.detailAt, receiptsFrom, "the ledger keeps the gain's exact time")
+Eq(shownLoss.detailAt, receiptsFrom, "the ledger keeps the loss's exact time")
+local mapScope = ns.JourneyRecap.Gather(j, outingFrom, mock.now, ns.JourneyRecap.Context(me, mock.now))
+local mapText = table.concat(ns.UI.JourneyText.Lines(mapScope, mock.now, {}, true), " ")
+Check(not mapText:find(gain, 1, true), "a full-map account is not filled with routine point receipts")
+local pointsIndex = ns.JourneyDays.Build(j, ns.JourneyRecap.Context(me, mock.now), { zones = {} })
+Eq(ns.JournalMemories.Find(pointsIndex, me, "dune riders")[1].clue, "The Dune Riders", "faction receipts are searchable by name")
+
+local factionHistory
+for _, row in ipairs(diary.SubjectHistory.Index(me).rows) do
+    if row.subject.kind == "faction" and row.subject.id == 92 then factionHistory = row; break end
+end
+Check(factionHistory and factionHistory.words == "The Lantern Watch", "the faction is named in Histories even with earlier tier records")
+local reading = diary.SubjectHistory.Reading(me, factionHistory.subject)
+local sawLoss
+for _, row in ipairs(reading.rows) do
+    if row.at == receiptsFrom and row.words == loss then sawLoss = true; break end
+end
+Check(sawLoss, "the named faction history includes the recorded loss")
+
+ns.SetSetting("keepRoute", false)
+Receipt("Reputation with The River Wardens increased by 20.", 177)
+ns.SetSetting("keepRoute", true)
+mock.fire("PLAYER_LEAVING_WORLD")
+Receipt("Reputation with The River Wardens increased by 20.", 178)
+Eq(#Points(), 5, "no receipts during loading or when route capture is off")
+mock.fire("PLAYER_ENTERING_WORLD")
+Receipt("Reputation with The River Wardens increased by 20.", 178)
+Eq(#Points(), 6, "an explicit receipt can arrive before the standing baseline settles")
+Eq(Points()[6].factionID, nil, "an early receipt waits for no faction pane data")
+FACTION_STANDING_INCREASED, FACTION_STANDING_DECREASED = oldIncreased, oldDecreased
+
+C_Reputation, C_GossipInfo = oldReputation, oldGossip
+FACTION_STANDING_LABEL3 = oldUnfriendly
+FACTION_STANDING_LABEL4, FACTION_STANDING_LABEL5, FACTION_STANDING_LABEL6 = oldNeutral, oldFriendly, oldHonoured

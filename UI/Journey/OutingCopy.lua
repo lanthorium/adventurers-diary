@@ -1,0 +1,127 @@
+-- Select the same text the reader uses, including any sealed passages.
+local _, ns = ...
+local Diary, L = ns.UI.YourDiary, ns.L
+local COPY = "SOCIAL_DIARY_COPY_OUTING"
+local openCopy
+
+local function EditBox(dialog) return dialog.EditBox or dialog.editBox end
+
+local function Plain(text)
+    return (text:gsub("||", "\001"):gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", "")
+        :gsub("|cn[%w_]+:", ""):gsub("|r", ""):gsub("|[TA].-|[ta]", ""):gsub("\001", "|"))
+end
+Diary.PlainOutingText = Plain
+
+function Diary.ClearOutingCopy()
+    local copy = openCopy
+    openCopy = nil
+    if copy then copy.box:SetText("") end
+    if StaticPopup_Hide then StaticPopup_Hide(COPY) end
+end
+
+StaticPopupDialogs[COPY] = {
+    text = "%s",
+    button1 = L["Close"],
+    hasEditBox = true,
+    maxLetters = 0,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    OnShow = function(self) ns.UI.Pad.Aside(self, true) end,
+    OnHide = function(self)
+        if openCopy and openCopy.dialog == self then openCopy = nil end
+        local box = EditBox(self)
+        if box then
+            box:SetText("")
+            box:SetMultiLine(false)
+        end
+        ns.UI.Pad.Aside(self, nil)
+    end,
+}
+
+local function LetterDateline(outing, date, refs)
+    local stop = outing.stops and outing.stops[1]
+    local segment = stop and stop.seg
+    local place = outing.places and outing.places[1]
+    local location = segment and segment.subZone
+    if not location or location == "" then
+        segment = place and place.record
+        location = place and (place.name or ns.MapName(place.mapID))
+    end
+    if location and location ~= "" then
+        local ref = ns.History.Ref(segment)
+        if ref then refs[ref] = true end
+        return ns.Fmt(L["%1$s, %2$s##letter dateline"], date, Plain(location))
+    end
+    return date
+end
+
+function Diary.OutingCopyItem(page, entry, letter)
+    local outing = entry.kind == "day" and entry.outings[page.piece]
+    if not outing or page.mode == "full" then return end
+    local owner, book, day, at = page.ctx.me, ns.db, entry.day, outing.from
+    local ref = ns.JourneyDays.OutingRef(outing)
+    local generation = ns.wipeGeneration
+    local label = letter and L["Draft a letter from this outing"] or L["Copy this outing"]
+    return { text = label, key = letter and "copy-outing-letter" or "copy-outing", action = function()
+        if ns.db ~= book or ns.wipeGeneration ~= generation then return end
+        ns.UI.RefreshJourneyPage(false)
+        local current = page.recap and page.recap.entries[page.open]
+        local selected = current and current.kind == "day" and current.outings[page.piece]
+        if not selected or page.ctx.me ~= owner or current.day ~= day or selected.from ~= at
+            or (ref and ns.JourneyDays.OutingRef(selected) ~= ref) then return end
+        local Format = ns.UI.Format
+        local lines = {}
+        local refs = {}
+        local account = Diary.EntryItems(page.recap, page.now, page.fights)
+        local details, detailDate
+        for _, item in ipairs(account) do
+            if (item.note or item.readBlock and not item.action or item.publishedHeading)
+                and type(item.text) == "string" then
+                if item.expandedDetail then
+                    if not details then
+                        lines[#lines + 1] = L["Details"]
+                        details = true
+                    end
+                    if item.detailDate and item.detailDate ~= detailDate then
+                        lines[#lines + 1] = Plain(item.detailDate)
+                        detailDate = item.detailDate
+                    end
+                end
+                lines[#lines + 1] = Plain(item.text)
+                local support = item.titleSupport or item.publishedBlock and item.publishedBlock.support
+                    or item.detailEvidence and item.detailEvidence.support
+                for source in pairs(support or {}) do refs[source] = true end
+            end
+        end
+        if #lines == 0 then return end
+        local date = Format.ShortDate(day, true)
+        if letter then
+            table.insert(lines, 1, L["Dear …,"])
+            table.insert(lines, 1, LetterDateline(Diary.OpenPieceOf(current) or selected, date, refs))
+            lines[#lines + 1] = L["Until next time,"]
+        else
+            table.insert(lines, 1, ns.Fmt(L["%1$s, %2$s"], date, Format.Clock(at)))
+        end
+        local dialog = StaticPopup_Show(COPY, label)
+        local box = dialog and EditBox(dialog)
+        if box then
+            openCopy = { owner = owner, refs = refs, box = box, dialog = dialog }
+            box:SetMultiLine(true)
+            box:SetText(table.concat(lines, "\n\n"))
+            box:SetFocus()
+            box:HighlightText()
+        end
+    end }
+end
+
+ns.On("SD_DIARY_FACTS_CHANGED", function(_, owner, sources)
+    if not openCopy or openCopy.owner ~= owner then return end
+    for ref in pairs(sources) do
+        if openCopy.refs[ref] then Diary.ClearOutingCopy(); return end
+    end
+end)
+
+-- A source can change while the edit box is open, including through an
+-- erasure. A fresh request always gets fresh prose.
+ns.RegisterStore("copy outing", Diary.ClearOutingCopy)

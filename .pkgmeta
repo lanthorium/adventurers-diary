@@ -1,5 +1,8 @@
 package-as: social_diary
 
+move-folders:
+  social_diary/social_diary_archive: social_diary_archive
+
 manual-changelog:
   filename: CHANGELOG.md
   markup-type: markdown
@@ -10,11 +13,12 @@ ignore:
   - .impeccable.md
   - AGENTS.md
   - Art/sd_logo.jpg
+  - Art/Cartography
   - CONTRIBUTING.md
   - DESCRIPTION.md
   - Dev
   - Features/*/Dev.lua
   - Features/*/*/Dev.lua
-  - Fonts/handwriting
+  - Features/Upgrades/LifeHistoryDev.lua
   - tests
   - Questie-v12.0.4+v1.0.5

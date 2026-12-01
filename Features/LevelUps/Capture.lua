@@ -22,3 +22,27 @@ ns.On("SD_LEVEL_ROSE", function(_, guid, from, level)
     if not record or record.isSelf or guid == ns.ownGUID then return end
     ns.Interactions.Add(guid, "level_up", { context = { from = from, level = level } })
 end)
+
+ns.On("SD_PARTY_LEVEL_SEEN", function(_, guid, level)
+    local session = ns.Sessions.Current()
+    if not session or session.source ~= "group" then return end
+    local rows = ns.Interactions.For(guid) or {}
+    local now, where = ns.Now(), ns.Where()
+    for i = #rows, 1, -1 do
+        local row = rows[i]
+        local c = row.context
+        -- A roster or target read can write the rise just before UNIT_LEVEL.
+        -- Only corroborate a single rise already recorded at this second and place.
+        if row.type == "level_up" and row.me == session.me and row.time == now
+            and c and c.from == level - 1 and c.level == level
+            and row.zone == where.zone and row.mapID == where.mapID and row.instanceID == where.instanceID
+            and (not row.session or row.session == session.id) then
+            if not c.partyLevel then
+                row.session, c.partyLevel, c.subZone = session.id, true, where.subZone
+                ns.TouchSeen()
+                ns.Touch()
+            end
+            return
+        end
+    end
+end)

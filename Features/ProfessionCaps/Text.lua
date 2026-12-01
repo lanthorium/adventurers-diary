@@ -10,12 +10,6 @@ local Text = ns.UI.JourneyText
 local Capital, NUMBER = Text.Capital, Text.NUMBER
 local L, Fmt = ns.L, ns.Fmt
 
--- How far the training goes at a cap, after a comma: each rank's trainer's
--- title, with its article, in the whole clause. Any other number (a cap the
--- client adds later) is told bare, without the clause.
-local SKILL_RANK = { [75] = L["as far as an Apprentice goes"], [150] = L["as far as a Journeyman goes"],
-    [225] = L["as far as an Expert goes"], [300] = L["as far as an Artisan goes"] }
-
 -- The profession as the client called it, or "a profession" where it gave
 -- no name.
 local function Trade(cap)
@@ -36,24 +30,19 @@ function ProfessionCaps.Words(cap)
     return Fmt(L["%1$s at %2$s"], Trade(cap), Rank(cap))
 end
 
--- How far the training goes, after a comma: "as far as an Apprentice
--- goes"; nil for a rank with no trainer's title.
-local function AsFar(cap)
-    return SKILL_RANK[cap.rank]
-end
-
--- A cap in a sentence: "First Aid reached 75, as far as an Apprentice
--- goes." The same profession again straight after only counts on: "Then
--- 150, as far as a Journeyman goes."
+-- A training milestone in the adventurer's account. When a second cap
+-- follows immediately, the skill remains clear from the first sentence.
 function ProfessionCaps.Sentence(cap, before)
     local again = before and (before.skillLine or before.name) == (cap.skillLine or cap.name)
         and (cap.skillLine or cap.name) ~= nil
-    local far = AsFar(cap)
-    if again then
-        return far and Fmt(L["Then %1$s, %2$s."], Rank(cap, true), far) or Fmt(L["Then %s."], Rank(cap, true))
+    local name = cap.name and Text.Written(cap.name)
+    if not name or name == "" then
+        return cap.rank and Fmt(L["I reached a profession skill limit of %d."], cap.rank)
+            or L["I reached a profession skill limit."]
     end
-    if far then return Capital(Fmt(L["%1$s reached %2$s, %3$s."], Trade(cap), Rank(cap, true), far)) end
-    return Capital(Fmt(L["%1$s reached %2$s."], Trade(cap), Rank(cap, true)))
+    if not cap.rank then return Fmt(L["I reached the limit of my training in %s."], name) end
+    if again then return Fmt(L["I later reached the new limit of %d."], cap.rank) end
+    return Fmt(L["I reached the skill limit of %2$d in %1$s."], name, cap.rank)
 end
 
 -- The level's caps in its prose, one sentence each.
@@ -67,19 +56,53 @@ function ProfessionCaps.Lines(e)
     return table.concat(parts, " ")
 end
 
--- Its mark's tooltip: "First Aid at 75", then how far the training goes
--- ("As far as an Apprentice goes"), then when.
+-- The mark's tooltip names the milestone and when it happened.
 function ProfessionCaps.Tip(cap, now)
-    local lines = {}
-    local far = AsFar(cap)
-    if far then lines[#lines + 1] = Capital(far) end
+    local lines = cap.rank and { L["Skill limit reached"] } or {}
     lines[#lines + 1] = Text.Foot({ from = cap.t, levelFrom = cap.level }, now)
     return Capital(ProfessionCaps.Words(cap)), lines
 end
 
 -- Its paragraph in the level's prose: after the chains finished (50),
 -- before the close calls and luck (70).
-Text.RegisterLines("skill", { at = 60, lines = function(e) return ProfessionCaps.Lines(e) end })
+local function SkillThread(rec)
+    return rec.skillLine and ("profession:" .. rec.skillLine)
+end
+
+Text.RegisterLines("skill", { at = 60, lines = ProfessionCaps.Lines,
+    episodes = Text.RecordEpisodes("skillCaps", 36, function(cap)
+        return { text = ProfessionCaps.Sentence(cap), title = ProfessionCaps.Words(cap), thread = SkillThread(cap) }
+    end) })
+
+local function LimitSentence(rec)
+    return Fmt(L["My training in %1$s could now go to %3$d, up from %2$d."], Text.Written(Trade(rec)), rec.before, rec.limit)
+end
+
+Text.RegisterLines("skill-limit", { at = 61, lines = function(entry)
+    local prose = {}
+    for _, record in ipairs(entry.skillTraining or {}) do
+        prose[#prose + 1] = LimitSentence(record)
+    end
+    if #prose > 0 then return table.concat(prose, " ") end
+end, episodes = Text.RecordEpisodes("skillTraining", 34, function(rec, entry, journey)
+    if not rec.before or not rec.limit then return end
+    local beat = { text = LimitSentence(rec), title = Trade(rec), thread = SkillThread(rec) }
+    local caps = ProfessionCaps.List(journey)
+    for i = #caps, 1, -1 do
+        local cap = caps[i]
+        if rec.skillLine and cap.skillLine == rec.skillLine and cap.t and cap.t < rec.t and cap.rank == rec.before
+            and not (cap.custom or cap.inserted or cap.customOf) then
+            beat.text = Fmt(L["I had reached %1$d in %2$s. Now I could go as far as %3$d."],
+                cap.rank, Text.Written(Trade(rec)), rec.limit)
+            beat.records, beat.priority = { rec, cap }, 42
+            if cap.t < entry.from then
+                Text.LinkEarlier(beat, journey, "skillCaps", cap, rec.t, L["Read when you reached the old limit"])
+            end
+            break
+        end
+    end
+    return beat
+end) })
 
 -- The caption's words: after the chains' ends, or leading where neither
 -- finds nor finales do: "First Aid at 75"; one profession twice, "First
@@ -148,8 +171,7 @@ function ProfessionCaps.Tips(caps, now)
     end
     local lines = {}
     if #trades == 1 then
-        local far = AsFar(caps[#caps])
-        if far then lines[1] = Capital(far) end
+        if caps[#caps].rank then lines[1] = L["Skill limit reached"] end
         lines[#lines + 1] = Foot(caps, now)
         return Capital(Capped(caps)), lines
     end

@@ -40,9 +40,10 @@ end
 --------------------------------------------------------------------------
 Section("one list per level, dev commands marked")
 
-Eq(Names(nil, false), "journal,add,remember,list,remove,sightings,settings,about,forget,debug",
+Eq(Names(nil, false), "journal,add,remember,mark,list,remove,sightings,settings,about,forget,debug",
     "the user's commands, in help order")
-Eq(Names(nil, true), "art,env,who,observe,chars,db,sessions,toast,probe,ccprobe,handtest,journey,pen,pace,testdata,hint,pad", "the development commands")
+Eq(Names(nil, true), "art,env,renderenv,who,observe,chars,db,sessions,toast,probe,ccprobe,journey,pen,pace,testdata,hint,pad,lifehistory,craftprobe,spelllearnprobe,combatprobe",
+    "the development commands")
 Eq(Names("sightings", false), "recent,of,city", "the user's sighting commands")
 Eq(Names("sightings", true), "status,scan,around,tooltip,on,rollup,reset", "the sighting diagnostics")
 
@@ -51,7 +52,7 @@ Check(not pcall(ns.Slash.Register, "x", function() end, "x", { alias = { "" } })
     "an alias that is taken was accepted")
 Check(not pcall(ns.Slash.Register, "x", function() end, "x", { under = "nowhere" }),
     "a subcommand of a level that does not exist")
-Eq(Names(nil, false), "journal,add,remember,list,remove,sightings,settings,about,forget,debug",
+Eq(Names(nil, false), "journal,add,remember,mark,list,remove,sightings,settings,about,forget,debug",
     "a refused registration was listed anyway")
 
 --------------------------------------------------------------------------
@@ -91,10 +92,11 @@ Section("/sd help lists dev commands only while debug is on")
 
 ns.db.settings.debug = false
 local help = Said(function() Slash("help") end)
-Eq(#help, 1 + 10, "help without debug: the header and the user's commands")
+Eq(#help, 1 + 11, "help without debug: the header and the user's commands")
 Check(help[1]:find("commands:", 1, true), "the header")
 Eq(help[2], "   |cffffd100/sd journal|r  -- open the journal (also plain |cffffd100/sd|r)", "the first line")
 Check(Has(help, "/sd forget|r"), "a user command is missing")
+Check(not Has(help, "/sd place"), "places do not require a separate command")
 Check(not Has(help, "/sd env|r") and not Has(help, "/sd testdata|r"),
     "a development command listed without debug")
 Check(Has(help, "/sd debug|r"), "/sd debug, the way to the dev commands, is not listed")
@@ -105,7 +107,8 @@ Eq(table.concat(unknown, "\n"), table.concat(help, "\n"), "an unknown command")
 
 ns.db.settings.debug = true
 help = Said(function() Slash("help") end)
-Eq(#help, 1 + 27, "help with debug: every command")
+Eq(#help, 1 + #Commands(nil), "help with debug: every command")
+Check(Has(help, "/sd renderenv|r"), "the screenshot metadata command is missing")
 Check(Has(help, "/sd testdata|r") and Has(help, "/sd art|r"), "a development command is missing")
 Check(Has(help, "/sd forget|r") < Has(help, "/sd art|r"), "the dev commands are not after the user's")
 
@@ -122,6 +125,21 @@ Check(not Has(sub, "on | off|r") and not Has(sub, "rollup") and not Has(sub, "re
 Check(not Has(sub, "scan|r"), "a sighting diagnostic listed without debug")
 Eq(table.concat(Said(function() Slash("sightings what") end), "\n"), table.concat(sub, "\n"),
     "an unknown sighting command")
+
+Section("the Forever craft probe traces fields only while requested")
+local payload = { operationID = 421, itemID = 2570, quantity = 3, itemGUID = "Item-1-0-91",
+    hyperlink = "|Hitem:2570|h[Linen Cloak]|h" }
+local trace = Said(function()
+    Slash("craftprobe")
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 2387)
+    mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT", payload)
+    Slash("craftprobe off")
+    mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT", { operationID = 422 })
+end)
+Check(Has(trace, "begin spell=2387") and Has(trace, "operation=421 item=2570 quantity=3"),
+    "the probe did not expose the recipe and documented result data")
+Check(not Has(trace, payload.itemGUID) and not Has(trace, payload.hyperlink) and not Has(trace, "operation=422"),
+    "a raw identity or result after the switch-off was printed")
 
 --------------------------------------------------------------------------
 Section("dev commands run without debug")

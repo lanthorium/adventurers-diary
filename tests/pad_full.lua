@@ -129,6 +129,18 @@ for _, from in ipairs(Items("full")) do
         local fx, fy = from.center()
         Press(dir)
         local to = At()
+        if dir == "PADDLEFT" and to.group == "left" then
+            Eq(to.key, "place-link", "the only exit from the left edge goes to a place link")
+            Press("PADDRIGHT")
+            to = At()
+            Eq(to.key, from.key, "returning to the map restores its previous mark")
+        end
+        if dir == "PADDDOWN" and to.group == "mapFoot" then
+            Eq(to.key, "familiar-faces", "the only exit below goes to familiar faces")
+            Press("PADDUP")
+            to = At()
+            Eq(to.key, from.key, "returning from the foot restores the mark")
+        end
         Eq(to.group, "full", "a move left the whole map: " .. dir)
         if to.key ~= from.key then
             moved = moved + 1
@@ -354,3 +366,102 @@ mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
 Check(Pad.Input.Active(), "setup: the pad back")
 Eq(At().group, "full", "the pad not back on the map")
 Check(catcher:IsGamePadStickEnabled(), "sticks not taken again")
+
+Section("familiar faces have dated visits and a way back to the same map")
+do
+    local map = page.fullMap
+    local trader, passerby = "Player-4620-00FFFAC1", "Player-4620-00FFFAC2"
+    ns.Characters.Observe(trader, { first = "Thrain", surname = "Longcopperbeard" })
+    ns.Characters.Observe(passerby, { first = "Alda", surname = "Stonemantle" })
+    local today = ns.DayStart(ns.Now())
+    for day = 1, 13 do
+        ns.Interactions.Add(trader, "trade", {
+            time = today - day * ns.DAY + 12 * 3600, where = { mapID = map, subZone = "The Old Bridge" },
+            context = { received = { { link = "Lesser Healing Potion", count = 3 },
+                { link = "Heavy Brown Leather Satchel", count = 1 } } },
+        })
+    end
+    for day = 3, 2, -1 do
+        ns.Sightings.Record(passerby, { source = "target" }, { mapID = map }, today - day * ns.DAY)
+    end
+    local text, foot = ns.UI.JourneyText, page.foot
+    local zoneFoot, metaHeight = text.ZoneFoot, foot.meta.GetStringHeight
+    text.ZoneFoot = function()
+        return "levels 22 to 26, 2 h 56 min, with Thrain Longcopperbeard, Alda Stonemantle, Bram and Norwood, 12 fights"
+    end
+    -- The mock measures by byte count and does not wrap text on its own.
+    function foot.meta:GetStringHeight()
+        local width = self:GetWidth()
+        if width > 0 and width < self:GetUnboundedStringWidth() then return 28 end
+        return metaHeight(self)
+    end
+    ns.UI.RedrawJourneyPage()
+    Check(foot.faces:IsShown(), "a map with repeated visits has no link")
+    Check(foot.hint:IsShown(), "the long caption hid the controller's back hint")
+    Eq(foot.meta:GetStringHeight(), 28, "the long caption wrapped within the page")
+    local nameTop = -foot.name.recorded.points[1].args[4]
+    local metaTop = -foot.meta.recorded.points[1].args[4]
+    local actionY = -foot.faces.recorded.points[1].args[4]
+    local actionHalf = foot.faces.recorded.height / 2
+    local slot = Full().slot
+    Check(slot.y + slot.h < nameTop, "the map overlaps its title")
+    Check(nameTop + foot.name:GetStringHeight() <= metaTop, "the summary overlaps its title")
+    Check(metaTop + foot.meta:GetStringHeight() <= actionY - actionHalf, "the summary overlaps the actions")
+    Check(actionY + actionHalf < page.right.recorded.height, "familiar faces spills past the bottom of the page")
+    mock.fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+    Check(foot.hint:IsShown() and foot.hint:GetText() == YourDiary.FOOT.words, "the mouse's back hint disappeared")
+    Eq(-foot.hint.recorded.points[1].args[4], actionY, "the back hint moved out of the footer row")
+    Eq(Full().slot.h, slot.h, "switching input resized the map")
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    Press("PAD1")
+    Settle()
+    local oldView = Full().look.goal
+    local oldOffset = page.entries.offset
+    for _ = 1, #Items("full") + 1 do
+        if At().group ~= "full" then break end
+        Press("PADDDOWN")
+    end
+    Eq(At().key, "familiar-faces", "D-pad Down cannot reach the map link")
+    Press("PAD1")
+    Check(page.faces.frame:IsShown() and not Full():IsShown(), "history did not take the map's page")
+    Eq(At().key, "face:" .. trader, "the first familiar face did not receive focus")
+    Check(not catcher:IsGamePadStickEnabled(), "the hidden map still takes the stick")
+    local visits = page.faces.visits
+    Eq(#visits.data, 13, "the dated visits are not together on one page")
+    Check(visits.data[1].when:find("The Old Bridge", 1, true), "the trade's named place is missing")
+    Check(visits.data[1].words:find("Lesser Healing Potion", 1, true), "the exact trade is missing")
+    Check(visits.data[1].time > visits.data[2].time, "meetings are not newest first")
+    Press("PAD1")
+    Eq(At().group, "faceVisits", "A did not move into the selected person's visits")
+    for _ = 2, #visits.data do Press("PADDDOWN") end
+    Check(visits.pos > 0 and visits:RowOf(#visits.data), "controller cannot scroll to older visits")
+    Press("PAD2")
+    Eq(At().key, "familiar-faces", "B did not return to the map link")
+    Check(Full():IsShown() and not page.faces.frame:IsShown(), "the map did not come back")
+    Eq(page.entries.offset, oldOffset, "the contents moved while reading the visits")
+    Check(math.abs(Full().look.goal.f - oldView.f) < 1e-6
+        and math.abs(Full().look.goal.cx - oldView.cx) < 1e-6
+        and math.abs(Full().look.goal.cy - oldView.cy) < 1e-6, "the map viewport changed")
+
+    page.foot.faces:Click()
+    local nameRow
+    for _, row in ipairs(page.faces.people) do
+        if row.face and row.face.guid == passerby then nameRow = row end
+    end
+    Check(nameRow, "pencilled-in sightings are missing from the list")
+    nameRow:Click()
+    Eq(#visits.data, 2, "selecting another name did not change the meetings")
+    Eq(visits.data[1].words, "Seen around", "a mere sighting was described as a meeting")
+    page.faces.back:Click()
+    Check(Full():IsShown() and not page.faces.frame:IsShown(), "the mouse back link left the visits open")
+    Eq(ns.Diary.Get(trader), nil, "reading about a trader inked them in")
+    Eq(ns.Diary.Get(passerby), nil, "reading sightings inked their subject in")
+
+    YourDiary.OpenFull(map)
+    local longFit = Full().look.fit
+    page.foot.faces:Click()
+    text.ZoneFoot, foot.meta.GetStringHeight = zoneFoot, metaHeight
+    page.faces.back:Click()
+    local look = Full().look
+    Check(look.fit > longFit and look.f >= look.fit, "returning to a taller map left it zoomed out past fit")
+end

@@ -79,13 +79,20 @@ function Format.Duration(seconds)
     return Fmt(L["%d h %d min"], hours, minutes)
 end
 
+-- Use the reader's local dates. Rounding accounts for the offset change when
+-- the two days are on opposite sides of a daylight-saving transition.
+local function DaysBack(time, now)
+    return math.floor((ns.DayStart(now) - ns.DayStart(time)) / ns.DAY + 0.5)
+end
+Format.DaysBack = DaysBack
+
 -- DAT-4: stored as server epoch, shown relative or in local time. The
 -- second value is true where the answer is a date ("6 Oct 2026") and not
 -- words ("3 days ago"), for a sentence that takes "on" before one.
 function Format.Ago(time, now)
     if not time then return L["never"] end
     now = now or ns.Now()
-    local days = math.floor((now - time) / ns.DAY)
+    local days = DaysBack(time, now)
     if days < 1 then return L["today"] end
     if days < 2 then return L["yesterday"] end
     if days < 14 then return ns.Plural(days, L["%d day ago|%d days ago##plural"]) end
@@ -138,17 +145,6 @@ end
 --------------------------------------------------------------------------
 -- Days
 --------------------------------------------------------------------------
---
--- Calendar days in local time, not 24-hour blocks: 23:50 last night is
--- "yesterday", not "today".
-
--- 0 when `time` falls on `now`'s day, 1 on the day before, nil otherwise.
-local function DaysBack(time, now)
-    local day = date("%Y-%m-%d", time)
-    if day == date("%Y-%m-%d", now) then return 0 end
-    if day == date("%Y-%m-%d", now - ns.DAY) then return 1 end
-    return nil
-end
 
 -- "6 October". Given `now`, the year too once it is not now's: "6 October
 -- 2025". Without it, never -- for a page that only reaches back as far as

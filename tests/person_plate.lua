@@ -61,6 +61,7 @@ Eq(plate.fallback, nil, "a placed trade is the fallback")
 -- placed by the route, outranks the trade; the session's road comes with it.
 local session = { id = "s1", me = SELF, source = "group", startedAt = d0 + 1800, endedAt = d0 + 5400,
     zones = { "Mulgore" }, participants = { [P] = { seconds = 3600, last = d0 + 5400, quests = {},
+        near = { { d0 + 1800, d0 + 5400 } },
         rares = { { name = "Rocklance", time = d0 + 3600 } } } },
     deathLog = { { guid = P, time = d0 + 4000 } } }
 -- (a new table: the sessions' index is rebuilt for it)
@@ -190,10 +191,8 @@ Check(plate.road and plate.road.from == d0 + DAY + 600 and plate.road.to == d0 +
     "the road is not the stretch the spot settled on")
 Eq(plate.road.mapID, BARRENS, "the road's map")
 
--- A session from before `near` was kept reads as before: the whole span.
+-- A legacy session has no observation from which to draw a shared road.
 sN.participants[P].near, sN.participants[P].zones = nil, nil
 ns.Touch()
 plate = PP.Pick(P)
-Eq(plate.mapID, MULGORE, "an old session is not settled over its span")
-Check(plate.road and plate.road.from == sN.startedAt and plate.road.to == sN.endedAt,
-    "an old session's road is not its span")
+Eq(plate, nil, "an old session alone does not establish a shared place")

@@ -22,21 +22,24 @@ yours in the same file before writing, and match them.
 
 | Register | Where | Sounds like |
 |---|---|---|
-| **Book prose** | Your Diary entries (`UI/Journey/Text/`, `Core/JourneyRecap.lua`), the profile story (`UI/Journal/Profile.lua`), the introduction's tour (`UI/Windows/Intro/Tour.lua`), empty states, map keys | “Reached level 12 on 6 October. The road goes on.” |
+| **Book prose** | Your Diary and Together Diary accounts, including linked quest, travel and fight passages | “We came back to the mine and got through on our second attempt.” |
 | **Book ledger** | Timeline rows (`UI/Words/Timeline.lua`), People list, Nearby page, tooltips, card tags and margin words | “Quested together for 1 h 5 min”, “killed you twice” |
 | **Book furniture** | Settings, keybinds, link-choices, confirms, the Blizzard settings stub | “Keep my own route” / “Applies to every character.” |
 | **Chat** | `ns.Print` output, `/sd` help (`Core/Slash.lua`) | `Social Diary added Thex to the diary.` |
 
-The **parcel** (`UI/Windows/Intro/`) is the one place the diary speaks as “I”
-and jokes (goblin shopkeepers, “no refunds”). It is role-play, kept on the
-envelope.
+The **parcel** (`UI/Windows/Intro/`) has its own character and keeps its
+goblin shopkeeper humour on the envelope.
 
 ## 2. Voice rules (all registers in the book)
 
-- **Who speaks.** The diary narrates to **you**. It calls itself *the
-  diary* (“As near as the diary could tell”), never “I”. Other players are
-  **they**. Sample notes the player wrote are first person (“Helped me with
-  the Nagas.”), because they're the player's words.
+- **Who speaks.** The adventurer tells the story as **I**. Use **we** for
+  actions the record supports as shared. Credit a companion’s own deed
+  directly, and identify the owner when the story comes from another
+  character’s diary. Use **you** for ledger labels, controls and hints.
+- **What leads.** Lead with what mattered to the adventurer, such as a
+  result, a reunion, a decision the player wrote down, or a return to
+  unfinished work. Keep counts and mechanics in Details when they do not
+  help tell that part of the story.
 - **Tell, don't count.** Prose recaps where you went and who you were
   with. No scores, tallies or progress bars in words (“12 quests done”).
   Counts are fine where they *are* the story (“a chain of nine”, “killed you
@@ -163,6 +166,11 @@ Use the helpers; don't hand-format numbers or dates.
   the entry as “Thanks to %s”.
 
 ## 6. How to work
+
+For generated book prose, follow **Fix generated diary writing in the addon**
+in `AGENTS.md`. Draft examples for review if useful. Make the addon produce
+the accepted result from recorded evidence by fixing the relevant composition
+rule or localized form. Verify the result through the writer's normal path.
 
 **Writing new copy**
 

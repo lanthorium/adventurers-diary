@@ -10,7 +10,6 @@ local Style = ns.Style
 local L, Fmt = ns.L, ns.Fmt
 local FONT = Style.FONT
 local INK = Style.INK
-local BOOK = ns.UI.Journal.BOOK
 local SettingsUI = ns.UI.Settings
 
 local ROW_HEIGHT = Style.ROW_HEIGHT
@@ -164,13 +163,13 @@ local function Build(pane, c)
     page.quietCount:SetJustifyH("RIGHT")
     c.y = c.y - 24 - 8
 
-    local rows = math.max(MIN_QUIET_ROWS, math.floor((BOOK.RIGHT_H + c.y) / ROW_HEIGHT))
-    page.quiet = ns.UI.Journal.List(pane, ROW_HEIGHT, rows, BuildQuietRow, UpdateQuietRow, BOOK.RIGHT_W)
+    local rows = math.max(MIN_QUIET_ROWS, math.floor((pane:GetHeight() + c.y) / ROW_HEIGHT))
+    page.quiet = ns.UI.Journal.List(pane, ROW_HEIGHT, rows, BuildQuietRow, UpdateQuietRow, c.width)
     c:Place(page.quiet, ROW_HEIGHT * rows)
 
     page.quietEmpty = Style.Text(pane, FONT.faded)
     page.quietEmpty:SetPoint("TOPLEFT", page.quiet, "TOPLEFT", 4, -6)
-    page.quietEmpty:SetWidth(BOOK.RIGHT_W - 8)
+    page.quietEmpty:SetWidth(c.width - 8)
 end
 
 SettingsUI.Quiet = { Build = Build, Refresh = RefreshQuiet }

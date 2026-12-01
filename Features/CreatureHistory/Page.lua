@@ -1,0 +1,842 @@
+-- The creature index and dated records, laid across a spread in the book.
+local _, ns = ...
+local J, Style = ns.UI.Journal, ns.Style
+local FONT, CONTENT = Style.FONT, J.CONTENT
+local Format, ItemBox, Pad, Surface = ns.UI.Format, ns.UI.ItemBox, ns.UI.Pad, ns.UI.Surface
+local L = ns.L
+local Lower = strlower or string.lower
+
+local PRINT = { width = 72, height = 77, inset = 2, top = 8, bottom = 94 }
+local MOUNTS = {
+    { kind = "pockets", x = 4, y = 9, tilt = 4.5, side = 1 },
+    { kind = "tape", x = 5, y = 11, tilt = 4.0, side = -1 },
+    { kind = "pockets", x = 3, y = 10, tilt = -3.0, side = -1 },
+    { kind = "tape", x = 4, y = 8, tilt = -4.5, side = 1 },
+    { kind = "pockets", x = 5, y = 9, tilt = 3.0, side = -1 },
+    { kind = "brass", x = 3, y = 8, tilt = -3.5, side = 1 },
+    { kind = "brass", x = 5, y = 10, tilt = 4.0, side = -1 },
+}
+local INDEX_TEXT_INSET = 7
+local HEADER_GAP, RANK_GAP, NOTE_GAP, HISTORY_GAP = 12, 4, 5, 8
+-- Use the portrait camera with a little extra distance for the whole head.
+local MODEL = { zoom = 1, distance = 1.14, timeout = 1.5 }
+local DEVELOP = { warmupFrames = 2, duration = 0.24 }
+local ICON, GAP = 34, 7
+local SCROLLBAR_SPACE = ns.UI.SCROLLBAR_WIDTH + 2
+local ROW_WIDTH = CONTENT.RIGHT_W - SCROLLBAR_SPACE
+local ITEM_NAME_WIDTH = ROW_WIDTH - ICON - GAP - 58
+local COLUMNS = math.floor((ROW_WIDTH + GAP) / (ICON + GAP))
+local INK = Style.INK
+local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+local outcome = { kill = L["Defeated"], attempt = L["Fought"], loot = L["Loot"] }
+local rank = { elite = L["Elite"], rare = L["Rare"], rareelite = L["Rare elite"],
+    worldboss = L["Boss"], boss = L["Boss"] }
+local SORTS = {
+    { key = "lastEncounter", label = L["Last encounter"] },
+    { key = "firstEncounter", label = L["First encounter"] },
+    { key = "name", label = L["Name"] },
+}
+
+local Creatures = { lootStep = ICON + GAP }
+J.Creatures = Creatures
+local page, container, tipOwner
+
+local function ProfileKey(profile)
+    return profile.key or profile.npcID
+end
+
+local function Name(profile)
+    return profile.name or L["Unknown creature"]
+end
+
+local function SavedSort()
+    return J.ByKey(SORTS, ns.Setting("creatureSort")) or SORTS[1]
+end
+
+local function SortIndex(data, key)
+    -- CreatureHistory.List already provides the default order.
+    if key == "lastEncounter" then return end
+    for _, item in ipairs(data) do
+        item.sortName = Lower(item.name)
+        if key == "firstEncounter" then
+            local first = item.profile.encounters[1]
+            item.sortTime = first and first.time or math.huge
+        end
+    end
+    table.sort(data, function(a, b)
+        if a.sortTime ~= b.sortTime then return a.sortTime < b.sortTime end
+        if a.sortName ~= b.sortName then return a.sortName < b.sortName end
+        return tostring(a.key) < tostring(b.key)
+    end)
+end
+
+local function Rule(parent, y, width)
+    local rule = parent:CreateTexture(nil, "ARTWORK")
+    rule:SetPoint("TOPLEFT", 0, -y)
+    rule:SetSize(width, 1)
+    Style.Shade(rule, "HORIZONTAL", INK[1], INK[2], INK[3], 0.32, 0)
+    return rule
+end
+
+local function Words(parent, font, width)
+    local words = Style.Text(parent, font)
+    words:SetWidth(width)
+    words:SetWordWrap(true)
+    words:SetNonSpaceWrap(true)
+    return words
+end
+
+local function ShowPortrait(texture, shown)
+    if page.portrait ~= texture then page.portrait:Hide() end
+    page.portrait = texture
+    texture:SetShown(shown)
+    page.SetPortraitScene(false)
+    page.SetPortraitCover(false)
+end
+
+-- Native faces belong to their texture regions. Keep a small set alive
+-- for this session, in least-recently-used order, and reuse the regions
+-- when full rather than treating their generated handles as file IDs.
+local PORTRAIT_CACHE = 12
+local function NativePortrait(display, cachedOnly)
+    local generate = SetPortraitTextureFromCreatureDisplayID
+    if type(generate) ~= "function" then return end
+    page.portraitCache = page.portraitCache or {}
+    local cache = page.portraitCache
+    local empty
+    for i, slot in ipairs(cache) do
+        if slot.display == display then
+            table.remove(cache, i)
+            cache[#cache + 1] = slot
+            return slot.texture
+        end
+        if not slot.display and not empty then empty = i end
+    end
+    if cachedOnly then return end
+
+    local slot
+    if empty or #cache >= PORTRAIT_CACHE then slot = table.remove(cache, empty or 1) end
+    slot = slot or { texture = page.NewPortrait(true) }
+    cache[#cache + 1] = slot
+    slot.display = nil
+    local texture = slot.texture
+    texture:SetTexture(nil)
+    local ok, result = pcall(generate, texture, display)
+    if not ok or result == false then return end
+    if type(texture.GetTexture) == "function" then
+        local got, current = pcall(texture.GetTexture, texture)
+        current = got and ns.Plain(current) or nil
+        if (type(current) == "string" and current ~= "") or (type(current) == "number" and current > 0) then
+            slot.display = display
+        end
+    end
+    return texture
+end
+
+-- The generated texture already contains opaque black. A model on the
+-- paper gives us the same creature display with its own silhouette.
+local function DrawModel(request, display, fallback)
+    if page.portraitModel == nil then
+        local ok, model = pcall(page.NewPortraitModel)
+        page.portraitModel = ok and model or false
+    end
+    local model = page.portraitModel
+    if not model then return false end
+
+    local prepared = false
+    local function Prepare()
+        if page.portraitRequest ~= request or request.drawn ~= display or not model:IsShown() then return false end
+        if prepared then return true end
+        local ok, ready = pcall(function()
+            if ns.Plain(model:GetDisplayInfo()) ~= display then return false end
+            local file = ns.Plain(model:GetModelFileID())
+            if type(file) ~= "number" or file <= 0 then return false end
+            model:SetPortraitZoom(MODEL.zoom)
+            model:SetCamDistanceScale(MODEL.distance)
+            model:FreezeAnimation(0, 0, 0)
+            return true
+        end)
+        if not ok or not ready then return false end
+        prepared = true
+        pcall(function() model:SetParticlesEnabled(false) end)
+        page.SetPortraitScene(true)
+        model:SetAlpha(1)
+        page.DevelopPortrait()
+        return true
+    end
+
+    page.SetPortraitCover(true)
+    model:SetAlpha(0)
+    local ok, accepted = pcall(function()
+        model:ClearModel()
+        if model:HasScript("OnModelLoaded") then model:SetScript("OnModelLoaded", Prepare) end
+        model:Show()
+        return model:SetDisplayInfo(display)
+    end)
+    if ok and accepted ~= false then
+        if Prepare() then return true end
+        C_Timer.After(MODEL.timeout, function()
+            if page.portraitRequest ~= request or request.drawn ~= display or Prepare() then return end
+            model:Hide()
+            page.SetPortraitScene(false)
+            fallback(display)
+        end)
+        return true
+    end
+    model:Hide()
+    page.SetPortraitScene(false)
+    page.SetPortraitCover(false)
+    return false
+end
+
+local function UpdatePortrait(profile)
+    local key, npc, supplied, art = ProfileKey(profile), profile.npcID, profile.displayID, profile.portrait
+    local request = page.portraitRequest
+    if not request or request.key ~= key or request.npc ~= npc or request.supplied ~= supplied or request.art ~= art then
+        request = { key = key, npc = npc, supplied = supplied, art = art }
+        page.portraitRequest = request
+        if page.portraitModel then page.portraitModel:Hide() end
+        page.filePortrait = page.filePortrait or page.portrait
+        request.hasArt = page.filePortrait:SetTexture(art) ~= false and art ~= nil
+        ShowPortrait(page.filePortrait, request.hasArt)
+    end
+    if request.hasArt then return end
+
+    local function DrawPrint(display)
+        local texture = NativePortrait(display)
+        request.drawn = texture and display or nil
+        if texture then
+            ShowPortrait(texture, true)
+        else
+            page.SetPortraitCover(false)
+        end
+    end
+
+    local function Draw(display)
+        if page.portraitRequest ~= request or request.drawn == display
+            or type(display) ~= "number" or display <= 0 then return end
+        request.drawn = display
+        local cached = NativePortrait(display, true)
+        if cached then
+            ShowPortrait(cached, true)
+        else
+            page.portrait:Hide()
+            page.SetPortraitScene(false)
+        end
+        if not DrawModel(request, display, DrawPrint) and not cached then DrawPrint(display) end
+    end
+
+    if supplied then
+        Draw(supplied)
+    elseif npc and ns.Deaths and ns.Deaths.CardDisplay then
+        local lookup = ns.Deaths.CardDisplay
+        if request.looked then
+            Draw(lookup(npc))
+        else
+            request.looked = true
+            local display = lookup(npc)
+            if not display then display = lookup(npc, Draw) end
+            Draw(display)
+        end
+    end
+end
+
+local function BuildCreatureRow(list)
+    local row = CreateFrame("Button", nil, list)
+    local fill = row:CreateTexture(nil, "BACKGROUND")
+    fill:SetAllPoints()
+    fill:SetColorTexture(unpack(Style.RUBRIC))
+    row.fill = fill
+    row.name = Style.Text(row, FONT.body)
+    row.name:SetPoint("TOPLEFT", INDEX_TEXT_INSET, -3)
+    row.name:SetPoint("BOTTOMRIGHT", -INDEX_TEXT_INSET, 3)
+    row.name:SetMaxLines(2)
+    row.name:SetWordWrap(true)
+    row.name:SetNonSpaceWrap(true)
+    local function Paint(self)
+        fill:SetAlpha(self.item and page.selected == self.item.key and 0.14 or self:IsMouseOver() and 0.07 or 0)
+    end
+    row:SetScript("OnEnter", Paint)
+    row:SetScript("OnLeave", Paint)
+    row:SetScript("OnClick", function(self)
+        if self.item then Creatures.Select(self.item.key) end
+    end)
+    row.paint = Paint
+    return row
+end
+
+local function BuildLootIcon(row, column)
+    local icon = CreateFrame("Frame", nil, row)
+    icon:SetSize(ICON, ICON)
+    icon:SetPoint("TOPLEFT", (column - 1) * (ICON + GAP), -2)
+    icon:EnableMouse(true)
+    icon:EnableMouseWheel(true)
+    icon:SetScript("OnMouseWheel", row:GetParent().Wheel)
+    icon.edge = icon:CreateTexture(nil, "BACKGROUND")
+    icon.edge:SetAllPoints()
+    icon.art = icon:CreateTexture(nil, "ARTWORK")
+    icon.art:SetPoint("TOPLEFT", 1, -1)
+    icon.art:SetPoint("BOTTOMRIGHT", -1, 1)
+    icon.art:SetTexCoord(0.06, 0.94, 0.06, 0.94)
+    icon.count = Style.Text(icon, FONT.small)
+    icon.count:SetPoint("BOTTOMRIGHT", -2, 1)
+    icon.count:SetTextColor(1, 1, 1)
+    icon.count:SetShadowColor(0, 0, 0, 1)
+    icon.count:SetShadowOffset(1, -1)
+    icon:SetScript("OnEnter", function(self)
+        local item = self.item
+        if not item then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+        if not pcall(GameTooltip.SetHyperlink, GameTooltip, item.link) then
+            GameTooltip:SetText(item.link:match("|h(.-)|h") or item.link)
+        end
+        tipOwner = self
+        GameTooltip:Show()
+    end)
+    local function HideTip(self)
+        if tipOwner ~= self then return end
+        tipOwner = nil
+        if not GameTooltip.GetOwner or GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+    end
+    icon:SetScript("OnLeave", HideTip)
+    icon:SetScript("OnHide", HideTip)
+    return icon
+end
+
+local function BuildHistoryRow(list)
+    local row = CreateFrame("Frame", nil, list)
+    row.copy, row.icons = CreateFrame("Frame", nil, row), {}
+    row.copy:SetAllPoints()
+    row.rule = Rule(row.copy, 1, ROW_WIDTH)
+    row.day = Words(row.copy, FONT.headingRubricLarge, ROW_WIDTH - 110)
+    row.day:SetPoint("TOPLEFT", 0, -7)
+    row.clock = Style.Text(row.copy, FONT.small)
+    row.clock:SetPoint("TOPRIGHT", -2, -7)
+    row.clock:SetJustifyH("RIGHT")
+    row.outcome = Words(row.copy, FONT.body, ROW_WIDTH)
+    row.outcome:SetPoint("TOPLEFT", row.day, "BOTTOMLEFT", 0, -5)
+    row.detail = Words(row.copy, FONT.secondary, ROW_WIDTH)
+    row.detail:SetPoint("TOPLEFT", row.outcome, "BOTTOMLEFT", 0, -3)
+    row.groupLabel = Words(row, FONT.small, ROW_WIDTH)
+    row.groupLabel:SetPoint("TOPLEFT", 0, -3)
+    row.itemName = Words(row, FONT.body, ITEM_NAME_WIDTH)
+    row.itemName:SetPoint("TOPLEFT", ICON + GAP, -7)
+    row.itemQuantity = Style.Text(row, FONT.secondary)
+    row.itemQuantity:SetPoint("TOPRIGHT", -2, -7)
+    row.disclosure = Style.Link(row, FONT.body, function() Creatures.ToggleLoot() end)
+    row.disclosure:SetPoint("TOPLEFT", 0, 0)
+    row.disclosure:SetHeight(24)
+    row.disclosure:EnableMouseWheel(true)
+    row.disclosure:SetScript("OnMouseWheel", function(self, delta) list.Wheel(self, delta) end)
+    return row
+end
+
+local function UpdateHistoryRow(row, line)
+    row.copy:SetShown(line.day ~= nil)
+    if line.day then
+        row.day:SetText(line.day)
+        row.clock:SetText(line.clock)
+        row.outcome:SetText(line.outcome)
+        row.detail:SetText(line.detail)
+        row.detail:SetShown(line.detail ~= nil)
+    end
+    row.groupLabel:SetText(line.groupLabel)
+    row.groupLabel:SetShown(line.groupLabel ~= nil)
+    row.itemName:SetText(line.itemName)
+    row.itemName:SetShown(line.itemName ~= nil)
+    row.itemQuantity:SetText(line.itemQuantity)
+    row.itemQuantity:SetShown(line.itemQuantity ~= nil)
+    row.disclosure:SetShown(line.disclosure ~= nil)
+    if line.disclosure then row.disclosure:SetText(line.disclosure) end
+    local last = line.lootCount or 0
+    for column = 1, last do
+        local icon = row.icons[column]
+        if not icon then
+            icon = BuildLootIcon(row, column)
+            row.icons[column] = icon
+        end
+        local item = line.loot[line.lootStart + column - 1]
+        if icon.item ~= item and tipOwner == icon then icon:GetScript("OnLeave")(icon) end
+        icon.item = item
+        icon.art:SetTexture(item.icon or ItemBox.Icon(item.link) or QUESTION_MARK)
+        local rgb = ItemBox.Edge(ItemBox.Quality(item.link))
+        icon.edge:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.9)
+        icon.count:SetText(not line.itemName and (item.count or 1) > 1 and tostring(item.count) or "")
+        icon:Show()
+    end
+    for column = last + 1, #row.icons do row.icons[column]:Hide() end
+end
+
+local function Place(entry)
+    local zone = entry.zone or (entry.mapID and ns.MapName(entry.mapID))
+    local sub = entry.subZone
+    if not zone or sub == zone then return zone or sub end
+    if not sub then return zone end
+    return ns.Fmt(L["%1$s, %2$s##place"], sub, zone)
+end
+
+-- All rows are available to the reader. Long loot lists use several rows,
+-- so even a large boss's loot window fits within the virtual list.
+local function HistoryLines(profile, victims)
+    local lines, records, byRowKey, y = {}, {}, {}, 0
+    local History = ns.CreatureHistory
+    local measure = page.measure
+    local function Height(font, text, width)
+        if not text then return 0 end
+        measure:SetFontObject(font)
+        measure:SetWidth(width)
+        measure:SetText(text)
+        return math.ceil(measure:GetStringHeight())
+    end
+    local function Add(line, key, height)
+        line.key, line.index, line.top, line.height = key, #lines + 1, y, height
+        lines[line.index] = line
+        byRowKey[key] = line
+        y = y + height
+    end
+    local function AddLoot(record, groups, named)
+        for _, group in ipairs(groups) do
+            local base = record.key .. ":loot:" .. (group.key or group.label)
+            Add({ groupLabel = group.label }, base, 5 + Height(FONT.small, group.label, ROW_WIDTH) + 4)
+            local columns = named and 1 or COLUMNS
+            for start = 1, #group.items, columns do
+                local line = { loot = group.items, lootStart = start, lootCount = math.min(columns, #group.items - start + 1) }
+                local height, key = ICON + GAP, base .. ":" .. start
+                if named then
+                    local item = group.items[start]
+                    line.itemName = History.LootName(item.link) or item.link
+                    line.itemQuantity = tostring(item.count or 1)
+                    height = math.max(height, 14 + Height(FONT.body, line.itemName, ITEM_NAME_WIDTH))
+                    key = base .. ":" .. item.link
+                end
+                Add(line, key, height)
+                record.lootRows[#record.lootRows + 1] = line
+            end
+        end
+    end
+    local history = profile.encounters
+    local disclosure
+    for _, entry in ipairs(history) do
+        if entry.loot and #entry.loot > 0 then
+            disclosure = { disclosure = page.lootExpanded and L["Hide loot"] or L["See loot"], lootRows = {} }
+            Add(disclosure, "loot-disclosure", 27)
+            if page.lootExpanded then AddLoot(disclosure, History.LootDetails(profile), true) end
+            break
+        end
+    end
+    page.lootDisclosure = disclosure
+    local now = ns.Now()
+    for i = #history, 1, -1 do
+        local entry = history[i]
+        local base = tostring(entry.diaryRecordID or entry.id or i) .. ":" .. tostring(entry.time)
+        local result = entry.kind == "death" and History.DeathOutcome(victims[entry]) or outcome[entry.kind]
+        local record = {
+            day = Style.Upper(Format.DayLabel(entry.time, now)), clock = Format.Clock(entry.time),
+            outcome = result, detail = Place(entry), lootRows = {},
+        }
+        local height = 7 + Height(FONT.headingRubricLarge, record.day, ROW_WIDTH - 110)
+            + 5 + Height(FONT.body, record.outcome, ROW_WIDTH)
+            + (record.detail and 3 + Height(FONT.secondary, record.detail, ROW_WIDTH) or 0) + 8
+        Add(record, base, height)
+        records[#records + 1] = record
+        AddLoot(record, History.EncounterLoot(entry), false)
+    end
+    return lines, records, byRowKey
+end
+
+local function ScreenTop(list)
+    if list.pos <= 0 then return end
+    for _, line in ipairs(list.data) do
+        if line.top + line.height > list.pos then return line.key, list.pos - line.top end
+    end
+end
+
+local function FillHistory(profile, preserve)
+    local list = page.history
+    local anchor, offset
+    if preserve then anchor, offset = ScreenTop(list) end
+    if not preserve then page.lootExpanded = false end
+    page.profile = profile
+    page.detail:SetShown(profile ~= nil)
+    if not profile then
+        page.portraitRequest = nil
+        if page.portraitModel then page.portraitModel:Hide() end
+        page.portrait:Hide()
+        page.SetPortraitCover(false)
+        page.records, page.lootDisclosure = {}, nil
+        list:SetData({})
+        return
+    end
+    page.name:SetText(Style.Upper(Name(profile)))
+    local title = rank[profile.rank]
+    page.rank:SetText(title)
+    page.rank:SetShown(title ~= nil)
+    page.SetPortraitMount(ProfileKey(profile))
+    page.SetPortraitBackdrop(Creatures.Backdrop(profile.encounters))
+    UpdatePortrait(profile)
+    local height = math.ceil(page.name:GetStringHeight())
+    if title then height = height + RANK_GAP + math.ceil(page.rank:GetStringHeight()) end
+    local victims = ns.CreatureHistory.DeathVictims(profile)
+    local note = ns.CreatureHistory.FieldNote(profile, ns.ownGUID, victims)
+    page.note:ClearAllPoints()
+    page.note:SetPoint("TOPLEFT", title and page.rank or page.name, "BOTTOMLEFT", 0, -NOTE_GAP)
+    page.note:SetText(note)
+    page.note:SetShown(note ~= nil)
+    if note then height = height + NOTE_GAP + math.ceil(page.note:GetStringHeight()) end
+    local textTop = PRINT.top + math.max(0, math.floor((PRINT.height - height) / 2))
+    page.name:SetPoint("TOPLEFT", PRINT.width + HEADER_GAP, -textTop)
+    local top = math.max(PRINT.bottom, textTop + height) + HISTORY_GAP
+    list:ClearAllPoints()
+    list:SetPoint("TOPLEFT", 0, -top)
+    list:SetSmooth(math.max(ICON + GAP, CONTENT.RIGHT_H - top))
+    local lines, records, byRowKey = HistoryLines(profile, victims)
+    page.records = records
+    list:SetData(lines, preserve)
+    if anchor and byRowKey[anchor] then list:SetPosition(byRowKey[anchor].top + offset) end
+end
+
+local function Refresh(keepIndex, changed)
+    local data, selected, index = {}, nil, page.index
+    local oldTop = keepIndex and index.offset > 0 and index.data[index.offset + 1]
+    local oldTopKey = oldTop and ns.CreatureHistory.Key(oldTop.key)
+    local previous = ns.CreatureHistory.Key(page.selected)
+    local profiles = ns.CreatureHistory.List()
+    local sort = SavedSort()
+    local filter = page.search:GetText():lower()
+    for _, profile in ipairs(profiles) do
+        local name = Name(profile)
+        if filter == "" or name:lower():find(filter, 1, true) then
+            local key = ProfileKey(profile)
+            data[#data + 1] = { key = key, name = name, profile = profile }
+            if key == previous then selected = profile end
+        end
+    end
+    SortIndex(data, sort.key)
+    selected = selected or (data[1] and data[1].profile)
+    local key = selected and ProfileKey(selected)
+    local preserve = previous ~= nil and key == previous
+    page.selected = key
+    page.search.holder:SetShown(#profiles > 0 or filter ~= "")
+    local sortLabel = ns.Locale.grammar.PeopleSortLabel or string.lower
+    page.sortButton:SetText(sortLabel(sort.label))
+    page.sortedBy:SetShown(#profiles > 0)
+    page.sortButton:SetShown(#profiles > 0)
+    page.empty:SetShown(#profiles == 0)
+    page.noMatches:SetShown(#profiles > 0 and #data == 0)
+    index:SetData(data, keepIndex)
+    if oldTopKey then
+        for i, item in ipairs(data) do
+            if item.key == oldTopKey then index:SetOffset(i - 1); break end
+        end
+    end
+    if not preserve or changed == nil or changed == key then FillHistory(selected, preserve) end
+    Pad.Refresh()
+end
+
+Creatures.SortMenu = Style.ChoiceGenerator(L["Sort by"], SORTS, function() return SavedSort().key end,
+    function(key)
+        if key == SavedSort().key then return end
+        ns.SetSetting("creatureSort", key)
+        Refresh(true, false)
+    end)
+
+local function BuildPortrait(parent)
+    local card = CreateFrame("Frame", nil, parent)
+    local plane = Surface.New(card)
+    local w, h, inset = PRINT.width, PRINT.height, PRINT.inset
+    local imageSize = w - 2 * inset
+    local imageY = inset + (imageSize - h) / 2
+    card:SetSize(w, h)
+    local flat = ns.Setting("flatSheets") == true
+    local mount, seed, angle = MOUNTS[1], nil, 0
+
+    local function Place(texture, x, y, width, height)
+        local left, top = x - width / 2, y - height / 2
+        local right, bottom = left + width, top + height
+        if not plane.Quad(texture, left, top, right, top, right, bottom, left, bottom) then
+            plane.Place(texture, x, y, width, height)
+        end
+    end
+
+    local function Exposure(texture)
+        Place(texture, 0, imageY, imageSize, imageSize)
+    end
+
+    local function CenterInExposure(region, size)
+        local x, y = plane.Screen(0, imageY)
+        region:ClearAllPoints()
+        region:SetPoint("CENTER", card, "CENTER", x, y)
+        region:SetSize(size, size)
+    end
+
+    local function ModelViewport(model)
+        -- The widget cannot turn. Fit its square inside the tilted exposure.
+        local size = imageSize / (math.cos(angle) + math.abs(math.sin(angle)))
+        CenterInExposure(model, size)
+    end
+
+    local art = Style.JOURNAL_ART
+    local shadow = card:CreateTexture(nil, "BACKGROUND", nil, -3)
+    if shadow:SetTexture(art.portraitParchment) ~= false then
+        shadow:SetVertexColor(INK[1], INK[2], INK[3], 0.28)
+    else
+        shadow:SetColorTexture(INK[1], INK[2], INK[3], 0.24)
+    end
+    local stock = card:CreateTexture(nil, "BACKGROUND", nil, -2)
+    if stock:SetTexture(art.portraitParchment) == false then
+        stock:SetColorTexture(0.89, 0.80, 0.64, 1)
+    end
+    stock:Show()
+    local photo = card:CreateTexture(nil, "BACKGROUND", nil, -1)
+    local defaultPhoto = art.creatureFieldPrint
+    local backdrop, hasPhoto
+
+    local scene = false
+    local function PaintPhoto()
+        photo:SetShown(scene and hasPhoto and not flat)
+        shadow:SetShown(not flat)
+    end
+    function page.SetPortraitScene(shown)
+        scene = shown
+        PaintPhoto()
+    end
+    function page.SetPortraitBackdrop(path)
+        path = path or defaultPhoto
+        if path == backdrop then return end
+        backdrop = path
+        hasPhoto = photo:SetTexture(path) ~= false
+        if not hasPhoto and path ~= defaultPhoto then
+            hasPhoto = photo:SetTexture(defaultPhoto) ~= false
+        end
+        PaintPhoto()
+    end
+    page.SetPortraitBackdrop()
+
+    -- Draw the full-opacity model behind an opaque exposure. A generated face,
+    -- when cached, can sit on that layer and dissolve with it.
+    local development = CreateFrame("Frame", nil, card)
+    development:SetAllPoints(card)
+    development:SetFrameLevel(card:GetFrameLevel() + 2)
+    development:Hide()
+    local emulsion = development:CreateTexture(nil, "BACKGROUND")
+    emulsion:SetColorTexture(0.93, 0.86, 0.71, 1)
+    emulsion:Hide()
+
+    -- Generated 2D faces keep the game's round crop on their own layer.
+    local circle, iconMask = Style.Art("circle")
+    if circle and development.CreateMaskTexture then
+        iconMask = development:CreateMaskTexture()
+        if iconMask:SetTexture(circle, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE") == false then
+            iconMask = nil
+        end
+    end
+
+    function page.SetPortraitCover(covered)
+        development:SetScript("OnUpdate", nil)
+        development:SetAlpha(1)
+        emulsion:SetShown(covered)
+        local picture = page.portrait
+        development:SetShown(covered or (picture:GetParent() == development and picture:IsShown()))
+    end
+
+    function page.DevelopPortrait()
+        local warmup, elapsed = DEVELOP.warmupFrames, 0
+        development:SetScript("OnUpdate", function(self, dt)
+            if warmup > 0 then
+                warmup = warmup - 1
+                return
+            end
+            elapsed = elapsed + dt
+            if flat or elapsed >= DEVELOP.duration then
+                page.portrait:Hide()
+                page.SetPortraitCover(false)
+            else
+                local t = elapsed / DEVELOP.duration
+                self:SetAlpha(1 - t * t * (3 - 2 * t))
+            end
+        end)
+    end
+
+    local fasteners = CreateFrame("Frame", nil, card)
+    fasteners:SetAllPoints(card)
+    fasteners:SetFrameLevel(card:GetFrameLevel() + 3)
+    local primary = fasteners:CreateTexture(nil, "OVERLAY", nil, 2)
+    local secondary = fasteners:CreateTexture(nil, "OVERLAY", nil, 2)
+    local lipShadow = fasteners:CreateTexture(nil, "OVERLAY", nil, 1)
+    local hasLip = lipShadow:SetTexture(art.photoClip) ~= false
+    lipShadow:SetVertexColor(INK[1], INK[2], INK[3], 0.28)
+
+    local function Pocket(texture, side, top)
+        texture:SetShown(texture:SetTexture(art.photoCorner) ~= false)
+        Place(texture, side * (w / 2 - 4), (top and -1 or 1) * (h / 2 - 4), 12, 12)
+        texture:SetTexCoord(side < 0 and 0 or 1, side < 0 and 1 or 0, top and 0 or 1, top and 1 or 0)
+    end
+
+    local function Fasten()
+        local side = mount.side
+        secondary:Hide()
+        lipShadow:Hide()
+        primary:SetVertexColor(1, 1, 1, 1)
+        primary:SetTexCoord(0, 1, 0, 1)
+        if mount.kind == "pockets" then
+            Pocket(primary, side, true)
+            Pocket(secondary, -side, false)
+        elseif mount.kind == "tape" then
+            primary:SetShown(primary:SetTexture(art.photoTape) ~= false)
+            primary:SetVertexColor(0.90, 0.83, 0.73, 0.94)
+            Place(primary, side * 13, -h / 2, 31, 10)
+        else
+            local x = side * 5
+            local hasClip = primary:SetTexture(art.photoClip) ~= false
+            primary:SetShown(hasClip)
+            Place(primary, x, -h / 2 - 2, 9.5, 18)
+            Place(lipShadow, x + 0.4, -h / 2 + 6.5, 9.5, 3)
+            lipShadow:SetTexCoord(0, 1, 0.84, 1)
+            lipShadow:SetShown(hasClip and hasLip and not flat)
+        end
+    end
+
+    local function Layout()
+        local canTurn = not flat and stock.SetVertexOffset ~= nil
+        angle = canTurn and math.rad(mount.tilt + ((seed or 0) % 11 - 5) * 0.1) or 0
+        plane.Set(angle, 0, 0, canTurn)
+        card:SetPoint("TOPLEFT", parent, "TOPLEFT", mount.x, -mount.y)
+        Place(shadow, 0.8, 1.5, w, h)
+        Place(stock, 0, 0, w, h)
+        Exposure(photo)
+        Exposure(emulsion)
+        if iconMask then CenterInExposure(iconMask, imageSize) end
+        local file = page.filePortrait or page.portrait
+        if file then Exposure(file) end
+        for _, slot in ipairs(page.portraitCache or {}) do Exposure(slot.texture) end
+        if page.portraitModel then ModelViewport(page.portraitModel) end
+        Fasten()
+    end
+
+    function page.SetPortraitMount(key)
+        local nextSeed = Surface.Seed(key)
+        if seed == nextSeed then return end
+        seed = nextSeed
+        mount = MOUNTS[seed % #MOUNTS + 1]
+        Layout()
+    end
+    function page.NewPortrait(generated)
+        local picture = (generated and development or card):CreateTexture(nil, "ARTWORK")
+        Exposure(picture)
+        if generated and iconMask then picture:AddMaskTexture(iconMask) end
+        picture:Hide()
+        return picture
+    end
+    function page.NewPortraitModel()
+        local model = CreateFrame("PlayerModel", nil, card)
+        model:Hide()
+        if not (type(model.SetPortraitZoom) == "function" and type(model.SetCamDistanceScale) == "function"
+            and type(model.FreezeAnimation) == "function") then
+            return false
+        end
+        model:EnableMouse(false)
+        model:EnableMouseWheel(false)
+        model:SetFrameLevel(card:GetFrameLevel() + 1)
+        pcall(function() model:SetKeepModelOnHide(true) end)
+        ModelViewport(model)
+        return model
+    end
+    function page.LayoutPortrait()
+        local nextFlat = ns.Setting("flatSheets") == true
+        if nextFlat == flat then return end
+        flat = nextFlat
+        Layout()
+        PaintPhoto()
+    end
+    page.portraitCard, page.portraitFasteners, page.portraitPhoto = card, fasteners, photo
+    page.portraitDevelopment = development
+    Layout()
+    page.portrait = page.NewPortrait()
+end
+
+local function Build(parent)
+    page = {}
+    local _, title = J.PageHeading(parent, L["Creatures"])
+    page.title = title
+    local searchTop = CONTENT.TOP + 26
+    page.search = Style.PageSearch(parent, CONTENT.LEFT_X, -searchTop, CONTENT.LEFT_W, L["Search creatures"],
+        function() Refresh(false, false) end)
+    local sortCenter = searchTop + page.search.holder:GetHeight() + 12
+    page.sortedBy = Style.Text(parent, FONT.faded)
+    page.sortedBy:SetPoint("LEFT", parent, "TOPLEFT", CONTENT.LEFT_X, -sortCenter)
+    page.sortedBy:SetText(L["Sorted by"])
+    page.sortButton = Style.Link(parent, FONT.body, function(self)
+        MenuUtil.CreateContextMenu(self, Creatures.SortMenu)
+    end)
+    page.sortButton:SetPoint("LEFT", page.sortedBy, "RIGHT", 5, 0)
+    local indexTop = sortCenter + page.sortButton:GetHeight() / 2 + 6
+    local rowHeight = 35
+    page.index = J.List(parent, rowHeight, math.floor((CONTENT.FOOT - indexTop) / rowHeight),
+        BuildCreatureRow, function(row, item)
+            row.name:SetText(item.name)
+            row:paint()
+        end, CONTENT.LEFT_W + SCROLLBAR_SPACE, "TOPLEFT", CONTENT.LEFT_X, -indexTop)
+    page.empty = Words(parent, FONT.body, CONTENT.RIGHT_W)
+    page.empty:SetPoint("TOPLEFT", CONTENT.RIGHT_X, -CONTENT.TOP)
+    page.empty:SetText(L["Creatures you fight will appear here."])
+    page.noMatches = Words(parent, FONT.body, CONTENT.LEFT_W - 2 * INDEX_TEXT_INSET)
+    page.noMatches:SetPoint("TOPLEFT", CONTENT.LEFT_X + INDEX_TEXT_INSET, -indexTop - 8)
+    page.noMatches:SetText(L["No matches."])
+    page.detail = CreateFrame("Frame", nil, parent)
+    local detail = page.detail
+    detail:SetSize(CONTENT.RIGHT_W, CONTENT.RIGHT_H)
+    detail:SetPoint("TOPLEFT", CONTENT.RIGHT_X, -CONTENT.RIGHT_TOP)
+    BuildPortrait(detail)
+    local headingWidth = ROW_WIDTH - PRINT.width - HEADER_GAP
+    page.name = Words(detail, FONT.titleSmall, headingWidth)
+    page.rank = Words(detail, FONT.secondary, headingWidth)
+    page.rank:SetPoint("TOPLEFT", page.name, "BOTTOMLEFT", 0, -RANK_GAP)
+    page.note = Words(detail, FONT.noteWritten, headingWidth)
+    page.measure = Words(detail, FONT.body, ROW_WIDTH)
+    page.measure:Hide()
+    local rowStride = ICON + GAP
+    page.history = J.List(detail, rowStride, math.ceil(CONTENT.RIGHT_H / rowStride) + 2,
+        BuildHistoryRow, UpdateHistoryRow, CONTENT.RIGHT_W)
+    page.history:SetSmooth(CONTENT.RIGHT_H)
+    page.history.pos = 0
+end
+
+function Creatures.Page() return page end
+
+function Creatures.ToggleLoot()
+    if not page or not page.lootDisclosure then return end
+    page.lootExpanded = not page.lootExpanded
+    FillHistory(page.profile, true)
+    Pad.Refresh()
+end
+
+function Creatures.Select(key)
+    if not page or key == page.selected then return end
+    for _, item in ipairs(page.index.data) do
+        if item.key == key then
+            page.selected = key
+            page.index:Refresh()
+            FillHistory(item.profile, false)
+            Pad.Refresh()
+            return
+        end
+    end
+end
+
+J.RegisterPage("creatures", {
+    order = 25, ribbon = { colour = "amber", label = L["Creatures"] }, leaf = -3,
+    build = function(parent) container = parent end,
+    refresh = function()
+        if not page then Build(container) end
+        Refresh(true)
+    end,
+    title = function() return page and page.title end,
+})
+
+ns.On("SD_CREATURE_HISTORY_CHANGED", function(_, key)
+    if page and ns.UI.JournalShowing("creatures") then Refresh(true, key) end
+end)
+
+ns.On("SD_SETTING_CHANGED", function(_, key)
+    if page and key == "flatSheets" then page.LayoutPortrait() end
+end)

@@ -1,5 +1,5 @@
 -- The book's cover and the sheets like it (Style, from UI/Style/Tokens.lua):
--- the leather cover with its brass corners (Style.Cover), the loose sheet
+-- the leather cover with its corner repairs (Style.Cover), the loose sheet
 -- the entry editor sits on outside the journal (Style.EntryPaper), the book
 -- closed for the parcel at login (Style.ClosedBook). The open book, its
 -- ribbons and the brass are
@@ -8,410 +8,132 @@
 local addonName, ns = ...
 
 local Style = ns.Style
--- The brass (UI/Style/Book.lua), and the book's shadow on the world.
+local JOURNAL_ART = "Interface\\AddOns\\" .. addonName .. "\\Art\\Journal\\"
+local BOARD_PATH = JOURNAL_ART .. "Boards\\"
+local BOARD_FACTIONS = { Alliance = "alliance", Horde = "horde" }
+local FIRST_REPAIR_LEVEL, FRESH_FINISH = 10, 0.32
+-- The brass (UI/Style/Book.lua), and shadows cast by paper.
 local BRASS_LIGHT, BRASS_MID, BRASS_DARK = Style.BRASS_LIGHT, Style.BRASS_MID, Style.BRASS_DARK
-local BOOK_SHADOW, BOOK_SHADOW_ALPHA = Style.BOOK_SHADOW, Style.BOOK_SHADOW_ALPHA
+local PAPER_SHADOW_ALPHA = 0.5
+local PAPER_SHADOW_PAD = 16  -- the transparent margin baked by Dev/shape_diary_paper.py
 
--- The book's cover, in place of a window frame: a leather board a margin
--- larger than the pages on every side. Lit from the top left, like the
--- game's own art: the board falls from light to shadow across its face, its
--- edge is raised (light top and left, shadow bottom and right), the leather
--- is mottled twice (dark and light, at different crops), the gold tooling is
--- pressed in, and the brass corner guards are shaded metal casting a shadow
--- on the leather. The spine darkens across the middle; the pages shadow the
--- board all round; the book shadows the world. `spineX` is the fold, from
--- the frame's left.
+-- Leather and wear for the journal when closed.
 local LEATHER = { 0.32, 0.14, 0.07 }
-local HINGE = 26  -- the hinge grooves, either side of the spine
-local SPINE_BULGE = 7  -- how far the spine's back stands out at the bottom
-local SPINE_NOTCH = 7  -- and how deep it curves in at the top
-local SPINE_HALF, SPINE_STEP = HINGE + 2, 2
 
--- Leather grime: { texcoords, tint, alpha }. Different crops (and so
--- different feature sizes), one of them flipped.
 local LEATHER_GRIME = {
     { { 0.05, 0.85, 0.10, 0.70 }, { 0.12, 0.06, 0.03 }, 0.26 },
     { { 0.95, 0.55, 0.95, 0.35 }, { 0.10, 0.05, 0.02 }, 0.18 },
 }
 
--- Brass wear, one entry per arm (two per corner, eight in all): where in the
--- grime texture its crop starts (u, v), then tarnish and patina strength.
-local BRASS_TARNISH, BRASS_PATINA = { 0.22, 0.14, 0.05 }, { 0.30, 0.42, 0.32 }
-local BRASS_WEAR = {
-    { 0.10, 0.30, 0.32, 0.08 }, { 0.55, 0.20, 0.22, 0.12 },
-    { 0.32, 0.68, 0.36, 0.05 }, { 0.71, 0.58, 0.27, 0.09 },
-    { 0.18, 0.82, 0.20, 0.14 }, { 0.62, 0.05, 0.34, 0.06 },
-    { 0.44, 0.40, 0.25, 0.11 }, { 0.05, 0.12, 0.30, 0.04 },
-}
-
--- A frame's shadow on the world, `size` out below and to the right: a strip
--- down the right side and one along the bottom, each fading out, and in the
--- corner between them a square that fades both ways, row by row, so the
--- strips meet without overlapping into a dark block.
+-- The loose entry sheet casts a shadow below and to the right. Both strips
+-- fade out, and the corner fades both ways so they meet without overlapping.
 local function DropShadow(frame, size)
     local function Texture() return frame:CreateTexture(nil, "BACKGROUND", nil, -8) end
     local right = Texture()
     right:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, -size)
     right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", size, 0)
-    Style.Shade(right, "HORIZONTAL", 0, 0, 0, BOOK_SHADOW_ALPHA, 0)
+    Style.Shade(right, "HORIZONTAL", 0, 0, 0, PAPER_SHADOW_ALPHA, 0)
     local below = Texture()
     below:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", size, 0)
     below:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, -size)
-    Style.Shade(below, "VERTICAL", 0, 0, 0, 0, BOOK_SHADOW_ALPHA)
+    Style.Shade(below, "VERTICAL", 0, 0, 0, 0, PAPER_SHADOW_ALPHA)
     for row = 0, size - 1 do
         local corner = Texture()
         corner:SetPoint("TOPLEFT", frame, "BOTTOMRIGHT", 0, -row)
         corner:SetSize(size, 1)
-        Style.Shade(corner, "HORIZONTAL", 0, 0, 0, BOOK_SHADOW_ALPHA * (1 - (row + 0.5) / size), 0)
+        Style.Shade(corner, "HORIZONTAL", 0, 0, 0, PAPER_SHADOW_ALPHA * (1 - (row + 0.5) / size), 0)
     end
 end
 
-function Style.Cover(frame, margin, spineX)
-    local function Texture(sublevel)
-        return frame:CreateTexture(nil, "BACKGROUND", nil, sublevel)
-    end
-    local function Between(texture, a, ax, ay, b, bx, by)
-        texture:SetPoint(a, frame, a, ax, ay)
-        texture:SetPoint(b, frame, b, bx, by)
-        return texture
-    end
-    -- A strip `size` thick along one side, from point `a` to point `b` on
-    -- that side. Its thickness has to be set: two points on the same side
-    -- leave it open, and the client then falls back to the art's own size
-    -- (1024 wide for the grime) or to nothing for a plain colour.
-    local function Strip(texture, a, ax, ay, b, bx, by, size)
-        Between(texture, a, ax, ay, b, bx, by)
-        if a:find("LEFT") and b:find("RIGHT") then texture:SetHeight(size) else texture:SetWidth(size) end
-        return texture
-    end
-    local function Solid(sublevel, r, g, b, a)
-        local texture = Texture(sublevel)
-        texture:SetColorTexture(r, g, b, a)
-        return texture
+function Style.Cover(frame, margin, top)
+    -- The cuts sit beyond the four repairs and match the painted board's
+    -- proportions at the book's design size. The page shadows move independently.
+    local leather = Style.JOURNAL_ART.leather
+    -- The board art is stored opaque. Cut every slice to the same leather outline.
+    local outline = frame:CreateMaskTexture()
+    local wrap = "CLAMPTOBLACKADDITIVE"
+    if outline:SetTexture(JOURNAL_ART .. "board-outline.tga", wrap, wrap) == false then
+        outline = nil
+    else
+        outline:SetAllPoints(frame)
+        outline:SetSnapToPixelGrid(false)
+        outline:SetTexelSnappingBias(0)
+        outline:Show()
     end
 
-    -- The book's shadow on the world.
-    DropShadow(frame, BOOK_SHADOW)
-
-    -- Every layer that spans the board's width leaves out the spine column
-    -- [c1, c2], which is built from strips below so its top edge can curve
-    -- in. `band` is "full", "top" or "bottom" (then `height` tall, `dy` in
-    -- from that edge); `paint(texture, u1, u2)` styles a piece covering the
-    -- fractions u1..u2 of the width, so gradients and texture crops carry on
-    -- across the gap.
-    local W = frame:GetWidth()
-    local c1, c2 = spineX - SPINE_HALF, spineX + SPINE_HALF
-    local function Split(sublevel, band, height, dy, paint)
-        for _, piece in ipairs({ { 0, c1 }, { c2, W } }) do
-            local x1, x2 = piece[1], piece[2]
-            local texture = Texture(sublevel)
-            if band == "full" then
-                texture:SetPoint("TOPLEFT", frame, "TOPLEFT", x1, 0)
-                texture:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", x2, 0)
-            elseif band == "top" then
-                texture:SetPoint("TOPLEFT", frame, "TOPLEFT", x1, -dy)
-                texture:SetPoint("TOPRIGHT", frame, "TOPLEFT", x2, -dy)
-                texture:SetHeight(height)
-            else
-                texture:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", x1, dy)
-                texture:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", x2, dy)
-                texture:SetHeight(height)
-            end
-            paint(texture, x1 / W, x2 / W)
+    local function Slices(path, layer)
+        local slices = Style.NinePatch(frame, path, 116, 97.5, 1 / 8, 5 / 32, layer)
+        if outline then
+            for _, slice in ipairs(slices) do slice:AddMaskTexture(outline) end
         end
+        return slices
     end
-    local function Mix(a, b, t)
-        local out = {}
-        for i = 1, #a do out[i] = a[i] + (b[i] - a[i]) * t end
-        return out
-    end
-    local function Flat(color)
-        return function(texture) texture:SetColorTexture(color[1], color[2], color[3], color[4] or 1) end
-    end
-    local function Ramp(orientation, from, to)
-        return function(texture, u1, u2)
-            if orientation == "HORIZONTAL" then
-                Style.Gradient(texture, orientation, Mix(from, to, u1), Mix(from, to, u2))
-            else
-                Style.Gradient(texture, orientation, from, to)
-            end
+
+    local function Paint(slices, path)
+        for _, piece in ipairs(slices) do
+            if piece:SetTexture(path) == false then return false end
         end
+        return true
     end
 
-    -- The boards, mottled.
-    Split(-7, "full", nil, 0, Flat(LEATHER))
-    local path = Style.Art("grain")
-    if path then
-        for _, layer in ipairs({
-            { { 0.9, 0.05, 0.1, 0.95 }, { 0.35, 0.14, 0.06 }, 0.55 },  -- dark blotches
-            { { 0.2, 0.75, 0.6, 0.05 }, { 1.00, 0.62, 0.40 }, 0.16 },  -- worn, lighter patches
-        }) do
-            local l, r, t, b = unpack(layer[1])
-            Split(-6, "full", nil, 0, function(mottle, u1, u2)
-                mottle:SetTexture(path)
-                mottle:SetTexCoord(l + (r - l) * u1, l + (r - l) * u2, t, b)
-                mottle:SetVertexColor(layer[2][1], layer[2][2], layer[2][3])
-                mottle:SetAlpha(layer[3])
-            end)
-        end
-    end
-
-    -- Grime: two dark layers at different crops and scales, so the dirt
-    -- drifts unevenly instead of lying like a pattern; then lighter scuffing
-    -- in a band round the edges, where hands wear a cover.
-    local grime = Style.Art("grime")
-    local function Grime(texture, crop, u1, u2, tint, alpha)
-        local l, r, t, b = crop[1], crop[2], crop[3], crop[4]
-        texture:SetTexture(grime)
-        texture:SetTexCoord(l + (r - l) * u1, l + (r - l) * u2, t, b)
-        texture:SetVertexColor(tint[1], tint[2], tint[3])
-        texture:SetAlpha(alpha)
-    end
-    if grime then
-        for _, layer in ipairs(LEATHER_GRIME) do
-            Split(-6, "full", nil, 0, function(texture, u1, u2)
-                Grime(texture, layer[1], u1, u2, layer[2], layer[3])
-            end)
-        end
-
-        local band, SCUFF = 10, { 1, 0.80, 0.60 }
-        Split(-6, "top", band, 0, function(texture, u1, u2)
-            Grime(texture, { 0.0, 1.0, 0.20, 0.24 }, u1, u2, SCUFF, 0.08)
-        end)
-        Split(-6, "bottom", band, 0, function(texture, u1, u2)
-            Grime(texture, { 1.0, 0.0, 0.70, 0.74 }, u1, u2, SCUFF, 0.10)
-        end)
-        for _, side in ipairs({ { "TOPLEFT", "BOTTOMLEFT", { 0.40, 0.44, 0.0, 1.0 } },
-            { "TOPRIGHT", "BOTTOMRIGHT", { 0.86, 0.90, 1.0, 0.0 } } }) do
-            local texture = Strip(Texture(-6), side[1], 0, 0, side[2], 0, 0, band)
-            Grime(texture, side[3], 0, 1, SCUFF, 0.09)
-        end
-    end
-
-    -- Light across the face: brighter top left, darker bottom right.
-    local LIGHT_FACE, DARK_FACE = { 1, 0.85, 0.65, 0.10 }, { 0, 0, 0, 0.22 }
-    Split(-5, "full", nil, 0, Ramp("HORIZONTAL", LIGHT_FACE, DARK_FACE))
-    Split(-5, "full", nil, 0, Ramp("VERTICAL", { 0, 0, 0, 0.30 }, { 1, 0.85, 0.65, 0.08 }))
-
-    -- Worn edges, darker toward every side.
-    local w = 16
-    Style.Shade(Strip(Texture(-4), "TOPLEFT", 0, 0, "BOTTOMLEFT", 0, 0, w), "HORIZONTAL", 0, 0, 0, 0.40, 0)
-    Style.Shade(Strip(Texture(-4), "TOPRIGHT", 0, 0, "BOTTOMRIGHT", 0, 0, w), "HORIZONTAL", 0, 0, 0, 0, 0.50)
-    Split(-4, "top", w, 0, Ramp("VERTICAL", { 0, 0, 0, 0 }, { 0, 0, 0, 0.30 }))
-    Split(-4, "bottom", w, 0, Ramp("VERTICAL", { 0, 0, 0, 0.55 }, { 0, 0, 0, 0 }))
-
-    -- A raised edge: dark outline, light top and left, shadow bottom and right.
-    local function Edge(sublevel, a, ax, ay, b, bx, by, thickness, color)
-        Strip(Solid(sublevel, color[1], color[2], color[3], color[4]), a, ax, ay, b, bx, by, thickness)
-    end
-    local OUTLINE, LIGHT, SHADOW = { 0, 0, 0, 0.95 }, { 1, 0.80, 0.58, 0.30 }, { 0, 0, 0, 0.45 }
-    Split(-3, "top", 1, 0, Flat(OUTLINE))
-    Split(-3, "bottom", 1, 0, Flat(OUTLINE))
-    Edge(-3, "TOPLEFT", 0, 0, "BOTTOMLEFT", 0, 0, 1, OUTLINE)
-    Edge(-3, "TOPRIGHT", 0, 0, "BOTTOMRIGHT", 0, 0, 1, OUTLINE)
-    Split(-3, "top", 2, 1, Flat(LIGHT))
-    Edge(-3, "TOPLEFT", 1, -1, "BOTTOMLEFT", 1, 1, 2, LIGHT)
-    Split(-3, "bottom", 2, 1, Flat(SHADOW))
-    Edge(-3, "TOPRIGHT", -1, -1, "BOTTOMRIGHT", -1, 1, 2, SHADOW)
-
-    -- The spine column. Seen in perspective its top end curves away, so the
-    -- edge dips in (an arc SPINE_NOTCH deep) where the bottom end bulges out
-    -- (below). Strips carry the leather, the light falling down the face and
-    -- the hollow darkening toward the middle, with the outline on the arc.
-    local function Notch(x)
-        local d = (x - spineX) / SPINE_HALF
-        return SPINE_NOTCH * math.sqrt(math.max(0, 1 - d * d))
-    end
-    for x = c1, c2 - SPINE_STEP, SPINE_STEP do
-        local middle = x + SPINE_STEP / 2
-        local hollow = 0.10 + 0.55 * (1 - math.abs(middle - spineX) / SPINE_HALF)
-        local inset = Notch(middle)
-        local top = Mix(LEATHER, { 1, 0.85, 0.65 }, 0.08)
-        local bottom = Mix(LEATHER, { 0, 0, 0 }, 0.30)
-
-        local strip = Texture(-7)
-        strip:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -inset)
-        strip:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", x + SPINE_STEP, 0)
-        Style.Gradient(strip,
-            "VERTICAL", { bottom[1] * (1 - hollow), bottom[2] * (1 - hollow), bottom[3] * (1 - hollow), 1 },
-            { top[1] * (1 - hollow), top[2] * (1 - hollow), top[3] * (1 - hollow), 1 })
-
-        local rim = Solid(-3, OUTLINE[1], OUTLINE[2], OUTLINE[3], OUTLINE[4])
-        rim:SetPoint("TOPLEFT", frame, "TOPLEFT", x, -inset)
-        rim:SetSize(SPINE_STEP, 1)
-    end
-    local base = Solid(-3, OUTLINE[1], OUTLINE[2], OUTLINE[3], OUTLINE[4])
-    base:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", c1, 0)
-    base:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", c2, 0)
-    base:SetHeight(1)
-
-    -- A line between two points, each { point, x, y } on the frame.
-    local function Line(sublevel, from, to, color, horizontal)
-        local line = Solid(sublevel, color[1], color[2], color[3], color[4])
-        local function Row(point) return point:find("^TOP") and "TOP" or "BOTTOM" end
-        line:SetPoint(horizontal and (Row(from[1]) .. "LEFT") or "TOP", frame, from[1], from[2], from[3])
-        line:SetPoint(horizontal and (Row(to[1]) .. "RIGHT") or "BOTTOM", frame, to[1], to[2], to[3])
-        if horizontal then line:SetHeight(1) else line:SetWidth(1) end
-    end
-
-    -- The hinges: a pressed groove each side of the spine, light on its
-    -- far lip. They start below the arc.
-    for _, x in ipairs({ spineX - HINGE, spineX + HINGE }) do
-        local below = -math.ceil(Notch(x)) - 1
-        Line(-3, { "TOPLEFT", x, below }, { "BOTTOMLEFT", x, 0 }, { 0, 0, 0, 0.7 })
-        Line(-3, { "TOPLEFT", x + 1, below }, { "BOTTOMLEFT", x + 1, 0 }, { 1, 0.80, 0.58, 0.22 })
-    end
-
-    -- Tooled gold line, pressed in, one frame per board: its dark lip sits
-    -- up and to the left.
-    local t, gap = 6, HINGE + 6
-    local LIP, GOLD = { 0, 0, 0, 0.55 }, { 0.86, 0.68, 0.36, 0.55 }
-    for _, board in ipairs({ { t, spineX - gap, "TOPLEFT", "BOTTOMLEFT", "TOPLEFT", "BOTTOMLEFT" },
-        { spineX + gap, -t, "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT" } }) do
-        local x1, x2, top1, bottom1, top2, bottom2 = unpack(board)
-        for _, line in ipairs({ { LIP, -1, 1 }, { GOLD, 0, 0 } }) do
-            local color, dx, dy = line[1], line[2], line[3]
-            Line(-2, { top1, x1 + dx, -t + dy }, { top2, x2 + dx, -t + dy }, color, true)
-            Line(-2, { bottom1, x1 + dx, t + dy }, { bottom2, x2 + dx, t + dy }, color, true)
-            Line(-2, { top1, x1 + dx, -t + dy }, { bottom1, x1 + dx, t + dy }, color)
-            Line(-2, { top2, x2 + dx, -t + dy }, { bottom2, x2 + dx, t + dy }, color)
-        end
-    end
-
-    -- At the top and bottom of the fold you see down into the hollow back
-    -- of the spine, and the headband: red and gold thread round the pages.
-    local circle = Style.Art("circle")
-    local dip = Style.GUTTER_DIP
-    for _, vertical in ipairs({ { "TOPLEFT", -1 }, { "BOTTOMLEFT", 1 } }) do
-        local point, sign = vertical[1], vertical[2]
-        local edgeY = sign * (margin + dip)
-
-        local hollow = Texture(-1)
-        hollow:SetSize(2 * HINGE - 6, 18)
-        hollow:SetPoint("CENTER", frame, point, spineX, edgeY)
-        Style.Disc(hollow, 0, 0, 0, circle and 0.7 or 0.5)
-
-        local band = Solid(2, 0.12, 0.05, 0.02, 1)
-        band:SetSize(18, 7)
-        band:SetPoint("CENTER", frame, point, spineX, edgeY - sign * 2)
-        for i = 1, 4 do
-            local red = i % 2 == 1
-            local thread = Solid(3, red and 0.58 or 0.86, red and 0.10 or 0.66, red and 0.07 or 0.30, 1)
-            thread:SetSize(4, 5)
-            thread:SetPoint("LEFT", band, "LEFT", 1 + (i - 1) * 4, 0)
-        end
-        local shine = Solid(4, 1, 0.9, 0.7, 0.35)
-        shine:SetPoint("TOPLEFT", band, "TOPLEFT", 1, -1)
-        shine:SetPoint("TOPRIGHT", band, "TOPRIGHT", -1, -1)
-        shine:SetHeight(1)
-    end
-
-    -- At the bottom the spine's rounded back bulges past the boards' edge:
-    -- half an oval of leather between the hinges, outlined, its underside in
-    -- shadow. (At the top it curves away instead; see the spine column.)
-    if circle then
-        local width, rise = 2 * HINGE + 4, SPINE_BULGE
-        -- The lower half of the circle, hung from the boards' bottom edge.
-        local function Half(sublevel, w, h, color)
-            local half = Texture(sublevel)
-            half:SetTexture(circle)
-            half:SetTexCoord(0, 1, 0.5, 1)
-            half:SetVertexColor(color[1], color[2], color[3], color[4])
-            half:SetSize(w, h)
-            half:SetPoint("TOP", frame, "BOTTOMLEFT", spineX, 0)
-            return half
-        end
-        Half(5, width + 2, rise + 1, { 0, 0, 0, 0.95 })
-        Half(6, width, rise, { LEATHER[1] * 0.9, LEATHER[2] * 0.9, LEATHER[3] * 0.9, 1 })
-        Half(7, width - 8, rise - 2, { 0, 0, 0, 0.35 })
-    end
-
-    -- The pages' shadow on the board, all round. frame:FitPages moves it in
-    -- to where the stack ends on each side, `left` and `right` pixels in from
-    -- the pages' full width (what the book's SetStack returns).
-    local d = 7
-    local shadows = { Texture(-2), Texture(-2), Texture(-2), Texture(-2) }
-    Style.Shade(shadows[1], "HORIZONTAL", 0, 0, 0, 0, 0.55)
-    Style.Shade(shadows[2], "HORIZONTAL", 0, 0, 0, 0.55, 0)
-    Style.Shade(shadows[3], "VERTICAL", 0, 0, 0, 0.55, 0)
-    Style.Shade(shadows[4], "VERTICAL", 0, 0, 0, 0, 0.55)
-    function frame:FitPages(left, right)
-        local l, r = margin + left, margin + right
-        for _, shadow in ipairs(shadows) do shadow:ClearAllPoints() end
-        Strip(shadows[1], "TOPLEFT", l - d, -margin, "BOTTOMLEFT", l - d, margin, d)
-        Strip(shadows[2], "TOPRIGHT", -r + d, -margin, "BOTTOMRIGHT", -r + d, margin, d)
-        Strip(shadows[3], "TOPLEFT", l, -margin + d, "TOPRIGHT", -r, -margin + d, d)
-        Strip(shadows[4], "BOTTOMLEFT", l, margin - d, "BOTTOMRIGHT", -r, margin - d, d)
-    end
-    frame:FitPages(0, 0)
-
-    -- Brass corner guards: an L along each edge and a domed rivet.
-    local arm, thick = 30, 9
-    local wear = 0
-    for _, corner in ipairs({ { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 },
-        { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }) do
-        local point, sx, sy = corner[1], corner[2], corner[3]
-        for _, horizontal in ipairs({ true, false }) do
-            wear = wear + 1
-            local w, h = horizontal and arm or thick, horizontal and thick or arm
-
-            -- Its shadow on the leather, down and to the right.
-            local cast = Solid(-1, 0, 0, 0, 0.45)
-            cast:SetSize(w, h)
-            cast:SetPoint(point, frame, point, 2, -2)
-
-            local outline = Solid(0, BRASS_DARK[1], BRASS_DARK[2], BRASS_DARK[3], 1)
-            outline:SetSize(w, h)
-            outline:SetPoint(point, frame, point, 0, 0)
-
-            -- Metal, light where it faces the light.
-            local metal = Texture(1)
-            metal:SetSize(w - 2, h - 2)
-            metal:SetPoint(point, frame, point, sx, sy)
-            local light = { BRASS_LIGHT[1], BRASS_LIGHT[2], BRASS_LIGHT[3], 1 }
-            local dark = { BRASS_MID[1] * 0.75, BRASS_MID[2] * 0.75, BRASS_MID[3] * 0.75, 1 }
-            if horizontal then
-                Style.Gradient(metal, "VERTICAL", dark, light)
-            else
-                Style.Gradient(metal, "HORIZONTAL", light, dark)
-            end
-
-            -- Tarnish and a little patina, cropped differently on every arm.
-            if grime then
-                local spot = BRASS_WEAR[wear]
-                for _, layer in ipairs({ { spot[1], spot[2], BRASS_TARNISH, spot[3] },
-                    { spot[2], spot[1], BRASS_PATINA, spot[4] } }) do
-                    local u, v = layer[1], layer[2]
-                    local du, dv = horizontal and 0.24 or 0.07, horizontal and 0.07 or 0.24
-                    local texture = Texture(2)
-                    texture:SetAllPoints(metal)
-                    texture:SetTexture(grime)
-                    texture:SetTexCoord(u, u + du, v, v + dv)
-                    texture:SetVertexColor(layer[3][1], layer[3][2], layer[3][3])
-                    texture:SetAlpha(layer[4])
+    local board, current = Slices(leather, -7), leather
+    local finish, finishArt, finishAlpha = nil, nil, 0
+    local function FreshFinish(alpha)
+        if alpha > 0 then
+            if not finish then
+                finish = Slices(nil, -6)
+                for _, piece in ipairs(finish) do
+                    piece:SetBlendMode("ADD")
+                    piece:SetVertexColor(1, 0.9, 0.78)
                 end
             end
-
-            -- A bright edge along the side the light catches.
-            local shine = Solid(2, 1, 0.95, 0.75, 0.7)
-            shine:SetPoint("TOPLEFT", metal, "TOPLEFT")
-            if horizontal then
-                shine:SetPoint("TOPRIGHT", metal, "TOPRIGHT")
-                shine:SetHeight(1)
-            else
-                shine:SetPoint("BOTTOMLEFT", metal, "BOTTOMLEFT")
-                shine:SetWidth(1)
+            if finishArt ~= current then
+                if Paint(finish, current) then finishArt = current else finishArt, alpha = nil, 0 end
             end
         end
-
-        -- The rivet: a dark dome with a highlight up and to the left.
-        for i, part in ipairs({ { 6, BRASS_DARK, 0, 0 }, { 4, BRASS_MID, 0, 0 }, { 2, BRASS_LIGHT, -0.7, 0.7 } }) do
-            local dot = Texture(2 + i)
-            dot:SetSize(part[1], part[1])
-            dot:SetPoint("CENTER", frame, point, sx * 5 + part[3], sy * 5 + part[4])
-            Style.Disc(dot, part[2][1], part[2][2], part[2][3], 1)
+        if finishAlpha == alpha then return end
+        for _, piece in ipairs(finish) do
+            piece:SetAlpha(alpha)
+            piece:SetShown(alpha > 0)
         end
+        finishAlpha = alpha
     end
+
+    function frame:SetBackingBoard(faction, level)
+        local path = leather
+        if BOARD_FACTIONS[faction] and type(level) == "number" and level >= 1 then
+            local decade = math.min(6, math.floor(level / FIRST_REPAIR_LEVEL))
+            path = ("%s%s-%d.blp"):format(BOARD_PATH, BOARD_FACTIONS[faction], decade)
+        end
+        if current ~= path then
+            if Paint(board, path) then
+                current = path
+            else
+                for _, fallback in ipairs(board) do fallback:SetTexture(leather) end
+                current = leather
+            end
+        end
+        -- The fresh binding catches more light until frequent use wears the
+        -- finish down. Adding the board back in lifts its grain and hardware
+        -- together, beneath the paper shadow and live weather.
+        local alpha = current ~= leather and level < FIRST_REPAIR_LEVEL
+            and FRESH_FINISH * (FIRST_REPAIR_LEVEL - level) / (FIRST_REPAIR_LEVEL - 1) or 0
+        FreshFinish(alpha)
+    end
+
+    -- A soft cast from the shaped paper. The transparent margin lets it
+    -- fade over the leather without hard joins at the corners.
+    local shadow = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
+    shadow:SetShown(shadow:SetTexture(Style.JOURNAL_ART.paperShadow) ~= false)
+    shadow:SetAlpha(PAPER_SHADOW_ALPHA)
+
+    function frame:FitPages(left, right)
+        local pad = PAPER_SHADOW_PAD
+        shadow:ClearAllPoints()
+        shadow:SetPoint("TOPLEFT", self, "TOPLEFT", margin + left - pad, pad - top)
+        shadow:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", pad - margin - right, margin - pad)
+    end
+    frame:FitPages(0, 0)
 end
 
 -- A loose page on its own, for the entry editor outside the journal: the

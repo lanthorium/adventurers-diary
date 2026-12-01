@@ -4,9 +4,8 @@
 -- the copywriter skill, as every player-read word does.
 --
 -- The flag is the same for a duel won or lost (the user, 15 Oct), so these
--- words are where won and lost are told: each leads with the outcome. No
--- sentence on the left page (the user, 15 Oct), so no Text.RegisterLines;
--- the caption's words are registered at the foot (Text.RegisterCaption).
+-- words are where won and lost are told. The outing may recall a named
+-- contest without adding a paragraph to the level's existing account.
 
 local addonName, ns = ...
 
@@ -165,6 +164,127 @@ local function Outcome(rec)
     if lead == 2 then return won and L["Won both"] or L["Lost both"] end
     return Fmt(won and L["Won all %d"] or L["Lost all %d"], lead)
 end
+
+-- The account keeps a retreat distinct from a victory or defeat.
+local function StoryOutcome(rec, name)
+    local _, up, down = Duels.Score(rec)
+    if up + down <= 1 then
+        local last = Single(rec)
+        if last == "won" then return L["I won the duel."] end
+        if last == "lost" then return L["I lost the duel."] end
+        if last == "fled" then return L["I fled the duel."] end
+        if last == "they_fled" then return Fmt(L["%s fled the duel."], name) end
+        return
+    end
+    local lines, times = {}, ns.UI.Format.Times
+    local won, lost = rec.won or 0, rec.lost or 0
+    if won > 0 and lost > 0 then
+        lines[#lines + 1] = Fmt(L["I won %1$s and lost %2$s."], times(won), times(lost))
+    elseif won > 0 then
+        lines[#lines + 1] = Fmt(L["I won %s."], times(won))
+    elseif lost > 0 then
+        lines[#lines + 1] = Fmt(L["I lost %s."], times(lost))
+    end
+    if (rec.fled or 0) > 0 then lines[#lines + 1] = Fmt(L["I fled %s."], times(rec.fled)) end
+    if (rec.theyFled or 0) > 0 then
+        lines[#lines + 1] = Fmt(L["%1$s fled %2$s."], name, times(rec.theyFled))
+    end
+    return #lines > 0 and table.concat(lines, " ") or nil
+end
+
+-- A retreat stays in the duel record. It cannot settle a comparison of
+-- actual wins and losses, which is what makes a changed result noteworthy.
+local function Verdict(rec)
+    local wins, losses = rec.won or 0, rec.lost or 0
+    if wins ~= losses then return wins > losses and "won" or "lost" end
+    if wins + losses == 0 then
+        local last = Single(rec)
+        if last == "won" or last == "lost" then return last end
+    end
+end
+
+-- Aggregated series and retreats cannot establish this two-result scene.
+local function SingleDecisive(rec)
+    if (rec.fled or 0) > 0 or (rec.theyFled or 0) > 0 then return end
+    local wins, losses = rec.won or 0, rec.lost or 0
+    if wins == 1 and losses == 0 then return "won" end
+    if losses == 1 and wins == 0 then return "lost" end
+end
+
+local duelFields = { "t", "ended", "guid", "last", "won", "lost", "fled", "theyFled" }
+local function DuelClaims(beat, rec, result, prior, reversal)
+    if not rec.guid then return end
+    local current = { record = rec, fields = duelFields }
+    local priorSource = prior and { record = prior, fields = duelFields }
+    local opening = not reversal and beat.text:find(result, 1, true)
+    if not (reversal or opening) then return end
+    local words = opening and beat.text:sub(1, opening - 2) or beat.text
+    local unit, claims = {}, {}
+    local claim = Text.Narrative.Claim
+    local function Result(record, source, scope, text, verdict)
+        claims[#claims + 1] = claim("duel.result", scope, record.ended or record.t, text, { source },
+            { opponent = record.guid, result = verdict, wins = record.won, losses = record.lost,
+                fled = record.fled, opponentFled = record.theyFled }, unit)
+    end
+    if reversal then
+        Result(prior, priorSource, "recorded-duel-reversal", words, "lost")
+        Result(rec, current, "recorded-duel-reversal", words, "won")
+    end
+    claims[#claims + 1] = claim("duel.participated", "recorded-duel", beat.at, words, { current },
+        { opponent = rec.guid }, unit)
+    if prior then
+        claims[#claims + 1] = claim("duel.repeated", "earlier-duel-same-opponent", beat.at, words,
+            { current, priorSource }, { opponent = rec.guid, earlier = prior.t }, unit)
+    end
+    if not reversal and opening then Result(rec, current, "recorded-duel-result", result, Verdict(rec) or Single(rec)) end
+    return claims
+end
+
+Text.RegisterLines("duel", { at = 79, lines = function() end,
+    episodes = Text.RecordEpisodes("duels", 39, function(rec, entry, journey)
+        local name = Duels.Who(rec)
+        if not name then return end
+        local who = Text.Written(name)
+        local result = StoryOutcome(rec, who)
+        if not result then return end
+        local verdict = Verdict(rec)
+        local beat = { text = Fmt(L["I duelled %1$s. %2$s"], who, result), at = rec.ended or rec.t,
+            title = Fmt(L["Duelling %s"], who), person = rec.guid, thread = rec.guid and "duel:" .. rec.guid,
+            automatic = verdict ~= nil }
+        -- The current identity owner formats the name from the recorded GUID.
+        if rec.guid and not rec.name then
+            beat.titleClaims = { Text.Narrative.Claim("duel.participated", "recorded-duel-caption", beat.at, beat.title,
+                { { record = rec, fields = duelFields } }, { opponent = rec.guid }) }
+        end
+        local earlierDuel, reversal
+        local series = Duels.List(journey)
+        for i = #series, 1, -1 do
+            local prior = series[i]
+            local ended = prior.ended or prior.t
+            if rec.guid and rec.guid == prior.guid and ended and ended < rec.t
+                and not (prior.custom or prior.inserted or prior.customOf) and Outcome(prior) then
+                beat.text = Fmt(L["I duelled %1$s again. %2$s"], who, result)
+                earlierDuel = prior
+                beat.records = { rec, prior }
+                local earlier = Verdict(prior)
+                beat.automatic = verdict ~= nil and earlier ~= nil and verdict ~= earlier
+                beat.priority = beat.automatic and 44 or 39
+                if entry.kind == "day" and ns.Locale.Is("enUS") and prior.t >= entry.from
+                    and prior.ended and prior.ended >= prior.t and rec.ended and rec.ended >= rec.t
+                    and SingleDecisive(prior) == "lost" and SingleDecisive(rec) == "won" then
+                    beat.text = Fmt(L["%s had beaten me in a duel. I won when we duelled again."], who)
+                    beat.outcome = "success"
+                    reversal = true
+                end
+                if ended < entry.from then
+                    Text.LinkEarlier(beat, journey, "duels", prior, beat.at, L["Read the earlier duel"])
+                end
+                break
+            end
+        end
+        beat.claims = DuelClaims(beat, rec, result, earlierDuel, reversal)
+        return beat
+    end) })
 
 -- The flag's tooltip: one account of every series on its spot (a list of
 -- one for a lone flag), four lines at most. The title names the opponents,

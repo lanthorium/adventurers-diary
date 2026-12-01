@@ -120,17 +120,20 @@ end
 -- dot a little short of the mark (LEADER); none while the mark is out of
 -- the plate's window. Worked in the card's own frame, through its turn
 -- (none laid flat), so "the nearest edge" is the card's.
-local function Aim(link, scale)
-    local page = YourDiary.page
+local function Curve(link, scale, turn)
     local s, mark = link.plate.slot, link.mark
     local cx, cy = s.x + s.w / 2, s.y + s.h / 2
     local mx, my = cx + (mark[1] - cx) * scale, cy + (mark[2] - cy) * scale
     if math.abs(mx - cx) > s.w / 2 - s.pad or math.abs(my - cy) > s.h / 2 - s.pad then
-        HideLeader(link)
         return
     end
     local sx, sy = link.strip:Nearest(mx, my)
-    local a = ns.Setting("flatSheets") == true and 0 or math.rad(s.t or 0)
+    if turn ~= 0 then
+        local dx, dy = mx - sx, my - sy
+        local length = math.max(1, math.sqrt(dx * dx + dy * dy))
+        sx, sy = link.strip:Nearest(mx - turn * 30 * dy / length, my + turn * 30 * dx / length)
+    end
+    local a = -(link.plate.turn or 0)
     local cos, sin = math.cos(a), math.sin(a)
     local function Card(x, y)
         local dx, dy = x - cx, y - cy
@@ -166,14 +169,12 @@ local function Aim(link, scale)
         d = math.sqrt(dx * dx + dy * dy)
     end
     if d <= LEADER.stop then
-        HideLeader(link)
         return
     end
     local tx, ty = mx - dx / d * LEADER.stop, my - dy / d * LEADER.stop
     local lx, ly = tx - sx, ty - sy
     local length = math.sqrt(lx * lx + ly * ly)
     if length < 1 then
-        HideLeader(link)
         return
     end
 
@@ -181,7 +182,8 @@ local function Aim(link, scale)
     -- the page's foot, across the line from the strip to the end.
     local nx, ny = -ly / length, lx / length
     if ny < 0 then nx, ny = -nx, -ny end
-    local kx, ky = ex + nx * LEADER.bow * length, ey + ny * LEADER.bow * length
+    local bow = LEADER.bow + turn * 0.10
+    local kx, ky = ex + nx * bow * length, ey + ny * bow * length
     -- The curve, finely enough for the pen to resample (LEADER.pen.curve
     -- points).
     local steps = LEADER.pen.curve
@@ -192,21 +194,23 @@ local function Aim(link, scale)
         points[#points + 1] = u * u * sx + 2 * u * t * kx + t * t * tx
         points[#points + 1] = u * u * sy + 2 * u * t * ky + t * t * ty
     end
+    return points
+end
+
+local function Aim(link, points)
     link.points = points
+    if not points then
+        HideLeader(link)
+        return
+    end
+    local page = YourDiary.page
     Pencil(link, points)
     local dot, C = link.dot, LEADER.colour
     Style.Disc(dot, C[1], C[2], C[3], LEADER.dotAlpha)
     dot:ClearAllPoints()
     dot:SetSize(LEADER.dot, LEADER.dot)
-    dot:SetPoint("CENTER", page.right, "TOPLEFT", tx, -ty)
+    dot:SetPoint("CENTER", page.right, "TOPLEFT", points[#points - 1], -points[#points])
     dot:Show()
-end
-
-function Follow(plate, scale)
-    local page = YourDiary.page
-    for _, link in ipairs(page.links or {}) do
-        if link.plate == plate then Aim(link, scale) end
-    end
 end
 
 -- The one mark a strip's leader goes to (10 Oct, in the client: a leader
@@ -245,7 +249,150 @@ local function Leader(strip, mark, plate)
     for i = 1, LEADER.pen.most do strokes[i] = page.leaderPool:Next() end
     local link = { strokes = strokes, dot = page.dotPool:Next(), strip = strip, mark = mark, plate = plate }
     page.links[#page.links + 1] = link
-    Aim(link, plate.scale or 1)
+end
+
+-- Test complete sampled segments against the rectangle so a short box
+-- between two samples is still protected.
+local function BoxHit(points, box)
+    for k = 1, #points - 3, 2 do
+        local t0, t1 = 0, 1
+        for axis = 0, 1 do
+            local a, b = points[k + axis], points[k + axis + 2]
+            local lo, hi = box[axis + 1], box[axis + 3]
+            if a == b then
+                if a < lo or a > hi then t0 = 2 end
+            else
+                local u, v = (lo - a) / (b - a), (hi - a) / (b - a)
+                t0, t1 = math.max(t0, math.min(u, v)), math.min(t1, math.max(u, v))
+            end
+        end
+        if t0 <= t1 then return true end
+    end
+    return false
+end
+
+local function ClearOfText(link, points)
+    for _, box in ipairs(link.protected) do
+        if box.strip ~= link.strip and BoxHit(points, box) then return false end
+    end
+    return true
+end
+
+function Follow(plate, scale)
+    local page = YourDiary.page
+    for _, link in ipairs(page.links or {}) do
+        if link.plate == plate and link.turn then
+            local points = Curve(link, scale, link.turn)
+            Aim(link, points and ClearOfText(link, points) and points or nil)
+        end
+    end
+end
+
+local function Crosses(a, b)
+    local function Side(line, k, x, y)
+        return (line[k + 2] - line[k]) * (y - line[k + 1]) - (line[k + 3] - line[k + 1]) * (x - line[k])
+    end
+    for i = 1, #a - 3, 2 do
+        for j = 1, #b - 3, 2 do
+            if Side(a, i, b[j], b[j + 1]) * Side(a, i, b[j + 2], b[j + 3]) < 0
+                and Side(b, j, a[i], a[i + 1]) * Side(b, j, a[i + 2], a[i + 3]) < 0 then return true end
+        end
+    end
+    return false
+end
+
+local function SetInk(link, alpha)
+    for _, stroke in ipairs(link.strokes) do stroke:SetAlpha(alpha) end
+    link.dot:SetAlpha(alpha)
+end
+
+local function SetHot(frame, hot)
+    local targets = frame.diaryLeaders
+    if not targets then return end
+    local alpha = hot and 1 or LEADER.rest
+    for _, link in ipairs(targets) do
+        if YourDiary.page.links[link.index] == link then SetInk(link, alpha) end
+    end
+end
+
+local generation = 0
+local function Attach(frame, link)
+    if not frame then return end
+    if not frame.diaryLeaders then
+        frame:HookScript("OnEnter", function(owner) SetHot(owner, true) end)
+        frame:HookScript("OnLeave", function(owner) SetHot(owner, false) end)
+    end
+    if not frame.diaryLeaders or frame.diaryLeaders.generation ~= generation then
+        frame.diaryLeaders = { generation = generation }
+    end
+    frame.diaryLeaders[#frame.diaryLeaders + 1] = link
+end
+
+-- Measure the finished page once. Pick from the normal path and two
+-- departures, keeping text clear before preferring fewer crossings and
+-- shorter routes. A plate's zoom can still carry the chosen path along.
+local function RouteLeaders(count)
+    local page = YourDiary.page
+    if #page.links == 0 then return end
+    local boxes, marks, frames = {}, {}, {}
+    generation = generation + 1
+    local function TextBox(text, cap, y0, y1)
+        local width = math.min(cap.w, text:GetStringWidth() or 0)
+        if width == 0 or y1 <= y0 then return end
+        local x = cap.align == "RIGHT" and cap.x + cap.w - width or cap.x
+        boxes[#boxes + 1] = { x - 3, y0 - 3, x + width + 3, y1 + 3 }
+    end
+    for i = 1, count do
+        local plate = page.plates[i]
+        local cap = plate.slot.cap
+        local headingFoot = cap.y + math.ceil(plate.heading:GetStringHeight() or 0)
+        TextBox(plate.heading, cap, cap.y, headingFoot)
+        TextBox(plate.captionWords, cap, headingFoot + YourDiary.CAPTION.under, plate.captionFoot)
+        marks[plate] = plate:Marks()
+        for _, item in ipairs(plate.margin or {}) do
+            local note = item.note
+            local f = note and rawget(note, "Focus") and note:Focus()
+            if f then
+                local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+                for _, p in ipairs(f.corners) do
+                    x0, y0, x1, y1 = math.min(x0, p[1]), math.min(y0, p[2]), math.max(x1, p[1]), math.max(y1, p[2])
+                end
+                boxes[#boxes + 1] = { x0 - 3, y0 - 3, x1 + 3, y1 + 3, strip = note }
+                frames[note] = f.frame
+            end
+        end
+    end
+    local placed = {}
+    for index, link in ipairs(page.links) do
+        link.index, link.protected = index, boxes
+        local best, bestCost
+        for _, turn in ipairs({ 0, -1, 1 }) do
+            local points = Curve(link, link.plate.scale or 1, turn)
+            if points and ClearOfText(link, points) then
+                local cost = 0
+                for k = 1, #points - 3, 2 do
+                    cost = cost + math.sqrt((points[k + 2] - points[k]) ^ 2 + (points[k + 3] - points[k + 1]) ^ 2)
+                end
+                for _, prior in ipairs(placed) do
+                    if Crosses(points, prior) then cost = cost + 40 end
+                end
+                if not bestCost or cost < bestCost then best, bestCost, link.turn = points, cost, turn end
+            end
+        end
+        Aim(link, best)
+        if best then
+            placed[#placed + 1] = best
+            SetInk(link, LEADER.rest)
+            Attach(frames[link.strip], link)
+            for _, mark in ipairs(marks[link.plate]) do
+                if math.abs(mark.x - link.mark[1]) < 1 and math.abs(mark.y - link.mark[2]) < 1 then
+                    Attach(mark.frame, link)
+                    break
+                end
+            end
+        end
+    end
 end
 
 YourDiary.PlateAt, YourDiary.Handout, YourDiary.LeaderMark, YourDiary.Leader = PlateAt, Handout, LeaderMark, Leader
+YourDiary.RouteLeaders = RouteLeaders

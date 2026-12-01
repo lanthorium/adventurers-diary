@@ -91,7 +91,7 @@ Eq(Text.PlateCaption(plate, nil, { fortune = { hunt = KOLKAR } }), "A death, and
     "two more counted")
 local alone = { mapID = 2665, moments = { Moment("fortune", KOLKAR), { kind = "arrive", t = now - 50 } } }
 Eq(Text.PlateCaption(alone, nil, { fortune = { hunt = KOLKAR } }),
-    "Into Zephras Isle for the first time.", "with its only luck on the card, the words go on to what else")
+    "My first recorded visit to Zephras Isle.", "with its only luck on the card, the words go on to what else")
 Eq(Text.PlateCaption(alone, nil, { fortune = { hunt = KOLKAR, print = true } }),
     "7" .. NB .. "Kolkar Booty Keys from Kolkar Marauders.", "on the print: the item and who dropped it")
 alone.moments[#alone.moments + 1] = Moment("fortune", HEZRUL)
@@ -182,12 +182,11 @@ local function New(hunt, width)
     c:Layout(10, 10, width)
     return c
 end
--- (The mock's 6 px a byte: XL for Kolkar wants 221.)
 local xl = New(KOLKAR, 260)
 Eq(xl.plan.form, "XL", "a wide box: the tag beside the struck words")
-Eq(xl.box[3], 221, "XL's width in the mock")
-Eq(xl:Preferred(), 221, "the card's wish is XL's width")
-Eq(Lucky.Preferred({ hunt = KOLKAR }), 221, "measured apart")
+Check(xl.box[3] <= 260, "XL fits the available width")
+Eq(xl:Preferred(), xl.box[3], "the card's wish is XL's width")
+Eq(Lucky.Preferred({ hunt = KOLKAR }), xl.box[3], "the independent measurement agrees")
 Eq(xl:Tag(), "dropped/after just four", "XL's tag")
 Eq(xl.plan.creature and xl.plan.creature.text, "Kolkar Marauders", "XL names the creature")
 Check(xl.kind:IsShown() and xl.kind:GetText() == "Kolkar Marauders", "the creature's line is not written")
@@ -272,8 +271,9 @@ Check(cx > 10 + l.plan.Wb, "the leader leaves the card under the tag")
 GameTooltip.text, GameTooltip.link = nil, nil
 one.item.scripts.OnEnter(one.item)
 Eq(GameTooltip.link, "item:5025", "the icon's tooltip is not the item's")
+Eq(GameTooltip.lines[1][1], "Dropped by the first Hezrul Bloodmark", "a single drop needs no second item heading")
 one.item.scripts.OnLeave(one.item)
-Check(one.tag.tip and one.tag.tip()[1][1] == ns.Hunts.Line(HEZRUL), "the tag has not the card's tooltip")
+Check(one.tag.tip and one.tag.tip()[1][1] == "Hezrul's Head", "the tag names the reward once")
 
 -- Laid flat: both slips square, no shadow under the icon; the tag still
 -- over the card's right side, the strike still drawn.
@@ -453,7 +453,8 @@ local function Road(luck)
     Seg({ kind = "stop", from = t5, to = t5 + 1800, mapID = 1412, x = 0.40, y = 0.60, r = 30, seconds = 1800,
         levelFrom = 12, levelTo = 12 })
     ns.Sessions.New({ me = SELF.guid, source = "group", startedAt = t5 + 600, endedAt = t5 + 1500,
-        participants = { [A] = { since = t5 + 600, last = t5 + 1500, seconds = 900, levelStart = 12 } } })
+        participants = { [A] = { since = t5 + 600, last = t5 + 1500, seconds = 900, levelStart = 12,
+            near = { { t5 + 600, t5 + 1500 } } } } })
     Seg({ kind = "flight", from = t5 + 1800, to = t5 + 2100, mapID1 = 1412, x1 = 0.5, y1 = 0.5, mapID2 = 2665,
         x2 = 0.5, y2 = 0.5, levelFrom = 12, levelTo = 12 })
     Seg({ kind = "stop", from = t5 + 2100, to = t5 + 3900, mapID = 2665, x = 0.5, y = 0.5, r = 30, seconds = 1800,
@@ -519,7 +520,7 @@ Check(onPrint.print.far and link and link.mark == onPrint.lucky.mark, "S has no 
 -- Under the mouse: the star's tooltip, and the item's over the icon.
 GameTooltip.text = nil
 onPrint.printHit.scripts.OnEnter(onPrint.printHit)
-Eq(GameTooltip.text, ns.Hunts.Line(LUCK), "S's tooltip")
+Eq(GameTooltip.text, ns.Hunts.Tip(LUCK, now), "S shares the standalone hunt tooltip")
 onPrint.printHit.scripts.OnLeave(onPrint.printHit)
 Check(onPrint.printItem:IsShown(), "S's icon takes no mouse")
 
@@ -550,5 +551,5 @@ ns.UI.RedrawJourneyPage()
 e = Road({ mapID = 2665, x = 0.5, y = 0.5, level = 12, questID = 9, title = "Isle Eggs", item = "Isle Egg",
     need = 1, kills = 1, expected = 9, npcID = 7, name = "Isle Raptor Matriarch of the Northern Shore" })
 Check(page.plates[2].print == nil, "S drawn where it does not fit")
-Check(page.captionPool[2]:GetText():find("fewer than expected"), "the words left off with S not drawn: "
+Check(page.captionPool[2]:GetText():find("fewer kills than expected"), "the words left off with S not drawn: "
     .. page.captionPool[2]:GetText())

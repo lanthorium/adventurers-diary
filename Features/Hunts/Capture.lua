@@ -3,10 +3,10 @@
 -- Shared, Done) while it is kept (Journey.Kept).
 --
 -- The quest log says what a quest wants and how many are had;
--- PARTY_KILL says what the user or their group killed (plain under
--- combat lockdown, Session 1); the loot window says what each item came
--- off (GetLootSourceInfo, probe 11 Oct). A quest wanting items is counted
--- from when it is seen with none of them until it has them all. Where the
+-- PARTY_KILL says what the user or their group killed when its identities
+-- are readable. Inside a dungeon the loot window can also identify some
+-- of the creatures that died; those kills are a lower bound. A quest wanting
+-- items is counted from when it is seen with none until it has them all. Where the
 -- user runs QuestieDB, it names the item and every kind that drops it, and
 -- Questie's drop rates say how many kills it should have taken (EXT-2).
 --
@@ -32,10 +32,18 @@ local addonName, ns = ...
 local Hunts = ns.Hunts
 
 -- Seconds: how long the quest log's updates are gathered into one
--- reading; how long a quest gone from the log waits for its turn-in.
-local WAIT = { scan = 0.2, removed = 1 }
+-- reading; how long a quest gone from the log waits for its turn-in; how
+-- long a want met with too few looted waits for a loot line still to come.
+local WAIT = { scan = 0.2, removed = 1, looted = 1 }
 
 local function Live() return ns.Journey.Kept() end
+
+local function InDungeon()
+    if not IsInInstance then return false end
+    local inside, kind = IsInInstance()
+    kind = ns.Plain(kind)
+    return ns.Plain(inside) == true and (kind == "party" or kind == "raid")
+end
 
 local function Level()
     local level = ns.Plain(UnitLevel("player"))
@@ -131,10 +139,35 @@ local function Wowhead(itemID, npcID)
 end
 
 local function Done(j, questID, index)
+    if InDungeon() then
+        local hunt = Hunts.Hunting(j, questID, index)
+        if hunt then hunt.partial = true end
+    end
     local rec = Hunts.Done(j, questID, index, { t = ns.Now(), level = Level(), Rates = { Rate, Wowhead } })
     if rec and rec.npcID and ns.Deaths then ns.Deaths.LookUp(rec) end
     if rec then ns.Debug("hunt done: %s, %d kills for %d", tostring(rec.item), rec.kills, rec.need) end
     return rec
+end
+
+-- A met want with fewer looted than it wants (Hunts.Short) is ended a
+-- moment later, in case the last loot line is still to come: then it is
+-- no hunt, and keeps nothing. Each such want waits once.
+local waiting = {}
+
+local function Met(j, questID, index)
+    if not Hunts.Short(Hunts.Hunting(j, questID, index)) then return Done(j, questID, index) end
+    local key = Hunts.Key(questID, index)
+    if waiting[key] then return end
+    waiting[key] = true
+    ns.After(WAIT.looted, function()
+        waiting[key] = nil
+        local now = Live()
+        if not Hunts.Hunting(now, questID, index) then return end
+        if Hunts.Short(Hunts.Hunting(now, questID, index)) then
+            ns.Debug("hunt dropped: %s came otherwise than looted", tostring(Hunts.Hunting(now, questID, index).item))
+        end
+        Done(now, questID, index)
+    end)
 end
 
 -- One reading of the log: a want with none had yet begins a hunt, a hunt
@@ -146,7 +179,7 @@ function Hunts.Scan()
         for _, want in ipairs(Wants(quest)) do
             local met = want.finished or (want.have and want.need and want.have >= want.need)
             if Hunts.Hunting(j, quest.questID, want.index) then
-                if met then Done(j, quest.questID, want.index) end
+                if met then Met(j, quest.questID, want.index) end
             elseif not met and want.have == 0 then
                 -- What it is, and every kind that drops it, where QuestieDB
                 -- says (EXT-2).
@@ -198,48 +231,83 @@ local function Hunting(j)
     return j and j.hunting and next(j.hunting) ~= nil
 end
 
+ns.On("PLAYER_REGEN_DISABLED", function()
+    if InDungeon() then Hunts.MarkPartial(Live()) end
+end)
+
 ns.On("PARTY_KILL", function(_, attacker, victim)
     local j = Live()
     if not Hunting(j) then return end
+    local inDungeon = InDungeon()
+    if inDungeon then Hunts.MarkPartial(j) end
     attacker = ns.SafeGUID(attacker)
     if not attacker or not (attacker == ns.ownGUID or ns.Roster.Has(attacker)) then return end
     victim = ns.Plain(victim)
     local npcID = ns.NpcID(victim)
     if not npcID then return end
     local unit = UnitOn(victim)
-    Hunts.Kill(j, npcID, unit and Name(unit))
+    Hunts.Kill(j, npcID, unit and Name(unit), victim, inDungeon)
 end)
 
 -- What the loot window holds, and what each item came off.
 ns.On("LOOT_OPENED", function()
     local j = Live()
     if not Hunting(j) or not (GetNumLootItems and GetLootSourceInfo) then return end
+    local inDungeon = InDungeon()
+    local seen = {}
     for slot = 1, ns.Plain(GetNumLootItems()) or 0 do
         local link = ns.Plain(GetLootSlotLink(slot))
         local item = type(link) == "string" and link:match("%[(.-)%]")
-        if item then
+        if item or inDungeon then
             local sources = { GetLootSourceInfo(slot) }
             for i = 1, #sources, 2 do
                 local guid = ns.Plain(sources[i])
                 local npcID = ns.NpcID(guid)
                 if npcID then
                     local unit = UnitOn(guid)
-                    Hunts.Drop(j, item, npcID, unit and Name(unit), tonumber(link:match("item:(%d+)")))
+                    local name = unit and Name(unit)
+                    if item then Hunts.Drop(j, item, npcID, name, tonumber(link:match("item:(%d+)"))) end
+                    if inDungeon and not seen[guid] then
+                        seen[guid] = true
+                        Hunts.Kill(j, npcID, name, guid, true)
+                    end
                 end
             end
         end
     end
 end)
 
+-- The user's own loot lines, in the client's words (as the firsts read
+-- them): a hunted item looted. Mail, a trade, the bank and a vendor say
+-- nothing of the kind, so what came that way is not counted.
+local LOOTED = { "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_SELF" }
+
+local function Own(text)
+    for _, line in ipairs(LOOTED) do
+        local args = ns.ReadString(_G[line], text)
+        if args then return args[1], tonumber(args[2]) or 1 end
+    end
+end
+
 -- A group member's loot (the party's loot message, plain, probe 12 Oct):
 -- a hunted item they took is one the group's kills gave and the user could
--- not have (Hunts.Shared). The looter by their GUID, so the message's
+-- not have (Hunts.Shared; which leaves out what a corpse gives everyone a
+-- copy of, Hunts.EachOwn). The looter by their GUID, so the message's
 -- words in any language do not matter; "x3" after the link is three.
 ns.OnChat("CHAT_MSG_LOOT", function(text, _, guid)
     local j = Live()
-    if not Hunting(j) or not guid or guid == ns.ownGUID or not ns.Roster.Has(guid) then return end
+    if not Hunting(j) then return end
     text = ns.Plain(text)
     if type(text) ~= "string" then return end
+    local link, count = Own(text)
+    if link then
+        local item = link:match("|h%[(.-)%]|h")
+        if item and Hunts.Looted(j, item, tonumber(link:match("|Hitem:(%d+)")), count, InDungeon()) then
+            ns.Debug("hunt looted: %d %s", count, item)
+        end
+        return
+    end
+    if not guid or guid == ns.ownGUID or not ns.Roster.Has(guid) then return end
     local item = text:match("|h%[(.-)%]|h")
     if not item then return end
     local itemID = tonumber(text:match("|Hitem:(%d+)"))

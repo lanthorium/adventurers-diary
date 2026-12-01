@@ -29,7 +29,7 @@ ns.Met = Met
 -- is not being forgotten, and their page still opens.
 function Met.Guid(rec)
     local guid = rec.whoGuid
-    return guid and ns.db.characters[guid] ~= nil and guid or nil
+    return guid and ns.history.characters[guid] ~= nil and guid or nil
 end
 
 -- The moment: only ever inserted, so there is nothing to gather; Gather makes

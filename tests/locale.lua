@@ -9,6 +9,62 @@ local ns = T.Boot()
 
 local Extract = assert(loadfile("Dev/Locale/extract.lua"))("--lib")
 
+Section("continuing companions in the chosen language")
+do
+    local mock, self, person = T.mock, T.F.SELF, T.F.STRANGER
+    local originalNow = mock.now
+    local start, boundary = 1791000000, 1791000060
+    mock.now = start
+    mock.SetUnit("player", T.F.Like(self, { level = 11 }))
+    ns.Characters.Observe(person.guid, { first = "Bram", surname = "Redfen" })
+    ns.Diary.Add(person.guid, { source = "test" })
+    local road = ns.Journey.Begin(self.guid, start, 10, 1412)
+    road.levels[11] = { at = boundary }
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = start, to = start + 120, mapID = 1412,
+        seconds = 120, levelFrom = 10, levelTo = 11,
+    }
+    mock.now = start + 10
+    local meeting = ns.Sessions.Together(person.guid, "group", true, false)
+    ns.Interactions.Add(person.guid, "group_join", { time = mock.now, session = meeting.id })
+    mock.now = boundary - 1
+    ns.Sessions.Together(person.guid, "group", true, true)
+    mock.now = boundary + 1
+    ns.Sessions.Together(person.guid, "group", true, true)
+    meeting.participants[person.guid].journeyBoundaries = {
+        [boundary] = { before = boundary - 1, after = boundary + 1 },
+    }
+    ns.Sessions.Close(meeting, mock.now)
+    mock.now = start + 120
+    ns.Journey.Touch()
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.YourDiary.OpenLevel(2)
+    local link = "|Hsdperson:" .. person.guid .. "|h|cff" .. ns.Style.HEX.accent .. "Bram Redfen|r|h"
+    local expected = ns.Fmt(ns.L["I was still with %s."], link)
+    local found = false
+    for _, item in ipairs(ns.UI.JourneyPage().items) do
+        if item.text and item.text:find(expected, 1, true) then found = true end
+    end
+    Check(found, "the page did not format the continuation in the chosen language")
+    local original = ns.L["I was still with %s."]
+    ns.L["I was still with %s."] = "%s was still with me."
+    ns.UI.YourDiary.OpenLevel(1)
+    ns.UI.YourDiary.OpenLevel(2)
+    expected = ns.Fmt(ns.L["I was still with %s."], link)
+    found = false
+    for _, item in ipairs(ns.UI.JourneyPage().items) do
+        if item.text and item.text:find(expected, 1, true) then found = true end
+    end
+    Check(found, "the page ignored a translated continuation template")
+    ns.L["I was still with %s."] = original
+    ns.UI.CloseJournal()
+    T.BlankDiary()
+    ns.db.journey[self.guid] = nil
+    mock.now = originalNow
+    mock.SetUnit("player", self)
+end
+
 Section("the lookup")
 Eq(ns.L["Not a key anyone wrote"], "Not a key anyone wrote", "a missing key is not its own English")
 Eq(ns.L["May##short"], "May", "a key's context shows in the English")
@@ -36,6 +92,7 @@ local RULES = {
     esES = { forms = 2, [0] = 2, [1] = 1, [2] = 2, [5] = 2, [11] = 2, [21] = 2, [101] = 2 },
     itIT = { forms = 2, [0] = 2, [1] = 1, [2] = 2, [5] = 2, [11] = 2, [21] = 2, [101] = 2 },
     esMX = { forms = 2, [0] = 2, [1] = 1, [2] = 2, [5] = 2, [11] = 2, [21] = 2, [101] = 2 },
+    ptBR = { forms = 2, [0] = 2, [1] = 1, [2] = 2, [5] = 2, [11] = 2, [21] = 2, [101] = 2 },
     -- French takes the singular for 0 as for 1, so CLDR's "one" is two
     -- numbers and could never leave the count out ("une fois"). The diary
     -- splits it: 1 alone, then 0 (singular, with its count: "0 combat"),
@@ -253,7 +310,17 @@ end
 -- left out: "died to %s" and "level %s to %s" name no place. ADVERB keys
 -- keep a word that belongs to the verb ("flew in", then "from Durotar").
 local PLACE_WORDS = { "in", "into", "through", "near", "around", "round" }
-local ADVERB = { ["Flew in %s##zone"] = true, ["Flew in %1$s %2$s##zone"] = true }
+local ADVERB = {
+    ["Flew in %s##zone"] = true,
+    ["Flew in %1$s %2$s##zone"] = true,
+    ["I turned in %1$s %2$s.##zone"] = true,
+    ["I handed in %1$s to %2$s %3$s.##zone"] = true,
+    ["%1$s, I handed in %2$s to %3$s and %4$s to %5$s.##zone"] = true,
+    ["I turned it in %s.##zone"] = true,
+    ["I finished the objectives for “%1$s”, then turned it in %2$s.##zone"] = true,
+    ["I took on “%1$s” and turned it in %2$s.##zone"] = true,
+    ["I finished the objectives for “%1$s” during that fight and later turned it in %2$s.##zone"] = true,
+}
 -- A context that marks a word as a whole unit on screen: "on##switch" is a
 -- status (on / off), not the preposition; "to##score" stands alone between
 -- two rows of drawn pennants (UI/Journey/Match.lua).
@@ -438,7 +505,7 @@ for _, id in ipairs(LOCALES) do
     if RULES[id] then RuleHolds(G, RULES[id], id) end
     -- A line starts with a capital, wherever the script has them (a
     -- pattern that never matched once left French all lower case, #36).
-    if id ~= "zhCN" then
+    if id ~= "zhCN" and id ~= "zhTW" then
         Eq(G.Capital("a new belt"), "A new belt", id .. ": Capital lifts the first letter")
         Eq(G.Capital("été"), G.Upper("é") .. "té", id .. ": and one outside ASCII")
     end
@@ -497,7 +564,7 @@ end
 Section("no-break spaces, by the client's fonts")
 do
     local NB = "\194\160"
-    local KEY = "%1$s saved {you} at %2$s%%\194\160health"
+    local KEY = "killed %1$s for\194\160%2$d"
 
     for _, id in ipairs({ "enUS", "deDE", "ruRU" }) do
         local ns = GrammarNs(id)
@@ -509,8 +576,8 @@ do
     for _, id in ipairs({ "zhCN", "zhTW", "koKR" }) do
         local ns = GrammarNs(id)
         local Text = ns.UI.JourneyText
-        -- A client with its own words (zhCN) reads them, so only the space
-        -- is checked there; one without (zhTW, koKR) reads the English.
+        -- A client with its own words (zhCN, zhTW) reads them, so only the
+        -- space is checked there; one without (koKR) reads the English.
         local own = ns.Locale.id == id
         local function Plain(got, english, what)
             if own then
@@ -523,7 +590,7 @@ do
         Plain(Text.Duration(55 * 60), "55 min", "a time")
         Plain(Text.LedgerTime(93 * 60), "1 h 33", "the ledger's time")
         Eq(Text.Glue("killed you twice"), "killed you twice", id .. ": glued words")
-        Plain(ns.L[KEY], "%1$s saved {you} at %2$s%% health", "a key's words")
+        Plain(ns.L[KEY], "killed %1$s for %2$d", "a key's words")
         Eq(ns.Fmt("%d" .. NB .. "min", 4), "4 min", id .. ": a filled template")
         Eq(ns.Locale.Spaces("3" .. NB .. "h"), "3 h", id .. ": Locale.Spaces")
     end

@@ -5,8 +5,8 @@ if not ns.Locale.Is("itIT") then return end
 
 ns.Locale.Add("itIT", {
     -- Capture/Menus.lua
-    ["Social Diary: open entry"] = "Social Diary: apri la voce",
-    ["Social Diary: remember this"] = "Social Diary: ricorda questa persona",
+    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: apri la voce",
+    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: ricorda questa persona",
     -- Core/Candidates.lua
     ["your target"] = "il tuo bersaglio",
     ["under your cursor"] = "sotto il cursore",
@@ -114,7 +114,7 @@ ns.Locale.Add("itIT", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Elimina",
     ["Cancel"] = "Annulla",
-    ["Delete everything Social Diary knows about %s?\n\nThis cannot be undone."] = "Eliminare tutto ciò che Social Diary sa su %s?\n\nL’operazione non si può annullare.",
+    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "Eliminare tutto ciò che Adventurer’s Diary sa su %s?\n\nL’operazione non si può annullare.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "Togliere %s dal diario?\n\nLa cronologia può restare come quella di un personaggio qualunque, e tornano ad applicarsi le regole di conservazione del buffer.",
     ["Keep history"] = "Conserva la cronologia",
     ["Delete everything"] = "Elimina tutto",
@@ -135,8 +135,7 @@ ns.Locale.Add("itIT", {
     ["Show map"] = "Mostra la mappa",
     ["Everyone"] = "Tutti",
     ["ALSO SEEN IN"] = "VISTO ANCHE IN",
-    ["Your diary was seen here %d time|Your diary was seen here %d times##plural"] = "Il tuo diario è stato visto qui %d volta|Il tuo diario è stato visto qui %d volte",
-    ["Seen here %d time|Seen here %d times##plural"] = "Visto qui %d volta|Visto qui %d volte",
+    ["%d sighting here|%d sightings here##plural"] = "%d avvistamento qui|%d avvistamenti qui",
     ["Just %s"] = "Solo %s",
     ["Just them"] = "Solo quella persona",
     ["No maps yet"] = "Ancora nessuna mappa",

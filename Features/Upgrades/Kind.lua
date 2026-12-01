@@ -48,11 +48,34 @@ ns.Upgrades = Upgrades
 
 local Journey = ns.Journey
 
+-- An exact item origin can add a story and follow the same copy across
+-- comparable worn slots without changing which items count as upgrades.
+local storySources = {}
+
+function Upgrades.RegisterStorySource(spec)
+    storySources[#storySources + 1] = spec
+end
+
+function Upgrades.ItemStory(j, rec, previous)
+    for _, spec in ipairs(storySources) do
+        local story = spec.resolve(j, rec, previous)
+        if story then return story end
+    end
+end
+
+function Upgrades.HasStoryCopy(j, guid)
+    if not guid then return false end
+    for _, spec in ipairs(storySources) do
+        if spec.tracks(j, guid) then return true end
+    end
+    return false
+end
+
 -- What the user decided (15 Nov), and what follows from it.
 Upgrades.T = {
     worn = 120,        -- seconds of play an item is worn before it is an upgrade ("2 min is enough")
+    source = 10,       -- seconds between a receipt and the settled bag reading
     greenOpens = 20,   -- the last level at which a green may still open a plate
-    cap = 400,         -- the newest this many upgrades kept a character
 }
 local T = Upgrades.T
 
@@ -97,11 +120,14 @@ end
 -- Whether an item could be an upgrade at all: { quality, equipLoc,
 -- classID, subclassID }. Green or better (whites do not count: the user,
 -- 15 Nov), gear, and no fishing pole.
-function Upgrades.Counts(item)
-    if type(item.quality) ~= "number" or item.quality < UNCOMMON then return false end
+function Upgrades.IsGear(item)
     if type(item.equipLoc) ~= "string" or NOT_GEAR[item.equipLoc] then return false end
     if item.classID == WEAPON and item.subclassID == FISHING_POLE then return false end
     return true
+end
+
+function Upgrades.Counts(item)
+    return type(item.quality) == "number" and item.quality >= UNCOMMON and Upgrades.IsGear(item)
 end
 
 -- What kind of thing an item is in its slot: an upgrade is measured only
@@ -137,7 +163,7 @@ end
 -- its item level where the client gave one; `was` what it took the place
 -- of, { link, ilvl }: the last thing of its kind worn in that slot
 -- (Upgrades.Kind; never nil since 16 Nov, an item with nothing of its kind
--- before it is no upgrade). The newest T.cap are kept.
+-- before it is no upgrade). Each admitted upgrade stays in this diary.
 --
 -- j.fitting holds the candidates, in the order they arrived: what the
 -- diary saw arrive and has not yet seen worn for T.worn seconds. Each
@@ -161,6 +187,12 @@ end
 --
 -- All three are new fields on the route; nothing older is moved or
 -- reread, so there is no migration (AGENTS.md).
+-- A trade can also keep its exact row id, the level at receipt and its
+-- instance GUID. A replacement's was.gift points to that same item GUID.
+-- lastWornGift holds only these known gifts, alongside the comparable
+-- links above, so two copies of one gear design cannot share a story.
+-- An exact arrival keeps its GUID through fitting and its saved upgrade.
+-- soloOrigin records that this copy was seen arriving and then put on.
 
 -- A gift's giver goes as a first's does (Features/Firsts/Kind.lua). At
 -- login (Journey.Prune): a giver kept with an upgrade, or with a
@@ -169,19 +201,19 @@ end
 -- every record and every candidate, and a gift stays a gift (`from` is
 -- kept).
 Journey.RegisterList("upgrades", {
-    cap = T.cap,
+    retain = true,
     prune = function(j, now)
         local cutoff = ns.Cutoff(now)
         for _, list in ipairs({ j.upgrades or {}, j.fitting or {} }) do
             for _, rec in ipairs(list) do
-                if rec.guid and rec.t < cutoff and not ns.Diary.IsDiary(rec.guid) then rec.guid = nil end
+                if rec.guid and rec.t < cutoff and not ns.Diary.IsDiary(rec.guid) then rec.guid, rec.tradeId = nil, nil end
             end
         end
     end,
     forget = function(j, guid)
         for _, list in ipairs({ j.upgrades or {}, j.fitting or {} }) do
             for _, rec in ipairs(list) do
-                if guid == nil or rec.guid == guid then rec.guid = nil end
+                if guid == nil or rec.guid == guid then rec.guid, rec.tradeId = nil, nil end
             end
         end
     end,
@@ -209,15 +241,33 @@ function Upgrades.Candidate(j, key)
     return nil
 end
 
+function Upgrades.Received(received, key)
+    if not key then return 0 end
+    local count = 0
+    for _, item in ipairs(received or {}) do
+        if Upgrades.Key(item.link) == key then count = count + (item.count or 1) end
+    end
+    return count
+end
+
+function Upgrades.CreditTrade(cand, itemGUID, guid, row)
+    cand.from, cand.guid = "trade", ns.SafeGUID(guid)
+    cand.itemGUID = itemGUID or nil
+    cand.arrivalGUID = nil
+    cand.tradeId = row and row.context and row.context.tradeId
+    cand.receivedLevel = row and row.myLevel
+end
+
 -- An item seen arriving: a candidate from now, unless it is one or was an
 -- upgrade before. `item` is { key, link, quality }, `rec` { t, level,
--- from, guid }. Returns the candidate made, or nil.
+-- from, guid, arrivalGUID }. Returns the candidate made, or nil.
 function Upgrades.Arrived(j, item, rec)
     if not (j and item and item.key) then return nil end
     if Upgrades.Known(j, item.key) or Upgrades.Candidate(j, item.key) then return nil end
     rec = rec or {}
     local cand = { key = item.key, link = item.link, quality = item.quality, t = rec.t or ns.Now(),
-        level = rec.level, from = rec.from, guid = rec.from == "trade" and ns.SafeGUID(rec.guid) or nil, worn = 0 }
+        level = rec.level, from = rec.from, worn = 0, arrivalGUID = rec.arrivalGUID }
+    if rec.from == "trade" then Upgrades.CreditTrade(cand, item.itemGUID, rec.guid, rec.trade) end
     j.fitting = j.fitting or {}
     j.fitting[#j.fitting + 1] = cand
     return cand
@@ -234,15 +284,41 @@ end
 -- thing of that kind worn there (j.lastWorn), or nil.
 function Upgrades.Before(j, slot, kind)
     local bySlot = j and j.lastWorn and j.lastWorn[slot]
-    return bySlot and bySlot[kind] or nil
+    local gifts = j and j.lastWornGift and j.lastWornGift[slot]
+    local stories = j and j.lastWornStory and j.lastWornStory[slot]
+    return bySlot and bySlot[kind], gifts and gifts[kind], stories and stories[kind]
+end
+
+local function Gift(j, id, before)
+    if not id then return end
+    for i = #(j.upgrades or {}), 1, -1 do
+        local rec = j.upgrades[i]
+        if rec.from == "trade" and rec.itemGUID == id and (not before or rec.t < before) then return rec end
+    end
 end
 
 -- `link`, of `kind`, worn in `slot`, is the measure there from now.
-function Upgrades.Saw(j, slot, kind, link)
+function Upgrades.Saw(j, slot, kind, link, itemGUID)
     if not (j and slot and kind and link) then return end
     j.lastWorn = j.lastWorn or {}
     j.lastWorn[slot] = j.lastWorn[slot] or {}
     j.lastWorn[slot][kind] = link
+    local gifts = j.lastWornGift
+    if Gift(j, itemGUID) then
+        if not gifts then gifts = {}; j.lastWornGift = gifts end
+        gifts[slot] = gifts[slot] or {}
+        gifts[slot][kind] = itemGUID
+    elseif gifts and gifts[slot] then
+        gifts[slot][kind] = nil
+    end
+    local stories = j.lastWornStory
+    if Upgrades.HasStoryCopy(j, itemGUID) then
+        if not stories then stories = {}; j.lastWornStory = stories end
+        stories[slot] = stories[slot] or {}
+        stories[slot][kind] = itemGUID
+    elseif stories and stories[slot] then
+        stories[slot][kind] = nil
+    end
 end
 
 -- The candidate of `key` put on. Only the first time is kept: the moment
@@ -254,7 +330,10 @@ function Upgrades.PutOn(j, key, on, where)
     local cand = Upgrades.Candidate(j, key)
     if not cand or cand.on then return cand end
     where = where or {}
+    if cand.arrivalGUID ~= on.itemGUID then cand.arrivalGUID = nil end
     cand.on = { t = on.t or ns.Now(), level = on.level, slot = on.slot, kind = on.kind, was = on.was,
+        wasGift = on.wasGift,
+        wasStory = on.wasStory, storyCopy = Upgrades.HasStoryCopy(j, on.itemGUID) and on.itemGUID or nil,
         ilvl = on.ilvl, wasIlvl = on.wasIlvl, mapID = where.mapID, x = where.x, y = where.y, zone = where.zone }
     return cand
 end
@@ -270,7 +349,7 @@ end
 
 -- The candidate of `key` is an upgrade: kept on the route as of its first
 -- put-on, the measure of its kind in its slot from now, and a row on its
--- giver where it was a gift. `read` is what is read only now, { link,
+-- trader where it came from a trade. `read` is what is read only now, { link,
 -- ilvl, wasIlvl }: the item as it is worn, and the item levels where they
 -- did not read at the put-on. Returns the record.
 function Upgrades.Confirm(j, key, read)
@@ -282,9 +361,11 @@ function Upgrades.Confirm(j, key, read)
     local where = { mapID = on.mapID, x = on.x, y = on.y, zone = on.zone }
     local rec = Journey.Append(j, "upgrades", { t = on.t, level = on.level, link = read.link or cand.link,
         key = cand.key, quality = cand.quality, slot = on.slot, ilvl = on.ilvl or read.ilvl, from = cand.from,
-        guid = cand.guid, found = cand.t,
-        was = { link = on.was, ilvl = on.wasIlvl or read.wasIlvl } }, where)
-    Upgrades.Saw(j, on.slot, on.kind, rec.link)
+        guid = cand.guid, found = cand.t, itemGUID = cand.itemGUID or cand.arrivalGUID or on.storyCopy, tradeId = cand.tradeId,
+        soloOrigin = cand.arrivalGUID ~= nil or nil,
+        receivedLevel = cand.receivedLevel or (cand.from == "trade" and cand.level or nil),
+        was = { link = on.was, ilvl = on.wasIlvl or read.wasIlvl, gift = on.wasGift, story = on.wasStory } }, where)
+    Upgrades.Saw(j, on.slot, on.kind, rec.link, rec.itemGUID)
     -- Append adds at the end; the list is kept by the first put-on, and a
     -- piece put on earlier may be confirmed later (it was taken off for a
     -- while).
@@ -294,6 +375,58 @@ function Upgrades.Confirm(j, key, read)
             context = { link = rec.link } })
     end
     return rec
+end
+
+local function Origin(j, gift)
+    if not gift.guid or not ns.Characters.Get(gift.guid) then return end
+    local me = ns.ownGUID
+    if Journey.For(me) ~= j then
+        me = nil
+        for guid, route in pairs(ns.history.journey) do
+            if route == j then me = guid; break end
+        end
+    end
+    if not me then return end
+    local found, key = nil, gift.key or Upgrades.Key(gift.link)
+    for _, row in ipairs(ns.Interactions.For(gift.guid) or {}) do
+        if row.me == me and row.type == "trade" and row.context then
+            local matches
+            if gift.tradeId then
+                matches = row.context.tradeId == gift.tradeId
+            elseif gift.found then
+                matches = row.time <= gift.found and gift.found - row.time <= T.source
+            end
+            if matches and Upgrades.Received(row.context.received, key) == 1 then
+                if gift.tradeId then return row end
+                if found then return nil end
+                found = row
+            end
+        end
+    end
+    return found
+end
+
+function Upgrades.TradeStory(j, rec, previous)
+    if not (j and rec) then return end
+    local gift, replacement
+    if rec.from == "trade" and not previous then
+        gift = rec
+        if rec.itemGUID then
+            for _, other in ipairs(Upgrades.List(j)) do
+                if other.t > rec.t and other.was and other.was.gift == rec.itemGUID then
+                    replacement = other
+                    break
+                end
+            end
+        end
+    else
+        gift = rec.was and Gift(j, rec.was.gift, rec.t)
+        replacement = rec
+    end
+    if not gift then return end
+    local trade = Origin(j, gift)
+    return { gift = gift, replacement = replacement, trade = trade,
+        receivedLevel = (trade and trade.myLevel) or gift.receivedLevel }
 end
 
 --------------------------------------------------------------------------
@@ -342,10 +475,7 @@ end
 -- the plates take them: the one it leads with, if it may open a plate,
 -- and the rest.
 function Upgrades.Split(j, a, b)
-    local within = {}
-    for _, rec in ipairs(Upgrades.List(j)) do
-        if rec.t >= a and rec.t < b then within[#within + 1] = rec end
-    end
+    local within = Journey.Range(j, "upgrades", a, b)
     local best = Upgrades.Best(within)
     local lead = best and Upgrades.Opens(best) and best or nil
     local pieces = {}
@@ -356,24 +486,24 @@ function Upgrades.Split(j, a, b)
 end
 
 --------------------------------------------------------------------------
--- The giver's row
+-- The trader's row
 --------------------------------------------------------------------------
 
--- A gift that was worn, on its giver's timeline: at the time and place it
--- was first put on. Something the user did with what they gave, not an
--- exchange with them (`observed`: it makes no one "just dealt with"), and
--- a line of its own: "You wore their gift: Wolfskin Bracers". It has no
--- `reason`: an observed row never reaches the picker (Interactions.Since
--- leaves it out), so there is nothing for it to say there.
+-- The first wear of an item from a trade, on the trader's timeline. The
+-- saved row's old key still applies. This is an observed row, so it never
+-- reaches the picker or counts as another encounter with the trader.
 ns.Rows.Register("gift_worn", { observed = true, moment = function() return true end, icon = "trade",
+    recollection = function(row)
+        local name = row.context and Upgrades.ItemName(row.context.link)
+        if name and name ~= "" then return Fmt(L["I wore %s from our trade."], name), "trade" end
+    end,
     text = function(row)
         local link = row.context and row.context.link
         local name = type(link) == "string" and link:match("%[(.-)%]") or nil
         -- "{You}": the character that wore it, where the diary is shared
-        -- (UI/Words/Format.lua). Said once: "their gift", not "what they
-        -- gave {you}", which would name an alt twice in one line.
-        if name then return ns.UI.Format.You(row.me, Fmt(L["{You} wore their gift: %s"], name)) end
-        return ns.UI.Format.You(row.me, L["{You} wore their gift"])
+        -- (UI/Words/Format.lua).
+        if name then return ns.UI.Format.You(row.me, Fmt(L["{You} wore %s from the trade"], name)) end
+        return ns.UI.Format.You(row.me, L["{You} wore an item from the trade"])
     end })
 
 --------------------------------------------------------------------------
@@ -419,7 +549,12 @@ end
 -- needs a mark of its kind): Upgrades.Moments(), called at the foot of
 -- Mark.lua.
 function Upgrades.Moments()
-    ns.JourneyRecap.RegisterMoment("upgrade", { order = 12, entry = "upgrades", field = "upgrade", rank = 2,
+    ns.JourneyRecap.RegisterMoment("upgrade", { order = 12, entry = "upgrades", field = "upgrade", rank = 2, list = "upgrades", searchItem = true,
+        searchItemAction = function(rec) return Upgrades.Story.Action({ rec }, true) end,
+        passage = function(rec)
+            local name = rec.name or (rec.link and rec.link:match("|h%[(.-)%]|h"))
+            if name and name ~= "" then return { kind = "gear", name = name } end
+        end,
         gather = function(j, a, b, e)
             local lead, pieces = Upgrades.Split(j, a, b)
             if lead then e.upgrades[#e.upgrades + 1] = lead end

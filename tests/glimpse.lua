@@ -202,6 +202,8 @@ Eq(long3, nil, "a whisper with no levels has levels joined")
 local _, _, s4 = PT.GlimpseHinge(rows[4], g.first, false, now, N)
 Eq(s4, "in The Barrens", "a trade off the print was not beside you")
 Eq(PT.GlimpseAfter(t0, t0 + 30, now), "Moments later", "within a minute")
+Eq(PT.GlimpseAfter(t0 + 30, t0, now), "Moments earlier", "within a minute before the first sighting")
+Eq(PT.GlimpseAfter(t0, t0, now), "At the same time", "equal timestamps have no ordering")
 Eq(PT.GlimpseAfter(t0 + 5000, t0, now), "1 h 23 min earlier", "the hinge first is not mirrored")
 Eq(PT.GlimpseAfter(ns.DayStart(t0) + 3600, ns.DayStart(t0) + DAY + 20 * 3600, now), "The next day", "the next day")
 Eq(PT.GlimpseAfter(ns.DayStart(t0), ns.DayStart(t0) + 5 * DAY, now), "5 days later", "days later")
@@ -244,7 +246,7 @@ for _, item in ipairs(page.items) do
     if item.later and item.later.guid == N then later = item end
 end
 Check(later ~= nil, "Numa's hindsight line is not on level 10")
-Check(later.text:find("^You first saw Numa in Mulgore%."), "the hindsight line's words: " .. later.text)
+Check(later.text:find("^I first saw Numa in Mulgore%."), "the hindsight line's words: " .. later.text)
 Check(later.linked and later.linked:find("|Hsdperson:" .. N .. "|h", 1, true), "the hindsight name is not a link")
 -- Her strip in the margin: plain ink, a link, the stranger's tooltip.
 local numa
@@ -312,14 +314,32 @@ Eq(strip.note.foot.text, "Add Numa to your diary", "the foot strip's link")
 Check(strip.note.foot.arrow, "the foot strip's link has no arrow")
 Eq(strip.note.seed, "glimpse:" .. N, "the foot strip is not seeded per person")
 local sx, sy, sw, sh = unpack(strip.box)
-Check(sx + sw <= 452.5, "the foot strip runs past its right edge: " .. (sx + sw))
+Check(sx + sw <= J.CONTENT.RIGHT_W - 13.5, "the foot strip runs past its right margin: " .. (sx + sw))
 Check(sy >= 400, "the foot strip stands above the page's last line")
-Check(sy + sh <= J.BOOK.RIGHT_H, "the foot strip runs off the page: " .. (sy + sh))
+Check(sy + sh <= J.CONTENT.RIGHT_H, "the foot strip runs off the page: " .. (sy + sh))
 -- The hinge's line keeps all of itself in its tooltip.
 Check(glimpse.hinge.hover:IsShown() and Joined(glimpse.hinge.hover.tip()) == "Grouped", "note 2's tooltip")
 -- Nothing on it is a link but the strip's: the print and the notes open
 -- nothing.
 Check(not glimpse.print.clip:IsMouseClickEnabled(), "the print takes the mouse")
+
+do
+    -- The note and a linked gathering can each occupy two lines below a print.
+    local entries, seenHeight, linkHeight = J.PersonEntries, glimpse.seen.GetStringHeight,
+        glimpse.linkedEntry.label.GetStringHeight
+    J.PersonEntries = function()
+        return { { text = "Crossed paths while gathering herbs around the western bridge", time = now } }
+    end
+    glimpse.seen.GetStringHeight = function() return 28 end
+    glimpse.linkedEntry.label.GetStringHeight = function() return 28 end
+    ns.UI.SelectPerson(N)
+    Check(glimpse.plated and glimpse.linkedEntry:IsShown() and glimpse.strip:IsShown(),
+        "the crowded page must keep its print, gathering link and add strip")
+    Check(glimpse.foot <= J.CONTENT.RIGHT_H - 6, "the crowded glimpse reaches the foot of the parchment")
+    J.PersonEntries, glimpse.seen.GetStringHeight, glimpse.linkedEntry.label.GetStringHeight =
+        entries, seenHeight, linkHeight
+    ns.UI.SelectPerson(N)
+end
 
 --------------------------------------------------------------------------
 Section("the leaf and its life")

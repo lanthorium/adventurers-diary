@@ -288,7 +288,7 @@ function Strips.Level(parent)
         if not printed then
             printed = Style.Text(strip, FONT.small)
             hand = Style.Text(strip, FONT.noteWritten)
-            hand:SetFont(Style.NEUTON_ITALIC, L.hand, "")
+            hand:SetFontObject(Style.FontVariant(Style.FONT.noteWritten, L.hand))
         end
         local lv = note.level or {}
         printed:SetText((LevelWords(tostring(lv[1] or ""))))

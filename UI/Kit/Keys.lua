@@ -4,7 +4,7 @@
 -- this with it (UI/Journal/Empty.lua), Settings both bindings
 -- (UI/Settings/Sections/Shortcuts.lua).
 --
--- ns.UI.Keys.Setter(parent, action, status) builds one; the rest is what it
+-- ns.UI.Keys.Setter(parent, action, status, captureParent) builds one; the rest is what it
 -- is made of, for the tests and for a page that needs only a piece.
 
 local addonName, ns = ...
@@ -141,7 +141,7 @@ local listening
 -- then. `onBound`, if set, runs after a key is bound. A key something else
 -- has is asked about first, with the listening over and the keyboard given
 -- back: bound on yes, nothing touched otherwise.
-function Keys.Setter(parent, action, status)
+function Keys.Setter(parent, action, status, captureParent)
     local s = CreateFrame("Frame", nil, parent)
     s.action = action
     s:SetHeight(KEYCAP.h)
@@ -179,7 +179,9 @@ function Keys.Setter(parent, action, status)
     -- whole screen, until a key, button or turn of the wheel that is not
     -- only a modifier. Escape, or a left or right click, cancels. Never in
     -- a fight, and never past the page closing (the caller stops it then).
-    local catcher = CreateFrame("Frame", nil, s)
+    -- A setter on a scrollable page can mount its fullscreen catcher outside
+    -- the viewport so it can still cancel or bind a click anywhere.
+    local catcher = CreateFrame("Frame", nil, captureParent or s)
     catcher:SetAllPoints(UIParent)
     catcher:SetFrameStrata("FULLSCREEN_DIALOG")
     catcher:Hide()

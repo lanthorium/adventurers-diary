@@ -331,7 +331,8 @@ local function Road(detected, inserted, luck)
     end
     Seg({ kind = "stop", from = t5, to = t5 + 1800, mapID = 1412, x = 0.40, y = 0.60, r = 30, seconds = 1800 })
     ns.Sessions.New({ me = SELF.guid, source = "group", startedAt = t5 + 600, endedAt = t5 + 1500,
-        participants = { [BRAM] = { since = t5 + 600, last = t5 + 1500, seconds = 900, levelStart = 12 } } })
+        participants = { [BRAM] = { since = t5 + 600, last = t5 + 1500, seconds = 900, levelStart = 12,
+            near = { { t5 + 600, t5 + 1500 } } } } })
     Seg({ kind = "flight", from = t5 + 1800, to = t5 + 2100, mapID1 = 1412, x1 = 0.5, y1 = 0.5, mapID2 = 2665,
         x2 = 0.5, y2 = 0.5 })
     Seg({ kind = "stop", from = t5 + 2100, to = t5 + 3900, mapID = 2665, x = 0.5, y = 0.5, r = 30, seconds = 1800 })

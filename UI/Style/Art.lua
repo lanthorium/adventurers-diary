@@ -8,6 +8,39 @@ local addonName, ns = ...
 
 local Style = ns.Style
 
+-- These textures ship with the addon and have no client file IDs.
+local journalArt = "Interface\\AddOns\\" .. addonName .. "\\Art\\Journal\\"
+Style.JOURNAL_ART = {
+    leather = journalArt .. "leather.tga",
+    indexTab = journalArt .. "index-tab.tga",
+    closeButton = journalArt .. "journal-close.tga",
+    parchment = journalArt .. "parchment.tga",
+    paperEdges = journalArt .. "paper-edges.tga",
+    paperShadow = journalArt .. "paper-shadow.tga",
+    spine = journalArt .. "spine.tga",
+    bookmark = journalArt .. "bookmark.tga",
+    chapter = journalArt .. "chapter.tga",
+    mapEdge = journalArt .. "map-edge.tga",
+    mapFeather = journalArt .. "map-feather.tga",
+    mapClipped = journalArt .. "map-clipped.tga",
+    mapWorn = journalArt .. "map-worn.tga",
+    mapDeckled = journalArt .. "map-deckled.tga",
+    mapTapered = journalArt .. "map-tapered.tga",
+    photoRim = journalArt .. "photo-rim.tga",
+    photoTape = journalArt .. "photo-tape.tga",
+    photoCorner = journalArt .. "photo-corner.tga",
+    photoClip = journalArt .. "photo-keeper.tga",
+    portraitParchment = journalArt .. "portrait-parchment.tga",
+    creatureFieldPrint = journalArt .. "creature-field-print.tga",
+    creatureHabitats = {
+        badlands = journalArt .. "creature-badlands.tga",
+        grassland = journalArt .. "creature-grassland.tga",
+        snow = journalArt .. "creature-snow.tga",
+        wetland = journalArt .. "creature-wetland.tga",
+        woodland = journalArt .. "creature-woodland.tga",
+    },
+}
+
 --------------------------------------------------------------------------
 -- Art, with fallbacks
 --------------------------------------------------------------------------
@@ -82,6 +115,14 @@ function Style.Art(key)
         end
     end
     return resolved[key] or nil
+end
+
+-- A nil override uses the painted spread. The debug cycle can still use
+-- a client texture at full size on each page, or show the plain paper.
+function Style.JournalPaper(side)
+    local path = override["paper" .. side]
+    if path ~= nil then return path or nil, false end
+    return Style.JOURNAL_ART.parchment, true
 end
 
 -- Art drawn in a colour (Style.ArtTint): each a function returning r, g, b,

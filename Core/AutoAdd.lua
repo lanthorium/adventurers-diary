@@ -144,7 +144,7 @@ end
 -- pass: the GUIDs, by name so the sheet can say a few.
 function AutoAdd.Waiting()
     local list = {}
-    for guid in pairs(ns.db.sightings) do
+    for guid in pairs(ns.history.sightings) do
         guid = Eligible(guid)
         if guid and TimesSeen(guid) >= AutoAdd.SEEN_TIMES then list[#list + 1] = guid end
     end

@@ -42,8 +42,8 @@ ns.Locale.Add("deDE", {
     ["Go to Settings"] = "Zu den Einstellungen",
     ["Remember to use your hotkey for adding Notes! (%s)"] = "Denk an deine Taste für Notizen. (%s)",
     ["Fresh Pages"] = "Frische Seiten",
-    ["Social Diary %s is here, with a few new things to find."] =
-        "Social Diary %s ist da, mit ein paar neuen Dingen zum Entdecken.",
+    ["Adventurer’s Diary %s is here, with a few new things to find."] =
+        "Adventurer’s Diary %s ist da, mit ein paar neuen Dingen zum Entdecken.",
     ["See what’s new"] = "Ansehen, was neu ist",
     ["Old Scoreboards"] = "Alte Punktetafeln",
     ["In %d match, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.|In %d matches, your oldest battleground scoreboards begin to lose their strangers. The people in your diary stay on them.##plural"] =
@@ -52,17 +52,12 @@ ns.Locale.Add("deDE", {
     ["Keep more"] = "Mehr behalten",
 
     -- UI/Journal/Nearby.lua
-    ["Dealt with"] = "Mit Kontakt",
     ["Seen before"] = "Schon gesehen",
     ["Hostile"] = "Feindselig",
-    ["Grouped with you"] = "War mit dir in der Gruppe",
-    ["Talked with you"] = "Hat mit dir geredet",
-    ["Traded with you"] = "Hat mit dir gehandelt",
     ["%1$s %2$s##weekday"] = "%1$s, %2$s",
     ["Last week"] = "Letzte Woche",
     ["Seen on %1$d day since %2$s|Seen on %1$d days since %2$s##plural"] =
         "An einem Tag seit dem %2$s gesehen|An %1$d Tagen seit dem %2$s gesehen",
-    ["Level %d when you first saw them"] = "Stufe %d, als du sie zuerst gesehen hast",
     ["%1$s at %2$s##time"] = "%1$s um %2$s",
     ["Added"] = "Eingetragen",
     ["Nobody yet."] = "Noch niemand.",
@@ -170,9 +165,7 @@ ns.Locale.Add("deDE", {
     ["%1$d of %2$d bosses"] = "%1$d von %2$d Bossen",
 
     -- UI/Map/HeatSheet.lua: the map key
-    ["Your diary was seen here %d time|Your diary was seen here %d times##plural"] =
-        "Dein Tagebuch wurde hier einmal gesehen|Dein Tagebuch wurde hier %d-mal gesehen",
-    ["Seen here %d time|Seen here %d times##plural"] = "Hier einmal gesehen|Hier %d-mal gesehen",
+    ["%d sighting here|%d sightings here##plural"] = "Hier %d Sichtung|Hier %d Sichtungen",
 
     -- UI/Paper/NoteSheet.lua: "Geschrieben am 6. Oktober in Westfall"
     ["Written %1$s %2$s##zone"] = "Geschrieben am %1$s %2$s",
@@ -264,11 +257,8 @@ ns.Locale.Add("deDE", {
     ["a rare"] = "einen seltenen Gegner",
 
     -- what was done together: how a headline opens, and its clauses after
-    ["Quested together"] = "Zusammen gequestet",
-    ["Hunted together"] = "Zusammen gejagt",
     ["Chatted"] = "Geplaudert",
     ["Crossed paths"] = "Begegnet",
-    ["quested together"] = "zusammen gequestet",
     ["killed %s##timeline"] = "%s getötet",
     ["grouped"] = "in der Gruppe",
     ["traded"] = "gehandelt",
@@ -296,33 +286,19 @@ ns.Locale.Add("deDE", {
     ["%s together"] = "Zusammen %s",
 
     -- levels
-    ["Reached lv %d together"] = "Zusammen Stufe %d erreicht",
-    ["{you} both reached lv %d"] = "{ihr habt} beide Stufe %d erreicht",
     ["{You} reached lv %1$d, %2$s lv %3$d"] = "{Du hast} Stufe %1$d erreicht, %2$s Stufe %3$d",
     ["{you} reached lv %1$d, %2$s lv %3$d"] = "{du hast} Stufe %1$d erreicht, %2$s Stufe %3$d",
-    ["%1$s reached lv %2$d at {your} side"] = "%1$s hat an {deiner} Seite Stufe %2$d erreicht",
-    ["%1$s reached lv %2$d with {you}"] = "%1$s hat mit {dir} Stufe %2$d erreicht",
-    ["%1$s reached lv %2$d"] = "%1$s hat Stufe %2$d erreicht",
-    ["{You} reached lv %1$d while questing with %2$s"] = "{Du hast} beim Questen mit %2$s Stufe %1$d erreicht",
-    ["{You} reached lv %1$d with %2$s"] = "{Du hast} mit %2$s Stufe %1$d erreicht",
     ["{you} reached lv %d"] = "{du hast} Stufe %d erreicht",
 
     -- a rough patch
-    ["{You} died %1$s with %2$s close by"] = "{Du bist} %1$s gestorben, %2$s ganz in der Nähe",
-    ["%1$s died %2$s at {your} side"] = "%1$s ist %2$s an {deiner} Seite gestorben",
-    ["%1$s died %2$s with {you} close by"] = "%1$s ist %2$s gestorben, {du} ganz in der Nähe",
     ["{You} and %1$s died %2$s between you"] = "{Du} und %1$s: zusammen %2$s gestorben",
     ["%1$d deaths between {you} and %2$s"] = "%1$d Tode zwischen {dir} und %2$s",
 
     -- a rare, a journey, a place
-    ["Hunted %s together"] = "Zusammen %s gejagt",
-    ["Went %1$s %2$s together##zone"] = "Zusammen %1$s %2$s gezogen",
-    ["Travelled %1$s %2$s together##zone"] = "Gemeinsam %1$s %2$s gereist",
     ["on the Deeprun Tram"] = "in der Tiefenbahn",
     ["Kept company %s##zone"] = "Gesellschaft geleistet %s",
     ["Kept each other company %s##zone"] = "Einander Gesellschaft geleistet %s",
     ["%1$s %2$s %3$s##zone"] = "%1$s %2$s %3$s",
-    ["Together for %1$s; %2$s"] = "%1$s zusammen; %2$s",
     ["%1$s over %2$s"] = "%1$s, in %2$s",
     ["%1$s; %2$s"] = "%1$s; %2$s",
 
@@ -333,7 +309,6 @@ ns.Locale.Add("deDE", {
     ["%1$s (%2$s)##difficulty"] = "%1$s (%2$s)",
     ["%1$d of %2$d boss|%1$d of %2$d bosses##plural"] = "%1$d von %2$d Boss|%1$d von %2$d Bossen",
     ["%d boss|%d bosses##plural"] = "%d Boss|%d Bosse",
-    ["%d wipe|%d wipes##plural"] = "%d Wipe|%d Wipes",
 
     -- a battleground match: "Kriegshymnenschlucht, auf deiner Seite"
     ["Warsong Gulch"] = "Kriegshymnenschlucht",
@@ -344,7 +319,6 @@ ns.Locale.Add("deDE", {
     ["%s, against {you}"] = "%s, gegen {dich}",
     ["{your} %s match together"] = "{deine} %s gemeinsame Partie",
     ["{your} %s match against them"] = "{deine} %s Partie gegen sie",
-    ["{you} left before the end"] = "{du bist} vor dem Ende gegangen",
     ["{you} won"] = "{du hast} gewonnen",
     ["{you} lost"] = "{du hast} verloren",
     ["%d killing blow|%d killing blows##plural"] = "%d Todesstoß|%d Todesstöße",
@@ -370,10 +344,7 @@ ns.Locale.Add("deDE", {
     ["{You} died %s"] = "{Du bist} %s gestorben",
     ["%1$s died %2$s"] = "%1$s ist %2$s gestorben",
     ["%1$s %2$s##name and times"] = "%1$s %2$s",
-    ["Killed %s##timeline"] = "%s getötet",
-    ["Seen %1$s for %2$s##zone"] = "Gesehen %1$s, %2$s",
     ["Seen %s##zone"] = "Gesehen %s",
-    ["Seen around for %s"] = "In der Nähe gesehen, %s",
     ["Seen around"] = "In der Nähe gesehen",
     ["First seen %1$s, %2$s, level %3$s##zone"] = "Zuerst gesehen %1$s, %2$s, Stufe %3$s",
     ["First seen %1$s, %2$s##zone"] = "Zuerst gesehen %1$s, %2$s",

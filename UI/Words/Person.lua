@@ -95,6 +95,37 @@ function PersonText.Tally(s)
     return Capital(Fmt(L["Met %s"], Format.Times(n))), math.min(n, PersonText.GATES * 5), together
 end
 
+function PersonText.PartyActivity(guid, owner)
+    local total = ns.Relationships.PartyActivity(guid, owner)
+    local lines = {}
+    local function Add(count, words, ...)
+        if count > 0 then lines[#lines + 1] = ns.Plural(count, words, ...) end
+    end
+    local name = ns.Characters.FullName(guid)
+    Add(total.kills, L["%d creature killed|%d creatures killed##plural"])
+    Add(total.handIns, L["%d quest I handed in while we were grouped|%d quests I handed in while we were grouped##plural"])
+    if total.peerHandIns > 0 then
+        if name then
+            Add(total.peerHandIns, L["%1$d quest %2$s handed in|%1$d quests %2$s handed in##plural"], total.peerHandIns, name)
+        else
+            Add(total.peerHandIns, L["%d quest they handed in|%d quests they handed in##plural"])
+        end
+    elseif total.handIns > 0 then
+        if ns.Setting("sharePartyQuestHandIns") then
+            lines[#lines + 1] = name and Fmt(L["No quest hand-ins shared by %s yet"], name)
+                or L["No quest hand-ins shared yet"]
+        else
+            lines[#lines + 1] = L["Quest hand-in sharing is off"]
+        end
+    end
+    Add(total.sharedQuests, L["%d quest we both handed in|%d different quests we both handed in##plural"])
+    Add(total.dungeonVisits,
+        L["%d dungeon run where we defeated a boss|%d dungeon runs where we defeated a boss##plural"])
+    if #lines == 0 then return end
+    local tip = total.kills > 0 and L["The diary counts party kills it can see while we’re grouped and in sight."]
+    return L["Together"], lines, tip or nil
+end
+
 -- Where they were last seen, as one line of a tooltip: "Last seen today at
 -- 21:43 in Goldshire, Elwynn Forest", "Not seen nearby yet" (the summary's
 -- sentence, its full stop dropped). The page no longer says it anywhere
@@ -287,6 +318,8 @@ PersonText.GLIMPSE = {
     first = L["First seen"],
     after = L["After that"],
     moments = L["Moments later"],
+    momentsBefore = L["Moments earlier"],
+    sameTime = L["At the same time"],
     nextDay = L["The next day"],
     dayBefore = L["The day before"],
     later = L["%s later"], earlier = L["%s earlier"],
@@ -336,8 +369,9 @@ end
 local function After(from, t, now)
     if not from then return AtCapital(t, now) end
     local d = t - from
+    if d == 0 then return GW.sameTime end
     local gap = math.abs(d)
-    if gap < 60 then return GW.moments end
+    if gap < 60 then return d > 0 and GW.moments or GW.momentsBefore end
     local days = math.floor((ns.DayStart(math.max(t, from)) - ns.DayStart(math.min(t, from))) / ns.DAY + 0.5)
     if gap < 12 * 60 * 60 or days == 0 then
         return Fmt(d > 0 and GW.later or GW.earlier, Format.Duration(gap))

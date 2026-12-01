@@ -24,6 +24,30 @@ local function At(region)
 end
 
 --------------------------------------------------------------------------
+Section("rotated lines can break inside words without breaking visible units")
+
+local probe = ns.Style.Text(host, ns.Style.FONT.card)
+local Wrap, Prefix = ns.Style.WrapLines, ns.Style.TextPrefix
+local accent = "c\204\140"
+Eq(table.concat(Wrap(probe, accent .. "žluť", 18), ""), accent .. "žluť", "continuous Czech text survives wrapping")
+Eq(Wrap(probe, accent .. "žluť", 18)[1], accent, "a combining accent stays with its letter")
+Eq(table.concat(Wrap(probe, "拾得勇者装备", 36), "/"), "拾得/勇者/装备", "unspaced Chinese obeys the measured width")
+Eq(table.concat(Wrap(probe, "여정일지", 36), "/"), "여정/일지", "unspaced Korean labels wrap")
+Eq(table.concat(Wrap(probe, "Снежана", 36), "/"), "Сне/жан/а", "Cyrillic wraps without breaking a character")
+Eq(table.concat(Wrap(probe, "Écouter  la voix\nNow", 500), "/"), "Écouter  la voix/Now", "spacing and newlines survive")
+
+local shown = "|cff123456|Hitem:123|hAncient Blade|h|r"
+local prefix, truncated = Prefix(shown, 3)
+Eq(prefix, "|cff123456|Hitem:123|hAnc|h|r", "truncation balances a coloured hyperlink")
+Eq(truncated, true, "truncation is reported")
+Eq(Prefix("||" .. accent .. "|Tpicture:10|tnext", 3), "||" .. accent .. "|Tpicture:10|t",
+    "escaped bars, combining sequences and embedded artwork are whole units")
+Eq(Prefix("ŻС拾여", 3), "ŻС拾", "mixed-script truncation preserves bytes")
+local lines = Wrap(probe, "|cnIQ4:abcdefgh|r", 24)
+Eq(lines[1], "|cnIQ4:abcd|r", "a wrapped line closes its named colour")
+Eq(lines[2], "|cnIQ4:efgh|r", "the next line reopens its named colour")
+
+--------------------------------------------------------------------------
 Section("a strip without a card")
 
 local plain = ns.UI.PaperStrip(host)
@@ -58,6 +82,43 @@ local stock = { 1, 0.9, 0.8 }
 fresh:SetNote({ name = "", strong = true, size = { 40, 20 }, paper = stock, seed = "tag" })
 fresh:Layout(0, 0, 40)
 Eq(fresh:Paper(), stock, "a slip of its own stock says the strip's")
+
+Section("larger margin writing fits without sacrificing its words")
+
+local readable = ns.UI.PaperStrip(host)
+local body, ink = ns.Style.FONT.body, ns.Style.INK
+local sentence = "We met at the inn"
+readable:SetNote({ name = "Karn", what = sentence, lines = 1, whatFont = body, ink = ink })
+local measure = readable.measure.GetUnboundedStringWidth
+readable.measure.GetUnboundedStringWidth = function(self)
+    local _, size = self:GetFont()
+    return measure(self) * (size == 13 and 1.3 or 1)
+end
+readable:Layout(0, 0, 170, 80)
+local writing = readable:WhatLines()[1]
+local _, size = writing:GetFont()
+Eq(size, 13, "a roomy slip keeps the larger writing")
+Eq(writing:GetText(), sentence, "a roomy slip keeps the complete line")
+Eq(writing:GetTextColor(), ink[1], "a readable slip uses the stronger ink")
+readable:Layout(0, 0, 123, 80)
+_, size = writing:GetFont()
+Eq(size, 12, "a narrow slip falls back to the compact writing")
+Eq(writing:GetText(), sentence, "compact writing keeps the complete line")
+
+local height = writing.GetStringHeight
+writing.GetStringHeight = function(self)
+    local _, fontSize = self:GetFont()
+    return height(self) + (fontSize == 13 and 4 or 0)
+end
+local _, compactHeight = readable:Layout(0, 0, 170, 38)
+_, size = writing:GetFont()
+Eq(size, 12, "shallow room falls back before losing a line")
+Eq(compactHeight, 38, "the complete compact note fits the margin")
+readable:SetNote({ name = "Karn", what = sentence, lines = 1 })
+readable:Layout(0, 0, 170, 80)
+_, size = writing:GetFont()
+Eq(size, 12, "a reused slip has its default font again")
+Eq(writing:GetTextColor(), ns.Style.INK_SECONDARY[1], "a reused slip has its default ink again")
 
 -- The look, for what is drawn like a strip without being one.
 local LOOK = ns.UI.PAPER_LOOK

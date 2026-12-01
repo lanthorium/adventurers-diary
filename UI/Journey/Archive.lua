@@ -1,0 +1,517 @@
+-- The book's table of contents: the left leaf previews the selected day,
+-- the wider leaf browses it. The reader moves only when a chapter opens.
+local addonName, ns = ...
+local Diary, Journal = ns.UI.YourDiary, ns.UI.Journal
+local Data, Format = Diary.ArchiveData, ns.UI.Format
+local Style, L, Fmt = ns.Style, ns.L, ns.Fmt
+local CalendarTime = time or os.time
+local FONT, CONTENT = Style.FONT, Journal.CONTENT
+local Archive = {}
+Diary.Archive = Archive
+
+local WIDTH, HEIGHT = CONTENT.RIGHT_W, CONTENT.FOOT - CONTENT.TOP
+-- Six rows of dates leave a clear line above the tools at the foot.
+local GRID_TOP, GRID_STEP, GRID_GAP = 132, 55, 4
+local CELL_W = math.floor((WIDTH - 6 * GRID_GAP) / 7)
+local YEAR_W = math.floor((WIDTH - 2 * GRID_GAP) / 3)
+local ROW_H = 38
+local DAY_FONT = Style.FontVariant(FONT.strong, 15)
+local EXCERPT_FONT = Style.FontVariant(FONT.reading, 17)
+local NAVY, IVORY = { 0.13, 0.23, 0.36 }, { 1, 0.94, 0.81 }
+local INK, FADED = Style.INK_STRONG, Style.INK_FADED
+local MODES = { "month", "list", "year" }
+local MODE_WORDS = { month = L["Month"], list = L["List"], year = L["Year"] }
+
+local function Stamp(year, month, day)
+    return CalendarTime({ year = year, month = month, day = day or 1, hour = 12 })
+end
+
+local function Label(parent, font, align)
+    local label = Style.Text(parent, font)
+    label:SetJustifyH(align or "LEFT")
+    label:SetWordWrap(false)
+    return label
+end
+
+local function Fit(label, text, width)
+    label:SetText(text)
+    if label:GetUnboundedStringWidth() > width then
+        label:SetText(Style.FitText(label, text, width, "…"))
+    end
+end
+
+local function Rule(parent, y)
+    local rule = Style.Rule(parent, parent:GetWidth())
+    rule:SetPoint("TOPLEFT", 0, y)
+end
+
+local function Fill(button, layer)
+    local texture = button:CreateTexture(nil, layer)
+    texture:SetAllPoints()
+    return texture
+end
+
+local function InkButton(parent, text, width, press, tip)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetSize(width, 28)
+    button.label = Label(button, FONT.strong, "CENTER")
+    button.label:SetPoint("CENTER")
+    Fit(button.label, text, width - 10)
+    button.archiveLabel = tip or text
+    button.tint = Fill(button, "BACKGROUND")
+    button:SetScript("OnClick", press)
+    Style.Tooltip(button, tip or function(self)
+        if self.label:GetText() ~= text then return text end
+    end, "ANCHOR_TOP", function(self, over)
+        self.over = over
+        self:Paint()
+    end)
+    function button:Paint()
+        local color = self.current and IVORY or self.unavailable and FADED or INK
+        self.label:SetTextColor(unpack(color))
+        local r, g, b = unpack(self.current and NAVY or Style.INK)
+        self.tint:SetColorTexture(r, g, b, self.current and 1 or self.over and not self.unavailable and 0.18 or 0.08)
+    end
+    button:Paint()
+    button:Show()
+    return button
+end
+
+local function Available(button, available)
+    button.unavailable = not available
+    button:EnableMouse(available)
+    button:Paint()
+end
+
+local function PickDay(archive, row)
+    archive.state.day = row.day
+    archive.state.year, archive.state.month = row.year, row.month
+    archive:Render()
+end
+
+local function Icon(texture, kind, selected)
+    if kind == "dungeon" and Style.MapIcon(texture, "dungeon") then return end
+    if kind == "capital" and Style.MapIcon(texture, "rest") then return end
+    Style.MapPin(texture, selected)
+end
+
+local function ChapterCount(n)
+    return ns.Plural(n, L["%d chapter|%d chapters##plural"])
+end
+
+local function DayCount(n)
+    return ns.Plural(n, L["%d day|%d days##plural"])
+end
+
+local function BuildCell(archive)
+    local cell = CreateFrame("Button", nil, archive.right)
+    cell.tint = Fill(cell, "BACKGROUND")
+    cell.date = Label(cell, DAY_FONT); cell.date:SetPoint("TOPLEFT", 5, -4)
+    cell.count = Label(cell, FONT.small, "RIGHT"); cell.count:SetPoint("TOPRIGHT", -5, -5)
+    cell.place = Label(cell, FONT.small, "CENTER"); cell.place:SetPoint("BOTTOM", 0, 5)
+    cell.icon = cell:CreateTexture(nil, "ARTWORK")
+    cell.icon:SetSize(15, 15); cell.icon:SetPoint("TOP", 0, -6)
+    cell:SetScript("OnClick", function(self)
+        if self.archiveRow then PickDay(archive, self.archiveRow)
+        elseif self.archiveMonth and self.archiveKey then
+            archive.state.mode, archive.state.month = "month", self.archiveMonth
+            archive:Render()
+        end
+    end)
+    Style.Tooltip(cell, function(self) return self.tip end, "ANCHOR_TOP", function(self, over)
+        self.over = over
+        self:Paint()
+    end)
+    function cell:Paint()
+        local hasEntry = self.archiveKey ~= nil
+        local colors = self.current and IVORY or hasEntry and INK or FADED
+        for _, label in ipairs({ self.date, self.count, self.place }) do label:SetTextColor(unpack(colors)) end
+        local r, g, b = unpack(self.current and NAVY or Style.INK)
+        local alpha = self.current and 1 or hasEntry and (self.over and 0.21 or 0.12) or 0.045
+        self.tint:SetColorTexture(r, g, b, alpha)
+    end
+    return cell
+end
+
+local function ShowCell(cell, x, y, w, h, key, current)
+    cell:ClearAllPoints()
+    cell:SetPoint("TOPLEFT", x, -y)
+    cell:SetSize(w, h)
+    cell.archiveKey, cell.current = key, current
+    cell:EnableMouse(key ~= nil)
+    cell:Paint()
+    cell:Show()
+end
+
+local function BuildRow(list)
+    local row = CreateFrame("Button", nil, list)
+    row.tint = Fill(row, "BACKGROUND")
+    row.title = Label(row, FONT.strong); row.title:SetPoint("TOPLEFT", 8, -5)
+    row.subtitle = Label(row, FONT.small); row.subtitle:SetPoint("TOPLEFT", 8, -22)
+    row:SetScript("OnClick", function(self) if self.item then self.item.press() end end)
+    Style.Tooltip(row, function(self) return self.archiveLabel end, "ANCHOR_RIGHT", function(self, over)
+        self.over = over
+        self:Paint()
+    end)
+    function row:Paint()
+        local current = self.item and self.item.current
+        local r, g, b = unpack(current and NAVY or Style.INK)
+        self.tint:SetColorTexture(r, g, b, current and 1 or self.over and 0.18 or 0.055)
+        self.title:SetTextColor(unpack(current and IVORY or INK))
+        self.subtitle:SetTextColor(unpack(current and IVORY or FADED))
+    end
+    return row
+end
+
+local function UpdateRow(row, item)
+    row.archiveKey, row.archiveLabel = item.archiveKey, item.archiveLabel
+    Fit(row.title, item.title, item.width)
+    Fit(row.subtitle, item.subtitle, item.width)
+    row:Paint()
+end
+
+local function Picked(archive)
+    return archive.results.byDay[archive.state.day] or archive.results.rows[1]
+end
+
+local function RefreshFilter(archive, alignCalendar)
+    local state = archive.state
+    archive.results = Data.Filter(archive.catalog, state.query, state.saved)
+    if alignCalendar then
+        local row = Picked(archive)
+        if row then state.year, state.month = row.year, row.month end
+        archive.list:SetOffset(0)
+    end
+end
+
+local function Search(archive, value)
+    if archive.settingSearch or archive.state.query == value then return end
+    archive.state.query = value
+    RefreshFilter(archive, true)
+    archive:Render()
+end
+
+local function ChangePeriod(archive, step)
+    local state = archive.state
+    if state.mode == "year" then
+        local nextYear
+        for _, year in ipairs(archive.all.years) do
+            if step < 0 and year < state.year then return year end
+            if step > 0 and year > state.year then nextYear = year end
+        end
+        return nextYear
+    end
+    local rows = archive.catalog.rows
+    local first, last = rows[#rows], rows[1]
+    local month = state.year * 12 + state.month - 1 + step
+    if first and month >= first.year * 12 + first.month - 1 and month <= last.year * 12 + last.month - 1 then
+        return math.floor(month / 12), month % 12 + 1
+    end
+end
+
+local function CalendarPlace(label, row)
+    local place = row and row.place or ""
+    local width = CELL_W - 8
+    local lines = Style.WrapLines(label, place, width)
+    if #lines > 2 and row.shortPlace then lines = Style.WrapLines(label, row.shortPlace, width) end
+    if #lines > 2 then lines[2] = Style.FitText(label, lines[2], width, "…") end
+    label:SetText(table.concat(lines, "\n", 1, math.min(#lines, 2)))
+end
+
+local function MonthCells(archive)
+    local state = archive.state
+    local first = Stamp(state.year, state.month)
+    local offset = (date("*t", first).wday + 5) % 7
+    local length = tonumber(date("%d", Stamp(state.year, state.month + 1, 0)))
+    local dates = {}
+    for _, row in ipairs(archive.results.rows) do
+        if row.year == state.year and row.month == state.month then dates[row.dayOfMonth] = row end
+    end
+    for i, cell in ipairs(archive.grid) do
+        local d = i - offset
+        local row = dates[d]
+        cell.archiveRow, cell.archiveMonth, cell.tip = row, nil, nil
+        if d < 1 or d > length then cell:Hide()
+        else
+            local current = row and row == archive.selected
+            local key = row and "day:" .. row.day
+            cell.date:SetText(Format.Day(d))
+            cell.count:SetText(row and row.count > 0 and tostring(row.count) or "")
+            CalendarPlace(cell.place, row)
+            cell.icon:SetShown(row ~= nil)
+            if row then
+                Icon(cell.icon, row.kind, current)
+                local day = Format.DayMonth(row.day, archive.now)
+                cell.archiveLabel = row.place and Fmt(L["%1$s, %2$s##archive date and place"], day, row.place) or day
+                cell.tip = { { day } }
+                if row.place then cell.tip[#cell.tip + 1] = { row.place } end
+                if row.count > 0 then cell.tip[#cell.tip + 1] = { ChapterCount(row.count) } end
+            end
+            ShowCell(cell, (i - 1) % 7 * (CELL_W + GRID_GAP), GRID_TOP + math.floor((i - 1) / 7) * GRID_STEP,
+                CELL_W, GRID_STEP - 3, key, current)
+        end
+    end
+end
+
+local function YearCells(archive)
+    local year = archive.state.year
+    local months = archive.results.months[year] or {}
+    for i, cell in ipairs(archive.grid) do
+        if i > 12 then cell:Hide()
+        else
+            local count = months[i]
+            local name = Format.Month(Stamp(year, i))
+            local key = count and ("month:" .. year .. ":" .. i)
+            cell.archiveRow, cell.archiveMonth, cell.archiveLabel = nil, i, name
+            cell.tip = count and { { name }, { DayCount(count) } } or nil
+            Fit(cell.date, name, YEAR_W - 10)
+            cell.count:SetText("")
+            cell.place:SetText(count and DayCount(count) or "")
+            cell.icon:Hide()
+            if archive.selected and archive.selected.year == year and archive.selected.month == i then
+                archive.selectedKey = key
+            end
+            ShowCell(cell, (i - 1) % 3 * (YEAR_W + GRID_GAP), 121 + math.floor((i - 1) / 3) * 80,
+                YEAR_W, 74, key, archive.selected and archive.selected.year == year and archive.selected.month == i)
+        end
+    end
+end
+
+local function ListItems(archive)
+    local items = {}
+    for _, row in ipairs(archive.results.rows) do
+        local day = Format.DayMonth(row.day, archive.now)
+        items[#items + 1] = { archiveKey = "day:" .. row.day, day = row.day, title = day, subtitle = row.place or "",
+            archiveLabel = row.place and Fmt(L["%1$s, %2$s##archive date and place"], day, row.place) or day,
+            width = WIDTH - 34,
+            current = row == archive.selected, press = function() PickDay(archive, row) end }
+    end
+    return items
+end
+
+local function Details(archive)
+    local row = Picked(archive)
+    archive.selected = row
+    archive.selectedKey = row and archive.state.mode ~= "year" and "day:" .. row.day or nil
+    local preferred = row and archive.callbacks.preferred and archive.callbacks.preferred(row.entry)
+    local details = row and Data.Details(archive.page, archive.catalog, row, preferred)
+    archive.details = details
+    archive.date:SetText(row and Format.DayMonth(row.day, archive.now) or "")
+    archive.destination:SetText(details and details.place or "")
+    local excerpt = details and details.excerpt
+    local content = {}
+    if excerpt and excerpt ~= "" then
+        local lines = Style.WrapLines(archive.probe, excerpt, CONTENT.LEFT_W - 8)
+        for i = 1, math.min(4, #lines) do content[i] = lines[i] end
+        if #lines > 4 then content[4] = Style.FitText(archive.probe, content[4], CONTENT.LEFT_W - 8, "…") end
+    end
+    archive.excerpt:SetText(table.concat(content, "\n"))
+    archive.excerpt:SetShown(#content > 0)
+    local chapterY = #content > 0 and (131 + 21 * #content) or 132
+    archive.chapterHeading:ClearAllPoints()
+    archive.chapterHeading:SetPoint("TOPLEFT", 0, -chapterY)
+    archive.chapters:ClearAllPoints()
+    archive.chapters:SetPoint("TOPLEFT", 0, -chapterY - 27)
+    archive.chapters:SetNumRows(math.floor((HEIGHT - chapterY - 77) / ROW_H))
+    local items = {}
+    for _, chapter in ipairs(details and details.chapters or {}) do
+        local link = chapter.continuation
+        local key = chapter.key or "chapter:" .. chapter.index
+        local subtitle = link and Fmt(L["Continued from %s"], Format.DayMonth(link.day, archive.now))
+            or Fmt(L["Chapter %d"], chapter.index)
+        items[#items + 1] = { archiveKey = key .. ":" .. row.day, title = chapter.title,
+            archiveLabel = chapter.title, subtitle = subtitle,
+            width = CONTENT.LEFT_W - 34, current = link and details.preferred == 0 and link == details.continuation
+                or not link and chapter.index == details.preferred,
+            press = function() archive:Open(link or chapter.index) end }
+    end
+    archive.chapters:SetData(items, archive.chapterDay == (row and row.day))
+    archive.chapterDay = row and row.day
+    archive.chapterHeading:SetShown(#items > 0)
+    archive.chapters:SetShown(#items > 0)
+    archive.empty:SetShown(not row)
+    archive.empty:SetText(#archive.catalog.rows == 0 and L["Nothing has been written here yet."] or L["No entries match."])
+    archive.continue:SetShown(row ~= nil)
+    archive.tools:SetShown(archive.callbacks.tools ~= nil)
+end
+
+local function Build(page)
+    local archive = { page = page, modeButtons = {}, weekdays = {}, grid = {} }
+    page.archive = archive
+    local function Leaf(x, w)
+        local leaf = CreateFrame("Frame", nil, page.parent)
+        leaf:SetSize(w, HEIGHT)
+        leaf:SetPoint("TOPLEFT", x, -CONTENT.TOP)
+        return leaf
+    end
+    local left, right = Leaf(CONTENT.LEFT_X, CONTENT.LEFT_W), Leaf(CONTENT.RIGHT_X, WIDTH)
+    archive.left, archive.right = left, right
+
+    archive.back = InkButton(left, L["Back to the diary"], 156, function() archive.callbacks.back() end)
+    archive.back:SetPoint("TOPLEFT")
+    archive.date = Label(left, FONT.dayLabel); archive.date:SetPoint("TOPLEFT", 0, -43)
+    archive.destination = Label(left, FONT.readingName)
+    archive.destination:SetPoint("TOPLEFT", 0, -66)
+    archive.destination:SetWidth(CONTENT.LEFT_W - 8)
+    archive.destination:SetWordWrap(true)
+    archive.destination:SetMaxLines(2)
+    archive.excerpt = Label(left, EXCERPT_FONT)
+    archive.excerpt:SetPoint("TOPLEFT", 0, -127)
+    archive.probe = Label(left, EXCERPT_FONT)
+    archive.probe:Hide()
+    archive.empty = Label(left, FONT.faded)
+    archive.empty:SetPoint("TOPLEFT", 0, -53)
+    archive.empty:SetWidth(CONTENT.LEFT_W)
+    archive.empty:SetWordWrap(true)
+    archive.chapterHeading = Label(left, FONT.dayLabel)
+    archive.chapterHeading:SetText(L["Chapters"])
+    archive.chapters = Journal.List(left, ROW_H, 9, BuildRow, UpdateRow, CONTENT.LEFT_W)
+    archive.continue = InkButton(left, L["Continue reading"], 150, function() archive:Open() end)
+    archive.continue:SetPoint("BOTTOMLEFT", 0, 8)
+    archive.tools = InkButton(right, L["Diary tools"], 133, function()
+        if archive.callbacks.tools then archive.callbacks.tools() end
+    end)
+    archive.tools:SetPoint("BOTTOMRIGHT", 0, 8)
+
+    for i, mode in ipairs(MODES) do
+        local button = InkButton(right, MODE_WORDS[mode], 78, function()
+            archive.state.mode = mode
+            archive:Render()
+        end)
+        button:SetPoint("TOPLEFT", (i - 1) * 82, 0)
+        archive.modeButtons[mode] = button
+    end
+    archive.saved = Style.Checkbox(right, 186, L["Saved memories"], function()
+        return archive.state.saved
+    end, function(value)
+        archive.state.saved = value
+        RefreshFilter(archive, true)
+        archive:Render()
+    end)
+    archive.saved.archiveLabel = L["Saved memories"]
+    archive.saved:SetPoint("TOPRIGHT", 0, -5)
+    archive.saved:Show()
+    Rule(right, -33)
+    archive.search = Style.PageSearch(right, 0, -41, WIDTH - 38, L["Search by place or date"],
+        function(value) Search(archive, value) end)
+    archive.search:SetMaxLetters(80)
+    archive.search.holder:Show()
+    archive.search:Show()
+    archive.clear = InkButton(right, "×", 32, function()
+        archive.search:SetText("")
+        archive.search:UpdateHint()
+        Search(archive, "")
+    end, L["Clear search"])
+    archive.clear:SetPoint("TOPRIGHT", 0, -39)
+    archive.period = Label(right, FONT.readingName, "CENTER")
+    archive.period:SetPoint("TOP", 0, -76)
+    archive.previous = InkButton(right, "‹", 38, function() archive:Turn(-1) end, L["Earlier"])
+    archive.previous:SetPoint("TOPLEFT", 0, -77)
+    archive.next = InkButton(right, "›", 38, function() archive:Turn(1) end, L["Later"])
+    archive.next:SetPoint("TOPRIGHT", 0, -77)
+    for i = 1, 7 do
+        local label = Label(right, FONT.strong, "CENTER")
+        label:SetWidth(CELL_W)
+        label:SetPoint("TOPLEFT", (i - 1) * (CELL_W + GRID_GAP), -112)
+        label:SetText((Style.TextPrefix(Format.Weekday(Stamp(2024, 1, i)), 3)))
+        archive.weekdays[i] = label
+    end
+    for i = 1, 42 do archive.grid[i] = BuildCell(archive) end
+    archive.list = Journal.List(right, ROW_H, 10, BuildRow, UpdateRow, WIDTH, "TOPLEFT", 0, -78)
+    archive.dayRows, archive.chapterRows = archive.list.rows, archive.chapters.rows
+    return archive
+end
+
+local function Open(archive, chapter)
+    local row = archive.selected
+    if not row then return end
+    if chapter == nil and archive.details.preferred == 0 then chapter = archive.details.continuation end
+    archive.callbacks.open(row.index, chapter)
+end
+
+local function Turn(archive, step)
+    local year, month = ChangePeriod(archive, step)
+    if not year then return end
+    archive.state.year = year
+    if month then archive.state.month = month end
+    archive:Render()
+end
+
+local function Render(archive)
+    local state = archive.state
+    GameTooltip:Hide()
+    Details(archive)
+    for _, mode in ipairs(MODES) do
+        local button = archive.modeButtons[mode]
+        button.current = mode == state.mode
+        button:Paint()
+    end
+    archive.saved:Refresh()
+    archive.clear:SetShown(state.query ~= "")
+    local list, month = state.mode == "list", state.mode == "month"
+    for _, label in ipairs(archive.weekdays) do label:SetShown(month) end
+    archive.period:SetShown(not list)
+    archive.previous:SetShown(not list)
+    archive.next:SetShown(not list)
+    archive.list:SetShown(list)
+    if list then
+        for _, cell in ipairs(archive.grid) do cell:Hide() end
+        archive.list:SetData(ListItems(archive), true)
+    else
+        local title = month and Fmt(L["%1$s %2$d##month and year"], Format.Month(Stamp(state.year, state.month)), state.year)
+            or tostring(state.year)
+        Fit(archive.period, title, WIDTH - 100)
+        Available(archive.previous, ChangePeriod(archive, -1) ~= nil)
+        Available(archive.next, ChangePeriod(archive, 1) ~= nil)
+        if month then MonthCells(archive) else YearCells(archive) end
+    end
+    ns.UI.Pad.Refresh()
+end
+
+function Archive.Show(page, index, seedDay, callbacks)
+    local archive = page.archive
+    if not archive then
+        archive = Build(page)
+        archive.Open, archive.Turn, archive.Render = Open, Turn, Render
+    end
+    archive.callbacks, archive.now = callbacks, page.now or ns.Now()
+    local catalog = Data.Build(index, ns.ownGUID, archive.now, archive.catalog)
+    if catalog ~= archive.catalog then archive.all = Data.Filter(catalog, "", false) end
+    archive.catalog = catalog
+    local history = page.readHistory
+    if not history.archiveState then
+        local first = catalog.byDay[seedDay] or catalog.rows[1]
+        local calendar = date("*t", first and first.day or archive.now)
+        history.archiveState = { day = first and first.day, year = calendar.year, month = calendar.month,
+            mode = "month", query = "", saved = false }
+    end
+    local changed = archive.state ~= history.archiveState
+    archive.state = history.archiveState
+    local newest, oldest = catalog.rows[1], catalog.rows[#catalog.rows]
+    if oldest then
+        local state = archive.state
+        local month = state.year * 12 + state.month
+        local boundary = month < oldest.year * 12 + oldest.month and oldest
+            or month > newest.year * 12 + newest.month and newest
+        if boundary then state.year, state.month = boundary.year, boundary.month end
+    end
+    if changed then
+        archive.settingSearch = true
+        archive.search:SetText(archive.state.query)
+        archive.search:UpdateHint()
+        archive.settingSearch = false
+        archive.list:SetOffset(0)
+    end
+    RefreshFilter(archive)
+    archive.left:Show()
+    archive.right:Show()
+    archive:Render()
+end
+
+function Archive.Hide(page)
+    local archive = page.archive
+    if not archive then return end
+    if archive.search:HasFocus() then archive.search:ClearFocus() end
+    archive.left:Hide()
+    archive.right:Hide()
+end

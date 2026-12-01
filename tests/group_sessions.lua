@@ -26,6 +26,7 @@ Eq(ns.Interactions.Count(GUID), 0, "the roster was scanned before it settled")
 
 mock.RunTimers()
 Eq(Rows(GUID, "group_join"), 1, "joining a group was not recorded")
+Check(not (Latest(GUID).context or {}).observed, "the first readable roster does not date an observed join")
 Check(ns.Roster.Has(GUID), "the group member is not in the roster")
 Eq(Latest(GUID).theirLevel, 1, "their level on the join row")
 Eq(ns.Sessions.Current(), nil, "a session opened with nobody from the diary (SES-1)")
@@ -50,6 +51,7 @@ mock.groupSize = 0
 mock.fire("GROUP_ROSTER_UPDATE")
 Eq(Rows(GUID, "group_leave"), 1, "leaving the group was not recorded")
 Check(not ns.Roster.Has(GUID), "a departed member is still in the roster")
+Check((Latest(GUID, "group_leave").context or {}).observed, "a live group departure lacks its readable baseline")
 
 -- A roster older than the session gap says nothing about the group now: it is
 -- dropped without inventing leave rows at the wrong time.
@@ -59,6 +61,28 @@ mock.fire("PLAYER_ENTERING_WORLD", true, false)
 mock.RunTimers()
 Eq(Rows(GUID, "group_leave"), 1, "a stale roster produced leave rows")
 Check(not ns.Roster.Has(GUID), "a stale roster survived the login")
+
+Section("the player's credited outdoor rare kill reaches their own outing")
+local ownRare = "Creature-0-4620-1-6-3068-0000275F12"
+local otherRare = "Creature-0-4620-1-6-3068-0000275F13"
+local rare = { guid = ownRare, name = { "Mazzranache" }, classification = "rare" }
+local j = ns.Journey.Kept()
+Check(j and not ns.Sessions.Current(), "the player has a route without a shared session")
+mock.SetUnit("target", rare)
+mock.fire("PARTY_KILL", GUID, ownRare)
+mock.fire("PARTY_KILL", SELF.guid, otherRare)
+mock.fire("PARTY_KILL", SELF.guid, mock.secret(ownRare))
+Eq(#ns.Journey.List(j, "ownRares"), 0, "unknown credit, a recycled token and a restricted victim are insufficient")
+mock.fire("PARTY_KILL", SELF.guid, ownRare)
+mock.fire("PARTY_KILL", SELF.guid, ownRare)
+local ownRares = ns.Journey.List(j, "ownRares")
+Eq(#ownRares, 1, "a duplicate event does not create another kill")
+Eq(ownRares[1].name, "Mazzranache", "the matched corpse gives the named rare")
+local context = ns.JourneyRecap.Context(SELF.guid, mock.now + 1)
+local entry = ns.JourneyRecap.Gather(j, mock.now, mock.now + 1, context)
+Check(table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " "):find("I brought down Mazzranache.", 1, true),
+    "the exact kill is readable in Your Diary")
+mock.SetUnit("target", nil)
 
 --------------------------------------------------------------------------
 Section("together sessions (SES-1 to SES-5)")
@@ -91,6 +115,10 @@ Eq(s.participants[PUG.guid], nil, "somebody outside the diary became a participa
 local p = s.participants[GUID]
 Check(p, "the diary entry is not a participant")
 Eq(p.levelStart, 1, "their level at the start")
+mock.SetUnit("target", rare)
+mock.fire("PARTY_KILL", SELF.guid, ownRare)
+Eq(p.rares and #p.rares or 0, 0, "a duplicate receipt after grouping does not become a shared kill")
+mock.SetUnit("target", nil)
 Eq(Latest(GUID, "group_join").session, s.id, "the join row was not stamped")
 Eq(#ns.Sessions.Highlights(s), 0, "the session's own join row shown as a highlight")
 
@@ -510,31 +538,30 @@ do
     Eq(ns.People.Stats(PUG.guid).firstZone, "The Barrens", "where the late entry was first met")
     Eq(#ns.Sessions.NearStretches(s), 1, "everyone's stretches overlapping were not merged")
 
-    -- A participant from before `near` was kept, met by the update mid-session:
-    -- near throughout so far, with the session's zones so far.
+    -- A participant from before `near` was kept gets their first observed
+    -- stretch at the sample, without assuming anything about the older time.
     b.near, b.zones = nil, nil
     Eq(ns.Sessions.NearStretches(s, b), nil, "an old participant's stretches")
     mock.now = t2 + 90
     Tick()
     Eq(b.near and #b.near, 1, "an old participant did not get a stretch")
-    Eq(b.near[1][1], b.since, "an old participant's stretch does not start when they did")
+    Eq(b.near[1][1], t2 + 90, "an old participant inherited unobserved time")
     Eq(b.near[1][2], t2 + 90, "an old participant's stretch does not reach the pulse")
-    Eq(table.concat(b.zones, ","), "Mulgore,The Barrens", "an old participant did not get the session's zones")
+    Eq(table.concat(b.zones, ","), "The Barrens", "an old participant inherited the group's earlier zones")
 
-    -- Inside an instance a grouped member is near, drawn or not: a dungeon
-    -- party is in one place, and its GUIDs may read as secret there.
+    -- Being in the dungeon party does not place someone inside.
     mock.now = t2 + 120
     mock.SetUnit("party2", F.Like(PUG, { visible = false }))
     ns.Instances.Enter({ instanceID = 43, name = "Wailing Caverns", instanceType = "party" }, mock.now)
     mock.zone = "Wailing Caverns"
     Tick()
-    Eq(b.near[1][2], t2 + 120, "a grouped member inside an instance was not near")
-    Eq(b.zones[#b.zones], "Wailing Caverns", "the instance was not a far member's place")
+    Eq(b.near[1][2], t2 + 90, "an unseen grouped member inside an instance was counted as near")
+    Eq(b.zones[#b.zones], "The Barrens", "the instance was falsely added to a far member's places")
     ns.Instances.Leave(mock.now)
     mock.zone = "The Barrens"
     mock.now = t2 + 120 + 6 * 60
     Tick()
-    Eq(b.near[1][2], t2 + 120, "a far member outside the instance was still near")
+    Eq(b.near[1][2], t2 + 90, "a far member outside the instance was still near")
 
     mock.groupSize = 0
     mock.SetUnit("party1", nil)
@@ -542,4 +569,283 @@ do
     mock.fire("GROUP_ROSTER_UPDATE")
     ns.Diary.Remove(PUG.guid)
     mock.zone = "Mulgore"
+end
+
+Section("own milestones preserve exact nearby evidence separately from membership")
+do
+    T.BlankDiary()
+    mock.ClearUnits()
+    mock.SetUnit("player", SELF)
+    mock.groupSize = 3
+    ns._test.SettleGroup()
+    for _, f in ipairs({ STRANGER, PUG }) do
+        ns.Characters.Observe(f.guid, { first = "Dara", surname = "Vale" })
+        ns.Diary.Add(f.guid, { quiet = true })
+    end
+    mock.SetUnit("party1", STRANGER)
+    mock.SetUnit("party2", F.Like(PUG, { visible = false }))
+    mock.fire("GROUP_ROSTER_UPDATE")
+    local s = ns.Sessions.Current()
+    local prior = C_QuestLog.GetTitleForQuestID
+    C_QuestLog.GetTitleForQuestID = function(id) if id == 794 then return "A Day on the Road" end end
+    local at = mock.now
+    mock.fire("QUEST_TURNED_IN", 794)
+    mock.now = mock.now + 8
+    mock.fire("QUEST_TURNED_IN", 794)
+    mock.fire("QUEST_TURNED_IN", mock.secret(795))
+    C_QuestLog.GetTitleForQuestID = prior
+    local nearby = ns.Sessions.QuestTurnIns(s, GUID)
+    local remote = ns.Sessions.QuestTurnIns(s, PUG.guid)
+    Eq(#nearby, 2, "each repeatable turn-in has one observed record")
+    Eq(nearby[1], remote[1], "the same own turn-in is stored once")
+    Eq(nearby[1].title, "A Day on the Road", "the title was read at capture")
+    Eq(nearby[1].t, at, "the turn-in time was preserved")
+    Eq(nearby[2].t, at + 8, "the second turn-in retains its own time")
+    Eq(nearby[1].participants[GUID], "nearby", "visible member's role")
+    Eq(nearby[1].participants[PUG.guid], "grouped", "remote member's role")
+    Eq(#ns.Sessions.QuestTurnIns({}, GUID), 0, "old untimed counts do not become witnessed records")
+    mock.fire("PLAYER_LEVEL_UP", 19)
+    local levels = ns.Sessions.LevelMilestones(s, GUID)
+    Eq(levels[1].level, 19, "the player level was observed")
+    Eq(levels[1].t, mock.now, "the level has the event's time")
+    Eq(#ns.Sessions.LevelMilestones(s, PUG.guid), 0, "the remote member did not witness the level")
+
+    ns.Sessions.Forget(GUID)
+    Eq(nearby[1].participants[GUID], nil, "the forgotten person is no longer associated with the turn-in")
+    Eq(nearby[1].participants[PUG.guid], "grouped", "the other participant retains their own observation")
+    Eq(#s.levelUps, 0, "no relationship evidence remains for that level")
+    mock.groupSize = 0
+    mock.ClearUnits()
+    mock.SetUnit("player", SELF)
+    mock.fire("GROUP_ROSTER_UPDATE")
+end
+
+--------------------------------------------------------------------------
+Section("group identities that resolve after the roster event")
+
+do
+    local function Pulse()
+        for _, ticker in ipairs(mock.tickers) do
+            if ticker.interval == 30 then
+                ticker.fn()
+                return
+            end
+        end
+        error("the shared 30-second ticker is missing")
+    end
+
+    for _, raid in ipairs({ false, true }) do
+        T.BlankDiary()
+        mock.ClearUnits()
+        mock.SetUnit("player", SELF)
+        mock.inRaid, mock.groupSize = raid, 2
+        ns._test.SettleGroup()
+
+        local guid = raid and "Player-4620-00EEEE06" or "Player-4620-00EEEE05"
+        local member = F.Player{ guid = guid, "Rowan", "Reed", level = 20 }
+        local unit = raid and "raid2" or "party1"
+        if raid then mock.SetUnit("raid1", SELF) end
+        ns.Characters.Observe(guid, { first = "Rowan", surname = "Reed" })
+        ns.Diary.Add(guid, { source = "test" })
+        mock.SetUnit(unit, F.Like(member, { guid = mock.secret(guid) }))
+        mock.fire("GROUP_ROSTER_UPDATE")
+        mock.RunTimers()
+        mock.now = mock.now + 30
+        Pulse()
+        Eq(Rows(guid, "group_join"), 0, "an unreadable group member was recorded")
+
+        -- No new roster event arrives when the identity becomes readable.
+        mock.SetUnit(unit, member)
+        mock.now = mock.now + 30
+        Pulse()
+        Eq(Rows(guid, "group_join"), 1, "a late group identity was never recorded")
+        Check(ns.Roster.Has(guid), "the late member is missing from the roster")
+        local session = ns.Sessions.Current()
+        Check(session and session.participants[guid], "the late diary member opened no session")
+        Eq(Latest(guid, "group_join").session, session.id, "the recovered join has no session")
+        Eq((Latest(guid, "group_join").context or {}).raid, raid or nil, "the recovered join's group kind")
+
+        mock.now = mock.now + 30
+        Pulse()
+        Eq(Rows(guid, "group_join"), 1, "the recovery scan duplicated a join")
+        mock.SetUnit(unit, F.Like(member, { guid = mock.secret(guid) }))
+        mock.now = mock.now + 30
+        Pulse()
+        Eq(Rows(guid, "group_leave"), 0, "a temporarily unreadable member was logged as leaving")
+        Check(ns.Roster.Has(guid), "a temporarily unreadable member was removed")
+
+        mock.SetUnit(unit, nil)
+        mock.groupSize = 0
+        mock.now = mock.now + 30
+        Pulse()
+        Eq(Rows(guid, "group_leave"), 1, "a missed departure event left the member grouped")
+        Check(not ns.Roster.Has(guid), "the departed member remains in the roster")
+        mock.now = mock.now + 30
+        Pulse()
+        Eq(Rows(guid, "group_leave"), 1, "the recovery scan duplicated a departure")
+        mock.inRaid = false
+    end
+
+    T.BlankDiary()
+    mock.ClearUnits()
+    mock.SetUnit("player", SELF)
+    mock.groupSize = 2
+    local guid = "Player-4620-00EEEE07"
+    mock.SetUnit("party1", F.Player{ guid = guid, UNKNOWNOBJECT })
+    mock.fire("GROUP_ROSTER_UPDATE")
+    Eq(Rows(guid, "group_join"), 1, "a readable GUID with an unresolved name was skipped")
+    Eq(ns.Characters.FullName(guid), nil, "the placeholder name was stored")
+
+    mock.SetUnit("party1", F.Player{ guid = guid, "Willow", "Brook", level = 20 })
+    mock.now = mock.now + 30
+    Pulse()
+    Eq(ns.Characters.FullName(guid), "Willow Brook", "the group name never recovered")
+    Eq(Rows(guid, "group_join"), 1, "resolving the name duplicated the join")
+    mock.SetUnit("party1", nil)
+    mock.groupSize = 0
+    mock.now = mock.now + 30
+    Pulse()
+end
+
+Section("adding someone during the same group preserves one meeting")
+do
+    T.BlankDiary()
+    local ally, newcomer = PUG.guid, GUID
+    ns.Characters.Observe(ally, { first = "Rowan", surname = "Reed" })
+    ns.Characters.Observe(newcomer, { first = "Willow", surname = "Brook", level = 20 })
+    ns.Diary.Add(ally, { source = "test", quiet = true })
+    local party = { [ally] = { near = true } }
+    local start = mock.now
+    ns.Roster.Update(party, true)
+    local session = ns.Sessions.Current()
+
+    mock.now = start + 7 * 60
+    party[newcomer] = { near = true }
+    ns.Roster.Update(party, true, nil, true)
+    local join = Latest(newcomer, "group_join")
+    Eq(join.context.observed, true, "an observed live join has exact timing evidence even before the person is in the diary")
+    Eq(join.session, nil, "the first join is buffered before adding the newcomer")
+
+    mock.now = start + 12 * 60
+    ns.Diary.Add(newcomer, { source = "test", quiet = true })
+    ns.Roster.Update(party, true)
+    mock.now = start + 13 * 60
+    local visit = ns.Instances.Enter({ instanceID = 999, name = "Bramble Caverns", instanceType = "party" })
+    ns.Roster.Update(party, true)
+    mock.now = mock.now + 180
+    ns.Roster.Update(party, true)
+
+    local stats = ns.People.Stats(newcomer)
+    Eq(stats.timesMet, 1, "the buffered join and the ongoing group are one meeting")
+    Eq(stats.firstMet, join.time, "the earlier recorded join still supplies the first meeting")
+    Eq(stats.lastMet, mock.now, "the session still supplies the last meeting")
+    Eq(stats.seconds, session.participants[newcomer].seconds, "the join did not inflate time together")
+    Eq(ns.People.Index()[newcomer].timesMet, 1, "the full index agrees with the individual profile")
+    local heading, strokes = ns.UI.PersonText.Tally(stats)
+    Eq(heading, "Met once", "the profile shows one meeting")
+    Eq(strokes, 1, "the tally draws one stroke")
+
+    local run, looseJoin
+    for _, item in ipairs(ns.Timeline.For(newcomer)) do
+        looseJoin = looseJoin or item.row == join
+        if item.session == session then Eq(item.time, join.time, "their timeline starts at their own join") end
+        for _, child in ipairs(item.all or {}) do
+            if child.visit == visit then run = child.visit end
+        end
+    end
+    Eq(run, visit, "the dungeon remains part of the same session")
+    Check(not looseJoin, "the same group is not repeated as a standalone meeting")
+    Eq(join.session, nil, "reading the profile did not rewrite the buffered record")
+
+    ns.Instances.Leave(mock.now)
+    ns.Instances.Close(mock.now)
+    ns.Roster.Update({}, true)
+    ns.Sessions.Close(session)
+    mock.now = mock.now + 60
+    ns.Roster.Update(party, true)
+    Eq(ns.People.Stats(newcomer).timesMet, 2, "a new group session still counts separately")
+end
+
+Section("buffered joins stay separate when the party history does")
+do
+    T.BlankDiary()
+    local start = mock.now
+    local function Join(at, owner)
+        mock.now = at
+        local row = ns.Interactions.Add(GUID, "group_join", { session = false })
+        row.me = owner or ns.ownGUID
+        return row
+    end
+    local function GroupSession(at)
+        ns.Sessions.New({ source = "group", startedAt = at, endedAt = at + 120,
+            participants = { [GUID] = { since = at, last = at + 120, seconds = 120 } } })
+    end
+    ns.Characters.Observe(GUID, { first = "Willow", surname = "Brook" })
+    ns.Diary.Add(GUID, { source = "test", quiet = true })
+    local departed = Join(start)
+    mock.now = start + 30
+    ns.Interactions.Add(GUID, "group_leave", { session = false })
+    GroupSession(start + 60)
+    local other = Join(start + 90, "Player-4620-0D1A0001")
+    GroupSession(start + 120)
+    local stale = Join(start + 3600)
+    GroupSession(stale.time + ns.Sessions.Gap() + 1)
+    local long = Join(start + 7200)
+    GroupSession(long.time + ns.Sessions.Gap() + 1)
+    mock.now = long.time + ns.Sessions.Gap() + 180
+    ns.Interactions.Add(GUID, "group_leave", { session = false })
+
+    Eq(ns.People.Stats(GUID).timesMet, 7, "four sessions plus three distinct buffered joins")
+    local loose = {}
+    for _, item in ipairs(ns.Timeline.For(GUID)) do
+        if item.row then loose[item.row] = true end
+    end
+    Check(loose[departed], "a known departure was bridged")
+    Check(loose[other], "a different character's join was merged")
+    Check(loose[stale], "an old join with missing departure evidence was assumed continuous")
+    Check(not loose[long], "a recorded long group episode did not absorb its own join")
+end
+
+Section("a late add in the live party counts once before they leave")
+do
+    T.BlankDiary()
+    ns.Characters.Observe(GUID, { first = "Willow", surname = "Brook" })
+    local party = { [GUID] = { near = true } }
+    ns.Roster.Update(party, true)
+    mock.now = mock.now + ns.Sessions.Gap() + 60
+    ns.Roster.Update(party, true)
+    ns.Diary.Add(GUID, { source = "test", quiet = true })
+    ns.Roster.Update(party, true)
+    Eq(ns.People.Stats(GUID).timesMet, 1, "the live roster confirms the join even after a long delay")
+    mock.now = mock.now + 60
+    ns.Roster.Update({}, true)
+    Eq(ns.People.Stats(GUID).timesMet, 1, "the recorded departure confirms the same meeting afterward")
+end
+
+Section("a roster departure breaks nearby time even if the group reforms")
+do
+    T.BlankDiary()
+    ns.Characters.Observe(GUID, { first = "Fern", surname = "Walker" })
+    ns.Diary.Add(GUID, { source = "test", quiet = true })
+    local start = mock.now
+    local party = { [GUID] = { near = true } }
+    ns.Roster.Update(party, true)
+    local session = ns.Sessions.Current()
+    mock.now = start + 30
+    ns.Sessions.Roster({ [GUID] = true }, function() return true end)
+    mock.now = start + 60
+    ns.Roster.Update({}, true)
+    mock.now = start + 120
+    ns.Roster.Update(party, true)
+    Eq(ns.Sessions.Current(), session, "the retained session can span the break")
+    local participant = session.participants[GUID]
+    Eq(#participant.near, 2, "the departure starts a second nearby stretch")
+    Eq(participant.seconds, 30, "credited time skips the interval without an observation")
+    local recap, route = ns.JourneyRecap, { segments = {} }
+    local function Gap()
+        return recap.Gather(route, start + 70, start + 110, recap.Context(ns.ownGUID))
+    end
+    Eq(#Gap().people, 0, "the diary leaves the gap without company")
+    participant.near = { { start, start + 120 } }
+    Eq(#Gap().people, 0, "a legacy bridge across the same recorded departure is not treated as presence")
 end

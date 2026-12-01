@@ -35,7 +35,7 @@ Seg({ kind = "stop", from = LATER + 2400, to = LATER + 4000, mapID = MAP, x = 0.
 j.levels[11] = { at = LATER + 2000, mapID = MAP, x = 0.70, y = 0.30 }
 
 local function Call(t, name, x, y)
-    return { t = t, mapID = MAP, x = x or 0.42, y = y or 0.58, level = 10, pct = 6, seconds = 42, took = 94,
+    return { t = t, mapID = MAP, x = x or 0.42, y = y or 0.58, level = 10, pct = 6, seconds = 42,
         npcID = 2955, name = name or "Plainstrider", foeLevel = 7, foes = 3, display = 1961 }
 end
 j.closeCalls = { Call(t0 + 900) }
@@ -435,7 +435,7 @@ do
     local view = CardSheet.View()
     Check(view:IsShown(), "the form")
     Eq(view.rec, nil, "a new card")
-    Eq(Row("pct"):Get(), "5", "the spec's default")
+    Eq(Row("pct"):Get(), "", "health starts blank")
     Eq(Row("name").box:HasFocus(), true, "ready to write on")
     Check(not view.hide:IsShown() and not view.reset:IsShown() and not view.remove:IsShown(),
         "a new card has only Save and Cancel")
@@ -486,9 +486,6 @@ do
         Check(left >= 0 and left + W <= BOOK.BOOK_W, what .. " runs off the book across: " .. left .. " + " .. W)
         Check(top >= 0 and top + H <= BOOK.BOOK_H, what .. " runs off the book down: " .. top .. " + " .. H)
     end
-    -- The cover's the same each side, so the view's middle is the pages'.
-    Eq(ns.UI.Journal.BOOK.BOOK_W, 808, "the pages' width this reads against")
-
     OpenFirst()
     local plate = Plate()
     local w = plate.window
@@ -539,7 +536,7 @@ do
     Eq(Row("name"):Get(), "", "what was typed went")
     Eq(Row("foes"):Get(), "", "all of it")
     Eq(Row("rank"):Get(), "", "the toggle too")
-    Eq(Row("pct"):Get(), "5", "the kind's default stands")
+    Eq(Row("pct"):Get(), "", "health stays blank after clearing")
     local calls = j.custom and #j.custom or 0
 
     -- Cancel, from the form and from the picker: nothing, and no ring.

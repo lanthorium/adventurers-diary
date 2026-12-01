@@ -1,0 +1,125 @@
+local T = ...
+local Check, Eq = T.Check, T.Eq
+local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+local Fixtures = dofile(root .. "/tests/fixtures/WriterReadings.lua")
+
+local function Contains(text, phrase)
+    return text:find(phrase, 1, true) ~= nil
+end
+
+local function PlainFixtureText(text)
+    return (text:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("||", "|"))
+end
+
+local function CopyMatchesReading(copy, observation, label)
+    local body = assert(copy:match("^.-\n\n(.*)$"), "the Copy has no dated reading")
+    local rows = {}
+    for i, row in ipairs(observation.rows) do rows[i] = PlainFixtureText(row) end
+    if observation.detailsStart then table.insert(rows, observation.detailsStart, "Details") end
+    Eq(body, table.concat(rows, "\n\n"), label)
+end
+
+T.Section("Fictional captures run through the production dated reader and Copy")
+local readings = Fixtures.Run(root, T.mock)
+Eq(#readings, 5, "the replay covers the quest trace and four Wetlands variants")
+for _, result in ipairs(readings) do
+    T.Section(result.label)
+    Eq(#result.readings, 2, "the reader offers main and expanded Copy")
+    CopyMatchesReading(result.main, result.readings[1], "main Copy follows the dated reading")
+    CopyMatchesReading(result.expanded, result.readings[2], "expanded Copy follows the dated reading")
+    Eq(Contains(result.main, "turned in"), result.turnedIn, "only a retained turn-in appears in the main Copy")
+    Eq(Contains(result.expanded, "turned in"), result.turnedIn, "only a retained turn-in appears in expanded Copy")
+    if result.key == "quest" then
+        Check(Contains(result.main, "I reached level 11 at The Crossroads."), "the observed milestone keeps its place")
+        Eq(result.quests[2].encounter, nil, "partial progress observed before combat stays separate")
+        Check(Contains(result.main, "Then I died there."), "the observed death belongs to the established fight location")
+    else
+        local linked = result.key == "inCombat" or result.key == "noHandIn"
+        local joined = false
+        for _, row in ipairs(result.readings[1].rows) do
+            if Contains(row, "Bram Ash") and Contains(row, "A Dispatch for Menethil") then joined = true; break end
+        end
+        Eq(joined, linked, "the named deed and quest item share a paragraph only inside the linked fight")
+        Check(Contains(result.main, "Bram Ash") and Contains(result.main, "Mira Reed"),
+            "the named deed and its recipient survive")
+        Check(Contains(result.expanded, "Alder Moss") and Contains(result.expanded, "I grouped with Bram Ash."),
+            "expanded Copy keeps the retained party join and routine activity")
+        Eq(select(2, result.expanded:gsub("I took on", "")), 1, "expanded Copy tells the quest acceptance once")
+    end
+end
+
+T.Section("Partial quest progress is linked only when read during combat")
+local linked, late = Fixtures.PartialProgress(root, T.mock)
+for _, result in ipairs({ linked, late }) do
+    Eq(result.quests[2].state, "progress", "the update is retained as actual partial progress")
+    Eq(result.quests[2].objective.to, 1, "both readings keep the same objective count")
+    Eq(result.quests[3].encounter, nil, "the completion after recovery stays separate")
+    Eq(result.quests[2].encounter ~= nil, result == linked, "only the in-fight read retains an encounter reference")
+    CopyMatchesReading(result.main, result.readings[1], "main Copy follows the dated reading")
+    CopyMatchesReading(result.expanded, result.readings[2], "expanded Copy follows the dated reading")
+    Check(Contains(result.expanded, "I made progress on “Surveying the Ridge”."),
+        "the account retains partial progress when it is expanded")
+end
+
+T.Section("An encounter note follows its event in the journal and Copy")
+local note = "I ought to come back with help. | Bring a torch."
+local function AnnotateDeath(ns)
+    local death = assert(ns.Journey.DeathHistory(ns.ownGUID)[1], "the fixture retains its death")
+    local encounter = { ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true }
+    ns.JournalMemories.SetEncounterNote(ns.ownGUID, encounter, note)
+    return encounter.ref
+end
+local annotated = Fixtures.Quest(root, T.mock, AnnotateDeath)
+for i, mode in ipairs({ "main", "expanded" }) do
+    local text = annotated[mode]
+    CopyMatchesReading(text, annotated.readings[i], mode .. " Copy follows the dated reading with the note")
+    local died = text:find("I died at Thorn Hill.", 1, true) or text:find("Then I died there.", 1, true)
+    local authored = text:find(note, 1, true)
+    local handIn = text:find("I turned in", 1, true)
+    Check(died and authored and handIn and died < authored and authored < handIn,
+        "the exact death note follows the death and precedes the later hand-in: " .. text)
+    Check(text:find("\n\nI died at Thorn Hill.\n\nYour note\n" .. note, 1, true),
+        "a note on the exact death gives it its own paragraph: " .. text)
+end
+
+T.Section("An adjacent quest and death cannot absorb the noted event into one sentence")
+local paired = Fixtures.Quest(root, T.mock, function(ns)
+    for _, observation in ipairs(ns.Journey.List(ns.Journey.Mine(), "questObjectiveObservations")) do
+        for _, change in ipairs(observation.changes) do change.kind = "monster" end
+    end
+    ns.Journey.Touch()
+    AnnotateDeath(ns)
+end)
+for i, mode in ipairs({ "main", "expanded" }) do
+    CopyMatchesReading(paired[mode], paired.readings[i], mode .. " Copy follows the split reading")
+    Check(Contains(paired[mode], "I finished the objectives for “Surveying the Ridge”")
+        and Contains(paired[mode], "\n\nI died at Thorn Hill.\n\nYour note\n" .. note),
+        "the quest and the separately noted death both survive: " .. paired[mode])
+    Check(Contains(paired[mode], note .. "\n\nI turned in “Surveying the Ridge” at The Crossroads."),
+        "after the note, the quest continues with the hand-in: " .. paired[mode])
+end
+Check(not Contains(paired.main, "I took on “Surveying the Ridge”")
+    and Contains(paired.expanded, "I took on “Surveying the Ridge”."),
+    "the earlier acceptance remains in Details")
+
+T.Section("A directly noted event keeps its paragraph when the edition settles")
+local settled = Fixtures.Quest(root, T.mock, function(ns)
+    local ref = AnnotateDeath(ns)
+    T.mock.now = T.mock.now + ns.Sittings.GAP + 120
+    ns.UI.YourDiary.BookText.Settle(T.mock.now)
+    local found
+    for _, edition in pairs(ns.PublishedBook.Editions(ns.ownGUID)) do
+        for _, part in ipairs(edition.parts) do
+            for _, block in ipairs(part.blocks) do
+                if block.key == "event:" .. ref then found = block.text end
+            end
+        end
+    end
+    Eq(found, "I died at Thorn Hill.", "the published paragraph retains its precise encounter key")
+    ns.UI.RefreshJourneyPage(false)
+end)
+for i, mode in ipairs({ "main", "expanded" }) do
+    CopyMatchesReading(settled[mode], settled.readings[i], mode .. " Copy follows the sealed reading")
+    Check(settled[mode]:find("\n\nI died at Thorn Hill.\n\nYour note\n" .. note, 1, true),
+        "the sealed event and exact note stay together in " .. mode .. " Copy")
+end

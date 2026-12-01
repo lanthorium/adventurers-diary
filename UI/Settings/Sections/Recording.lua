@@ -22,6 +22,11 @@ local function BuildRecording(pane, c)
     page.keepRoute = Switch(c, L["Keep my own route"], "keepRoute", nil,
         function(on) ns.JourneyCapture.SetEnabled(on) end,
         L["Data needed for the 'Your Diary' Page: Where you go and what you do."])
+    page.sharePartyQuestHandIns = Switch(c, L["Share quest hand-ins with party members"], "sharePartyQuestHandIns", nil, nil,
+        L["Exchange quest hand-ins with party members who also have sharing on, even with route recording off. Applies to every character."])
+    page.sharePartyQuestObjectives = Switch(c, L["Share when I finish a quest’s objectives"], "sharePartyQuestObjectives", nil, nil,
+        L["Exchange objective completions with nearby party members in the open world. Both players need this setting and “Keep my own route” turned on."])
+    DependsOn(page.sharePartyQuestObjectives, "keepRoute")
 
     c:Heading(L["Chat"])
     -- INT-4 asks for the hint to be said in the settings.
@@ -53,25 +58,31 @@ local function BuildRecording(pane, c)
     c:Hint(L["Enable sightings in cities - performance warning:"], INDENT)
     local cities = Capture.Cities()
     for _, city in ipairs(cities) do
-        city.name = type(city.key) == "number" and (ns.MapName(city.key) or Fmt(L["map %s"], city.key)) or city.key
+        city.name = ns.CityName(city.key) or Fmt(L["map %s"], city.key)
     end
     table.sort(cities, function(a, b) return a.name < b.name end)
 
     local half = (c.width - INDENT) / 2
-    local left
     page.cities = {}
-    for i, city in ipairs(cities) do
+    local function CityBox(city)
         local box = Style.Checkbox(c.parent, half - 8, city.name,
             function() return Saved().cities[city.key] ~= true end,
             function(on) Capture.SetCity(city.key, not on) end)
-        if i % 2 == 1 then
-            left = c:Place(box, box.height, INDENT, 4)
-        else
-            box:SetPoint("TOPLEFT", left, "TOPLEFT", half, 0)
-        end
         DependsOn(box, "detectSightings")
         page.controls[#page.controls + 1] = box
         page.cities[city.key] = box
+        return box
+    end
+    for i = 1, #cities, 2 do
+        local left = CityBox(cities[i])
+        local right = cities[i + 1] and CityBox(cities[i + 1])
+        local height = math.max(left.height, right and right.height or 0)
+        if right then
+            local top = c.y
+            c:Place(right, height, INDENT + half, 4)
+            c.y = top
+        end
+        c:Place(left, height, INDENT, 4)
     end
 
     -- The one exception to DIA-1 (Core/AutoAdd.lua). Not tied to sightings:
@@ -84,4 +95,4 @@ local function BuildRecording(pane, c)
 end
 
 SettingsUI.RegisterSection("recording", { order = 10, label = L["Recording"],
-    build = BuildRecording })
+    build = BuildRecording, scroll = true })

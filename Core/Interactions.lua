@@ -49,7 +49,7 @@ local function Observed(kind) return Rows.Get(kind).observed == true end
 function Interactions.For(guid)
     guid = ns.SafeGUID(guid)
     if not guid then return nil end
-    return ns.db.interactions[guid]
+    return ns.history.interactions[guid]
 end
 
 function Interactions.Count(guid)
@@ -65,21 +65,22 @@ end
 -- has, for the settings page and /sd db.
 function Interactions.Totals()
     local rows = 0
-    for _, list in pairs(ns.db.interactions) do rows = rows + #list end
-    return rows, ns.CountKeys(ns.db.interactions)
+    for _, list in pairs(ns.history.interactions) do rows = rows + #list end
+    return rows, ns.CountKeys(ns.history.interactions)
 end
 
 -- Everyone whose latest row is at or after `since`, newest first:
--- { guid, time, type } of that row. DIA-3's picker offers them as "someone
--- I just dealt with".
+-- { guid, time, type, row } of that row. The original row is read-only to
+-- callers and lets its kind explain the encounter from its own context.
+-- DIA-3's picker offers them as "someone I just dealt with".
 function Interactions.Since(since)
     local list = {}
-    for guid, rows in pairs(ns.db.interactions) do
+    for guid, rows in pairs(ns.history.interactions) do
         for i = #rows, 1, -1 do
             local row = rows[i]
             if not Observed(row.type) then
                 if row.time >= since then
-                    list[#list + 1] = { guid = guid, time = row.time, type = row.type }
+                    list[#list + 1] = { guid = guid, time = row.time, type = row.type, row = row }
                 end
                 break
             end
@@ -179,11 +180,12 @@ end
 -- lowers it, as a shorter retention applies at once.
 function Interactions.TrimChat()
     local cap = Interactions.ChatLines()
-    for _, rows in pairs(ns.db.interactions) do TrimExcerpts(rows, cap) end
+    for _, rows in pairs(ns.history.interactions) do TrimExcerpts(rows, cap) end
 end
 
 -- The single entry point. `data` may carry excerpt, context, theirLevel,
--- hostile and time; everything else is filled in here so that no capture path
+-- hostile and time. A directed contact adapter can also attest that its
+-- source was readable. Everything else is filled in here so no capture path
 -- has to remember to record the zone or which of the user's characters was
 -- present (DAT-1).
 --
@@ -205,7 +207,8 @@ function Interactions.Add(guid, kind, data)
     data = data or {}
 
     local storeChat = ns.db.settings.storeChat
-    local isChat = Rows.Get(kind).chat == true
+    local spec = Rows.Get(kind)
+    local isChat = spec.chat == true
 
     local row = {
         type = kind,
@@ -217,12 +220,17 @@ function Interactions.Add(guid, kind, data)
         context = PlainFields(data.context),
     }
 
+    if data.readableContact == true and ns.SafeGUID(row.me) and row.me ~= guid then
+        row.directContact = spec.directContact
+    end
+
     if isChat and storeChat then
         row.excerpt = Excerpt(data.excerpt)
     end
 
     local where = data.where or ns.Where()
     row.zone = where.zone
+    if spec.proximity then row.subZone = ns.Plain(where.subZone) end
     row.mapID = where.mapID
     row.x, row.y = where.x, where.y
     row.instanceID = where.instanceID
@@ -236,11 +244,11 @@ function Interactions.Add(guid, kind, data)
         row.session = ns.Sessions.Note(guid, kind, data.time == nil)
     end
 
-    if Rows.Get(kind).proximity and data.time == nil then
+    if spec.proximity and data.time == nil then
         ns.Characters.Seen(guid, where)
     end
 
-    local rows = ns.ListFor(ns.db.interactions, guid)
+    local rows = ns.ListFor(ns.history.interactions, guid)
     rows[#rows + 1] = row
 
     if not ns.Diary.IsDiary(guid) then
@@ -256,12 +264,52 @@ function Interactions.Add(guid, kind, data)
     -- A trade or a group join is a meeting on the People list (JNL-1). The
     -- list only counts diary entries' rows; a stranger's row changes nothing
     -- it shows until Diary.Add, which moves the version itself.
-    if ns.Diary.IsDiary(guid) then ns.Touch() end
+    if ns.Diary.IsDiary(guid) then
+        ns.Touch()
+        if kind == "trade" then ns.History.RecordRevision(row.me, row, "interactions", { counterpart = guid }) end
+    end
     ns.TouchSeen()
 
     ns.Debug("interaction %s with %s", kind, ns.Characters.FullName(guid) or guid)
 
     return row
+end
+
+-- Use the normal per-person retention without spending a row on every kill.
+function Interactions.RecordPartyKill(guid, now, day)
+    local rows = Interactions.For(guid) or {}
+    for i = #rows, 1, -1 do
+        local row = rows[i]
+        if row.time < day then break end
+        local c = row.context
+        if row.type == "group_kills" and row.me == ns.ownGUID and c and c.day == day then
+            c.count = c.count + 1
+            if ns.Diary.IsDiary(guid) then ns.Touch() end
+            return
+        end
+    end
+    Interactions.Add(guid, "group_kills", { time = now, session = false, context = { day = day, count = 1 } })
+end
+
+-- Received facts can be erased for one owner in a shared diary.
+function Interactions.ClearPartyHandIns(owner)
+    for guid, rows in pairs(ns.history.interactions) do
+        local kept = 0
+        for _, row in ipairs(rows) do
+            if row.me ~= owner or row.type ~= "group_peer_quest" then
+                kept = kept + 1
+                rows[kept] = row
+            end
+        end
+        local count = #rows
+        if kept < count then
+            for i = kept + 1, count do rows[i] = nil end
+            if kept == 0 then ns.history.interactions[guid] = nil end
+            if ns.Diary.IsDiary(guid) then ns.Touch() end
+            ns.TouchSeen()
+            ns.Fire("SD_PARTY_ACTIVITY_CHANGED", guid)
+        end
+    end
 end
 
 -- Takes back one row Add wrote, when what it said turned out wrong (a
@@ -270,14 +318,28 @@ end
 -- it was there.
 function Interactions.Remove(guid, row)
     guid = ns.SafeGUID(guid)
-    local rows = guid and ns.db.interactions[guid]
+    local rows = guid and ns.history.interactions[guid]
     if not rows then return false end
 
     for i = #rows, 1, -1 do
         if rows[i] == row then
             table.remove(rows, i)
-            if #rows == 0 then ns.db.interactions[guid] = nil end
+            if #rows == 0 then ns.history.interactions[guid] = nil end
             if ns.Diary.IsDiary(guid) then ns.Touch() end
+            ns.TouchSeen()
+            local ref = ns.History.Ref(row, "interactions")
+            if ref then
+                -- An imported duplicate can make a reference ambiguous.
+                -- Removing one copy must not erase another owner's row or
+                -- tombstone an exact same-owner receipt that still exists.
+                for _, remaining in pairs(ns.history.interactions) do
+                    for _, retained in ipairs(remaining) do
+                        if retained.me == row.me and ns.History.Ref(retained, "interactions") == ref then return true end
+                    end
+                end
+                ns.History.EraseRevision(row.me, ref)
+                ns.PublishedBook.InvalidateSource(row.me, ref)
+            end
             return true
         end
     end
@@ -296,7 +358,7 @@ function Interactions.Prune(now)
 
     local droppedRows, droppedCharacters = 0, 0
 
-    for guid, rows in pairs(ns.db.interactions) do
+    for guid, rows in pairs(ns.history.interactions) do
         if not ns.Diary.IsDiary(guid) then
             local keep = {}
             for i = 1, #rows do
@@ -308,15 +370,16 @@ function Interactions.Prune(now)
             end
 
             if #keep == 0 then
-                ns.db.interactions[guid] = nil
+                ns.history.interactions[guid] = nil
                 droppedCharacters = droppedCharacters + 1
             elseif #keep < #rows then
-                ns.db.interactions[guid] = keep
+                ns.history.interactions[guid] = keep
             end
         end
     end
 
     if droppedRows > 0 then
+        ns.TouchSeen()
         ns.Debug("pruned %d interaction(s) and %d character(s) past %d days",
             droppedRows, droppedCharacters, days)
     end
@@ -331,15 +394,15 @@ end
 -- SafeGUID, which turns an unreadable GUID into nil as well.
 function Interactions.Forget(guid)
     if guid == nil then
-        wipe(ns.db.interactions)
+        wipe(ns.history.interactions)
         return true
     end
 
     guid = ns.SafeGUID(guid)
     if not guid then return false end
-    if ns.db.interactions[guid] == nil then return false end
+    if ns.history.interactions[guid] == nil then return false end
 
-    ns.db.interactions[guid] = nil
+    ns.history.interactions[guid] = nil
     return true
 end
 ns.RegisterStore("interactions", Interactions.Forget)

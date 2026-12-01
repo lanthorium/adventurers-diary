@@ -17,9 +17,9 @@ local DUROTAR, BARRENS = 1411, 1413
 TestData.Register("route", function(c)
     local j, Stop = c.j, c.Stop
     j.finales, j.chainStarts = {}, {}
-    local function Finale(stop, ago, map, x, y, questID, title, n, started)
+    local function Finale(stop, ago, map, x, y, questID, title, chainLength, started)
         j.finales[#j.finales + 1] = { t = stop.to - ago, mapID = map, x = x, y = y, level = stop.level,
-            questID = questID, title = title, n = n, started = started }
+            questID = questID, title = title, chainLength = chainLength, started = started }
     end
     -- Level 10: a finale whose chain began before the diary: "a chain of
     -- seven", no more.

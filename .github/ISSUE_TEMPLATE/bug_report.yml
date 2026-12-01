@@ -1,12 +1,11 @@
 name: Bug report
-description: Something in Social Diary went wrong or looks wrong.
+description: Something in Adventurer’s Diary went wrong or looks wrong.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
         Thank you for writing this down. The more of the fields below you can fill in, the sooner it can be fixed.
-        Not sure it's a bug? Ask in [Discussions](https://github.com/social-diary/social_diary/discussions) first.
 
   - type: textarea
     id: what-happened
@@ -32,8 +31,8 @@ body:
   - type: input
     id: addon-version
     attributes:
-      label: Social Diary version
-      description: Shown next to the heading in Social Diary's Settings, or in the `## Version` line of social_diary.toc.
+      label: Adventurer’s Diary version
+      description: Shown beside the heading in Settings or in the `## Version` line of social_diary.toc.
       placeholder: "1.5.0"
     validations:
       required: true

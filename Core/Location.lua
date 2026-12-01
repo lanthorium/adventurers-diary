@@ -112,28 +112,67 @@ end
 -- Cities (SIG-5)
 --------------------------------------------------------------------------
 
+local ALTERAC, DALARAN = 1416, "Dalaran"
+
+local function AreaName(areaID)
+    return Named(C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(areaID))
+end
+
+local function DalaranName()
+    local name = AreaName(279)
+    -- Older area tables used this ID for the crater.
+    if name and name ~= "Dalaran Crater" then return name end
+    return DALARAN
+end
+
+local function CityMap(mapID, cities, subZone, zone)
+    for _ = 1, 4 do
+        if type(mapID) ~= "number" then break end
+        if cities[mapID] then return mapID end
+        -- Forever reports the outdoor city and the Eventide on Alterac's
+        -- map. Use exact area names so the ruins and the roads stay outdoor.
+        if mapID == ALTERAC and cities[DALARAN] then
+            local name = DalaranName()
+            if zone == name or zone == DALARAN or subZone == name or subZone == DALARAN
+                or subZone == "The Eventide" or (subZone and subZone == AreaName(17824)) then
+                return DALARAN, name
+            end
+        end
+        mapID = ns.MapParent(mapID)
+    end
+end
+
+-- The capital a saved place belongs to, regardless of the player's current
+-- location or whether they enabled sightings there.
+function ns.CapitalMap(mapID, subZone, zone)
+    return CityMap(mapID, ns.SettingDefault("cities"), subZone, zone)
+end
+
+function ns.CityName(key)
+    if key == DALARAN then return DalaranName() end
+    if type(key) == "number" then return ns.MapName(key) end
+    return key
+end
+
 -- Whether the user is in a city, by the settings' city list: the matched map
 -- id or zone name, "sanctuary", or nil. Capture/Sightings.lua pauses on it.
 --
 -- The city list holds map ids and, as a fallback, zone names. A city's own
 -- sub-maps count, so the map's parents are checked too. IsResting is not the
 -- signal: it is just as true in a small town's inn, which SIG-5 says is not a
--- city. A sanctuary is, wherever it is.
+-- city. A sanctuary is, wherever it is. A city on a shared map also
+-- returns its display name so the route can identify its stop.
 function ns.City()
-    if GetZonePVPInfo and ns.Plain(GetZonePVPInfo()) == "sanctuary" then
-        return "sanctuary"
-    end
-
     local cities = ns.db.settings.cities
     local mapID = C_Map and C_Map.GetBestMapForUnit and ns.Plain(C_Map.GetBestMapForUnit("player"))
-    for _ = 1, 4 do
-        if type(mapID) ~= "number" then break end
-        if cities[mapID] then return mapID end
-        mapID = ns.MapParent(mapID)
+    local zone = Named(GetRealZoneText and GetRealZoneText())
+    local subZone = Named(GetSubZoneText and GetSubZoneText())
+    local city, name = CityMap(mapID, cities, subZone, zone)
+    if GetZonePVPInfo and ns.Plain(GetZonePVPInfo()) == "sanctuary" then
+        return "sanctuary", name
     end
-
-    local zone = ns.Plain(GetRealZoneText and GetRealZoneText())
-    if type(zone) == "string" and cities[zone] then return zone end
+    if city then return city, name end
+    if zone and zone ~= DALARAN and cities[zone] then return zone end
 
     return nil
 end

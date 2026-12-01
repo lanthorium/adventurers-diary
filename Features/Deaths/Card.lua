@@ -1,12 +1,7 @@
--- The killer card (Your Diary's plates, JRN-21; Kind.lua): what killed you on a plate,
--- as option A of .claude/ui-proposal/killer-models-proposal.md, "Cut in
--- ink". A paper strip (UI/Paper/Strip.lua) taped in the plate's margin, last
--- of its notes, with a pencil leader to its death cross; on it, straight on
--- the slip's paper, the creature as a flat silhouette in ink, its head and
--- shoulders in profile, facing the cross (a Victorian cut-paper portrait,
--- the oldest keepsake picture there is), and under it its name in the
--- diary's hand and what it did, "killed you twice".
---
+-- The killer card (Your Diary's plates, JRN-21; Kind.lua): a portrait
+-- taped beside the map, with a pencil leader back to the death cross.
+-- The creature's name and what it did are written beneath the portrait.
+
 -- Which deaths get one (the proposal's 0.1, 0.2):
 --   - only a creature's: a fall or a drowning has no card (its cross's
 --     tooltip says what it was), a player's death is their fight's strip,
@@ -22,23 +17,11 @@
 -- got you (Features/CloseCalls/Card.lua), beside its killer's card, under
 -- its own heading, tag and chart.
 --
--- The picture walks down one ladder, each card on its own (0.4): the ink
--- silhouette (a PlayerModel drawn from the creature's display with its
--- lights put out, black) where the client has everything it needs and KILLER.silhouette
--- is on; else the 2D print (the creature's portrait texture, desaturated,
--- warmed, in a rectangular window with small photo corners, the same shape
--- as the model's, Q4); else the name alone. No display kept, no picture.
--- A model that has drawn nothing after KILLER.check seconds gives way to the
--- print. The name is always written: nothing is only in the picture.
---
--- Of the model's calls the client has shown SetDisplayInfo, SetFacing, the
--- lights put out and the camera's fit (10 Oct); the rest are unproven, so
--- every one is looked up and called guarded: a method the client lacks is
--- skipped, one that errors is caught. The model is still at rest (frozen,
--- no idle), never faint, a child of the strip and never of a plate's
--- clipping frame (P5); at most one a card, so six on a page (two cards a
--- plate).
---
+-- The portrait uses the creature's display: a still, softly lit model,
+-- then a 2D print if the model cannot be drawn, then the name alone. Both
+-- pictures use the same mount and the name is always written. The model
+-- uses guarded calls and lives on the strip, outside any plate clipping.
+
 -- The card is ns.Deaths.Card. It is shared, and this folder owns it:
 --   - Deaths' own: Match, Choose, the card's SetKiller, Tip; the pass
 --     that matches the deaths to the plate's crosses and chooses the
@@ -60,45 +43,19 @@ local Style = ns.Style
 local KillerCard = {}
 ns.Deaths.Card = KillerCard
 
--- The picture's room over the name: `w` by `h`, `gap` above the name;
--- `narrow` where the margin's column is under `below` px (the two-plate
--- layout's). The slip turns at most `turn` degrees (a model cannot turn
--- with it, and at about a degree no one can tell); its tape goes `tapeAt`
--- of the way along its top, clear of the picture by `clear` px, the slip
--- made wide enough for that. A name too long for the column is set at
--- `small`, the hand's smaller size (the plates' captions' second), and a
--- card whose name will not fit even so is left off.
--- The silhouette (A): on while `silhouette`, black: the model drawn with
--- its lights put out (`dark`), so only its outline shows, the cut-paper
--- portrait's black paper. In profile toward its cross: `face` is the
--- model's turn for a creature facing the page's left or right. Framed by
--- `frame`, the model always on its own camera (portrait zoom 0), which
--- fits the whole creature to the window whatever its size:
---   "body"  the whole creature, the camera at `distance` (its distance
---           scale);
---   "head"  head and shoulders (Q2), cropped from the whole: the camera
---           `head.distance` as far (closer), and the view moved by
---           `head.shift` of the window (across, away from the way it
---           faces; down) so its head and shoulders, at the top and front,
---           come into the middle. The same shares fit any creature, as
---           the camera has fitted it first. Not proven (its probes are
---           out); "body" where the client cannot move the view.
--- (10 Oct, in the client: under the portrait camera a model turned to
--- profile swung its head out of the camera's aim, a black blob; a custom
--- camera moved round it went into the model; fog did nothing at all, and
--- the lights put out drew it black. SetFacing(-pi/2) faces the viewer's
--- left.)
--- Held still in `pose` (stand: an attack can carry the head out of
--- frame; `blow` lists attacks to try first). The print (0): its portrait desaturated and warmed
--- by `tint`, edged in ink at `edge`, its photo corners `corner` px of
--- `ink` at `alpha` (MOUNT's kraft).
+-- Keep the portrait room the same height in either picture mode so a
+-- loading model can give way to the print without moving the margin.
+-- The mount is wider than the model by inset pixels on each side so the
+-- paper can still turn slightly around the model's rectangular frame.
+-- A small turn toward the cross preserves the creature's face and gear.
 local KILLER = {
     picture = { w = 70, h = 48, gap = 2 }, narrow = { w = 62, h = 42, gap = 2, below = 140 },
     turn = 1.2, tapeAt = 0.8, clear = 4, small = 14,
-    silhouette = true, frame = "body", distance = 1, dark = true, face = { left = -math.pi / 2, right = math.pi / 2 },
-    head = { distance = 0.5, shift = { 0.2, 0.3 } },
-    pose = { anim = 0, variation = 0, at = 0, blow = nil }, check = 1.5,
-    print = { tint = { 1, 0.88, 0.68 }, edge = 0.55, corner = 7, ink = { 0.29, 0.19, 0.105 }, alpha = 0.95 },
+    distance = 1, face = { left = -math.pi / 5, right = math.pi / 5 }, check = 1.5,
+    light = { point = { -0.6, -0.5, -1 }, ambient = 0.65, diffuse = 0.65,
+        ambientColor = { 1, 0.94, 0.84 }, diffuseColor = { 1, 0.88, 0.72 }, desaturation = 0.55 },
+    mount = { inset = 2, paper = { 0.78, 0.70, 0.56 }, edge = 0.42 },
+    print = { tint = { 1, 0.88, 0.68 } },
 }
 -- A death matches a cross whose stop or road it fell in, `slack` seconds
 -- either side; one placed on the map but in no such time goes to the
@@ -252,8 +209,8 @@ end
 
 -- The plate's one killer, from its crosses' deaths (Match), or nil: the
 -- highest rank (RANK), then the most deaths, then the latest. { npcID,
--- name, rank, count, last (time), spell (the latest), display (the latest
--- kept), probable (none confirmed by the death recap), cross (where the
+-- name, rank, count, last (time), spell (when each confirmed death names the
+-- same spell), display (the latest kept), probable (none confirmed), cross (where the
 -- latest was), death (the latest's record: what a right click on the card
 -- edits, the others staying as they were) }.
 function KillerCard.Choose(crosses)
@@ -264,20 +221,28 @@ function KillerCard.Choose(crosses)
                 local key = d.npcID or d.name
                 local k = by[key]
                 if not k then
-                    k = { npcID = d.npcID, name = d.name, count = 0, probable = true }
+                    k = { npcID = d.npcID, name = d.name, count = 0, confirmed = 0, probable = true }
                     by[key] = k
                     list[#list + 1] = k
                 end
                 k.count = k.count + 1
                 if (RANK[d.rank] or 0) > (RANK[k.rank] or 0) then k.rank = d.rank end
-                k.probable = k.probable and d.probable == true
+                if not d.probable then
+                    if k.confirmed == 0 then
+                        k.spell = d.spell
+                    elseif k.spell ~= d.spell then
+                        k.spell = nil
+                    end
+                    k.confirmed = k.confirmed + 1
+                    k.probable = false
+                    k.lastConfirmed = math.max(k.lastConfirmed or d.t, d.t)
+                end
                 if not k.last or d.t >= k.last then
                     k.last, k.cross, k.name, k.death = d.t, cross, d.name, d
-                    k.spell = d.spell or k.spell
                 end
                 local display = ns.Plain(d.display)
                 if type(display) == "number" and display > 0 and (not k.shown or d.t >= k.shown) then
-                    k.display, k.shown = display, d.t
+                    k.display, k.displayVerified, k.shown = display, d.displayVerified, d.t
                 end
             end
         end
@@ -299,7 +264,8 @@ end
 local function OwnCard(d, mark)
     local display = ns.Plain(d.display)
     return { npcID = d.npcID, name = d.name, rank = d.rank, count = 1, last = d.t, spell = d.spell, death = d,
-        mark = mark, display = type(display) == "number" and display > 0 and display or nil }
+        mark = mark, display = type(display) == "number" and display > 0 and display or nil,
+        displayVerified = d.displayVerified }
 end
 
 -- The plate's custom cards, the newest first, so that where the margin runs out
@@ -339,24 +305,22 @@ local function Try(object, method, ...)
     return pcall(object[method], object, ...)
 end
 
--- What the silhouette cannot do without.
-local NEEDS = { "SetDisplayInfo", "SetFacing", "SetLight" }
+local NEEDS = { "ClearModel", "SetDisplayInfo", "GetDisplayInfo", "GetModelFileID", "SetFacing", "SetLight" }
 
--- The lights put out (P3'), as the modern client takes them; the old
--- argument list is not tried. Nil where the client has no vectors.
-local function Dark()
+local function PortraitLight()
     if type(CreateVector3D) ~= "function" or type(CreateColor) ~= "function" then return nil end
+    local L = KILLER.light
+    local ambient, diffuse = L.ambientColor, L.diffuseColor
     local ok, light = pcall(function()
-        return { omnidirectional = false, point = CreateVector3D(0, 0, -1), ambientIntensity = 0,
-            ambientColor = CreateColor(0, 0, 0), diffuseIntensity = 0, diffuseColor = CreateColor(0, 0, 0) }
+        return { omnidirectional = false, point = CreateVector3D(unpack(L.point)),
+            ambientIntensity = L.ambient, ambientColor = CreateColor(ambient[1], ambient[2], ambient[3], 1),
+            diffuseIntensity = L.diffuse, diffuseColor = CreateColor(diffuse[1], diffuse[2], diffuse[3], 1) }
     end)
     return ok and light or nil
 end
 
--- Whether `model` can be the silhouette: everything in NEEDS, the lights
--- to put out, and a way to hold it still.
-local function Inks(model)
-    if not (model and KILLER.dark and Dark()) then return false end
+local function CanDrawModel(model)
+    if not model then return false end
     for _, method in ipairs(NEEDS) do
         if not Can(model, method) then return false end
     end
@@ -368,55 +332,28 @@ local function Prints()
     return type(SetPortraitTextureFromCreatureDisplayID) == "function"
 end
 
--- Whether `model` has drawn something: its model file, where the client
--- says; taken on trust where it cannot.
+-- Whether the client has a model file for this display.
 local function Drawn(model)
-    if not Can(model, "GetModelFileID") then return true end
     local ok, id = Try(model, "GetModelFileID")
-    if not ok then return true end
-    id = ns.Plain(id)
+    id = ok and ns.Plain(id)
     return type(id) == "number" and id > 0
 end
 
--- Held still: the first of KILLER.pose's attacks the model has, else
--- standing; frozen, or else paused.
-local function Freeze(model)
-    local P = KILLER.pose
-    local anim = P.anim
-    for _, id in ipairs(P.blow or {}) do
-        local ok, has = Try(model, "HasAnimation", id)
-        if ok and ns.Plain(has) == true then
-            anim = id
-            break
-        end
-    end
-    if Try(model, "FreezeAnimation", anim, P.variation, P.at) then return true end
-    Try(model, "SetAnimation", anim)
-    return (Try(model, "SetPaused", true))
+local function Displays(model, display)
+    local ok, current = Try(model, "GetDisplayInfo")
+    return ok and ns.Plain(current) == display and Drawn(model)
 end
 
--- The model framed (KILLER.frame) in profile toward `facing`, in a window
--- `w` by `h`: the whole creature on its own camera, or its head and
--- shoulders cropped from that.
-local function Frame(model, facing, w, h)
-    local head = KILLER.frame == "head" and Can(model, "SetCamDistanceScale") and Can(model, "SetViewTranslation")
-        and KILLER.head
+-- Keep the subject in its standing pose. A loaded model can reset its
+-- settings, so frame, light and freeze it immediately before revealing it.
+local function DrawModel(model, facing, light)
     Try(model, "SetPortraitZoom", 0)
-    Try(model, "SetFacing", facing)
-    Try(model, "SetCamDistanceScale", head and head.distance or KILLER.distance)
-    local away = facing == KILLER.face.left and 1 or -1
-    Try(model, "SetViewTranslation", head and away * head.shift[1] * w or 0, head and -head.shift[2] * h or 0)
-end
-
--- The model as ink: framed in profile toward `facing` in a window `w` by
--- `h`, still, its lights out, its particles off. Called again once the
--- model has loaded, as a load may reset it.
-local function Ink(model, facing, w, h)
-    Frame(model, facing, w, h)
-    Freeze(model)
-    local dark = Dark()
-    if dark then Try(model, "SetLight", true, dark) end
+    Try(model, "SetCamDistanceScale", KILLER.distance)
+    if not (Try(model, "SetFacing", facing) and Try(model, "SetLight", true, light)) then return false end
+    Try(model, "SetDesaturation", KILLER.light.desaturation)
     Try(model, "SetParticlesEnabled", false)
+    if Try(model, "FreezeAnimation", 0, 0, 0) then return true end
+    return Try(model, "SetAnimation", 0) and Try(model, "SetPaused", true)
 end
 
 --------------------------------------------------------------------------
@@ -426,27 +363,74 @@ end
 -- A card on `parent` (the right page): a paper strip, its model made
 -- when first wanted. card:SetKiller(k, seed, now) with Choose's killer
 -- (and k.mark, its cross on `parent`), then card:Layout(x, y, width) as a
--- strip's; card.mode says what its picture is: "ink", "print" or "name".
+-- strip's; card.mode says what its picture is: "model", "print", "name",
+-- or "loading" while an older record's display is being checked.
 -- Laid through the strip's hooks (UI/Paper/Strip.lua), `hooks`, filled in
 -- below, after its picture's drawing.
 function KillerCard.New(parent)
     local hooks = {}
     local card = ns.UI.PaperStrip(parent, hooks)
+    local requestedModel, requestedCreature, light
     for _, face in ipairs(FACES) do
         for name, fn in pairs(face.methods or {}) do card[name] = fn end
     end
 
-    -- The print's window: its ink edge, the portrait, its photo corners.
-    card.printEdge = card:CreateTexture(nil, "ARTWORK", nil, 2)
+    -- Both renderers sit on the same paper mount. It shows only once a
+    -- picture is ready, so a pending request leaves no empty frame.
+    card.printEdge = card:CreateTexture(nil, "ARTWORK", nil, 1)
+    card.printPaper = card:CreateTexture(nil, "ARTWORK", nil, 2)
     card.print = card:CreateTexture(nil, "ARTWORK", nil, 3)
-    card.corners = {}
-    for i = 1, 4 do card.corners[i] = card:CreateTexture(nil, "ARTWORK", nil, 4) end
-    for _, texture in ipairs({ card.printEdge, card.print, unpack(card.corners) }) do
+    for _, texture in ipairs({ card.printEdge, card.printPaper, card.print }) do
         if texture.SetSnapToPixelGrid then
             texture:SetSnapToPixelGrid(false)
             texture:SetTexelSnappingBias(0)
         end
         texture:Hide()
+    end
+
+    local function ShowMount(show)
+        card.printEdge:SetShown(show)
+        card.printPaper:SetShown(show)
+    end
+
+    local function LayoutOwner(request)
+        local page = ns.UI.YourDiary.page
+        if not (page and page.right == parent) then return end
+        for _, pooled in ipairs(page.killerPool or {}) do
+            if pooled == card then
+                request.page, request.entry, request.piece = page, page.pieceOf, page.piece
+                request.open = page.open
+                request.mode, request.fullMap, request.route = page.mode, page.fullMap, page.routeMap
+                return
+            end
+        end
+    end
+
+    local function Relayout(request, shortened)
+        if not parent:IsVisible() then return end
+        local page = request.page
+        if page and (page ~= ns.UI.YourDiary.page or page.open ~= request.open
+            or page.pieceOf ~= request.entry or page.piece ~= request.piece
+            or page.mode ~= request.mode or page.fullMap ~= request.fullMap or page.routeMap ~= request.route) then
+            return
+        end
+        if page and shortened then
+            -- The smaller card may now fit, and its leader and neighbours
+            -- are laid by the page, even if the first pass left it out.
+            ns.UI.RedrawJourneyPage()
+        elseif card:IsVisible() and card.box then
+            card:Layout(card.box[1], card.box[2], card.column, card.room)
+        end
+    end
+
+    local function Reveal(model)
+        local request, pic = requestedModel, card.picture
+        if not (request and request.accepted and pic and card.mode == "model" and card:IsVisible()
+            and Displays(model, request.display)) then return false end
+        if not DrawModel(model, card.facing, light) then return false end
+        ShowMount(true)
+        model:SetAlpha(1)
+        return true
     end
 
     -- The model: a child of the strip, a level over its textures (its tape
@@ -462,24 +446,49 @@ function KillerCard.New(parent)
                 -- A load may reset what was set before it: set again.
                 local can, has = Try(model, "HasScript", "OnModelLoaded")
                 if can and has then
-                    model:SetScript("OnModelLoaded", function(m)
-                        if card.mode == "ink" and card.picture then
-                            Ink(m, card.facing, card.picture.w, card.picture.h)
-                        end
-                    end)
+                    model:SetScript("OnModelLoaded", Reveal)
                 end
             end
         end
         return card.model or nil
     end
 
-    -- What the picture is: the silhouette, the print or none, down the
+    -- What the picture is: a lit model, the print or none, down the
     -- ladder.
-    local function Mode(k)
-        if not (k and k.display) then return "name" end
-        if KILLER.silhouette and not BLANK[k.display] and Inks(Model()) then return "ink" end
+    local function Mode(display)
+        if not display then return "name" end
+        if not BLANK[display] then
+            light = light or PortraitLight()
+            if light and CanDrawModel(Model()) then return "model" end
+        end
         if Prints() then return "print" end
         return "name"
+    end
+
+    -- A saved display from the old resolver might belong to the previous
+    -- creature it loaded. Look it up by NPC again before drawing either
+    -- the model or the print. Keep the picture's room while waiting.
+    local function Portrait(k)
+        if not (k and k.death and k.npcID and not k.displayVerified) then
+            requestedCreature = nil
+            return k and k.display
+        end
+        local npcID = k.npcID
+        if requestedCreature and requestedCreature.npcID == npcID then
+            LayoutOwner(requestedCreature)
+            return ns.Deaths.CardDisplay(npcID)
+        end
+        local request = { npcID = npcID }
+        LayoutOwner(request)
+        requestedCreature = request
+        local display, waiting = ns.Deaths.CardDisplay(npcID, function(display)
+            if requestedCreature ~= request then return end
+            requestedCreature = nil
+            card.display, card.mode = display, Mode(display)
+            Relayout(request, card.mode == "name")
+        end)
+        if not waiting then requestedCreature = nil end
+        return display, waiting
     end
 
     -- The card given subject `k` (its name, its display) and `note` (the
@@ -490,12 +499,14 @@ function KillerCard.New(parent)
             if other ~= face and other.off then other.off(self) end
         end
         self.killer, self.face = k, face
-        self.mode = Mode(k)
+        local display, waiting = Portrait(k)
+        self.display, self.mode = display, waiting and "loading" or Mode(display)
         self:SetNote(note)
     end
 
     function card:SetKiller(k, seed, now)
-        self:Wear(nil, k, { name = k.name, what = ns.Deaths.Killed(k.count), strong = true, seed = seed,
+        self:Wear(nil, k, { name = k.name, what = ns.Deaths.Killed(k.confirmed or k.count, k.probable),
+            strong = true, seed = seed,
             tapeAt = KILLER.tapeAt, turn = KILLER.turn,
             tip = function() return KillerCard.Tip(k, now) end })
     end
@@ -515,30 +526,47 @@ function KillerCard.New(parent)
     local function Picture()
         local pic, k = card.picture, card.killer
         local model = card.model or nil
-        local ink, printed = card.mode == "ink" and pic ~= nil, card.mode == "print" and pic ~= nil
-        if model then model:SetShown(ink) end
-        card.print:SetShown(printed)
-        card.printEdge:SetShown(printed)
-        for _, corner in ipairs(card.corners) do corner:SetShown(printed) end
-        if not pic then return end
+        local modeled = card.mode == "model" and pic ~= nil
+        if model and not modeled then
+            requestedModel = nil
+            model:Hide()
+        end
+        card.print:Hide()
+        ShowMount(false)
+        if not pic or card.mode == "loading" then return end
 
-        -- Toward its cross: the leader leaves on that side.
-        local box = card.box
-        card.facing = (k.mark and box and k.mark[1] < box[1] + box[3] / 2) and KILLER.face.left or KILLER.face.right
+        local M, INK = KILLER.mount, Style.INK
+        card.printEdge:SetColorTexture(INK[1], INK[2], INK[3], M.edge)
+        card:Lay(card.printEdge, pic.lx, pic.ly, pic.w, pic.h)
+        card.printPaper:SetColorTexture(M.paper[1], M.paper[2], M.paper[3], 1)
+        card:Lay(card.printPaper, pic.lx, pic.ly, pic.w - 2, pic.h - 2)
+        local w, h = pic.w - 2 * M.inset, pic.h - 2 * M.inset
 
-        if ink then
+        if modeled then
+            -- Let the creature turn slightly toward the leader.
+            local box = card.box
+            local left = k.mark and box and k.mark[1] < box[1] + box[3] / 2
+            card.facing = left and KILLER.face.left or KILLER.face.right
             model:ClearAllPoints()
             model:SetPoint("CENTER", card, "CENTER", pic.X, pic.Y)
-            model:SetSize(pic.w, pic.h)
-            if card.shownDisplay ~= k.display then
-                card.shownDisplay = k.display
-                Try(model, "SetDisplayInfo", k.display)
-                -- One that draws nothing gives way to the print, and its
-                -- display is not tried again this session.
-                local display = k.display
+            model:SetSize(w, h)
+            local display = card.display
+            if not requestedModel or requestedModel.display ~= display then
+                -- A pooled frame can still be holding the last creature.
+                -- Clear it and keep the new request transparent until the
+                -- client reports the requested display and a model file.
+                model:SetAlpha(0)
+                requestedModel = nil
+                local cleared = Try(model, "ClearModel")
+                local request = { display = display, accepted = cleared }
+                LayoutOwner(request)
+                requestedModel = request
+                model:Show()
+                request.accepted = cleared and Try(model, "SetDisplayInfo", display)
+                if not request.accepted then model:SetAlpha(0) end
                 if C_Timer and C_Timer.After then
                     C_Timer.After(KILLER.check, function()
-                        if card.shownDisplay ~= display or card.mode ~= "ink" then return end
+                        if requestedModel ~= request or card.mode ~= "model" then return end
                         -- Put away before it could load (another level
                         -- opened, the book closed): no verdict, and not laid
                         -- again, which would show it on whatever page is open
@@ -546,54 +574,32 @@ function KillerCard.New(parent)
                         -- the client: level 8's close call, opened and left
                         -- at once, lay on level 7 as a print.)
                         if not (card:IsVisible() and model:IsVisible()) then
-                            card.shownDisplay = nil
+                            requestedModel = nil
                             return
                         end
-                        if Drawn(model) then
-                            local room = card.picture or pic
-                            Ink(model, card.facing, room.w, room.h)
-                        else
+                        if not Reveal(model) then
                             BLANK[display] = true
-                            card.shownDisplay = nil
+                            requestedModel = nil
                             card.mode = Prints() and "print" or "name"
-                            if card.box then card:Layout(card.box[1], card.box[2], card.column, card.room) end
+                            Relayout(request, card.mode == "name")
                         end
                     end)
                 end
+            else
+                LayoutOwner(requestedModel)
             end
-            Ink(model, card.facing, pic.w, pic.h)
+            if not Reveal(model) then model:SetAlpha(0) end
             return
         end
 
-        if not Print(k.display) then
-            card.print:Hide()
-            card.printEdge:Hide()
-            for _, corner in ipairs(card.corners) do corner:Hide() end
-            return
-        end
-        -- A square portrait shown through the room's shape: its full width,
-        -- a band of its height a little above the middle (the head).
-        local share = math.min(1, pic.h / pic.w)
+        if card.mode ~= "print" or not Print(card.display) then return end
+        -- Fit a band of the square source around the face.
+        local share = math.min(1, h / w)
         local v0 = math.max(0, 0.45 - share / 2)
         card.print:SetTexCoord(0, 1, v0, v0 + share)
-        card:Lay(card.print, pic.lx, pic.ly, pic.w, pic.h)
-        local P, INK = KILLER.print, Style.INK
-        card.printEdge:SetColorTexture(INK[1], INK[2], INK[3], P.edge)
-        card:Lay(card.printEdge, pic.lx, pic.ly, pic.w + 2, pic.h + 2)
-        -- Its photo corners: a small pocket over each corner, a triangle
-        -- where corners can move, none where they cannot.
-        local c, x0, y0 = P.corner, pic.lx - pic.w / 2 - 1, pic.ly - pic.h / 2 - 1
-        local x1, y1 = x0 + pic.w + 2, y0 + pic.h + 2
-        local tri = {
-            { x0, y0, x0 + c, y0, x0, y0 + c, x0, y0 + c },
-            { x1 - c, y0, x1, y0, x1, y0 + c, x1, y0 + c },
-            { x1, y1 - c, x1, y1 - c, x1, y1, x1 - c, y1 },
-            { x0, y1 - c, x0, y1 - c, x0 + c, y1, x0, y1 },
-        }
-        for i, corner in ipairs(card.corners) do
-            corner:SetColorTexture(P.ink[1], P.ink[2], P.ink[3], P.alpha)
-            corner:SetShown(card:Bend(corner, unpack(tri[i])) == true)
-        end
+        card:Lay(card.print, pic.lx, pic.ly, w, h)
+        card.print:Show()
+        ShowMount(true)
     end
 
     -- Where the margin has too little room for it, a card wearing a face
@@ -715,7 +721,7 @@ ns.UI.JourneyPlate.RegisterPass("killer", {
                 -- on a copy, so nothing is written to the saved record.
                 local said = {}
                 for i, d in ipairs(told) do
-                    said[i] = { name = d.name, spell = d.spell, environment = d.environment, t = d.t,
+                    said[i] = { name = d.name, spell = d.spell, environment = d.environment, t = d.t, probable = d.probable,
                         level = type(d.t) == "number" and ns.JourneyRecap.LevelAt(j, d.t) or nil }
                 end
                 c.HoverCross(cross, function() return c.Tip(ns.Deaths.DeathCross(cross.count, said, c.now)) end)
@@ -758,7 +764,10 @@ ns.UI.JourneyMargin.Register("killer", {
     mark = function(it) return it.killer.mark end,
     custom = function(it) return "killedBy", it.killer.death end,
     say = function(said, shown, plate)
-        if plate.killer and not shown[1] then said.death = ns.UI.JourneyText.KillerName(plate.killer) end
+        local killer = plate.killer
+        if killer and killer.confirmed == killer.count and not shown[1] then
+            said.death = ns.UI.JourneyText.KillerName(killer)
+        end
     end,
 })
 

@@ -99,6 +99,7 @@ function ns.UI.NoteSheet.New(parent)
 
     view.title = Style.Text(S, FONT.page)
     view.written = Style.Text(S, FONT.small)
+    view.occasion = Style.Text(S, FONT.small)
     view.aboutLabel = Style.Text(S, FONT.heading)
     view.aboutLabel:SetText(L["ABOUT"])
 
@@ -130,7 +131,7 @@ function ns.UI.NoteSheet.New(parent)
         view.box:ClearFocus()
         view.picker:Open({
             guid = view.guid,
-            time = view.editing and view.editing.time or ns.Now(),
+            time = view.editing and view.editing.time or (view.anchor and view.anchor.time) or ns.Now(),
             linked = function(guid) return Linked(guid) ~= nil end,
             toggle = function(guid)
                 if Linked(guid) then Unlink(guid) else
@@ -185,7 +186,7 @@ function ns.UI.NoteSheet.New(parent)
         else
             local guids = { view.guid }
             for _, guid in ipairs(view.others) do guids[#guids + 1] = guid end
-            written = ns.Notes.Add(guids, text) ~= nil
+            written = ns.Notes.Add(guids, text, view.anchor and { anchor = view.anchor }) ~= nil
         end
         -- A new note written down: the quill, not the paper.
         if written then Style.PlaySound("write") end
@@ -233,10 +234,18 @@ function ns.UI.NoteSheet.New(parent)
         view.title:SetText(view.editing and L["Your note"] or L["A new note"])
         K.PlaceText(view.title, M, SHEET.title)
         local note = view.editing
-        local day = note and ns.UI.Format.DayMonth(note.time, ns.Now())
-        view.written:SetText(note and (note.zone and Fmt(L["Written %1$s %2$s##zone"], day, ns.ZoneIn(note.mapID, note.zone))
+        local anchor = view.anchor
+        local now = ns.Now()
+        local written = note and (note.writtenAt or note.time)
+        local occurrence = anchor and anchor.time
+        if note and (anchor or written ~= note.time) then occurrence = note.time end
+        local day = written and ns.UI.Format.DayMonth(written, now)
+        view.written:SetText(note and (not occurrence and note.zone
+            and Fmt(L["Written %1$s %2$s##zone"], day, ns.ZoneIn(note.mapID, note.zone))
             or Fmt(L["Written %s"], day)) or "")
         K.PlaceText(view.written, W - M, SHEET.title, "RIGHT")
+        view.occasion:SetText(occurrence and Fmt(L["About %s"], ns.UI.Format.DayMonth(occurrence, now)) or "")
+        K.PlaceText(view.occasion, M, SHEET.title + 20)
         K.PlaceText(view.aboutLabel, M, SHEET.about)
         PlacePortraits()
 
@@ -253,10 +262,12 @@ function ns.UI.NoteSheet.New(parent)
     -- A new note about `guid` keeps the draft it was hidden with; a note
     -- to change opens as it is. Without `guid`, a note about whoever gets
     -- linked.
-    function view:Open(guid, note)
+    function view:Open(guid, note, anchor)
+        anchor = note and note.anchor or anchor
         local keep = not note and not self.editing and self.kept and self.guid == guid
+            and (anchor == self.anchor or ns.Timeline.SameAnchor(anchor, self.anchor))
         if not keep then
-            self.guid, self.editing, self.others, self.kept = guid, note, {}, true
+            self.guid, self.editing, self.others, self.kept, self.anchor = guid, note, {}, true, anchor
             if note then
                 for _, other in ipairs(ns.Notes.Others(note, guid)) do self.others[#self.others + 1] = other end
             end

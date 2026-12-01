@@ -1,0 +1,37 @@
+# Production diary replay
+
+Replay fictional outings through the addon's normal reader and Copy action. Each run loads a single addon revision. Use the same input from the current fixture tools with a separate export of a pinned revision to compare complete readings.
+
+## Read the drafts
+
+Run from the repository root.
+
+~~~text
+luajit tests/fixtures/WriterReadings.lua
+luajit tests/fixtures/WriterReadings.lua /path/to/pinned-export
+~~~
+
+The report includes the documented Thorn Hill outing, four Wetlands variants, and two reads of partial quest progress at the edge of a fight. It contains both main and expanded Copy. Compare the full outings before reading individual sentences or checking claims.
+
+## Settle and repair published wording
+
+~~~text
+luajit Dev/WriterProof/Published.lua
+luajit Dev/WriterProof/Published.lua /path/to/pinned-export
+luajit tests/run.lua writer_proof writer_replay published_book subject_histories outing_copy
+~~~
+
+The proof uses the addon's own settlement, journal, and Copy. It verifies the settlement boundary, exact authored note, stable outing reference, unchanged ordinary reread, and a factual correction to one deed. It checks that the correction changes only the supported label and keeps independent published blocks.
+
+On Windows, TeX Live provides `texluajit --luaonly`. These reports exercise the mocked journal. The native client is a separate verification step.
+
+## Fictional evidence corpus
+
+~~~text
+luajit Dev/WriterProof/run.lua main
+luajit Dev/WriterProof/run.lua thin /path/to/pinned-export
+~~~
+
+The command prints the evidence and delivery timeline for the 30-date fictional corpus, including the additional owner. The `thin`, `no-notes`, and `low-novelty` shapes vary how much evidence a reading can use. The QuestOuting and Wetlands captures supply their retained records through the addon loaded for that run. Other deliveries are stipulated fictional cases for building focused fixtures.
+
+Keep any real player records and reports in the private replay directory.

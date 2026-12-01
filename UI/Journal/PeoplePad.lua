@@ -88,6 +88,7 @@ local function Profile() return J.journal and J.journal.profile end
 local PROMPT = {
     title = { { "PADDUP", "PADDDOWN" }, L["Go to the list"], main = true },
     open = { "PAD1", L["Open their page"], main = true },
+    meeting = { "PAD1", L["Open the meeting"], main = true },
     write = { "PAD1", L["Write"], main = true },
     done = { "PAD1", L["Done writing"], main = true },
     stop = { "PAD2", L["Stop writing"] },
@@ -106,6 +107,8 @@ local PROMPT = {
     tabs = { "PADDRIGHT", L["Go to the tabs"] },
     back = { "PAD2", L["Back to the list"] },
     backPlate = { "PAD2", L["Back to the plate"] },
+    backGear = { "PAD2", L["Back to their story"] },
+    seeGear = { "PAD1", L["See their gear"], main = true },
     away = { "PAD2", L["Put the map away"] },
     note = { "PAD1", L["Change the note"], main = true },
     addNote = { "PAD1", L["Add a note"], main = true },
@@ -181,8 +184,7 @@ end
 
 local function Key(guid) return "person:" .. tostring(guid) end
 
-local function BuildLeft(f)
-    local journal = J.journal
+local function AddSearch(f)
     local box = Search()
     f:Add("left", {
         key = "search", kind = "search", frame = box.holder,
@@ -192,6 +194,11 @@ local function BuildLeft(f)
             if box:HasFocus() then box:ClearFocus() else box:SetFocus() end
         end,
     })
+end
+
+local function BuildLeft(f)
+    local journal = J.journal
+    AddSearch(f)
     local sort = journal.sortButton
     f:Add("left", {
         key = "sort", kind = "sort", frame = sort,
@@ -217,7 +224,8 @@ local function BuildLeft(f)
             f:Add("left", {
                 key = Key(guid), kind = "person", guid = guid, index = index, heading = HeadingOf(data, index),
                 available = function() return true end,
-                press = function() scope.Open(guid) end,
+                match = s.match,
+                press = function() scope.Open(guid, s) end,
             })
         end
     end
@@ -237,7 +245,14 @@ local function Stable(item)
     return tostring(item.kind) .. ":" .. tostring(item.time)
 end
 local function LineKey(line)
-    return "tl:" .. Stable(line.item) .. (line.note and (":note:" .. tostring(line.note)) or "")
+    return "tl:" .. Stable(line.item) .. (line.actionKey and (":" .. line.actionKey)
+        or line.itemLinks and line.linkKey and (":links:" .. line.linkKey)
+        or line.note and (":note:" .. tostring(line.note)) or "")
+end
+
+function J.FocusTimelineLine(line)
+    local focus = scope.focus
+    if focus and Pad.Top() == scope then focus:Focus(LineKey(line), "page") end
 end
 
 -- The episode a line answers for (its own, or the one it hangs under), if a
@@ -261,7 +276,8 @@ end
 -- The lines worth standing on: an entry's own (not its details' line, the
 -- gaps or a day's label).
 local function Walked(line)
-    return line.text ~= nil and (line.icon ~= nil or line.visit ~= nil or line.slip ~= nil or line.when ~= nil)
+    return not line.storyHead and line.text ~= nil
+        and (line.itemLinks or line.action ~= nil or line.icon ~= nil or line.visit ~= nil or line.slip ~= nil or line.when ~= nil)
 end
 
 local function Outline(strip)
@@ -280,6 +296,7 @@ local function FindLine(item)
     p.timeline:Reveal(item.index)
     if not item.line then return end
     local row = p.timeline:RowOf(item.index)
+    ns.UI.JourneyText.ItemLinks.PadFocus(row)
     item.frame = row
     item.words = row and row.text or nil
     -- (a note's slip is paper: outlined, not boxed)
@@ -291,7 +308,14 @@ local function BuildBlock(f, p)
     local block, list = p.clippings, p.timeline
     f:Add("page", {
         key = "header", kind = "header", index = 1, words = p.header.name, clip = list,
-        available = Reading, enter = function() end, leave = function() end, press = function() end,
+        available = Reading,
+        enter = function()
+            if p.header.nameTip:IsShown() then Run(p.header.nameTip, "OnEnter") end
+        end,
+        leave = function()
+            if p.header.nameTip:IsShown() then Run(p.header.nameTip, "OnLeave") end
+        end,
+        press = function() end,
     })
     local plate = block.plate
     if block.plated and plate:IsShown() then
@@ -332,6 +356,39 @@ local function BuildBlock(f, p)
     end
 end
 
+local function BuildGear(f, p)
+    local gear = p.gear
+    local index = 2  -- the gear clipping follows the profile's top block
+    local line = p.timeline.data[index]
+    if not (gear and line and line.clippings == gear) then return false end
+    f:Add("page", {
+        key = "gear", kind = "gearHeading", index = index, words = gear.heading, clip = p.timeline,
+        available = Reading, press = function() f:EnterGroup("gear") end,
+    })
+    local function Center(piece)
+        return function() return piece.x + piece:GetWidth() / 2, -piece.y - piece:GetHeight() / 2 end
+    end
+    for _, slot in ipairs(gear.visibleSlots) do
+        f:Add("gear", {
+            key = "slot:" .. slot.slotID, index = index, frame = slot, ring = true,
+            available = Reading, center = Center(slot), press = function() end,
+        })
+    end
+    local function AddLink(link, key, other)
+        if not link:IsShown() then return end
+        f:Add("gear", {
+            key = key, kind = "gearLink", index = index, frame = link, words = link.label,
+            available = Reading, center = Center(link), press = function()
+                link:Click("LeftButton")
+                if not link:IsShown() then f:Focus(other, "gear") end
+            end,
+        })
+    end
+    AddLink(gear.earlier, "earlier", "later")
+    AddLink(gear.later, "later", "earlier")
+    return true
+end
+
 local function BuildTimeline(f, p)
     local list = p.timeline
     for index, line in ipairs(list.data or {}) do
@@ -339,7 +396,9 @@ local function BuildTimeline(f, p)
             local key = LineKey(line)
             local item
             item = { key = key, kind = "line", index = index, line = line, clip = list, available = Reading }
-            if line.visit then
+            if line.itemLinks then
+                item.press = function() ns.UI.JourneyText.ItemLinks.Choose(item.frame, line.itemLinks) end
+            elseif line.action or line.visit then
                 item.press = function() Run(item.frame, "OnMouseUp", "LeftButton") end
             elseif line.match then
                 -- (its page on Your Diary, where that page offers it)
@@ -469,6 +528,12 @@ local function BuildWelcome(f, welcome)
     local set = Pad.Controls.Add(f, "left", found)
     for _, it in ipairs(set.items) do
         if it.kind == "setter" then scope.setter = it.control end
+        if it.kind == "book" and scope.welcomeBook ~= it.control then
+            -- The book is made as the pad wakes, sometimes after search
+            -- was the only control. Land here once; keep later choices.
+            scope.welcomeBook = it.control
+            if not Search():HasFocus() then f:Remember("left", it.key) end
+        end
     end
 end
 
@@ -476,6 +541,11 @@ end
 local function Glimpsed()
     local g = J.journal and J.journal.glimpse
     return J.glimpse ~= nil and g ~= nil and g:IsShown()
+end
+
+function J.FocusGlimpseEntry()
+    local focus = scope.focus
+    if focus and Pad.Top() == scope then focus:Focus("g:entry", "glimpse") end
 end
 
 local function Hovered(hover)
@@ -515,6 +585,14 @@ local function BuildGlimpse(f, page)
     for i, row in ipairs(page.rows) do
         Words(f, "g:after:" .. i, row.words, { hover = row.hover, subhead = page.ledgerHeading })
     end
+    local linked = page.linkedEntry
+    if linked:IsShown() then
+        f:Add("glimpse", {
+            key = "g:entry", kind = "glimpseEntry", frame = linked, words = linked.label,
+            available = function() return Glimpsed() and linked:IsShown() end,
+            press = function() linked:Click("LeftButton") end,
+        })
+    end
     Words(f, "g:seen", page.seen)
     local strip = page.strip
     if strip:IsShown() then
@@ -534,11 +612,14 @@ end
 
 function scope.build(f)
     local glimpsed = Glimpsed()
-    f:Group("left", { mode = "list", reveal = FindPerson, right = glimpsed and "glimpse" or nil })
+    local meeting = J.meeting and J.journal and J.journal.meeting
+    f:Group("left", { mode = "list", reveal = FindPerson, right = meeting and "meeting" or glimpsed and "glimpse" or nil })
+    f:Group("meeting", { mode = "list", left = "left" })
     f:Group("glimpse", { mode = "list", left = "left" })
     f:Group("page", { mode = "list", reveal = FindLine, up = "tabs", right = "tabs" })
     f:Group("tabs", { mode = "list", down = "page", left = "page" })
     f:Group("marks", { mode = "spatial" })
+    f:Group("gear", { mode = "spatial", reveal = FindLine })
     f:Group("sheet", { mode = "list" })
     f:Group("title", { mode = "list" })
     if not J.journal then return end
@@ -559,6 +640,7 @@ function scope.build(f)
     if J.selected ~= scope.seen then
         scope.seen = J.selected
         if J.selected then f:Remember("left", Key(J.selected)) end
+        f:Remember("gear", nil)
         if f.group ~= "sheet" then f:Within("left") end
     end
     if not f.remembered.left then
@@ -591,11 +673,30 @@ function scope.build(f)
     end
     if f.group == "sheet" then f:Within("page") end
 
+    local back = J.journal.outingBack
+    if back:IsShown() then
+        f:Add("left", { key = "outing-back", frame = back, words = back.label, prompt = PROMPT.open,
+            press = ns.UI.YourDiary.ReturnFromPerson })
+    end
+
     local welcome = J.journal.welcome
-    if welcome and welcome:IsShown() then BuildWelcome(f, welcome) else BuildLeft(f) end
+    if welcome and welcome:IsShown() then
+        if Search().holder:IsShown() then AddSearch(f) end
+        BuildWelcome(f, welcome)
+    else BuildLeft(f) end
+    if meeting and meeting:IsShown() then
+        f:Add("meeting", { key = "record", words = meeting.summary, subhead = meeting.when, press = function() end })
+        f:Add("meeting", { key = "story", kind = "story", frame = meeting.story,
+            available = function() return meeting:IsShown() end, press = function()
+            meeting.story:Click()
+            f:EnterGroup(Glimpsed() and "glimpse" or "page")
+        end })
+    end
     if glimpsed then BuildGlimpse(f, J.journal.glimpse) end
+    local gearShown
     if Reading() then
         BuildBlock(f, p)
+        gearShown = BuildGear(f, p)
         BuildTimeline(f, p)
         BuildTabs(f, p)
         local plate = scope.inPlate and p.clippings.plated and p.clippings.plate
@@ -606,6 +707,7 @@ function scope.build(f)
         scope.inPlate = nil
     end
     if f.group == "marks" and not scope.inPlate then f:Within((scope.plateAt or { "page" })[1]) end
+    if f.group == "gear" and not gearShown then f:Within("page") end
 
     -- (the search lets go as the pad stands anywhere else)
     for _, name in ipairs(f.order) do
@@ -623,15 +725,22 @@ end
 
 -- A on someone: their page opened (the row's click), and over onto it, on
 -- their name; their page already open, back where the pad was on it.
-function scope.Open(guid)
+function scope.Open(guid, result)
     local f = scope.focus
-    if J.selected ~= guid or not Reading() then
+    if result and result.match or J.selected ~= guid or not Reading() then
         scope.inPlate = nil
         if f then f:Remember("page", nil) end
-        ns.UI.SelectPerson(guid)
+        if result then J.OpenPeopleResult(result) else ns.UI.SelectPerson(guid) end
     end
     scope.seen = J.selected
-    if f and Reading() then f:EnterGroup("page") end
+    if f then
+        if J.visit then
+            f:Remember("left", Key(guid))
+            f:Within("left")
+        elseif J.meeting then f:EnterGroup("meeting")
+        elseif Glimpsed() then f:EnterGroup("glimpse")
+        elseif Reading() then f:EnterGroup("page") end
+    end
 end
 
 -- A on the plate (or a glimpse's print): among its marks, the highest
@@ -673,6 +782,7 @@ end
 
 -- B, one step out.
 function scope.back()
+    if ns.UI.JourneyText.ItemLinks.ClosePad() then return true end
     local f = scope.focus
     if not f then return false end
     local box = J.journal and Search()
@@ -692,6 +802,10 @@ function scope.back()
     end
     local at = f:Current()
     if not at then return false end
+    if at.group == "gear" then
+        f:Focus("gear", "page")
+        return true
+    end
     if at.group == "marks" then
         scope.inPlate = nil
         local back = scope.plateAt or { "page", "plate" }
@@ -707,7 +821,8 @@ function scope.back()
         Pad.Refresh()
         return true
     end
-    if at.group == "page" or at.group == "tabs" or at.group == "glimpse" then
+    if J.journal.outingBack:IsShown() and ns.UI.YourDiary.ReturnFromPerson() then return true end
+    if at.group == "page" or at.group == "tabs" or at.group == "glimpse" or at.group == "meeting" then
         f:EnterGroup("left")
         return true
     end
@@ -750,19 +865,32 @@ function scope.legend()
     elseif k == "filter" then
         return { PROMPT.choose }
     elseif k == "person" then
+        if at.match and at.match.visit then return { PROMPT.runSheet } end
+        if at.match and at.match.row then return { PROMPT.meeting } end
         if J.glimpse and J.journal.glimpse:IsShown() then return { PROMPT.open, PROMPT.glimpse } end
         return { PROMPT.open }
+    elseif at.group == "meeting" then
+        return k == "story" and { PROMPT.story, PROMPT.back } or { PROMPT.back }
     elseif k == "link" and at.group == "sheet" then
         return { PROMPT.choose, PROMPT.away }
     elseif k == "mark" then
         return { PROMPT.map, PROMPT.backPlate }
+    elseif at.group == "gear" then
+        if k == "gearLink" then return { { "PAD1", at.words:GetText(), main = true }, PROMPT.backGear } end
+        return { PROMPT.backGear }
+    elseif k == "gearHeading" then
+        out[1] = PROMPT.seeGear
     elseif k == "plate" then
         out = at.whole():HasMarks() and { PROMPT.marks, PROMPT.map } or { PROMPT.map }
     elseif k == "strip" then
         if at.strip.guid and at.strip.onClick then out[1] = PROMPT.person end
     elseif k == "line" then
         local line = at.line
-        if line.visit then
+        if line.itemLinks then
+            out[1] = PROMPT.choose
+        elseif line.action then
+            out[1] = { "PAD1", line.text, main = true }
+        elseif line.visit then
             local floors = ns.Dungeons.Floors(line.visit.visit.instanceID)
             out[1] = floors and PROMPT.run or PROMPT.runSheet
         elseif line.match then
@@ -781,6 +909,8 @@ function scope.legend()
         return out
     elseif k == "glimpsePrint" then
         if at.whole():HasMarks() then out[1] = PROMPT.marks end
+    elseif k == "glimpseEntry" then
+        out[1] = { "PAD1", L["Read in Your Diary"], main = true }
     elseif k == "glimpseStrip" then
         out[1] = PROMPT.add
     end

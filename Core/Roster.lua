@@ -65,8 +65,9 @@ end
 --
 -- An incomplete scan records joins and no leaves: a member whose GUID reads
 -- as secret (instanced maps, the feasibility report's B1) is not the same as
--- a member who left.
-function Roster.Update(current, complete, raid)
+-- a member who left. `observed` marks a live change relative to a readable
+-- baseline, before any join in this scan can start an adventure.
+function Roster.Update(current, complete, raid, observed)
     local roster = Stored()
 
     local joined = {}
@@ -80,8 +81,18 @@ function Roster.Update(current, complete, raid)
     -- REU-1, before Sessions sees the join: the toast's "last met" has to be
     -- the previous meeting, not the one this join is about to start. ns.Fire
     -- is synchronous, so the toast has read it by the time Sessions runs.
+    local reservations = {}
     for i = 1, #joined do
-        if ns.Diary.IsDiary(joined[i]) then ns.Fire("SD_REUNION", joined[i], "group") end
+        local guid = joined[i]
+        if ns.Diary.IsDiary(guid) then
+            local request
+            if observed then
+                request = {}
+                ns.Fire("SD_GROUP_JOIN_OBSERVED", guid, current[guid], request)
+                if request.hold then reservations[guid] = request end
+            end
+            ns.Fire("SD_REUNION", guid, "group", reservations[guid])
+        end
     end
 
     -- Sessions next, so the join rows below are stamped with the session
@@ -96,17 +107,20 @@ function Roster.Update(current, complete, raid)
         local guid = joined[i]
         local record = ns.Characters.Get(guid)
         local guild = current[guid].guild
-        ns.Interactions.Add(guid, "group_join", {
+        local row = ns.Interactions.Add(guid, "group_join", {
             theirLevel = record and record.level,
-            context = (raid or guild) and { raid = raid, guild = guild } or nil,
+            context = (raid or guild or observed) and { raid = raid, guild = guild, observed = observed or nil } or nil,
         })
+        if reservations[guid] then reservations[guid].sessionID = row and row.session end
     end
 
     if complete then
         for guid in pairs(roster.members) do
             if not current[guid] then
                 roster.members[guid] = nil
-                ns.Interactions.Add(guid, "group_leave", {})
+                ns.Interactions.Add(guid, "group_leave", { context = observed and { observed = true } or nil })
+                ns.Sessions.Departed(guid)
+                ns.Fire("SD_GROUP_LEFT", guid)
             end
         end
     end

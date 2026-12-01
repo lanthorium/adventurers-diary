@@ -8,7 +8,6 @@ local L, Fmt = ns.L, ns.Fmt
 
 local Style = ns.Style
 local FONT = Style.FONT
-local BOOK = ns.UI.Journal.BOOK
 local SettingsUI = ns.UI.Settings
 local Kit = SettingsUI.Kit
 local Number = Kit.Number
@@ -17,17 +16,17 @@ local function SizeText(bytes)
     local rows = ns.Interactions.Totals()
 
     local P = ns.Plural
-    return Fmt(L["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB on disk."],
+    return Fmt(L["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB before compression."],
         ns.Diary.Count(), P(ns.Characters.Count(), L["%d character known|%d characters known##plural"]),
-        P(ns.CountKeys(ns.db.sessions), L["%d session|%d sessions##plural"]),
+        P(ns.CountKeys(ns.history.sessions), L["%d session|%d sessions##plural"]),
         P(rows, L["%d interaction|%d interactions##plural"]),
-        P(ns.CountKeys(ns.db.sightings), L["%d sighting|%d sightings##plural"]), math.ceil(bytes / 1024))
+        P(ns.CountKeys(ns.history.sightings), L["%d sighting|%d sightings##plural"]), math.ceil(bytes / 1024))
 end
 
 -- Past ns.SIZE_WARNING: what it costs, and what to turn down. Empty below.
 local function SizeWarning(bytes)
     if bytes <= ns.SIZE_WARNING then return "" end
-    return Fmt(L["Over %d MB: a lot to read at every login and /reload. Your diary keeps its history for good, so lowering the maximum chat lines (Recording) or deleting sightings is what brings it down."],
+    return Fmt(L["Over %d MB before compression. Large diaries can take longer to load. To make yours smaller, lower the maximum chat lines in Recording or delete sightings you no longer need."],
         ns.SIZE_WARNING / (1024 * 1024))
 end
 
@@ -42,10 +41,10 @@ local DIARY_FILE = {
 -- PRV-1: said plainly, where the user will look for it.
 local function DataText()
     if ns.diaryShared then
-        return Fmt(L["The shared diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."],
+        return Fmt(L["The shared diary is stored on this computer, in %s."],
             DIARY_FILE.shared)
     end
-    return Fmt(L["This character's diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."],
+    return Fmt(L["This character's diary is stored on this computer, in %s."],
         DIARY_FILE.own)
 end
 
@@ -103,14 +102,15 @@ local function BuildMemory(pane, c)
 
     -- Its text is the mode's; the mode stays until the next load.
     page.dataHint = c:Hint(DataText())
+    c:Hint(L["Recording settings control which quest milestones you share with party members."])
 
     page.size = Style.Text(pane, FONT.small)
-    page.size:SetWidth(BOOK.RIGHT_W)
+    page.size:SetWidth(c.width)
     c:Place(page.size, 28, 0, 8)  -- two lines, whatever the numbers
 
     local ACCENT = Style.ACCENT
     page.sizeWarning = Style.Text(pane, FONT.small)
-    page.sizeWarning:SetWidth(BOOK.RIGHT_W)
+    page.sizeWarning:SetWidth(c.width)
     page.sizeWarning:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
     c:Place(page.sizeWarning, 28, 0, 8)  -- room kept, so nothing below moves
 
@@ -139,7 +139,7 @@ local function BuildMemory(pane, c)
     end)
     page.wipeAll:SetText(L["Delete everything..."])
     page.wipeAll:SetColor(ACCENT[1], ACCENT[2], ACCENT[3])
-    page.wipeAll:SetPoint("LEFT", page.wipeSightings, "RIGHT", 18, 0)
+    c:Place(page.wipeAll, 18)
 
     -- PRV-7: this character's road alone. Kept on, it begins again from
     -- here, with a prologue at today's level.
@@ -154,6 +154,17 @@ local function BuildMemory(pane, c)
     page.wipeRoute:SetText(L["Delete this character's road..."])
     page.wipeRoute:SetColor(ACCENT[1], ACCENT[2], ACCENT[3])
     c:Place(page.wipeRoute, 18, 0, 8)
+
+    page.clearPartyQuests = Style.Link(pane, FONT.body, function()
+        ns.UI.Dialog.Confirm(L["Delete received quest objective completions and hand-ins for this character? Diary wording based on those reports will be removed. This cannot be undone."], function()
+            ns.Fire("SD_CLEAR_PARTY_QUESTS")
+            ns.Print(L["Received party quest reports deleted for this character."])
+            AfterDelete()
+        end)
+    end)
+    page.clearPartyQuests:SetText(L["Delete received party quest reports…"])
+    page.clearPartyQuests:SetColor(ACCENT[1], ACCENT[2], ACCENT[3])
+    c:Place(page.clearPartyQuests, 18, 0, 8)
 end
 
 -- The size and where the diary is kept, read again with the page
@@ -161,4 +172,4 @@ end
 SettingsUI.SizeText, SettingsUI.SizeWarning, SettingsUI.DataText = SizeText, SizeWarning, DataText
 
 SettingsUI.RegisterSection("memory", { order = 50, label = L["Memory"],
-    build = BuildMemory })
+    build = BuildMemory, scroll = true })

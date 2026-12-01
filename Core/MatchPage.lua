@@ -106,45 +106,41 @@ function MatchPage.KeyOf(p)
     return key and ("n:" .. key) or nil
 end
 
--- Every row of `matches` (a character's, Matches.All), by key: { [key] =
--- { { match, side, t }, ... } } oldest first; the rows that never had a
--- GUID also by name ("n:" .. key), so a guid's count can take them in as
--- Matches.For does. Built once as a page is drawn: Meetings asked of
--- every row of an Alterac reads every saved match eighty times.
+-- Every row of `matches` (a character's, Matches.All), by resolved GUID
+-- or its anonymous name, oldest first. Built once as a page is drawn:
+-- Meetings asked of every row of an Alterac reads every saved match eighty times.
 function MatchPage.Index(matches)
-    local index = {}
+    local index = { names = ns.Matches.DiaryNames() }
     for _, m in ipairs(matches) do
+        local rows = {}
         for _, p in ipairs(ns.Matches.Players(m)) do
-            local key = MatchPage.KeyOf(p)
+            local key = ns.Matches.Resolve(p, index.names) or MatchPage.KeyOf(p)
             if key then
-                local list = index[key] or {}
-                index[key] = list
-                list[#list + 1] = { match = m, side = ns.Matches.Side(m, p), t = m.startedAt or 0 }
+                local previous = rows[key]
+                if not previous or (p.guid and not previous.guid) then rows[key] = p end
             end
+        end
+        for key, p in pairs(rows) do
+            local list = index[key] or {}
+            index[key] = list
+            list[#list + 1] = { match = m, side = ns.Matches.Side(m, p), t = m.startedAt or 0 }
         end
     end
     return index
 end
 
 -- How many matches up to and including `match` row `p` was in on `side`
--- ("against", "with", or nil for either): Matches.Meetings from the index.
--- A GUID's count takes in the rows of their name that never had one, as
--- Matches.For does, once per match.
+-- ("against", "with", or nil for either): Matches.Meetings from the index,
+-- with the same identity rules, once per match.
 function MatchPage.Count(index, p, match, side)
     local t = match and match.startedAt or math.huge
     local seen, n = {}, 0
-    local function Take(list)
-        for _, hit in ipairs(list or {}) do
-            if not seen[hit.match] and hit.t <= t and (side == nil or hit.side == side) then
-                seen[hit.match] = true
-                n = n + 1
-            end
+    local key = ns.Matches.Resolve(p, index.names) or MatchPage.KeyOf(p)
+    for _, hit in ipairs(index[key] or {}) do
+        if not seen[hit.match] and hit.t <= t and (side == nil or hit.side == side) then
+            seen[hit.match] = true
+            n = n + 1
         end
-    end
-    Take(index[MatchPage.KeyOf(p) or ""])
-    if p.guid then
-        local key = ns.Matches.Key(p.name)
-        if key then Take(index["n:" .. key]) end
     end
     return n
 end

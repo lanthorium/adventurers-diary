@@ -103,8 +103,8 @@ Eq(Text.RunBosses(4, 7, false), "4 out of 7 bosses slain", "the boss strip")
 Eq(Text.RunBosses(0, 6, false), "0 out of 6 bosses slain", "no kills, no special words")
 Eq(Text.RunBosses(6, 6, true), "Full run", "a full run")
 Eq(Text.RunMore(11), "and eleven more", "the slip")
-Eq(Text.RunFell(1) .. "|" .. Text.RunFell(2) .. "|" .. Text.RunFell(6), "we fell once|we fell twice|we fell six times",
-    "how often we fell")
+Eq(Text.RunFell(1) .. "|" .. Text.RunFell(2) .. "|" .. Text.RunFell(6), "1 party death|2 party deaths|6 party deaths",
+    "the tally counts individual deaths rather than claiming the whole party fell")
 Eq(Text.RunFallen({ "you twice", "Brom", "Zuri", "Grimble", "Oswin" }, function(w) return #w <= 34 end),
     "you twice, Brom, and three others", "names while they fit, the rest counted")
 Eq(Text.RunFallen({ "you twice", "Brom", "Zuri" }, function(w) return #w <= 34 end),
@@ -573,3 +573,53 @@ for _, m in ipairs(RFK.members) do
 end
 for i = #RFK.members, raidBase + 1, -1 do RFK.members[i] = nil end
 RFK.members[#RFK.members] = nil -- the nameless one
+
+--------------------------------------------------------------------------
+
+Section("recorded outcomes on a run with setbacks")
+
+local start = mock.now - 60
+local failed = { id = 730, name = "Rootwarden", start = start + 1, stop = start + 10, outcome = "failure" }
+local retry = { id = 730, name = failed.name, start = start + 15, stop = start + 20, outcome = "success" }
+local setback = { id = 731, name = "Briarheart", start = start + 25, stop = start + 35, outcome = "failure" }
+local secretResult = { id = 731, name = setback.name, start = start + 40, stop = start + 50, outcome = "success", secret = true }
+local recorded = { startedAt = start, endedAt = mock.now, pulls = { setback, secretResult, retry, failed } }
+local points = Text.RunTurningPoints(recorded)
+Eq(#points, 2, "a retry and the later encounter tell two distinct outcomes")
+Eq(points[1].pull, retry, "completion time orders the mixed history")
+Eq(points[1].failures[1], failed, "a retry keeps the earlier outcome it describes")
+Eq(points[1].text, "An earlier attempt against Rootwarden failed. This time the encounter ended in victory.",
+    "a known reset does not describe a group wipe")
+Eq(points[2].pull, setback, "the later defeat stays separate")
+Check(points[2].text:find("I have no note of beating Briarheart on that visit.", 1, true),
+    "an unread outcome after a definite setback leaves the ending open")
+
+retry.start = failed.stop - 1
+points = Text.RunTurningPoints(recorded)
+Eq(#points, 3, "overlapping results cannot be linked as a retry")
+Eq(points[1].pull, failed, "the earlier failure still has its own line")
+Eq(points[2].text, "The encounter with Rootwarden ended in victory.", "the recorded victory still stands")
+retry.start = failed.stop + 1
+retry.id = 732
+points = Text.RunTurningPoints(recorded)
+Eq(#points, 3, "the same name alone cannot join two encounters")
+local overlapping = { id = failed.id, name = failed.name, start = failed.stop - 3, stop = failed.stop + 2,
+    outcome = "failure" }
+points = Text.RunTurningPoints({ pulls = { failed, overlapping } })
+Eq(#points, 1, "overlapping failure records do not establish two attempts")
+Eq(points[1].text, "One attempt against Rootwarden ended in defeat.", "the solo-compatible defeat remains readable")
+
+RFK.bossesKilled, RFK.inferred, RFK.pulls = {}, nil, {
+    { id = 734, name = "The Burrow Keeper", start = RFK.startedAt + 1, stop = RFK.startedAt + 2, outcome = "failure" },
+}
+Check(ns.JourneyRecap.RunWorthy(RFK), "a named failure keeps a zero-boss run page")
+Check(YD.OpenRun(RFK.id, page.open), "the named failed attempt opens from the diary")
+local account
+for _, row in ipairs(page.items) do
+    if row.text and row.text:find("One attempt against The Burrow Keeper ended in defeat.", 1, true) then
+        account = row.text
+        break
+    end
+end
+Check(account, "the open zero-boss run shows the recorded attempt")
+Check(not account:find("wiped", 1, true), "the page does not claim the party died")

@@ -1,13 +1,11 @@
 -- Level-ups (others'): someone seen at a higher level than last time, a
--- row on them ("Tester is now level 16"). A feature in a folder of its own
--- (.claude/skills/new-feature/folder.md), and a People row
--- and nothing else, as Chat and Trade are: no route list, no moment on the
--- plates, no mark, no margin note, no caption words. Not the user's own
--- levels: those are the route's (Your Diary's level pins, the sessions'
--- levelEnd), and stay core.
+-- row on them ("Tester is now level 16"). The row also supplies party-level
+-- evidence for the Together Diary. The user's own level capture stays in
+-- the route and sessions; the Together Diary reads its witnessed milestones here.
 --
 --   Kind.lua     what a level-up is to the diary: its row kind, its words
 --                and icon on the timeline
+--   Text.lua     level milestones in the Together Diary, including shared rises
 --   Capture.lua  a rise in level heard from the character store
 --                (SD_LEVEL_ROSE), and who is worth a row
 --   Dev.lua      its part of /sd testdata: Tester's level-ups, 18 to 22
@@ -57,6 +55,12 @@ ns.LevelUps = LevelUps
 
 ns.Rows.Register("level_up", { observed = true, climb = true,
     moment = function() return true end,
+    recollection = function(row)
+        local context = row.context
+        if context and context.partyLevel == true and type(context.level) == "number" then
+            return Fmt(L["I was nearby when they reached level %d."], context.level), "level"
+        end
+    end,
     text = function(row, guid)
         local first = guid and ns.Characters.Name(guid)
         local level = tostring(row.context and row.context.level or "?")

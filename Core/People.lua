@@ -69,7 +69,7 @@ local STORES = { "diary", "sessions", "interactions", "characters" }
 local function Fresh()
     if builtFrom.version ~= ns.dataVersion then return false end
     for i = 1, #STORES do
-        if builtFrom[STORES[i]] ~= ns.db[STORES[i]] then return false end
+        if builtFrom[STORES[i]] ~= ns.history[STORES[i]] then return false end
     end
     return true
 end
@@ -79,7 +79,7 @@ local function Current()
     if Fresh() then return end
     index, single = nil, {}
     builtFrom.version = ns.dataVersion
-    for i = 1, #STORES do builtFrom[STORES[i]] = ns.db[STORES[i]] end
+    for i = 1, #STORES do builtFrom[STORES[i]] = ns.history[STORES[i]] end
 end
 
 -- How many times the full index was built, for the smoke tests: opening
@@ -92,7 +92,6 @@ end
 -- `zone` is where the meeting ended, for "where you last met" (REU-1);
 -- `firstZone` where it began, for "where you first met" (the profile).
 local function Meet(s, from, to, level, zone, firstZone)
-    s.timesMet = s.timesMet + 1
     if not s.firstMet or from < s.firstMet then s.firstMet, s.firstZone = from, firstZone or zone end
     if not s.lastMet or to > s.lastMet then s.lastMet, s.lastZone = to, zone end
 
@@ -109,27 +108,33 @@ local function AddZone(s, zone)
     end
 end
 
--- Everything search matches against, lowercased once: every name on record
--- (DIA-9 keeps the old ones findable), tags, relationship, note.
-local function Haystack(record, entry)
-    local parts = {}
+-- The People results and the note's link picker share the original profile
+-- fields, including former names and both spellings of a translated tag.
+function People.ProfileFields(record, entry, field)
     if record then
-        for i = 1, #record.names do
-            parts[#parts + 1] = ns.JoinName(record.names[i].first, record.names[i].surname)
+        for i = #record.names, 1, -1 do
+            local name = record.names[i]
+            field(ns.JoinName(name.first, name.surname))
         end
     end
-    for i = 1, #entry.tags do
-        parts[#parts + 1] = entry.tags[i]
-        parts[#parts + 1] = ns.Diary.TagLabel(entry.tags[i])
+    if entry then
+        for _, tag in ipairs(entry.tags) do
+            local label = ns.Diary.TagLabel(tag)
+            field(label)
+            if tag ~= label then field(tag, label) end
+        end
+        field(entry.relationship)
+        field(entry.note)
     end
-    parts[#parts + 1] = entry.relationship
-    parts[#parts + 1] = entry.note
-    return table.concat(parts, "\n"):lower()
 end
 
 local function NewStats(guid, entry)
     local record = ns.Characters.Get(guid)
     local name = ns.Characters.FullName(guid) or guid
+    local profile = {}
+    if entry then
+        People.ProfileFields(record, entry, function(value) profile[#profile + 1] = value end)
+    end
     return {
         guid = guid,
         entry = entry,
@@ -144,7 +149,7 @@ local function NewStats(guid, entry)
         seconds = 0,
         zones = {},
         zoneList = {},
-        haystack = Haystack(record, entry),
+        haystack = entry and table.concat(profile, "\n"):lower(),
     }
 end
 
@@ -152,39 +157,40 @@ end
 -- the session's for a participant from before those were kept.
 local function AddSession(s, session, p)
     local zones = p.zones or session.zones
+    s.timesMet = s.timesMet + 1
     Meet(s, p.since, p.last, p.levelStart, zones[#zones], zones[1])
     s.seconds = s.seconds + p.seconds
     for i = 1, #zones do AddZone(s, zones[i]) end
+    if session.source == "group" then
+        s.groupSessions = s.groupSessions or {}
+        s.groupSessions[#s.groupSessions + 1] = session
+    end
 end
 
 -- The rows not already counted by a session, and the fallback level.
 local function Finish(s)
     local rows = ns.Interactions.For(s.guid)
     if rows then
+        local joins = ns.Sessions.BufferedJoins(s.guid, s.groupSessions, rows)
         for i = 1, #rows do
             local row = rows[i]
             if not row.session and Rows.Get(row.type).meeting then
+                if not joins[row] then s.timesMet = s.timesMet + 1 end
                 Meet(s, row.time, row.time, row.theirLevel, row.zone)
                 AddZone(s, row.zone)
             end
         end
     end
+    s.groupSessions = nil
 
-    if not s.levelThen then
+    if not s.levelThen and s.entry then
         s.levelThen = s.entry.addedContext and s.entry.addedContext.theirLevel
     end
     return s
 end
 
-local function Build()
-    builds = builds + 1
-    local stats = {}
-
-    for guid, entry in ns.Diary.Each() do
-        stats[guid] = NewStats(guid, entry)
-    end
-
-    for _, session in pairs(ns.db.sessions) do
+local function FillStats(stats)
+    for _, session in pairs(ns.history.sessions) do
         for guid, p in pairs(session.participants) do
             local s = stats[guid]
             if s then AddSession(s, session, p) end
@@ -193,6 +199,13 @@ local function Build()
 
     for _, s in pairs(stats) do Finish(s) end
     return stats
+end
+
+local function Build()
+    builds = builds + 1
+    local stats = {}
+    for guid, entry in ns.Diary.Each() do stats[guid] = NewStats(guid, entry) end
+    return FillStats(stats)
 end
 
 local function BuildOne(guid)
@@ -231,7 +244,7 @@ end
 
 -- What the filter menus can offer, from the data rather than from a list
 -- that could name a tag nobody has.
-function People.Facets()
+function People.Facets(search)
     local seen = { tags = {}, relationships = {}, factions = {}, zones = {} }
     local facets = { tags = {}, relationships = {}, factions = {}, zones = {} }
 
@@ -242,11 +255,15 @@ function People.Facets()
         end
     end
 
-    for _, s in pairs(People.Index()) do
-        for i = 1, #s.entry.tags do Add("tags", s.entry.tags[i]) end
-        Add("relationships", s.entry.relationship)
+    local source = search and search:find("%S") and People.Query({ search = search }) or People.Index()
+    for _, s in pairs(source) do
+        if s.entry then
+            for i = 1, #s.entry.tags do Add("tags", s.entry.tags[i]) end
+            Add("relationships", s.entry.relationship)
+        end
         Add("factions", s.faction)
         for i = 1, #s.zoneList do Add("zones", s.zoneList[i]) end
+        if s.match then Add("zones", s.match.zone) end
     end
 
     for _, list in pairs(facets) do table.sort(list) end
@@ -260,16 +277,14 @@ local function HasTag(entry, tag)
     return false
 end
 
-local function Matches(s, q, now)
-    if q.search and q.search ~= "" and not s.haystack:find(q.search:lower(), 1, true) then
-        return false
-    end
-    if q.tag and not HasTag(s.entry, q.tag) then return false end
-    if q.relationship and s.entry.relationship ~= q.relationship then return false end
+local function Matches(s, q, now, match)
+    if q.tag and not (s.entry and HasTag(s.entry, q.tag)) then return false end
+    if q.relationship and not (s.entry and s.entry.relationship == q.relationship) then return false end
     if q.faction and s.faction ~= q.faction then return false end
-    if q.zone and not s.zones[q.zone] then return false end
-    if q.withinDays and not (s.lastMet and s.lastMet >= now - q.withinDays * DAY) then
-        return false
+    if q.zone and not (s.zones[q.zone] or (match and match.zone == q.zone)) then return false end
+    if q.withinDays then
+        local cutoff = now - q.withinDays * DAY
+        if not ((s.lastMet and s.lastMet >= cutoff) or (match and match.time and match.time >= cutoff)) then return false end
     end
     return true
 end
@@ -293,8 +308,31 @@ function People.Query(q)
     local now = ns.Now()
     local list = {}
 
-    for _, s in pairs(People.Index()) do
-        if Matches(s, q, now) then list[#list + 1] = s end
+    local index = People.Index()
+    if q.search and q.search:find("%S") then
+        local hits = People.Search(q.search)
+        local pencil = {}
+        for guid in pairs(hits) do
+            if not index[guid] then pencil[guid] = NewStats(guid, nil) end
+        end
+        if next(pencil) then FillStats(pencil) end
+        for guid, match in pairs(hits) do
+            local s = index[guid] or pencil[guid]
+            if Matches(s, q, now, match) then
+                -- A query owns its reason; never attach one to cached profile stats.
+                local result = {}
+                for k, v in pairs(s) do result[k] = v end
+                result.match = match
+                if match.time and (not result.lastMet or match.time > result.lastMet) then
+                    result.lastMet = match.time
+                end
+                list[#list + 1] = result
+            end
+        end
+    else
+        for _, s in pairs(index) do
+            if Matches(s, q, now) then list[#list + 1] = s end
+        end
     end
 
     local key = COMPARE[q.sort or "lastMet"]
@@ -315,7 +353,7 @@ end
 -- parcel's note (UI/Windows/Intro/Torn.lua) say it.
 function People.PencilledCount()
     local seen, n = {}, 0
-    for _, store in ipairs({ ns.db.interactions, ns.db.sightings }) do
+    for _, store in ipairs({ ns.history.interactions, ns.history.sightings }) do
         for guid in pairs(store) do
             if not seen[guid] and guid ~= ns.ownGUID and not ns.Diary.IsDiary(guid) then
                 seen[guid] = true

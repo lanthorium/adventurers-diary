@@ -1,10 +1,10 @@
-# Social Diary
+# Adventurer’s Diary
 
 A World of Warcraft addon that remembers the people you meet in the open world.
 
 You group with a stranger for an hour in the Barrens, trade a few potions with
 someone in Redridge, get killed twice by the same rogue in Hillsbrad. A week
-later you meet one of them again and can't place the name. Social Diary writes
+later you meet one of them again and can't place the name. Adventurer’s Diary writes
 these meetings down for you: who you grouped with, traded with, whispered,
 fought beside or against, who killed you, who you saw along the road, and when
 you met again.
@@ -16,13 +16,12 @@ profession caps. All of it is written into a paper journal automatically.
 <!-- screenshot: journal spread -->
 
 Made for **WoW Forever** (currently in beta): classic-era content on the
-retail addon API. Current version: 1.5.0.
+retail addon API.
 
 ## Install
 
-Install the Addon like you do with any oter WoW Addon: Put it in your game's `Interface/AddOns` folder.
-
-Download a release rather than the repository itself.
+Download the latest [release](https://github.com/lanthorium/adventurers-diary/releases) and put both `social_diary` and `social_diary_archive` in your game's `Interface/AddOns` folder.
+The archive loads when older history is requested. Include its account and per-character SavedVariables with your diary backups.
 
 ## Getting started
 
@@ -39,9 +38,17 @@ this in _Settings_). Anyone you add is _inked in_ and stays for good.
 _Settings_ → _Interface_ → _Keybinds & Shortcuts_ has keys for the journal and
 for _Remember this_, and macros you can drag onto an action bar.
 
+### Sighting maps
+
+The People journal's _Where you saw them_ sheet offers Ivory Reserves,
+Painted Blocks and Finished Map in _Settings_ → _Interface_ → _Cartography_.
+The style choice applies to every character. Automatic uses Painted Blocks
+with approved precinct artwork and Ivory Reserves elsewhere. Painted Blocks
+uses the diary's recorded map cells on maps without approved precincts.
+
 ## Questie (optional)
 
-Social Diary works on its own. If [Questie](https://github.com/Questie) and
+Adventurer’s Diary works on its own. If [Questie](https://github.com/Questie) and
 QuestieDB are installed, the diary reads their data as well:
 
 - creatures are written down by their real names;
@@ -51,20 +58,29 @@ QuestieDB are installed, the diary reads their data as well:
 
 ## Privacy
 
-All data stays on your computer.
+Your diary is stored on your computer. By default, Adventurer’s Diary can send your
+quest ID and hand-in time through WoW to current party members who also have
+hand-in sharing enabled. Hand-ins can be exchanged with route recording off.
+When recording your route outdoors, a report can include the map for a visible
+companion so the diary can link the hand-ins to an outing. Disable **Share quest
+hand-ins with party members** in **Settings → Recording** to stop sending and
+receiving on all characters. **Settings → Memory** can delete hand-ins already
+received by the current character. Deleting them affects this computer's diary.
 
 ## Contributing
 
-Bug reports and ideas are welcome in
-[Issues](https://github.com/social-diary/social_diary/issues). Questions go to
-[Discussions](https://github.com/social-diary/social_diary/discussions). If you
-would like to change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
+Report a bug or suggest an idea in [Issues](https://github.com/lanthorium/adventurers-diary/issues).
+To contribute code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
+
+Adventurer’s Diary builds on [Social Diary](https://github.com/social-diary/social_diary).
 
 - **Neuton Italic** font: Copyright 2010 The Neuton Project Authors, licensed
   under the SIL Open Font License 1.1. It ships unmodified in `Fonts/`, with
   the licence in `Fonts/OFL.txt`.
+- **Alegreya** Medium and Medium Italic by Juan Pablo del Peral for Huerta
+  Tipográfica ship unmodified from version 2.008. [Upstream release](https://github.com/huertatipografica/Alegreya/releases/tag/v2.008) · [SIL Open Font License 1.1](Fonts/Alegreya-OFL.txt)
 - **Goodmountain** font by Hermann S Designs
   ([github.com/Hermann-S-Designs/Goodmountain](https://github.com/Hermann-S-Designs/Goodmountain)):
   all rights retained by Hermann S Designs, shared under their end-user
@@ -84,18 +100,17 @@ would like to change the code, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 - Releases are packaged with the
   [BigWigs packager](https://github.com/BigWigsMods/packager).
 
-World of Warcraft and Blizzard are trademarks of Blizzard Entertainment. Social
-
-Diary is an unofficial fan project, not affiliated with or endorsed by
-Blizzard.
+World of Warcraft and Blizzard are trademarks of Blizzard Entertainment.
+Adventurer’s Diary is an unofficial fan project.
 
 ## Licence
 
-Social Diary is released under the
+Adventurer’s Diary is released under the
 [GNU General Public License v3.0 or later](LICENSE), since it includes code
 and data from Dungeon Crawler Forever. Releases up to 1.7.0 were under the
-MIT License and stay so. The Neuton font is under the
-[SIL Open Font License 1.1](Fonts/OFL.txt). The Goodmountain font is not
+MIT License and stay so. [Neuton](Fonts/OFL.txt) and
+[Alegreya](Fonts/Alegreya-OFL.txt) are under the SIL Open Font
+License 1.1. The Goodmountain font is not
 covered by the GPL: it stays under its
 [own licence](Fonts/Goodmountain-LICENSE.txt), which allows sharing it
 unmodified with that licence but not changing, renaming or selling it.

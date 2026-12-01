@@ -1,0 +1,290 @@
+local T = ...
+local mock, Check, Eq, Section = T.mock, T.Check, T.Eq, T.Section
+
+_G.LOOT_ITEM_SELF = "You receive loot: %s."
+_G.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
+local ns = T.Boot()
+mock.fire("PLAYER_ENTERING_WORLD")
+mock.RunTimers()
+local journey = ns.Journey.Mine()
+local fishID, fish = 6289, "|cffffffff|Hitem:6289::::::::|h[Raw Longjaw Mud Snapper]|h|r"
+local bobber = "GameObject-0-1-1412-9-35591-000000001"
+local serial = 0
+mock.subZone = "Stonewater Pier"
+
+local function Cast(log, source, count)
+    serial = serial + 1
+    local id = "Cast-fishing-" .. serial
+    mock.fire("UNIT_SPELLCAST_CHANNEL_START", "player", id, 7620)
+    if log then log:Fire("TFL_FISHING_CAST", serial, mock.now, id) end
+    mock.fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", id, 7620)
+    mock.loot = { { link = fish, sources = { source or bobber, count or 1 } } }
+    mock.fire("LOOT_READY", true)
+    mock.fire("LOOT_OPENED", true, false)
+end
+
+local function Loot(count)
+    mock.fire("LOOT_SLOT_CLEARED", 1)
+    mock.fire("LOOT_CLOSED")
+    mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. fish .. (count and ("x" .. count) or "") .. ".")
+end
+
+local function Step(seconds)
+    mock.now = mock.now + seconds
+    mock.RunTimers()
+end
+
+local function Read(records, from, to)
+    local outing = { kind = "day", at = from, from = from, to = to, seconds = to - from, workmanship = records,
+        stops = {}, fights = {}, people = {} }
+    local text = ns.UI.JourneyText
+    local plan = text.PlanOuting(outing, journey)
+    return table.concat(text.OutingStory(outing, to, nil, plan).lines, "\n")
+end
+
+Section("optional bridge and live personal bests")
+Cast()
+Loot()
+local list = ns.Workmanship.List(journey)
+Eq(#list, 1, "native fishing works with The Fishing Log absent")
+local oldCatch = list[1]
+local listeners = {}
+local log = { me = "Test Angler", db = {}, cdb = { profile = { journal = { [fishID] = { b = 20 } } } } }
+function log:On(event, fn)
+    local listForEvent = listeners[event] or {}
+    listeners[event] = listForEvent
+    listForEvent[#listForEvent + 1] = fn
+end
+function log:Fire(event, ...)
+    for _, fn in ipairs(listeners[event] or {}) do fn(self, ...) end
+end
+function log:IsMe(name) return name == self.me end
+_G.TheFishingLog = log
+mock.fire("ADDON_LOADED", "TheFishingLog")
+mock.fire("ADDON_LOADED", "TheFishingLog")
+
+local function Catch(overrides)
+    local catch = { itemID = fishID, castSerial = serial, at = mock.now, spot = { key = "pier" },
+        best = true, weight = 22, wasBest = 20, test = false }
+    for key, value in pairs(overrides or {}) do catch[key] = value end
+    log:Fire("TFL_CATCH", catch)
+end
+
+local function Has(words, phrase, reason) Check(words:find(phrase, 1, true) ~= nil, reason .. " | " .. words) end
+local function Lacks(words, phrase, reason) Check(not words:find(phrase, 1, true), reason .. " | " .. words) end
+
+Eq(#list, 1, "loading the bridge never imports fishing history")
+Lacks(Read({ oldCatch }, oldCatch.t, oldCatch.t + 1), "my best", "past catches receive no inferred record")
+Step(930)
+Cast(log, nil, 2)
+Catch()
+Catch()
+Loot(2)
+Eq(#list, 2, "multiple Fishing Log awards never add a separate catch")
+local first = list[2]
+Eq(first.quantity, 2, "the native stack receipt alone sets quantity")
+Has(Read({ first }, first.t, first.t + 1), "my best Raw Longjaw Mud Snapper", "a live best enriches the existing outing")
+Eq(#(listeners.TFL_CATCH or {}), 1, "late loading registers a single listener")
+
+Step(930)
+Cast(log)
+Loot()
+local after = list[3]
+Catch({ castSerial = serial - 1 })
+Catch({ itemID = 6291 })
+Catch({ test = true })
+Lacks(Read({ after }, after.t, after.t + 1), "my best", "stale, mismatched and test callbacks do not claim a best")
+Catch()
+Has(Read({ after }, after.t, after.t + 1), "my best Raw Longjaw Mud Snapper", "a late callback updates the same catch")
+Eq(after.quantity, 1, "a late award leaves the native catch count alone")
+
+Step(930)
+Cast(log, "Creature-0-1-1412-9-35591-000000001")
+Catch()
+Loot()
+Eq(#list, 3, "a callback cannot turn non-fishing loot into an outing")
+Step(930)
+Cast(log)
+Loot()
+local unawarded = list[4]
+Lacks(Read({ unawarded }, unawarded.t, unawarded.t + 1), "my best", "an unmatched award does not drift to the next cast")
+
+Section("contests attach to a credited native catch")
+local function StartMatch()
+    local player = { count = 0, seq = 0, lastT = 0 }
+    local match = { spot = "pier", startsAt = mock.now, endsAt = mock.now + 60, seq = 0,
+        players = { [log.me] = player } }
+    log.current = match
+    return match, player
+end
+
+local function Credit(match, player)
+    match.seq = match.seq + 1
+    player.seq, player.count, player.lastT = match.seq, player.count + 1, mock.now
+end
+
+local function Finish(match, player, myScore, otherScore)
+    match.finished = true
+    local mine = { name = log.me, p = player, score = myScore, place = myScore >= otherScore and 1 or 2 }
+    local other = { name = "River Friend", p = { count = otherScore > 0 and 1 or 0 },
+        score = otherScore, place = otherScore >= myScore and 1 or 2 }
+    local standings = myScore >= otherScore and { mine, other } or { other, mine }
+    log:Fire("TFL_MATCH_FINISHED", match, standings)
+end
+
+Step(930)
+local match, player = StartMatch()
+Cast(log)
+Credit(match, player)
+Finish(match, player, 1, 0)
+Catch({ best = false })
+Loot()
+local uncontested = list[5]
+Lacks(Read({ uncontested }, uncontested.t, uncontested.t + 1), "fishing contest", "a walkover carries no placement")
+
+Step(930)
+match, player = StartMatch()
+Cast(log)
+Credit(match, player)
+Finish(match, player, 20, 10)
+Catch()
+Loot()
+local winner = list[6]
+local winning = Read({ winner }, winner.t, winner.t + 1)
+Has(winning, "I won the fishing contest", "a contest that finishes during the last catch uses its native receipt")
+Lacks(winning, "my best", "the result leads when the same catch also improved the personal best")
+Eq(winner.quantity, 1, "the result never creates a second catch")
+Finish(match, player, 5, 10)
+Eq(Read({ winner }, winner.t, winner.t + 1), winning, "the same contest callback cannot replace the result")
+
+Step(930)
+match, player = StartMatch()
+Cast(log)
+Credit(match, player)
+Catch({ best = false })
+Loot()
+local placed = list[7]
+Step(60)
+Finish(match, player, 5, 10)
+Has(Read({ placed }, placed.t, placed.t + 1), "I came second in the fishing contest",
+    "a later result updates the outing that supplied the credited catch")
+Eq(#list, 7, "finishing after fishing never creates a second outing")
+
+
+Section("results stay with confirmed receipts despite incomplete fishing evidence")
+Step(930)
+match, player = StartMatch()
+Cast(log)
+Credit(match, player)
+Catch({ best = false })
+Loot()
+local supported = list[8]
+Step(10)
+Cast(log, "Creature-0-1-1412-9-35591-000000001")
+Credit(match, player)
+Catch({ best = false })
+Loot()
+Finish(match, player, 20, 10)
+Step(3)
+Has(Read({ supported }, supported.t, supported.t + 1), "I won the fishing contest",
+    "an earlier credited receipt anchors the result when the final catch has no native receipt")
+Eq(#list, 8, "a result with partial coverage creates no catch")
+
+Step(930)
+match, player = StartMatch()
+Cast(log)
+Credit(match, player)
+local scoredAt = mock.now
+Step(1)
+Finish(match, player, 20, 10)
+Catch({ at = scoredAt, best = false })
+Loot()
+local rollover = list[9]
+Has(Read({ rollover }, rollover.t, rollover.t + 1), "I won the fishing contest",
+    "a server-second change during finishing still links the scored catch")
+
+Step(930)
+match, player = StartMatch()
+Cast(log)
+Credit(match, player)
+Catch({ test = true })
+Step(10)
+Cast(log)
+Credit(match, player)
+Catch({ best = false })
+Loot()
+Finish(match, player, 30, 10)
+local tainted = list[10]
+Lacks(Read({ tainted }, tainted.t, tainted.t + 1), "fishing contest", "a simulated catch cannot help earn a result")
+
+Has(Read({ after, winner }, after.t, winner.t + 1), "I won the fishing contest",
+    "an outing with multiple eligible catches leads with its confirmed result")
+Lacks(Read({ after, winner }, after.t, winner.t + 1), "my best",
+    "one Fishing Log highlight carries the outing")
+
+
+
+Section("manual pickup, overnight visits and team results")
+Step(930)
+Cast(log)
+Catch()
+Step(10)
+Loot()
+local delayed = list[#list]
+Has(Read({ delayed }, delayed.t, delayed.t + 1), "my best Raw Longjaw Mud Snapper",
+    "taking a fish several seconds after opening the same bobber still keeps its best")
+
+local midnight = ns.DayStart(mock.now + ns.DAY)
+Step(midnight - mock.now - 1)
+Cast(log)
+Loot()
+local beforeMidnight = list[#list]
+Step(2)
+Cast(log)
+Catch()
+Loot()
+local afterMidnight = list[#list]
+Check(beforeMidnight ~= afterMidnight and beforeMidnight.quantity == 1 and afterMidnight.quantity == 1,
+    "a batch of the same species cannot move a record back to yesterday")
+Has(Read({ afterMidnight }, midnight, midnight + 10), "my best Raw Longjaw Mud Snapper",
+    "the best belongs to the day it was caught")
+
+Step(930)
+match, player = StartMatch()
+match.team, player.team = true, "The Pier"
+function log:TeamStandings()
+    return { { name = "The Pier", p = { count = 2 }, score = 20, place = 1 },
+        { name = "The Far Bank", p = { count = 3 }, score = 15, place = 2 } }
+end
+Cast(log)
+Credit(match, player)
+Catch({ best = false })
+Loot()
+Finish(match, player, 5, 15)
+local team = list[#list]
+Has(Read({ team }, team.t, team.t + 1), "My team won the fishing contest",
+    "a team result follows the team standings even if the individual score was lower")
+
+Section("Copy uses the same fishing result as the journal")
+ns.UI.ShowJournal(nil, "journey")
+ns.UI.RefreshJourneyPage(false)
+Check(ns.UI.YourDiary.OpenOutingAt(winner.t), "the fishing result has an existing outing to open")
+local page = ns.UI.JourneyPage()
+local copy = ns.UI.YourDiary.OutingCopyItem(page, page.recap.entries[page.open])
+Check(copy, "the selected outing offers its native copy action")
+local show = StaticPopup_Show
+StaticPopup_Show = function(...)
+    local dialog = show(...)
+    dialog.EditBox = {
+        SetMultiLine = function() end,
+        SetText = function(self, text) self.text = text end,
+        SetFocus = function() end,
+        HighlightText = function() end,
+    }
+    return dialog
+end
+copy.action()
+local copied = mock.popups[#mock.popups].EditBox.text
+Has(copied, "I won the fishing contest", "copy includes the journal's confirmed result")
+local _, copies = copied:gsub("I won the fishing contest", "")
+Eq(copies, 1, "copy tells the result once")

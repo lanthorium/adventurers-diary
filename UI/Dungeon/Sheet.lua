@@ -199,16 +199,18 @@ local function Placer(view, K)
         route = Inks("ARTWORK", 1),
         tether = Inks("ARTWORK", 2),
         halo = Inks("OVERLAY", 0),
+        badge = Inks("OVERLAY", 0),
         crossHalo = Inks("OVERLAY", 1),
         ink = Inks("OVERLAY", 2),
         fill = Inks("OVERLAY", 3),
         cross = Inks("OVERLAY", 4),
+        glyph = Inks("OVERLAY", 5),
         medal = ns.UI.Pool.New(function() return Style.BossMedallion(medals, DungeonPage.MEDAL.kill) end),
         sketch = ns.UI.Pool.New(function() return Style.BossMedallion(medals, DungeonPage.MEDAL.standing) end),
         numberHalo = Inks("ARTWORK", 0, labels),
         number = ns.UI.Pool.New(function()
             local text = labels:CreateFontString(nil, "OVERLAY")
-            text:SetFont(Style.FRIZ, DungeonPage.KILL.number.size, "")
+            text:SetFontObject(Style.FontAt(Style.FRIZ, DungeonPage.KILL.number.size))
             local I = Style.INK_STRONG
             text:SetTextColor(I[1], I[2], I[3], 1)
             text:SetShadowOffset(0, 0)
@@ -225,7 +227,7 @@ local function Placer(view, K)
         scribble = Inks("OVERLAY", 4),
         scrawl = ns.UI.Pool.New(function()
             local text = labels:CreateFontString(nil, "OVERLAY")
-            text:SetFont(Style.NEUTON_ITALIC, DungeonPage.LEVEL.text.size, "")
+            text:SetFontObject(Style.FontAt(Style.NEUTON_ITALIC, DungeonPage.LEVEL.text.size))
             local C = DungeonPage.CHALK.colour
             text:SetTextColor(C[1], C[2], C[3], 1)
             text:SetShadowColor(Style.INK[1], Style.INK[2], Style.INK[3], 0.8)
@@ -266,6 +268,27 @@ local function Placer(view, K)
 
     function P.Lozenge(pool, x, y, size, c, a)
         return P.Rect(pool, x - size / 2, y - size / 2, size, size, c, a, math.pi / 4)
+    end
+
+    function P.Icon(pool, key, x, y, size, c, alpha)
+        local texture = pool:Next()
+        local light = K.Light(x, y)
+        local r, g, b = light, light, light
+        if c then r, g, b = c[1] * light, c[2] * light, c[3] * light end
+        if not Style.MapIcon(texture, key, r, g, b, alpha or 1) then
+            texture:Hide()
+            pool.used = pool.used - 1
+            return false
+        end
+        K.Place(texture, x - size / 2, y - size / 2, size, size)
+        return true
+    end
+
+    function P.Badge(pool, x, y, size, selected)
+        local texture = pool:Next()
+        local native = Style.MapPin(texture, selected)
+        K.Place(texture, x - size / 2, y - size / 2, size, size)
+        return native
     end
 
     -- A texture turned to the stroke (on the screen y runs up). None where

@@ -87,13 +87,12 @@ ns.UI.ItemBox = ItemBox
 -- its shadow `shadow` = { dx, dy, alpha }; where the name will not go
 -- beside it, it stands over the name, `stack` px above it. NAME: at most
 -- `lines` lines,
--- in `fonts` in turn (Friz 13, then Friz 11; FONT's names, each with its
--- line's height).
+-- Try the larger font beside and above the icon before the compact size.
 local BOX = { pad = { 5, 4, 7, 4 }, ground = { 0.975, 0.95, 0.865 }, rule = 0.62, hot = 0.92,
     weight = { 0.8, 0.8, 0.30 } }
 local ICON = { size = 22, narrow = 18, below = 140, gap = 5, stack = 4, crop = 0.07, edge = 1,
     shadow = { 1, 1, 0.30 } }
-local NAME = { lines = 3, fonts = { { "strong", 15 }, { "small", 13 } } }
+local NAME = { lines = 3, fonts = { { "reading", 16 }, { "card", 15 } } }
 -- LEAD, what the item took the place of, before its icon: the old icon
 -- `icon` px (edged ICON.edge px in ink, at `alpha`: dimmed, the paper
 -- through it), `gap` px to the arrow, the arrow `arrow` px long, `after`
@@ -257,45 +256,20 @@ function ItemBox.New(card, parent)
     -- Put away under the mouse: lying quiet when it comes back.
     card:HookScript("OnHide", function() box.hot = false end)
 
-    -- `text` broken into lines no wider than `room` in `font`.
-    local function Wrap(text, room, font)
-        local probe = box.measure
+    -- Measure at the same font and width used to draw the label.
+    local function Name(name, room, variant, keepWords)
+        if room <= 0 then return end
+        local probe, font = box.measure, Style.FONT[variant[1]]
         probe:SetFontObject(font)
-        local lines, line = {}, ""
-        for word in (text or ""):gmatch("%S+") do
-            local try = line == "" and word or (line .. " " .. word)
-            probe:SetText(try)
-            if line ~= "" and Width(probe) > room then
-                lines[#lines + 1] = line
-                line = word
-            else
-                line = try
-            end
+        local lines = Style.WrapLines(probe, name, room, keepWords)
+        if #lines > NAME.lines then return end
+        local widest, lineHeight = 0, variant[2]
+        for _, line in ipairs(lines) do
+            probe:SetText(line)
+            widest = math.max(widest, Width(probe))
+            lineHeight = math.max(lineHeight, math.ceil(probe:GetStringHeight() or 0))
         end
-        if line ~= "" then lines[#lines + 1] = line end
-        return lines
-    end
-
-    -- `name` in at most NAME.lines lines within `room`, at the first of
-    -- the fonts that holds it: the lines, the font, its line height and the
-    -- widest line; nil where none does.
-    local function Name(name, room)
-        for _, each in ipairs(NAME.fonts) do
-            local font = Style.FONT[each[1]]
-            local lines = Wrap(name, room, font)
-            local probe, widest, fits = box.measure, 0, #lines <= NAME.lines
-            for _, line in ipairs(lines) do
-                probe:SetText(line)
-                widest = math.max(widest, Width(probe))
-                if Width(probe) > room then fits = false end
-            end
-            if fits then
-                probe:SetText(lines[1] or "")
-                local lineH = math.max(math.ceil(probe:GetStringHeight() or 0), each[2])
-                return lines, font, lineH, widest
-            end
-        end
-        return nil
+        if widest <= room then return lines, font, lineHeight, widest end
     end
 
     -- The box as it would be laid for `name` in a room `room` px wide, or
@@ -320,15 +294,18 @@ function ItemBox.New(card, parent)
         -- two lines at the larger font).
         -- The icon beside the name where the name fits beside it, else over
         -- it (a word too long for a narrow column beside the icon).
-        local most = NAME.lines * NAME.fonts[1][2]
         local lines, font, lineH, widest, fixed, stacked
-        for _, stack in ipairs(size > 0 and { false, true } or { false }) do
-            fixed = BOX.pad[1] + BOX.pad[3] + 2 + ((size > 0 and not stack) and size + ICON.gap or 0)
-                + (stack and 0 or lead)
-            local tallest = BOX.pad[2] + BOX.pad[4] + (stack and (size + ICON.stack + most) or math.max(size, most))
-            local nameRoom = room - fixed - 3 - math.ceil(tallest * s) - 1
-            lines, font, lineH, widest = Name(name, nameRoom)
-            stacked = stack
+        for _, variant in ipairs(NAME.fonts) do
+            local most = NAME.lines * variant[2]
+            for _, stack in ipairs(size > 0 and { false, true } or { false }) do
+                fixed = BOX.pad[1] + BOX.pad[3] + 2 + ((size > 0 and not stack) and size + ICON.gap or 0)
+                    + (stack and 0 or lead)
+                local tallest = BOX.pad[2] + BOX.pad[4] + (stack and (size + ICON.stack + most) or math.max(size, most))
+                local nameRoom = room - fixed - 3 - math.ceil(tallest * s) - 1
+                lines, font, lineH, widest = Name(name, nameRoom, variant, size > 0 and not stack)
+                stacked = stack
+                if lines then break end
+            end
             if lines then break end
         end
         if not lines then return nil end

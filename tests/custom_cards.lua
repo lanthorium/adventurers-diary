@@ -153,7 +153,7 @@ do
     Eq(#j.closeCalls, 1, "not on the feature's")
     Eq(made.kind, "close", "its kind")
     Eq(made.t, t0 + 2400, "the first time the route came to that spot")
-    Eq(made.pct, 5, "the kind's default")
+    Eq(made.pct, nil, "health stays blank unless the player supplies it")
     Eq(made.level, 10, "the level then")
     Eq(made.customOf, nil, "nothing of the reading is saved")
 
@@ -254,6 +254,7 @@ Section("the card's choice and the witnesses leave it alone")
 do
     local Card = CloseCalls.Card
     local plain, edited, inserted = Call(t0 + 1), Call(t0 + 2, "Old Tom"), Call(t0 + 3, "Young Tom")
+    plain.took = nil
     edited.customOf, inserted.customOf = {}, {}
     edited.pct = 1
     local marks = { { at = { 10, 20 }, list = { { call = plain }, { call = edited }, { call = inserted } } } }
@@ -293,6 +294,7 @@ do
     end
     j.closeCalls = { Call(t0 + 900) }
     rec = j.closeCalls[1]
+    rec.observedFight, rec.took, rec.pct = true, nil, nil
     Custom.Edit("close", rec, { pct = 2 })
     Custom.Insert("close", { name = "Young Tom", pct = 3 }, { mapID = 1412, x = 0.44, y = 0.56, from = t0, to = now })
     j.levels[11] = { at = t0 + 4000, mapID = 1412, x = 0.60, y = 0.45 }

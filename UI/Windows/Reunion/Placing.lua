@@ -7,6 +7,7 @@ local addonName, ns = ...
 local L = ns.L
 
 local Toast = ns.UI.Toast
+local Slot = ns.UI.NotificationSlot
 
 --------------------------------------------------------------------------
 -- Placing the card
@@ -35,6 +36,10 @@ function ns.UI.PlaceToast(onDone)
     if Toast.InCombat() then
         ns.Print(L["the toast can be moved once the fight is over."])
         return false
+    end
+    if not Slot.Take("reunion") then
+        ns.Fire("SD_NOTIFICATION_PLACEMENT_REQUESTED")
+        if not Slot.Take("reunion") then return false end
     end
     Toast.toast = Toast.toast or Toast.Build()
     local toast, placing = Toast.toast, Toast.placing
@@ -68,6 +73,7 @@ function Toast.StopPlacing()
     Toast.toast:StopMovingOrSizing()
     Toast.toast:Hide()
     if onDone then onDone() end
+    Slot.Release("reunion")
     Toast.Pump()
 end
 

@@ -42,6 +42,33 @@ function Style.Shade(texture, orientation, r, g, b, from, to)
     Style.Gradient(texture, orientation, { r, g, b, from }, { r, g, b, to })
 end
 
+-- Keep the corners at x by y UI units as the parent grows. The cuts in
+-- the source (u, v) are independent of its texel density. The parent needs
+-- to be wider than 2*x and taller than 2*y.
+function Style.NinePatch(parent, path, x, y, u, v, sublevel)
+    local sides = { "LEFT", "LEFT", "RIGHT", "RIGHT" }
+    local ends = { "TOP", "TOP", "BOTTOM", "BOTTOM" }
+    local xs, ys = { 0, x, -x, 0 }, { 0, -y, y, 0 }
+    local us, vs = { 0, u, 1 - u, 1 }, { 0, v, 1 - v, 1 }
+    local pieces = {}
+    for row = 1, 3 do
+        for col = 1, 3 do
+            local piece = parent:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+            if piece.SetSnapToPixelGrid then
+                piece:SetSnapToPixelGrid(false)
+                piece:SetTexelSnappingBias(0)
+            end
+            -- Adjacent patches share the exact layout and UV boundaries.
+            piece:SetPoint("TOPLEFT", parent, ends[row] .. sides[col], xs[col], ys[row])
+            piece:SetPoint("BOTTOMRIGHT", parent, ends[row + 1] .. sides[col + 1], xs[col + 1], ys[row + 1])
+            piece:SetTexture(path)
+            piece:SetTexCoord(us[col], us[col + 1], vs[row], vs[row + 1])
+            pieces[#pieces + 1] = piece
+        end
+    end
+    return pieces
+end
+
 -- An ink hairline round `target` (the frame itself by default), drawn on
 -- `frame` in `layer` and `sublevel`: top, bottom, left, right. `alpha` is
 -- one alpha for all four, or { top, bottom, left, right }.
@@ -53,6 +80,7 @@ function Style.Hairline(frame, layer, sublevel, alpha, target)
     target = target or frame
     for i, side in ipairs(SIDES) do
         local line = frame:CreateTexture(nil, layer, nil, sublevel)
+        if line.SetRoundLayoutToNearestPixel then line:SetRoundLayoutToNearestPixel(true) end
         line:SetPoint(side[1], target)
         line:SetPoint(side[2], target)
         if i <= 2 then line:SetHeight(1) else line:SetWidth(1) end

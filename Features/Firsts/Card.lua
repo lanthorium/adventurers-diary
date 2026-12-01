@@ -24,9 +24,9 @@
 -- people's strips and before the killer card (the user's ruling: a first
 -- outranks a death); left off from the bottom when the column runs out,
 -- the killer first. A first with no card keeps its item's name in the
--- caption (Text.lua's caption words, `said.find`). A gift whose giver has
--- no strip beside the plate says so under the box ("a gift", "from
--- Koko": Firsts.GiftLine).
+-- caption (Text.lua's caption words, `said.find`). A trade with no trader's
+-- strip beside the plate is mentioned under the box ("from a trade",
+-- "from Koko": Firsts.TradeLine).
 --
 -- A first the player changed or wrote (Core/Custom.lua) is the same card, with a
 -- card of its own whatever it shares a link with, and comes before the people
@@ -50,19 +50,18 @@ ns.Firsts.Card = FindCard
 -- The box turns `lean` degrees on top of the slip's turn (seeded between
 -- `least` and `most`, against the slip's way, so the two read as placed
 -- apart); the slip itself turns at most `turn`. `gap` under the heading,
--- `after` over a gift's line.
+-- `after` over a trade's line.
 -- BOX and ICON are the box's own (ns.UI.ItemBox), kept on this card's
 -- table as they were (the tests' names for them).
 local FIND = {
     small = 14, turn = 1.2, gap = 5, after = 3,
-    lean = { least = 1.4, most = 2.6 },
+    lean = { least = 0.25, most = 0.85 },
 }
 local ItemBox = ns.UI.ItemBox
 local BOX, ICON = ItemBox.BOX, ItemBox.ICON
 -- The tooltip's line of how and when, in the game's flavour gold.
 local TIP = { colour = { 1, 0.82, 0 } }
 
-local HAND = Style.NEUTON_ITALIC
 
 -- A first's quality from what it was a first of, where its link says none.
 local KIND_QUALITY = { uncommon = 2, rare = 3, epic = 4 }
@@ -142,10 +141,10 @@ end
 local Width = ns.UI.Surface.Width
 
 -- A card on `parent` (the right page): a paper strip with the box under
--- its heading. card:SetFind(item, seed, now, gift) with an item of
+-- its heading. card:SetFind(item, seed, now, source) with an item of
 -- FindCard.Items (or one made up, as the tour's, UI/Windows/Intro/Tour.lua:
 -- `icon`, its picture where it has no link; `short`, the short heading
--- only) and the line under the box (Firsts.GiftLine) or nil, then
+-- only) and the line under the box (Firsts.TradeLine) or nil, then
 -- card:Layout(x, y, width) as a strip's; card.overfull where it will not
 -- fit `width` (the page leaves it off). Laid through the strip's hooks
 -- (UI/Paper/Strip.lua), `hooks`, filled in below, after the box's drawing.
@@ -195,20 +194,20 @@ function FindCard.New(parent)
     -- Put away under the mouse: lying quiet when it comes back.
     card:HookScript("OnHide", function() card.hot = false end)
 
-    function card:SetFind(item, seed, now, gift)
-        self.found, self.now, self.gift, self.seedKey = item, now, gift, seed
+    function card:SetFind(item, seed, now, source)
+        self.found, self.now, self.seedKey = item, now, seed
         self.quality = FindCard.Quality(item.link, item.whats)
         self.iconFile = item.icon or FindCard.Icon(item.link)
         self.itemName = ns.Firsts.ItemName(item.link) or ns.Firsts.Name(item.rec) or "?"
-        self:SetNote({ name = ns.Firsts.Heading(item.whats), what = gift, strong = true, seed = seed,
+        self:SetNote({ name = ns.Firsts.Heading(item.whats), what = source, strong = true, seed = seed,
             turn = FIND.turn, tip = function() return FindCard.Tip(item, now) end })
     end
 
     -- The heading in the hand at `size` (0: FONT.noteWritten's own) on
     -- `text`.
     local function Hand(text, size)
-        text:SetFontObject(Style.FONT.noteWritten)
-        if size > 0 then text:SetFont(HAND, size, "") end
+        local font = Style.FONT.noteWritten
+        text:SetFontObject(size > 0 and Style.FontVariant(font, size) or font)
     end
 
     -- The heading at the first size and words that fit `room` on one line,
@@ -357,6 +356,7 @@ FindCard.FIND, FindCard.BOX, FindCard.ICON = FIND, BOX, ICON
 ns.UI.JourneyMargin.Register("find", {
     order = 20, pool = "findPool", count = "findsWritten",
     new = function(parent) return FindCard.New(parent) end,
+    wants = function() return 210 end,
     items = function(plate)
         local list = {}
         for _, item in ipairs(FindCard.Items(plate)) do
@@ -366,7 +366,7 @@ ns.UI.JourneyMargin.Register("find", {
     end,
     write = function(card, it, c)
         card:SetFind(it.item, c.Seed("find", it.item.link or ""), c.now,
-            ns.Firsts.GiftLine(it.item.rec, c.named))
+            ns.Firsts.TradeLine(it.item.rec, c.named))
     end,
     mark = function(it) return it.item.mark end,
     custom = function(it) return "find", it.item.rec end,
@@ -396,6 +396,7 @@ ns.UI.JourneyMargin.Register("find", {
 ns.UI.JourneyMargin.Register("findCustom", {
     order = 6, pool = "findPool", count = "customFindsWritten",
     new = function(parent) return FindCard.New(parent) end,
+    wants = function() return 210 end,
     items = function(plate)
         local list = {}
         for _, item in ipairs(FindCard.Customs(plate)) do
@@ -405,7 +406,7 @@ ns.UI.JourneyMargin.Register("findCustom", {
     end,
     write = function(card, it, c)
         local rec = it.item.rec
-        card:SetFind(it.item, c.Seed("find", rec.t or 0, ns.Firsts.Name(rec)), c.now, ns.Firsts.GiftLine(rec, c.named))
+        card:SetFind(it.item, c.Seed("find", rec.t or 0, ns.Firsts.Name(rec)), c.now, ns.Firsts.TradeLine(rec, c.named))
     end,
     mark = function(it) return it.item.mark end,
     custom = function(it) return "find", it.item.rec end,

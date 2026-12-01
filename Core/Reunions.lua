@@ -42,13 +42,8 @@ function Reunions.InMatch(guid)
     local m = Matches and Matches.Current()
     guid = ns.SafeGUID(guid)
     if not m or not guid then return nil end
-    local name = ns.Characters.FullName(guid)
-    for _, p in ipairs(Matches.Players(m)) do
-        if p.guid == guid or (not p.guid and Matches.SameName(name, p.name)) then
-            return m, Matches.Side(m, p) or false
-        end
-    end
-    return nil
+    local player = Matches.Player(m, guid)
+    if player then return m, Matches.Side(m, player) or false end
 end
 
 -- Whether a toast about `guid` is due now. `reason` is "group", "nearby"
@@ -62,8 +57,8 @@ end
 -- group". The match's toast follows the group switch for someone on your
 -- side (they joined your raid) and the nearby one, quiet list and all, for
 -- someone against you (they came into view).
--- A foe skips the cooldown when settings.foeToastsUncooled says so: in
--- world PvP, the same foe back after two minutes is news.
+-- A foe skips the cooldown when settings.foeToastsUncooled says so. A
+-- continuing visit still stays with its existing nearby encounter.
 -- Returns the safe GUID when it is.
 function Reunions.Due(guid, reason, now)
     guid = ns.SafeGUID(guid)

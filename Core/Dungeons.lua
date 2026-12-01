@@ -247,16 +247,23 @@ function Dungeons.Boss(instanceID, idOrName)
 end
 
 -- The boss whose loot table holds an item (MAP-11), or nil. An item on two
--- tables gives the first in the dungeon's order. Drop rates are not read.
-function Dungeons.LootBoss(instanceID, itemID)
+-- tables gives the first in the dungeon's order, or nil when unique is set.
+-- Drop rates are not read.
+function Dungeons.LootBoss(instanceID, itemID, unique)
     local loot = DCF().Loot and DCF().Loot[instanceID]
     itemID = tonumber(itemID)
     if not loot or not itemID then return nil end
+    local match
     for _, b in ipairs(Record(instanceID) and Record(instanceID).bosses or {}) do
         for _, entry in ipairs(loot[b.name] or {}) do
-            if entry[1] == itemID then return b end
+            if entry[1] == itemID then
+                if not unique then return b end
+                if match and match ~= b then return nil end
+                match = b
+            end
         end
     end
+    return match
 end
 
 -- The usual way through the dungeon, ours (Core/DungeonRoutes.lua) before

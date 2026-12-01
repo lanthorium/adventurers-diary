@@ -207,7 +207,7 @@ function RunPage.Signatures(input)
             page = nil
             break
         end
-        page[i] = { i = i, x = x, y = S.y + ((i % 2 == 0) and S.drop or 0), w = w, row = 1 }
+        page[i] = { i = i, x = x, y = S.y + ((not input.earlier and i % 2 == 0) and S.drop or 0), w = w, row = 1 }
         x = x + w + S.gap
     end
     if page then return { roster = false, pages = { page } } end
@@ -224,7 +224,8 @@ function RunPage.Signatures(input)
                 local here = pages[#pages]
                 -- A name too wide for any row still goes on one.
                 if at + w <= stop or (at == S.x and last and #here == 0) then
-                    here[#here + 1] = { i = i, x = at, y = R.rows[row].y, w = w, row = row }
+                    local y = R.rows[row].y - (last and input.earlier and 7 or 0)
+                    here[#here + 1] = { i = i, x = at, y = y, w = w, row = row }
                     at = at + w + R.gap
                     break
                 end
@@ -238,7 +239,7 @@ function RunPage.Signatures(input)
     if #pages > 1 then
         pages = Lay(true)
         for _, here in ipairs(pages) do
-            local last, y = here[#here], R.rows[#R.rows].y
+            local last, y = here[#here], R.rows[#R.rows].y - (input.earlier and 7 or 0)
             here.more = { x = last.row == #R.rows and last.x + last.w + R.gap or S.x, y = y }
         end
     end

@@ -1,4 +1,4 @@
--- The diary's two macros (ns.UI.PickupDiaryMacro) and the books that put
+-- The diary's macros (ns.UI.PickupDiaryMacro) and the books that put
 -- them on the cursor (ns.UI.Settings.Macro.BookButton), on the Keybinds &
 -- Shortcuts subpage (UI/Settings/Sections/Shortcuts.lua).
 
@@ -12,8 +12,7 @@ local SettingsUI = ns.UI.Settings
 -- The book for an action bar
 --------------------------------------------------------------------------
 --
--- Two macros, one per book on the Keybinds & Shortcuts page: the journal
--- (/sd) and Remember this (/sd remember). Each is made the first time its
+-- One macro per book on the Keybinds & Shortcuts page. Each is made the first time its
 -- book is dragged or clicked, never before: the macro book is the user's,
 -- and an addon that writes in it at login has no business there.
 -- Account-wide, so every character finds them. They go onto the cursor
@@ -27,11 +26,13 @@ local SettingsUI = ns.UI.Settings
 -- show a question mark, its file ID is the other form CreateMacro accepts.
 local MACROS = {
     journal = { name = "Social Diary", body = "/sd", icon = "INV_Misc_Book_09",
-        art = "book", label = L["Open Social Diary"] },
+        art = "book", label = L["Open Adventurer’s Diary"] },
     remember = { name = "Remember This", body = "/sd remember", icon = "INV_Misc_Note_01",
         art = "note", label = L["Remember this"] },
+    mark = { name = "Mark This Moment", body = "/sd mark", icon = "INV_Misc_Note_01",
+        art = "note", label = L["Mark this moment"] },
 }
-local MACRO_ORDER = { "journal", "remember" }
+local MACRO_ORDER = { "journal", "remember", "mark" }
 -- How many account macros there is room for, when the client does not say
 -- (MAX_ACCOUNT_MACROS lives with Blizzard's macro window, which loads on
 -- demand).

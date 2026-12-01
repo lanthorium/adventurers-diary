@@ -63,7 +63,7 @@ end
 Section("a death outside a session")
 
 -- The user's own death waits for its recap even alone: a player may have
--- killed them (tests/pvp.lua). With no recap, it gives up and keeps nothing.
+-- killed them (tests/pvp.lua). With no recap it keeps the death alone.
 mock.now = 1791413816
 mock.fire("PLAYER_DEAD")
 Eq(Pending(), 1, "the user's death outside a session is not waiting for a recap")
@@ -74,6 +74,7 @@ Eq(next(ns.db.interactions), nil, "a death to nobody was written down")
 --------------------------------------------------------------------------
 Section("the user's death: guess, then the recap")
 
+mock.now = mock.now + 60
 ns.Diary.Add(GUID, { source = "test" })
 mock.fire("PLAYER_ENTERING_WORLD", true, false)
 mock.RunTimers()
@@ -261,6 +262,7 @@ for _ = 1, 4 do mock.RunTimers() end
 Eq(d.probable, nil, "the recap did not confirm the guess")
 Eq(d.name, "Plainstrider", "the killer's name")
 Eq(d.display, 1961, "the recap lost the display of the same creature")
+Eq(d.displayVerified, true, "capture recorded the origin of its resolved display")
 
 -- Nothing targeted: the recap names a creature, and its display is looked
 -- up by NPC id once the model frame has loaded it.
@@ -278,6 +280,7 @@ Eq(d.spell, "Rend", "the killing spell")
 Eq(d.display, nil, "a display before the model frame loaded it")
 for _ = 1, 3 do mock.RunTimers() end
 Eq(d.display, 127670, "the creature's display was not looked up")
+Eq(d.displayVerified, true, "a delayed second creature did not inherit the first display")
 
 -- A creature the cache does not know: tried a while, then left without.
 mock.now = mock.now + 300
@@ -289,6 +292,43 @@ d = Latest()
 Eq(d.npcID, 99, "the uncached creature")
 Eq(d.display, nil, "a display out of nowhere")
 Eq(mock.models - looked, 1, "the creature was set on the model more than once")
+
+-- An archived card gets a fresh display for its own creature. Multiple
+-- cards can wait for the same read without restarting the native model.
+do
+    local results, npcID = {}, 7777
+    mock.creatureDisplays[npcID] = 4343
+    local function Read(display) results[#results + 1] = display end
+    local before = mock.models
+    local display, pending = ns.Deaths.CardDisplay(npcID, Read)
+    Eq(display, nil, "a card got an unverified display")
+    Eq(pending, true, "the first card did not start a lookup")
+    ns.Deaths.CardDisplay(npcID, Read)
+    for _ = 1, 3 do mock.RunTimers() end
+    Eq(mock.models - before, 1, "the cards should share one creature lookup")
+    Eq(results[1], 4343, "the first card got the actual display")
+    Eq(results[2], 4343, "the waiting card got the actual display")
+    Eq(ns.Deaths.CardDisplay(npcID), 4343, "another view can use the verified display")
+    local unknown, retry = ns.Deaths.CardDisplay(99, Read)
+    Eq(unknown, nil, "the missing creature still has no portrait")
+    Eq(retry, false, "an unresolved archived portrait should settle without endless retries")
+    mock.creatureDisplays[99] = 8765
+    ns.Deaths.LookUp({ npcID = 99 })
+    local _, learning = ns.Deaths.CardDisplay(99, Read)
+    Eq(learning, true, "a new observation allows the previous miss to be retried")
+    for _ = 1, 3 do mock.RunTimers() end
+    Eq(results[3], 8765, "the card can get the later successful lookup")
+end
+
+do
+    local observed = { name = "Plainstrider", npcID = 2955, display = 1961, displayVerified = true,
+        custom = { name = "Kobold Vermin", npcID = 6, display = 127670 } }
+    local edited = ns.Deaths.Read(observed)
+    Eq(edited.npcID, 6, "the edit supplies a different creature")
+    Eq(edited.displayVerified, nil, "the first creature's verification cannot vouch for the replacement")
+    observed.custom = { spell = "Rend" }
+    Eq(ns.Deaths.Read(observed).displayVerified, true, "changing only a spell keeps the original verification")
+end
 
 -- The world killed them: no creature, the kind of death kept.
 mock.now = mock.now + 300
@@ -561,3 +601,131 @@ mock.SetUnit("party2", nil)
 
 mock.fire("PLAYER_DEAD")
 Eq(Pending(), before + 1, "a real death after a feign was not counted")
+
+Section("durable deaths record immediately and distinguish the next life")
+
+local history = ns.Deaths
+local initialCount = #history.History(SELF.guid)
+mock.now = mock.now + 60
+mock.dead, mock.ghost = true, false
+local firstAt = mock.now
+mock.fire("PLAYER_DEAD")
+local first = history.History(SELF.guid, firstAt, firstAt + 1)[1]
+Check(first and first.id, "the death requires a recap before it has a stable identity")
+mock.now = mock.now + 1
+mock.dead, mock.ghost = false, true
+mock.fire("PLAYER_ALIVE")
+Eq(first.releasedAt, mock.now, "releasing was not recorded")
+Eq(first.aliveAt, nil, "the ghost was already considered alive")
+mock.now = mock.now + 1
+mock.ghost = false
+mock.fire("PLAYER_UNGHOST")
+Eq(first.aliveAt, mock.now, "coming back to life was not recorded")
+
+mock.now = mock.now + 1
+mock.dead = true
+mock.fire("PLAYER_DEAD")
+local secondAt = mock.now
+local second = history.History(SELF.guid, secondAt, secondAt + 1)[1]
+recaps.latest = {
+    Hit(nil, nil, SELF.guid, secondAt + 0.1, { environmentalType = "Falling" }),
+    Hit(LONGHOOF, "Plainstrider", SELF.guid, secondAt - 0.4),
+    Hit(THIRD, "Prior life", SELF.guid, firstAt - 0.1),
+    Hit(THUNDERHOOF, "Another victim's attacker", STRANGER.guid, secondAt + 0.2),
+    Hit(STRANGER.guid, "A healer", SELF.guid, secondAt + 0.3, { event = "SPELL_HEAL" }),
+}
+mock.fire("PLAYER_REGEN_ENABLED")
+Eq(first.environment, nil, "a later death recap enriched the previous death")
+Eq(second.environment, "Falling", "wrong fatal event selected")
+Eq(second.attackerCount, 1, "wrong victim, previous life or healing counted as a threat")
+Eq(second.prior and second.prior.npcID, 2955, "the confirmed preceding attack was lost")
+Eq(#history.History(SELF.guid), initialCount + 2, "recovery created an extra death")
+mock.dead = false
+
+Section("old individual deaths are migrated once and their counts stay intact")
+
+local at, owner = mock.now, SELF.guid
+local recorded = { t = at, npcID = 2955, name = "Plainstrider", mapID = 1412 }
+local instanceCopy = { guid = owner, time = at }
+local sessionCopy = { guid = owner, time = at }
+local oldVisit = { id = 11, me = owner, instanceID = 33, deathLog = { instanceCopy }, deaths = 99 }
+local oldMatch = { id = 31, me = owner, map = 489, deaths = { at + 12, at + 12 } }
+local route = { deaths = { recorded } }
+local old = { journey = { [owner] = route }, meta = { nextJourneyID = 30 },
+    instances = { oldVisit }, matches = { oldMatch }, sessions = { { me = owner, deathLog = { sessionCopy } } } }
+ns._test.DiarySteps[10](old)
+ns._test.DiarySteps[10](old)
+local day = date("%Y-%m-%d", at)
+Eq(#route.deathHistory[day], 3, "migration duplicated cross-store copies or merged distinct match deaths")
+Eq(recorded.deathID, sessionCopy.deathID, "the session record did not retain the durable death link")
+Eq(recorded.deathID, instanceCopy.deathID, "the visit record did not retain the durable death link")
+Eq(oldVisit.deaths, 99, "a legacy aggregate was replaced with surviving individual rows")
+Check(oldMatch.deathIDs[1] ~= oldMatch.deathIDs[2], "same-second match deaths share an identity")
+
+Section("own death history outlasts detailed limits and explicit deletion")
+
+local j = ns.Journey.Kept()
+for i = 1, 503 do
+    local death = history.RecordOwn(at + i, {}, "world")
+    history.Died(at + i, {}, death)
+end
+Eq(#history.History(owner, at + 1, at + 504), 503, "the compact history inherited a 500-event limit")
+Eq(#history.List(j), 500, "the detailed route limit changed")
+Check(ns.Journey.Delete(owner), "the character route could not be deleted")
+Eq(#history.History(owner), 0, "deleting the route left its history")
+
+Section("opening a portrait speeds up a lookup without interrupting capture")
+do
+    mock.Reset()
+    local deaths = T.Boot().Deaths
+    local after = C_Timer.After
+    local elapsed, timer = 0
+    C_Timer.After = function(delay, fn)
+        Check(not timer, "one model should have only one pending read")
+        timer = { delay = delay, fn = fn }
+    end
+    local function Tick()
+        local due = timer
+        timer = nil
+        elapsed = elapsed + due.delay
+        due.fn()
+    end
+
+    local active, background, portrait = { npcID = 8001 }, { npcID = 8002 }, { npcID = 8003 }
+    mock.creatureDisplays[8001], mock.creatureDisplays[8002], mock.creatureDisplays[8003] = 5401, 5402, 5403
+    deaths.LookUp(active)
+    Tick()
+    deaths.LookUp(background)
+    deaths.LookUp(portrait)
+    local opened, openedAt
+    deaths.CardDisplay(8003, function(display) opened, openedAt = display, elapsed end)
+    Tick()
+    Check(not active.display and not opened and mock.models == 1, "opening the card did not replace the active model")
+    Tick()
+    Eq(active.display, 5401, "the active capture completed against its original model")
+    Eq(elapsed, 2, "background capture keeps its original read cadence")
+    Tick()
+    Tick()
+    Eq(opened, 5403, "the open portrait gets its own model before the waiting capture")
+    Eq(openedAt, 2.25, "the portrait can arrive within a quarter second of its lookup starting")
+    Check(not background.display, "the queued capture waited for the open portrait")
+    Eq(portrait.display, 5403, "a promoted capture shares its portrait lookup")
+    Tick()
+    Tick()
+    Eq(background.display, 5402, "the queued capture still finishes")
+    Eq(mock.models, 3, "each creature needed only one model load")
+
+    elapsed = 0
+    local expiredAt
+    deaths.CardDisplay(8004, function(display)
+        Eq(display, nil, "the unknown creature has no portrait")
+        expiredAt = elapsed
+    end)
+    for _ = 1, 8 do
+        if not timer then break end
+        Tick()
+    end
+    Eq(expiredAt, 5, "slow foreground loads keep the full five-second budget")
+    Check(not timer, "a timed-out lookup schedules no more reads")
+    C_Timer.After = after
+end

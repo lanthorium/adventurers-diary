@@ -35,7 +35,7 @@ Seg({ kind = "stop", from = t0, to = t0 + 1800, mapID = MAP, x = 0.40, y = 0.60,
 Seg({ kind = "stop", from = t0 + 2400, to = t0 + 4000, mapID = MAP, x = 0.45, y = 0.55, r = 30, seconds = 1600,
     levelFrom = 11, levelTo = 11 })
 j.levels[11] = { at = t0 + 2000, mapID = MAP, x = 0.45, y = 0.55 }
-j.closeCalls = { { t = t0 + 900, mapID = MAP, x = 0.42, y = 0.58, level = 10, pct = 6, seconds = 42, took = 94,
+j.closeCalls = { { t = t0 + 900, mapID = MAP, x = 0.42, y = 0.58, level = 10, pct = 6, seconds = 42,
     npcID = 2955, name = "Plainstrider", foeLevel = 7, foes = 3, display = 1961 } }
 J.Touch()
 
@@ -124,7 +124,7 @@ local order = table.concat(keys, " ")
 -- then the rest; the links under them, Cancel left of Save)
 Check(order:find("^field:name field:foeLevel tick:rank:rare tick:rank:elite field:foes field:pct") ~= nil,
     "the lines and boxes not in order: " .. order)
-Check(order:find("field:pct link:Leave it out link:Cancel link:Save$") ~= nil, "the links not last: " .. order)
+Check(order:find("field:pct field:description link:Leave it out link:Cancel link:Save$") ~= nil, "the links not last: " .. order)
 -- Down walks them all; each is boxed by the pen over the slip.
 local parts = Pad.Look.parts[book]
 local seen = 1

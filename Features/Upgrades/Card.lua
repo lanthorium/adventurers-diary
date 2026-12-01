@@ -5,8 +5,8 @@
 -- tunic (Mark.lua).
 --
 -- The card ("Replaced -> New item. no ilvl", the user): its heading in the
--- diary's hand says how the item came (Upgrades.Heading: "Looted", "From
--- Brannoc"; a gift always names its giver), and under it the new item
+-- diary's hand says how the item came (Upgrades.Heading: "Looted", "Traded
+-- by Brannoc"), and under it the new item
 -- boxed as the game shows it, the paper's own box (ns.UI.ItemBox,
 -- UI/Paper/ItemBox.lua, the first found card's): its quality's wash, its
 -- icon edged in its quality's colour, its name in its quality's ink. What
@@ -53,8 +53,8 @@
 --
 -- Under the mouse: the new item's own tooltip with how and when it came
 -- under it (Upgrades.TipLine), the old item's with Upgrades.WasLine; the
--- slip itself tells the mark's
--- (Upgrades.Tip, Upgrades.Tips). Items are never clicked.
+-- slip itself tells the mark's (Upgrades.Tip, Upgrades.Tips). A link at
+-- the foot reads the item's story when a trade appears in its history.
 --
 -- The controller finds both as it finds every strip (strip:Focus). The
 -- card with its tag is more than its slip, so its `focus` hook gives the
@@ -69,6 +69,7 @@ local addonName, ns = ...
 local Style = ns.Style
 
 local Upgrades = ns.Upgrades
+local Story = Upgrades.Story
 local UpgradeCard = {}
 Upgrades.Card = UpgradeCard
 
@@ -80,7 +81,8 @@ Upgrades.Card = UpgradeCard
 -- under it the old item goes into the box). There the card is `over` px
 -- narrower than its column, keeps `foot` px of paper under its box for the
 -- tag to lie on, and the tag starts `land` px above the card's foot, never
--- nearer than `show` px to the card's left.
+-- nearer than `show` px to the card's left. With an item story link the
+-- tag sits at the foot's edge so its rotated corner clears the link.
 local CARD = { turn = 1.2, small = 14, gap = 5, after = 3, lean = { least = 1.4, most = 2.6 },
     wide = 150, over = 12, foot = 9, land = 12, show = 16 }
 -- The tag: its margins (left, top, right, bottom; the left clear of its
@@ -236,12 +238,17 @@ function UpgradeCard.New(parent)
         self.iconFile = ItemBox.Icon(rec.link)
         self.wasIcon = rec.was and ItemBox.Icon(rec.was.link) or nil
         self.itemName = Upgrades.Name(rec) or "?"
+        self.storyAction = Story.Action({ rec })
         self:SetNote({ name = Upgrades.Heading(rec), strong = true, seed = seed, turn = CARD.turn,
+            foot = self.storyAction and { text = self.storyAction.label, font = Style.FONT.small,
+                onClick = self.storyAction.press },
             tip = function()
                 local title, line = Upgrades.Tip(chosen.m or rec, now)
                 return Style.TipList(title, { line })
             end })
     end
+
+    function card:Action() return self.storyAction end
 
     -- The heading in the hand at `size` (0: FONT.noteWritten's own).
     local function Hand(size)
@@ -327,7 +334,7 @@ function UpgradeCard.New(parent)
         note.under = nil
         if plan.chip then
             note.under = { w = plan.chip.bw, h = plan.chip.bh + (plan.tag and CARD.foot or 0), gap = CARD.gap,
-                after = CARD.after }
+                after = self.storyAction and 0 or CARD.after }
         end
         self.plan = plan
         return plan, plan.Wb
@@ -341,7 +348,7 @@ function UpgradeCard.New(parent)
         local rand = ns.UI.Pen.Random(Seed(seed .. ":tag"))
         local function U(a, b) return a + (b - a) * rand() end
         local x = math.max(CARD.show, W + CARD.over - t.w)
-        local y = H - CARD.land
+        local y = card.storyAction and H + 1 or H - CARD.land
         local sign = (card.turn or 0) < 0 and 1 or ((card.turn or 0) > 0 and -1 or (U(0, 1) < 0.5 and -1 or 1))
         tag:SetNote({ name = "", strong = true, seed = seed .. ":tag", size = { t.w, t.h }, paper = T.paper,
             tilt = sign * U(T.turn[1], T.turn[2]), shadow = T.shadow, soft = T.soft,

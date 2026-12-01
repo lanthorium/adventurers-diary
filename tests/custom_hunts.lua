@@ -152,6 +152,7 @@ do
     Eq(read.item, "Wooden Spoon", "the typed item")
     Eq(read.itemID, nil, "the old item's id does not come with it")
     Eq(read.questID, nil, "nor the quest that would find it again")
+    Eq(read.title, nil, "the retyped item has no known quest goal")
     local icon, id, from = Hunts.HuntCard.Icon(read)
     Eq(icon, Hunts.HuntCard.SACK, "the cards' stand-in")
     Eq(from, "sack", "from the sack")
@@ -261,7 +262,7 @@ do
     Eq(Hunts.ExpectedLabel({ kills = 2, expected = 11.6 }), "expected 12", "a figure as before")
     Eq(Hunts.Fortune({ kills = 1, need = 1, name = "Old Tom", item = "Spoon" }), "The first Old Tom gave up its Spoon.",
         "the first kill, no figure")
-    Check(Hunts.Fortune({ kills = 1, need = 1, name = "Old Tom", item = "Spoon", expected = 10 }):find("where 10", 1, true),
+    Check(not Hunts.Fortune({ kills = 1, need = 1, name = "Old Tom", item = "Spoon", expected = 10 }):find("expected", 1, true),
         "with one, as before")
     Check(Hunts.Words({ kills = 30, need = 5 }):find("drops", 1, true), "no item: drops, " .. Hunts.Words({ kills = 30, need = 5 }))
     Eq(Custom.Spec("luck").describe({ item = "Spoon", kills = 30 }), "Spoon, 30 killed", "a menu's line")
@@ -461,7 +462,8 @@ do
         Seg({ kind = "stop", from = t5, to = t5 + 1800, mapID = 1412, x = 0.40, y = 0.60, r = 30, seconds = 1800,
             levelFrom = 12, levelTo = 12 })
         ns.Sessions.New({ me = SELF.guid, source = "group", startedAt = t5 + 600, endedAt = t5 + 1500,
-            participants = { [A] = { since = t5 + 600, last = t5 + 1500, seconds = 900, levelStart = 12 } } })
+            participants = { [A] = { since = t5 + 600, last = t5 + 1500, seconds = 900, levelStart = 12,
+                near = { { t5 + 600, t5 + 1500 } } } } })
         Seg({ kind = "flight", from = t5 + 1800, to = t5 + 2100, mapID1 = 1412, x1 = 0.5, y1 = 0.5, mapID2 = 2665,
             x2 = 0.5, y2 = 0.5, levelFrom = 12, levelTo = 12 })
         Seg({ kind = "stop", from = t5 + 2100, to = t5 + 3900, mapID = 2665, x = 0.5, y = 0.5, r = 30, seconds = 1800,

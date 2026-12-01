@@ -19,8 +19,8 @@ ns.Locale.Add("deDE", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Löschen",
     ["Cancel"] = "Abbrechen",
-    ["Delete everything Social Diary knows about %s?\n\nThis cannot be undone."] =
-        "Alles löschen, was Social Diary über %s weiß?\n\nDas kann nicht rückgängig gemacht werden.",
+    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] =
+        "Alles löschen, was Adventurer’s Diary über %s weiß?\n\nDas kann nicht rückgängig gemacht werden.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] =
         "%s aus dem Tagebuch nehmen?\n\nWas ihr erlebt habt, kann mit Bleistift notiert bleiben und wird dann wie bei allen anderen irgendwann ausradiert.",
     ["Keep history"] = "Verlauf behalten",
@@ -143,7 +143,7 @@ ns.Locale.Add("deDE", {
 
     -- UI/Windows/Intro/Tour.lua
     ["Continue"] = "Weiter",
-    ["Social Diary"] = "Social Diary",
+    ["Adventurer’s Diary"] = "Adventurer’s Diary",
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] =
         "Wohin du auch gehst, das Tagebuch zeichnet deinen Weg auf. Jede Stufe, die du erreichst, bekommt eine Seite wie diese.",
     ["What you did"] = "Was du getan hast",
@@ -174,6 +174,15 @@ ns.Locale.Add("deDE", {
     ["Put the page away"] = "Seite weglegen",
     ["Remember them"] = "Ins Tagebuch eintragen",
     ["Put the list away"] = "Liste weglegen",
+    ["Not now"] = "Nicht jetzt",
+
+    -- UI/Windows/AutoAdd.lua: familiar faces, offered once
+    ["Familiar faces"] = "Bekannte Gesichter",
+    ["Add them"] = "Eintragen",
+    ["You’ve seen %d person near you 3 times or more.|You’ve seen %d people near you 3 times or more.##plural"] =
+        "Du hast %d Person dreimal oder öfter in deiner Nähe gesehen.|Du hast %d Personen dreimal oder öfter in deiner Nähe gesehen.",
+    ["Add them to the diary now? If not, they’re added the next time you see them."] =
+        "Jetzt ins Tagebuch eintragen? Sonst werden sie eingetragen, sobald du sie das nächste Mal siehst.",
 
     -- UI/Windows/Picker.lua
     ["Remember this"] = "Ins Tagebuch eintragen",

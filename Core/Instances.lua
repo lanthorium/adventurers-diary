@@ -4,9 +4,10 @@
 -- db.instances[visitId] = { id, me, instanceID, name, instanceType ("party"
 -- or "raid"), difficulty, difficultyID, wing, startedAt, endedAt,
 -- members = { { guid, first, surname, class, role, level, joined, left } },
+-- with sharedEncounterAt on a member seen at both ends of a confirmed fight,
 -- bossesKilled = { name, ... }, bossTotal, deaths, wipes, sessionIds,
 -- spans = { { from, to, ghost } }, pulls = { { id, name, start, stop,
--- killed, secret } }, deathLog = { { guid, time, killer, pull, fight } },
+-- killed, outcome, signal, groupDown, secret } }, deathLog = { { guid, time, killer, pull, fight } },
 -- loot = { { guid, item, itemID, time } }, inferred = { [boss name] =
 -- "loot" } (a kill only its loot told of), rolls = { { key, hkey, item,
 -- itemID, time, need = { [guid] = roll, or true when only the choice was
@@ -25,15 +26,16 @@ local addonName, ns = ...
 
 local Instances = {}
 ns.Instances = Instances
+local deathVisit = setmetatable({}, { __mode = "kv" })
 
 -- Out of the dungeon this long and the run is over (INS-7, INS-9): a ghost
 -- run, a hearth to repair or a disconnect all come back sooner.
 local GAP = 30 * 60
--- A run that is kept (INS-10): grouped with someone at some point, a boss
--- killed, or this long inside.
+-- A visit with this much observed time inside is substantial even when
+-- no other activity was captured.
 local KEEP_SECONDS = 10 * 60
 -- Caps, so one long night cannot grow a record without end.
-local MAX_DEATHS, MAX_LOOT, MAX_PULLS, MAX_SPANS, MAX_ROLLS = 60, 40, 60, 40, 40
+local MAX_DEATHS, MAX_LOOT, MAX_PULLS, MAX_ROLLS = 60, 40, 60, 40
 -- The user's pauses inside (Combat): a stretch out of combat between two
 -- fights, kept when it lasted `least` seconds or more, at most `most` a
 -- run. Only these: the clock (Core/DungeonRun.lua's Active) leaves out a
@@ -45,6 +47,23 @@ Instances.PAUSE = PAUSE
 
 Instances.GAP = GAP
 
+-- Unit tooltips also ask about people who have never been in a visit. Build
+-- the roster lookup once and refresh it only when membership can change.
+local rosterIndex, indexedStore
+
+local function VisitRosters()
+    local store = ns.history.instances
+    if rosterIndex and indexedStore == store then return rosterIndex end
+    local index = {}
+    for id, visit in pairs(store) do
+        for _, member in ipairs(visit.members or {}) do
+            if member.guid then ns.ListFor(index, member.guid)[id] = visit end
+        end
+    end
+    rosterIndex, indexedStore = index, store
+    return index
+end
+
 -- Stores a new visit under the next id and returns it. The caller's table is
 -- kept, not copied: it is the record.
 function Instances.New(visit)
@@ -54,40 +73,115 @@ function Instances.New(visit)
 
     visit.id = id
     visit.me = visit.me or ns.ownGUID
-    ns.db.instances[id] = visit
+    ns.history.instances[id] = visit
+    rosterIndex = nil
     return visit
 end
 
 -- Every visit, in no particular order.
 function Instances.All()
     local list = {}
-    for _, visit in pairs(ns.db.instances) do list[#list + 1] = visit end
+    for _, visit in pairs(ns.history.instances) do list[#list + 1] = visit end
     return list
 end
 
--- The visits a character was a member of. Few enough to scan: a handful a
--- night, not a sighting stream.
+-- The visits a character was a member of, in no particular order.
 function Instances.For(guid)
     guid = ns.SafeGUID(guid)
     local list = {}
     if not guid then return list end
 
-    for _, visit in pairs(ns.db.instances) do
-        for _, member in ipairs(visit.members or {}) do
-            if member.guid == guid then
-                list[#list + 1] = visit
-                break
-            end
-        end
+    local store = ns.history.instances
+    for id, visit in pairs(VisitRosters()[guid] or {}) do
+        if store[id] == visit then list[#list + 1] = visit end
     end
     return list
 end
 
+-- The visit's own observation survives changes to the surrounding session.
+-- Older visits can still prove an encounter through their linked session.
+function Instances.SharedEncounter(visit, member, pull)
+    if type(pull.start) ~= "number" or type(pull.stop) ~= "number"
+        or not member.joined or member.joined > pull.start or (member.left and member.left < pull.stop) then return false end
+    if member.sharedEncounterAt == pull.stop then return true end
+    for _, id in ipairs(visit.sessionIds or {}) do
+        local session = ns.history.sessions[id]
+        local p = session and session.me == visit.me and session.participants[member.guid]
+        if p and p.lastSharedEncounterAt == pull.stop then return true end
+    end
+    return false
+end
+
+-- A departing member and their replacement can appear on the same roster.
+-- Exclude known handoffs. Older rosters can lack individual times, and a
+-- member who rejoined has one interval spanning both appearances.
+local function Together(a, b)
+    return math.max(a.joined or 0, b.joined or 0) < math.min(a.left or math.huge, b.left or math.huge)
+end
+
+-- Keep a surname with the first name it belonged to if a player renamed.
+local function FullRosterName(first, now, old)
+    if first == now.first and now.surname and now.surname ~= "" then return ns.JoinName(first, now.surname) end
+    if first == old.first and old.surname and old.surname ~= "" then return ns.JoinName(first, old.surname) end
+    local known, surname = ns.Characters.Name(now.guid)
+    return ns.JoinName(first, known == first and surname or nil)
+end
+
+-- Two names are enough to place the old run. Walk its saved roster in
+-- order, so the same reference always introduces the same companions.
+local function SharedPair(party, old)
+    local shared, seen = {}, {}
+    for _, member in ipairs(old.members or {}) do
+        local now = party[member.guid]
+        if now and not seen[member.guid] then
+            seen[member.guid] = true
+            local name = now.first or member.first or ns.Characters.Name(member.guid)
+            if name and name ~= "" then
+                for _, other in ipairs(shared) do
+                    if Together(other.old, member) and Together(other.now, now) then
+                        if other.name == name then
+                            return { FullRosterName(other.name, other.now, other.old), FullRosterName(name, now, member) }
+                        end
+                        return { other.name, name }
+                    end
+                end
+                shared[#shared + 1] = { old = member, now = now, name = name }
+            end
+        end
+    end
+end
+
+function Instances.EarlierParty(visit)
+    if not visit or not visit.startedAt or visit.instanceType == "raid" then return end
+    local me = ns.SafeGUID(visit.me)
+    if not me then return end
+    local party, count = {}, 0
+    for _, member in ipairs(visit.members or {}) do
+        local guid = ns.SafeGUID(member.guid)
+        if guid and guid ~= me and not party[guid] then
+            party[guid], count = member, count + 1
+        end
+    end
+    if count < 2 then return end
+    local best, names
+    for _, old in pairs(ns.history.instances) do
+        if old.id ~= visit.id and old.me == me and old.instanceType ~= "raid" and old.startedAt
+            and old.endedAt and old.startedAt < visit.startedAt and old.endedAt <= visit.startedAt
+            and (not best or old.startedAt > best.startedAt or (old.startedAt == best.startedAt and old.id > best.id)) then
+            local pair = SharedPair(party, old)
+            if pair then best, names = old, pair end
+        end
+    end
+    return best, names
+end
+
 -- One visit, by id. /sd testdata takes its made-up visits out this way.
 function Instances.Remove(id)
-    if ns.db.instances[id] == nil then return false end
+    if ns.history.instances[id] == nil then return false end
     if ns.db.meta.openVisit == id then ns.db.meta.openVisit = nil end
-    ns.db.instances[id] = nil
+    ns.history.instances[id] = nil
+    rosterIndex = nil
+    if ns.Memorable then ns.Memorable.Invalidate() end
     return true
 end
 
@@ -99,7 +193,7 @@ end
 -- not this one's.
 function Instances.Current()
     local id = ns.db.meta.openVisit
-    local visit = id and ns.db.instances[id]
+    local visit = id and ns.history.instances[id]
     if not visit or visit.me ~= ns.ownGUID then return nil end
     return visit
 end
@@ -107,6 +201,14 @@ end
 local function Span(visit)
     local spans = visit.spans
     return spans and spans[#spans]
+end
+
+local function InterruptPull(visit, at)
+    local pull = visit.pull and visit.pulls and visit.pulls[visit.pull]
+    if pull and not pull.stop then
+        pull.stop, pull.outcome, pull.interrupted = math.max(pull.start or at, at), "unknown", true
+    end
+    visit.pull = nil
 end
 
 -- Inside it now: the last span has no end.
@@ -130,17 +232,30 @@ local function SecondsInside(visit, now)
     return n
 end
 
--- Whether a run is worth keeping (INS-10): a way drawn on it is, whatever
--- else came of it (traced as it was played: UI/Journey/Left.lua's LiveRun).
+-- A visit with more evidence than a doorway or roster observation. A
+-- brief attempt can supply a passage even if its result was not recorded.
+function Instances.Substantive(visit, now)
+    return #(visit.pulls or {}) > 0 or #(visit.deathLog or {}) > 0
+        or (visit.deaths or 0) > 0 or #(visit.loot or {}) > 0
+        or SecondsInside(visit, now or ns.Now()) >= KEEP_SECONDS
+end
+
+-- Whether a run is worth keeping (INS-10). Membership still allows a
+-- ledger entry, even when it cannot support a substantive outing passage.
 local function Kept(visit, now)
-    if #(visit.bossesKilled or {}) > 0 then return true end
+    if #(visit.bossesKilled or {}) > 0 or Instances.Substantive(visit, now) then return true end
+    if type(visit.inferred) == "table" and next(visit.inferred) then return true end
     if type(visit.route) == "table" and #visit.route > 0 then return true end
     for _, m in ipairs(visit.members or {}) do
         if m.guid ~= visit.me then return true end
     end
-    return SecondsInside(visit, now) >= KEEP_SECONDS
+    return false
 end
 Instances.Kept = Kept
+
+local function RecordKept(visit, now)
+    if Kept(visit, now) then ns.History.RecordRevision(visit.me, visit, "visits") end
+end
 
 -- The run is over: it ends at the last time out, and a run not worth
 -- keeping goes (the route keeps its dungeon segment either way).
@@ -152,14 +267,16 @@ function Instances.Close(now)
     local span = Span(visit)
     if span and not span.to then span.to = now end
     visit.endedAt = span and span.to or now
-    visit.pull = nil
+    InterruptPull(visit, visit.endedAt)
     visit.calm, visit.fighting = nil, nil
+    ns.Touch()
     if not Kept(visit, now) then
-        ns.db.instances[visit.id] = nil
-        ns.Debug("visit %d to %s: not kept (alone, no kill, short)", visit.id, tostring(visit.name))
+        ns.history.instances[visit.id] = nil
+        rosterIndex = nil
+        ns.Debug("visit %d to %s: not kept (alone, no recorded activity, short)", visit.id, tostring(visit.name))
         return nil
     end
-    ns.Touch()
+    ns.History.RecordRevision(visit.me, visit, "visits")
     return visit
 end
 
@@ -170,14 +287,14 @@ function Instances.Enter(info, now)
     now = now or ns.Now()
     local visit = Instances.Current()
     local span = visit and Span(visit)
-    if visit and visit.instanceID == info.instanceID then
+    if visit and visit.instanceID == info.instanceID
+        and (not visit.instanceType or not info.instanceType or visit.instanceType == info.instanceType)
+        and (not visit.difficultyID or not info.difficultyID or visit.difficultyID == info.difficultyID) then
         if span and not span.to then return visit end
-        if span and now - span.to <= GAP then
-            if #visit.spans < MAX_SPANS then
-                visit.spans[#visit.spans + 1] = { from = now }
-            else
-                span.to = nil
-            end
+        if span and now >= span.to and now - span.to <= GAP then
+            span.ghostAtBoundary = nil
+            visit.spans[#visit.spans + 1] = { from = now }
+            RecordKept(visit, now)
             ns.Touch()
             return visit
         end
@@ -203,16 +320,66 @@ end
 function Instances.Leave(now, ghost)
     local visit = Instances.Current()
     local span = visit and Span(visit)
-    if not span or span.to then return end
+    if not span then return end
+    if span.to then
+        if span.interrupted and span.ghostAtBoundary then
+            span.ghostAtBoundary = nil
+            span.ghost = ghost or nil
+            RecordKept(visit, span.to)
+            ns.Touch()
+        end
+        return
+    end
     span.to = now or ns.Now()
     span.ghost = ghost or nil
     visit.endedAt = span.to
+    InterruptPull(visit, span.to)
     -- A fight does not go on outside: the pause starts here (the time
     -- outside is no time inside, Core/DungeonRun.lua's Inside).
     if visit.fighting then
         visit.fighting, visit.calm = nil, span.to
     end
+    RecordKept(visit, span.to)
     ns.Touch()
+end
+
+-- A world boundary ends the observed interval. It does not prove the
+-- player left the instance, died, or finished an open encounter.
+local function LastObserved(visit, span)
+    local last = span.from
+    local function Include(at)
+        if type(at) == "number" and at < math.huge and at > last then last = at end
+    end
+    Include(span.observedAt)
+    for _, pull in ipairs(visit.pulls or {}) do
+        Include(pull.start)
+        Include(pull.stop)
+    end
+    for _, death in ipairs(visit.deathLog or {}) do Include(death.time) end
+    for _, loot in ipairs(visit.loot or {}) do Include(loot.time) end
+    return last
+end
+
+function Instances.Suspend(at, ghostAtBoundary)
+    local visit = Instances.Current()
+    local span = visit and Span(visit)
+    if not span or span.to then return end
+    span.to = math.max(span.from, at or LastObserved(visit, span))
+    span.interrupted = true
+    span.ghostAtBoundary = ghostAtBoundary or nil
+    visit.endedAt = span.to
+    InterruptPull(visit, span.to)
+    visit.fighting, visit.calm = nil, nil
+    RecordKept(visit, span.to)
+    ns.Touch()
+end
+
+function Instances.Observe(visit, now)
+    local span = Span(visit)
+    if span and not span.to and (not span.observedAt or now > span.observedAt) then
+        span.observedAt = now
+        if ns.History then ns.History.Invalidate() end
+    end
 end
 
 -- The user went into a fight (`on`) or out of it, inside a run. Out of
@@ -270,6 +437,7 @@ function Instances.Roster(group, complete, now)
         if not m then
             m = { guid = guid, joined = now }
             visit.members[#visit.members + 1] = m
+            rosterIndex = nil
         end
         m.left = nil
         m.first, m.surname = first or m.first, surname or m.surname
@@ -286,6 +454,7 @@ function Instances.Roster(group, complete, now)
     if not me then
         me = { guid = visit.me, joined = visit.startedAt }
         table.insert(visit.members, 1, me)
+        rosterIndex = nil
     end
     if not me.first then
         local first, surname = ns.Characters.Name(visit.me)
@@ -315,15 +484,22 @@ local function BossName(visit, id, name)
     return boss and boss.name
 end
 
+local function AddPull(visit, id, name, secret, now)
+    if #visit.pulls >= MAX_PULLS then return nil end
+    local pull = { id = id, name = BossName(visit, id, name), start = now or ns.Now(), secret = secret or nil }
+    visit.pulls[#visit.pulls + 1] = pull
+    return pull
+end
+
 -- A boss was pulled. `id` and `name` are nil when the client kept them
 -- secret, and `secret` says so.
 function Instances.Pull(id, name, secret, now)
     local inside, visit = Instances.Inside()
     if not inside then return nil end
-    if #visit.pulls >= MAX_PULLS then return nil end
-    local pull = { id = id, name = BossName(visit, id, name), start = now or ns.Now(), secret = secret or nil }
-    visit.pulls[#visit.pulls + 1] = pull
+    local pull = AddPull(visit, id, name, secret, now)
+    if not pull then return nil end
     visit.pull = #visit.pulls
+    ns.History.RecordRevision(visit.me, visit, "visits")
     ns.Touch()
     return pull
 end
@@ -347,57 +523,166 @@ local function Killed(visit, name, now, dataName)
     end
 end
 
--- A pull that ended without a kill is a wipe when at least half the group
--- died in it (MAP-10; ns.DungeonRun.Half). Its deaths are already in.
-local function Wiped(visit, pull)
-    local index
-    for i, p in ipairs(visit.pulls) do
-        if p == pull then index = i end
+local function ConfirmKill(visit, name, now, boss)
+    local inferred = boss and boss.name or name
+    if inferred and visit.inferred and visit.inferred[inferred] then
+        visit.inferred[inferred] = nil
+        if not next(visit.inferred) then visit.inferred = nil end
     end
-    local n = 0
-    for _, d in ipairs(visit.deathLog or {}) do
-        if d.pull == index then n = n + 1 end
+    for i, recorded in ipairs(visit.bossesKilled) do
+        if recorded == inferred then
+            visit.bossesKilled[i] = name
+            return
+        end
     end
-    return n > 0 and ns.DungeonRun and n >= ns.DungeonRun.Half(visit)
+    if boss then
+        for _, recorded in ipairs(ns.Dungeons.Killed(visit)) do
+            if recorded == boss then return end
+        end
+    end
+    Killed(visit, name, now, boss and boss.name)
 end
 
--- A pull ended: killed, or not (a wipe, a reset). Matches the open pull,
--- else the last one of that boss, else starts and ends one (a kill the
--- start of which was missed, BOSS_KILL alone).
-function Instances.PullEnd(id, name, killed, secret, now)
+-- Old stopped pulls without a kill did not distinguish an explicit
+-- failure from a missing result. Keep the original record and read it
+-- conservatively. An open pull has no outcome yet.
+function Instances.PullOutcome(pull)
+    return pull.outcome or (pull.killed and "success") or (pull.stop and "unknown") or nil
+end
+
+-- A later recorded defeat can refer back to an unresolved or failed attempt on the
+-- same encounter. It does not change the earlier outcome or imply that
+-- the player returned with the same party or an intention to retry.
+function Instances.EarlierUnresolved(visit, from, to)
+    if not (visit and from and to and ns.SafeGUID(visit.me) and visit.instanceID and visit.difficultyID and visit.startedAt) then return end
+    local confirmed = {}
+    for _, pull in ipairs(visit.pulls or {}) do
+        local at = pull.confirmedAt
+        if pull.id and at and at >= from and at < to and pull.startObserved and not pull.secret
+            and (pull.confirmation == "ENCOUNTER_END" or pull.confirmation == "BOSS_KILL")
+            and Instances.PullOutcome(pull) == "success" then
+            confirmed[pull.id] = pull
+        end
+    end
+    if not next(confirmed) then return end
+
+    local best, result, attempt
+    for _, old in pairs(ns.history.instances) do
+        if old.me == visit.me and old.instanceID == visit.instanceID and old.difficultyID == visit.difficultyID
+            and old.instanceType == visit.instanceType and old.startedAt and old.endedAt
+            and old.startedAt < visit.startedAt and old.endedAt <= visit.startedAt
+            and (not old.wing or not visit.wing or old.wing == visit.wing)
+            and (not best or old.startedAt > best.startedAt or (old.startedAt == best.startedAt and old.id > best.id)) then
+            local defeated = {}
+            for _, boss in ipairs(ns.Dungeons.Killed(old)) do defeated[boss.id] = true end
+            for _, pull in ipairs(old.pulls or {}) do
+                local found = confirmed[pull.id]
+                local at = pull.start
+                local outcome = Instances.PullOutcome(pull)
+                if found and not defeated[pull.id] and not pull.secret and not pull.killed
+                    and type(at) == "number" and at >= old.startedAt and at <= old.endedAt
+                    and (outcome == "unknown" or outcome == "failure") then
+                    best, result, attempt = old, found, at
+                    break
+                end
+            end
+        end
+    end
+    return best, result, attempt
+end
+
+local function SameEncounter(pull, id, name)
+    if id and pull.id then return id == pull.id end
+    if name and pull.name then return name == pull.name end
+end
+
+-- Some clients send both events for the same result. Pair only close,
+-- identifiable signals, and credit them to the earlier pull even if the
+-- player has already begun another one.
+local RESULT_PAIR_SECONDS = 5
+
+function Instances.PullEnd(id, name, outcome, secret, signal, groupDown, now, observedStart)
     local inside, visit = Instances.Inside()
     if not inside then return nil end
     now = now or ns.Now()
     name = BossName(visit, id, name)
-    local pull = visit.pull and visit.pulls[visit.pull]
-    if pull and pull.stop then pull = nil end
+    local open = visit.pull and visit.pulls[visit.pull]
+    if open and open.stop then open = nil end
+    local newAttempt = open and SameEncounter(open, id, name) ~= false
+    local pull
+    for i = #visit.pulls, 1, -1 do
+        local candidate = visit.pulls[i]
+        if candidate.stop and candidate.signal and SameEncounter(candidate, id, name)
+            and now >= candidate.stop and now - candidate.stop <= RESULT_PAIR_SECONDS then
+            local prior = Instances.PullOutcome(candidate)
+            local different = candidate.signal ~= signal and candidate.signal ~= "both"
+            if different and outcome == "success" and (prior == "failure" or (prior == "unknown" and newAttempt)) then
+                -- The kill is readable, but its attempt is ambiguous. Keep
+                -- the visit-level fact, with a name the map can resolve
+                -- without looking for a matching killed pull.
+                local boss = id and ns.Dungeons and ns.Dungeons.Boss(visit.instanceID, id)
+                ConfirmKill(visit, boss and boss.name or name, now, boss)
+                ns.History.RecordRevision(visit.me, visit, "visits")
+                ns.Touch()
+                return nil, nil, visit, { id = id, name = name, time = now, afterPull = i }
+            elseif different and ((prior == "success" and outcome ~= "failure")
+                or (prior == "unknown" and not newAttempt and outcome == "success")) then
+                pull = candidate
+            elseif not newAttempt and (prior == outcome or prior == "success") then
+                -- An end signal after a recorded kill cannot establish
+                -- another attempt without a matching start.
+                return candidate
+            end
+            break
+        end
+    end
+    if not pull and newAttempt then pull = open end
     if not pull then
+        -- An identifiable earlier attempt can finish while a different pull
+        -- is open. Its result must not close the newer pull.
         for i = #visit.pulls, 1, -1 do
-            local p = visit.pulls[i]
-            if (id and p.id == id) or (name and p.name == name) then
-                if p.stop and p.killed then return p end
-                pull = p
+            local candidate = visit.pulls[i]
+            if not candidate.stop and SameEncounter(candidate, id, name) then
+                pull = candidate
                 break
+            end
+            if candidate.stop and candidate.killed and SameEncounter(candidate, id, name) then
+                -- Without a matching start, a later result for an already
+                -- defeated boss cannot establish another attempt.
+                return candidate
             end
         end
     end
     if not pull then
-        pull = Instances.Pull(id, name, secret, now)
+        pull = AddPull(visit, id, name, secret, now)
         if not pull then return nil end
     end
-    pull.stop = now
-    pull.killed = killed or nil
+    local prior = Instances.PullOutcome(pull)
+    local confirmed = outcome == "success" and not secret and not pull.secret
+        and pull == observedStart and SameEncounter(pull, id, name) == true
+        and prior ~= "success" and prior ~= "failure"
+        and (signal == "encounter" or signal == "kill")
+    if prior == "success" then outcome = "success" end
+    pull.stop = pull.stop or now
+    pull.outcome = outcome
+    pull.signal = pull.signal and pull.signal ~= signal and "both" or signal
+    pull.killed = outcome == "success" or nil
+    pull.groupDown = outcome == "failure" and groupDown or nil
     pull.id, pull.name = pull.id or id, pull.name or name
     if secret then pull.secret = true end
-    visit.pull = nil
-    if killed then
+    if pull == open then visit.pull = nil end
+    if pull.killed then
         local boss = pull.id and ns.Dungeons and ns.Dungeons.Boss(visit.instanceID, pull.id)
-        Killed(visit, pull.name, now, boss and boss.name)
-    elseif Wiped(visit, pull) then
-        visit.wipes = (visit.wipes or 0) + 1
+        ConfirmKill(visit, pull.name, now, boss)
     end
+    if confirmed then
+        pull.startObserved = true
+        pull.confirmation = signal == "kill" and "BOSS_KILL" or "ENCOUNTER_END"
+        pull.confirmedAt = now
+    end
+    ns.History.RecordRevision(visit.me, visit, "visits")
     ns.Touch()
-    return pull
+    return pull, confirmed, visit
 end
 
 --------------------------------------------------------------------------
@@ -429,6 +714,8 @@ function Instances.Death(guid, killer, now)
         pull = open and not open.stop and visit.pull or nil,
         fight = (not (open and not open.stop) and Fighting()) or nil }
     visit.deathLog[#visit.deathLog + 1] = death
+    deathVisit[death] = visit
+    ns.History.RecordRevision(visit.me, visit, "visits")
     ns.Touch()
     return death
 end
@@ -436,6 +723,8 @@ end
 function Instances.SetKiller(death, killer)
     if not death or not killer then return end
     death.killer = killer
+    local visit = deathVisit[death]
+    if visit and ns.history.instances[visit.id] == visit then ns.History.RecordRevision(visit.me, visit, "visits") end
     ns.Touch()
 end
 
@@ -444,13 +733,17 @@ function Instances.Loot(guid, link, now)
     guid = ns.SafeGUID(guid)
     local inside, visit = Instances.Inside()
     if not inside or not guid or type(link) ~= "string" then return nil end
-    if not InRun(visit, guid) or #visit.loot >= MAX_LOOT then return nil end
+    if not InRun(visit, guid) then return nil end
     local itemID = tonumber(link:match("item:(%d+)"))
-    local entry = { guid = guid, item = link, itemID = itemID, time = now or ns.Now() }
-    visit.loot[#visit.loot + 1] = entry
+    local at = now or ns.Now()
+    local entry, inferred
+    if #visit.loot < MAX_LOOT then
+        entry = { guid = guid, item = link, itemID = itemID, time = at }
+        visit.loot[#visit.loot + 1] = entry
+    end
     -- Loot off a boss's table proves the kill, also one the pull events
     -- missed (a loading screen, a /reload in the fight): MAP-16.
-    local boss = ns.Dungeons and ns.Dungeons.LootBoss(visit.instanceID, itemID)
+    local boss = ns.Dungeons and ns.Dungeons.LootBoss(visit.instanceID, itemID, true)
     if boss and not ns.Dungeons.IsTrash(boss) then
         local known
         for _, n in ipairs(visit.bossesKilled) do
@@ -460,12 +753,15 @@ function Instances.Loot(guid, link, now)
             if p.killed and p.id == boss.id then known = true end
         end
         if not known then
-            Killed(visit, boss.name, entry.time)
+            Killed(visit, boss.name, at)
             visit.inferred = visit.inferred or {}
-            visit.inferred[boss.name] = "loot"
+            visit.inferred[boss.name], inferred = "loot", true
         end
     end
-    ns.Touch()
+    if entry or inferred then
+        ns.History.RecordRevision(visit.me, visit, "visits")
+        ns.Touch()
+    end
     return entry
 end
 
@@ -526,6 +822,7 @@ function Instances.Roll(key, link, what, now)
         drop.winNeed = what.need or nil
         if what.need and tonumber(what.roll) then drop.winRoll = tonumber(what.roll) end
     end
+    RecordKept(visit, now)
     ns.Touch()
     return drop
 end
@@ -538,12 +835,13 @@ end
 -- it, with their deaths and their loot. The visit itself stays: it is the
 -- user's history, and the other members'. nil forgets every visit.
 function Instances.Forget(guid)
+    rosterIndex = nil
     if guid == nil then
-        wipe(ns.db.instances)
+        wipe(ns.history.instances)
         ns.db.meta.openVisit = nil
         return
     end
-    for _, visit in pairs(ns.db.instances) do
+    for _, visit in pairs(ns.history.instances) do
         for _, list in ipairs({ visit.members or {}, visit.deathLog or {}, visit.loot or {} }) do
             for i = #list, 1, -1 do
                 if list[i].guid == guid then table.remove(list, i) end

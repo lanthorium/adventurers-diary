@@ -33,7 +33,7 @@ local addonName, ns = ...
 local L, Fmt = ns.L, ns.Fmt
 local Style = ns.Style
 local FONT = Style.FONT
-local BOOK = ns.UI.Journal.BOOK
+local CONTENT = ns.UI.Journal.CONTENT
 local SettingsUI = ns.UI.Settings
 
 local FOOTER = L["The full history is on CurseForge and GitHub."]
@@ -48,7 +48,7 @@ local GROUP = {
 }
 
 -- The column: the list's own width less its scrollbar.
-local LIST_W = BOOK.RIGHT_W
+local LIST_W = CONTENT.RIGHT_W
 local TEXT_W = LIST_W - ns.UI.SCROLLBAR_WIDTH - 6
 local ROWS = 48
 
@@ -284,7 +284,7 @@ local function BuildChangelog(pane, c)
     measure = measure or Style.Text(pane, FONT.body)
     measure:Hide()
 
-    local height = math.floor(BOOK.RIGHT_H + c.y)
+    local height = math.floor(pane:GetHeight() + c.y)
     local list = ns.UI.Journal.List(pane, 20, ROWS, BuildRow, UpdateRow, LIST_W)
     list:SetSmooth(height)
     c:Place(list, height, 0, 0)

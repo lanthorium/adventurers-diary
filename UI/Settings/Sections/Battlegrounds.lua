@@ -8,7 +8,6 @@ local addonName, ns = ...
 
 local Style = ns.Style
 local FONT = Style.FONT
-local BOOK = ns.UI.Journal.BOOK
 local SettingsUI = ns.UI.Settings
 local Kit = SettingsUI.Kit
 local Switch, Number = Kit.Switch, Kit.Number
@@ -47,7 +46,7 @@ local function BuildBattlegrounds(pane, c)
 
     -- Room for two lines kept, so nothing below moves as the numbers do.
     page.battlegroundState = Style.Text(pane, FONT.small)
-    page.battlegroundState:SetWidth(BOOK.RIGHT_W)
+    page.battlegroundState:SetWidth(c.width)
     page.battlegroundState:SetText(StateText())
     c:Place(page.battlegroundState, 28, 0, 8)
     function page.battlegroundState:Refresh() self:SetText(StateText()) end

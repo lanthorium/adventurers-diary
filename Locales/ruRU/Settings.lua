@@ -3,7 +3,7 @@ if not ns.Locale.Is("ruRU") then return end
 
 ns.Locale.Add("ruRU", {
     -- UI/Settings/Macro.lua
-    ["Open Social Diary"] = "Открыть Social Diary",
+    ["Open Adventurer’s Diary"] = "Открыть Adventurer’s Diary",
     ["Your macros are full, so there is no room for it. %s works anywhere, typed in chat."] = "Твои макросы заполнены, места нет. %s работает где угодно, если ввести это в чат.",
     ["Place it in your action bars."] = "Помести её на свои панели команд.",
     ["place it with your mouse in a slot on your controller's action bar."] = "помести её мышью в ячейку на панели команд геймпада.",
@@ -45,11 +45,11 @@ ns.Locale.Add("ruRU", {
     ["Fixes"] = "Исправления",
     ["Changelog"] = "Список изменений",
     -- UI/Settings/Sections/Credits.lua
-    ["Social Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Social Diary распространяется по лицензии GNU General Public License версии 3 или новее. Версии до 1.7.0 выходили под лицензией MIT.",
+    ["Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Adventurer’s Diary распространяется по лицензии GNU General Public License версии 3 или новее. Версии до 1.7.0 выходили под лицензией MIT.",
     ["Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later."] = "Карты подземелий, боссы, маршруты и таблицы добычи: Dungeon Crawler Forever, автор Per, GPL v3 или новее.",
     ["Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later."] = "Положение существ на маршрутах подземелий: TrinityCore и VMaNGOS, через advocaite/TrinityCore, GPL v2 или новее.",
     ["The Neuton Italic font: SIL Open Font License 1.1."] = "Шрифт Neuton Italic: SIL Open Font License 1.1.",
-    ["Questie and QuestieDB, which Social Diary reads from while the game runs, if you have them installed."] = "Questie и QuestieDB: Social Diary читает их данные во время игры, если они у тебя установлены.",
+    ["Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed."] = "Questie и QuestieDB: Adventurer’s Diary читает их данные во время игры, если они у тебя установлены.",
     ["Map art by %1$s, for %2$s."] = "Рисунки карт: %1$s, для %2$s.",
     ["Map art by %s."] = "Рисунки карт: %s.",
     ["Thanks"] = "Благодарности",
@@ -66,8 +66,6 @@ ns.Locale.Add("ruRU", {
     -- UI/Settings/Sections/Feedback.lua
     ["Bugs and ideas"] = "Ошибки и идеи",
     ["Report a bug or suggest an idea on GitHub."] = "Сообщи об ошибке или предложи идею на GitHub.",
-    ["Comments"] = "Отзывы",
-    ["Leave a comment on CurseForge."] = "Оставь отзыв на CurseForge.",
     ["Copy and Paste this link"] = "Скопируй и вставь эту ссылку",
     ["You are on version |cff%1$s%2$s|r."] = "У тебя версия |cff%1$s%2$s|r.",
     ["If something breaks, try to write down what happened as precisely as possible!"] = "Если что-то сломается, постарайся как можно точнее записать, что произошло!",
@@ -75,7 +73,7 @@ ns.Locale.Add("ruRU", {
     ["Feedback"] = "Обратная связь",
     -- UI/Settings/Sections/Integrations.lua
     ["Questie installed"] = "Questie установлен",
-    ["Mobs get their real names and quest drops are checked against real drop rates. Social Diary only reads from it."] = "Существа получают настоящие имена, а добыча с заданий сверяется с реальными шансами выпадения. Social Diary только читает данные Questie.",
+    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."] = "Существа получают настоящие имена, а добыча с заданий сверяется с реальными шансами выпадения. Adventurer’s Diary только читает данные Questie.",
     ["Found, but this version isn't supported."] = "Найден, но эта версия не поддерживается.",
     ["Deathlog installed"] = "Deathlog установлен",
     ["Adds permadeath notes in Hardcore. Not available until Hardcore is released."] = "Добавляет заметки о безвозвратной смерти в Hardcore. Недоступно, пока Hardcore не вышел.",
@@ -108,14 +106,14 @@ ns.Locale.Add("ruRU", {
     ["The first time the diary is written in another language, the book says the translation is machine-made and how to suggest a better wording. Applies to every character."] = "Когда дневник впервые написан на другом языке, книга сообщает, что перевод сделан машиной, и подсказывает, как предложить формулировку получше. Действует для всех персонажей.",
     ["Interface"] = "Интерфейс",
     -- UI/Settings/Sections/Memory.lua
-    ["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB on disk."] = "Людей в дневнике: %1$d; %2$s, %3$s, %4$s и %5$s.  Около %6$d КБ на диске.",
+    ["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB before compression."] = "Людей в дневнике: %1$d; %2$s, %3$s, %4$s и %5$s.  Около %6$d КБ до сжатия.",
     ["%d character known|%d characters known##plural"] = "%d известный персонаж|%d известных персонажа|%d известных персонажей",
     ["%d session|%d sessions##plural"] = "%d сессия|%d сессии|%d сессий",
     ["%d interaction|%d interactions##plural"] = "%d взаимодействие|%d взаимодействия|%d взаимодействий",
     ["%d sighting|%d sightings##plural"] = "%d замеченный|%d замеченных|%d замеченных",
-    ["Over %d MB: a lot to read at every login and /reload. Your diary keeps its history for good, so lowering the maximum chat lines (Recording) or deleting sightings is what brings it down."] = "Больше %d МБ: это много для чтения при каждом входе и /reload. Дневник хранит историю навсегда, поэтому объём снизит уменьшение максимума строк чата (в разделе «Запись») или удаление замеченных.",
-    ["The shared diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."] = "Общий дневник хранится только на этом компьютере, в %s. Ничего не отправляется другим игрокам или на какой-либо сервер.",
-    ["This character's diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."] = "Дневник этого персонажа хранится только на этом компьютере, в %s. Ничего не отправляется другим игрокам или на какой-либо сервер.",
+    ["Over %d MB before compression. Large diaries can take longer to load. To make yours smaller, lower the maximum chat lines in Recording or delete sightings you no longer need."] = "Больше %d МБ до сжатия. Большие дневники могут загружаться дольше. Чтобы уменьшить объём, сократи максимальное число строк чата в разделе «Запись» или удали ненужные записи о замеченных.",
+    ["The shared diary is stored on this computer, in %s."] = "Общий дневник хранится только на этом компьютере, в %s.",
+    ["This character's diary is stored on this computer, in %s."] = "Дневник этого персонажа хранится только на этом компьютере, в %s.",
     ["Delete the shared diary?\n\nEvery diary entry, note, session and interaction your characters wrote in it goes, and every character's road in it. Your settings, and any diary a character keeps of its own, are kept. This cannot be undone."] = "Удалить общий дневник?\n\nВсе записи, заметки, сессии и взаимодействия, внесённые в него твоими персонажами, исчезнут, как и путь каждого персонажа в нём. Твои настройки и личные дневники персонажей останутся. Это нельзя отменить.",
     ["Delete this character's diary?\n\nEvery diary entry, note, session and interaction it recorded goes, and its road. Your settings, and your other characters' diaries, are kept. This cannot be undone."] = "Удалить дневник этого персонажа?\n\nВсе записи, заметки, сессии и взаимодействия, которые в нём есть, исчезнут, как и его путь. Твои настройки и дневники других персонажей останутся. Это нельзя отменить.",
     ["Share one diary between all your characters?\n\nThe interface reloads, and every character then uses the shared diary (empty if they never shared one). Nothing is copied or deleted: each character's own diary stays as it is, for if you switch back."] = "Сделать один общий дневник для всех твоих персонажей?\n\nИнтерфейс перезагрузится, и все персонажи будут пользоваться общим дневником (пустым, если его раньше не вели). Ничего не копируется и не удаляется: личный дневник каждого персонажа остаётся как есть, на случай возврата.",

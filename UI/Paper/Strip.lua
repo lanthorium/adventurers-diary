@@ -272,7 +272,10 @@ local Seed, Width, Turned = Surface.Seed, Surface.Width, Surface.Turned
 --            its picture takes, the close call's under its heading, and the
 --            tests read it so); box ({ x, y, w, h } as laid); turn, flat
 --            and turnsText (how it lies as laid: its turn in radians, laid
---            flat, whether text can turn in this client); overfull
+--            flat, whether text can turn in this client); overfull; inkBoxes
+--            (where its writing lies as laid, from its middle, y down: { name,
+--            lines, marks }, boxes { x0, y0, x1, y1 }: what blood keeps off,
+--            UI/Ink/Blood.lua)
 --   methods  :Pad() → l, t, r, b, its margins round the writing
 --            :Least(over, tapeAt, clear) → the least width for its tape,
 --            `tapeAt` of the way along, to start `clear` px past what is
@@ -345,8 +348,24 @@ function ns.UI.PaperStrip(parent, card)
     strip.link = CreateFrame("Button", nil, strip)
     -- A note with a tooltip (`tip`) shows it under the mouse; one that
     -- opens a page lifts its tape (Hover).
-    Style.Tooltip(strip.link, function() return strip.tip and strip.tip() end, nil,
-        function(_, on) strip:Hover(on) end)
+    local hoveredNote
+    local function LeaveNote()
+        if hoveredNote then
+            local old = hoveredNote
+            hoveredNote = nil
+            old.onHover(strip, false, old)
+        end
+    end
+    Style.Tooltip(strip.link, function() return strip.tip and strip.tip() end, nil, function(_, on)
+        strip:Hover(on)
+        if on and strip.note and strip.note.onHover then
+            hoveredNote = strip.note
+            hoveredNote.onHover(strip, true, hoveredNote)
+        else
+            LeaveNote()
+        end
+    end)
+    strip:HookScript("OnHide", LeaveNote)
     strip.link:SetScript("OnClick", function()
         if strip.guid and strip.onClick then strip.onClick(strip.guid) end
     end)
@@ -385,7 +404,7 @@ function ns.UI.PaperStrip(parent, card)
 
     -- What happened, a line at a time; and a measure for wrapping it.
     strip.lines = {}
-    strip.measure = Style.Text(strip, Style.FONT.small)
+    strip.measure = Style.Text(strip, Style.FONT.secondary)
     strip.measure:Hide()
     local probe = strip.measure
     strip.turnsText = probe.SetRotation ~= nil
@@ -445,20 +464,7 @@ function ns.UI.PaperStrip(parent, card)
     -- the probe, unless said), its own spacing kept within a line (a wide
     -- space the words hold).
     local function Wrap(text, width, font)
-        font = font or probe
-        local lines, line, space = {}, "", ""
-        for word, after in (text or ""):gmatch("(%S+)(%s*)") do
-            local try = line == "" and word or (line .. space .. word)
-            if line ~= "" and Measure(font, try) > width then
-                lines[#lines + 1] = line
-                line = word
-            else
-                line = try
-            end
-            space = after ~= "" and after or " "
-        end
-        if line ~= "" then lines[#lines + 1] = line end
-        return lines
+        return Style.WrapLines(font or probe, text, width)
     end
 
     -- Whether a line is one word alone (a time held by no-break spaces,
@@ -506,13 +512,7 @@ function ns.UI.PaperStrip(parent, card)
         -- came with (JourneyText cuts a long note first), shortened until
         -- it fits with its own.
         local line = lines[keep]:gsub(Q.close .. "$", ""):gsub(Q.cut .. "$", "")
-        local function Ended(s) return (s:gsub("[%s,;:]+$", "")) .. Q.cut .. Q.close end
-        while Measure(voice, Ended(line)) > width and #line > #Q.open do
-            line = line:match("^(.*%S)%s+%S+$") or line:gsub("[\1-\127\192-\255][\128-\191]*$", "")
-        end
-        -- Never half of a shown bar ("||").
-        line = line:gsub("|+$", function(bars) return bars:sub(1, #bars - #bars % 2) end)
-        lines[keep] = Ended(line)
+        lines[keep] = Style.FitText(voice, line:gsub("[%s,;:]+$", ""), width, Q.cut .. Q.close)
         return lines, true
     end
 
@@ -574,6 +574,11 @@ function ns.UI.PaperStrip(parent, card)
     function strip:Hover(on)
         on = on and self.guid ~= nil
         self.underline:SetShown(on or self.nameLink == true)
+        if self.note and self.note.inked then
+            local ink = on and Style.RUBRIC or Style.INK_STRONG
+            self.underline:SetColorTexture(ink[1], ink[2], ink[3], on and Style.HAIRLINE_HOT or Style.HAIRLINE)
+            return
+        end
         target = on and 1 or 0
         if self.lift ~= target then self:SetScript("OnUpdate", Step) end
     end
@@ -583,7 +588,11 @@ function ns.UI.PaperStrip(parent, card)
         target, strip.lift = 0, 0
         strip:SetScript("OnUpdate", nil)
         strip.underline:SetShown(strip.nameLink == true)
-        if body then Apply() end
+        if strip.note and strip.note.inked then
+            strip:Hover(false)
+        elseif body then
+            Apply()
+        end
     end
     strip:HookScript("OnHide", Settle)
     -- Its shadow on the ground goes with it.
@@ -595,7 +604,14 @@ function ns.UI.PaperStrip(parent, card)
     -- Written gives them: no escape codes), quoteLines (the most lines the
     -- quote may take, STRIP.quote.lines at most), guid (a link to their page when
     -- given), plain (with a guid: a stranger's link, the name in INK, not
-    -- INK_STRONG), rival, seed, onClick(guid), and for a slip that is not a
+    -- INK_STRONG), names (shorter forms of the name, longest first: the
+    -- first the slip's width holds is written where the name is too wide),
+    -- whats (shorter forms of what happened, longest first: the first
+    -- that keeps to its lines where `what` would run past them),
+    -- fitWhatToRoom (try shorter forms when the margin runs out of height),
+    -- whatFont (larger type for those lines when the whole text fits in the room), rival,
+    -- seed, onClick(guid), onHover(strip, on, note), inked (written on the page, without paper or
+    -- fastener), and for a slip that is not a
     -- person's: tack (fastened with a brass tack, TACK, instead of tape), strong
     -- (the name in INK_STRONG without a page to open), tip (a tooltip's
     -- lines, as Style.Tooltip takes them), picture ({ w, h, gap }: room over
@@ -616,7 +632,7 @@ function ns.UI.PaperStrip(parent, card)
     -- strips on the world under it, where they stick out past the sheet),
     -- and for the tour's slips (UI/Windows/Intro/Tour.lua): lines (the most
     -- lines what happened takes, STRIP.lines unless said), ink (what
-    -- happened's colour, faded ink unless said), tall (its least height),
+    -- happened's colour, secondary ink unless said), tall (its least height),
     -- underlined (the name underlined always, a link written as one), blot
     -- ({ size, alpha }: a drop of ink before the name), aside ({ text, font,
     -- onClick }: a link flush right on the name's line), foot ({ text, font,
@@ -624,11 +640,13 @@ function ns.UI.PaperStrip(parent, card)
     -- has an onClick, else plain words in `colour`; `arrow` ends it in a
     -- drawn arrow, EXTRA.arrow) }.
     function strip:SetNote(note)
+        LeaveNote()
         self.note = note
         self.guid = note.guid
         self.nameLink = note.underlined == true
         self.onClick = note.onClick
         self.tip = note.tip
+        if not hooks then self.name:SetFontObject(Style.FontForText(Style.FONT.noteWritten, note.name)) end
         self.name:SetText(note.name or "")
         local S = ((note.guid and not note.plain) or note.strong) and Style.INK_STRONG or Style.INK
         self.name:SetTextColor(S[1], S[2], S[3])
@@ -706,21 +724,37 @@ function ns.UI.PaperStrip(parent, card)
     end
 
     -- The slip laid (strip:Layout, below, with its card's hooks round it).
-    local function Lay(self, x, y, width)
+    local function Lay(self, x, y, width, maxLines, compact)
         local note = self.note or {}
         local pad = STRIP.pad
-        local flat = ns.Setting("flatSheets") == true
+        local inked = note.inked == true
+        local flat = inked or ns.Setting("flatSheets") == true
         local inner = width - pad[1] - pad[3]
 
         -- The writing: the name, their note quoted, then what happened in
         -- lines.
-        self.name:SetSize(0, 0)
-        local nameW, nameH = Width(self.name) + 2, math.max(math.ceil(self.name:GetStringHeight() or 0), 14)
         -- A blot before the name moves it along; a link at its line's end
         -- (the tour's, EXTRA) takes room after it.
         local blot, aside, foot = note.blot, note.aside, note.foot
         Extras(note)
         local indent = blot and (blot.size + EXTRA.blot.gap) or 0
+        -- The name, or where it is wider than the slip may be, the first of
+        -- its shorter forms (`names`) that fits: a stranger described, "a
+        -- level 60 Night Elf Warrior", is longer than any name (20 Nov 2026).
+        -- Without `names` the name stays as written (a card's `plan` hook
+        -- may have written its own: UI/Journal/Strips.lua's facts).
+        if note.names then
+            self.name:SetText(note.name or "")
+            self.name:SetSize(0, 0)
+            for _, shorter in ipairs(note.names) do
+                if indent + Width(self.name) + 2 <= inner then break end
+                self.name:SetText(shorter)
+                self.name:SetSize(0, 0)
+            end
+        end
+        self.name:SetSize(0, 0)
+        local nameW, nameH = Width(self.name) + 2, math.max(math.ceil(self.name:GetStringHeight() or 0), 14)
+        if inked and indent + nameW > inner then blot, indent = nil, 0 end
         local asideW = 0
         if aside then
             self.aside.label:SetFontObject(aside.font or Style.FONT.body)
@@ -730,7 +764,9 @@ function ns.UI.PaperStrip(parent, card)
         end
         local Q = STRIP.quote
         local said, cut = {}, false
+        local quoteFont = Style.FontForText(Style.FONT.noteQuoted, note.quote)
         if note.quote and note.quote ~= "" then
+            voice:SetFontObject(quoteFont)
             said, cut = Said(note.quote, inner, self.quoteMost or Q.lines)
         end
         self.quoteCut = cut
@@ -743,6 +779,7 @@ function ns.UI.PaperStrip(parent, card)
                 line = Style.Text(self, Style.FONT.noteQuoted)
                 self.said[i] = line
             end
+            line:SetFontObject(quoteFont)
             line:SetText(words)
             line:SetSize(0, 0)
             quoteH = math.max(quoteH, math.ceil(line:GetStringHeight() or 0), 13)
@@ -751,8 +788,25 @@ function ns.UI.PaperStrip(parent, card)
         end
         for i = #said + 1, #self.said do self.said[i]:Hide() end
         self.quoteLines = #said
-        local most = note.lines or STRIP.lines
+        local most = maxLines or note.lines or STRIP.lines
+        local defaultFont = Style.FONT.secondary
+        local whatFont = (not compact and note.whatFont) or defaultFont
+        probe:SetFontObject(whatFont)
         local wrapped = Balanced(note.what, inner, nil, most)
+        -- Keep the original words when the larger writing would shorten
+        -- them. First give the regular margin type the same room.
+        if #wrapped > most and whatFont ~= defaultFont then
+            whatFont = defaultFont
+            probe:SetFontObject(whatFont)
+            wrapped = Balanced(note.what, inner, nil, most)
+        end
+        -- Where what happened runs past its lines, the first of its shorter
+        -- forms (`whats`) that does not: a fight's spell given up before its
+        -- words are cut (20 Nov 2026).
+        for _, shorter in ipairs(note.whats or {}) do
+            if #wrapped <= most then break end
+            wrapped = Balanced(shorter, inner, nil, most)
+        end
         for i = most + 1, #wrapped do wrapped[i] = nil end
         local lineH = 0
         -- The picture's room over the name, and the gap under it.
@@ -764,19 +818,22 @@ function ns.UI.PaperStrip(parent, card)
         for i, words in ipairs(wrapped) do
             local line = self.lines[i]
             if not line then
-                line = Style.Text(self, Style.FONT.small)
+                line = Style.Text(self, whatFont)
                 self.lines[i] = line
+            elseif line.whatFont ~= whatFont then
+                line:SetFontObject(whatFont)
             end
+            line.whatFont = whatFont
             line:SetText(words)
             line:SetSize(0, 0)
-            -- Its own ink where the note asks (the tour's, EXTRA), and back
-            -- to the font's faded ink after.
+            -- Its own ink where the note asks, and back to the font's
+            -- secondary ink after.
             if note.ink or line.inked then
-                local ink = note.ink or Style.INK_FADED
+                local ink = note.ink or Style.INK_SECONDARY
                 line:SetTextColor(ink[1], ink[2], ink[3])
                 line.inked = note.ink ~= nil
             end
-            lineH = math.max(lineH, math.ceil(line:GetStringHeight() or 0), 11)
+            lineH = math.max(lineH, math.ceil(line:GetStringHeight() or 0), 12)
             textW = math.max(textW, Width(line) + 2)
             line:Show()
         end
@@ -837,9 +894,11 @@ function ns.UI.PaperStrip(parent, card)
         for _, soft in ipairs(self.soft) do soft:SetShown(not flat) end
         self.edge:SetColorTexture(INK[1], INK[2], INK[3], flat and STRIP.flatEdge or STRIP.edge)
         Body(self.edge, 1)
+        self.edge:SetShown(not inked)
         local P = self.stock
         self.paper:SetColorTexture(P[1], P[2], P[3], 1)
         Body(self.paper, 0)
+        self.paper:SetShown(not inked)
         -- Lit across, where asked (not laid flat).
         local lit = note.light and not flat
         if lit then
@@ -872,6 +931,7 @@ function ns.UI.PaperStrip(parent, card)
             self.grain:SetAlpha(STRIP.grain * Style.GrainStrength())
             self.grain:SetTexCoord(u, u + W / 512, v, v + H / 512)
             Body(self.grain, 0)
+            self.grain:SetShown(not inked)
         end
 
         -- The picture's room, from the top left inside the margins: where it
@@ -968,7 +1028,10 @@ function ns.UI.PaperStrip(parent, card)
         self.blotAt = nil
         if blot then
             local I = Style.INK_STRONG
-            Style.Disc(self.blot, I[1], I[2], I[3], blot.alpha or 0.6)
+            if not (blot.icon and Style.MapIcon(self.blot, blot.icon)) then
+                self.blot:SetTexCoord(0, 1, 0, 1)
+                Style.Disc(self.blot, I[1], I[2], I[3], blot.alpha or 0.6)
+            end
             local bx, by = left + blot.size / 2, top + nameH / 2 + 1
             Place(self.blot, bx, by, blot.size, blot.size)
             self.blotAt = { lx = bx, ly = by, size = blot.size }
@@ -983,18 +1046,32 @@ function ns.UI.PaperStrip(parent, card)
             self.under = { lx = lx, ly = ly, w = under.w, h = under.h, X = X, Y = Y, x = px, y = py }
         end
         -- Their words, the first line's opening quote in the margin.
+        -- Where the writing lies, from the strip's middle (y down), { x0, y0,
+        -- x1, y1 } each: the name, each line of their words and of what
+        -- happened, and marks (the rival's foot). For blood on a fight's
+        -- strip (UI/Ink/Blood.lua's Keep: its `writing`) and the tests.
+        local writing = { name = self.nameBox, lines = {}, marks = {} }
+        self.inkBoxes = writing
         local quoteTop = top + nameH + underH + Q.gap
         for i = 1, #said do
             local line = self.said[i]
             local w = Width(line) + 2
             local lx = left - (i == 1 and hang or 0)
-            Write(line, lx + w / 2, quoteTop + (i - 0.5) * quoteH, w, quoteH)
+            local ly = quoteTop + (i - 0.5) * quoteH
+            Write(line, lx + w / 2, ly, w, quoteH)
+            writing.lines[#writing.lines + 1] = { lx, ly - quoteH / 2, lx + w, ly + quoteH / 2 }
         end
         local lineTop = top + nameH + underH + quoteGap + whatGap
         for i = 1, #wrapped do
             local line = self.lines[i]
             local w = Width(line) + 2
-            Write(line, left + w / 2, lineTop + (i - 0.5) * lineH, w, lineH)
+            local ly = lineTop + (i - 0.5) * lineH
+            Write(line, left + w / 2, ly, w, lineH)
+            writing.lines[#writing.lines + 1] = { left, ly - lineH / 2, left + w, ly + lineH / 2 }
+        end
+        if note.rival then
+            writing.marks[#writing.marks + 1] = { -W / 2 + RIVAL.inset, H / 2 - RIVAL.inset - 1,
+                W / 2 - RIVAL.inset, H / 2 - RIVAL.inset + 1 }
         end
         -- The foot, under what happened.
         local footTop = lineTop + (#wrapped > 0 and lineH * #wrapped or 0) + EXTRA.foot.gap
@@ -1071,10 +1148,11 @@ function ns.UI.PaperStrip(parent, card)
         local qx, qy = Along(tw / 4, T.hover.drop)
         Place(self.tapeShadow, qx, qy, tw / 2, th, slant)
         -- Or a brass tack in the tape's place (TACK).
-        self.tacked = note.tack == true
+        self.tacked = not inked and note.tack == true
         for _, part in ipairs({ self.tape, self.tapeEnds[1], self.tapeEnds[2], lower, upper }) do
-            if self.tacked then part:Hide() end
+            if inked or self.tacked then part:Hide() end
         end
+        if inked then self.tapeShadow:Hide() end
         local K = TACK
         local kx, ky = W / 2 - K.inset, -H / 2 + K.down
         self.tackBox = self.tacked and { kx - K.size / 2, ky - K.size / 2, kx + K.size / 2, ky + K.size / 2 } or nil
@@ -1107,8 +1185,11 @@ function ns.UI.PaperStrip(parent, card)
             end
             return x0, y0, x1, y1
         end
-        Take(at, ty, tw, th, turn + slant)
-        self.tapeRect = { x0, y0, x1, y1 }
+        self.tapeRect = nil
+        if not inked then
+            Take(at, ty, tw, th, turn + slant)
+            self.tapeRect = { x0, y0, x1, y1 }
+        end
         x0, y0, x1, y1 = Take(0, 0, W, H, turn)
         x0, y0, x1, y1 = x0 - HIT, y0 - HIT, x1 + HIT, y1 + HIT
         self.hitRect = { x0, y0, x1, y1 }
@@ -1121,16 +1202,26 @@ function ns.UI.PaperStrip(parent, card)
         -- For the tests and the page: where it lies, as laid flat.
         self.box = { x, y, W, H }
         self:Show()
-        return W, H
+        return W, H, whatFont ~= defaultFont
     end
 
     -- Laid as its card says (the hooks, above): planned, the slip laid,
     -- drawn on; and once more where the card asks it.
     function strip:Layout(x, y, width, room)
         local function Once(again)
+            local note = self.note or {}
             local plan, at
-            if card.plan then plan, at = card.plan(self, self.note or {}, width, room, again) end
-            local w, h = Lay(self, x, y, at or width)
+            if card.plan then plan, at = card.plan(self, note, width, room, again) end
+            local w, h, larger = Lay(self, x, y, at or width)
+            if larger and room and h > room then
+                w, h = Lay(self, x, y, at or width, nil, true)
+            end
+            if note.fitWhatToRoom and room then
+                for lines = self.shownLines - 1, 1, -1 do
+                    if h <= room then break end
+                    w, h = Lay(self, x, y, at or width, lines, true)
+                end
+            end
             if card.draw then
                 local dw, dh = card.draw(self, plan, w, h)
                 if dw then

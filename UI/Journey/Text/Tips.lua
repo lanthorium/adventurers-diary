@@ -124,10 +124,9 @@ Text.Span, Text.Levels, Text.Foot, Text.Moments = Span, Levels, Foot, Moments
 
 -- How long, in all: "Fought here for 15 min", over several stops "Fought
 -- here on and off, 42 min in all", under a minute "Fought here briefly".
--- `did` is what was done: "fought", "quested", "rested" or "stayed".
+-- `did` is what was done: "fought", "rested" or "stayed".
 local HOW_LONG = {
     fought = { L["Fought here briefly"], L["Fought here on and off, %s in all"], L["Fought here for %s"] },
-    quested = { L["Quested here briefly"], L["Quested here on and off, %s in all"], L["Quested here for %s"] },
     rested = { L["Rested here briefly"], L["Rested here on and off, %s in all"], L["Rested here for %s"] },
     stayed = { L["Stayed here briefly"], L["Stayed here on and off, %s in all"], L["Stayed here for %s"] },
 }
@@ -153,13 +152,14 @@ end
 
 -- What kind of place a stop was, for the sheet's activity areas:
 -- "fighting", "questing", "resting", or nil for a place you only stayed.
--- The recap's main activity, and a quest taken or handed in on a short
--- stop (a quest giver passed on the way) counts as questing too.
+-- Outside capitals, even a single quest taken or handed in gives its
+-- stop the quest ink. The tooltip tells the events apart from the stay.
 function Text.StopKind(seg)
     local main = ns.JourneyRecap.MainActivity(seg)
     if main then return main end
     local act = seg.act
-    if act and (act.questsIn or 0) + (act.questsOut or 0) > 0 then return "questing" end
+    if act and (act.questsIn or 0) + (act.questsOut or 0) > 0
+        and not ns.CapitalMap(seg.mapID, seg.subZone) then return "questing" end
     return nil
 end
 
@@ -204,14 +204,12 @@ end
 -- plates, Decision 7) and how long, in all, then any fighting and deaths,
 -- the quests, and the foot. `a` is Ink.Account's, with its kind (the
 -- pool's ink: "questing", "resting", "stayed") and seconds (its stops'
--- time). "Quested here on and off, 25 min in all", "Fought for 3 min and
+-- time). "Stayed here on and off, 25 min in all", "Fought for 3 min and
 -- died", "Handed in 2 quests", "Today from 18:40 to 19:05, level 13".
 -- (9 Nov: it told its longest stop alone, then "And 4 more short stays
 -- close by".)
-local STAYED = { questing = "quested", resting = "rested" }
-
 function Text.Stayed(a, now)
-    local lines = { HowLong(STAYED[a.kind] or "stayed", a.seconds, a.parts) }
+    local lines = { HowLong(a.kind == "resting" and "rested" or "stayed", a.seconds, a.parts) }
     local combat, deaths = a.combat or 0, a.deaths or 0
     if combat >= 60 then
         if deaths == 0 then
@@ -339,6 +337,36 @@ function Text.Flight(seg, mapID, now)
     return Text.Flights({ flights = { f }, from = seg.from, levelFrom = seg.levelFrom, levelTo = seg.levelTo }, now)
 end
 
+-- One dock may have several crossings. The lines name each direction
+-- once, with the times this dock was actually observed below.
+function Text.Boats(ends, now)
+    local ways, seen, times = {}, {}, {}
+    local firstLevel, lastLevel
+    for _, ending in ipairs(ends) do
+        local seg, departing = ending.seg, ending.departing
+        local other, at, level = seg.mapID1, seg.to, seg.levelTo
+        if departing then other, at, level = seg.mapID2, seg.from, seg.levelFrom end
+        local name = seg.mapID1 ~= seg.mapID2 and MapName(other)
+        local place = name and ns.ZoneIn(other, name, departing and "to" or "from")
+        local way = place and Fmt(L["Boat %s##zone"], place)
+            or (departing and L["Boarded a boat"] or L["Arrived by boat"])
+        if not seen[way] then
+            ways[#ways + 1], seen[way] = way, true
+        end
+        times[#times + 1] = at
+        if level then
+            firstLevel = math.min(firstLevel or level, level)
+            lastLevel = math.max(lastLevel or level, level)
+        end
+    end
+    local foot = Foot({ times = times, levelFrom = firstLevel, levelTo = lastLevel }, now)
+    if #ways == 1 then return ways[1], { foot } end
+    local lines = {}
+    for i = 1, math.min(#ways, 3) do lines[#lines + 1] = ways[i] end
+    lines[#lines + 1] = foot
+    return L["Boat trips"], lines
+end
+
 -- The people's spot: one account of everyone and everything met on it
 -- (the plate merges what lies within MARK.merge into one mark). `a`:
 -- sessions ({ session, seconds (your time together, this entry's share) }),
@@ -406,7 +434,7 @@ function Text.Company(a, now)
     local sessions, fights, notes, firsts = a.sessions or {}, a.fights or {}, a.notes or {}, a.firsts or {}
     local with, seen, together = {}, {}, 0
     for _, s in ipairs(sessions) do
-        for guid in pairs(s.session.participants or {}) do
+        for guid in pairs(s.participants or s.session.participants or {}) do
             if not seen[guid] then
                 seen[guid] = true
                 with[#with + 1] = guid

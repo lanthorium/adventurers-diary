@@ -3,7 +3,7 @@ if not ns.Locale.Is("zhCN") then return end
 
 ns.Locale.Add("zhCN", {
     -- UI/Settings/Macro.lua
-    ["Open Social Diary"] = "打开冒险日记",
+    ["Open Adventurer’s Diary"] = "打开冒险日记",
     ["Your macros are full, so there is no room for it. %s works anywhere, typed in chat."] = "你的宏已满，没有空间放置。%s可在聊天中输入、随处使用。",
     ["Place it in your action bars."] = "放到你的动作条上。",
     ["place it with your mouse in a slot on your controller's action bar."] = "用鼠标把它放到控制器动作栏的一个槽位里。",
@@ -45,11 +45,11 @@ ns.Locale.Add("zhCN", {
     ["Fixes"] = "修复",
     ["Changelog"] = "更新日志",
     -- UI/Settings/Sections/Credits.lua
-    ["Social Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "冒险日记在GNU通用公共许可证v3或更高版本下发布。1.7.0及之前的版本使用MIT许可证。",
+    ["Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "冒险日记在GNU通用公共许可证v3或更高版本下发布。1.7.0及之前的版本使用MIT许可证。",
     ["Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later."] = "副本地图、首领、路线和掉落表：Dungeon Crawler Forever，作者Per，GPL v3或更高版本。",
     ["Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later."] = "副本路线上的生物位置：TrinityCore和VMaNGOS，经advocaite/TrinityCore，GPL v2或更高版本。",
     ["The Neuton Italic font: SIL Open Font License 1.1."] = "Neuton Italic字体：SIL开放字体许可证1.1。",
-    ["Questie and QuestieDB, which Social Diary reads from while the game runs, if you have them installed."] = "Questie和QuestieDB，冒险日记在游戏运行时从中读取，前提是你安装了它们。",
+    ["Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed."] = "Questie和QuestieDB，冒险日记在游戏运行时从中读取，前提是你安装了它们。",
     ["Map art by %1$s, for %2$s."] = "地图美术由%1$s制作，用于%2$s。",
     ["Map art by %s."] = "地图美术由%s制作。",
     ["Thanks"] = "感谢",
@@ -66,8 +66,6 @@ ns.Locale.Add("zhCN", {
     -- UI/Settings/Sections/Feedback.lua
     ["Bugs and ideas"] = "问题与想法",
     ["Report a bug or suggest an idea on GitHub."] = "在GitHub上报告问题或提出想法。",
-    ["Comments"] = "评论",
-    ["Leave a comment on CurseForge."] = "在CurseForge上留下评论。",
     ["Copy and Paste this link"] = "复制并粘贴此链接",
     ["You are on version |cff%1$s%2$s|r."] = "你当前使用的是版本|cff%1$s%2$s|r。",
     ["If something breaks, try to write down what happened as precisely as possible!"] = "如果出了什么问题，请尽量准确地记下发生了什么！",
@@ -75,7 +73,7 @@ ns.Locale.Add("zhCN", {
     ["Feedback"] = "反馈",
     -- UI/Settings/Sections/Integrations.lua
     ["Questie installed"] = "已安装Questie",
-    ["Mobs get their real names and quest drops are checked against real drop rates. Social Diary only reads from it."] = "怪物会显示真实名称，任务掉落会对照真实掉率校验。Social Diary仅从中读取数据。",
+    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."] = "怪物会显示真实名称，任务掉落会对照真实掉率校验。Adventurer’s Diary仅从中读取数据。",
     ["Found, but this version isn't supported."] = "已找到，但不支持此版本。",
     ["Deathlog installed"] = "已安装Deathlog",
     ["Adds permadeath notes in Hardcore. Not available until Hardcore is released."] = "在硬核模式下添加永久死亡记录。硬核模式上线前不可用。",
@@ -125,14 +123,14 @@ ns.Locale.Add("zhCN", {
     ["The diary is written in %s once the interface reloads."] = "界面重新加载后，日记将以%s书写。",
     ["Language"] = "语言",
     -- UI/Settings/Sections/Memory.lua
-    ["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB on disk."] = "日记中存有%1$d人，%2$s、%3$s、%4$s和%5$s。磁盘占用约%6$d KB。",
+    ["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB before compression."] = "日记中存有%1$d人，%2$s、%3$s、%4$s和%5$s。压缩前约占 %6$d KB。",
     ["%d character known|%d characters known##plural"] = "已知%d个角色",
     ["%d session|%d sessions##plural"] = "%d次会话",
     ["%d interaction|%d interactions##plural"] = "%d次互动",
     ["%d sighting|%d sightings##plural"] = "%d次邂逅",
-    ["Over %d MB: a lot to read at every login and /reload. Your diary keeps its history for good, so lowering the maximum chat lines (Recording) or deleting sightings is what brings it down."] = "超过%d MB：每次登录和 /reload 都要读很多内容。日记会永久保留历史，所以只能靠调低「每人保留的最大聊天行数」（录制页）或删除邂逅记录来把它降下来。",
-    ["The shared diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."] = "共享日记仅存储在这台电脑上，位于%s。不会发送给其他玩家或任何服务器。",
-    ["This character's diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."] = "该角色的日记仅存储在这台电脑上，位于%s。不会发送给其他玩家或任何服务器。",
+    ["Over %d MB before compression. Large diaries can take longer to load. To make yours smaller, lower the maximum chat lines in Recording or delete sightings you no longer need."] = "压缩前超过 %d MB。较大的日记可能需要更长时间才能加载。要减小体积，可在「录制」中调低每人保留的最大聊天行数，或删除不再需要的邂逅记录。",
+    ["The shared diary is stored on this computer, in %s."] = "共享日记仅存储在这台电脑上，位于%s。",
+    ["This character's diary is stored on this computer, in %s."] = "该角色的日记仅存储在这台电脑上，位于%s。",
     ["Delete the shared diary?\n\nEvery diary entry, note, session and interaction your characters wrote in it goes, and every character's road in it. Your settings, and any diary a character keeps of its own, are kept. This cannot be undone."] = "删除共享日记？\n\n你的角色在其中写下的每一条日记、笔记、会话和互动，以及每个角色在其中的路线，都将被删除。你的设置，以及任何角色保留的自己的日记，都会保留。此操作无法撤销。",
     ["Delete this character's diary?\n\nEvery diary entry, note, session and interaction it recorded goes, and its road. Your settings, and your other characters' diaries, are kept. This cannot be undone."] = "删除该角色的日记？\n\n它记录的每一条日记、笔记、会话和互动，以及它的路线，都将被删除。你的设置，以及其他角色的日记，都会保留。此操作无法撤销。",
     ["Share one diary between all your characters?\n\nThe interface reloads, and every character then uses the shared diary (empty if they never shared one). Nothing is copied or deleted: each character's own diary stays as it is, for if you switch back."] = "在所有角色之间共享一本日记？\n\n界面将重新加载，之后每个角色都会使用共享日记（如果从未共享过则为空）。不会复制或删除任何内容：每个角色自己的日记保持原样，以备你切换回来。",

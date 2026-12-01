@@ -1,4 +1,4 @@
-# Contributing to Social Diary
+# Contributing to Adventurer’s Diary
 
 Thank you for helping.
 
@@ -90,6 +90,19 @@ positional `%1$s`, `ns.Plural` for counts, zones through `ns.ZoneIn`) are in
   `--check` only says whether it is up to date; `--missing <id>` lists the
   keys a locale has no words for yet, and `--context <id> [path]` shows each
   with the code round it (what its values are, where it shows).
+- **What your locale is missing,** after an update of the English:
+
+  ```sh
+  luajit Dev/Locale/status.lua         # every locale: translated, missing, unused, broken files
+  luajit Dev/Locale/status.lua deDE    # one locale: the missing keys, ready to paste
+  ```
+
+  The second lists each missing key as a commented line, grouped under the
+  file of yours it belongs in and the key it goes next to; paste the block
+  there, remove the `-- `, and write your words in place of the English. It
+  also lists keys the code no longer uses (reworded or removed: delete
+  them), and every file WoW's Lua 5.1 would refuse to load (with `luac5.1`
+  installed), such as a missing comma or a key with an umlaut written bare.
 - **Tests:** `luajit tests/run.lua` (its `locale` file checks every locale
   in the TOC: no unknown keys, the same placeholders, one plural form per
   category; keys still to translate are listed as a note, not a failure, and
@@ -142,10 +155,10 @@ screenshots to your pull request or issue.
 
 ## Releases
 
-Releases are made by the maintainer. The version in `## Version` in
-`social_diary.toc` and the changelog are raised together, then a tag
-`v<version>` is pushed. `.github/workflows/release.yml` runs the tests,
-packages the addon with the BigWigs packager and publishes a GitHub release.
+From the Adventurer’s Diary checkout, update `## Version` in `social_diary.toc`
+and the changelog together. Push the release commit to `main`, tag that commit
+with the matching `v<version>`, and push the tag to the same repository.
+GitHub Actions runs the tests and publishes the addon ZIP on GitHub Releases.
 `.claude/skills/release-version/` describes the steps.
 
 ## Licence

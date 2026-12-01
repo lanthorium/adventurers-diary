@@ -106,28 +106,92 @@ function Pen.Chaikin(pts, times)
     return pts
 end
 
+-- Round the turns inside the recorded polyline's neighbourhood. A sparse
+-- corner can have arbitrarily long legs; rounding uses only the same few
+-- pixels either side of it. An actual turnaround keeps its tip.
+function Pen.RoundCorners(pts, radius)
+    local points = {}
+    for i = 1, #pts - 1, 2 do
+        local x, y = pts[i], pts[i + 1]
+        if x ~= points[#points - 1] or y ~= points[#points] then
+            points[#points + 1], points[#points + 2] = x, y
+        end
+    end
+    if #points < 6 then return points end
+    local out = { points[1], points[2] }
+    for i = 3, #points - 2, 2 do
+        local x, y = points[i], points[i + 1]
+        local dx, dy = x - points[i - 2], y - points[i - 1]
+        local ex, ey = points[i + 2] - x, points[i + 3] - y
+        local before, after = sqrt(dx * dx + dy * dy), sqrt(ex * ex + ey * ey)
+        local heading = (dx * ex + dy * ey) / (before * after)
+        local cut = min(radius, before / 3, after / 3)
+        if cut >= 0.2 and heading > -0.95 and heading < 0.996 then
+            local ax, ay = x - dx * cut / before, y - dy * cut / before
+            local bx, by = x + ex * cut / after, y + ey * cut / after
+            for j = 0, 3 do
+                local t, u = j / 3, 1 - j / 3
+                out[#out + 1], out[#out + 2] = u * u * ax + 2 * u * t * x + t * t * bx,
+                    u * u * ay + 2 * u * t * y + t * t * by
+            end
+        else
+            out[#out + 1], out[#out + 2] = x, y
+        end
+    end
+    out[#out + 1], out[#out + 2] = points[#points - 1], points[#points]
+    return out
+end
+
+-- A projected corner survives the regular spacing when cutting across
+-- it would miss more than the caller's allowance in sheet pixels.
+local function KeepsCorner(pts, i, dx, dy, len, step, tolerance)
+    local ex, ey = pts[2 * i + 3] - pts[2 * i + 1], pts[2 * i + 4] - pts[2 * i + 2]
+    local nextLen = sqrt(ex * ex + ey * ey)
+    if nextLen <= 0 then return false end
+    local heading = (dx * ex + dy * ey) / (len * nextLen)
+    return heading < 0 or min(step / 2, len, nextLen) * sqrt(max(0, (1 - heading) / 2)) > tolerance
+end
+
 -- The polyline at a point every `step` px of its length, { { x, y, s }, ... }
 -- (s the length so far), its ends kept exactly; and its whole length.
-function Pen.Resample(pts, step)
+-- A tolerance keeps the necessary corners between the regular samples.
+function Pen.Resample(pts, step, tolerance)
     local n = #pts / 2
     if n < 2 then return {}, 0 end
-    local out = { { x = pts[1], y = pts[2], s = 0 } }
+    local out = { { x = pts[1], y = pts[2], s = 0, anchor = true } }
     local total, nextAt = 0, step
     for i = 1, n - 1 do
         local x1, y1, x2, y2 = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
-        local len = sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+        local dx, dy = x2 - x1, y2 - y1
+        local len = sqrt(dx * dx + dy * dy)
         while len > 0 and nextAt <= total + len do
             local t = (nextAt - total) / len
-            out[#out + 1] = { x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t, s = nextAt }
+            local previous = out[#out]
+            local clearance = tolerance and previous.anchor and step * 0.18 or 1e-7
+            if nextAt - previous.s > clearance then
+                out[#out + 1] = { x = x1 + dx * t, y = y1 + dy * t, s = nextAt }
+            end
             nextAt = nextAt + step
         end
         total = total + len
+        if tolerance and i < n - 1 and len > 0 and KeepsCorner(pts, i, dx, dy, len, step, tolerance) then
+            local at = { x = x2, y = y2, s = total, anchor = true }
+            local last = out[#out]
+            if total - last.s <= 1e-7 or (not last.anchor and total - last.s < step * 0.18) then
+                out[#out] = at
+            else
+                out[#out + 1] = at
+            end
+        end
     end
     local last = out[#out]
-    if total - last.s > step * 0.35 then
-        out[#out + 1] = { x = pts[2 * n - 1], y = pts[2 * n], s = total }
-    elseif #out > 1 then
-        last.x, last.y, last.s = pts[2 * n - 1], pts[2 * n], total
+    if total > 1e-7 then
+        local at = { x = pts[2 * n - 1], y = pts[2 * n], s = total }
+        if #out == 1 or (last.anchor and total - last.s > 1e-7) or total - last.s > step * 0.35 then
+            out[#out + 1] = at
+        else
+            out[#out] = at
+        end
     end
     return out, total
 end
@@ -158,7 +222,7 @@ Pen.Quad, Pen.Disc = Quad, Disc
 
 -- Each vertex's mitre: the unit normal between its two pieces (left of the
 -- way it runs, y down) and how far to stretch it.
-function Pen.Mitres(P)
+function Pen.Mitres(P, half)
     -- At most ROAD's `miter` (UI/Ink/Trail.lua), read when drawn: the
     -- trail's tuning loads after this file.
     local miter = ns.UI.InkTrail.ROAD.miter
@@ -166,11 +230,11 @@ function Pen.Mitres(P)
     local function Normal(i)
         local dx, dy = P[i + 1].x - P[i].x, P[i + 1].y - P[i].y
         local len = sqrt(dx * dx + dy * dy)
-        if len < 1e-6 then return 0, -1 end
-        return dy / len, -dx / len
+        if len < 1e-6 then return 0, -1, len end
+        return dy / len, -dx / len, len
     end
     for i = 1, n do
-        local nx, ny, k
+        local nx, ny, k, round
         if i == 1 then
             nx, ny = Normal(1)
             k = 1
@@ -178,8 +242,15 @@ function Pen.Mitres(P)
             nx, ny = Normal(n - 1)
             k = 1
         else
-            local ax, ay = Normal(i - 1)
-            local bx, by = Normal(i)
+            local ax, ay, before = Normal(i - 1)
+            local bx, by, after = Normal(i)
+            if half then
+                local direction = Clamp(ax * bx + ay * by, -1, 1)
+                local extension = half(i) * sqrt((1 - direction) / max(1 + direction, 1e-6))
+                if direction < -0.5 or extension > min(before, after) / 3 then
+                    round = { before = { nx = ax, ny = ay, k = 1 }, after = { nx = bx, ny = by, k = 1 } }
+                end
+            end
             nx, ny = ax + bx, ay + by
             local len = sqrt(nx * nx + ny * ny)
             if len < 1e-6 then
@@ -189,7 +260,7 @@ function Pen.Mitres(P)
                 k = min(1 / max(nx * bx + ny * by, 1e-3), miter)
             end
         end
-        m[i] = { nx = nx, ny = ny, k = k }
+        m[i] = { nx = nx, ny = ny, k = k, round = round }
     end
     return m
 end
@@ -200,8 +271,9 @@ end
 -- (inside a pool); at most `budget` pieces. Returns the pieces made.
 function Pen.Stroke(out, layer, P, M, half, off, alpha, colour, skip, budget)
     local made = 0
-    local function Rail(i, side)
+    local function Rail(i, side, approach)
         local m, o = M[i], off(i) + side * half(i)
+        if m.round then m = approach and m.round.before or m.round.after end
         return P[i].x + m.nx * m.k * o, P[i].y + m.ny * m.k * o
     end
     for i = 1, #P - 1 do
@@ -210,8 +282,8 @@ function Pen.Stroke(out, layer, P, M, half, off, alpha, colour, skip, budget)
             local a = (alpha(i) + alpha(i + 1)) / 2
             if a > 0.01 then
                 local lx1, ly1 = Rail(i, 1)
-                local lx2, ly2 = Rail(i + 1, 1)
-                local rx2, ry2 = Rail(i + 1, -1)
+                local lx2, ly2 = Rail(i + 1, 1, true)
+                local rx2, ry2 = Rail(i + 1, -1, true)
                 local rx1, ry1 = Rail(i, -1)
                 Quad(out, layer, lx1, ly1, lx2, ly2, rx2, ry2, rx1, ry1, colour, a)
                 made = made + 1
@@ -273,7 +345,7 @@ function Pen.Pen(P, fresh)
         -- The curvature: the turn between the chords either side, over
         -- `window` px each way, against the arc between their middles.
         local s = P[i].s
-        local s0, s1 = max(0, s - F.window), min(total, s + F.window)
+        local s0, s1 = max(P[1].s, s - F.window), min(total, s + F.window)
         local curve = 0
         if s - s0 > 1 and s1 - s > 1 then
             local x0, y0 = Along(P, s0)

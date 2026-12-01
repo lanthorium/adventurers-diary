@@ -5,8 +5,15 @@ if not ns.Locale.Is("deDE") then return end
 
 ns.Locale.Add("deDE", {
     -- Capture/Menus.lua
-    ["Social Diary: open entry"] = "Social Diary: Eintrag öffnen",
-    ["Social Diary: remember this"] = "Social Diary: ins Tagebuch eintragen",
+    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: Eintrag öffnen",
+    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: ins Tagebuch eintragen",
+
+    -- Core/AutoAdd.lua
+    ["after 5 minutes grouped with you"] = "nach 5 Minuten in deiner Gruppe",
+    ["after they were seen near you 3 times"] = "nach drei Sichtungen in deiner Nähe",
+    ["added |cffffffff%1$s|r to the diary automatically %2$s."] = "hat |cffffffff%1$s|r %2$s automatisch ins Tagebuch eingetragen.",
+    ["added %d person you’ve seen near you before to the diary.|added %d people you’ve seen near you before to the diary.##plural"] =
+        "hat %d Person, die du schon in deiner Nähe gesehen hast, ins Tagebuch eingetragen.|hat %d Personen, die du schon in deiner Nähe gesehen hast, ins Tagebuch eingetragen.",
 
     -- Core/Candidates.lua
     ["your target"] = "dein Ziel",

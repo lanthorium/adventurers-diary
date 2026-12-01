@@ -260,7 +260,11 @@ mock.contextMenu = nil
 Press("PAD1")
 Eq(mock.contextMenu, nil, "A on the map's link opened Blizzard's menu")
 Eq(Top(), "menu", "A on the map's link opened no menu of the pad's")
-Eq(#Pad.Top().focus.groups.menu.items, 2, "the maps not walked")
+local mapsWalked = 0
+for _, item in ipairs(Pad.Top().focus.groups.menu.items) do
+    if item.element.kind == "radio" then mapsWalked = mapsWalked + 1 end
+end
+Eq(mapsWalked, 2, "the maps not walked")
 Press("PAD2")
 Check(not Menu.IsOpen(), "B did not put the map menu away")
 Eq(At().frame, p.map.mapButton, "not back on the map's link")

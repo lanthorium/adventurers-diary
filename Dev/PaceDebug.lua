@@ -65,7 +65,7 @@ local function TheRun()
     local now = ns.Instances and ns.Instances.Current and ns.Instances.Current()
     if now and ns.PaceData and ns.PaceData[now.instanceID] then return now end
     local best
-    for _, visit in pairs(ns.db and ns.db.instances or {}) do
+    for _, visit in pairs(ns.history and ns.history.instances or {}) do
         if ns.PaceData and ns.PaceData[visit.instanceID]
             and (not best or (visit.startedAt or 0) > (best.startedAt or 0)) then
             best = visit
@@ -235,10 +235,10 @@ local function Report()
     local plan = floor and Page.Plan({ visit = visit, floor = floor, box = { x = 0, y = 0, w = 1, h = 1 },
         At = At, notes = notes, route = true })
     local path = plan and plan.path
-    -- A wipe's deaths lie where the wipe does, as on the map (Print.lua's
-    -- Deaths); the line still says the death's own leg and time.
+    -- Grouped deaths lie together on the map (Print.lua's Deaths). The
+    -- line still says the individual death's leg and time.
     local together = {}
-    for _, list in ipairs({ notes.wipes or {}, notes.near or {} }) do
+    for _, list in ipairs({ notes.clusters or {}, notes.near or {} }) do
         for _, w in ipairs(list) do
             for _, d in ipairs(w.deaths or {}) do together[d] = w end
         end
@@ -246,7 +246,7 @@ local function Report()
     local function Line(kind, time, leg, who)
         local x, y, how, info = nil, nil, nil, nil
         if path then x, y, how, info = Page.LegPoint(path, leg.death and together[leg.death] or leg) end
-        if leg.death and together[leg.death] then how = tostring(how) .. ", with its wipe" end
+        if leg.death and together[leg.death] then how = tostring(how) .. ", with its cluster" end
         local to = leg.before and leg.before.name or (leg.open and "the next boss standing") or "?"
         local where = "nowhere"
         if x then
@@ -259,15 +259,15 @@ local function Report()
             leg.known and Clock(leg.known) or "-", tostring(how), where)
         if info and info.anchor then
             Say("      placed on from the sure place at %.0f yd (%s %s into the leg), %s taken off",
-                info.anchor.yd, info.anchor.wipe and "a wipe" or "a death", Clock(info.anchor.dt), Clock(info.shift))
+                info.anchor.yd, info.anchor.cluster and "a death cluster" or "a death", Clock(info.anchor.dt), Clock(info.shift))
         end
     end
     for _, l in ipairs(notes.legs or {}) do
         Line("death", l.death.time, l, Who(visit, l.death.guid))
         Say("      killed by %s", Killer(l.death))
     end
-    for _, w in ipairs(notes.wipes or {}) do Line("wipe", w.deaths[1] and w.deaths[1].time, w) end
-    for _, w in ipairs(notes.near or {}) do Line("near wipe", w.deaths[1] and w.deaths[1].time, w) end
+    for _, w in ipairs(notes.clusters or {}) do Line("death cluster", w.deaths[1] and w.deaths[1].time, w) end
+    for _, w in ipairs(notes.near or {}) do Line("smaller death cluster", w.deaths[1] and w.deaths[1].time, w) end
     for _, b in ipairs(notes.bosses or {}) do
         if b.killed then Say("  %s killed %s", b.boss.name, Clock((b.at or 0) - (visit.startedAt or 0))) end
     end

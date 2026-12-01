@@ -2,6 +2,108 @@
 
 ## [Unreleased]
 
+### Shiny new Things
+
+- _Your Diary_ remembers your first stop at recognised landmarks
+- Landmark returns can recall a drink shared there on an earlier outing
+- _Your Diary_ remembers learning Unending Breath and casting it before a dive
+- _Your Diary_ remembers casting Unending Breath on someone else
+- Dives and downpours can set the scene in _Your Diary_
+- _Your Diary_ can remember turning in quests for the Darkmoon Faire
+- _Your Diary_ records auction sales and highlights sales above market estimates
+- _Your Diary_ remembers rare sightings, nearby duels and moments you mark
+- _Your Diary_ remembers announcements heard nearby and news from farther afield
+- _Creatures_ remembers enemies, encounters and the loot you saw drop
+- _People_ finds companions by traded items, dungeons and class
+- Dungeon rosters link back to an earlier run together
+- _Your Diary_ names people you ink in and meet again
+- _Your Diary_ tells each day through its outings
+- Familiar places link to earlier pages in _Your Diary_
+- Write notes, keep memories and find old outings in _Your Diary_
+- _Your Diary_ remembers fights that grew in waves or after creatures tried to flee
+- _Your Diary_ remembers long pursuits and hard-won retreats
+- _Your Diary_ remembers resurrections and consequential help in fights
+- _Your Diary_ and _People_ remember drinks shared during a rest
+- _Your Diary_ remembers returned gestures, shared laughter, dances and cheers
+- _Your Diary_ remembers company on the road, in the air and aboard ferries
+- _Your Diary_ can remember a quest hand-in together when nearby party members also share hand-ins. Switch it off in _Recording_.
+- Mark a moment in _Your Diary_ and add a note later.
+
+### Changes
+
+- _Your Diary_ and _Together Diary_ tell memorable moments in the adventurer’s voice
+- _Your Diary_ tells fights, finds and turn-ins in the order they happened
+- _Your Diary_ links related moments within an outing and across chapters
+- Every observed death stays in Details, with its cause and recovery when known
+- _Your Diary_ can connect an outdoor death to finishing the interrupted quest objective
+- Add your own words to a recorded fight, death or shared moment
+- _Your Diary_ and _People_ open with milestones and turning points
+- _Your Diary_ connects entries when companions continue alongside you
+- _Your Diary_ names companions in more outing stories
+- _Your Diary_ remembers when you regrouped before a quest hand-in and who received it.
+
+### Fixes
+
+- _Your Diary_ recognizes Dalaran as a capital city
+- Dungeon outcomes are recorded even when the loot list fills
+- Fixed a loading error in merchant recording
+- Map trails keep their turns and reach the edge of cropped maps
+- _Your Diary_ keeps routine bandaging in outing details
+- _Your Diary_ tells an arrival at the same stop once
+- Dangerous pull stories in _Your Diary_ name the fight already underway
+- The diary now remembers group members more reliably
+- Renamed characters keep their full names without false name changes
+- _Your Diary_ no longer calls a few minutes' stop a long stay
+- _Your Diary_ now tells the outing shown on its maps
+- _Witnesses_ distinguish sustained watching from confirmed help during fights
+- _People_ keeps ambiguous names separate and forgets their match references
+- _Your Diary_ no longer mistakes quest items the whole group loots for evaluating quest item drop luck
+
+## [4.2.4]
+
+This update brings support for Traditional Chinese.
+
+### Shiny new Things
+
+- Added Traditional Chinese support
+
+## [4.2.3]
+
+A small Update: new gear and more of the diary's wording now read in your language.
+
+### Fixes
+
+- Missing translations added to all languages (thanks CarnVanBeck)
+
+## [4.2.2]
+
+This small update brings improvements to the PvP labels in _Your Diary_.
+
+### Changes
+
+- PvP labels in _Your Diary_ now show the opponents level, class and race, or, if they are in your Diary, their name.
+- Improved the design of the PvP labels in _Your Diary_.
+
+### Fixes
+
+- Quest drops are now only judged on looted items. Items that come from trading and mails are ignored for lucky / unlucky cards.
+
+## [4.2.1]
+
+A small Update: people who ride a zeppelin or boat with you, or walk beside you into a new zone, no longer count as seen twice.
+
+### Fixes
+
+- Crossing a zone border no longer counts nearby people as seen twice (thanks OscillatorZ)
+
+## [4.2.0]
+
+This Update brings the diary in Brazilian Portuguese.
+
+### Shiny new Things
+
+- Added Brazilian Portuguese to the diary’s language settings (thanks thiagocoutinhor)
+
 ## [4.1.1]
 
 A small Update: the preset tags now speak your language, and Feign Death or healing yourself no longer leaves false deaths and _Close Calls_ in your diary.
@@ -86,7 +188,7 @@ This Updates brings small but important UX fixes. Especially the red ink spills 
 ### Fixes
 
 - Dungeons, battlegrounds and boss fights no longer cause repeated Lua errors
-- In _Your Diary_, The red ink spills that mark your combat zones are now more clearly visible. 
+- In _Your Diary_, The red ink spills that mark your combat zones are now more clearly visible.
 
 ## [3.0.1]
 
@@ -94,7 +196,7 @@ A Hotfix for Behaviour in Battlegrounds. Currently, BG data is interpreted badly
 
 ### Fixes
 
-- Battleground Activities are currently skipped, because they result in bad Diary data. 
+- Battleground Activities are currently skipped, because they result in bad Diary data.
 
 ## [3.0.0]
 

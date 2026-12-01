@@ -56,14 +56,15 @@ local function AfterDelete()
     ns.UI.Entry.Close()
 end
 
-function ns.UI.ConfirmForget(guid)
-    local name = ns.Characters.FullName(guid) or guid
-    Dialog.Confirm(Fmt(L["Delete everything Social Diary knows about %s?\n\nThis cannot be undone."], name),
+function ns.UI.ConfirmForget(guid, unlinkedName, forget)
+    local name = unlinkedName or ns.Characters.FullName(guid) or guid
+    Dialog.Confirm(Fmt(L["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."], name),
         function()
-        ns.Characters.Forget(guid)
-        ns.Print(L["deleted everything about |cffffffff%s|r."], name)
-        AfterDelete()
-    end)
+            local resolved = guid or ns.Characters.FindByName(name)
+            if resolved then ns.Characters.Forget(resolved) elseif forget then forget() end
+            ns.Print(L["deleted everything about |cffffffff%s|r."], name)
+            AfterDelete()
+        end)
 end
 
 --------------------------------------------------------------------------

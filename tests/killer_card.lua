@@ -1,7 +1,7 @@
 -- The killer card on Your Diary's plates (Features/Deaths/Card.lua; option A, "Cut
 -- in ink", of .claude/ui-proposal/killer-models-proposal.md): which deaths
 -- get one, which killer a plate shows, the ladder its picture walks down
--- (ink silhouette, 2D print, name alone), its place after the people in
+-- (lit model, 2D print, name alone), its place after the people in
 -- the margin, its leader to the death cross, and the words when it is left
 -- off. The model's look is for the client: here its calls are recorded.
 
@@ -83,8 +83,13 @@ Card.Match(crosses, { Death(250, "Sunscale Lashtail", { mapID = 1412, x = 200, y
     { from = 0, to = 1000 })
 Eq(#crosses[1].deaths + #crosses[2].deaths, 0, "a death far from any cross is put on one")
 -- The probable guess is the card's only while none was confirmed.
-Card.Match(crosses, { Death(120, "Sunscale Lashtail", { probable = true }), Death(150, "Sunscale Lashtail") }, 1412)
-Check(not Card.Choose(crosses).probable, "a confirmed death is called a guess")
+Card.Match(crosses, { Death(120, "Sunscale Lashtail", { spell = "Bite" }),
+    Death(150, "Sunscale Lashtail", { probable = true, spell = "Claw" }) }, 1412)
+local mixed = Card.Choose(crosses)
+Check(not mixed.probable, "a confirmed death is called a guess")
+local _, mixedTip = ns.Deaths.KillerTip(mixed, now)
+Eq(mixedTip[1], "Killed you, with Bite", "the card counts only the confirmed death and its attack")
+Eq(mixedTip[3], "May have caused other deaths", "a probable attribution remains visibly separate")
 
 --------------------------------------------------------------------------
 Section("the card's words")
@@ -101,6 +106,12 @@ local title, lines = ns.Deaths.DeathCross(3, { Death(1, "Sunscale Lashtail", { s
 Eq(title, "Died here 3 times", "a cross's tooltip title")
 Eq(lines[1], "Sunscale Lashtail, with Bite, twice", "a cross's killer line")
 Eq(lines[2], "A fall", "a fall in a cross's tooltip")
+title, lines = ns.Deaths.DeathCross(3, { Death(1, "Sunscale Lashtail", { spell = "Bite" }),
+    Death(2, "Sunscale Lashtail", { spell = "Claw" }), Death(3, "Sunscale Lashtail", { probable = true }) })
+Eq(lines[1], "Sunscale Lashtail, twice", "different attacks stay out of a combined count")
+Eq(lines[2], "Possibly Sunscale Lashtail", "a possible killer is separate from confirmed deaths")
+local _, possible = ns.Deaths.KillerTip({ name = "Sunscale Lashtail", probable = true }, now)
+Eq(possible[1], "May have killed you", "the card's first claim marks an uncertain killer")
 -- When and at what level, once for them all (Deaths.Foot): a span, a range.
 title, lines = ns.Deaths.DeathCross(2, { Death(now - 3600, "Sunscale Lashtail", { level = 19 }),
     Death(now - 1800, "Sunscale Lashtail", { level = 20 }) }, now)
@@ -126,7 +137,7 @@ Eq(ns.Deaths.Foot({ { level = 12 } }, now), "Level 12", "a level alone")
 Eq(ns.Deaths.Foot({ { t = now - DAY }, { t = now } }, now),
     date("From yesterday at %H:%M", now - DAY) .. date(" to today at %H:%M", now), "over two days: both ends")
 Eq(Text.PlateCaption({ moments = { { kind = "level", level = 12 }, { kind = "death" }, { kind = "death" } } }, nil,
-    { death = "a Sunscale Lashtail" }), "Two deaths, to a Sunscale Lashtail.", "the caption with a left-off card")
+    { death = "a Sunscale Lashtail" }), "Two deaths.", "a selected portrait cannot attribute every death on a plate")
 
 --------------------------------------------------------------------------
 Section("the card on the plate")
@@ -150,11 +161,11 @@ j.levels[11] = { at = t0 + 4000, mapID = 1412, x = 0.60, y = 0.45 }
 Seg({ kind = "stop", from = t0 + 5000, to = t0 + 6000, mapID = 1412, x = 0.62, y = 0.44, r = 20, seconds = 1000,
     levelFrom = 11, levelTo = 11 })
 local LASHTAIL = { t = t0 + 600, mapID = 1412, x = 0.40, y = 0.60, npcID = 3255, name = "Sunscale Lashtail",
-    spell = "Bite", display = 1234 }
+    spell = "Bite", display = 1234, displayVerified = true }
 local STORMER = { t = t0 + 2100, mapID = 1412, x = 0.50, y = 0.50, npcID = 3263, name = "Kolkar Stormer",
-    spell = "Lightning Bolt", display = 2000 }
+    spell = "Lightning Bolt", display = 2000, displayVerified = true }
 j.deaths = { LASHTAIL, { t = t0 + 1200, mapID = 1412, x = 0.40, y = 0.60, npcID = 3255, name = "Sunscale Lashtail",
-    spell = "Bite", display = 1234 }, STORMER }
+    spell = "Bite", display = 1234, displayVerified = true }, STORMER }
 ns.Journey.Touch()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")
@@ -202,34 +213,39 @@ Eq(page.killersWritten, 1, "the page's count of cards")
 local card = cards[1]
 Eq(card.name:GetText(), "Sunscale Lashtail", "the card is not the killer that got you most")
 Eq(card:What(), "killed\194\160you\194\160twice", "the card's deed")
-Eq(card.mode, "ink", "the card is not cut in ink")
+Eq(card.mode, "model", "the card has no model")
 -- The name in INK_STRONG, in the hand; the deed in ink.
 local S = ns.Style.INK_STRONG
 Eq(card.name.recorded.calls.SetTextColor[1], S[1], "the name is not in strong ink")
 Eq(card.lines[1].recorded.calls.SetTextColor[1], ns.Style.INK[1], "the deed is not in ink")
 
 -- The model: the strip's child, never in a plate's clipping frame, drawn
--- from the display, in profile, still, its lights out (black).
+-- from the display, in profile, still, with warm lighting.
 local model = card.model
 Check(model and model.frameType == "PlayerModel" and model.parent == card, "the card's model is not its own child")
 Check(model:IsShown(), "the model is not shown")
 Eq(model:GetFrameLevel(), card:GetFrameLevel() + 1, "the model is not a level over the slip")
 Eq(model.model.SetDisplayInfo[1], 1234, "the model is not drawn from the kept display")
--- Framed whole on its own camera (KILLER.frame "body"), the model turned.
+-- Keep the creature on the camera that fits its full model.
 Eq(model.model.SetPortraitZoom[1], 0, "the model is not on its own camera")
 Eq(model.model.SetCamDistanceScale[1], Card.KILLER.distance, "the body framing's camera distance")
-Eq(model.model.SetViewTranslation[1] .. "," .. model.model.SetViewTranslation[2], "0,0", "the body framing moves the view")
-Check(math.abs(math.abs(model.model.SetFacing[1]) - math.pi / 2) < 1e-9, "the model is not in profile")
+Check(math.abs(model.model.SetFacing[1]) > 0 and math.abs(model.model.SetFacing[1]) < math.pi / 2,
+    "the creature faces the reader at an angle instead of in profile")
 Eq(model.model.FreezeAnimation[1], 0, "the model is not held still")
-Check(model.model.SetLight[1] == true and model.model.SetLight[2].ambientIntensity == 0
-    and model.model.SetLight[2].diffuseIntensity == 0, "the model's lights are not out")
+local lit, light = unpack(model.model.SetLight)
+Check(lit and light.ambientIntensity > 0 and light.diffuseIntensity > 0,
+    "the portrait does not light the creature's details")
+Check(light.diffuseColor.r > light.diffuseColor.b, "the portrait's light is not warm")
+Check(card.printEdge:IsShown(), "the model has no portrait frame")
 Check(model.model.SetFogColor == nil, "the model is fogged (fog does nothing in the client)")
 local mark = plate.killer.mark
 local left = mark[1] < card.box[1] + card.box[3] / 2
 Eq(model.model.SetFacing[1], left and Card.KILLER.face.left or Card.KILLER.face.right, "the model does not face its cross")
 -- Placed at the picture's room, its size.
 local pic = card.picture
-Eq(model.recorded.width, 70, "the model's width")
+Eq(model.recorded.width, pic.w - 2 * Card.KILLER.mount.inset, "the model sits inside the mount")
+Eq(card.printEdge.recorded.width, pic.w, "the mount fills the picture's room")
+Check(not card.print:IsShown(), "the model and the print are both visible")
 local anchor = model.recorded.points[1].args
 Check(anchor[1] == card and math.abs(anchor[3] - pic.X) < 1e-9 and math.abs(anchor[4] - pic.Y) < 1e-9,
     "the model is not at the picture's room")
@@ -270,35 +286,34 @@ Eq(Cards()[1].name:GetText(), "Kolkar Stormer", "an elite does not outrank the m
 Eq(Cards()[1]:What(), "killed\194\160you", "the elite's deed")
 STORMER.rank = nil
 
--- Head and shoulders (KILLER.frame "head"), cropped from the whole on the
--- model's own camera: the camera closer, the view moved down and away
--- from the way it faces, by shares of the window.
-Card.KILLER.frame = "head"
-local head = Card.New(page.right)
-head:SetKiller({ name = "Murloc Streamrunner", count = 1, display = 527, mark = { 0, 0 } }, "h", now)
-head:Layout(300, 10, 150)
-local hm, H = head.model, Card.KILLER.head
-Eq(head.facing, Card.KILLER.face.left, "the card does not face its cross on the left")
-Eq(hm.model.SetPortraitZoom[1], 0, "head and shoulders is not cropped from the model's own camera")
-Eq(hm.model.SetCamDistanceScale[1], H.distance, "head and shoulders is not closer")
-Check(math.abs(hm.model.SetViewTranslation[1] - H.shift[1] * 70) < 1e-9
-    and math.abs(hm.model.SetViewTranslation[2] + H.shift[2] * 48) < 1e-9, "the view is not moved to the head")
--- Where the view cannot be moved: the body framing.
-mock.modelLacks = { SetViewTranslation = true }
-local headless = Card.New(page.right)
-headless:SetKiller({ name = "Murloc Streamrunner", count = 1, display = 527, mark = { 0, 0 } }, "h", now)
-headless:Layout(300, 10, 150)
-Eq(headless.model.model.SetCamDistanceScale[1], Card.KILLER.distance, "with no view to move, head is not body")
-mock.modelLacks = nil
-Card.KILLER.frame = "body"
-head:Hide()
-headless:Hide()
+-- A client can expose SetLight but still reject the lighting call.
+local unlit = Card.New(page.right)
+unlit:SetKiller({ name = "Murloc Streamrunner", count = 1, display = 527, mark = { 0, 0 } }, "h", now)
+unlit.model.SetLight = function() error("lighting unavailable") end
+local _, modelHeight = unlit:Layout(300, 10, 150)
+Eq(unlit.model.model.SetFacing[1], Card.KILLER.face.left, "the portrait does not turn toward a cross on the left")
+Eq(unlit.model:GetAlpha(), 0, "a model that could not be lit was revealed")
+Check(not unlit.printEdge:IsShown(), "an empty mount was shown while the model settled")
+mock.RunTimers()
+Eq(unlit.mode, "print", "a model that could not be lit did not give way to its print")
+Check(unlit.print:IsShown() and unlit.printEdge:IsShown(), "the fallback does not use the portrait mount")
+Eq(unlit.box[4], modelHeight, "exchanging the model for its print moves the margin")
+unlit:Hide()
 
--- The model found nothing to draw (P8): the print, in the same room.
+-- The same pending display can follow a pooled card to another level.
+-- Its fallback must be drawn on the level now using it.
+local lastStop = j.segments[4]
+lastStop.act = { deaths = 1 }
+j.deaths[4] = { t = lastStop.from + 60, mapID = 1412, x = lastStop.x, y = lastStop.y, npcID = 3255,
+    name = "Sunscale Lashtail", display = 1234, displayVerified = true }
+ns.Journey.Touch()
 mock.blankDisplays = { [1234] = true }
 ns.UI.RedrawJourneyPage()
 card = Cards()[1]
-Eq(card.mode, "ink", "the card gave up before the model could load")
+Eq(card.mode, "model", "the card gave up before the model could load")
+Open(11)
+Eq(Cards()[1], card, "the next level did not reuse the same card")
+Eq(card.display, 1234, "the next level does not show the same creature")
 mock.RunTimers()
 Eq(card.mode, "print", "a model that drew nothing does not give way to the print")
 Check(not card.model:IsShown() and card.print:IsShown(), "the print does not replace the model")
@@ -306,6 +321,9 @@ Eq(card.print.portrait, 1234, "the print is not the creature's portrait")
 Check(card.print.recorded.calls.SetDesaturated[1] == true, "the print is not desaturated")
 Eq(card.print.recorded.calls.SetTexCoord[1], 0, "the print is not cropped to its window")
 mock.blankDisplays = nil
+lastStop.act, j.deaths[4] = nil, nil
+ns.Journey.Touch()
+Open(10)
 -- And it is not waited on again: drawn again, the print from the start.
 ns.UI.RedrawJourneyPage()
 Eq(Cards()[1].mode, "print", "a display that drew nothing is tried again")
@@ -317,33 +335,121 @@ do
     local early = Card.New(page.right)
     early:SetKiller({ name = "Murloc Forager", count = 1, display = 4321, mark = { 0, 0 } }, "e", now)
     early:Layout(300, 10, 150)
-    Eq(early.mode, "ink", "setup: the card is not the silhouette")
+    Eq(early.mode, "model", "setup: the card is not the model")
     mock.blankDisplays = { [4321] = true }
     early:Hide()
     mock.RunTimers()
     Check(not early:IsShown(), "a card put away before its model loaded was shown again")
-    Eq(early.mode, "ink", "a card put away before its model loaded was given up for the print")
+    Eq(early.mode, "model", "a card put away before its model loaded was given up for the print")
     mock.blankDisplays = nil
     early:SetKiller({ name = "Murloc Forager", count = 1, display = 4321, mark = { 0, 0 } }, "e", now)
-    Eq(early.mode, "ink", "a display not yet loaded was taken for one that draws nothing")
+    Eq(early.mode, "model", "a display not yet loaded was taken for one that draws nothing")
     early:Layout(300, 10, 150)
-    Eq(early.shownDisplay, 4321, "shown again, the model is not given its display again")
     mock.RunTimers()
-    Eq(early.mode, "ink", "shown again and loaded, the card did not keep its silhouette")
+    Eq(early.mode, "model", "shown again and loaded, the card did not keep its model")
+    Eq(early.model:GetAlpha(), 1, "the correct model is visible when the card is opened again")
     early:Hide()
+end
+
+Section("a reused card waits for the requested display")
+do
+    local reused = Card.New(page.right)
+    reused:SetKiller({ name = "Mottled Boar", count = 1, display = 71 }, 1, now)
+    reused:Layout(10, 10, 150)
+    local m = reused.model
+    Eq(m:GetAlpha(), 1, "the established model is visible")
+    local setDisplay, pending = m.SetDisplayInfo
+    m.SetDisplayInfo = function(self, id)
+        pending = id
+        self.display = 71
+    end
+    reused:SetKiller({ name = "Prairie Wolf", count = 1, display = 72 }, 2, now)
+    reused:Layout(10, 10, 150)
+    Eq(pending, 72, "the new creature's display was requested")
+    m.scripts.OnModelLoaded(m)
+    Eq(m:GetAlpha(), 0, "a previous model cannot flash on the new creature's card")
+    setDisplay(m, pending)
+    m.scripts.OnModelLoaded(m)
+    Eq(m:GetAlpha(), 1, "the matching model becomes visible on load")
+    reused:Hide()
+end
+
+Section("an older death looks up its portrait without displaying the saved hint")
+do
+    local death = Death(now, "Brambleguard", { npcID = 90001, display = 81 })
+    mock.creatureDisplays[death.npcID] = 82
+    local old = Card.New(page.right)
+    local subject = Card.Choose({ { deaths = { death } } })
+    old:SetKiller(subject, 3, now)
+    old:Layout(10, 10, 150)
+    local oldHeight = old.box[4]
+    Check(old.picture and (not old.model or not old.model:IsShown()) and not old.print:IsShown(),
+        "the unverified old display is not shown while resolving the creature")
+    for _ = 1, 4 do mock.RunTimers() end
+    Eq(old.model.model.SetDisplayInfo[1], 82, "the name's own native creature display is used")
+    Eq(old.model:GetAlpha(), 1, "the verified historical portrait is visible")
+    Eq(old.box[4], oldHeight, "finishing a lookup keeps the margin in place")
+    Eq(death.display, 81, "reading a legacy card does not rewrite the recorded death")
+    old:Hide()
+    mock.creatureDisplays[death.npcID] = nil
+end
+
+Section("an older card can attach to a later capture retry")
+do
+    local death = Death(now, "Hollow Warden", { npcID = 90002, display = 91 })
+    local subject = Card.Choose({ { deaths = { death } } })
+    local old = Card.New(page.right)
+    old:SetKiller(subject, 4, now)
+    old:Layout(10, 10, 150)
+    for _ = 1, 8 do mock.RunTimers() end
+    Eq(old.mode, "name", "an unresolved legacy portrait falls back to the name")
+
+    old:SetKiller(subject, 4, now)
+    old:Layout(10, 10, 150)
+    mock.creatureDisplays[death.npcID] = 92
+    ns.Deaths.LookUp({ npcID = death.npcID })
+    old:SetKiller(subject, 4, now)
+    old:Layout(10, 10, 150)
+    for _ = 1, 4 do mock.RunTimers() end
+    Eq(old.mode, "model", "a card redrawn during fresh capture gets the verified portrait")
+    Eq(old.model.model.SetDisplayInfo[1], 92, "the successful retry supplies the new display")
+    old:Hide()
+    mock.creatureDisplays[death.npcID] = nil
+end
+
+Section("an unresolved portrait lets the page settle the smaller card")
+do
+    STORMER.rank, STORMER.displayVerified = "elite", nil
+    local redraw, redrawn = ns.UI.RedrawJourneyPage, 0
+    redraw()
+    local waiting = Cards()[1]
+    Eq(waiting.mode, "loading", "the page keeps room for the portrait while it is checked")
+    local before = waiting.box[4]
+    ns.UI.RedrawJourneyPage = function()
+        redrawn = redrawn + 1
+        redraw()
+    end
+    for _ = 1, 8 do mock.RunTimers() end
+    ns.UI.RedrawJourneyPage = redraw
+    Eq(redrawn, 1, "a name-only fallback relays the whole margin once")
+    local settled = Cards()[1]
+    Eq(settled.mode, "name", "the page uses the name when no portrait can be verified")
+    Check(settled.box[4] < before, "the laid fallback releases the portrait's space")
+    STORMER.rank, STORMER.displayVerified = nil, true
+    redraw()
 end
 
 --------------------------------------------------------------------------
 Section("the ladder: print, name alone, and left off")
 
--- A client whose lights cannot be put out: the print, from the start.
+-- A client without model lighting uses the print from the start.
 mock.modelLacks = { SetLight = true }
 local fogless = Card.New(page.right)
 fogless:SetKiller({ name = "Mottled Boar", count = 1, display = 77, mark = { 0, 0 } }, "x", now)
-Eq(fogless.mode, "print", "a model whose lights stay on is not the print")
+Eq(fogless.mode, "print", "the print was skipped without model lighting")
 fogless:Layout(10, 10, 150)
 Check(fogless.print:IsShown() and fogless.printEdge:IsShown(), "the print is not drawn")
-Check(not fogless.model:IsShown(), "the model shows in colour")
+Check(not fogless.model:IsShown(), "the unlit model is visible")
 mock.modelLacks = nil
 
 -- Nor the print: the name alone, with no room kept for a picture.
@@ -352,9 +458,9 @@ _G.SetPortraitTextureFromCreatureDisplayID = nil
 mock.modelLacks = { FreezeAnimation = true, SetPaused = true }
 local bare = Card.New(page.right)
 bare:SetKiller({ name = "Mottled Boar", count = 1, display = 77, mark = { 0, 0 } }, "x", now)
-Eq(bare.mode, "name", "with neither the ink nor the print, the card is not its name alone")
+Eq(bare.mode, "name", "without a model or a print, the card does not use its name alone")
 bare:Layout(10, 10, 150)
-Check(bare.picture == nil and not bare.print:IsShown(), "a name-only card keeps room for a picture")
+Check(bare.picture == nil and not bare.print:IsShown() and not bare.printEdge:IsShown(), "a name-only card keeps room for a picture")
 _G.SetPortraitTextureFromCreatureDisplayID = portrait
 mock.modelLacks = nil
 
@@ -391,7 +497,7 @@ ns.UI.RedrawJourneyPage()
 Eq(#Cards(), 0, "the card is drawn with no room for it")
 Eq(page.killersWritten, 0, "a card left off is counted")
 caption = page.captionPool[1]:GetText()
-Check(caption:find("deaths, to a Sunscale Lashtail%.$"), "the caption does not name the left-off killer: " .. caption)
+Check(caption:find("deaths%.$"), "the combined caption counts the deaths without attributing them all: " .. caption)
 C.limit, C.offLimit = limit, offLimit
 ns.UI.RedrawJourneyPage()
 Eq(#Cards(), 1, "the card does not come back with room for it")
@@ -422,7 +528,8 @@ ns.Diary.Add(NUMA, { source = "test" })
 ns.db.characters[NUMA].firstSeen = t0 + 700
 ns.db.diary[NUMA].addedAt = t0 + 5000
 ns.Sessions.New({ me = SELF.guid, source = "group", startedAt = t0 + 300, endedAt = t0 + 1500,
-    participants = { [BRAM] = { since = t0 + 300, last = t0 + 1500, seconds = 1200, levelStart = 10 } } })
+    participants = { [BRAM] = { since = t0 + 300, last = t0 + 1500, seconds = 1200, levelStart = 10,
+        near = { { t0 + 300, t0 + 1500 } } } } })
 ns.Journey.Touch()
 ns.UI.RefreshJourneyPage(false)
 Open(10)
@@ -485,11 +592,12 @@ local function Sweep(where)
         -- Nothing under the words lies on them, however long the words grew.
         local plate = page.plates[1]
         local caption = page.captionPool[1]
+        local captionRight = caption.recorded.points[1].args[3] + caption:GetWidth()
         local notes = {}
         for i = 1, page.notePool.used do notes[#notes + 1] = page.notePool[i] end
         for i = 1, page.killerPool.used do notes[#notes + 1] = page.killerPool[i] end
         for _, note in ipairs(notes) do
-            if note:IsShown() and note.box[1] < 300 then
+            if note:IsShown() and note.box[1] < captionRight then
                 Check(note.box[2] >= plate.captionFoot, ("a note lies on the words at %d: %s at %.1f, the words to %.1f")
                     :format(L, note.name:GetText(), note.box[2], plate.captionFoot))
             end

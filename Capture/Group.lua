@@ -24,12 +24,33 @@ local SETTLE_DELAY = 3
 
 local VISIBLE = { visible = true }
 
+-- The live party can attribute a hand-in even when the other player
+-- is out of sight. A kill still needs a visible companion.
+function Group.Party(visibleOnly)
+    local members = {}
+    if not (IsInGroup and IsInRaid) or ns.Plain(IsInGroup()) ~= true
+        or ns.Plain(IsInRaid()) ~= false or (visibleOnly and not UnitIsVisible) then return members end
+    for _, unit in ipairs(ns.Units.Group()) do
+        local guid = ns.PlayerGUIDFromUnit(unit, visibleOnly and VISIBLE)
+        if guid then members[guid] = unit end
+    end
+    return members
+end
+
+function Group.VisibleParty()
+    return Group.Party(true)
+end
+
 local settled = false
+local ready, rosterRead = false, false
 
 local function Expected()
-    if not (IsInGroup and IsInGroup()) then return 0 end
-    local n = GetNumGroupMembers and GetNumGroupMembers() or 0
-    return math.max(n - 1, 0)
+    local grouped = IsInGroup and ns.Plain(IsInGroup())
+    if grouped == false then return 0 end
+    if grouped == true then
+        local n = GetNumGroupMembers and ns.Plain(GetNumGroupMembers())
+        if type(n) == "number" then return math.max(n - 1, 0) end
+    end
 end
 
 function Group.Scan()
@@ -54,7 +75,10 @@ function Group.Scan()
     end)
 
     local raid = (IsInRaid and IsInRaid()) or nil
-    ns.Roster.Update(current, readable >= Expected(), raid)
+    local expected = Expected()
+    local complete = expected ~= nil and readable >= expected
+    ns.Roster.Update(current, complete, raid, ready and rosterRead and complete)
+    if ready and complete then rosterRead = true end
 end
 
 ns.On("PLAYER_ENTERING_WORLD", function(_, isLogin, isReload)
@@ -67,6 +91,17 @@ ns.On("PLAYER_ENTERING_WORLD", function(_, isLogin, isReload)
         settled = true
         Group.Scan()
     end)
+end)
+
+-- The ordinary group recorder can reconcile a login roster. An observed
+-- return needs a complete baseline in the current world first.
+ns.On("SD_WORLD_SETTLED", function()
+    ready = true
+    Group.Scan()
+end)
+
+ns.On("PLAYER_LEAVING_WORLD", function()
+    ready, rosterRead = false, false
 end)
 
 -- A raid's roster comes in bursts, and each scan reads up to 40 units: a
@@ -84,6 +119,9 @@ ns.On("GROUP_ROSTER_UPDATE", function()
     end)
 end)
 
+-- A member's GUID or name can resolve after the last roster event.
+ns.Every(30, Group.Scan)
+
 -- Levels move while grouped, and SES-4 wants their level at the end.
 ns.On("UNIT_LEVEL", function(_, unit)
     unit = ns.Plain(unit)
@@ -92,7 +130,10 @@ ns.On("UNIT_LEVEL", function(_, unit)
 
     local record = ns.Characters.ObserveUnit(unit)
     if record and ns.Roster.Has(record.guid) then
-        ns.Sessions.Together(record.guid, "group", nil, ns.PlayerGUIDFromUnit(unit, VISIBLE) ~= nil)
+        local visible = ns.PlayerGUIDFromUnit(unit, VISIBLE) ~= nil
+        ns.Sessions.Together(record.guid, "group", nil, visible)
+        local level = visible and ns.Plain(UnitLevel(unit))
+        if type(level) == "number" and level == record.level then ns.Fire("SD_PARTY_LEVEL_SEEN", record.guid, level) end
     end
 end)
 

@@ -7,14 +7,12 @@
 --
 -- It is part of what scrolls: it lies on the line of the list that holds the
 -- plate and the facts (UI/Journal/Clippings.lua), and leaves with it, cut off
--- at the paper's top edge (SHEET.listTop). In writing mode the list is put
+-- at the upper margin (SHEET.listTop). In writing mode the list is put
 -- away and the header stays over the form, on the page itself (`Set`).
 --
 -- Frames cannot turn, only textures and font strings, so the arc is one font
--- string a letter, each turned to the curve where it stands. With "Flat paper
--- only", where the client cannot turn text, or for a name too long for the
--- letters' pool or its room, the name is one straight font string on the same
--- baseline at its level end.
+-- string a letter, each turned to the curve where it stands. Flat paper,
+-- fallback fonts and names that require shaping use one straight string.
 --
 -- Its pieces stay on the page as they were (p.name, p.who, p.chips,
 -- p.relationship), for the page and the tests. p.name always holds the whole
@@ -29,14 +27,14 @@ local Width = ns.UI.Surface.Width
 local Header = {}
 ns.UI.PersonHeader = Header
 
--- The header's place on the right page (466 x 534, y down from its top left):
+-- The header's place on the right page (y down from its top left):
 --   w, h     its frame, from the page's top left; its pieces stand out of it
 --   right    where the writing ends (clear of the page's edge)
---   listTop  the list's top: the paper's top edge, 20 px above the page's
---            frame (UI/Journal/Book.lua's TOP), so what scrolls away leaves
---            with the paper, not at a line across it
+--   listTop  the list's top, 20 px above the header to leave room for
+--            the largest ascenders as the writing scrolls away
 --   first    where the list's first writing starts, under the who line
-local SHEET = { w = 466, h = 61, right = 460, listTop = -20, first = 61 }
+local WIDTH = ns.UI.Journal.CONTENT.RIGHT_W
+local SHEET = { w = WIDTH, h = 61, right = WIDTH - 6, listTop = -20, first = 61 }
 -- Goodmountain's metrics, in ems, from the font's own tables
 -- (Fonts/Goodmountain.otf: 1000 units an em, hhea ascender 1000 and
 -- descender 210, the glyphs' bounds 1210 up and 257 down): the client lays
@@ -55,7 +53,7 @@ local PORTRAIT = { x = 6, size = 44, zoom = 1.4, pad = 4.95,
 -- starts lower); `room` px for it; a long name a size down, `sizes` in turn
 -- ({ font, its size }, Style/Tokens.lua's), and past the last cut at the
 -- room, never past it.
-local NAME = { x = 58, baseline = 26, room = 330,
+local NAME = { x = 58, baseline = 26,
     sizes = { { "personName", 27 }, { "personNameSmall", 22 }, { "personNameLeast", 17 } } }
 -- The arc: { fraction of the name's width, degrees }, straight lines between
 -- the stops; less than nothing climbs (against the clock). `pool` letters at
@@ -66,6 +64,7 @@ local LETTERS = { pool = 24, swash = 0.6 }
 -- The relationship, on the name's line at its right: its middle `y` down,
 -- `gap` px clear of the name; cut there, and gone if cut under `least` px.
 local RELATION = { y = 22, gap = 12, least = 60 }
+NAME.room = SHEET.right - NAME.x - RELATION.gap - RELATION.least
 -- `ink`: how far under its middle the who line's writing ends.
 local WHO = { x = 58, y = 39, h = 16, least = 150, ink = 3 }
 -- The portrait on the name's and the who line's ink, from the top of the
@@ -175,6 +174,11 @@ function Header.New(p, list)
     -- The writing: the name whole, what the arc measures with, its letters.
     h.name = Style.Text(sheet, FONT.personName)
     h.name:SetWordWrap(false)
+    h.nameTip = CreateFrame("Frame", nil, sheet)
+    h.nameTip:SetAllPoints(h.name)
+    h.nameTip:EnableMouse(true)
+    h.nameTip:Hide()
+    Style.Tooltip(h.nameTip, function() return h.name:GetText() end)
     h.measure = Style.Text(sheet, FONT.personName)
     h.measure:SetWordWrap(false)
     h.measure:SetPoint("TOPLEFT", sheet, "TOPLEFT", 0, 0)
@@ -330,27 +334,42 @@ function Header.New(p, list)
         -- The name, a size down rather than lose its end; past the
         -- smallest, cut at its room (the client ends it in an ellipsis).
         local text = self.name
-        text:SetText(name or "")
-        local size
+        name = name or ""
+        -- Goodmountain's arc measures and draws isolated letters. Keep the
+        -- complete run together for combining marks, other scripts and escapes.
+        local plain = name:match("^[A-Za-z '%-]+$")
+        local size, font
+        text:SetSize(0, 0)
+        text:SetText(name)
         for _, step in ipairs(NAME.sizes) do
-            text:SetFontObject(FONT[step[1]])
             self.nameSize, size = step[1], step[2]
+            font = plain and FONT[step[1]] or Style.FontVariant(FONT.strong, size)
+            text:SetFontObject(font)
             if Width(text) + 2 <= NAME.room then break end
         end
-        local nw = math.min(NAME.room, Width(text) + 2)
-        -- On the baseline, its line measured as the client lays it; where
-        -- its ink lies, for the tests.
-        local top, lineH, inkTop, inkFoot = Header.NameLine(size, math.ceil(text:GetStringHeight() or 0))
+        local width = Width(text) + 2
+        local nw = math.min(NAME.room, width)
+        local measured = math.ceil(text:GetStringHeight() or 0)
+        local goodmountain = Style.IsGoodmountain(font)
+        local top, lineH, inkTop, inkFoot
+        if goodmountain then
+            top, lineH, inkTop, inkFoot = Header.NameLine(size, measured)
+        else
+            lineH = math.max(size, measured)
+            top = math.min(RELATION.y - lineH / 2, WHO.y - lineH)
+            inkTop, inkFoot = top, top + lineH
+        end
         self.nameInk = { inkTop, inkFoot }
         text:ClearAllPoints()
         text:SetPoint("LEFT", sheet, "TOPLEFT", NAME.x, -(top + lineH / 2))
         text:SetSize(nw, lineH)
+        self.nameTip:SetShown(width > NAME.room)
         -- The arc, or the whole string straight where it may not be.
         self.flat = ns.Setting("flatSheets") == true
         for _, letter in ipairs(self.letters) do letter:Hide() end
         self.placed = nil
-        self.arced = not self.flat and self.turnsText
-            and LayArc(self, name or "", FONT[self.nameSize], lineH / GOOD.line, lineH) or false
+        self.arced = plain and goodmountain and not self.flat and self.turnsText
+            and LayArc(self, name, font, lineH / GOOD.line, lineH) or false
         text:SetAlpha(self.arced and 0 or 1)
 
         self:SetRelation(entry and not editing and entry.relationship or nil, nw)

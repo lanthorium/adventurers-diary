@@ -52,6 +52,7 @@ ns.UI.JourneyPlate.RegisterMark("tame", {
     choose = function(marks) return Hunter.Card.Choose(marks) end,
     -- The pad, a disc drawn out into its oval, then the toes.
     draw = function(kit, x, y)
+        if kit.Icon("tame", x, y, MARK.height + 1) then return end
         local D, T = MARK.pad, MARK.toe
         local pad = kit.Dot(kit.ink, x, y + D.y, D.h, kit.INK_STRONG, 1)
         kit.Place(pad, x - D.w / 2, y + D.y - D.h / 2, D.w, D.h)

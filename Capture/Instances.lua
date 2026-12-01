@@ -30,13 +30,15 @@ local function Flag(fn, ...)
     return ns.Plain(fn(...)) == true
 end
 
--- In a party or raid instance now: its info, or nil.
+-- Readable absence closes a visit span. Restricted fields only interrupt
+-- observation and never establish when the player went outside.
 local function Here()
     if not IsInInstance then return nil end
     local inside, kind = IsInInstance()
-    if ns.Plain(inside) ~= true then return nil end
+    inside = ns.Plain(inside)
+    if inside ~= true then return nil, inside == false end
     kind = ns.Plain(kind)
-    if kind ~= "party" and kind ~= "raid" then return nil end
+    if kind ~= "party" and kind ~= "raid" then return nil, type(kind) == "string" end
     local name, _, difficultyID, difficulty, _, _, _, id = GetInstanceInfo()
     id = ns.Plain(id)
     if type(id) ~= "number" then return nil end
@@ -44,29 +46,42 @@ local function Here()
         difficultyID = ns.Plain(difficultyID), difficulty = ns.Plain(difficulty) }
 end
 
-local function Check()
+local function Check(polling)
     if not ns.ownGUID then return end
     local now = ns.Now()
     Instances.Expire(now)
-    local info = Here()
+    if polling and not Instances.Current() then return end
+    local info, outside = Here()
     if info then
-        Instances.Enter(info, now)
-        if ns.Group and ns.Group.Scan then ns.Group.Scan() end
-    elseif Instances.Inside() then
+        Instances.Observe(Instances.Enter(info, now), now)
+        if not polling and ns.Group and ns.Group.Scan then ns.Group.Scan() end
+    elseif outside then
         Instances.Leave(now, Flag(UnitIsDeadOrGhost, "player"))
+    else
+        Instances.Suspend()
     end
 end
 ns._test.InstancesCheck = Check
 
+local enteredWorld
 ns.On("PLAYER_ENTERING_WORLD", function()
+    if not enteredWorld then
+        -- A restored open span has no continuous observation in this process.
+        Instances.Suspend()
+        enteredWorld = true
+    end
     -- GetInstanceInfo can still name the last map for a moment.
     ns.After(1, Check)
 end)
-ns.On("ZONE_CHANGED_NEW_AREA", Check)
+ns.On("ZONE_CHANGED_NEW_AREA", function() Check() end)
+ns.On("PLAYER_LEAVING_WORLD", function()
+    Instances.Suspend(ns.Now(), Flag(UnitIsDeadOrGhost, "player"))
+end)
+ns.On("PLAYER_LOGOUT", function() Instances.Suspend(ns.Now()) end)
 
 -- A run left behind ends GAP after the last time out, even when nothing
 -- else happens.
-ns.Every(30, function() Instances.Expire() end)
+ns.Every(30, function() Check(true) end)
 
 --------------------------------------------------------------------------
 -- Pulls (INS-28)
@@ -85,23 +100,72 @@ local function Readable(id, name)
     return id, name, secret
 end
 
+-- This reference exists only when this login observed the start. A pull
+-- restored from SavedVariables or reconstructed by its end cannot prove it.
+local observedStart
+ns.On("PLAYER_LEAVING_WORLD", function() observedStart = nil end)
+ns.On("PLAYER_ENTERING_WORLD", function() observedStart = nil end)
+ns.On("ZONE_CHANGED_NEW_AREA", function() observedStart = nil end)
 ns.On("ENCOUNTER_START", function(_, id, name)
     local secret
     id, name, secret = Readable(id, name)
-    Instances.Pull(id, name, secret)
+    local pull = Instances.Pull(id, name, secret)
+    observedStart = not secret and (id or name) and pull or nil
+    if pull then
+        local _, visit = Instances.Inside()
+        ns.Fire("SD_INSTANCE_PULL_RECORDED", visit, pull)
+    end
 end)
+
+local function Result(id, name, outcome, secret, signal, down)
+    local pull, confirmed, visit, defeat = Instances.PullEnd(id, name, outcome, secret, signal, down, nil, observedStart)
+    if pull == observedStart and outcome ~= "unknown" then observedStart = nil end
+    if visit then ns.Fire("SD_INSTANCE_PULL_RECORDED", visit, pull, defeat) end
+    if confirmed then
+        pull.memorableID = ns.Memorable.NewRecordID(visit.me)
+        local cause = ("encounter:%d:%d"):format(visit.id, pull.memorableID)
+        ns.Fire("SD_CONFIRMED_ENCOUNTER", visit, pull, cause)
+    end
+end
+
+-- Only a complete, readable snapshot of a nearby group may corroborate a
+-- wipe. The roster or a tally of death events cannot say who is still dead.
+local function GroupDown()
+    if not (GetNumGroupMembers and IsInRaid and UnitIsVisible and UnitIsDeadOrGhost) then return false end
+    local size = ns.Plain(GetNumGroupMembers())
+    local raid = ns.Plain(IsInRaid())
+    if type(size) ~= "number" or size < 2 or size > 40 or type(raid) ~= "boolean" then return false end
+    local seen = {}
+    local function Dead(unit)
+        if ns.Plain(UnitExists(unit)) ~= true or ns.Plain(UnitIsVisible(unit)) ~= true then return false end
+        local guid = ns.SafeGUID(UnitGUID(unit))
+        if not guid or seen[guid] or ns.Plain(UnitIsDeadOrGhost(unit)) ~= true then return false end
+        seen[guid] = true
+        return true
+    end
+    if not raid and (size > 5 or not Dead("player")) then return false end
+    local prefix = raid and "raid" or "party"
+    for i = 1, raid and size or size - 1 do
+        if not Dead(prefix .. i) then return false end
+    end
+    return seen[ns.ownGUID] == true
+end
 
 ns.On("ENCOUNTER_END", function(_, id, name, _, _, success)
     local secret
     id, name, secret = Readable(id, name)
+    secret = secret or ns.IsSecret(success)
     success = ns.Plain(success)
-    Instances.PullEnd(id, name, success == 1 or success == true, secret)
+    local outcome = "unknown"
+    if success == 1 or success == true then outcome = "success" end
+    if success == 0 or success == false then outcome = "failure" end
+    Result(id, name, outcome, secret, "encounter", outcome == "failure" and GroupDown())
 end)
 
 ns.On("BOSS_KILL", function(_, id, name)
     local secret
     id, name, secret = Readable(id, name)
-    Instances.PullEnd(id, name, true, secret)
+    Result(id, name, "success", secret, "kill")
 end)
 
 --------------------------------------------------------------------------

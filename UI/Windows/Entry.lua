@@ -151,7 +151,8 @@ Entry.RuledNote = BuildNote
 -- The editable part of a person's page: tags, relationship, note, and the
 -- footer. `width` and `height` are fixed; the tags flow and push the rest.
 -- `form.store` is what it writes on: ns.Diary, or a draft (SetPerson).
-function Entry.Form(parent, width, height)
+function Entry.Form(parent, width, height, chipRow)
+    chipRow = chipRow or CHIP_ROW
     local form = CreateFrame("Frame", nil, parent)
     form:SetSize(width, height)
     form.width = width
@@ -307,7 +308,7 @@ function Entry.Form(parent, width, height)
         wipe(form.presets)
         local x, y = 0, -18
         local function Place(widget, w)
-            if x > 0 and x + w > width then x, y = 0, y - CHIP_ROW end
+            if x > 0 and x + w > width then x, y = 0, y - chipRow end
             widget:ClearAllPoints()
             widget:SetPoint("TOPLEFT", form, "TOPLEFT", x, y)
             x = x + w + CHIP_GAP

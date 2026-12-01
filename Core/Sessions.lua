@@ -47,12 +47,14 @@ local NEAR_GAP = 5 * 60
 local MAX_NEAR = 50
 local MAX_RARES = 100
 local MAX_DEATHS = 100
+local MAX_LEVELS = 100
 
 -- Interactions that put both players in the same place open a session
 -- (their kind's `opens`, Core/Rows.lua); anything else only joins one that
 -- is already open. The session's own skeleton (`structural`) is stamped
 -- with the session id like any other row, but not shown as highlights.
 local Rows = ns.Rows
+local deathSession = setmetatable({}, { __mode = "kv" })
 
 --------------------------------------------------------------------------
 -- Reading
@@ -71,7 +73,7 @@ Sessions.Gap = Gap
 -- The open session, if it belongs to the character that is logged in now.
 function Sessions.Current()
     local id = ns.db.meta.openSession
-    local session = id and ns.db.sessions[id]
+    local session = id and ns.history.sessions[id]
     if not session or session.endedAt then return nil end
     if session.me ~= ns.ownGUID then return nil end
     return session
@@ -97,10 +99,10 @@ end
 local byGuid, byGuidSource
 
 local function ByGuid()
-    if byGuid and byGuidSource == ns.db.sessions then return byGuid end
+    if byGuid and byGuidSource == ns.history.sessions then return byGuid end
 
-    byGuid, byGuidSource = {}, ns.db.sessions
-    for id, session in pairs(ns.db.sessions) do
+    byGuid, byGuidSource = {}, ns.history.sessions
+    for id, session in pairs(ns.history.sessions) do
         for guid in pairs(session.participants) do
             local list = ns.ListFor(byGuid, guid)
             list[#list + 1] = id
@@ -110,7 +112,7 @@ local function ByGuid()
 end
 
 local function Indexed(guid, id)
-    if not byGuid or byGuidSource ~= ns.db.sessions then return end
+    if not byGuid or byGuidSource ~= ns.history.sessions then return end
     local list = ns.ListFor(byGuid, guid)
     list[#list + 1] = id
 end
@@ -123,17 +125,74 @@ function Sessions.For(guid)
 
     local ids = ByGuid()[guid] or {}
     for i = 1, #ids do
-        local session = ns.db.sessions[ids[i]]
+        local session = ns.history.sessions[ids[i]]
         if session and session.participants[guid] then list[#list + 1] = session end
     end
     table.sort(list, function(a, b) return a.startedAt > b.startedAt end)
     return list
 end
 
+-- A join recorded before a player was added has no session stamp. Include
+-- it in the first session that observed them in that same group. A recorded
+-- departure or another join ends the match. The live roster or a saved
+-- departure can confirm a long group; otherwise use the usual session gap.
+function Sessions.BufferedJoins(guid, sessions, rows)
+    local groups, matches = {}, {}
+    if not sessions or #sessions == 0 or not rows then return matches end
+    for _, row in ipairs(rows) do
+        if row.me and row.type == "group_join" and not row.session then groups[row.me] = {} end
+    end
+    if not next(groups) then return matches end
+
+    local current = Sessions.Current()
+    local roster = ns.db.meta.roster
+    local stillGrouped = current and roster.me == current.me and roster.time
+        and ns.Now() - roster.time <= GAP and ns.Roster.Has(guid)
+    for i, row in ipairs(rows) do
+        local group = groups[row.me]
+        if group and (row.type == "group_join" or row.type == "group_leave") then
+            group[#group + 1] = { row = row, order = i }
+        end
+    end
+    local starts = {}
+    for _, session in ipairs(sessions) do
+        local participant = session.participants[guid]
+        if session.source == "group" and groups[session.me] and participant and type(participant.since) == "number" then
+            local list = ns.ListFor(starts, session.me)
+            list[#list + 1] = { time = participant.since, id = session.id }
+        end
+    end
+    for owner, list in pairs(starts) do
+        table.sort(list, function(a, b)
+            if a.time == b.time then return a.id < b.id end
+            return a.time < b.time
+        end)
+        local group = groups[owner]
+        table.sort(group, function(a, b)
+            if a.row.time == b.row.time then return a.order < b.order end
+            return a.row.time < b.row.time
+        end)
+        local at = 1
+        for i, event in ipairs(group) do
+            local row = event.row
+            if row.type == "group_join" and not row.session then
+                while list[at] and list[at].time < row.time do at = at + 1 end
+                local start, after = list[at], group[i + 1] and group[i + 1].row
+                if start and (not after or start.time < after.time) then
+                    local confirmed = after and after.type == "group_leave"
+                        or not after and stillGrouped and start.id == current.id
+                    if confirmed or start.time - row.time <= GAP then matches[row] = start.id end
+                end
+            end
+        end
+    end
+    return matches
+end
+
 -- Every session on record, newest first: /sd sessions without a name (Dev/).
 function Sessions.All()
     local list = {}
-    for _, session in pairs(ns.db.sessions) do list[#list + 1] = session end
+    for _, session in pairs(ns.history.sessions) do list[#list + 1] = session end
     table.sort(list, function(a, b) return a.startedAt > b.startedAt end)
     return list
 end
@@ -180,60 +239,91 @@ end
 -- keeps `near`, the stretches they were drawn by the client, as { { from,
 -- to }, ... } in time order, and `zones`, the user's zones while they
 -- were; a session only writes down a zone while somebody is near.
--- Participants from before `near` was kept have neither and read as they
--- always did: near throughout, the session's zones theirs.
+-- Participants from before `near` was kept lack a presence history.
 
--- Returns whether `p` counts as near now: not once MAX_NEAR stretches are
--- full. A participant from before `near` was kept was near throughout so
--- far, so their first stretch starts when they did, with the session's
--- zones so far (an open session carried across the update).
-local function MarkNear(session, p, now)
+-- Returns whether `p` counts as near now. For an open session carried
+-- across an update, the first observed stretch starts with this sample.
+-- The next visible sample starts a fresh stretch after recorded separation.
+local nearBreak = setmetatable({}, { __mode = "k" })
+
+function Sessions.Departed(guid)
+    local session = Sessions.Current()
+    local participant = session and session.participants[guid]
+    if participant then
+        nearBreak[participant] = true
+        participant.noCredit = true
+    end
+end
+
+local function MarkNear(p, now)
+    p.zones = p.zones or {}
     local list = p.near
     if not list then
-        list = { { p.since or now, now } }
-        p.near = list
-        p.zones = {}
-        for i = 1, #session.zones do p.zones[i] = session.zones[i] end
+        p.near = { { now, now } }
+        nearBreak[p] = nil
         return true
     end
     local last = list[#list]
-    if last and now - last[2] <= NEAR_GAP then
+    if last and not nearBreak[p] and now - last[2] <= NEAR_GAP then
         if now > last[2] then last[2] = now end
         return true
     elseif #list < MAX_NEAR then
         list[#list + 1] = { now, now }
+        nearBreak[p] = nil
         return true
     end
     return false
 end
 
-local function NearAt(p, now)
-    local list = p.near
-    if not list then return true end
-    local last = list[#list]
-    return last ~= nil and now - last[2] <= NEAR_GAP
-end
-
--- Whether anyone still present is near the user at `now`.
-function Sessions.AnyNear(session, now)
-    now = now or ns.Now()
-    for _, p in pairs(session.participants) do
-        if Live(p) and NearAt(p, now) then return true end
+local function NearEvidence(session, p, rows)
+    local near = p.near
+    if not near or not rows or not session.id then return near end
+    local observed
+    for i, span in ipairs(near) do
+        local separated
+        for _, row in ipairs(rows) do
+            if row.type == "group_leave" and row.session == session.id and (row.me == nil or row.me == session.me)
+                and type(row.time) == "number" and row.time >= span[1] and row.time < span[2] then
+                separated = true
+                break
+            end
+        end
+        if separated then
+            -- Older nearby spans can bridge a recorded departure. The
+            -- two endpoints survive, but the time between them is unknown.
+            if not observed then
+                observed = {}
+                for j = 1, i - 1 do observed[j] = near[j] end
+            end
+            observed[#observed + 1] = { span[1], span[1] }
+            observed[#observed + 1] = { span[2], span[2] }
+        elseif observed then
+            observed[#observed + 1] = span
+        end
     end
-    return false
+    return observed or near
 end
 
 -- The stretches a participant was near the user, or with no participant
 -- everyone's, merged where they overlap, in time order. nil for a session
--- from before `near` was kept, which counts as near throughout; an empty
--- list for a participant who never was.
-function Sessions.NearStretches(session, p)
-    if p then return p.near end
+-- from before `near` was kept, so the actual stretches are unknown. An
+-- empty list means presence was tracked but never observed.
+function Sessions.NearStretches(session, p, rows)
+    local interactions = ns.history and ns.history.interactions
+    if p then
+        if rows == nil and p.near and session.id and interactions then
+            for guid, participant in pairs(session.participants) do
+                if participant == p then rows = interactions[guid]; break end
+            end
+        end
+        return NearEvidence(session, p, rows)
+    end
     local all
-    for _, other in pairs(session.participants) do
-        if other.near then
+    for guid, other in pairs(session.participants) do
+        local near = NearEvidence(session, other, interactions and interactions[guid])
+        if near then
             all = all or {}
-            for i = 1, #other.near do all[#all + 1] = other.near[i] end
+            for i = 1, #near do all[#all + 1] = near[i] end
         end
     end
     if not all then return nil end
@@ -248,6 +338,25 @@ function Sessions.NearStretches(session, p)
         end
     end
     return list
+end
+
+-- A milestone records only the directly checked presence at the event.
+-- Saved session spans (including older rows with no spans) are not a
+-- substitute for that evidence.
+local function Milestones(list, guid)
+    local out = {}
+    for _, record in ipairs(list or {}) do
+        if record.participants[guid] then out[#out + 1] = record end
+    end
+    return out
+end
+
+function Sessions.QuestTurnIns(session, guid)
+    return Milestones(session.questTurnIns, guid)
+end
+
+function Sessions.LevelMilestones(session, guid)
+    return Milestones(session.levelUps, guid)
 end
 
 --------------------------------------------------------------------------
@@ -265,21 +374,18 @@ local function AddZone(list, zone)
     return true
 end
 
--- The user's zone, written down for the session and for every
--- participant near right now. Called while somebody is near.
+-- The user's zone, written down for the session and the person observed
+-- there. A recent sample of someone else does not place them in this zone.
 -- A battleground is no place the session was (ns.InBattleground): "questing
 -- with Tabi in Warsong Gulch and Orgrimmar", 8 Nov.
-local function TrackZone(session, now)
-    if ns.InBattleground() then return end
-    local zone = ns.Where().zone
+local function CurrentZone()
+    if not ns.InBattleground() then return ns.Where().zone end
+end
+
+local function TrackZone(session, p, zone)
     if not zone then return end
     local moved = AddZone(session.zones, zone)
-    for _, p in pairs(session.participants) do
-        if p.zones and Live(p) and NearAt(p, now) and AddZone(p.zones, zone) then moved = true end
-    end
-    -- The People index reads the zones ("met in"), and Sessions.Zone
-    -- gets here without going through Together's own check.
-    if moved then ns.Touch() end
+    if AddZone(p.zones, zone) or moved then ns.Touch() end
 end
 
 -- A session record under the next id. `opts` may carry any of the record's
@@ -304,7 +410,7 @@ function Sessions.New(opts)
     for key, value in pairs(opts or {}) do session[key] = value end
     session.id = id
 
-    ns.db.sessions[id] = session
+    ns.history.sessions[id] = session
     for guid in pairs(session.participants) do Indexed(guid, id) end
     -- Written with its participants (/sd testdata): the People list counts it.
     -- An empty one changes nothing until Together adds someone.
@@ -330,6 +436,7 @@ function Sessions.Close(session, at)
     if ns.db.meta.openSession == session.id then
         ns.db.meta.openSession = nil
     end
+    ns.History.RecordRevision(session.me, session, "sessions")
 
     ns.Debug("session %d closed after %d min", session.id,
         math.floor(Sessions.Duration(session) / 60))
@@ -340,9 +447,8 @@ end
 -- (SES-2 step 1) or only to keep one going (step 2); `near` whether the
 -- client is drawing them right now. Seen nearby is near by definition; a
 -- grouped member's caller says (Capture/), and left unsaid is not near.
--- Inside an instance a grouped member is near regardless: a dungeon party
--- is in one place, and its GUIDs may read as secret there, so the client
--- cannot be asked whether it draws them (Capture/Group.lua).
+-- An instance visit also needs a visible unit for near credit. The roster
+-- can include people outside the instance.
 --
 -- Time between two signals counts as together as long as it is within the
 -- gap: that is what "stays open while together" means when the evidence
@@ -351,7 +457,6 @@ function Sessions.Together(guid, how, mayOpen, near)
     guid = ns.SafeGUID(guid)
     if not guid or guid == ns.ownGUID or not ns.Diary.IsDiary(guid) then return nil end
     if how == "nearby" then near = true end
-    if not near and ns.Instances and ns.Instances.Inside() then near = true end
 
     local now = ns.Now()
     local session = Sessions.Current()
@@ -386,7 +491,7 @@ function Sessions.Together(guid, how, mayOpen, near)
 
     p.levelEnd = level or p.levelEnd
     session.myLevelEnd = ns.Plain(UnitLevel("player")) or session.myLevelEnd
-    if near and MarkNear(session, p, now) then TrackZone(session, now) end
+    if near and MarkNear(p, now) then TrackZone(session, p, CurrentZone()) end
 
     -- What the People index reads of a session (AddSession): the
     -- participant's since/last/seconds/levelStart, and the zones. Two pulses
@@ -468,7 +573,7 @@ end
 -- SES-3, at login: settle a session left open by the last logout or reload.
 function Sessions.Resume(now)
     local id = ns.db.meta.openSession
-    local session = id and ns.db.sessions[id]
+    local session = id and ns.history.sessions[id]
     if not session then
         ns.db.meta.openSession = nil
         return
@@ -485,7 +590,7 @@ function Sessions.Resume(now)
     -- Same character, back within the gap: a reload or a short disconnect.
     -- The session carries on, but the time offline is not together time.
     for _, p in pairs(session.participants) do
-        p.noCredit = true
+        p.noCredit, nearBreak[p] = true, true
     end
     ns.Debug("session %d resumed", session.id)
 end
@@ -495,62 +600,104 @@ end
 --------------------------------------------------------------------------
 
 -- A zone reached is the session's only while somebody is near.
-function Sessions.Zone()
+function Sessions.Zone(nearby)
     local session = Sessions.Current()
-    local now = ns.Now()
-    if session and Sessions.AnyNear(session, now) then TrackZone(session, now) end
+    if not session then return end
+    local now, zone = ns.Now(), CurrentZone()
+    for guid, participant in pairs(session.participants) do
+        if Live(participant) and nearby(guid) and MarkNear(participant, now) then
+            TrackZone(session, participant, zone)
+        end
+    end
 end
 
--- Quests and kills count as together only for participants who are grouped
--- right now: "quests completed together" is a group fact (INT-1's "quests
--- turned in while grouped").
+-- Membership counts only show who was grouped at the event. Each
+-- participant's own role needs separate evidence.
 local function EachGrouped(session, grouped, fn)
     for guid, p in pairs(session.participants) do
         if Live(p) and grouped(guid) then fn(guid, p) end
     end
 end
 
-function Sessions.Quest(questID, grouped)
+local function SaveMilestone(session, field, limit, record)
+    if not next(record.participants) then return end
+    local list = session[field]
+    if not list then
+        list = {}
+        session[field] = list
+    end
+    if #list >= limit then return end
+
+    local where = ns.Where()
+    record.t, record.mapID, record.instanceID = ns.Now(), where.mapID, where.instanceID
+    record.zone, record.subZone = where.zone, where.subZone
+    list[#list + 1] = record
+    ns.Touch()
+end
+
+function Sessions.Quest(questID, grouped, nearby, title)
     local session = Sessions.Current()
     questID = ns.Plain(questID)
     if not session or type(questID) ~= "number" then return 0 end
 
-    local n = 0
-    EachGrouped(session, grouped, function(_, p)
-        p.quests = p.quests or {}
-        if #p.quests < MAX_QUESTS then p.quests[#p.quests + 1] = questID end
-        n = n + 1
-    end)
+    local n, roles = 0, {}
+    for guid, p in pairs(session.participants) do
+        if Live(p) then
+            if grouped(guid) then
+                roles[guid] = "grouped"
+                p.quests = p.quests or {}
+                if #p.quests < MAX_QUESTS then p.quests[#p.quests + 1] = questID end
+                n = n + 1
+            end
+            if nearby and nearby(guid) then roles[guid] = "nearby" end
+        end
+    end
+    title = ns.Plain(title)
+    SaveMilestone(session, "questTurnIns", MAX_QUESTS, { questID = questID,
+        title = type(title) == "string" and title:find("%S") and title or nil, participants = roles })
     return n
 end
 
--- `rare` is { name, npcID, kind }, already plain.
-function Sessions.Rare(rare, grouped)
+-- `rare` is { name, npcID, kind }, already plain. The second return names
+-- the actual stored rows by participant; a full history may save none.
+function Sessions.Rare(rare, grouped, nearby, actor)
     local session = Sessions.Current()
     if not session or not rare then return 0 end
 
-    local n = 0
+    local n, saved = 0, {}
     local now = ns.Now()
-    EachGrouped(session, grouped, function(_, p)
+    EachGrouped(session, grouped, function(guid, p)
         p.rares = p.rares or {}
         if #p.rares < MAX_RARES then
-            p.rares[#p.rares + 1] = {
+            local record = {
                 name = rare.name, npcID = rare.npcID, kind = rare.kind, time = now,
+                actorGUID = actor,
+                role = guid == actor and "actor" or (nearby and nearby(guid) and "nearby" or "grouped"),
             }
+            p.rares[#p.rares + 1] = record
+            saved[guid] = record
         end
         n = n + 1
     end)
-    return n
+    if next(saved) then ns.Touch() end
+    return n, saved
 end
 
 -- SES-4: the user's level at the end of the open session, on a level-up.
 -- Together keeps it current too, but a level-up between two pulses would
 -- otherwise wait for the next one.
-function Sessions.MyLevel(level)
+function Sessions.MyLevel(level, nearby)
     local session = Sessions.Current()
     level = ns.Plain(level)
     if not session or type(level) ~= "number" then return false end
     session.myLevelEnd = level
+    if nearby then
+        local roles = {}
+        for guid, p in pairs(session.participants) do
+            if Live(p) and nearby(guid) then roles[guid] = "nearby" end
+        end
+        SaveMilestone(session, "levelUps", MAX_LEVELS, { level = level, participants = roles })
+    end
     return true
 end
 
@@ -584,6 +731,8 @@ function Sessions.Death(guid, killer)
     local where = ns.Where()
     local death = { guid = guid, time = ns.Now(), zone = where.zone, subZone = where.subZone, killer = killer }
     session.deathLog[#session.deathLog + 1] = death
+    deathSession[death] = session
+    ns.History.RecordRevision(session.me, session, "sessions")
     ns.Touch()
     return death
 end
@@ -592,6 +741,8 @@ end
 function Sessions.SetKiller(death, killer)
     if not death or not killer then return end
     death.killer = killer
+    local session = deathSession[death]
+    if session and ns.history.sessions[session.id] == session then ns.History.RecordRevision(session.me, session, "sessions") end
     ns.Touch()
 end
 
@@ -626,7 +777,7 @@ function Sessions.Around(guid, now, zone)
     if session and Live(session.participants[guid]) then return nil end
 
     now = now or ns.Now()
-    local list = ns.ListFor(ns.db.around, guid)
+    local list = ns.ListFor(ns.history.around, guid)
 
     local stretch = list[#list]
     -- One character's stretch, in a diary they share (DAT-1).
@@ -654,7 +805,7 @@ end
 function Sessions.AroundAll(guid)
     guid = ns.SafeGUID(guid)
     local list = {}
-    for i, stretch in ipairs(guid and ns.db.around[guid] or {}) do list[i] = stretch end
+    for i, stretch in ipairs(guid and ns.history.around[guid] or {}) do list[i] = stretch end
     return list
 end
 
@@ -662,7 +813,7 @@ end
 function Sessions.AroundFor(guid)
     guid = ns.SafeGUID(guid)
     local list = {}
-    local stored = guid and ns.db.around[guid]
+    local stored = guid and ns.history.around[guid]
     if not stored then return list end
 
     for i = #stored, 1, -1 do
@@ -680,9 +831,17 @@ local function Leave(id, session, guid)
     for i = #log, 1, -1 do
         if log[i].guid == guid then table.remove(log, i) end
     end
+    for _, field in ipairs({ "questTurnIns", "levelUps" }) do
+        local records = session[field] or {}
+        for i = #records, 1, -1 do
+            local roles = records[i].participants
+            roles[guid] = nil
+            if not next(roles) then table.remove(records, i) end
+        end
+    end
 
     if next(session.participants) ~= nil then return false end
-    ns.db.sessions[id] = nil
+    ns.history.sessions[id] = nil
     if ns.db.meta.openSession == id then ns.db.meta.openSession = nil end
     return true
 end
@@ -693,11 +852,11 @@ end
 -- caused keeps its killer, as Characters.Prune leaves it.
 function Sessions.PruneLeftovers()
     local function Gone(guid)
-        return ns.db.characters[guid] == nil and not ns.Diary.IsDiary(guid)
+        return ns.history.characters[guid] == nil and not ns.Diary.IsDiary(guid)
     end
 
     local changed = false
-    for id, session in pairs(ns.db.sessions) do
+    for id, session in pairs(ns.history.sessions) do
         local leaving = {}
         for guid in pairs(session.participants) do
             if Gone(guid) then leaving[#leaving + 1] = guid end
@@ -707,9 +866,9 @@ function Sessions.PruneLeftovers()
             changed = true
         end
     end
-    for guid in pairs(ns.db.around) do
+    for guid in pairs(ns.history.around) do
         if Gone(guid) then
-            ns.db.around[guid] = nil
+            ns.history.around[guid] = nil
             changed = true
         end
     end
@@ -724,9 +883,9 @@ end
 -- before SafeGUID, which turns an unreadable GUID into nil as well.
 function Sessions.Forget(guid)
     if guid == nil then
-        local dropped = ns.CountKeys(ns.db.sessions)
-        wipe(ns.db.sessions)
-        wipe(ns.db.around)
+        local dropped = ns.CountKeys(ns.history.sessions)
+        wipe(ns.history.sessions)
+        wipe(ns.history.around)
         ns.db.meta.openSession = nil
         byGuid = nil
         ns.Touch()
@@ -737,15 +896,20 @@ function Sessions.Forget(guid)
     if not guid then return 0 end
 
     local dropped = 0
-    for id, session in pairs(ns.db.sessions) do
+    for id, session in pairs(ns.history.sessions) do
         -- A forgotten player who killed somebody: the death stays, nameless.
         for _, death in ipairs(session.deathLog or {}) do
             if death.killer and death.killer.guid == guid then death.killer = nil end
         end
+        for _, participant in pairs(session.participants) do
+            for _, rare in ipairs(participant.rares or {}) do
+                if rare.actorGUID == guid then rare.actorGUID = nil end
+            end
+        end
 
         if session.participants[guid] and Leave(id, session, guid) then dropped = dropped + 1 end
     end
-    ns.db.around[guid] = nil
+    ns.history.around[guid] = nil
     byGuid = nil
     ns.Touch()
     return dropped

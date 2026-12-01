@@ -53,7 +53,7 @@ Section("with it, the open book takes the pad")
 
 PadIn(true)
 Check(Pad.Input.Active(), "the pad not active")
-Eq(Pad.Top() and Pad.Top().key, "journal", "the top scope")
+Eq(Pad.Top() and Pad.Top().key, "journeyEmpty", "the empty diary offers its writing action to the pad")
 local catcher = Pad.Catcher(book)
 Check(catcher:IsGamePadButtonEnabled(), "the book's catcher not taking buttons")
 Eq(#Taking(), 1, "frames taking pad buttons")
@@ -63,7 +63,7 @@ Section("presses nobody uses are taken all the same, never passed on")
 
 -- (passed on from our handler, the game's binding runs tainted: the
 -- mock errors on a handler that returns true, UI/Pad/Catcher.lua's header)
-for _, key in ipairs({ "PAD3", "PAD4", "PADDUP", "PADLTRIGGER", "PADLSTICK", "PADRTRIGGER" }) do
+for _, key in ipairs({ "PAD3", "PAD4", "PADLTRIGGER", "PADLSTICK", "PADRTRIGGER" }) do
     local down, up = Press(catcher, key)
     Check(down and up, key .. " did something")
 end
@@ -90,7 +90,7 @@ mock.inCombat = true
 mock.fire("PLAYER_REGEN_DISABLED")
 Check(book:IsShown(), "the book closed in combat")
 Check(not catcher:IsGamePadButtonEnabled(), "the book kept the pad in combat")
-Eq(Pad.Top() and Pad.Top().key, "journal", "the book's scope gone in combat")
+Eq(Pad.Top() and Pad.Top().key, "journeyEmpty", "the same page remains open in combat")
 -- (still lit, as a press could be on its way)
 catcher:EnableGamePadButton(true)
 Check(mock.PadPress(catcher, "PADRSHOULDER", true), "a press used in combat")
@@ -237,11 +237,11 @@ mock.PadPress(catcher, "PAD2", false)
 Check(not book:IsShown(), "B the scope did not take did not reach the book")
 Eq(a.entered, 0, "the item's tooltip left up with the book closed")
 ns.UI.ShowJournal()
--- (a page with no scope of its own: the settings have one)
+-- The empty diary has its own secondary scope for the writing action.
 ns.UI.SetJournalView(keys[1])
 wanted = false
 Pad.Refresh()
-Eq(Pad.Top().key, "journal", "an inactive scope on top")
+Eq(Pad.Top().key, "journeyEmpty", "an inactive scope does not displace the page")
 
 --------------------------------------------------------------------------
 Section("held directions repeat")
@@ -482,7 +482,7 @@ for _, r in ipairs(J.Ribbons()) do
     local title = spec.title and spec.title()
     if title then title:Show() end
 end
-Eq(Pad.Top().key, "journal", "the book's scope not on top")
+Eq(Pad.Top().key, "journeyEmpty", "the empty diary is still the active page")
 Check(parts.keys and parts.keys:IsShown(), "LB / RB not beside the ribbons")
 Press(catcher, "PADRSHOULDER")
 local title = J.Page(J.view).title and J.Page(J.view).title()

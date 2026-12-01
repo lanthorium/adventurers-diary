@@ -1,16 +1,10 @@
--- A probe for issue #25 (close calls kept at 1% health that never
--- happened): everything the close-call judge (Features/CloseCalls/
--- Capture.lua) reads for a fight, next to what it decided, so a fight the
--- player watched can be held against the sum the judge did.
+-- A diagnostic comparison of the native meter with observed combat.
 --
 -- Off until /sd ccprobe on (saved per character). While on, each fight:
---   start   the maximum health, the shapeshift form, the meter's readings
---           and the judge's last saved reading (j.meter)
+--   start   the maximum health and the shapeshift form
 --   during  every change of maximum health and of form
---   end     j.meter as the judge found it, the meter's sessions, the
---           damage taken by the user spell by spell, the healing every
---           source did spell by spell and to whom, and the judge's verdict
---           (SD_FIGHT_SURVIVED), or that it never gave one
+--   end     the meter's sessions, damage and healing sources, and whether
+--           the journal observed the fight end alive
 -- A line per fight goes to chat; the whole of it to
 -- SocialDiaryCharDB.ccprobe, read off the save after a /reload. It holds
 -- real names: it stays in the local save, is never committed or copied
@@ -72,11 +66,6 @@ local function Form()
     local id = GetShapeshiftFormID and ns.Plain(GetShapeshiftFormID())
     local index = GetShapeshiftForm and ns.Plain(GetShapeshiftForm())
     return (id and tostring(id) or "none") .. "/" .. tostring(index)
-end
-
-local function MeterState()
-    local j = ns.Journey.Kept()
-    return j and Dump(j.meter) or "<route not kept>"
 end
 
 --------------------------------------------------------------------------
@@ -143,8 +132,7 @@ local fight
 
 ns.On("PLAYER_REGEN_DISABLED", function()
     if not On() then return end
-    fight = { started = ns.Now(), maxStart = Max(), formStart = Form(), meterStart = MeterState(),
-        changes = {} }
+    fight = { started = ns.Now(), maxStart = Max(), formStart = Form(), changes = {} }
 end)
 
 local function Change(what)
@@ -159,31 +147,21 @@ ns.On("UPDATE_SHAPESHIFT_FORM", function()
     if fight then Change("form " .. Form()) end
 end)
 
-local pending
-
-ns.On("SD_FIGHT_SURVIVED", function(_, started, now, taken, max, foe)
-    if not pending then return end
-    pending.verdict = { taken = taken, max = max, took = max and max > 0 and math.floor(taken / max * 100 + 0.5),
-        close = max and max > 0 and taken / max >= 0.9 or false, foe = Dump(foe) }
+ns.On("SD_FIGHT_SURVIVED", function(_, record)
+    if fight and record.t - record.seconds == fight.started then
+        fight.survived = true
+    end
 end)
 
 local function Finish(f)
     local p = Store()
     if not p then return end
-    f.meterEnd = MeterState()
     if #p.fights >= MAX_FIGHTS then table.remove(p.fights, 1) end
     p.fights[#p.fights + 1] = f
-    local v = f.verdict
     local n = #p.fights
     local changes = #f.changes > 0 and (" changes: " .. #f.changes) or ""
-    if v then
-        ns.Print("ccprobe #%d: %ss, meter taken %s; judge: %s of %s = %s%%%s%s", n, tostring(f.seconds),
-            tostring(TakenTotal(f.meter)), tostring(v.taken), tostring(v.max), tostring(v.took),
-            v.close and " |cffff4040CLOSE CALL|r" or "", changes)
-    else
-        ns.Print("ccprobe #%d: %ss, meter taken %s; judge gave no verdict (left, duel or meter unread)%s", n,
-            tostring(f.seconds), tostring(TakenTotal(f.meter)), changes)
-    end
+    ns.Print("ccprobe #%d: %ss, meter taken %s; mapped survival %s%s", n,
+        tostring(f.seconds), tostring(TakenTotal(f.meter)), tostring(f.survived == true), changes)
     ns.Print("ccprobe #%d: form %s -> %s, max %s -> %s. Note your real lowest health for #%d.", n,
         f.formStart, Form(), tostring(f.maxStart), tostring(Max()), n)
 end
@@ -193,13 +171,8 @@ ns.On("PLAYER_REGEN_ENABLED", function()
     fight = nil
     if not f then return end
     f.seconds = ns.Now() - f.started
-    f.meterAtEnd = MeterState()
-    pending = f
-    -- The judge reads at 1s and retries for up to 5s; the meter is read
-    -- here just after its first try, the verdict waited for past its last.
-    ns.After(1.2, function() f.meter = Meter() end)
-    ns.After(7, function()
-        if pending == f then pending = nil end
+    ns.After(1.2, function()
+        f.meter = Meter()
         Finish(f)
     end)
 end)

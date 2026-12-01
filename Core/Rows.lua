@@ -1,4 +1,4 @@
--- The kinds of People row (ns.db.interactions[guid][i].type), each told
+-- The kinds of People row (ns.history.interactions[guid][i].type), each told
 -- once, here or by the feature that writes it, rather than in a list in
 -- every file that treats one kind apart.
 --
@@ -28,6 +28,10 @@
 --               sighting shows in hindsight (Core/JourneyRecap.lua, JRN-23)
 --   activity    the timeline's activity ("chat", "group", "trade", ...,
 --               Timeline's RANK); none, and it cannot make an exchange alone
+--   anchorID    function(row): stable numeric identifier from this source,
+--               for an authored note linked to the row or its exchange
+--   storyOpening true for a direct interaction that can open a later,
+--                nearby get-together with the same person
 --   moment      function(row): true when it is a line of its own on the
 --               timeline
 --   climb       its lines one after another, with nothing between them,
@@ -39,29 +43,40 @@
 --               (they killed the user): a fight with the player the row is
 --               on, written at the fight's own time, as the user's route
 --               marks it (Core/Journey.lua: FightIndex finds the stranger
---               a fight mark was with by that time) and as the score with
+--               a fight mark was with by its saved ID) and as the score with
 --               them counts it (Interactions.Fights); a kill's context.by
 --               is the group member who landed the blow, none when it was
 --               the user's own
---   witness     "watched" (they looked on as the user died) or "helped"
---               (they fought the user's foes, in a fight the user died in
---               or survived): a stranger who was there at one of the
---               user's deaths or close calls, written at that moment's own
---               time, so the plates find a moment's witnesses by it
---               (Core/Journey.lua's WitnessIndex: every such row, by time);
---               context.watched is a watcher's seconds, context.pct a
---               rescue's health left, and { npcID, name, rank } the
---               creature, where known
+--   pastEncounter  function(row): confirms a non-fight encounter is safe
+--               to show when the player explicitly opens this person's
+--               earlier pages; uses its existing timeline text
+--   recollection function(row): one short, first-person tooltip memory
+--               when the row's evidence supports it, with an optional
+--               family for related memories that should share one line
+--   relationship function(row): repeatable activity and optional stable
+--               event key for the tooltip's relationship history
+--   witness     "watched" or "helped": the historical grouping for a
+--               person connected to the user's encounter. The plates find
+--               such rows at a moment's time (Core/Journey.lua's
+--               WitnessIndex); the declaring kind owns its evidence and
+--               wording. This flag alone proves neither an action nor a
+--               rescue, and legacy context is not measured health
+--   partyKill   function(row): returns a named creature kill proved for
+--               this party member, with the time of the killing blow
 --   plate       its rank for the plate on the person's page, lower first
 --               (Core/PersonPlate.lua: Your Diary's ranks where the kinds
 --               meet); without one, PersonPlate.LAST; false, never weighed
 --   hidden      never shown on the timeline
---   reason      why the picker offers someone whose latest row it is ("they
---               saved you"); without one, "recent <type>"
+--   reason      string, or function(row): why the picker offers someone
+--               whose latest row it is. A function can distinguish what
+--               that particular row establishes from an older saved shape;
+--               without a reason, the picker uses "recent <type>"
 --   text        function(row, guid, unplaced): its line on the timeline
 --               (`unplaced`: without its place, for a tooltip that shows
 --               the place apart); without one,
 --               the type itself
+--   searchClues function(row): short searchable descriptions, one per
+--               distinct clue in the encounter. People adds its place.
 --   icon        its Style.ART key on the timeline; without one, no icon
 --
 -- Unknown kinds: activity "other" (chatter, "N other interactions"), not a
@@ -99,6 +114,22 @@ function Rows.Get(kind)
     return KINDS[kind] or NONE
 end
 
+function Rows.PastEncounter(row)
+    local kind = Rows.Get(row.type)
+    if kind.fight and not (row.context and row.context.probable) then return kind end
+    if kind.pastEncounter and kind.pastEncounter(row) then return kind end
+end
+
+-- A reason belongs to the particular encounter, when its kind supplies a
+-- function, rather than to every row ever saved under that kind. Keeping
+-- this here gives the picker the same contract for old static reasons and
+-- evidence-dependent ones without teaching it about any feature.
+function Rows.Reason(row)
+    local reason = Rows.Get(row and row.type).reason
+    if type(reason) == "function" then reason = reason(row) end
+    return type(reason) == "string" and reason ~= "" and reason or nil
+end
+
 -- Every declared kind's name, sorted (for the tests).
 function Rows.All()
     local list = {}
@@ -119,3 +150,7 @@ Rows.Register("group_join", { structural = true, meeting = true, dealt = "togeth
     activity = "group", plate = 8 })
 -- Implied by the session's end, so never a line.
 Rows.Register("group_leave", { structural = true, hidden = true })
+-- Separate records for the diary owner's hand-ins and reports from a companion.
+Rows.Register("group_quest", { hidden = true, observed = true })
+Rows.Register("group_peer_quest", { hidden = true, observed = true })
+Rows.Register("group_kills", { hidden = true, observed = true })

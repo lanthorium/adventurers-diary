@@ -129,6 +129,25 @@ mock.RunTimers()
 Eq(ns.UI.ReunionShowing().more, 1, "the summary did not come after")
 Clear()
 
+-- Nearby notices can wait for a fight to end, but each gets one showing.
+mock.SetUnit("nameplate1", F.Like(F.STRANGER, { guid = A }))
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+Eq(ns.UI.ReunionShowing() and ns.UI.ReunionShowing().guid, A, "the nearby notice did not appear")
+Fight()
+Check(not card:IsShown(), "the nearby notice stayed in combat")
+mock.SetUnit("nameplate2", F.Like(F.STRANGER, { guid = B }))
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate2")
+Check(not card:IsShown(), "a new nearby notice appeared in combat")
+Peace()
+Eq(ns.UI.ReunionShowing() and ns.UI.ReunionShowing().guid, B,
+    "the already shown nearby notice replayed before the new notice")
+Fight()
+Peace()
+Eq(ns.UI.ReunionShowing(), nil, "a nearby notice replayed after the next fight")
+mock.SetUnit("nameplate1", nil)
+mock.SetUnit("nameplate2", nil)
+Clear()
+
 -- Forgetting someone put back takes them out of the line as well.
 ns.UI.Reunion(A)
 Fight()

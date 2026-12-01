@@ -122,6 +122,8 @@ end
 -- after a kind registered or left.
 local chain
 
+-- How long a stop must have lasted to be called a long stay.
+local LONG_STAY = 30 * 60
 -- The diary's own leads, in their order (`at`), each say(c) → its clause
 -- or nil. Kinds slot in between by number (Text.RegisterCaption).
 local LEADS = {
@@ -130,20 +132,35 @@ local LEADS = {
         if #c.people == 0 then return nil end
         return Fmt(L["With %s"], List(c.people, { max = 3, shown = 2, more = ns.UI.Format.OTHERS }))
     end },
-    -- Fights with strangers no note tells: "A fight, won", "Two fights".
+    -- Fights with strangers whose margin notes are absent.
     { at = 45, key = "fights", say = function(c)
         local strangers = c.strangers
         if #strangers == 0 then return nil end
-        if #strangers == 1 then return strangers[1].outcome == "won" and L["A fight, won"] or L["A fight, lost"] end
+        if #strangers == 1 then
+            local outcome = strangers[1].outcome
+            if outcome == "won" then return L["I won a fight"] end
+            if outcome == "lost" then return L["I lost a fight"] end
+            return L["I fought"]
+        end
         return ns.Plural(#strangers, L["%s fight|%s fights##plural"], Capital(NUMBER[#strangers] or tostring(#strangers)))
     end },
     { at = 100, key = "arrive", say = function(c)
         local arrive = c.of.arrive
         if not arrive then return nil end
         if c.began and arrive.t <= c.began then return L["Where the diary began"] end
+        if arrive.seg and arrive.seg.kind == "boat" then return L["My first recorded visit here was by boat"] end
         local zone = MapName(c.plate.mapID)
-        if not zone then return L["Into a new zone for the first time"] end
-        return Capital(Fmt(L["%s for the first time##zone"], ns.ZoneIn(c.plate.mapID, zone, "into")))
+        if not zone then return L["My first recorded visit here"] end
+        return Fmt(L["My first recorded visit %s##zone"], ns.ZoneIn(c.plate.mapID, zone, "to"))
+    end },
+    { at = 105, key = "boat", say = function(c)
+        local boat = c.of.boat
+        if not boat then return nil end
+        if not boat.departing then return L["Arrived by boat"] end
+        local seg = boat.seg
+        local destination = seg and seg.mapID1 ~= seg.mapID2 and MapName(seg.mapID2)
+        if destination then return Fmt(L["Took the boat %s##zone"], ns.ZoneIn(seg.mapID2, destination, "to")) end
+        return L["Boarded a boat"]
     end },
     { at = 110, key = "dungeon", say = function(c)
         local dungeon = c.of.dungeon
@@ -156,8 +173,11 @@ local LEADS = {
         local stay = c.of.stay
         if not stay then return nil end
         local seg = stay.seg
-        local text = seg.subZone and seg.subZone ~= MapName(seg.mapID) and seg.subZone or L["A long stay"]
-        return Fmt(L["%1$s, %2$s"], text, Duration(stay.seconds or seg.seconds or 0))
+        local seconds = stay.seconds or seg.seconds or 0
+        -- A stay is one of the level's longest stops, however short it was.
+        local plain = seconds >= LONG_STAY and L["A long stay"] or L["A short stop"]
+        local text = seg.subZone and seg.subZone ~= MapName(seg.mapID) and seg.subZone or plain
+        return Fmt(L["%1$s, %2$s"], text, Duration(seconds))
     end },
     -- Someone a note beside the plate names already: what you did together
     -- is said, never who.
@@ -317,8 +337,12 @@ function Text.PlateCaption(plate, began, said)
     -- The tail is a list, joined as a list is ("X, and Y"; "X, Y, and Z"):
     -- the lead and each phrase after it are whole units.
     -- Each phrase after the words before it, the last with "and".
-    for i, words in ipairs(tail) do
-        text = Fmt(i == #tail and L["%1$s, and %2$s##list"] or L["%1$s, %2$s##list"], text, words)
+    if c.lead == "fights" and #strangers == 1 and #tail > 0 then
+        text = Fmt(L["%1$s. %2$s"], text, Capital(List(tail)))
+    else
+        for i, words in ipairs(tail) do
+            text = Fmt(i == #tail and L["%1$s, and %2$s##list"] or L["%1$s, %2$s##list"], text, words)
+        end
     end
     -- No second full stop after one a translation's abbreviation brings
     -- ("20 Min."); the English words never end in one.

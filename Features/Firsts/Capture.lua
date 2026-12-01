@@ -138,7 +138,7 @@ local function Came(item, now)
     local word = said[item.itemID]
     if word and now - word.t <= FIRSTS.source then
         if word.from == "push" then return Handed(now) end
-        return word.from
+        return word.from, nil, word.from == "loot"
     end
     for _, kind in ipairs({ "quest", "vendor", "loot" }) do
         if Fresh(kind, now) then return kind end
@@ -162,7 +162,9 @@ local function Said(itemID, from)
         elseif f.itemID == itemID then
             local how = from == "push" and Handed(now) or from
             for _, rec in ipairs(f.recs) do
-                if how and rec.from ~= "trade" and rec.from ~= "mail" then rec.from = how end
+                if how and rec.from ~= "trade" and rec.from ~= "mail" then
+                    rec.from, rec.lootReceipt = how, from == "loot" or nil
+                end
             end
         end
     end
@@ -183,19 +185,27 @@ local function Read()
             for _, kind in ipairs(Firsts.Kinds(item)) do held[kind] = true end
         end
         Firsts.Held(j, held)
+        Firsts.ObserveEquipmentBaseline(j, items)
         watching = true
         return
     end
     local now = ns.Now()
+    local acquired = {}
     for _, item in ipairs(items) do
         local recs = {}
         for _, kind in ipairs(Firsts.Kinds(item)) do
             if j.firsts[kind] == nil then
-                local from, guid = Came(item, now)
-                recs[#recs + 1] = Firsts.Found(j, kind, { t = now, level = Level(), link = item.link, from = from, guid = guid })
+                local from, guid, lootReceipt = Came(item, now)
+                local record = Firsts.Found(j, kind, { t = now, level = Level(), link = item.link,
+                    from = from, guid = guid, lootReceipt = lootReceipt })
+                recs[#recs + 1] = record
+                acquired[#acquired + 1] = { record = record, kind = kind, item = item }
             end
         end
         if #recs > 0 then found[#found + 1] = { itemID = item.itemID, t = now, recs = recs } end
+    end
+    for _, first in ipairs(acquired) do
+        Firsts.FinalizeEquipment(j, first.record, first.kind, first.item)
     end
 end
 

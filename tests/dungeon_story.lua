@@ -1,0 +1,256 @@
+local T = ...
+local mock, Check, Eq = T.mock, T.Check, T.Eq
+local ns = T.Boot()
+local Diary, Text = ns.UI.YourDiary, ns.UI.JourneyText
+local day = ns.DayStart(ns.PublishedBook.StartedAt()) + T.DAY
+local start = day + 10 * 3600
+local owner = ns.ownGUID
+local journey = ns.Journey.Begin(owner, start, 26, 1436)
+local sitting = { from = start, to = start + 2100, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+local place = { mapID = 1436 }
+local visit = ns.Instances.New({ me = owner, instanceID = 36, instanceType = "party", name = "Salt Grotto",
+    startedAt = start + 40, endedAt = start + 1600, bossTotal = 3,
+    bossesKilled = { "First Warden", "Old Shade", "Ash Keeper" },
+    members = { { guid = owner, joined = start + 40, first = "Wren" },
+        { guid = T.F.FRIEND.guid, joined = start + 40, first = "Asha", surname = "Vale" } },
+    spans = { { from = start + 40, to = start + 600, ghost = true }, { from = start + 660, to = start + 1600 } },
+    pulls = { { id = 171, name = "First Warden", start = start + 70, stop = start + 170, killed = true },
+        { id = 172, name = "Old Shade", start = start + 350, stop = start + 440, killed = true },
+        { id = 173, name = "Ash Keeper", start = start + 1200, stop = start + 1560, killed = true } },
+    deathLog = { { guid = owner, time = start + 570, deathID = 1,
+        killer = { source = "recap", name = "Goblin Guard", npcID = 84 } } } })
+journey.segments = { { kind = "dungeon", from = visit.startedAt, to = visit.endedAt,
+    seconds = visit.endedAt - visit.startedAt, instanceID = visit.instanceID, visitID = visit.id,
+    mapID = 1436, name = visit.name, levelFrom = 26, levelTo = 26 } }
+journey.sittings = ns.Sittings.Lines({ sitting })
+local gear = ns.Journey.Append(journey,"upgrades",
+    { t = start + 195, link = "|Hitem:4496|h[Small Brown Pouch]|h", slot = 20 },place)
+ns.Journey.Append(journey,"deaths",
+    { t = start + 570, deathID = 1, name = "Goblin Guard", npcID = 84 },place)
+mock.now = sitting.to + ns.Sittings.GAP + 121
+ns.Journey.Touch()
+
+local scope = { kind = "day", me = owner, from = start, to = sitting.to }
+local story = assert(Text.DungeonStory(visit, scope, journey))
+local plain = Diary.PlainOutingText(story.text)
+Check(plain:find("I went into Salt Grotto. I was in a group with Asha Vale.", 1, true),
+    "an opening roster names the group without placing a companion at the doorway")
+Check(plain:find("After Old Shade went down, a Goblin Guard killed me.", 1, true),
+    "the recorded death follows the earlier boss")
+Check(plain:find("\n\nAfter I made it back inside, Ash Keeper fell.", 1, true), "re-entry opens the second paragraph")
+Check(not plain:find("last boss", 1, true) and not plain:find("victories", 1, true),
+    "the recorded outcome closes the run without a tally or a complete-roster claim")
+Check(story.text:find("|Hsditem:item:4496|h", 1, true)
+    and story.text:find(("|Hsdrunenemy:%d:death:1|h"):format(visit.id), 1, true),
+    "item and recap links follow the evidence")
+Check(story.records[1] == visit and story.records[2] == gear, "the story retains visit and equipment dependencies")
+local recovery, victory
+for _, claim in ipairs(story.claims or {}) do
+    if claim.predicate == "encounter.ghost-return" then recovery = claim end
+    if claim.predicate == "encounter.outcome" and claim.arguments.encounter == 173 then victory = claim end
+end
+Check(recovery and victory and recovery.unit == victory.unit and recovery.at < victory.at,
+    "the resumed sentence has separate, adjacent support for the return and the later encounter")
+
+-- A replay supplies its own journey. Candidate collection must keep that
+-- input even when the same owner has a different stored journey.
+local replayGear = { t = gear.t, link = "|Hitem:4498|h[Brown Leather Satchel]|h", slot = gear.slot }
+local replayStory
+scope.runs = { visit }
+ns.StoryChapters.AddCandidates(scope, { upgrades = { replayGear } }, function(kind, candidate)
+    if kind == "dungeon-story" then replayStory = candidate end
+end)
+Check(replayStory and replayStory.text:find("|Hsditem:item:4498|h", 1, true),
+    "the selected run uses the equipment evidence supplied by the replay")
+Check(replayStory and not replayStory.text:find("|Hsditem:item:4496|h", 1, true),
+    "the selected run does not borrow evidence from the stored journey")
+
+local prior = StaticPopup_Show
+StaticPopup_Show = function(...)
+    local dialog = prior(...)
+    dialog.EditBox = {
+        SetMultiLine = function() end,
+        SetText = function(self, text) self.text = text end,
+        SetFocus = function() end,
+        HighlightText = function() end,
+    }
+    return dialog
+end
+ns.UI.ShowJournal(nil,"journey")
+Check(Diary.OpenOutingAt(start + 40), "open the retained dungeon outing")
+local page = ns.UI.JourneyPage()
+local copy = assert(Diary.OutingCopyItem(page,page.recap.entries[page.open]))
+copy.action()
+local words = mock.popups[#mock.popups].EditBox.text
+Check(words:find(plain, 1, true), "native Copy receives the complete coherent story")
+Check(not words:find("|H", 1, true), "native Copy strips the item and enemy markup")
+Eq(select(2, words:gsub("Goblin Guard", "")), 1, "the same death is not told twice")
+Check(words:find("\n\nAfter I made it back inside, Ash Keeper fell.", 1, true),
+    "the recorded return leads directly into the next named victory: " .. words)
+Diary.BookText.Settle(mock.now)
+local firstOuting = page.recap.entries[page.open].outings[page.piece]
+local firstEdition = assert(ns.PublishedBook.Get(owner, ns.JourneyDays.OutingRef(firstOuting)))
+local sealedReturn, sealedVictory
+for _, part in ipairs(firstEdition.parts) do
+    for _, block in ipairs(part.blocks) do
+        for _, claim in ipairs(block.claims or {}) do
+            if claim.predicate == "encounter.ghost-return" then sealedReturn = claim end
+            if claim.predicate == "encounter.outcome" and claim.arguments.encounter == 173 then sealedVictory = claim end
+        end
+    end
+end
+Check(sealedReturn and sealedVictory and sealedReturn.first == sealedVictory.first and sealedReturn.last == sealedVictory.last,
+    "the published visit binds both claims to the same sentence")
+
+local other = T.F.FRIEND.guid
+local otherJourney = ns.Journey.Begin(other, start, 26, 1436)
+ns.Journey.Append(otherJourney, "upgrades", replayGear, place)
+local otherRun = {}
+for key, value in pairs(visit) do otherRun[key] = value end
+otherRun.id, otherRun.me = ns.NewJourneyID(), other
+local otherScope = ns.JourneyRecap.Gather(otherJourney, start, sitting.to,
+    { me = other, sessions = {}, notes = {}, visits = {} }, nil, true)
+otherScope.kind, otherScope.runs = "day", { otherRun }
+local otherWords = table.concat(Text.OutingStory(otherScope, mock.now).lines, " ")
+Check(otherWords:find("|Hsditem:item:4498|h", 1, true) and not otherWords:find("|Hsditem:item:4496|h", 1, true),
+    "a reading without a precomputed plan uses its owner's journey")
+
+scope.to = visit.endedAt
+Eq(Text.DungeonStory(visit,scope,journey),nil,"a clipped reading cannot use a later exit")
+scope.to = sitting.to
+local returnSpan = visit.spans[2]
+visit.spans[2] = { from = returnSpan.from, to = start + 900 }
+visit.spans[3] = { from = start + 1100, to = returnSpan.to }
+local separated = Diary.PlainOutingText(Text.DungeonStory(visit, scope, journey).text)
+Check(separated:find("I made it back inside. Ash Keeper fell before the run ended.", 1, true),
+    "a subsequent gap prevents the return from carrying into the later fight")
+visit.spans[2], visit.spans[3] = returnSpan, nil
+visit.spans[1].ghost = nil
+Check(not Text.DungeonStory(visit,scope,journey).text:find("back inside",1,true),
+    "an unmarked exit does not become a ghost return")
+visit.pulls[2].outcome = "unknown"
+Eq(Text.DungeonStory(visit,scope,journey),nil,"an uncertain pull cannot supply a success story")
+visit.pulls[2].outcome = nil
+
+T.Section("a recorded raid keeps its visit type and the sequence of victories")
+local raidAt = start + T.DAY
+local raid = ns.Instances.New({ me = owner, instanceID = 409, instanceType = "raid", name = "The Ember Vault",
+    startedAt = raidAt, endedAt = raidAt + 500, bossTotal = 3,
+    bossesKilled = { "Ember Guard", "Marrow Keeper", "Vault Warden" },
+    spans = { { from = raidAt, to = raidAt + 500 } },
+    pulls = { { id = 181, name = "Ember Guard", start = raidAt + 30, stop = raidAt + 100, killed = true },
+        { id = 182, name = "Marrow Keeper", start = raidAt + 150, stop = raidAt + 230, killed = true },
+        { id = 183, name = "Vault Warden", start = raidAt + 290, stop = raidAt + 370, killed = true } } })
+journey.segments[#journey.segments + 1] = { kind = "dungeon", from = raidAt, to = raid.endedAt,
+    seconds = raid.endedAt - raidAt, instanceID = raid.instanceID, visitID = raid.id,
+    mapID = place.mapID, name = raid.name, levelFrom = 26, levelTo = 26 }
+local raidSitting = { from = raidAt, to = raid.endedAt }
+journey.sittings = ns.Sittings.Lines({ sitting, raidSitting })
+mock.now = raid.endedAt + 1
+ns.Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(raidAt), "open the retained raid outing")
+assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+local raidCopy = mock.popups[#mock.popups].EditBox.text
+Check(raidCopy:find("I entered the raid at The Ember Vault.", 1, true)
+    and raidCopy:find("Ember Guard, Marrow Keeper and Vault Warden fell before the run ended.", 1, true),
+    "Copy retains the recorded visit type and the sequence without inferring a full clear")
+raid.bossesKilled = {}
+local raidScope = { kind = "day", me = owner, from = raidAt, to = raid.endedAt + 1 }
+Eq(Text.DungeonStory(raid, raidScope, journey), nil, "missing outcomes cannot turn a short raid visit into a complete run")
+
+T.Section("a linked death and confirmed retry share a sealed Copy paragraph")
+local retryAt = start + 7 * T.DAY
+local deathAt = retryAt + 115
+local victoryAt = retryAt + 220
+local endAt = retryAt + 300
+local where = { mapID = 1436, instanceID = 36, name = "The Deadmines", subZone = "The Deadmines" }
+local loss = { id = 2741, name = "Rhahk'Zor", start = retryAt + 80, stop = retryAt + 120, outcome = "failure" }
+local win = { id = 2741, name = loss.name, start = retryAt + 180, stop = victoryAt, outcome = "success",
+    startObserved = true, confirmation = "ENCOUNTER_END", confirmedAt = victoryAt }
+local retry = ns.Instances.New({ me = owner, instanceID = 36, instanceType = "party", name = where.name,
+    startedAt = retryAt, endedAt = endAt, spans = { { from = retryAt, to = endAt } },
+    pulls = { loss, win }, bossesKilled = { loss.name } })
+local fatalFight = ns.Journey.Append(journey, "combatEncounters", { t = loss.start, started = loss.start,
+    ended = deathAt, result = "died", subZone = where.subZone }, where)
+ns.SetSetting("keepRoute", true)
+local death = assert(ns.Deaths.RecordOwn(deathAt, where, "instance", retry, nil, fatalFight.diaryRecordID))
+local routeDeath = assert(ns.Deaths.Died(deathAt, where, death))
+local runDeath = { guid = owner, time = deathAt, deathID = death.id }
+retry.deathLog = { runDeath }
+journey.segments[#journey.segments + 1] = { kind = "dungeon", from = retryAt, to = endAt,
+    seconds = endAt - retryAt, instanceID = retry.instanceID, visitID = retry.id,
+    mapID = where.mapID, name = retry.name, levelFrom = 26, levelTo = 26 }
+journey.sittings = ns.Sittings.Lines({ sitting, raidSitting, { from = retryAt, to = endAt } })
+mock.now = endAt + 1
+
+local function RetryCopy(expanded)
+    ns.Journey.Touch()
+    ns.UI.RefreshJourneyPage(false)
+    assert(Diary.OpenOutingAt(retryAt))
+    if expanded then
+        for _, row in ipairs(page.items) do
+            if row.chapterKey == "outing-details" then row.action(); break end
+        end
+    end
+    assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+    return mock.popups[#mock.popups].EditBox.text
+end
+
+local together = "I died during a failed attempt against Rhahk'Zor. A later attempt ended in victory."
+local apart = "An earlier attempt against Rhahk'Zor failed. This time the encounter ended in victory."
+local copyWithoutLink = RetryCopy()
+Check(copyWithoutLink:find("I died at The Deadmines.", 1, true) and copyWithoutLink:find(apart, 1, true),
+    "a death at the right time is not enough to join the stories: " .. copyWithoutLink)
+runDeath.pull = 1
+win.confirmation = nil
+Check(RetryCopy():find(apart, 1, true), "legacy success without a confirming signal keeps the old account")
+win.confirmation = "ENCOUNTER_END"
+loss.groupDown = true
+Check(RetryCopy():find("My whole group was dead when the fight with Rhahk'Zor ended. The encounter ended in victory on a later attempt.", 1, true),
+    "the diary explains the group death and the later victory")
+loss.groupDown = nil
+win.confirmation, win.confirmedAt = "BOSS_KILL", victoryAt + 2
+Check(RetryCopy():find(together, 1, true), "a second signal can confirm an already stopped pull")
+win.confirmation, win.confirmedAt = "ENCOUNTER_END", victoryAt
+Check(RetryCopy():find(together, 1, true), "the live Copy joins the exact death and retry")
+
+local returned = "I died during a failed attempt against Rhahk'Zor. I made it back inside. A later attempt ended in victory."
+retry.spans = { { from = retryAt, to = retryAt + 125, ghost = true }, { from = retryAt + 155, to = endAt } }
+Check(RetryCopy():find(returned, 1, true), "the linked death, return and victory form one scene")
+retry.spans[1].ghost = nil
+Check(RetryCopy():find(together, 1, true), "an ordinary exit does not establish a ghost return")
+retry.spans[1].ghost = true
+retry.spans[2].from = win.start + 1
+Check(RetryCopy():find(together, 1, true), "re-entry after the later pull starts cannot connect to that retry")
+retry.spans[2].from = retryAt + 155
+
+mock.now = endAt + ns.Sittings.GAP + 121
+ns.Journey.Touch()
+Diary.BookText.Settle(mock.now)
+local sealed = RetryCopy()
+Eq(sealed:match("\n\n[^\n]+\n\n(.*)$"), returned, "published main Copy has one paragraph for the three events")
+local entry = page.recap.entries[page.open].outings[page.piece]
+local edition = assert(ns.PublishedBook.Get(owner, ns.JourneyDays.OutingRef(entry)))
+local block = edition.parts[1].blocks[1]
+Check(block.support["v:" .. retry.id] and block.support[Diary.BookText.Source(fatalFight.diaryRecordID)],
+    "the sealed wording depends on both the visit and the fatal fight")
+Check(block.support[Diary.BookText.Source(routeDeath.diaryRecordID)],
+    "the associated death edit can invalidate the sealed combined paragraph")
+RetryCopy(true)
+local timedDeath
+for _, row in ipairs(page.items) do
+    if row.readKey == "encounter-detail:death:" .. death.id then timedDeath = row.text; break end
+end
+Check(timedDeath and timedDeath:find(ns.UI.Format.Clock(deathAt), 1, true),
+    "the timed death remains available in Details")
+
+retry.spans[1].ghost = nil
+local corrected = RetryCopy()
+Check(corrected:find(together, 1, true) and not corrected:find("I made it back inside.", 1, true),
+    "correcting the visit's span removes the return and preserves the established death and victory")
+
+runDeath.pull = nil
+local repaired = RetryCopy()
+Check(repaired:find(apart, 1, true) and not repaired:find(together, 1, true),
+    "correcting the link repairs the sealed passage and keeps the independent retry")

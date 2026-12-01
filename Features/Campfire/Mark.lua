@@ -40,6 +40,13 @@ ns.UI.JourneyPlate.RegisterMark("campfire", {
     order = 70, cap = 20, count = "campfires",
     radius = MARK.h / 2 + 1, halo = MARK.halo, hover = MARK.halo,
     tip = function(m, now) return Campfire.Tip(m.campfire, now) end,
+    itineraryTitle = function(moment)
+        local fire = moment.campfire
+        local place = fire and Campfire.At({ fire }, ns.MapName(moment.mapID) or fire.zone)
+        if place then
+            return ns.Fmt(ns.L["Campfire %s##zone"], ns.ZoneIn(nil, ns.UI.JourneyText.Written(place), "at"))
+        end
+    end,
     -- Every sitting on the spot in one account (Text.lua's Campfire.Tips).
     tips = function(list, now)
         local fires = {}
@@ -51,6 +58,7 @@ ns.UI.JourneyPlate.RegisterMark("campfire", {
     -- The logs, then the flame over their crossing, then the paper of its
     -- tongue.
     draw = function(kit, x, y)
+        if kit.Icon("rest", x, y, MARK.h + 1) then return end
         local L, F, T = MARK.logs, MARK.flame, MARK.tongue
         local P, INK_STRONG = kit.P, kit.INK_STRONG
         local dx, dy = L.w / 2 * math.cos(L.angle), L.w / 2 * math.sin(L.angle)

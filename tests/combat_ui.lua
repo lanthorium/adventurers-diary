@@ -38,18 +38,37 @@ Eq(Text.Plural("Servant of Grol"), "Servants of Grol", "a name with an of")
 Eq(Text.Plural("Kolkar Marauder"), "Kolkar Marauders", "only the last word changes")
 
 local STRIDER = { name = "Plainstrider", pct = 6, seconds = 42, level = 6, t = now - 3600 }
-Eq(Close.Sentence(STRIDER), "Got away from a Plainstrider with 6%" .. NB .. "health.", "a close call")
+Eq(Close.Sentence(STRIDER), "A close call with a Plainstrider at 6%" .. NB .. "health.", "a close call")
 Eq(Close.Sentence({ name = "Plainstrider", pct = 6, foes = 3 }),
-    "Got away from a Plainstrider and two others with 6%" .. NB .. "health.", "a close call against three")
+    "A close call with a Plainstrider and two others at 6%" .. NB .. "health.", "a close call against three")
 Eq(Close.Sentence({ name = "Plainstrider", pct = 6, foes = 2 }),
-    "Got away from a Plainstrider and another with 6%" .. NB .. "health.", "a close call against two")
-Eq(Close.Sentence({ name = "Hogger", rank = "rare", pct = 3 }), "Got away from Hogger with 3%" .. NB .. "health.",
+    "A close call with a Plainstrider and another at 6%" .. NB .. "health.", "a close call against two")
+Eq(Close.Sentence({ name = "Hogger", rank = "rare", pct = 3 }), "A close call with Hogger at 3%" .. NB .. "health.",
     "a rare is named bare")
-Eq(Close.Sentence({ pct = 9 }), "Got out of a fight with 9%" .. NB .. "health.", "a close call with no creature")
+Eq(Close.Sentence({ pct = 9 }), "A close call at 9%" .. NB .. "health.", "a close call with no creature")
 Eq(Close.Deed(STRIDER), "", "one foe has a deed")
 Eq(Close.Deed({ seconds = 95, foes = 3 }), "fought against three", "the foe card's deed against three")
 Eq(Close.Deed({ seconds = 120, foes = 2 }), "fought against two", "the foe card's deed against two")
 Eq(Close.Deed({}), "", "a deed with nothing kept")
+do
+    local old = { t = now, name = "Training Construct", took = 95, pct = 5, foes = 4, rank = "rare",
+        custom = { name = "Fen Runner", pct = 7 } }
+    Eq(Close.Sentence(ns.Custom.Read(old)), "A close call with a Fen Runner at 7%" .. NB .. "health.",
+        "the current words come only from the player's edits")
+    local edited = ns.Custom.Read(old)
+    Eq(Close.Deed(edited), "", "naming a foe cannot confirm the old target count")
+    Eq(Close.Tag(edited), nil, "naming a foe cannot confirm the old target's rank")
+    old.custom = nil
+    Eq(Close.Sentence(old), "A close call.", "the bare estimate supplies neither outcome, foe nor measured health")
+    Check(not Close.Lines({ closeCalls = { old } }), "an unconfirmed estimate stays out of the account")
+    local distinct = { t = now, name = "The Rake", rank = "rare" }
+    local recap = Close.Lines({ closeCalls = { STRIDER, STRIDER, distinct } })
+    Check(recap:find("The Rake", 1, true) and recap:find("one more close call", 1, true),
+        "a distinctive later encounter can displace an earlier routine line")
+    Check(recap:find("Plainstrider", 1, true) < recap:find("The Rake", 1, true),
+        "selected encounters still read in order")
+end
+
 -- The tag: the level and the rank, a skull's level as "??".
 Eq(Close.Tag({ foeLevel = 45, rank = "elite" }), "Lv 45 (Elite)", "an elite's tag")
 Eq(Close.Tag({ foeLevel = 30, rank = "rare" }), "Lv 30 (Rare)", "a rare's tag")
@@ -62,11 +81,12 @@ Check(Close.Tag({ name = "Plainstrider" }) == nil, "an old record with neither h
 local title, lines = Close.Tip({ name = "Kolkar Stormer", rank = "elite", foeLevel = 14, pct = 4, seconds = 75,
     foes = 2, level = 12, t = now - 3600 }, now)
 Eq(title, "A close call", "a close call's tooltip title")
-Eq(lines[1], "4% health left, against a Kolkar Stormer and another", "the close call's line")
-Eq(lines[2], "Lv 14 (Elite)", "the close call's level and rank")
-Check(lines[3]:find(", level 12$") and #lines == 3, "the close call's when, last: " .. tostring(lines[3]))
+Eq(lines[1], "Health noted at 4%", "the noted health")
+Eq(lines[2], "Against a Kolkar Stormer and another", "the close call's creature")
+Eq(lines[3], "Lv 14 (Elite)", "the close call's level and rank")
+Check(lines[4]:find(", level 12$") and #lines == 4, "the close call's when, last: " .. tostring(lines[4]))
 title, lines = Close.Tip({ pct = 8, seconds = 20, level = 3, t = now }, now)
-Eq(lines[1], "8% health left", "a nameless close call's line")
+Eq(lines[1], "Health noted at 8%", "a nameless close call's line")
 Eq(#lines, 2, "the fight's length is told")
 
 -- Several on one spot (the mark's `tips`): one account, never each again.
@@ -81,11 +101,11 @@ title, lines = Close.Tips({ Call() }, now)
 local lone = { Close.Tip(Call(), now) }
 Eq(title, lone[1], "a lone close call's title, as its own tooltip")
 Eq(table.concat(lines, "|"), table.concat(lone[2], "|"), "and its lines")
-Eq(table.concat(lines, "|"), "9% health left, against a Plainstrider|Lv 7|" .. date("Today at %H:%M", now - 7200)
+Eq(table.concat(lines, "|"), "Health noted at 9%|Against a Plainstrider|Lv 7|" .. date("Today at %H:%M", now - 7200)
     .. ", level 10", "a lone close call, its time and level told once")
 title, lines = Close.Tips({ Call(), Call({ pct = 4, t = now - 6000, level = 11 }) }, now)
 Eq(title, "Two close calls", "two on a spot: counted in the title")
-Eq(lines[1], "Down to 4% health at worst", "the lowest health of them")
+Eq(lines[1], "Lowest health noted was 4%", "the lowest health of them")
 Eq(lines[2], "Against a Plainstrider both times", "the creature once")
 Eq(lines[3], "Lv 7", "its tag, the one creature's")
 Eq(lines[4], date("Today from %H:%M", now - 7200) .. date(" to %H:%M", now - 6000) .. ", levels 10 to 11",
@@ -109,7 +129,7 @@ Eq(mark.tips({ { kind = "close", call = Call() }, { kind = "close", call = Call(
     "the mark tells its spot with Tips")
 title, lines = Close.FoeTip({ name = "Plainstrider", pct = 6, seconds = 42, foes = 3, level = 6, t = now }, now)
 Eq(title, "Plainstrider", "the foe card's tooltip title")
-Eq(lines[1], "Left you with 6% health", "the foe card's line")
+Eq(lines[1], "Health noted at 6%", "the foe card's line")
 Eq(lines[2], "Two more were in the fight", "the foe card's others")
 Eq(#lines, 3, "the foe card's tooltip tells the fight's length")
 for _, line in ipairs(lines) do Check(not line:find("[Ff]ought for"), "the time is in the tooltip: " .. line) end
@@ -124,16 +144,17 @@ Eq(ns.Hunts.Words({ kills = 20, need = 4, item = "Zhevra Hooves", name = "Zhevra
 Eq(ns.Hunts.Words({ kills = 12, need = 1, item = "Kobold Candle" }), "12" .. NB .. "kills for one" .. NB .. "Kobold Candle",
     "a hunt with no creature named, for one")
 title, lines = ns.Hunts.Tip(MEAT, now)
-Eq(title, ns.Hunts.Words(MEAT), "the tally's tooltip title")
-Eq(lines[1], "For Break Sharptusk!", "the tally names the quest")
-Check(lines[2]:find(", level 6$"), "the tally's when: " .. tostring(lines[2]))
+Eq(title, "7" .. NB .. "Plainstrider Meat", "the tally's tooltip title")
+Eq(lines[1], "Killed 31" .. NB .. "Plainstriders", "the tally gives the kills once")
+Eq(lines[2], "For “Break Sharptusk!”", "the tally names the quest")
+Check(lines[3]:find(", level 6$"), "the tally's when: " .. tostring(lines[3]))
 
 -- The level's prose: each close call, then each hunt, in one paragraph
 -- (the two kinds' `run`, "combat"); past two, counted.
-Eq(Close.Lines({ closeCalls = { STRIDER } }), "Got away from a Plainstrider with 6%" .. NB .. "health.",
+Eq(Close.Lines({ closeCalls = { STRIDER } }), "A close call with a Plainstrider at 6%" .. NB .. "health.",
     "the close calls' prose")
-Eq(ns.Hunts.Lines({ hunts = { MEAT } }), "It took 31" .. NB .. "Plainstriders to get 7" .. NB
-    .. "Plainstrider Meat.", "the hunts' prose")
+Eq(ns.Hunts.Lines({ hunts = { MEAT } }), "I collected 7" .. NB .. "Plainstrider Meat for “Break Sharptusk!”. It took 31"
+    .. NB .. "Plainstriders.", "the hunt's prose names the goal")
 Eq(Close.Lines({ closeCalls = { STRIDER, STRIDER, STRIDER, STRIDER } }):match("And .-%.$"),
     "And two more close calls.", "close calls past two are counted")
 Check(Close.Lines({ closeCalls = {} }) == nil and ns.Hunts.Lines({ hunts = {} }) == nil,
@@ -159,10 +180,10 @@ Eq(Caption({ { kind = "death" }, CLOSE }, true), "A death, and a close call.", "
 Eq(Caption({ { kind = "death" }, CLOSE }), "A death, and a close call with a Plainstrider.",
     "a death and a close call with no card")
 Eq(Caption({ { kind = "death" }, { kind = "death" } }), "Two deaths.", "deaths alone as before")
-Eq(Caption({ CLOSE }), "Got away from a Plainstrider with 6%" .. NB .. "health.", "a close call alone")
+Eq(Caption({ CLOSE }), "A close call with a Plainstrider at 6%" .. NB .. "health.", "a close call alone")
 Eq(Caption({ CLOSE }, true), "A close call.", "a close call beside its card")
 Eq(Caption({ CLOSE, { kind = "close", call = STRIDER } }), "Two close calls.", "two close calls")
-Eq(Caption({ CLOSE, LUCK }), "Got away from a Plainstrider with 6%" .. NB .. "health, and 31" .. NB
+Eq(Caption({ CLOSE, LUCK }), "A close call with a Plainstrider at 6%" .. NB .. "health, and 31" .. NB
     .. "Plainstriders for 7" .. NB .. "Plainstrider Meat.", "a close call and bad luck")
 Eq(Caption({ LUCK }), "31" .. NB .. "Plainstriders for 7" .. NB .. "Plainstrider Meat.", "bad luck alone")
 
@@ -241,7 +262,7 @@ for _, spot in ipairs(plate.spots) do
 end
 Check(spots >= 2, "the marks claimed no room")
 local tips = Tips(plate)
-Check(Any(tips, "^A close call|6%% health left, against a Plainstrider and two others|Lv 7|"),
+Check(Any(tips, "^A close call|Health noted at 6%%|Against a Plainstrider and two others|Lv 7|"),
     "the cross's tooltip: " .. table.concat(tips, "; "))
 Check(Any(tips, "^7" .. NB .. "Plainstrider Meat|Killed 31" .. NB .. "Plainstriders|For \226\128\156Break Sharptusk!"
     .. "\226\128\157|[^|]*, level 10$"),
@@ -252,9 +273,11 @@ local said = {}
 for _, item in ipairs(page.items) do
     if item.text then said[#said + 1] = item.text end
 end
-Check(Any(said, "Got away from a Plainstrider and two others with 6%%"), "the prose has no close call")
-Check(Any(said, "It took 31" .. NB .. "Plainstriders to get 7" .. NB .. "Plainstrider Meat%."),
-    "the prose has no bad luck")
+Check(Any(said, "I survived the fight against a Plainstrider%."),
+    "the prose leads with surviving the fight: " .. table.concat(said, " / "))
+Check(not Any(said, "6%%"), "the health reading belongs in Details and on the card")
+Check(Any(said, "I collected 7" .. NB .. "Plainstrider Meat for") and Any(said, "It took 31" .. NB .. "Plainstriders%."),
+    "the prose has no hunt with its goal: " .. table.concat(said, " / "))
 
 -- No killer here: the creature that nearly got you has the card, cut in
 -- ink from its display, with a leader to its cross in outline.
@@ -265,7 +288,7 @@ Eq(page.killersWritten, 0, "the foe card is counted as a killer's")
 local card = cards[1]
 Eq(card.name:GetText(), "Plainstrider", "the card's creature")
 Eq(card:Deed(), "fought against three", "the card's deed")
-Eq(card.mode, "ink", "the card is not cut in ink")
+Eq(card.mode, "model", "the card has no model")
 Eq(card.model.model.SetDisplayInfo[1], 1961, "the model is not drawn from the close call's display")
 local link
 for _, l in ipairs(page.links) do if l.strip == card then link = l end end
@@ -326,7 +349,7 @@ C.limit, C.offLimit = 380, 380
 ns.UI.RedrawJourneyPage()
 Eq(#Cards(), 0, "the foe card is drawn with no room for it")
 Eq(page.foesWritten, 0, "a foe card left off is counted")
-Check(page.captionPool[1]:GetText():find("^Got away from a Plainstrider"),
+Check(page.captionPool[1]:GetText():find("^A close call with a Plainstrider"),
     "the caption lost the close call: " .. page.captionPool[1]:GetText())
 C.limit, C.offLimit = limit, offLimit
 ns.UI.RedrawJourneyPage()
@@ -446,6 +469,29 @@ Eq(Width(one.vitals.fill), V.bar.least, "1% does not show")
 Eq(one.vitals.figure:GetText(), "1%", "the 1% figure")
 Eq(one.tag and one.tag.text, "Lv 12 (Rare)", "a rare's tag")
 Eq(one:Deed(), "fought against two", "the rare's deed")
+local estimated = { name = "Plainstrider", estimatedPct = 0.25, took = 100, t = now, level = 12, foes = 2 }
+Eq(Close.Sentence(estimated), "A close call.",
+    "an old estimate establishes neither health, escape nor the enemies involved")
+local describe = ns.JourneyRecap.MOMENTS.close.custom.describe
+Check(describe(estimated) ~= describe({ name = estimated.name, t = now - 3600 }),
+    "the picker could not distinguish automatic fights with the same creature")
+local _, estimatedTip = Close.Tip(estimated, now)
+Check(#estimatedTip == 1 and not estimatedTip[1]:find("Plainstrider"),
+    "the map tooltip keeps only the reliably dated observation")
+local _, mixedTip = Close.Tips({ estimated, { name = "Plainstrider", pct = 4, t = now, level = 12 } }, now)
+Check(not mixedTip[1]:find("health") and not mixedTip[1]:find("both"),
+    "a stack including an estimate lacks a verified minimum or a verified repeated creature")
+local _, estimatedFoeTip = Close.FoeTip(estimated, now)
+Check(#estimatedFoeTip == 1 and not estimatedFoeTip[1]:find("%%"),
+    "the automatic foe tooltip has neither health nor a count")
+local reused = Foe({ name = "Plainstrider", pct = 0 }, 122)
+Check(reused.vitals.figure:IsShown() and reused.vitals.figure:GetText() == "0%" and not reused.vitals.fill:IsShown(),
+    "the authored zero filled the health bar")
+reused:SetFoe({ name = estimated.name, call = estimated, mark = { 0, 0 } }, "t", now)
+reused:Layout(10, 10, 122)
+Check(not reused.vitals.edge:IsShown() and not reused.vitals.figure:IsShown() and not reused.note.under,
+    "the reused card retained the previous health chart")
+Eq(reused:Deed(), "", "the reused card also drops the old target count")
 local elite = Foe({ name = "Battleguard", rank = "elite", foeLevel = 29, pct = 9, seconds = 95, foes = 3 }, 122)
 Eq(elite.tag and elite.tag.text, "Lv 29 (Elite)", "an elite's tag in a narrow column")
 local narrowTape = elite.tapeRect[1] - elite.box[1] - elite.box[3] / 2
@@ -486,7 +532,7 @@ local pictured = Card.New(page.right)
 pictured:SetFoe({ name = "Plainstrider", call = { pct = 5, seconds = 30, foes = 2, foeLevel = 8 }, display = 77,
     mark = { 0, 0 } }, "t", now)
 local _, tall = pictured:Layout(10, 10, 150)
-Eq(pictured.mode, "ink", "the foe card with a display is not cut in ink")
+Eq(pictured.mode, "model", "the foe card with a display has no model")
 Eq(pictured.picture.h, Card.KILLER.picture.h, "the picture is not at its full size")
 -- Where the margin says it has less room, the picture drawn small first,
 -- the tag still between it and the name; with the room, at full size.
@@ -507,7 +553,7 @@ Eq(pictured:Deed(), "", "short of room, the deed stays")
 Check(not pictured:Smaller(), "the card gives up more than its picture and its deed")
 Check(pictured.vitals.fill:IsShown() and pictured.vitals.figure:GetText() == "5%", "the chart was given up")
 pictured:SetFoe({ name = "Plainstrider", call = { pct = 5, seconds = 30 }, display = 77, mark = { 0, 0 } }, "t", now)
-Eq(pictured.mode, "ink", "drawn again, the card stays without its picture")
+Eq(pictured.mode, "model", "drawn again, the card stays without its picture")
 pictured:Hide()
 one:Hide()
 elite:Hide()
@@ -522,7 +568,7 @@ Open(10)
 Eq(#Cards(), 0, "a close call with no creature has a card")
 Eq(page.plates[1].counts.closeCalls, 1, "a close call with no creature has no cross")
 tips = Tips(page.plates[1])
-Check(Any(tips, "^A close call|6%% health left|[^|]*, level 10$"), "the nameless cross's tooltip: "
+Check(Any(tips, "^A close call|Health noted at 6%%|[^|]*, level 10$"), "the nameless cross's tooltip: "
     .. table.concat(tips, "; "))
 
 -- Another level's are not on this one's plate (only the open level).
@@ -600,16 +646,16 @@ do
     -- page before (LAYOUT[2], its column 176 by 222) it gave the deed up.)
     table.sort(foes)
     Eq(table.concat(foes, ", "),
-        "12:Razormane Battleguard:name:4%:Lv 29 (Elite):fought against three, 14:Murloc Streamrunner:ink:6%:Lv 13:, "
+        "12:Razormane Battleguard:name:4%:Lv 29 (Elite):fought against three, 14:Murloc Streamrunner:model:6%:Lv 13:, "
         .. "15:Sunscale Scytheclaw:name:7%:-:fought against two, week:Humar the Pridelord:name:1%:Lv 23 (Rare):fought "
         .. "against two, week:Lord Kazzak:name:3%:Lv ?? (Boss):",
         "the made-up foe cards")
     -- The bad luck has its card (Features/Hunts/HuntCard.lua), the two kinds of raptor
-    -- a line each (or, short of room, the one killed most and others), so
+    -- a line each (or the mixed-kind label when short of room), so
     -- the words leave it off.
     Eq(#hunts, 1, "the made-up bad luck's card: " .. table.concat(hunts, "; "))
     Check(hunts[1] == "15:Intact Raptor Horns:killed 17" .. NB .. "Sunscale Scytheclaws|killed 9" .. NB
-        .. "Sunscale Lashtails" or hunts[1] == "15:Intact Raptor Horns:Sunscale Scytheclaws and others"
+        .. "Sunscale Lashtails" or hunts[1] == "15:Intact Raptor Horns:Several creature types"
         or hunts[1] == "15:Intact Raptor Horns:", "the made-up bad luck's card: " .. tostring(hunts[1]))
     Check(not Any(words, "^15: .*Intact Raptor Horns"), "the bad luck is in level 15's words beside its card: "
         .. table.concat(words, "; "))

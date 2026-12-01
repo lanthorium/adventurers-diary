@@ -81,9 +81,8 @@ Check(page.empty:IsShown() and not page.entries:IsShown() and not page.right:IsS
 Check(page.empty.heading.text:GetText():find("STARTS HERE"), "the fresh page does not say the road starts here")
 Check(page.empty.why:GetText():find("who you were with"), "the fresh page does not say what will appear")
 Check(not page.empty.keep:IsShown(), "the keep link shows with the setting on")
-Eq(page.name:GetText(), "ULVERSTON NYE", "the character's name is not at the top")
-Check(page.who:GetText():find("Level 12") and page.who:GetText():find("Tauren Warrior"),
-    "who they are and their level is not under the name")
+Eq(page.name:GetText(), "Ulverston Nye", "the character's name is not at the top")
+Check(not page.who, "the heading leaves out the character's current level and class")
 
 -- The setting off: said honestly, with the way back.
 ns.SetSetting("keepRoute", false)
@@ -142,7 +141,8 @@ Seg({ kind = "stop", from = t0 + 9000, to = t0 + 9900, mapID = 2665, x = 0.5, y 
     levelFrom = 12, levelTo = 12 })
 ns.Journey.Fight(j, "won", nil, t0 + 1000, { mapID = 1412, x = 0.41, y = 0.61 })
 ns.Sessions.New({ me = SELF.guid, source = "group", startedAt = t0 + 600, endedAt = t0 + 1500,
-    participants = { [A] = { since = t0 + 600, last = t0 + 1500, seconds = 900, levelStart = 10 } } })
+    participants = { [A] = { since = t0 + 600, last = t0 + 1500, seconds = 900, levelStart = 10,
+        near = { { t0 + 600, t0 + 1500 } } } } })
 ns.Journey.Touch()
 
 ns.UI.SetJournalView("people")
@@ -157,7 +157,19 @@ local function Titles()
     end
     return titles
 end
-local function Texts()
+local function ToggleDetails(open)
+    for i, item in ipairs(page.items) do
+        if item.chapterKey == "outing-details" and (page.outingDetails ~= item.detailScope) == open then
+            local offset, pos = page.entries.offset, page.entries.pos
+            page.entries:Reveal(i)
+            page.entries:RowOf(i):Click()
+            if page.entries.smooth then page.entries:SetPosition(pos) else page.entries:SetOffset(offset) end
+            return true
+        end
+    end
+end
+local function Texts(includeDetails)
+    if includeDetails then ToggleDetails(true) end
     local texts = {}
     for _, item in ipairs(page.items) do
         if item.text then texts[#texts + 1] = item.text end
@@ -177,7 +189,7 @@ Eq(titles[1], "LEVEL 10", "the oldest entry is not first")
 Eq(titles[#titles], "LEVEL 12 / so far", "the level being played is not last, marked so far")
 Eq(#titles, 3, "one entry per level")
 for _, item in ipairs(page.items) do Check(item.height and item.height > 0, "an item has no height") end
-Check(page.items[1].text and page.items[1].text:find("^This diary began at level 10"),
+Check(page.items[1].text and page.items[1].text:find("^I was level 10"),
     "the prologue does not open the page")
 Eq(page.open, 3, "the page did not fall open at the newest level")
 Eq(page.entries.offset, math.min(page.rubrics[3] - 1, page.entries.bar.max), "the page did not open at the newest entry")
@@ -186,7 +198,7 @@ Check(not page.off:IsShown(), "the not-kept line shows while it is kept")
 
 -- One level open at a time: only its prose is on the page.
 local texts = Texts()
-Check(not Any(texts, "With .*Bram Redfen"), "a closed level's prose is on the page")
+Check(not Any(texts, "I was with .*Bram Redfen"), "a closed level's prose is on the page")
 Check(Any(texts, "Wailing Caverns") or Any(texts, "Zephras"), "the open level's prose is not on the page")
 
 -- The list starts at a rubric: what shows under the character is never
@@ -227,7 +239,7 @@ do
     Check(zrow.dots:IsShown() and zrow.dots:GetText():find("^[ .]+$") and #zrow.dots:GetText() > 4,
         "a zone row has no dot leaders: " .. tostring(zrow.dots:GetText()))
     -- The leaders fill the row between the name and the time, no more.
-    local rowW = ns.UI.Journal.BOOK.LEFT_W - ns.UI.SCROLLBAR_WIDTH - 2
+    local rowW = page.entries:GetWidth() - ns.UI.SCROLLBAR_WIDTH - 2
     local used = zrow.zone:GetUnboundedStringWidth() + zrow.dots:GetUnboundedStringWidth()
         + zrow.time:GetUnboundedStringWidth()
     Check(used <= rowW - 13, "the dot leaders run past the row: " .. used .. " of " .. rowW)
@@ -299,16 +311,16 @@ Check(rubric, "level 10's rubric is not on the page")
 rubric:Click()
 Eq(page.open, 1, "clicking a rubric did not open its level")
 Eq(page.mode, "plates", "an opened level does not show its plates")
-texts = Texts()
-Check(Any(texts, "With |Hsdperson:" .. A:gsub("%p", "%%%0") .. "|h"), "a name in the prose is not a link to their page")
-Check(Any(texts, "Beat") or Any(texts, "Won"), "the fight is not in the entry")
-Check(Any(texts, "^You first saw Numa in Mulgore%. You'd meet again at level 11%.$"),
+texts = Texts(true)
+Check(Any(texts, "I was with |Hsdperson:" .. A:gsub("%p", "%%%0") .. "|h"), "a name in the prose is not a link to their page")
+Check(Any(texts, "I beat") or Any(texts, "I won"), "the fight is not in the entry")
+Check(Any(texts, "^I first saw Numa in Mulgore%. We met again while I was level 11%.$"),
     "the first sighting is not written in, in hindsight")
 local later
 for _, item in ipairs(page.items) do
     if item.later then later = item end
 end
-Eq(later and later.font, ns.Style.FONT.noteWritten, "the hindsight line is not in the diary's hand")
+Check(later and later.font:GetFont() == ns.Style.FONT.noteWritten:GetFont(), "the hindsight line uses the diary's handwriting face")
 
 -- The player's own note: its own paragraph, quoted, in their hand (the
 -- handwriting font), never "You wrote:" in the diary's type.
@@ -321,7 +333,10 @@ do
     for k, item in ipairs(page.items) do
         if item.note then quote, count = item, page.items[k + 1] end
     end
-    Eq(quote and quote.font, ns.Style.FONT.noteWritten, "the note is not in the player's hand")
+    local face, size
+    if quote then face, size = quote.font:GetFont() end
+    Eq(face, ns.Style.FONT.noteWritten:GetFont(), "the quote uses the player's handwriting face")
+    Eq(size, 18, "the quote uses the story's reading size")
     Eq(quote and quote.text, "\226\128\156Bram knows every Kolkar camp.\226\128\157", "the note as written")
     Eq(count and count.text, "And one more note.", "the count of more notes")
     Eq(count and count.font, ns.Style.FONT.small, "the count of more notes is not the diary's small type")
@@ -331,7 +346,9 @@ do
 end
 -- Paragraphs are set apart: the gap under one is well over the leading.
 do
-    local prose = RowFor(function(item) return item.text and item.font == ns.Style.FONT.body end)
+    local prose = RowFor(function(item)
+        return item.text and item.font == ns.Style.FontVariant(ns.Style.FONT.reading, 18)
+    end)
     Check(prose and prose.item.height - 14 >= 8, "a paragraph's gap is too small to read as one")
 end
 
@@ -355,6 +372,52 @@ Eq(ns.UI.Journal.selected, A, "a name link did not open their page")
 J.ribbons.journey:Click()
 Eq(ns.UI.JournalView(), "journey", "back on Your Diary")
 Eq(page.open, 3, "turning back to Your Diary did not open the newest level")
+
+-- The dungeon ink uses the native item tip or a recorded encounter/death.
+-- An encounter ID is not a creature ID, so the latter uses the saved name.
+do
+    local owner = page.ctx.me
+    local visit = { id = 65027, me = owner, pulls = { { id = 1712, name = "Rimekeeper", stop = now - 120,
+        outcome = "success" } }, deathLog = { { guid = A, deathID = 700, time = now - 80,
+        killer = { source = "recap", name = "Hollow Guard" } },
+        { guid = owner, deathID = 702, time = now - 60, killer = { source = "recap", name = "Rimebound Guard" } } } }
+    ns.db.instances[visit.id] = visit
+    local function Hover(ref, label) prose.scripts.OnHyperlinkEnter(prose, ref, label) end
+    Hover("sditem:item:456:0:0")
+    Eq(GameTooltip.link, "item:456:0:0", "item ink uses the real tooltip link")
+    Check(GameTooltip.shown, "the item tip is shown")
+    Hover("sdrunenemy:65027:pull:1")
+    Eq(GameTooltip.text, "Rimekeeper", "the boss tip uses the recorded name")
+    Eq(GameTooltip.lines[1][1], ns.L["Killed on this run"], "the boss tip uses the recorded result")
+    Hover("sdrunenemy:65027:death:702")
+    Eq(GameTooltip.text, "Rimebound Guard", "the death tip uses the recap name")
+    Eq(GameTooltip.lines[1][1], ns.L["Killed you here"], "the tip identifies it as the owner's death")
+    table.remove(visit.deathLog, 1)
+    Hover("sdrunenemy:65027:death:702")
+    Eq(GameTooltip.text, "Rimebound Guard", "the death link survives another player's removal from the log")
+    visit.deathLog[2] = { guid = owner, deathID = 702 }
+    Hover("sdrunenemy:65027:death:702")
+    Check(not GameTooltip.shown, "ambiguous owner death IDs do not open a tip")
+    visit.deathLog[2] = nil
+    visit.me = A
+    Hover("sdrunenemy:65027:pull:1")
+    Check(not GameTooltip.shown, "a foreign visit clears the row's previous tip")
+    visit.me = owner
+    local OpenRun = ns.UI.YourDiary.OpenRun
+    local opened
+    ns.UI.YourDiary.OpenRun = function(id) opened = id; return true end
+    prose.scripts.OnHyperlinkClick(prose, "sdrunenemy:65027:pull:1")
+    Eq(opened, visit.id, "the boss link opens the existing run page")
+    ns.UI.YourDiary.OpenRun = OpenRun
+    local SetHyperlink = GameTooltip.SetHyperlink
+    GameTooltip.SetHyperlink = function() error("item data unavailable") end
+    Hover("sditem:item:456", "|Hsditem:item:456|hMottled Cape|h")
+    Eq(GameTooltip.text, "Mottled Cape", "uncached item data leaves the name readable")
+    GameTooltip.SetHyperlink = SetHyperlink
+    prose.scripts.OnHide(prose)
+    Check(not GameTooltip.shown, "a recycled row does not leave a tooltip behind")
+    ns.db.instances[visit.id] = nil
+end
 
 -- Unchanged, a refresh while open keeps the reader's place and rebuilds
 -- nothing.
@@ -445,7 +508,7 @@ for i = 1, page.notePool.used do
     if note:IsShown() then notes[#notes + 1] = note.name:GetText() .. ": " .. note:What() end
 end
 Check(Any(notes, "^with Bram: 15\194\160min together$"), "Bram's note: " .. table.concat(notes, "; "))
-Check(Any(notes, "^with someone: a fight, won$"), "a stranger is not someone: " .. table.concat(notes, "; "))
+Check(Any(notes, "^someone: fell\194\160to\194\160you$"), "a stranger with nothing kept of them is not someone: " .. table.concat(notes, "; "))
 -- Wrapped on its strip a line at a time; the lines joined here.
 Check(Any(notes, "^with Numa: first seen, and +you'd meet again at"), "Numa's note: " .. table.concat(notes, "; "))
 Check(page.leaderPool.used >= 1, "the notes have no leaders")
@@ -593,9 +656,181 @@ end
 -- A name in the margin opens their page; someone opens nothing.
 local stranger
 for i = 1, page.notePool.used do
-    if page.notePool[i].name:GetText() == "with someone" then stranger = page.notePool[i] end
+    if page.notePool[i].name:GetText() == "someone" then stranger = page.notePool[i] end
 end
 Check(stranger and stranger.guid == nil, "the stranger's note has someone to open")
+
+-- A stranger's fight strip describes them as the mark kept them (20 Nov
+-- 2026, the user: "with someone / a fight, lost" read broken): "a level 12
+-- Orc Mage / fell to you", never their name; a description wider than
+-- the strip takes its shorter form; while the buffer still has them, the
+-- strip links to their glimpse, the heading still the description.
+do
+    local fightMark
+    for _, m in ipairs(j.marks) do
+        if m.kind == "fight" and m.t == t0 + 1000 then fightMark = m end
+    end
+    local function Strip()
+        for i = 1, page.notePool.used do
+            local strip = page.notePool[i]
+            if strip:IsShown() and strip:What() == "fell\194\160to\194\160you" then return strip end
+        end
+    end
+    fightMark.foe = { level = 12, race = "Orc", raceID = 2, class = "MAGE", classID = 8, sex = 2 }
+    ns.UI.RefreshJourneyPage(false)
+    Open(10)
+    local strip = Strip()
+    Eq(strip and strip.name:GetText(), "a level 12 Orc Mage", "a described stranger's strip heading")
+    Check(strip and strip.guid == nil, "a stranger's fight strip past the buffer opens someone")
+    Eq(page.notesWritten, 3, "the described stranger's strip is not one of the three")
+
+    -- Blood on a fight's strip (20 Nov 2026, the user: "like the witness
+    -- card"): the witness's dried blood (UI/Ink/Blood.lua), a won fight's a
+    -- small stain, a lost one's more; never under the name or a line's
+    -- start, its core never under a word; across the slip's right corner
+    -- away from its leader, which it keeps clear of; the same at every
+    -- drawing; and nothing else of the strip changes.
+    local Blood = ns.UI.Blood
+    local function Area(quads)
+        local area = 0
+        for _, q in ipairs(quads) do
+            area = area + math.abs((q[1] * q[4] - q[3] * q[2]) + (q[3] * q[6] - q[5] * q[4])
+                + (q[5] * q[8] - q[7] * q[6]) + (q[7] * q[2] - q[1] * q[8])) / 2
+        end
+        return area
+    end
+    local function Bled(s, label)
+        local blood = s.fightBlood
+        Check(blood and blood.drawn > 0, "no blood on " .. label)
+        if not (blood and blood.drawn > 0) then return end
+        local W, H = s.box[3], s.box[4]
+        local hard, inked, on, off, far = 0, 0, 0, 0, 0
+        for _, piece in ipairs(blood.pieces) do
+            local q = piece.q
+            if Blood.Under(q, blood.hard) then hard = hard + 1 end
+            if piece.level > 1 and Blood.Under(q, blood.words) then inked = inked + 1 end
+            local x, y = (q[1] + q[3] + q[5] + q[7]) / 4, (q[2] + q[4] + q[6] + q[8]) / 4
+            if math.abs(x) <= W / 2 and math.abs(y) <= H / 2 then on = on + 1 else off = off + 1 end
+            local B = Blood.BLOOD
+            if x > W / 2 + B.out.side + 1 or math.abs(y) > H / 2 + B.out.foot + 1 or x < -W / 2 - 1 then
+                far = far + 1
+            end
+        end
+        Eq(hard, 0, "blood under the name or a line's start on " .. label)
+        Eq(inked, 0, "the blood's core under a word on " .. label)
+        Check(not Blood.Under(blood.stain.levels[1][1] or { 0, 0, 0, 0, 0, 0, 0, 0 }, { s.inkBoxes.name }),
+            "blood under the name on " .. label)
+        Check(on > 0 and off > 0, "the blood is not across the slip's edge on " .. label)
+        Eq(far, 0, "blood far past the slip on " .. label)
+        -- Clear of its leader: no piece within 3 px of the pencil.
+        local link
+        for _, l in ipairs(page.links) do
+            if l.strip == s then link = l end
+        end
+        Check(link ~= nil, "no leader for " .. label)
+        local near = math.huge
+        for _, piece in ipairs(link and blood.pieces or {}) do
+            local q = piece.q
+            local px, py = s:Out((q[1] + q[3] + q[5] + q[7]) / 4, (q[2] + q[4] + q[6] + q[8]) / 4)
+            local P = link.points
+            for k = 1, #P - 1, 2 do near = math.min(near, math.sqrt((P[k] - px) ^ 2 + (P[k + 1] - py) ^ 2)) end
+        end
+        Check(near >= 3, "the blood under the leader on " .. label .. ": " .. near .. " px")
+        -- At the right corner further from where the leader leaves.
+        if link then
+            local c, P = s:Focus().corners, link.points
+            local function D(p) return (p[1] - P[1]) ^ 2 + (p[2] - P[2]) ^ 2 end
+            Eq(blood.corner, D(c[3]) >= D(c[2]) and "br" or "tr", "the blood at the leader's corner on " .. label)
+        end
+        Eq(s:Focus().words, s.name, "the pad's words on " .. label)
+        return Area(blood.stain.levels[1])
+    end
+    local wonArea = Bled(strip, "a won fight's strip")
+    local first = strip.fightBlood.points
+    local box = table.concat(strip.box, ",")
+    ns.UI.RefreshJourneyPage(false)
+    Open(10)
+    strip = Strip()
+    local again = strip.fightBlood.points
+    local same = #first == #again
+    for i = 1, math.min(#first, #again) do
+        same = same and first[i].x == again[i].x and first[i].y == again[i].y and first[i].t == again[i].t
+    end
+    Check(same, "a fight's strip bled differently drawn again")
+    Eq(table.concat(strip.box, ","), box, "the blood moved the strip")
+    fightMark.outcome = "lost"
+    ns.Journey.Touch()
+    ns.UI.RefreshJourneyPage(false)
+    Open(10)
+    local lostStrip
+    for i = 1, page.notePool.used do
+        local s = page.notePool[i]
+        if s:IsShown() and s:What() == "killed\194\160you" then lostStrip = s end
+    end
+    local lostArea = lostStrip and Bled(lostStrip, "a lost fight's strip")
+    Check(lostArea and wonArea and lostArea > wonArea, "a lost fight bled no more than a won one: "
+        .. tostring(lostArea) .. ", " .. tostring(wonArea))
+    -- Laid flat: still there, square with the strip.
+    ns.SetSetting("flatSheets", true)
+    ns.UI.RefreshJourneyPage(false)
+    Open(10)
+    for i = 1, page.notePool.used do
+        local s = page.notePool[i]
+        if s:IsShown() and s:What() == "killed\194\160you" then lostStrip = s end
+    end
+    Check(lostStrip.fightBlood and lostStrip.fightBlood.drawn > 0, "laid flat, the fight's blood is gone")
+    ns.SetSetting("flatSheets", false)
+    -- No fight, no blood: Bram's time together, Numa's first sighting.
+    for i = 1, page.notePool.used do
+        local s = page.notePool[i]
+        if s:IsShown() and s ~= lostStrip then
+            Eq(s.fightBlood, nil, "blood on a strip with no fight: " .. s.name:GetText())
+        end
+    end
+    fightMark.outcome = "won"
+    ns.Journey.Touch()
+    -- In the mock every letter is 6 px: "a level 60 Night Elf Warrior" is
+    -- wider than the row's 142 px box, so the strip says less.
+    fightMark.foe = { level = 60, race = "NightElf", raceID = 4, class = "WARRIOR", classID = 1, sex = 2 }
+    ns.UI.RefreshJourneyPage(false)
+    Open(10)
+    strip = Strip()
+    Eq(strip and strip.name:GetText(), "a level 60 Warrior", "a wide description not shortened on its strip")
+    Check(strip and strip.name:GetStringWidth() + 2 <= strip:GetWidth(), "the heading wider than its strip")
+    -- Still in the buffer: their glimpse behind the strip, in the plainer
+    -- ink; the heading as before.
+    local GRIM = "Player-4620-00F0E010"
+    ns.Characters.Observe(GRIM, { first = "Grimbald", surname = "Stoutarm", level = 12, faction = "Alliance" })
+    local row = ns.Interactions.Add(GRIM, "pvp_kill", { hostile = true, time = t0 + 1000 })
+    row.fightMarkID = fightMark.diaryRecordID
+    fightMark.foe = { level = 12, race = "Orc", raceID = 2, class = "MAGE", classID = 8, sex = 2 }
+    ns.UI.RefreshJourneyPage(false)
+    Open(10)
+    strip = Strip()
+    Eq(strip and strip.name:GetText(), "a level 12 Orc Mage", "a buffered stranger named on their fight strip")
+    Eq(strip and strip.guid, GRIM, "a buffered stranger's fight strip does not open their glimpse")
+    Check(strip and strip.note.plain == true, "a buffered stranger's strip is not in the plainer ink")
+    -- An old mark (no `foe`) while the buffer has them: their record says.
+    fightMark.foe = nil
+    ns.db.characters[GRIM].race, ns.db.characters[GRIM].class = "Dwarf", "HUNTER"
+    ns.UI.RefreshJourneyPage(false)
+    Open(10)
+    strip = Strip()
+    Eq(strip and strip.name:GetText(), "a level 12 Hunter", "an old mark not described from the buffer")
+    -- Inked in since: theirs by name.
+    ns.Diary.Add(GRIM, { source = "test" })
+    ns.UI.RefreshJourneyPage(false)
+    Open(10)
+    strip = Strip()
+    Eq(strip and strip.name:GetText(), "Grimbald", "a foe inked in since not named, bare, on their fight strip")
+    Eq(strip and strip.guid, GRIM, "their fight strip does not open their page")
+    ns.Diary.Remove(GRIM, true)
+    ns.Interactions.Remove(GRIM, row)
+    ns.db.characters[GRIM] = nil
+    ns.UI.RefreshJourneyPage(false)
+    Open(10)
+    Eq(Strip() and Strip().name:GetText(), "someone", "the stranger's strip after the test")
+end
 
 -- One leader per strip (10 Oct, in the client: a person with two marks on
 -- a plate had a long pencil line to each): Bram also fought you on the
@@ -627,9 +862,18 @@ do
     for _, link in ipairs(page.links) do
         if link.strip == babaStrip then Eq(link.mark, toFight, "Bram's leader does not go to the fight") end
     end
+    -- A diary person's strip that tells a fight bleeds too, as a lost one.
+    Check(babaStrip.fightBlood and babaStrip.fightBlood.drawn > 0, "Bram's fight strip has no blood")
+    Eq(babaStrip.fightBlood and #babaStrip.fightBlood.points,
+        #ns.UI.Blood.Spill(ns.UI.Blood.BLOOD.amount.watched, babaStrip.box[3], babaStrip.box[4], babaStrip.inkBoxes,
+            babaStrip.note.seed .. ":fight", babaStrip.fightBlood.corner), "Bram's lost fight not a lost fight's blood")
     ns.Journey.Refight(j, fight, false)
     ns.UI.RefreshJourneyPage(false)
     Open(10)
+    for i = 1, page.notePool.used do
+        local strip = page.notePool[i]
+        if strip:IsShown() and strip.guid == A then Eq(strip.fightBlood, nil, "Bram's strip bleeds with no fight") end
+    end
 end
 
 -- Each note is a paper strip taped beside the plate (UI/Paper/Strip.lua),
@@ -701,7 +945,7 @@ do
     end
     local whats = {
         Text.MarginWhat({ { kind = "session", seconds = 12000 }, { kind = "note" } }, 5),
-        "twenty minutes together and you won the fight",
+        "twenty minutes together, then fell to you",
         "first seen, and you'd meet again at level 14",
     }
     local orphaned, laid, alone, taped = 0, 0, {}, {}
@@ -778,10 +1022,12 @@ do
     end
     Eq(table.concat(cutAt, "; "), "", "a long note is not cut to its lines")
     Eq(table.concat(wide, "; "), "", "a quoted line runs past the strip")
-    -- One word wider than the strip ends the quote there, cut.
+    -- A long unbroken word reflows within the quote's line limit.
     Lay(("x"):rep(60) .. " more", 140)
-    Check(strip.quoteLines == 1 and strip.quoteCut and #strip.said[1]:GetText() * 6 <= 140 - pad[1] - pad[3],
-        "a word too wide for the strip: " .. strip:Quote())
+    Check(strip.quoteLines > 1 and strip.quoteCut, "an unbroken word did not reflow")
+    for i = 1, strip.quoteLines do
+        Check(strip.said[i]:GetUnboundedStringWidth() <= 140 - pad[1] - pad[3], "an unbroken word overflowed")
+    end
     -- Fewer lines where the page asks; a line at a time where the margin
     -- is short (strip:Smaller), never none.
     Lay(long, 200, 1)
@@ -1093,7 +1339,8 @@ Eq(page.mode, "full", "clicking a zone row did not show its full page")
 plate = page.plates[1]
 Check(plate:IsShown() and not page.plates[2]:IsShown(), "the full page is not one plate")
 Eq(plate.mapID, 1412, "the full page is not the zone clicked")
-Eq(plate.slot.w .. "x" .. plate.slot.h, "446x484", "the full page's slot")
+Eq(plate.slot.w, 446, "the map spans the width of the page")
+Check(plate.slot.h > plate.slot.w, "the short caption leaves a tall map")
 Check(math.abs(plate.window[4] - plate.window[2] - 1) < 1e-9, "the full page does not fit the zone's height")
 Check(math.abs((plate.window[1] + plate.window[3]) / 2 - 0.5) < 0.01, "the full page is not centred on the road")
 Check(RowFor(function(item) return item.zone and item.current end), "the zone row shown is not marked")
@@ -1150,6 +1397,24 @@ do
     -- The number form is still the old symmetric crop.
     local x0, y0, x1, y1 = ns.UI.MapArt.Window(layer, 0.25)
     Eq(x0 .. "," .. y0 .. "," .. x1 .. "," .. y1, "128,64,384,192", "a number is no longer a crop all round")
+
+    local pending
+    local reused = { SetTexture = function(self, file)
+        if file ~= pending or file == nil then self.file = file end
+    end, SetTexCoord = function() end, SetVertexColor = function() end }
+    local reusedPool = { Next = function() return reused end }
+    local function PrintFile(file)
+        local tile = { file = file, x = 0, y = 0, w = 256, h = 256, fw = 256, fh = 256 }
+        ns.UI.MapArt.Print(layer, { tile }, nil, 0, 0, 512, { 1, 1, 1 }, fakeK, reusedPool, reusedPool)
+    end
+    PrintFile(8068392)
+    Eq(reused.file, 8068392, "the Wetlands texture did not draw")
+    pending = 8085588
+    PrintFile(pending)
+    Eq(reused.file, nil, "the Darkshore slot retained Wetlands art while its file was unavailable")
+    pending = nil
+    PrintFile(8085588)
+    Eq(reused.file, 8085588, "the Darkshore texture did not draw once available")
 end
 
 -- A road cut at a window's edge: the stretches inside, their time shared
@@ -1169,13 +1434,91 @@ do
     out = {}
     Plate.Pieces(road, { 0, 0.6, 1, 1 }, out)
     Eq(#out, 0, "a road outside the window was drawn")
+
+    Check(p.cutStart and p.cutEnd, "a viewport cut is distinct from an observed road end")
+    local crossing = { from = 100, to = 200, mapID = 1, act = { combat = 30 },
+        pts = { 0.5, 0.5, 0.9, 0.8, 0.5, 0.7 } }
+    out = {}
+    Plate.Pieces(crossing, { 0, 0, 0.7, 1 }, out)
+    Eq(#out, 2, "the two glimpses across the edge stay separate")
+    Check(not out[1].cutStart and out[1].cutEnd and out[2].cutStart and not out[2].cutEnd,
+        "only the visible edges are clipped ends")
+    Check(not out[1].act and not out[2].act, "the clipped pieces do not each inherit the full road's fighting")
+
+    local drawn = {}
+    local thick = { x1 = -3, y1 = 3, x2 = 10, y2 = 9, x3 = 12, y3 = 5, x4 = -1, y4 = -1 }
+    Check(Plate.CropRoadQuad(thick, { 0, 0, 10, 10 }, function(q) drawn[#drawn + 1] = q end),
+        "visible ink survives when part of a thick stroke is outside the window")
+    local meetsEdge = false
+    for _, q in ipairs(drawn) do
+        for i = 1, 4 do
+            local x, y = q["x" .. i], q["y" .. i]
+            Check(x >= 0 and x <= 10 and y >= 0 and y <= 10, "clipped ink sits inside the viewport")
+            meetsEdge = meetsEdge or x == 0
+        end
+    end
+    Check(meetsEdge, "the visible stroke still reaches the frame")
+    Check(not Plate.CropRoadQuad(thick, { 15, 0, 20, 10 }, function() end),
+        "a stroke wholly outside contributes no ink")
+end
+
+-- Darkshore and Wetlands use different map art. A foreign tile must not
+-- be printed if it arrives in the explored areas or the base texture list.
+do
+    local darkshore, wetlands = 1439, 1437
+    local dunModr, darkshoreTile, newTile = 8068392, 8085588, 9999991
+    local originalTextures, originalArtID = C_Map.GetMapArtLayerTextures, C_Map.GetMapArtID
+    local oldDarkshore, oldWetlands = mock.mapArt[darkshore], mock.mapArt[wetlands]
+    local oldExplored = mock.explored[darkshore]
+    local function HasFile(pieces, file)
+        for _, piece in ipairs(pieces or {}) do
+            if piece.file == file then return true end
+        end
+        return false
+    end
+    local function Exploration(x, y, file)
+        return { textureWidth = 256, textureHeight = 256, offsetX = x, offsetY = y, fileDataIDs = { file } }
+    end
+    mock.mapArt[darkshore], mock.mapArt[wetlands] = true, true
+    C_Map.GetMapArtID = function(mapID) return mapID == darkshore and 2171 or 2166 end
+    mock.explored[darkshore] = {
+        Exploration(510, 0, dunModr), -- same box as Darkshore's first bundled area
+        Exploration(320, 0, newTile),
+    }
+    local _, pieces = ns.UI.MapArt.For(darkshore, false)
+    Check(not HasFile(pieces, dunModr), "Darkshore drew the Dun Modr exploration texture")
+    Check(HasFile(pieces, newTile), "the client supplied new exploration art that should still draw")
+    _, pieces = ns.UI.MapArt.For(darkshore, true)
+    Check(HasFile(pieces, darkshoreTile), "the wrong exploration file suppressed the correct reveal texture")
+    _, pieces = ns.UI.MapArt.For(wetlands, true)
+    Check(HasFile(pieces, dunModr), "Wetlands lost the Dun Modr texture")
+
+    C_Map.GetMapArtLayerTextures = function(mapID, layerIndex)
+        local files = originalTextures(mapID, layerIndex)
+        files[1] = dunModr
+        return files
+    end
+    _, pieces = ns.UI.MapArt.For(darkshore, false)
+    Check(not HasFile(pieces, dunModr), "Darkshore drew the Dun Modr base texture")
+    C_Map.GetMapArtID = function() return 2166 end
+    Eq(ns.UI.MapArt.For(darkshore, true), nil, "Darkshore accepted Wetlands' art layer")
+
+    C_Map.GetMapArtLayerTextures, C_Map.GetMapArtID = originalTextures, originalArtID
+    mock.mapArt[darkshore], mock.mapArt[wetlands] = oldDarkshore, oldWetlands
+    mock.explored[darkshore] = oldExplored
 end
 
 -- "Always show the whole map" adds every area the client's tables have
 -- (UI/Map/OverlayData.lua), each once, explored or not.
+local originalArtID = C_Map.GetMapArtID
 local data = ns.UI.MapOverlayData[1412]
 Check(data and #data > 10, "no overlay data for Mulgore")
 Eq(select(3, ns.UI.MapArt.For(1412)), 1, "areas shown with only the explored")
+C_Map.GetMapArtID = function() return 9999 end
+Eq(select(3, ns.UI.MapArt.For(1412, true)), 1, "a new art phase drew the previous phase's bundled overlays")
+C_Map.GetMapArtID = function() return nil end
+Eq(select(3, ns.UI.MapArt.For(1412, true)), 1, "unidentified map art drew bundled overlays")
+C_Map.GetMapArtID = function() return 1200 end
 Eq(select(3, ns.UI.MapArt.For(1412, true)), 1 + #data, "areas shown with the whole map")
 local first = data[1]
 table.insert(mock.explored[1412], { textureWidth = first[1], textureHeight = first[2],
@@ -1191,6 +1534,7 @@ ns.UI.OpenZoneSheet(1412)
 Check(plate.exploredCount > explored and plate.exploredCount < revealed,
     "turned off, the plate does not show just the two explored areas: " .. plate.exploredCount)
 mock.explored[1412] = nil
+C_Map.GetMapArtID = originalArtID
 
 -- OpenZoneSheet shows the full page, at the open level when it was there.
 ns.UI.OpenZoneSheet(1412)
@@ -1222,7 +1566,7 @@ do
     local FZ, DRAG = ns.UI.JourneyPlate.FULLZOOM, ns.UI.JourneyPlate.DRAG
     local pivot, content, clip = plate.pivot, plate.content, plate.clip
     local look = plate.look
-    local f0 = (484 - 20) / 668
+    local f0 = (plate.slot.h - 2 * plate.slot.pad) / 668
     Check(look and math.abs(look.f - f0) < 1e-9, "the full page does not open fitted")
     Check(plate.window[1] == 0 and plate.window[3] == 1, "fitted, the zone was not drawn whole round the window")
     Eq(clip.recorded.calls.EnableMouseWheel[1], true, "the full page does not take the wheel")
@@ -1619,24 +1963,36 @@ ns.UI.OpenZoneSheet(1412)
 Eq(page.open, 3, "the long road's level")
 Check(plate.counts.quads <= ns.UI.InkTrail.CAP.quads, "the road pieces passed their cap")
 Check(plate.counts.step > ns.UI.InkTrail.ROAD.step, "a long road's step did not grow")
--- Consecutive pieces of a road share their edges: breaks only between
--- roads, or where a road hands over to a pool.
+-- Pieces share either an edge or a round join covering both rails.
+local joints = {}
+for _, prim in ipairs(plate.prims) do
+    if prim.k == "d" and prim.layer == ns.UI.InkTrail.LAYER.road then joints[#joints + 1] = prim end
+end
+local function Covered(a, b)
+    local x, y = (a.x2 + a.x3) / 2, (a.y2 + a.y3) / 2
+    if math.abs(x - (b.x1 + b.x4) / 2) > 1e-6 or math.abs(y - (b.y1 + b.y4) / 2) > 1e-6 then return false end
+    local half = math.max(math.sqrt((a.x2 - x) ^ 2 + (a.y2 - y) ^ 2),
+        math.sqrt((b.x1 - x) ^ 2 + (b.y1 - y) ^ 2))
+    for _, joint in ipairs(joints) do
+        if math.abs(joint.x - x) < 1e-6 and math.abs(joint.y - y) < 1e-6 and joint.rx + 1e-6 >= half then
+            return true
+        end
+    end
+    return false
+end
 local shared, breaks, previous = 0, 0, nil
 for _, prim in ipairs(plate.prims) do
     if prim.k == "q" and prim.layer == ns.UI.InkTrail.LAYER.road then
         if previous then
-            if math.abs(previous.x2 - prim.x1) < 1e-9 and math.abs(previous.y2 - prim.y1) < 1e-9
-                and math.abs(previous.x3 - prim.x4) < 1e-9 and math.abs(previous.y3 - prim.y4) < 1e-9 then
-                shared = shared + 1
-            else
-                breaks = breaks + 1
-            end
+            local edge = math.abs(previous.x2 - prim.x1) < 1e-9 and math.abs(previous.y2 - prim.y1) < 1e-9
+                and math.abs(previous.x3 - prim.x4) < 1e-9 and math.abs(previous.y3 - prim.y4) < 1e-9
+            if edge or Covered(previous, prim) then shared = shared + 1 else breaks = breaks + 1 end
         end
         previous = prim
     end
 end
 Check(shared > 100 and breaks <= 2 * plate.counts.roads,
-    ("the road's pieces do not share their edges: %d shared, %d breaks"):format(shared, breaks))
+    ("the road's pieces leave uncovered joins: %d shared, %d breaks"):format(shared, breaks))
 
 --------------------------------------------------------------------------
 Section("the ink trail: ground sets the size, time the ink; droplets, pins, marks apart")
@@ -1707,15 +2063,15 @@ local tips = Tips(plate)
 Check(Any(tips, "^Razor Hill Inn|Rested here for 10 min|"), "a rested pool's tooltip: " .. table.concat(tips, " / "))
 -- The droplet is two quest givers passed on the way: one account of both,
 -- their quests summed, no "one more short stay" (9 Nov 2026).
-Check(Any(tips, "^Quest Giver Camp|Quested here on and off, 1 min in all|Took a quest, handed in 1|"),
-    "a droplet's tooltip says its ink")
+Check(Any(tips, "^Quest Giver Camp|Stayed here on and off, 1 min in all|Took a quest, handed in 1|"),
+    "a quest droplet's tooltip tells the stay and the events")
 Check(not Any(tips, "short stay"), "a pool's tooltip counts its stays")
 Check(Any(tips, "^Long grind|Fought here for 40 min|"), "a fought pool's tooltip: " .. table.concat(tips, " / "))
 
 -- Ground sets the size, at true scale: 2 sigma of the spread in pixels,
 -- and r over root 2 at the map's yards for an old stop.
 local fullW, fullH = plate.fullW, plate.fullH
-Check(math.abs(fullH - (484 - 20)) < 1e-6 and math.abs(fullW / fullH - 1002 / 668) < 1e-6,
+Check(math.abs(fullH - (plate.slot.h - 2 * plate.slot.pad)) < 1e-6 and math.abs(fullW / fullH - 1002 / 668) < 1e-6,
     "the full page's scale is not the zone's height")
 Check(math.abs(by[wide].e.a1 - 2 * 0.025 * fullW) < 0.01 and math.abs(by[wide].e.a2 - 2 * 0.025 * fullH) < 0.01,
     "the wide pool is not its measured spread at 2 sigma: " .. by[wide].e.a1)
@@ -1862,7 +2218,7 @@ Eq(ns.UI.JourneyText.StopLabel(fought, 200), "Razor Hill, 3 min", "a stop's shor
 -- A stop alone: its quests, never a count of other stays.
 local _, lines = ns.UI.JourneyText.Stop(quest, now)
 local joined = table.concat(lines, "|")
-Check(joined:find("^Quested here briefly|Took a quest") and not joined:find("short stay"),
+Check(joined:find("^Stayed here briefly|Took a quest") and not joined:find("short stay"),
     "the droplet's tooltip: " .. joined)
 -- Back to the grind after a while, dying there: one stain on the plate, and
 -- its tooltip tells both stops as one (9 Nov, in the client: it told the
@@ -1885,6 +2241,23 @@ Check(not Any(told, "^Long grind|.*short stay"), "a stain's tooltip counts its s
 table.remove(j.segments)
 ns.Journey.Touch()
 ns.UI.OpenZoneSheet(1411)
+
+do
+    local city = 1453
+    mock.mapNames[city], mock.mapArt[city] = "Stormwind City", true
+    local visit = Seg({ kind = "stop", from = t1, to = t1 + 33 * 60, mapID = city, x = 0.5, y = 0.5,
+        r = 20, seconds = 33 * 60, act = { questsIn = 1, questsOut = 2, resting = 33 * 60 },
+        levelFrom = 12, levelTo = 12 })
+    ns.Journey.Touch()
+    ns.UI.RefreshJourneyPage(false)
+    ns.UI.OpenZoneSheet(city)
+    Check(plate.pools[1] and plate.pools[1].seg == visit and plate.pools[1].kind == "stayed",
+        "a city visit with quest events uses stay ink")
+    Check(Any(Tips(plate), "^Stormwind City|Stayed here for 33 min|Took a quest, handed in 2|"),
+        "the city plate tells the visit's duration and the quest events separately")
+    table.remove(j.segments)
+    ns.Journey.Touch()
+end
 
 -- A busy zone: hundreds of stops and a dense road stay within the caps.
 mock.mapNames[1441] = "Thousand Needles"
@@ -1974,9 +2347,25 @@ ns.UI.RefreshJourneyPage()
 Eq(page.state, "entries", "the road kept so far was hidden with the setting off")
 Check(page.off:IsShown() and page.keep:IsShown(), "the page does not say the road is not being kept")
 Eq(page.off.recorded.points[1].args[3], 246, "the not-kept line is not under the plates")
+do
+    local keep, notice = page.keep.recorded.points[1], page.off.recorded.points[1]
+    Check(keep.point == "BOTTOMLEFT" and keep.args[1] == page.right and keep.args[4] >= 6,
+        "the resume action clears the foot of the plate page")
+    Check(notice.point == "BOTTOMLEFT" and notice.args[4] >= keep.args[4] + page.keep:GetHeight(),
+        "the notice clears the resume action")
+end
+ns.UI.OpenZoneSheet(1411)
+local noticeY = -page.keep.recorded.points[1].args[4]
+local noticeHalf = page.keep.recorded.height / 2
+local hintY = -page.foot.hint.recorded.points[1].args[4]
+Check(hintY + page.foot.hint:GetStringHeight() / 2 <= noticeY - noticeHalf,
+    "the pause notice overlaps the map hint")
+Check(page.off:IsShown() and page.keep:IsShown() and noticeY + noticeHalf < page.right.recorded.height,
+    "the pause notice and its action are outside the map page")
 page.keep:Click()
 Eq(ns.db.settings.keepRoute, true, "Keep it again did not switch the setting on")
 Check(not page.off:IsShown(), "the not-kept line stayed")
+if page.mode == "full" then ns.UI.YourDiary.FullBack() end
 
 mock.maxLevel = 12
 ns.Journey.Touch()
@@ -2085,7 +2474,8 @@ do
                 levelFrom = 12, levelTo = 12 })
             if mapID == 1412 then
                 ns.Sessions.New({ me = SELF.guid, source = "group", startedAt = t + 600, endedAt = t + 1500,
-                    participants = { [A] = { since = t + 600, last = t + 1500, seconds = 900, levelStart = 12 } } })
+                    participants = { [A] = { since = t + 600, last = t + 1500, seconds = 900, levelStart = 12,
+                        near = { { t + 600, t + 1500 } } } } })
                 if extra then extra(t) end
             end
             t = t + 1800
@@ -2122,6 +2512,31 @@ do
     Check(math.abs((W[3] - W[1]) - 128 * ns.UI.JourneyPlate.Cover(2665, 1, 1)) < 1e-9, "the print's window")
     Eq(page.layout, 2, "the page's layout is not its count of plates")
 
+    do
+        local Text = ns.UI.JourneyText
+        local caption, words = Text.PlateCaption, page.captionPool[2]
+        local measure = words.GetStringHeight
+        Text.PlateCaption = function(p, ...)
+            if p.mapID == 2665 then return "My first recorded visit was to a distant corner of Zephras Isle." end
+            return caption(p, ...)
+        end
+        words.GetStringHeight = function(self)
+            return 14 * math.ceil(#self.text * 6 / self:GetWidth())
+        end
+        ns.SetSetting("keepRoute", false)
+        ns.UI.RefreshJourneyPage()
+        Eq(page.pattern, "FL", "a long inset caption must leave room for the paused-recording notice")
+        local cap = page.plates[2].slot.cap
+        Check(cap.x + cap.w <= page.off.recorded.points[1].args[3],
+            "the snapshot caption clears the notice in the regular layout")
+        Eq(page.notesWritten, 1, "a rejected inset does not count its trial margin")
+        ns.SetSetting("keepRoute", true)
+        ns.UI.RefreshJourneyPage()
+        Eq(page.pattern, "F+L", "the inset fits again after recording resumes")
+        Text.PlateCaption, words.GetStringHeight = caption, measure
+        ns.UI.RedrawJourneyPage()
+    end
+
     -- (a) A caption that will not stay short: FL, decided once.
     local Text = ns.UI.JourneyText
     local real = Text.PlateCaption
@@ -2138,7 +2553,16 @@ do
             return self.text ~= "" and 14 * math.ceil(#self.text * 6 / width) or 0
         end
     end
+    local firstPlate = page.plates[1]
+    local showPlate, shownSlots = firstPlate.Show, {}
+    function firstPlate:Show()
+        shownSlots[#shownSlots + 1] = self.slot
+        showPlate(self)
+    end
     ns.UI.RedrawJourneyPage()
+    firstPlate.Show = showPlate
+    Eq(#shownSlots, 1, "a rejected caption trial must not show its plate")
+    Eq(shownSlots[1], LAYOUT.FL[1], "only the accepted slot is shown")
     Eq(page.pattern, "FL", "a long caption kept the tucked page")
     slots = Slots()
     Check(slots[1] == LAYOUT.FL[1] and slots[2] == LAYOUT.FL[2], "a long caption's FL is not FL's page")
@@ -2180,6 +2604,81 @@ do
     slots = Slots()
     Check(slots[1] == LAYOUT.LF[1] and slots[2] == LAYOUT.LF[2], "LF's slots")
     Eq(page.plates[1].slot.w, 176, "LF's print is not a snapshot")
+
+    -- Draw those same two recorded visits in the dated reader.
+    local function DrawDatedPair()
+        for _, pool in ipairs(page.rightPools) do pool:Begin() end
+        page.links = {}
+        ns.UI.YourDiary.DrawPlates(e)
+        for _, pool in ipairs(page.rightPools) do pool:Finish() end
+    end
+    page.daily = true
+    DrawDatedPair()
+    local atlas = ns.UI.YourDiary.ATLAS_PAIR
+    Eq(page.plates[1].slot, atlas[1], "the later outing gets the larger map")
+    Eq(page.plates[1].mapID, 1412, "the large map uses the later visit's zone")
+    Eq(page.plates[2].mapID, 2665, "the earlier visit stays on its own map")
+    Eq(page.notesWritten, 1, "the large map keeps the companion note")
+    local companion = page.plates[1].margin[1].note
+    Check(companion.note.inked and not companion.paper:IsShown() and not companion.tape:IsShown(),
+        "the atlas companion is written directly on the page")
+    Check(companion.link:IsMouseClickEnabled() and companion.underline:IsShown(),
+        "the atlas companion shows its link to the person's page")
+    Eq(companion:WhatLines()[1]:GetTextColor(), ns.Style.INK[1], "the atlas companion's words use dark ink")
+    companion:Hover(true)
+    Check(not companion:GetScript("OnUpdate"), "the ink annotation does not lift a hidden fastener")
+    local words = page.plates[2].captionWords
+    local measure = words.GetStringHeight
+    local overlap = ns.UI.YourDiary.PHOTO_LAYOUTS.overlap
+    words.GetStringHeight = function(self)
+        if self:GetWidth() == atlas[2].cap.w then return 100 end
+        if self:GetWidth() == overlap[2].cap.w then return 230 end
+        return measure(self)
+    end
+    DrawDatedPair()
+    words.GetStringHeight = measure
+    Check(page.plates[1].slot == LAYOUT.LF[1] and page.plates[2].slot == LAYOUT.LF[2],
+        "captions too long for the inset and overlapping print keep the original map layout")
+    Eq(page.notesWritten, 1, "the layout retry counts the companion note once")
+
+    -- Give the two plans a compact stop and a wide crossing while keeping
+    -- their recorded captions and notes.
+    local earlier, later = e.plates[1], e.plates[2]
+    local earlyX0, earlyX1, earlyY0, earlyY1 = earlier.x0, earlier.x1, earlier.y0, earlier.y1
+    local earlyW, earlyH = ns.UI.JourneyPlate.LayerSize(earlier.mapID)
+    earlier.x0, earlier.x1 = earlier.cx - 12 / earlyW, earlier.cx + 12 / earlyW
+    earlier.y0, earlier.y1 = earlier.cy - 15 / earlyH, earlier.cy + 15 / earlyH
+    local x0, x1, y0, y1 = later.x0, later.x1, later.y0, later.y1
+    local mapW, mapH = ns.UI.JourneyPlate.LayerSize(later.mapID)
+    later.x0, later.x1 = later.cx - 95 / mapW, later.cx + 95 / mapW
+    later.y0, later.y1 = later.cy - 20 / mapH, later.cy + 20 / mapH
+    DrawDatedPair()
+    local mixed = ns.UI.YourDiary.PHOTO_LAYOUTS.compactFirst
+    Check(page.plates[1].slot.w == mixed[1].w and page.plates[1].slot.light and page.plates[1].mapID == 2665
+        and page.plates[2].slot == mixed[2] and page.plates[2].mapID == 1412,
+        "a short stop and crossing stay in chronological order on the dated page")
+    local firstWords = page.plates[1].captionWords
+    local firstMeasure = firstWords.GetStringHeight
+    firstWords.GetStringHeight = function(self)
+        if self:GetWidth() == mixed[1].cap.w then return 220 end
+        return firstMeasure(self)
+    end
+    DrawDatedPair()
+    firstWords.GetStringHeight = firstMeasure
+    Check(page.plates[1].slot == atlas[1] and page.plates[2].slot == atlas[2],
+        "an overlong mixed caption falls back to the roomier dated atlas")
+    Eq(page.notesWritten, 1, "the fallback still shows the later outing's companion note")
+    earlier.x0, earlier.x1, earlier.y0, earlier.y1 = earlyX0, earlyX1, earlyY0, earlyY1
+    later.x0, later.x1, later.y0, later.y1 = x0, x1, y0, y1
+
+    page.daily = nil
+    ns.UI.RedrawJourneyPage()
+    local album = page.plates[2].margin[1].note
+    Eq(album, companion, "the album reuses the companion's strip")
+    Check(album.paper:IsShown() and album.tape:IsShown(), "the album restores the reused paper and tape")
+    Eq(select(2, album:WhatLines()[1]:GetFont()), 13, "roomy album keepsakes have readable body type")
+    Eq(album:WhatLines()[1]:GetTextColor(), ns.Style.INK[1], "the album's words use dark ink")
+
     e = Road({ 2665, 1412, 1413 })
     Eq(page.layout, 3, "three places, three plates")
     Eq(page.pattern, "LFL", "light, full, light is not LFL")
@@ -2187,6 +2686,36 @@ do
     Check(slots[1] == LAYOUT.LFL[1] and slots[2] == LAYOUT.LFL[2] and slots[3] == LAYOUT.LFL[3], "LFL's slots")
     Eq(page.plates[1].mapID .. "," .. page.plates[2].mapID .. "," .. page.plates[3].mapID, "2665,1412,1413",
         "the plates are not in time order")
+
+    -- Reuse the large single plate in the top-left slot of a three-plate
+    -- spread, as when turning from a quiet outing to a busier one.
+    Road({ 1412 })
+    local one = LAYOUT[1][1].top
+    Eq(firstPlate.slot, one, "setup: the first plate is mounted at its large top slot")
+    local mount = firstPlate.sheet.SetSize
+    local visibleResize = false
+    function firstPlate.sheet:SetSize(w, h)
+        if (w ~= self.recorded.width or h ~= self.recorded.height) and firstPlate:IsShown() then
+            visibleResize = true
+        end
+        mount(self, w, h)
+    end
+    e = Road({ 1412, 2665, 1413 }, function(t)
+        ns.Journey.Fight(j, "won", nil, t + 4800, { mapID = 1413, x = 0.5, y = 0.5 })
+    end)
+    Eq(page.pattern, "FLF", "the busier outing has three plates")
+    Eq(page.plates[1], firstPlate, "the chapter reuses its first plate frame")
+    local slot = LAYOUT.FLF[1]
+    Eq(firstPlate.sheet.recorded.width, slot.w, "the first mount uses the new width")
+    Eq(firstPlate.sheet.recorded.height, slot.h, "the first mount uses the new height")
+    Check(firstPlate.clip.recorded.width < one.w and firstPlate.clip.recorded.height < one.h,
+        "the first map's actual clipping frame no longer spans the other slots")
+    Check(page.plates[2]:IsShown() and page.plates[3]:IsShown(), "the other two plates remain on their own mounts")
+    Check(not visibleResize, "a plate is hidden while it changes to a different mount")
+    Road({ 1412 })
+    firstPlate.sheet.SetSize = mount
+    Eq(firstPlate.slot, one, "the single plate can return to the large mount")
+    Check(not page.plates[2]:IsShown() and not page.plates[3]:IsShown(), "the unused plates are put away")
 end
 
 --------------------------------------------------------------------------
@@ -2195,8 +2724,10 @@ Section("a plate's marks by kind (Plate.RegisterMark)")
 do
     local Plate = ns.UI.JourneyPlate
     local kinds = {}
+    local expected = "find upgrade finale skill close killedBy witnessed met luck fortune duel tame piece "
+        .. "gathering campfire workmanship travel travelcombat fightcontext travelnote worldMoment"
     for _, spec in ipairs(Plate.MARK_ORDER) do kinds[#kinds + 1] = spec.kind end
-    Eq(table.concat(kinds, " "), "find upgrade finale skill close killedBy witnessed met luck fortune duel tame piece campfire", "the registered marks' draw order")
+    Eq(table.concat(kinds, " "), expected, "the registered marks' draw order")
     Check(Plate.MARKS.fortune.order < Plate.ROAD_DEATHS and Plate.ROAD_DEATHS < Plate.MARKS.campfire.order,
         "the deaths on the road are not drawn between good luck and the fires")
     for kind, key in pairs({ find = "finds", finale = "finales", skill = "skills", close = "closeCalls",
@@ -2261,14 +2792,14 @@ do
     for _, s in ipairs(p.spots) do
         if s[1] == drawn[1][1] and s[2] == drawn[1][2] then room = s[3] end
     end
-    Eq(room, 6, "the mark does not claim its radius")
+    Eq(room, 7, "the mark's collision radius does not include its paper halo")
 
     -- Gone again, so nothing after this draws it: out of the order, its
     -- cap with it, and off the plate drawn again.
     Plate.RemoveMark("tested")
     kinds = {}
     for _, spec in ipairs(Plate.MARK_ORDER) do kinds[#kinds + 1] = spec.kind end
-    Eq(table.concat(kinds, " "), "find upgrade finale skill close killedBy witnessed met luck fortune duel tame piece campfire", "the kind taken out stayed")
+    Eq(table.concat(kinds, " "), expected, "the kind taken out stayed")
     Eq(Plate.MARKS.tested, nil, "the kind taken out is still registered")
     Eq(Plate.CAP.tested, nil, "the kind taken out left its cap")
     drawn = {}
@@ -2415,7 +2946,339 @@ do
     p:Hide()
 end
 
+do
+    Section("a boat draws its reported course and a dock that can be inspected")
+    local Plate, Journey = ns.UI.JourneyPlate, ns.Journey
+    local p = Plate(page.right, { x = 0, y = 0, w = 214, h = 138, t = 0, pad = 7, pc = 20, corners = {} })
+    local boat = { kind = "boat", from = now - 900, to = now - 300, levelFrom = 12, levelTo = 12,
+        mapID1 = 1412, x1 = 0.48, y1 = 0.5, mapID2 = 1413, x2 = 0.5, y2 = 0.5,
+        pts1 = Journey.PackPoints({ 0.48, 0.5, 0.53, 0.46, 0.65, 0.43 }),
+        pts2 = Journey.PackPoints({ 0.32, 0.41, 0.43, 0.46, 0.50, 0.50 }) }
+    local function Draw(mapID, entry)
+        local sheet = { mapID = mapID, roads = {}, stops = {}, dungeons = {}, flights = {}, boats = { boat },
+            pins = {}, meetings = {} }
+        p:Draw(sheet, entry, Plate.Window(mapID, 0.5, 0.5, 200, 124), { moments = {}, now = now })
+    end
+    Draw(1412)
+    Eq(p.counts.boatNodes, 1, "only the departure dock belongs on the first map")
+    Check(p.counts.boatDashes > 0, "the observed outbound course is dashed")
+    Eq(p.counts.flights, 0, "a boat is not a flight")
+    Eq(p:Marks()[1].what, "boat", "the departure dock is a controller mark")
+    Check(Any(Tips(p), "^Boat to The Barrens|"), "the departure tooltip names the destination")
+
+    Draw(1413)
+    Eq(p.counts.boatNodes, 1, "only the arrival dock belongs on the second map")
+    Check(p.counts.boatDashes > 0, "the observed inbound course is dashed")
+    Check(Any(Tips(p), "^Boat from Mulgore|"), "the arrival tooltip names the origin")
+
+    local arrivalDay = { from = boat.to, to = now }
+    Draw(1412, arrivalDay)
+    Eq(p.counts.boatNodes, 0, "the arrival date does not show yesterday's departure dock")
+    Draw(1413, arrivalDay)
+    Eq(p.counts.boatNodes, 1, "the arrival date keeps its dock")
+    Eq(p.counts.boatDashes, 0, "vertices without times cannot be split between dates")
+
+    boat.pts2 = nil
+    Draw(1413)
+    Eq(p.counts.boatNodes, 1, "the known dock is still marked with no sampled course")
+    Eq(p.counts.boatDashes, 0, "no route is drawn across the unobserved gap between maps")
+    local text = ns.UI.JourneyText
+    Eq(text.PlateCaption({ mapID = 1413, moments = { { kind = "arrive", t = boat.to, seg = boat } } }),
+        "My first recorded visit here was by boat.", "the first-visit photo identifies the crossing")
+    Eq(text.PlateCaption({ mapID = 1413, moments = { { kind = "boat", t = boat.to, seg = boat } } }),
+        "Arrived by boat.", "an arrival photo reads as an arrival")
+    local city, shore = 1453, 1439
+    local oldShore = mock.mapNames[shore]
+    mock.mapNames[shore] = "Darkshore"
+    local crossing = { kind = "boat", mapID1 = city, mapID2 = shore }
+    local departure = { mapID = city, moments = { { kind = "boat", t = boat.from, seg = crossing, departing = true } } }
+    Eq(text.PlateCaption(departure), "Took the boat to Darkshore.", "a departure photo names the recorded destination")
+    crossing.mapID2 = city
+    Eq(text.PlateCaption(departure), "Boarded a boat.", "a trip within one zone has a generic caption")
+    crossing.mapID2 = 987654
+    Eq(text.PlateCaption(departure), "Boarded a boat.", "a destination the client cannot name keeps the generic caption")
+    mock.mapNames[shore] = oldShore
+    p:Hide()
+end
+
 ns.UI.CloseJournal()
+
+--------------------------------------------------------------------------
+local function CheckContinuation()
+    Section("continuing companions across journal entries")
+    T.BlankDiary()
+    SELF.level = 11
+    mock.SetUnit("player", SELF)
+    ns.Characters.Observe(A, { first = "Bram", surname = "Redfen", level = 11 })
+    ns.Characters.Observe(N, { first = "Numa", surname = "Pompilius", level = 10 })
+    ns.Diary.Add(A, { source = "test" })
+    ns.Diary.Add(N, { source = "test" })
+
+    local start = now - 10000
+    local boundary = start + 600
+    ns.db.journey[SELF.guid] = nil
+    local road = ns.Journey.Begin(SELF.guid, start, 10, 1412)
+    road.levels[11] = { at = boundary }
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = start, to = start + 1000, mapID = 1412,
+        seconds = 1000, levelFrom = 10, levelTo = 11,
+    }
+
+    -- Both were grouped; Bram became visible just before the level-up and
+    -- was observed again just after it. Numa has no such boundary evidence.
+    mock.now = start + 100
+    local meeting = ns.Sessions.Together(A, "group", true, false)
+    ns.Interactions.Add(A, "group_join", { time = mock.now, session = meeting.id })
+    mock.now = start + 200
+    ns.Sessions.Together(N, "group", true, false)
+    ns.Interactions.Add(N, "group_join", { time = mock.now, session = meeting.id })
+    mock.now = boundary - 1
+    ns.Sessions.Together(A, "group", true, true)
+    mock.now = boundary + 1
+    ns.Sessions.Together(A, "group", true, true)
+    meeting.participants[A].journeyBoundaries = { [boundary] = { before = boundary - 1, after = boundary + 1 } }
+    mock.now = start + 990
+    ns.Sessions.Together(A, "group", true, false)
+    ns.Sessions.Together(N, "group", true, false)
+    ns.Sessions.Close(meeting, mock.now)
+    mock.now = start + 1000
+    ns.Journey.Touch()
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(1)
+    Check(Any(Texts(true), "I was with .*Bram Redfen") and not Any(Texts(true), "I was still with"),
+        "the first entry must not claim a companion continued")
+    ns.UI.YourDiary.OpenLevel(2)
+    local once = table.concat(Texts(true), "\n")
+    Check(once:find("I was still with .*Bram Redfen"), "a companion observed across the level has no continuation")
+    Check(once:find("I grouped with .*Numa Pompilius"), "the remote group member was lost or called nearby")
+    Check(once:find("Bram Redfen") < once:find("Numa Pompilius"), "the companions changed order")
+    Check(not once:find("Bram Redfen.- for a few minutes") and not once:find("Numa Pompilius.- for a few minutes"),
+        "neither the short observation nor the remote group warrants minutes of company")
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Eq(table.concat(Texts(true), "\n"), once, "rereading changed the continuation")
+    Check(page.recap.entries[2].spliced, "the one-sitting entry was not spliced")
+
+    local other = meeting.participants[N]
+    other.journeyBoundaries = { [boundary] = { before = boundary - 1, after = boundary + 1 } }
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(Any(Texts(true), "I was still with .*Bram Redfen") and Any(Texts(true), "still grouped with .*Numa Pompilius"),
+        "continuing nearby and remote company are named separately")
+    other.journeyBoundaries = nil
+    ns.Touch()
+
+    road.sittings = ns.Sittings.Lines({ { from = start, to = start + 1000 },
+        { from = start + 5000, to = start + 5700 } })
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = start + 5000, to = start + 5700, mapID = 1412,
+        seconds = 700, levelFrom = 11, levelTo = 11,
+    }
+    mock.now = start + 6000
+    ns.Journey.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not page.recap.entries[2].spliced, "the two sittings were not kept separately")
+    local milestone = "I reached level 11 on " .. ns.UI.JourneyText.Day(boundary, page.now) .. "."
+    local milestoneIndex = page.rubrics[2] + 1
+    Eq(page.items[milestoneIndex].text, milestone, "the level milestone reads directly below its heading")
+    Eq(page.items[milestoneIndex + 1].readKey, "reading-dateline", "the selected date leads the account after the milestone")
+    local milestoneRow = RowFor(function(item) return item == page.items[milestoneIndex] end)
+    Check(milestoneRow and milestoneRow.text:IsShown() and milestoneRow.text:GetText() == milestone,
+        "the milestone is visible with the latest sitting open")
+    Check(not Any(Texts(true), "Bram Redfen"), "the later sitting borrowed company from the level boundary")
+    ns.UI.YourDiary.OpenPiece(2, 1)
+    Eq(page.items[page.rubrics[2] + 1].text, milestone, "selecting an earlier sitting leaves the milestone under the heading")
+    local copies = 0
+    for _, line in ipairs(Texts()) do
+        if line == milestone then copies = copies + 1 end
+    end
+    Eq(copies, 1, "the level milestone appears once")
+    Check(Any(Texts(true), "I was still with .*Bram Redfen"), "the sitting crossing the level boundary lost its continuing companion")
+    ns.UI.YourDiary.OpenFull(1412, 2)
+    Check(Any(Texts(true), "I was still with .*Bram Redfen"), "the whole-level map lost its continuing companion")
+    ns.UI.YourDiary.FullBack()
+    Check(Any(Texts(true), "I was still with .*Bram Redfen"), "returning to the first sitting lost its continuing companion")
+    road.sittings = nil
+    table.remove(road.segments)
+    mock.now = start + 1000
+    ns.Journey.Touch()
+
+    local extra = { F.GARRICK, F.PUG, F.STRANGER2 }
+    for _, person in ipairs(extra) do
+        ns.Characters.Observe(person.guid, { first = person.name[1], surname = person.name[2] })
+        ns.Diary.Add(person.guid, { source = "test" })
+        meeting.participants[person.guid] = { since = start + 300, last = start + 990, seconds = 100, near = {} }
+    end
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(Any(Texts(true), "I was still with .*Bram Redfen"), "a larger group hid its continuing companion")
+    for _, person in ipairs(extra) do
+        Check(Any(Texts(true), person.name[1]), "a larger remote group lost a member")
+    end
+    for _, person in ipairs(extra) do meeting.participants[person.guid] = nil end
+    ns.Touch()
+
+    -- Reaching the cap changes the second entry to a week, not the boundary.
+    road.test = { maxLevel = 11, level = 11 }
+    ns.Journey.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Eq(page.recap.entries[2].kind, "week", "the cap was not shown as a week")
+    Check(Any(Texts(true), "I was still with .*Bram Redfen"), "the level-to-week boundary lost a companion")
+    road.test = nil
+    ns.Journey.Touch()
+
+    local proof = meeting.participants[A].journeyBoundaries
+    meeting.participants[A].journeyBoundaries = { [boundary] = { before = "unknown", after = boundary + 1 } }
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with") and Any(Texts(true), "I was with .*Bram Redfen"),
+        "malformed boundary metadata invented continuity or hid ordinary wording")
+    meeting.participants[A].journeyBoundaries = proof
+    ns.Touch()
+
+    ns.Interactions.Add(A, "group_leave", { time = boundary, session = meeting.id })
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "a recorded departure at the boundary was overlooked")
+    table.remove(ns.db.interactions[A])
+    ns.Touch()
+
+    -- A nearby stretch may bridge five minutes without a sighting. The
+    -- participant left and returned within that window, so it proves nothing
+    -- at the level boundary, even though the same session remained open.
+    local p = meeting.participants[A]
+    local originalNear, originalSince, originalLast = p.near, p.since, p.last
+    p.journeyBoundaries = nil
+    p.near = { { boundary - 140, boundary + 140 } }
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "a gap in one session was treated as continuity")
+    Check(Any(Texts(true), "I was with .*Bram Redfen"), "ordinary wording disappeared after a gap")
+
+    -- Older near spans can also be based on assumed proximity in an
+    -- instance, rather than a readable live unit.
+    p.near = { { boundary - 1, boundary + 1 } }
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "an old assumed-near span invented boundary observations")
+
+    -- An old saved participant may have no proximity metadata at all.
+    p.near, p.since = nil, nil
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "old participant metadata invented continuity")
+
+    p.near, p.since, p.last = originalNear, originalSince, nil
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "a missing participant timestamp invented continuity")
+    p.last = originalLast
+    local interactions = ns.db.interactions[A]
+    ns.db.interactions[A] = nil
+    p.journeyBoundaries = { [boundary] = { before = boundary - 1, after = boundary + 1 } }
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "missing departure history invented continuity")
+    ns.db.interactions[A] = interactions
+    p.journeyBoundaries = nil
+
+    -- The same nearby observations can straddle a reload: the uncredited
+    -- time exposes the interruption even though the session was resumed.
+    ns.db.sessions, ns.db.meta.openSession = {}, nil
+    mock.now = start + 100
+    meeting = ns.Sessions.Together(A, "group", true, false)
+    mock.now = boundary - 1
+    ns.Sessions.Together(A, "group", true, true)
+    mock.now = boundary
+    ns.Sessions.Resume()
+    mock.now = boundary + 1
+    ns.Sessions.Together(A, "group", true, true)
+    mock.now = start + 990
+    ns.Sessions.Together(A, "group", true, false)
+    ns.Sessions.Close(meeting, mock.now)
+    mock.now = start + 1000
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "an interrupted session was treated as uninterrupted")
+
+    -- A departure and rejoin within the same still-open session may also
+    -- merge nearby stretches across the boundary.
+    ns.db.sessions, ns.db.meta.openSession = {}, nil
+    ns.db.meta.roster = { members = {} }
+    mock.now = start + 100
+    ns.Roster.Update({ [A] = { near = false } }, true)
+    meeting = ns.Sessions.Current()
+    mock.now = boundary - 140
+    ns.Roster.Update({ [A] = { near = true } }, true)
+    mock.now = boundary - 60
+    ns.Roster.Update({}, true)
+    mock.now = boundary + 140
+    ns.Roster.Update({ [A] = { near = true } }, true)
+    Eq(ns.Sessions.Current(), meeting, "setup: departure did not leave the session open")
+    ns.Sessions.Close(meeting, mock.now)
+    mock.now = start + 1000
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "a departure and rejoin were treated as continuity")
+
+    -- Same names in separate sessions, and a session of another character,
+    -- are not evidence of being together across this character's boundary.
+    ns.db.sessions = {}
+    ns.Sessions.New({ me = SELF.guid, startedAt = start + 100, endedAt = boundary - 1,
+        participants = { [A] = { since = start + 100, last = boundary - 1, seconds = 499 } } })
+    ns.Sessions.New({ me = SELF.guid, startedAt = boundary + 1, endedAt = boundary + 300,
+        participants = { [A] = { since = boundary + 1, last = boundary + 300, seconds = 299 } } })
+    ns.Sessions.New({ me = "Player-1-0000ABCD", startedAt = boundary - 50, endedAt = boundary + 50,
+        participants = { [A] = { since = boundary - 50, last = boundary + 50, seconds = 100,
+            near = { { boundary - 1, boundary + 1 } } } } })
+    ns.Touch()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "separate meetings or another character invented continuity")
+    Check(Any(Texts(true), "I was with .*Bram Redfen"), "separate meetings lost their usual wording")
+
+    -- At the cap, two adjacent weeks use the same boundary evidence.
+    ns.db.sessions, ns.db.meta.openSession = {}, nil
+    local day = ns.DayStart(now)
+    local monday = ns.DayStart(day - ((tonumber(date("%w", now)) + 6) % 7) * DAY + 12 * 3600)
+    ns.db.journey[SELF.guid] = nil
+    road = ns.Journey.Begin(SELF.guid, monday - 600, 11, 1412)
+    road.test = { maxLevel = 11, level = 11 }
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = monday - 600, to = monday + 500, mapID = 1412,
+        seconds = 1100, levelFrom = 11, levelTo = 11,
+    }
+    mock.now = monday - 500
+    meeting = ns.Sessions.Together(A, "group", true, false)
+    mock.now = monday - 1
+    ns.Sessions.Together(A, "group", true, true)
+    mock.now = monday + 1
+    ns.Sessions.Together(A, "group", true, true)
+    meeting.participants[A].journeyBoundaries = { [monday] = { before = monday - 1, after = monday + 1 } }
+    ns.Sessions.Close(meeting, mock.now)
+    mock.now = monday + 500
+    ns.Journey.Touch()
+    ns.UI.RefreshJourneyPage()
+    Eq(#page.recap.entries, 2, "the cap road did not produce two adjacent weeks")
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(Any(Texts(true), "I was still with .*Bram Redfen"), "a companion observed across weeks has no continuation")
+
+    ns.UI.CloseJournal()
+end
 
 --------------------------------------------------------------------------
 Section("a level by sitting: its sittings under its rubric, a page each (.claude/sittings-plan.md)")
@@ -2459,7 +3322,14 @@ do
         Eq(item.entry, n, "a sitting's line is the open week's")
         Eq(item.aside, newest.pieces[k].current and "so far" or nil, "\"so far\" on the sitting being played alone")
     end
-    Eq(page.items[page.rubrics[n] + 1], sits[1], "the sittings straight under the rubric, over the prose")
+    local dateline, firstSitting, firstParagraph
+    for index, item in ipairs(page.items) do
+        if item.readKey == "reading-dateline" then dateline = index end
+        if item == sits[1] then firstSitting = index end
+        if item.readBlock and not firstParagraph then firstParagraph = index end
+    end
+    Check(dateline and firstParagraph and dateline < firstParagraph, "the date leads into the day's writing")
+    Check(firstSitting and firstParagraph and firstSitting > firstParagraph, "sitting links follow the diary prose")
     Eq(sits[#sits].chosen, true, "the newest sitting is the open one")
     Eq(sits[#sits].current, true, "and inked under: its plates are on the right page")
     Eq(newest.plates, nil, "a week read by sitting is never drawn whole")
@@ -2653,3 +3523,465 @@ do
     end
 end
 ns.UI.CloseJournal()
+CheckContinuation()
+
+--------------------------------------------------------------------------
+Section("continuing companions from ordinary group pulses")
+
+do
+    T.BlankDiary()
+    local start = now - 10000
+    local boundary = start + 600
+    mock.now = start
+    mock.SetUnit("player", F.Like(SELF, { level = 10 }))
+    ns.Characters.Observe(A, { first = "Bram", surname = "Redfen", level = 10 })
+    ns.Characters.Observe(N, { first = "Numa", surname = "Pompilius", level = 10 })
+    ns.Characters.Observe(F.GARRICK.guid, { first = "Garrick", surname = "Fallow", level = 10 })
+    ns.Diary.Add(A, { source = "test" })
+    ns.Diary.Add(N, { source = "test" })
+    ns.Diary.Add(F.GARRICK.guid, { source = "test" })
+    ns.db.journey[SELF.guid] = nil
+    local road = ns.Journey.Begin(SELF.guid, start, 10, 1412)
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = start, to = start + 1200, mapID = 1412,
+        seconds = 1200, levelFrom = 10, levelTo = 11,
+    }
+
+    -- Bram is grouped but across the map; Numa is visible. Both have been
+    -- with the player for several ordinary 30-second presence pulses.
+    mock.groupSize = 3
+    mock.SetUnit("party1", F.Like(F.STRANGER, { visible = false }))
+    mock.SetUnit("party2", F.FRIEND)
+    ns._test.SettleGroup()
+    mock.now = start + 90
+    ns.Group.Scan()
+    for t = start + 120, boundary - 30, 30 do
+        mock.now = t
+        ns._test.TogetherTick()
+    end
+    -- Numa's GUID cannot be read at the level-up. It must not be inferred
+    -- from the retained roster or the session shared with Bram.
+    mock.SetUnit("party2", F.Like(F.FRIEND, { guid = mock.secret(N) }))
+    mock.now = boundary
+    ns._test.TogetherTick()
+    mock.SetUnit("player", F.Like(SELF, { level = 11 }))
+    mock.fire("PLAYER_LEVEL_UP", 11)
+    mock.SetUnit("party2", F.FRIEND)
+    for t = boundary + 30, boundary + 120, 30 do
+        mock.now = t
+        ns._test.TogetherTick()
+    end
+    ns.Journey.Touch()
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    local text = table.concat(Texts(true), "\n")
+    Check(text:find("still grouped with .*Bram Redfen"), "the remote group member at the level-up did not continue")
+    Check(text:find("I was with [^.]*Numa Pompilius") and not text:find("I was still with [^.]*Numa Pompilius"),
+        "an unreadable companion was claimed at the level-up")
+    mock.fire("PLAYER_LOGOUT")
+    mock.now = mock.now + 15
+    mock.fire("PLAYER_LOGIN")
+    mock.now = mock.now + 15
+    ns._test.TogetherTick()
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Eq(table.concat(Texts(true), "\n"), text, "a reload or later pulses changed the continuation")
+    ns.UI.CloseJournal()
+end
+
+--------------------------------------------------------------------------
+Section("continuing companions and group changes at a level")
+
+do
+    T.BlankDiary()
+    local start = now - 10000
+    local boundary = start + 600
+    mock.now = start
+    mock.SetUnit("player", F.Like(SELF, { level = 10 }))
+    mock.groupSize = 3
+    mock.SetUnit("party1", F.Like(F.STRANGER, { visible = false }))
+    mock.SetUnit("party2", F.FRIEND)
+    ns.Characters.Observe(A, { first = "Bram", surname = "Redfen", level = 10 })
+    ns.Characters.Observe(N, { first = "Numa", surname = "Pompilius", level = 10 })
+    ns.Diary.Add(A, { source = "test" })
+    ns.Diary.Add(N, { source = "test" })
+    ns.db.journey[SELF.guid] = nil
+    local road = ns.Journey.Begin(SELF.guid, start, 10, 1412)
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = start, to = start + 1200, mapID = 1412,
+        seconds = 1200, levelFrom = 10, levelTo = 11,
+    }
+    ns._test.SettleGroup()
+    mock.now = start + 90
+    ns.Group.Scan()
+    for t = start + 120, boundary - 30, 30 do
+        mock.now = t
+        ns._test.TogetherTick()
+    end
+    local meeting = ns.Sessions.Current()
+    -- Bram leaves and rejoins between pulses, while Numa keeps the session
+    -- open. The level event itself arrives before the next timer pulse.
+    mock.now = boundary - 10
+    mock.groupSize = 2
+    mock.SetUnit("party1", F.FRIEND)
+    mock.SetUnit("party2", nil)
+    ns.Group.Scan()
+    mock.now = boundary - 5
+    mock.groupSize = 3
+    mock.SetUnit("party1", F.Like(F.STRANGER, { visible = false }))
+    mock.SetUnit("party2", F.FRIEND)
+    ns.Group.Scan()
+    Eq(ns.Sessions.Current(), meeting, "setup: a group change kept the session open")
+    mock.now = boundary
+    mock.SetUnit("player", F.Like(SELF, { level = 11 }))
+    mock.fire("PLAYER_LEVEL_UP", 11)
+    mock.now = boundary + 30
+    ns._test.TogetherTick()
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    local text = table.concat(Texts(true), "\n")
+    Check(text:find("I was still with [^.]*Numa Pompilius"),
+        "the level event before the timer lost a companion")
+    Check(text:find("I grouped with [^.]*Bram Redfen") and not text:find("still grouped with [^.]*Bram Redfen"),
+        "a departure and rejoin between pulses was overlooked")
+
+    -- A same-second departure event can arrive just after the level event;
+    -- later evidence must not leave the saved observation misleading.
+    ns.Interactions.Add(N, "group_leave", { time = boundary, session = meeting.id })
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "I was still with"), "a later same-second departure was overlooked")
+    ns.UI.CloseJournal()
+end
+
+--------------------------------------------------------------------------
+Section("continuing companions seen nearby")
+
+local originalMaxLevel = mock.maxLevel
+mock.maxLevel = 11
+for _, readable in ipairs({ true, false }) do
+    T.BlankDiary()
+    local start = now - 10000
+    local boundary = start + 600
+    mock.now = start
+    mock.groupSize = 0
+    mock.SetUnit("party1", nil)
+    mock.SetUnit("party2", nil)
+    mock.SetUnit("target", F.STRANGER)
+    mock.SetUnit("player", F.Like(SELF, { level = 10 }))
+    ns.Characters.Observe(A, { first = "Bram", surname = "Redfen", level = 10 })
+    ns.Diary.Add(A, { source = "test" })
+    ns.db.journey[SELF.guid] = nil
+    local road = ns.Journey.Begin(SELF.guid, start, 10, 1412)
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = start, to = start + 1200, mapID = 1412,
+        seconds = 1200, levelFrom = 10, levelTo = 11,
+    }
+    mock.now = start + 90
+    ns.Interactions.Add(A, "say", {})
+    for t = start + 120, boundary - 30, 30 do
+        mock.now = t
+        ns._test.TogetherTick()
+    end
+    mock.now = boundary
+    mock.SetUnit("player", F.Like(SELF, { level = 11 }))
+    local visible = UnitIsVisible
+    if not readable then _G.UnitIsVisible = nil end
+    mock.fire("PLAYER_LEVEL_UP", 11)
+    _G.UnitIsVisible = visible
+    mock.now = boundary + 30
+    ns._test.TogetherTick()
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Eq(page.recap.entries[2].kind, "week", "setup: the level event reached the cap")
+    if readable then
+        Check(Any(Texts(true), "I was still with .*Bram Redfen"), "a visible nearby companion did not continue")
+    else
+        Check(not Any(Texts(true), "I was still with") and Any(Texts(true), "I was with .*Bram Redfen"),
+            "an unavailable visibility API invented nearby presence")
+    end
+    ns.UI.CloseJournal()
+end
+mock.maxLevel = originalMaxLevel
+mock.SetUnit("target", nil)
+
+--------------------------------------------------------------------------
+Section("continuing companions at a week boundary")
+
+do
+    T.BlankDiary()
+    local day = ns.DayStart(now)
+    local monday = ns.DayStart(day - ((tonumber(date("%w", now)) + 6) % 7) * DAY + 12 * 3600)
+    mock.maxLevel = 11
+    mock.SetUnit("player", F.Like(SELF, { level = 11 }))
+    mock.groupSize = 2
+    mock.SetUnit("party1", F.Like(F.STRANGER, { visible = false }))
+    mock.SetUnit("party2", nil)
+    ns.Characters.Observe(A, { first = "Bram", surname = "Redfen", level = 11 })
+    ns.Diary.Add(A, { source = "test" })
+    ns.db.journey[SELF.guid] = nil
+    local road = ns.Journey.Begin(SELF.guid, monday - 600, 11, 1412)
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = monday - 600, to = monday + 600, mapID = 1412,
+        seconds = 1200, levelFrom = 11, levelTo = 11,
+    }
+    mock.now = monday - 120
+    ns.Group.Scan()
+    mock.now = monday - 15
+    ns._test.TogetherTick()
+    mock.now = monday + 15
+    ns._test.TogetherTick()
+    mock.now = monday + 45
+    ns._test.TogetherTick()
+    mock.now = monday + 75
+    ns._test.TogetherTick()
+    ns.Journey.Touch()
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.RefreshJourneyPage()
+    Eq(#page.recap.entries, 2, "setup: adjacent cap weeks")
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(Any(Texts(true), "still grouped with .*Bram Redfen"), "ordinary pulses did not connect adjacent weeks")
+
+    -- A reload across the boundary loses the in-memory preceding sighting;
+    -- the still-open session must not fill it in from its aggregate times.
+    ns.UI.CloseJournal()
+    T.BlankDiary()
+    ns.Diary.Add(A, { source = "test" })
+    ns.db.journey[SELF.guid] = nil
+    road = ns.Journey.Begin(SELF.guid, monday - 600, 11, 1412)
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = monday - 600, to = monday + 600, mapID = 1412,
+        seconds = 1200, levelFrom = 11, levelTo = 11,
+    }
+    mock.now = monday - 120
+    ns.Group.Scan()
+    mock.now = monday - 15
+    ns._test.TogetherTick()
+    mock.now = monday - 10
+    mock.fire("PLAYER_LOGOUT")
+    mock.now = monday + 5
+    mock.fire("PLAYER_LOGIN")
+    mock.now = monday + 15
+    ns._test.TogetherTick()
+    mock.now = monday + 45
+    ns._test.TogetherTick()
+    ns.Journey.Touch()
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(2)
+    Check(not Any(Texts(true), "still grouped with"), "a reload across the week invented boundary presence")
+    Check(Any(Texts(true), "I grouped with .*Bram Redfen"), "a reload lost ordinary group wording")
+    ns.UI.CloseJournal()
+end
+
+--------------------------------------------------------------------------
+Section("reunions in Your Diary")
+
+do
+    T.BlankDiary()
+    local start = now - 10 * DAY
+    mock.now = now
+    mock.SetUnit("player", F.Like(SELF, { level = 10 }))
+    ns.Characters.Observe(A, { first = "Bram", surname = "Redfen", level = 10 })
+    ns.Characters.Observe(N, { first = "Numa", surname = "Pompilius", level = 10 })
+    local regular, legacy = F.PUG.guid, F.STRANGER2.guid
+    ns.Characters.Observe(regular, { first = "Orla", surname = "Flint", level = 10 })
+    ns.Characters.Observe(legacy, { first = "Tullus", surname = "Hostilius", level = 10 })
+    ns.Diary.Add(A, { source = "test" })
+    ns.Diary.Add(N, { source = "test" })
+    ns.Diary.Add(regular, { source = "test" })
+    ns.db.journey[SELF.guid] = nil
+    local road = ns.Journey.Begin(SELF.guid, start, 10, 1412)
+
+    local function Meeting(guid, at, duration)
+        return ns.Sessions.New({
+            me = SELF.guid,
+            source = "group",
+            startedAt = at,
+            endedAt = at + duration,
+            participants = {
+                [guid] = { since = at, last = at + duration, seconds = duration },
+            },
+        })
+    end
+
+    local previous = start + 100
+    Meeting(A, previous, 100)
+    local returned = previous + 9 * DAY + 100
+    Meeting(A, returned, 100)
+
+    local briefGap = start + 200
+    Meeting(N, briefGap, 100)
+    Meeting(N, briefGap + 12 * 3600, 100)
+
+    local dayGap = start + 300
+    local earlyReturn = dayGap + 100 + DAY
+    Meeting(F.GARRICK.guid, dayGap, 100)
+    Meeting(F.GARRICK.guid, earlyReturn, 100)
+
+    local regularStart = returned - 2 * DAY - 200
+    Meeting(regular, regularStart, 300)
+    Meeting(regular, returned, 600)
+    Meeting(legacy, earlyReturn, 60)
+    local oldMeeting = Meeting(legacy, regularStart, 60)
+    oldMeeting.participants[legacy].since, oldMeeting.participants[legacy].last = nil, nil
+    Meeting(legacy, returned, 60)
+    local sittings = {
+        { from = start, to = start + 900 },
+        { from = start + 2 * 3600, to = start + 3 * 3600 },
+        { from = briefGap + 12 * 3600 - 300, to = briefGap + 12 * 3600 + 900 },
+        { from = earlyReturn - 300, to = earlyReturn + 900 },
+        { from = regularStart - 300, to = regularStart + 900 },
+        { from = returned - 300, to = returned + 900 },
+    }
+    road.sittings = ns.Sittings.Lines(sittings)
+    for _, sitting in ipairs(sittings) do
+        road.segments[#road.segments + 1] = {
+            kind = "stop", from = sitting.from, to = sitting.to, mapID = 1412,
+            seconds = sitting.to - sitting.from, levelFrom = 10, levelTo = 10,
+        }
+    end
+
+    ns.Journey.Touch()
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.RefreshJourneyPage()
+    local function WholeLevel()
+        return table.concat(ns.UI.JourneyText.Lines(page.recap.entries[1], now, page.fights), "\n")
+    end
+    local text = WholeLevel()
+    Check(text:find("I grouped with ", 1, true) and text:find("Bram Redfen", 1, true)
+        and text:find("again after nine", 1, true),
+        "a recorded return after nine days was not told: " .. text)
+    Check(not text:find("I grouped with [^.]*Numa Pompilius[^.]* again"),
+        "a short break was told as a reunion")
+    Check(text:find("I grouped with ", 1, true) and text:find("Garrick Fallow", 1, true)
+        and text:find("again after a", 1, true),
+        "a return after one day did not use singular wording: " .. text)
+    Check(text:find("Orla Flint", 1, true) and not text:find("I grouped with [^.]*Orla Flint[^.]* again"),
+        "a companion on consecutive outings was described as a reunion")
+    Check(not text:find("I grouped with [^.]*Tullus Hostilius[^.]* again"),
+        "a legacy meeting with a regular companion was treated as time apart")
+    ns.UI.RefreshJourneyPage()
+    Eq(WholeLevel(), text, "rereading changed the reunion")
+
+    local entry = page.recap.entries[1]
+    for _, person in ipairs(entry.people) do
+        if person.guid == A then person.continuing = true end
+    end
+    local continuing = WholeLevel()
+    Check(continuing:find("still grouped with [^.]*Bram Redfen") and not continuing:find("I grouped with [^.]*Bram Redfen"),
+        "one paragraph said a companion both continued and returned")
+
+    ns.UI.YourDiary.OpenPiece(1, 4)
+    local early = table.concat(Texts(true), "\n")
+    Check(early:find("I grouped with [^.]*Garrick Fallow[^.]* again after a"),
+        "the early reunion was lost when its sitting was selected")
+    Check(not early:find("I grouped with [^.]*Bram Redfen"), "the earlier sitting borrowed the later reunion")
+    ns.UI.YourDiary.OpenPiece(1, #sittings)
+    local late = table.concat(Texts(true), "\n")
+    Check(late:find("I grouped with [^.]*Bram Redfen[^.]* again after nine"),
+        "the late reunion was lost when its sitting was selected: " .. late)
+    Check(not late:find("I grouped with [^.]*Garrick Fallow"), "the later sitting borrowed the earlier reunion")
+    ns.UI.CloseJournal()
+end
+
+--------------------------------------------------------------------------
+Section("people you add in Your Diary")
+
+do
+    T.BlankDiary()
+    local start = now - 3600
+    mock.now = now
+    mock.SetUnit("player", F.Like(SELF, { level = 10 }))
+    ns.Characters.Observe(A, { first = "Bram", surname = "Redfen", level = 10 })
+    ns.Characters.Observe(F.GARRICK.guid, { first = "Garrick", surname = "Fallow", level = 10 })
+    ns.Characters.Observe(N, { first = "Numa", surname = "Pompilius", level = 10 })
+    ns.Characters.Observe(F.PUG.guid, { first = "Pug", surname = "Fallow", level = 10 })
+
+    mock.now = start + 100
+    ns.Diary.Add(A, { source = "keybind" })
+    mock.now = now
+    ns.Diary.Add(F.GARRICK.guid, { source = "nearby" })
+    mock.now = start + 300
+    ns.Diary.Add(N, { source = "auto_seen", quiet = true })
+    mock.now = now
+    local addedByAnotherCharacter = ns.Diary.Add(F.PUG.guid, { source = "keybind" })
+    addedByAnotherCharacter.addedBy = "Player-1-0000ABCD"
+
+    mock.now = now
+    ns.db.journey[SELF.guid] = nil
+    local road = ns.Journey.Begin(SELF.guid, start, 10, 1412)
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = start, to = now, mapID = 1412, seconds = 3600,
+        levelFrom = 10, levelTo = 10,
+    }
+
+    ns.Journey.Touch()
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(1)
+    local text = table.concat(Texts(true), "\n")
+    Check(text:find("I inked .*Bram Redfen.*Garrick Fallow.*into my diary%."),
+        "manually added people were not named together in Your Diary: " .. text)
+    Check(not text:find("Numa Pompilius") and not text:find("Pug Fallow"),
+        "an automatic add or another character's addition was narrated as yours")
+    ns.UI.CloseJournal()
+end
+
+--------------------------------------------------------------------------
+Section("reading a linked item story and outing details")
+
+do
+    T.BlankDiary()
+    mock.now = now
+    mock.SetUnit("player", F.Like(SELF, { level = 10 }))
+    local start = now - 600
+    ns.db.journey[SELF.guid] = nil
+    local road = ns.Journey.Begin(SELF.guid, start, 10, 1412)
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = start, to = now, mapID = 1412, seconds = 600,
+        subZone = "Red Rocks", levelFrom = 10, levelTo = 10,
+    }
+    local place = { mapID = 1412, subZone = "Red Rocks", x = .4, y = .4 }
+    local guid = "Item-1-0-987"
+    ns.Workmanship.Add(road, { kind = "craft", t = start + 60, level = 10, itemID = 2580, itemGUID = guid,
+        name = "Road Cloak", link = ns.TestData.Link(3, 2580, "Road Cloak"), quantity = 1 }, place)
+    ns.Workmanship.Wear(road, guid, 10, start + 120)
+    ns.Workmanship.Add(road, { kind = "craft", t = start + 180, level = 10, itemID = 1251,
+        name = "Linen Bandage", link = ns.TestData.Link(2, 1251, "Linen Bandage"), quantity = 3 }, place)
+    ns.UI.ShowJournal()
+    ns.UI.SetJournalView("journey")
+    ns.UI.RefreshJourneyPage()
+    ns.UI.YourDiary.OpenLevel(1)
+
+    Check(Any(Texts(), "I equipped Road Cloak, which I’d made"),
+        "the same passage connects equipping the cloak to where it was made")
+    Check(not Any(Texts(), "Linen Bandage"), "routine craft is folded by default")
+    local itemIndex
+    for i, item in ipairs(page.items) do
+        if item.itemStory then itemIndex = i; break end
+    end
+    Check(itemIndex, "the lead offers an item story action")
+    page.entries:Reveal(itemIndex)
+    page.entries:RowOf(itemIndex):Click()
+    local view = ns.Upgrades.Story.View()
+    Check(view and view:IsShown(), "the prose action opens the existing item story")
+    Eq(view.title:GetText(), "Road Cloak", "the sheet opens for the exact piece")
+    view.back:Click()
+    Check(ToggleDetails(true), "the mouse can reveal routine craft")
+    Check(Any(Texts(), "Linen Bandage"), "opening details reveals the routine craft")
+    Check(Any(Texts(), "I equipped Road Cloak"), "opening details keeps the lead")
+    Check(ToggleDetails(false), "the mouse can fold the details")
+    Check(not Any(Texts(), "Linen Bandage"), "folding details hides the routine craft")
+    ns.UI.CloseJournal()
+end

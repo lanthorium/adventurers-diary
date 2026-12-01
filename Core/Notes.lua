@@ -21,12 +21,23 @@ local addonName, ns = ...
 local Notes = {}
 ns.Notes = Notes
 
+local function NoteChanged(note, replaceSource)
+    local book = ns.PublishedBook
+    if not book then return end
+    local ref = ns.JourneyID(note.id) and ("n:%.0f"):format(note.id)
+    if replaceSource and note.me and ref then
+        book.InvalidateSource(note.me, ref)
+    else
+        book.InvalidateViews(note.me, ref)
+    end
+end
+
 --------------------------------------------------------------------------
 -- Reading
 --------------------------------------------------------------------------
 
 function Notes.Get(id)
-    return ns.db.notes[id]
+    return ns.history.notes[id]
 end
 
 local function ByTime(a, b)
@@ -40,7 +51,7 @@ function Notes.For(guid)
     local list = {}
     if not guid then return list end
 
-    for _, note in pairs(ns.db.notes) do
+    for _, note in pairs(ns.history.notes) do
         if note.about[guid] then list[#list + 1] = note end
     end
     table.sort(list, ByTime)
@@ -59,7 +70,7 @@ function Notes.Others(note, guid)
 end
 
 function Notes.Count()
-    return ns.CountKeys(ns.db.notes)
+    return ns.CountKeys(ns.history.notes)
 end
 
 -- Whom a note about `guid` at `time` could also be about: the other diary
@@ -119,8 +130,8 @@ end
 
 -- `guids` is one GUID or a list of them. Only diary entries can be written
 -- about; anyone else is left out, and with nobody left there is no note.
--- `opts` may carry `time`, for a note about earlier than now, and `where`, a
--- location in the shape of ns.Where().
+-- `opts` may carry an explicit episode anchor, an occurrence `time` earlier
+-- than now, and `where`, a location in the shape of ns.Where().
 --
 -- Returns the note, or nil when there was nothing to write or nobody to
 -- write it about.
@@ -144,14 +155,20 @@ function Notes.Add(guids, text, opts)
     local id = meta.nextNoteId
     meta.nextNoteId = id + 1
 
-    local where = opts.where or ns.Where()
+    local anchor = ns.Timeline.CopyAnchor(opts.anchor)
+    local now = ns.Now()
+    local where = opts.where or anchor or ns.Where()
+    local level = anchor and anchor.myLevel
+    if not anchor then level = ns.Plain(UnitLevel("player")) end
     local note = {
         id = id,
-        time = opts.time or ns.Now(),
+        time = opts.time or (anchor and anchor.time) or now,
+        writtenAt = now,
+        anchor = anchor,
         text = text,
         about = about,
-        me = ns.ownGUID,
-        myLevel = ns.Plain(UnitLevel("player")),
+        me = anchor and anchor.me or ns.ownGUID,
+        myLevel = level,
         zone = where.zone,
         mapID = where.mapID,
         x = where.x,
@@ -159,8 +176,9 @@ function Notes.Add(guids, text, opts)
         instanceID = where.instanceID,
     }
 
-    ns.db.notes[id] = note
+    ns.history.notes[id] = note
     ns.Touch()
+    NoteChanged(note)
     return note
 end
 
@@ -177,13 +195,16 @@ function Notes.Edit(id, text)
     note.text = text
     note.edited = ns.Now()
     ns.Touch()
+    NoteChanged(note, true)
     return true
 end
 
 function Notes.Delete(id)
-    if not Notes.Get(id) then return false end
-    ns.db.notes[id] = nil
+    local note = Notes.Get(id)
+    if not note then return false end
+    ns.history.notes[id] = nil
     ns.Touch()
+    NoteChanged(note, true)
     return true
 end
 
@@ -196,6 +217,7 @@ function Notes.AddPerson(id, guid)
 
     note.about[guid] = true
     ns.Touch()
+    NoteChanged(note)
     return true
 end
 
@@ -209,6 +231,7 @@ function Notes.RemovePerson(id, guid)
 
     note.about[guid] = nil
     ns.Touch()
+    NoteChanged(note, true)
     return true
 end
 
@@ -220,11 +243,11 @@ end
 -- a note about nobody else goes with them.
 ns.RegisterStore("notes", function(guid)
     if guid == nil then
-        wipe(ns.db.notes)
+        wipe(ns.history.notes)
         return
     end
-    for id, note in pairs(ns.db.notes) do
+    for id, note in pairs(ns.history.notes) do
         note.about[guid] = nil
-        if next(note.about) == nil then ns.db.notes[id] = nil end
+        if next(note.about) == nil then ns.history.notes[id] = nil end
     end
 end)

@@ -10,7 +10,6 @@ local addonName, ns = ...
 local L, Fmt = ns.L, ns.Fmt
 local Style = ns.Style
 local FONT = Style.FONT
-local BOOK = ns.UI.Journal.BOOK
 local SettingsUI = ns.UI.Settings
 local Kit = SettingsUI.Kit
 local INDENT = Kit.INDENT
@@ -21,18 +20,18 @@ local TESTERS = { "Tabi Lorang", "Gunther Guntherino", "Mooguy Mooperson", "Koko
 -- Licensing's lines before and after the map art: the addon's own, then
 -- what it ships.
 local LICENCE = {
-    L["Social Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."],
+    L["Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."],
     L["Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later."],
     L["Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later."],
 }
 local FONTS = L["The Neuton Italic font: SIL Open Font License 1.1."]
 -- Read while the game runs, never shipped: a credit under the thanks.
-local QUESTIE = L["Questie and QuestieDB, which Social Diary reads from while the game runs, if you have them installed."]
+local QUESTIE = L["Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed."]
 
 -- A line of the page, wrapped to the column, `indent` in.
 local function Line(pane, c, text, font, indent, gap)
     local line = Style.Text(pane, font or FONT.body)
-    line:SetWidth(BOOK.RIGHT_W - (indent or 0))
+    line:SetWidth(c.width - (indent or 0))
     line:SetWordWrap(true)
     line:SetText(text)
     return c:Place(line, line:GetStringHeight(), indent, gap or 6)

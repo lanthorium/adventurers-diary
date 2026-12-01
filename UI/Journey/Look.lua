@@ -63,17 +63,21 @@ local L = ns.L
 
 local Style = ns.Style
 
-local BOOK = ns.UI.Journal.BOOK
-local RIGHT_X = BOOK.RIGHT_X
+local CONTENT = ns.UI.Journal.CONTENT
+local RIGHT_X = CONTENT.RIGHT_X
 
 local YourDiary = { page = nil }
 ns.UI.YourDiary = YourDiary
 
--- The character at the top of the left page, down from the page's top:
--- the name, who they are, the short rule under them, and where the
+-- The left page, down from the page's top: the character's name,
+-- the reader controls, and where the
 -- entries begin. The entries stop `bottom` short of the page's foot, clear
 -- of the ribbons hanging there.
-local HEAD = { name = 22, who = 54, rule = 76, ruleW = 60, list = 90, bottom = 34 }
+local HEAD = { name = CONTENT.TOP, navigation = 58, ruleW = 60, list = 68, bottom = 34 }
+-- The story's scrollbar sits outside the ink column, beside the binding.
+local READER = { x = CONTENT.LEFT_X - 2, width = CONTENT.LEFT_W + 20 }
+-- The exposed cover accommodates the thumb index without enlarging the book.
+local THUMB_TABS = { left = -14, top = 117, width = 40, overlap = 3, height = 44, gap = 7, padding = 4 }
 -- An entry: the rubric's paraph hangs in the margin and text lines up with
 -- the rubric's words (`indent`); `leading` between lines, `para` under a
 -- paragraph, `later` under a line written in hindsight, `title` the open
@@ -93,7 +97,7 @@ local HEAD = { name = 22, who = 54, rule = 76, ruleW = 60, list = 90, bottom = 3
 -- well over the `leading`, so a new paragraph never reads as a wrapped
 -- line. `more` is the small gap under a quoted note to its "And one more
 -- note."; `ledger` the gap over the zone rows.
-local ENTRY = { indent = 13, leading = 3, para = 10, later = 6, more = 2, title = 22, base = 6, closed = 19,
+local ENTRY = { indent = 13, leading = 4, para = 10, storyGap = 13, later = 6, more = 2, title = 22, base = 6, closed = 19,
     closedBase = 4, open = 12, after = 12, zone = 17, ledger = 6, prologue = 10, unit = 17, rows = 48, paraph = 6,
     rule = 6, ruleAlpha = 0.40, ruleHot = 0.70 }
 -- The ledger under the open entry (JRN-15): each zone in small type in
@@ -209,7 +213,7 @@ local FOUR = { "tl", "tr", "bl", "br" }
 local LOST = { "tl", "tr", "bl" }
 local LAYOUT = {
     { { x = 10, y = 0, w = 444, h = 364, t = -1.2, pad = 10, pc = 28, corners = LOST, lift = "br",
-        cap = { x = 16, y = 382, w = 260 }, notes = { x = 300, y = 378, w = 150 },
+        cap = { x = 16, y = 382, w = 260 }, notes = { x = 284, y = 378, w = 166 },
         top = { x = 10, y = 37, w = 444, h = 343, t = -1.2, pad = 10, pc = 28, corners = LOST, lift = "br",
             cap = { x = 16, y = -2, w = 434 },
             row = { { x = 10, y = 400, w = 142 }, { x = 160, y = 400, w = 142 }, { x = 310, y = 400, w = 142 } } } } },
@@ -317,19 +321,84 @@ LAYOUT["F+L"] = { { x = 10, y = 37, w = 444, h = 278, t = -1.2, pad = 10, pc = 2
         cap = { x = 16, y = -2, w = 434 }, row = { { x = 10, y = 333, w = 142 }, { x = 160, y = 333, w = 142 } },
         whole = true },
     { x = 314, y = 329, w = 140, h = 100, t = 2.0, pad = 6, pc = 16, corners = LOST, lift = "br",
-        cap = { x = 312, y = 442, w = 148 }, light = true } }
+        cap = { x = 312, y = 442, w = 148, fitPaused = true }, light = true } }
 LAYOUT.FL.tucked = LAYOUT["F+L"]
--- The full page: one plate, the zone's whole height (JRN-14).
+-- A dated spread can lead with the main outing map and set an earlier
+-- light stop into the lower margin, next to the main map's notes.
+YourDiary.ATLAS_PAIR = {
+    { x = 10, y = 37, w = 444, h = 278, t = -1.1, pad = 10, cap = { x = 16, y = -2, w = 434 },
+        row = { { x = 180, y = 333, w = 130 }, { x = 320, y = 333, w = 132 } }, whole = true },
+    { x = 10, y = 335, w = 158, h = 108, t = 2.1, pad = 6,
+        cap = { x = 12, y = 449, w = 158, limit = 528, fit = true }, light = true },
+}
+-- Dated photo arrangements. Keep their captions out of the turned art,
+-- and leave room at the foot for the line shown when the route is off.
+-- An arrangement is tried as a whole so its captions can be measured
+-- before it takes the place of the ordinary spread.
+local function Photo(x, y, w, h, turn, cap, whole, light)
+    cap.fit = true
+    return { x = x, y = y, w = w, h = h, t = turn, pad = 8, pc = 22,
+        corners = FOUR, cap = cap, whole = whole, light = light }
+end
+YourDiary.PHOTO_LAYOUTS = {
+    -- A quiet stop leaves open paper beside the print and above its words.
+    postcard = { Photo(204, 78, 230, 196, 5, { x = 43, y = 307, w = 325, limit = 506 }, nil, true) },
+    portrait = { Photo(20, 10, 238, 456, -2.2, { x = 280, y = 46, w = 176, limit = 506 }) },
+    panorama = { Photo(20, 15, 427, 250, 1.6, { x = 24, y = 283, w = 415, limit = 506 }) },
+    portraitFirst = {
+        Photo(21, 10, 230, 366, -2.2, { x = 274, y = 26, w = 176, limit = 272 }, true),
+        Photo(274, 284, 170, 144, 2.0, { x = 20, y = 400, w = 232, limit = 506, align = "RIGHT" }, true),
+    },
+    portraitSecond = {
+        Photo(281, 12, 166, 134, 2.2, { x = 22, y = 30, w = 232, limit = 145, align = "RIGHT" }, true),
+        Photo(20, 157, 232, 330, -1.8, { x = 275, y = 181, w = 176, limit = 506 }),
+    },
+    -- A stop has its own small print and writing alongside it. The
+    -- crossing has the width of the page, with its words underneath.
+    compactFirst = {
+        Photo(260, 21, 178, 140, 2.1, { x = 24, y = 38, w = 215, limit = 178, align = "RIGHT" }, true),
+        Photo(24, 200, 420, 194, -1.5, { x = 30, y = 413, w = 407, limit = 506 }, true),
+    },
+    panoramaFirst = {
+        Photo(17, 11, 427, 176, 1.4, { x = 23, y = 206, w = 411, limit = 277 }, true),
+        Photo(40, 295, 180, 150, -2.2, { x = 247, y = 317, w = 194, limit = 506 }, true),
+    },
+    panoramaPair = {
+        Photo(16, 9, 426, 164, -1.4, { x = 20, y = 188, w = 414, limit = 256 }, true),
+        Photo(57, 270, 390, 158, 1.8, { x = 24, y = 445, w = 412, limit = 506 }, true),
+    },
+    contactSheet = {
+        Photo(17, 9, 200, 142, -1.6, { x = 20, y = 166, w = 194, limit = 245 }, true),
+        Photo(268, 34, 178, 132, 2.1, { x = 262, y = 179, w = 184, limit = 245 }, true),
+        Photo(22, 259, 425, 174, -1.0, { x = 25, y = 447, w = 416, limit = 506 }, true),
+    },
+    -- Turned paper rails can meet in the gap between the two mouse clips.
+    -- The upper print's lower edge lies over the lower print's upper-left
+    -- corner. Either cut may change to keep the route and marks visible,
+    -- so Caption keeps this arrangement only after checking the drawn edges.
+    overlap = {
+        Photo(24, 43, 249, 186, 4.5, { x = 289, y = 73, w = 163, limit = 211 }, true),
+        Photo(191, 231, 249, 174, 2.2, { x = 23, y = 323, w = 148, limit = 506, align = "RIGHT" }, true),
+    },
+}
+-- The lower panorama has enough page on its left for a short side strip.
+YourDiary.PHOTO_LAYOUTS.panoramaPair[2].tapeLeft = true
+local postcard = YourDiary.PHOTO_LAYOUTS.postcard[1]
+postcard.shape, postcard.tapedPrint = Style.Atlas.worn, true
+local overlap = YourDiary.PHOTO_LAYOUTS.overlap
+overlap[1].shape, overlap[1].frontPrint = Style.Atlas.worn, true
+overlap[2].shape = Style.Atlas.deckled
+-- The full page: one plate, fitted to the zone's height (JRN-14).
+-- Its height is capped here and can give room to the footer.
 local FULL = { x = 10, y = 8, w = 446, h = 484, t = 1.0, pad = 10, pc = 28, corners = LOST, lift = "br" }
 -- A caption, as under a photograph in an album: one line by hand in ink,
 -- "The Barrens, yesterday" (FONT.noteWritten), at the first of the `hand`
--- sizes that fits its column on one line (`handFile`, the font
--- FONT.noteWritten is cut from, for the smaller sizes); where none does,
+-- sizes that fits its column on one line; where none does,
 -- the zone alone and the day moved into the words. `under` it the words; the margin
 -- notes' strips (UI/Paper/Strip.lua) `notes` under those and `gap` apart,
 -- room for the tape over each; nothing written past `limit` (the page's
 -- foot), or `offLimit` while the not-kept line stands there.
-local CAPTION = { hand = { 16, 14 }, handFile = Style.NEUTON_ITALIC,
+local CAPTION = { hand = { 16, 14 },
     under = 1, notes = 16, gap = 12, limit = 528, offLimit = 506 }
 -- A margin note's pencil leader (JRN-22), short and drawn by hand:
 -- graphite at `alpha`, `width` px. It leaves its strip at the edge nearest
@@ -352,26 +421,26 @@ local CAPTION = { hand = { 16, 14 }, handFile = Style.NEUTON_ITALIC,
 -- (10 Oct, in the client: a hairline of .9 px at .62 vanished against the
 -- map art, and four turned flat strokes showed their elbows and stair-
 -- stepped edges; the user wants the pen's line, with no fading edges.)
-local LEADER = { colour = { 0.27, 0.26, 0.24 }, alpha = 0.85, stop = 9, lean = 0.3, inset = 30, bow = 0.06,
+local LEADER = { colour = { 0.27, 0.26, 0.24 }, alpha = 0.85, rest = 0.54, stop = 9, lean = 0.3, inset = 30, bow = 0.06,
     dot = 3.6, dotAlpha = 0.9,
     pen = { width = 1.7, nib = { angle = 40, thin = 0.85, thick = 1.1 }, taper = { from = 0.55, over = 18 },
         step = 4, most = 24, curve = 24 } }
 -- Frame levels over the right page: the leaders over the plates (PLATE's
 -- 5, UI/Journey/Plate.lua), the strips over both.
 local LEADERS, STRIPS = { level = 20 }, { level = 25 }
--- The line under the full page: its top, the gap between its parts, the
--- second line's gap when it wraps, and under it all the hint, which says
--- how to look closer and how to go back. There is no back link: a click on
--- the map is the way back (FULLZOOM's DRAG), so the hint is what tells it.
+-- The full page's footer: horizontal and bottom insets, clearance from
+-- the turned map, gaps in the caption and above the last row. Keep the
+-- last row tall enough for the link and either input hint so switching
+-- input does not move the map. A click on the map is the way back.
 -- `pad`: the hint with the pad in hand (step 4d), the B button's glyph in
 -- it; the legend under the book says the rest.
-local FOOT = { y = 506, gap = 10, under = 3, hint = 3, words = L["Left click to go back"],
-    pad = L["%s to go back"] }
+local FOOT = { inset = 12, bottom = 6, map = 14, gap = 10, under = 3, hint = 3, actions = 18,
+    words = L["Left click to go back"], pad = L["%s to go back"] }
 -- A level with nothing kept: its faded line, `y` down the page. The
--- setting off: its line and link in the right column at the foot (`x`,
--- `y`), or on the full page's last line (`fullY`).
+-- setting off: its line and link in the right column at the foot (`x`),
+-- or on the full page's last line below the route.
 local NOTHING = { x = 12, y = 40, w = 440 }
-local OFF = { x = 246, y = 512, fullX = 12, fullY = 552 }
+local OFF = { x = 246, fullX = 12, bottom = 6, gap = 2, captionGap = 4 }
 
 -- The empty page: where its words begin, the gaps between them, and the
 -- pencilled plate on the right (top left, size, the turn it lies at, in
@@ -380,9 +449,11 @@ local OFF = { x = 246, y = 512, fullX = 12, fullY = 552 }
 -- short of what they point to).
 local EMPTY = { top = 92, gap = 14, under = 6 }
 local SKETCH = { x = RIGHT_X + 8, y = 58, w = 270, h = 190, turn = -1.3, alpha = 0.75, pc = 22, out = 4 }
-local NOTES = { x = RIGHT_X + 296, w = 166, leader = 0.55, gap = 6 }
+local NOTES = { x = RIGHT_X + 296, w = CONTENT.RIGHT_W - 296, leader = 0.55, gap = 6 }
 
 YourDiary.HEAD, YourDiary.ENTRY, YourDiary.LEDGER, YourDiary.PARAPHS, YourDiary.FACES = HEAD, ENTRY, LEDGER, PARAPHS, FACES
+YourDiary.READER = READER
+YourDiary.THUMB_TABS = THUMB_TABS
 YourDiary.SITTINGS, YourDiary.SOLO = SITTINGS, SOLO
 YourDiary.RIGHT_H, YourDiary.LAYOUT, YourDiary.SNAPSHOT, YourDiary.FULL = RIGHT_H, LAYOUT, SNAPSHOT, FULL
 YourDiary.CAPTION, YourDiary.LEADER, YourDiary.LEADERS, YourDiary.STRIPS = CAPTION, LEADER, LEADERS, STRIPS

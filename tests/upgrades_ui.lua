@@ -31,6 +31,7 @@ local function Rec(over)
     for k, v in pairs(over or {}) do rec[k] = v end
     return rec
 end
+
 local function Moment(rec, kind) return { kind = kind or "upgrade", t = rec.t, upgrade = rec, gift = rec.from == "trade" or nil,
     guid = rec.guid } end
 
@@ -158,7 +159,7 @@ do
     Check(card.overfull, "a card in 60 px")
 
     ----------------------------------------------------------------------
-    Section("the card: nothing said of how it came, no old item, a gift")
+    Section("the card: nothing said of how it came, no old item, a trade")
 
     rec = Rec({ from = false })
     rec.from = nil
@@ -182,14 +183,16 @@ do
         rec = Rec({ from = "trade", guid = giver.guid })
         card:SetUpgrade({ m = Moment(rec), rec = rec, mark = { 0, 0 } }, "seed", now)
         card:Layout(250, 90, 176)
-        Eq(Plain(card.name:GetText()), Plain(Upgrades.Heading(rec)), "a gift's heading")
-        Check(card.name:GetText():find(giver.name, 1, true), "a gift's card does not name its giver: " .. card.name:GetText())
+        Eq(Plain(card.name:GetText()), "Traded by Brannoc Hale", "a trade's heading names the trader")
+        Eq(Upgrades.Heading(rec, true), "From Brannoc Hale", "the trade has a short named heading")
+        Eq(Upgrades.How(rec), "traded by Brannoc Hale", "the tooltip mentions the trader")
     end
-    -- A giver the diary no longer knows.
+    -- A trader the diary no longer knows.
     rec = Rec({ from = "trade", guid = "Player-1-0000FFFF" })
     card:SetUpgrade({ m = Moment(rec), rec = rec, mark = { 0, 0 } }, "seed", now)
     card:Layout(250, 90, 176)
-    Eq(card.name:GetText(), "A gift", "a forgotten giver's gift")
+    Eq(card.name:GetText(), "From a trade", "a trade with an unknown trader")
+    Eq(Upgrades.How(rec), "from a trade", "the tooltip leaves out an unknown trader")
 
     -- Laid flat: no lean, no tilt.
     ns.SetSetting("flatSheets", true)
@@ -339,11 +342,11 @@ do
     for _, e in ipairs(page.recap.entries) do
         if e.kind == "level" then by[e.level] = Plain(table.concat(Text.Lines(e, now, {}), " / ")) end
     end
-    Check(by[11]:find("Your Worn Leather Bracers made way for it. One more piece of gear went on besides.", 1, true),
+    Check(by[11]:find("My Worn Leather Bracers made way for it. I put on one other piece of gear.", 1, true),
         "level 11's sentence: " .. by[11])
-    Check(not by[11]:find("made way for Wolfskin Bracers", 1, true), "level 11 names its first green twice")
-    Check(by[13]:find("Your Tarnished Copper Band made way for Blood Ring.", 1, true), "level 13's sentence: " .. by[13])
-    Check(by[15]:find("Your Hatchet made way for it.", 1, true), "level 15's sentence: " .. by[15])
+    Check(not by[11]:find("with Wolfskin Bracers", 1, true), "level 11 names its first green twice")
+    Check(by[13]:find("I replaced my Tarnished Copper Band with Blood Ring.", 1, true), "level 13's sentence: " .. by[13])
+    Check(by[15]:find("My Hatchet made way for it.", 1, true), "level 15's sentence: " .. by[15])
     for level, text in pairs(by) do Check(not text:find("item level"), "an item level in level " .. level .. "'s entry") end
 end
 
@@ -358,13 +361,13 @@ do
     Eq(ns.Rows.Get("gift_worn").icon, "trade", "the row's art")
     if row then
         local words = ns.Rows.Get("gift_worn").text(row)
-        Check(words:find("Glowing Lizardscale Cloak", 1, true), "the row does not name the cloak: " .. words)
+        Eq(words, "You wore Glowing Lizardscale Cloak from the trade", "the row describes the item and the trade")
     end
     T.OpenDiaryPage(page, giftAt.i, giftAt.k)
     local said
     for _, strip in ipairs(Shown(page.notePool)) do
         local what = Plain(strip:What())
-        if what:find("gave you", 1, true) then said = what end
+        if what:find("traded you", 1, true) then said = what end
     end
     Check(said ~= nil, "Tester's margin note says nothing of the gift")
 end
@@ -456,4 +459,266 @@ do
     mock.inCombat = false
     mock.fire("PLAYER_REGEN_ENABLED")
     mock.pad.ui, mock.pad.enabled, mock.pad.devices = nil, nil, nil
+end
+
+---------------------------------------------------------------------------
+Section("an older weapon's first wear can be linked to the equipped copy")
+
+do
+    local Story, Pad = Upgrades.Story, ns.UI.Pad
+    local journey = ns.Journey.Mine()
+    local wasTest = journey.test
+    journey.test = nil
+    local weapon = Link(2, 10003, "Ashwood Practice Blade")
+    local record = ns.Journey.Append(journey, "upgrades", Rec({ from = "vendor", link = weapon,
+        key = Upgrades.Key(weapon), slot = 16 }))
+    local savedSlot, savedLocation, savedItem = mock.equipped[16], ItemLocation, C_Item
+    _G.ItemLocation = { CreateFromEquipmentSlot = function(_, slot) return { slot = slot } end }
+    _G.C_Item = setmetatable({
+        GetItemGUID = function(loc) local item = mock.equipped[loc.slot]; return item and item.itemGUID end,
+        GetItemLink = function(loc) local item = mock.equipped[loc.slot]; return item and item.link end,
+        DoesItemExist = function(loc) return mock.equipped[loc.slot] ~= nil end,
+    }, { __index = savedItem })
+
+    mock.equipped[16] = nil
+    Story.Open({ record })
+    local view = Story.View()
+    Check(view:IsShown(), "open a true saved upgrade without a sourced acquisition")
+    Eq(view.title:GetText(), "Ashwood Practice Blade", "read the old weapon's own entry")
+    Check(view.prose[1]:GetText():find("You first wore it on", 1, true), "keep the first-wear fact")
+    Check(not view.copy:IsShown(), "an unequipped item cannot be linked")
+    mock.equipped[16] = { link = weapon, itemGUID = "Item-1-0-101" }
+    mock.fire("PLAYER_EQUIPMENT_CHANGED", 16)
+    Eq(view.copy:GetText(), "Link equipped copy", "the matching equipped weapon can be linked")
+
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    Pad.Refresh()
+    local catcher = Pad.Catcher(book)
+    Check(Pad.Top().focus:Focus("copy", "story"), "the controller reaches the link")
+    local popups = #mock.popups
+    mock.PadPress(catcher, "PAD1", true)
+    mock.PadPress(catcher, "PAD1", false)
+    Eq(#mock.popups, popups + 1, "the link asks for confirmation")
+    mock.AnswerPopup("cancel")
+    Eq(record.confirmedCopy, nil, "cancelling does not link the weapon")
+
+    view.copy:Click()
+    mock.equipped[16].itemGUID = "Item-1-0-102"
+    Check(mock.AnswerPopup("accept"), "answer the pending question after a swap")
+    Eq(record.confirmedCopy, nil, "the original question cannot link a different copy")
+    view.copy:Click()
+    Check(mock.AnswerPopup("accept"), "confirm the equipped copy")
+    Eq(record.confirmedCopy, "Item-1-0-102", "the confirmation links the actual equipped weapon")
+    Eq(view.copy:GetText(), "Remove manual link", "the story offers undo in place")
+    mock.equipped[16] = nil
+    mock.fire("PLAYER_EQUIPMENT_CHANGED", 16)
+    view.copy:Click()
+    Eq(record.confirmedCopy, nil, "undo works after the weapon is taken off")
+    Check(not view.copy:IsShown(), "the action returns to the unequipped state")
+    view.back:Click()
+    mock.fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = nil, nil, nil
+    mock.equipped[16], _G.ItemLocation, _G.C_Item = savedSlot, savedLocation, savedItem
+    journey.test = wasTest
+end
+
+---------------------------------------------------------------------------
+Section("an item's story opens from the original mark and from its replacement")
+
+do
+    local Story, Pad = Upgrades.Story, ns.UI.Pad
+    local journal, journey = ns.UI.Journal, ns.Journey.Mine()
+    local gift
+    for _, record in ipairs(Upgrades.List(journey)) do
+        if record.from == "trade" then gift = record; break end
+    end
+    Check(gift ~= nil, "fixture has no traded upgrade")
+    local origin = Upgrades.TradeStory(journey, gift).trade
+    Check(origin ~= nil, "fixture did not record the original trade")
+    gift.itemGUID, gift.tradeId, gift.level = "Item-0000-00000001", "trade-fixture-original", 20
+    origin.myLevel, origin.context.tradeId = 18, gift.tradeId
+    ns.Interactions.Add(gift.guid, "trade", { time = gift.found + 1, session = false,
+        where = { zone = "Durotar" }, context = { tradeId = "trade-fixture-other", given = {
+            { link = Link(1, 3300, "Confusing Extra Item"), count = 1 },
+        }, received = { { link = gift.link, count = 1 } } } })
+    local nextItem = Link(3, 10001, "Stormguard Cloak")
+    local replacement = ns.Journey.Append(journey, "upgrades", Rec({
+        t = gift.t + 1, level = 29, slot = gift.slot, link = nextItem, key = Upgrades.Key(nextItem),
+        was = { link = gift.link, gift = gift.itemGUID, ilvl = gift.ilvl },
+    }), { mapID = gift.mapID, x = gift.x, y = gift.y, zone = "The Barrens" })
+    local laterItem = Link(3, 10002, "Darkwater Cape")
+    local laterReplacement = ns.Journey.Append(journey, "upgrades", Rec({
+        t = gift.t + 2, level = 31, slot = gift.slot, link = laterItem, key = Upgrades.Key(laterItem),
+        was = replacement.was,
+    }), { mapID = gift.mapID, x = gift.x, y = gift.y, zone = "The Barrens" })
+    T.OpenDiaryPage(page, giftAt.i, giftAt.k)
+    local function TradeMark()
+        for _, plate in ipairs(page.plates) do
+            for _, item in ipairs(plate:Marks()) do
+                for _, moment in ipairs(item.frame.spot and item.frame.spot.list or {}) do
+                    if item.frame.action and moment.upgrade == gift then return item, plate end
+                end
+            end
+        end
+    end
+    local mark, map = TradeMark()
+    Check(mark ~= nil, "the traded upgrade's tunic has no action")
+    local before, offset = page.open, page.entries.offset
+    mark.frame.scripts.OnMouseUp(mark.frame, "LeftButton")
+    local view = Story.View()
+    Check(view and view:IsShown(), "clicking the tunic did not open the story")
+    Eq(view.title:GetText(), Upgrades.Name(gift), "the story opens at the gifted item")
+    Eq(view.prose[1]:GetText(), "Tester Testerson traded you this at level 18.", "the story says when the trade happened")
+    Eq(view.prose[2]:GetText(), "You put it on at level 20.", "first wear was not recorded separately")
+    Eq(view.prose[3]:GetText(), "At level 29, you set it aside for Stormguard Cloak.", "the replacement is missing")
+    journey.gearStories = journey.gearStories or {}
+    journey.gearStories["Item-1-0-SPARE"] = { boss = { name = "Other Captain", t = gift.t } }
+    journey.gearStories[gift.itemGUID] = { boss = { name = "Watch Captain", instanceName = "Hollow Watch", t = gift.t } }
+    view.trade:Click()
+    Check(view.prose[2]:GetText():find("Glowing Lizardscale Cloak", 1, true), "the exact trade did not open")
+    Check(not view.prose[2]:GetText():find("Confusing Extra Item", 1, true), "opened a different trade for the same item")
+    Eq(view.trade:GetText(), "Back to the item", "the trade's return link is missing")
+    view.trade:Click()
+    view.back:Click()
+    Check(not view:IsShown(), "the card did not close")
+    Eq(page.open, before, "reading the item moved the open entry")
+    Eq(page.entries.offset, offset, "reading the item moved the contents")
+
+    mark.frame.scripts.OnMouseUp(mark.frame, "LeftButton")
+    view.history:Click()
+    local history = ns.UI.YourDiary.MemoryHistory.View()
+    local wornAtBoss, otherBoss
+    for _, row in ipairs(history and history.rows.data or {}) do
+        if row.words:find("Watch Captain", 1, true) then wornAtBoss = row end
+        if row.words:find("Other Captain", 1, true) then otherBoss = row end
+    end
+    Check(wornAtBoss, "related pages include the exact copy's confirmed victory")
+    Eq(wornAtBoss.words, "You were wearing it when you defeated Watch Captain in Hollow Watch.",
+        "the checkpoint describes what happened while this copy was worn")
+    Check(not otherBoss, "a different copy's victory cannot reach this keepsake")
+    history.back:Click()
+
+    local card = Card.New(page.right)
+    card:SetUpgrade({ m = Moment(replacement), rec = replacement, mark = { 0, 0 } }, "replacement", now)
+    card:Layout(40, 80, 176)
+    Check(card.foot and card.foot:IsShown(), "the replacement's card has no visible history link")
+    card.foot:Click()
+    Eq(view.title:GetText(), Upgrades.Name(gift), "the replacement did not lead back to the old gift")
+    view.back:Click()
+    card:SetUpgrade({ m = Moment(laterReplacement), rec = laterReplacement, mark = { 0, 0 } }, "later", now)
+    card:Layout(40, 80, 176)
+    card.foot:Click()
+    Eq(view.prose[3]:GetText(), "At level 31, you set it aside for Darkwater Cape.", "an earlier replacement hid this one")
+    view.back:Click()
+    card:Hide()
+
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    local catcher = Pad.Catcher(book)
+    local function Press(key)
+        mock.PadPress(catcher, key, true)
+        mock.PadPress(catcher, key, false)
+    end
+    local focus = Pad.Top().focus
+    local mapIndex
+    for i, plate in ipairs(page.plates) do if plate == map then mapIndex = i; break end end
+    Pad.Top().EnterMarks(mapIndex)
+    Check(focus:Focus(mark.key, "marks"), "controller cannot reach the gift's tunic")
+    Press("PAD1")
+    Eq(Pad.Top().key, "item-story", "A did not open the item story")
+    Check(Pad.Top().focus:Focus("trade", "story"), "controller cannot reach the trade link")
+    Press("PAD1")
+    Check(view.readingTrade, "A did not open the recorded trade")
+    Press("PAD2")
+    Check(view:IsShown() and not view.readingTrade, "B did not come back to the item")
+    Press("PAD2")
+    Eq(Pad.Top().focus:Current().key, mark.key, "B did not return to its map mark")
+    ns.UI.YourDiary.OpenFull(gift.mapID, before)
+    local full = Pad.Top().focus
+    local item
+    for _, candidate in ipairs(full.groups.full.items) do
+        if candidate.action then item = candidate; break end
+    end
+    Check(item ~= nil, "controller cannot reach the story on the whole map")
+    full:Set(item)
+    Press("PADLSTICK")
+    Check(view:IsShown(), "the whole map's item story shortcut did nothing")
+    Press("PAD2")
+    Eq(Pad.Top().focus:Current().key, item.key, "the whole map lost its place after returning")
+    T.OpenDiaryPage(page, giftAt.i, giftAt.k)
+    mark = TradeMark()
+    mark.frame.scripts.OnMouseUp(mark.frame, "LeftButton")
+    view.person:Click()
+    Eq(ns.UI.JournalView(), "people", "the story did not open the giver's page")
+    Eq(journal.selected, gift.guid, "the story selected a different giver")
+    Check(not view:IsShown(), "the story covered the giver's page")
+
+    ns.UI.SetJournalView("journey")
+    T.OpenDiaryPage(page, giftAt.i, giftAt.k)
+    mark = TradeMark()
+    mark.frame.scripts.OnMouseUp(mark.frame, "LeftButton")
+    view.trade:Click()
+    ns.Characters.Forget(gift.guid)
+    ns.UI.Entry.Close()
+    Check(view:IsShown() and not view.readingTrade, "a forgotten person's trade stayed visible")
+    Check(not view.trade:IsShown() and not view.person:IsShown(), "a forgotten person was still linked")
+    Eq(view.prose[1]:GetText(), "You received this in a trade.", "a forgotten person's name stayed on the item")
+
+    Section("one authored note follows the exact item and survives loss of its source")
+    local originalPopup = StaticPopup_Show
+    StaticPopup_Show = function(...)
+        local dialog = originalPopup(...)
+        dialog.EditBox = { text = "", SetText = function(self, value) self.text = value end,
+            GetText = function(self) return self.text end, SetFocus = function() end }
+        return dialog
+    end
+    local memories, owner, copy = ns.JournalMemories, ns.ownGUID, gift.itemGUID
+    Check(Pad.Top().focus:Focus("note", "story"), "the item note can be opened with the controller")
+    Press("PAD1")
+    local popup = mock.popups[#mock.popups]
+    popup.EditBox:SetText("I wore this on the mountain road.")
+    Check(mock.AnswerPopup("accept"), "save the item note through the one-field editor")
+    Eq(view.noteText:GetText(), "I wore this on the mountain road.", "the authored note is separate from the item facts")
+    Eq(memories.GetItemNote(owner, copy).note, "I wore this on the mountain road.", "save under the exact item copy")
+    Eq(memories.GetItemNote(GIVER, copy), nil, "another owner cannot read the same copy's note")
+
+    local otherCopy = ns.Journey.Append(journey, "upgrades", Rec({ from = "trade", t = gift.t + 3,
+        link = gift.link, key = gift.key, itemGUID = "Item-0000-00000002" }))
+    Story.Open({ otherCopy })
+    Check(view.note:IsShown() and not view.noteText:IsShown(), "identical item links do not share notes")
+    Story.Open({ Rec({ from = "trade", link = gift.link, t = gift.t }) })
+    Check(not view.note:IsShown(), "an unverified item reading cannot claim the note action")
+
+    Story.Open({ gift })
+    view.note:Click()
+    popup = mock.popups[#mock.popups]
+    Eq(popup.EditBox:GetText(), "I wore this on the mountain road.", "editing restores the exact item's note")
+    popup.EditBox:SetText("A stale edit.")
+    for i, record in ipairs(journey.upgrades) do
+        if record == gift then table.remove(journey.upgrades, i); break end
+    end
+    ns.Journey.Touch()
+    ns.Fire("SD_DIARY_CHANGED")
+    Check(not view.note:IsShown(), "loss of its source removes the exact item action")
+    Check(mock.AnswerPopup("accept"), "submit the stale editor")
+    Eq(memories.GetItemNote(owner, copy).note, "I wore this on the mountain road.", "the stale editor cannot change the note")
+    ns.InitDB()
+    local day = memories.Dates(owner)[1]
+    local notes = ns.UI.YourDiary.MemoryItems({ mode = "plates", piece = 0, ctx = { me = owner } },
+        { kind = "day", day = day, outings = {} })
+    local note
+    for _, item in ipairs(notes) do if item.key == "item:" .. copy .. ":note" then note = item end end
+    Eq(note and note.text, "Item note\nI wore this on the mountain road.", "the saved date shows the note without an expired item name")
+    local dated = { day = day, outings = {} }
+    local found = memories.Find({ entries = { dated }, dates = { [day] = dated }, maps = {}, sittings = {} }, owner, "mountain")
+    Eq(found[1] and found[1].itemNote, copy, "search finds the note at its retained date")
+    note.action()
+    popup = mock.popups[#mock.popups]
+    popup.EditBox:SetText("Do not restore this after deletion.")
+    ns.WipeData()
+    Check(mock.AnswerPopup("accept"), "submit after deleting the book")
+    Eq(memories.GetItemNote(owner, copy), nil, "whole-book erasure prevents a pending note from returning")
+    StaticPopup_Show = originalPopup
+    view.back:Click()
 end

@@ -444,8 +444,8 @@ Eq(names["Charlga Razorflank"], false, "a boss standing")
 -- Tooltips say what each mark is; there is no key.
 local tips, byTitle = Tips(view)
 Eq(tips.Roogug, "Rare / Killed on this run", "the rare's tooltip")
-Eq(tips["Charlga Razorflank"], "Not killed on this run", "a standing boss's tooltip")
-Eq(tips["Death Speaker Jargba"], "Killed on this run / Nearly wiped / " .. ns.Style.Inkify(RFK.loot[2].item)
+Eq(tips["Charlga Razorflank"], "No kill recorded", "a boss without a recorded kill")
+Eq(tips["Death Speaker Jargba"], "Killed on this run / Two went down / " .. ns.Style.Inkify(RFK.loot[2].item)
     .. ", dropped for you", "a kill's tooltip, nearly lost, an epic for you")
 -- What happened at a boss, under its name (MAP-13's words, all of them).
 Eq(tips["Aggem Thorncurse"], "Killed on this run / Wiped once / Killed on the second try / "
@@ -475,6 +475,22 @@ Eq(pools.number.used, 4, "a kill without a face lost its number")
 -- The lozenge stands on its point, turned with the sheet.
 Check(Near(pools.fill[1].recorded.calls.SetRotation[1], math.rad(Page.SHEET.turn) + math.pi / 4),
     "a lozenge not turned with the sheet")
+do
+    local textures = C_Texture
+    local floorAtlases = { DungeonSkull = true, dungeon = true, ["UI-QuestPoi-QuestNumber"] = true }
+    C_Texture = { GetAtlasInfo = function(name) if floorAtlases[name] then return { width = 16, height = 16 } end end }
+    local hitsWithoutAtlases = pools.hit.used
+    view:Open(RFK, G)
+    local glyphs = {}
+    for i = 1, pools.glyph.used do
+        local atlas = pools.glyph[i].recorded.calls.SetAtlas[1]
+        glyphs[atlas] = (glyphs[atlas] or 0) + 1
+    end
+    Check(glyphs.dungeon and glyphs.DungeonSkull == 4, "the dungeon entrance and faceless bosses use their map atlases")
+    Eq(pools.numberHalo[1].recorded.calls.SetAtlas[1], "UI-QuestPoi-QuestNumber", "the boss order has an atlas number plate")
+    Eq(pools.hit.used, hitsWithoutAtlases, "the native glyphs preserve the map's tooltip targets")
+    C_Texture = textures
+end
 _G.SetPortraitTextureFromCreatureDisplayID = Portrait
 local faceless = ns.Style.BossMedallion(UIParent, 24)
 Eq(faceless:SetBoss("killed", nil, nil), nil, "a face from nothing")
@@ -675,7 +691,7 @@ for i, note in ipairs(chosen) do kinds[i] = note.kind end
 Eq(table.concat(kinds, ","), "wipe,near,loot,loot,loot,ranBack", "the notes chosen, in order")
 Eq(chosen[1].name, "Wiped once", "the wipe's words")
 Eq(chosen[1].what, "killed on the second try", "under the wipe")
-Eq(chosen[2].name, "Nearly wiped", "the near wipe's words")
+Eq(chosen[2].name, "Deaths at the boss", "the grouped deaths' words")
 Eq(chosen[2].what, "two went down", "under the near wipe")
 Eq(chosen[2].boss.name, "Death Speaker Jargba", "the near wipe not Jargba's")
 Eq(#chosen[3].items, 1, "Aggem's loot")
@@ -832,7 +848,7 @@ Eq(#busyNotes, 7, "six tries and the run back")
 Eq(busyNotes[1].name, "Killed on the second try", "a kill's tries without a wipe")
 Eq(busyNotes[1].what, nil, "under a kill's tries")
 Eq(busyNotes[5].name, "Tried twice", "a boss still standing")
-Eq(busyNotes[5].what, "left standing", "under a boss still standing")
+Eq(busyNotes[5].what, "no kill recorded", "under an attempt without a recorded kill")
 for _, note in ipairs(busyNotes) do Check(note.kind ~= "loot", "a stranger's loot is a strip") end
 Eq(Page.NOTES.most, 7, "the strips' most")
 local Words = Page.Words
@@ -903,7 +919,8 @@ local function Wiped(n)
     local m = { RFK.members[1].guid, RFK.members[3].guid, RFK.members[4].guid }
     for k = 1, n do
         local at = mock.now - 3000 + k * 300
-        pulls[#pulls + 1] = { id = 2774, name = "Aggem Thorncurse", start = at, stop = at + 60 }
+        pulls[#pulls + 1] = { id = 2774, name = "Aggem Thorncurse", start = at, stop = at + 60,
+            outcome = "failure", groupDown = true }
         for i = 1, 3 do deathLog[#deathLog + 1] = { guid = m[i], time = at + 10 * i, pull = #pulls } end
     end
     pulls[#pulls + 1] = { id = 2774, name = "Aggem Thorncurse", start = mock.now - 1500, stop = mock.now - 1400, killed = true }
@@ -1218,7 +1235,7 @@ local hall = ns.Instances.New({
         { id = 3493, name = "Faldrim Anvilmar", start = At(5), stop = At(7), killed = true },
         { id = 3495, name = "Infurnus", start = At(12), stop = At(14), killed = true },
         { id = 3494, name = "Plunder", start = At(25), stop = At(27), killed = true },
-        { id = 3496, name = "Durgen Dirgehammer", start = At(33), stop = At(35) },
+        { id = 3496, name = "Durgen Dirgehammer", start = At(33), stop = At(35), outcome = "failure", groupDown = true },
         { id = 3496, name = "Durgen Dirgehammer", start = At(40), stop = At(42), killed = true },
     },
     deathLog = {
@@ -1245,20 +1262,9 @@ local hallNotes = ns.DungeonRun.Notes(hall)
 local hallChosen = Page.Choose(hall, hallNotes, G)
 kinds = {}
 for i, note in ipairs(hallChosen) do kinds[i] = note.kind end
-Eq(table.concat(kinds, ","), "wayWipe,wipe,loot,loot,loot,ranBack", "the Hall's notes, in order")
-Eq(hallChosen[1].name, "Wiped on the way", "the wipe on the way's words")
-Eq(hallChosen[1].what, "to a Dark Iron Looter", "what the wipe on the way was to")
--- Each kind of killer once, in the order they killed; no plural guessed.
-local function WayWipe(...)
-    local deaths = {}
-    for i, name in ipairs({ ... }) do deaths[i] = { killer = name ~= "" and { name = name } or nil } end
-    return Page.Words.WipedTo(hall, { deaths = deaths })
-end
-Eq(WayWipe("Dark Iron Looter", "Anvilrage Guardsman", "Dark Iron Looter"),
-    "to a Dark Iron Looter and an Anvilrage Guardsman", "a wipe to two kinds")
-Eq(WayWipe("Dark Iron Looter", "Anvilrage Guardsman", "Ironforge Thug"),
-    "to a Dark Iron Looter and others", "a wipe to three kinds")
-Eq(WayWipe(""), nil, "a wipe no death names a killer for")
+Eq(table.concat(kinds, ","), "wayDeaths,wipe,loot,loot,loot,ranBack", "the Hall's notes, in order")
+Eq(hallChosen[1].name, "Deaths on the way", "grouped travel deaths do not imply a wipe")
+Eq(hallChosen[1].what, "three went down", "the strip records distinct deaths")
 -- Magmatus' two items on one strip, each its own piece of the heading.
 local merged = hallChosen[3]
 Eq(merged.boss.name, "Magmatus", "the first loot is not Magmatus'")
@@ -1291,7 +1297,7 @@ Eq(Page.Wing(hall), D.WingOf(3065, "Faldrim Anvilmar"), "the wing from the first
 Check(Clear(view))
 -- The wipe on the way has its place on the map, and its strip points
 -- there.
-Check(view.plan.targets["wipe:1"], "the wipe on the way has no place on the map")
+Check(view.plan.targets["cluster:1"], "the grouped deaths have no place on the map")
 -- The real run's shape: every note on the map, under the cap.
 Eq(view.notesAbout, 6, "the Hall's notes about this floor")
 Eq(#view.noteStrips + view.notesMore, 6, "a note neither laid nor counted")
@@ -1299,10 +1305,10 @@ Eq(view.notesMore, 0, "the Hall's notes do not all fit the sheet")
 StripsSound(view, "The Hall of Thanes")
 local way, merged
 for _, e in ipairs(view.noteStrips) do
-    if e.note.kind == "wayWipe" then way = e end
+    if e.note.kind == "wayDeaths" then way = e end
     if e.note.kind == "loot" and e.note.boss.name == "Magmatus" then merged = e end
 end
-Check(way and way.target == view.plan.targets["wipe:1"], "the wipe on the way's strip not at its place")
+Check(way and way.target == view.plan.targets["cluster:1"], "the grouped deaths' strip not at its place")
 -- Two items on one strip: wider than the rest, and each item its own
 -- tooltip, where the turned strip has it.
 Check(merged and merged.strip.box[3] > Page.NOTES.width, "the merged loot strip not as wide as its heading")

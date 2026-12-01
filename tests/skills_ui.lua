@@ -37,27 +37,24 @@ Eq(P.Words(AID), "First Aid at 75", "a cap in a few words")
 Eq(P.Words({ rank = 75 }), "a profession at 75", "a cap with no name")
 Eq(P.Words({ name = "Mining" }), "Mining at its cap", "a cap with no rank")
 
-Eq(P.Sentence(AID), "First Aid reached 75, as far as an Apprentice goes.", "an Apprentice's cap")
-Eq(P.Sentence(ORE), "Mining reached 150, as far as a Journeyman goes.", "a Journeyman's cap")
-Eq(P.Sentence({ name = "Tailoring", rank = 225 }), "Tailoring reached 225, as far as an Expert goes.",
+Eq(P.Sentence(AID), "I reached the skill limit of 75 in First Aid.", "an Apprentice's cap")
+Eq(P.Sentence(ORE), "I reached the skill limit of 150 in Mining.", "a Journeyman's cap")
+Eq(P.Sentence({ name = "Tailoring", rank = 225 }), "I reached the skill limit of 225 in Tailoring.",
     "an Expert's cap")
-Eq(P.Sentence({ name = "Herbalism", rank = 300 }), "Herbalism reached 300, as far as an Artisan goes.",
+Eq(P.Sentence({ name = "Herbalism", rank = 300 }), "I reached the skill limit of 300 in Herbalism.",
     "an Artisan's cap")
-Eq(P.Sentence({ name = "Mining", rank = 375 }), "Mining reached 375.", "a cap with no trainer's title")
-Eq(P.Sentence({ rank = 75 }), "A profession reached 75, as far as an Apprentice goes.", "a cap with no name")
-Eq(P.Sentence({ name = "", rank = 150 }), "A profession reached 150, as far as a Journeyman goes.",
+Eq(P.Sentence({ name = "Mining", rank = 375 }), "I reached the skill limit of 375 in Mining.", "a cap with no trainer's title")
+Eq(P.Sentence({ rank = 75 }), "I reached a profession skill limit of 75.", "a cap with no name")
+Eq(P.Sentence({ name = "", rank = 150 }), "I reached a profession skill limit of 150.",
     "a cap with an empty name")
 
 -- The level's prose: one sentence each; the same profession again
 -- straight after only counts on.
 local AID2 = { t = AID.t + 600, skillLine = FIRST_AID, name = "First Aid", rank = 150 }
-Eq(P.Lines({ skillCaps = { AID } }), "First Aid reached 75, as far as an Apprentice goes.", "one cap")
-Eq(P.Lines({ skillCaps = { AID, ORE } }), "First Aid reached 75, as far as an Apprentice goes. Mining "
-    .. "reached 150, as far as a Journeyman goes.", "two professions")
-Eq(P.Lines({ skillCaps = { AID, AID2 } }), "First Aid reached 75, as far as an Apprentice goes. Then 150, "
-    .. "as far as a Journeyman goes.", "one profession twice")
-Eq(P.Lines({ skillCaps = { { rank = 75 }, { rank = 150 } } }), "A profession reached 75, as far as an "
-    .. "Apprentice goes. A profession reached 150, as far as a Journeyman goes.", "two caps with no names")
+Eq(P.Lines({ skillCaps = { AID } }), "I reached the skill limit of 75 in First Aid.", "one cap")
+Eq(P.Lines({ skillCaps = { AID, ORE } }), "I reached the skill limit of 75 in First Aid. I reached the skill limit of 150 in Mining.", "two professions")
+Eq(P.Lines({ skillCaps = { AID, AID2 } }), "I reached the skill limit of 75 in First Aid. I later reached the new limit of 150.", "one profession twice")
+Eq(P.Lines({ skillCaps = { { rank = 75 }, { rank = 150 } } }), "I reached a profession skill limit of 75. I reached a profession skill limit of 150.", "two caps with no names")
 Check(P.Lines({ skillCaps = {} }) == nil and P.Lines({}) == nil, "no caps says something")
 
 -- In the level's paragraphs: after the chains finished, before the close
@@ -70,8 +67,8 @@ do
     local at = {}
     for i, line in ipairs(lines) do
         if line:find("The end of", 1, true) then at.finale = i end
-        if line:find("First Aid reached 75", 1, true) then at.skill = i end
-        if line:find("Got away from", 1, true) then at.close = i end
+        if line:find("I reached the skill limit of 75 in First Aid", 1, true) then at.skill = i end
+        if line:find("A close call with", 1, true) then at.close = i end
     end
     Check(at.skill, "the cap is not in the prose: " .. table.concat(lines, " / "))
     Check(at.finale and at.close and at.finale < at.skill and at.skill < at.close,
@@ -81,11 +78,12 @@ end
 -- The tooltip: the words, how far the training goes, when.
 local title, lines = P.Tip(AID, now)
 Eq(title, "First Aid at 75", "the tooltip's heading")
-Eq(lines[1], "As far as an Apprentice goes", "the tooltip's rank")
+Eq(lines[1], "Skill limit reached", "the tooltip's rank")
 Check(#lines == 2 and lines[2]:find(", level 11$"), "the tooltip's when, last: " .. tostring(lines[2]))
 title, lines = P.Tip({ rank = 375, t = now, level = 60 }, now)
 Eq(title, "A profession at 375", "a nameless cap's heading")
-Check(#lines == 1 and lines[1]:find(", level 60$"), "a cap with no title says only when")
+Check(#lines == 2 and lines[1] == "Skill limit reached" and lines[2]:find(", level 60$"),
+    "a cap above the classic levels still names the known milestone")
 
 -- The stairs' tooltip (P.Tips, the mark's `tips`): every cap on the spot
 -- told once. A lone cap reads as its own tooltip does.
@@ -95,14 +93,14 @@ title, lines = P.Tips({ AID }, now)
 local lone = { P.Tip(AID, now) }
 Eq(title, lone[1], "a lone cap's title, as its own tooltip")
 Eq(table.concat(lines, "|"), table.concat(lone[2], "|"), "and its lines")
-Eq(table.concat(lines, "|"), "As far as an Apprentice goes|" .. At(AID.t) .. DOT .. "level 11",
+Eq(table.concat(lines, "|"), "Skill limit reached|" .. At(AID.t) .. DOT .. "level 11",
     "a lone cap: its rank and when, once")
 -- One profession twice on a spot (at the trainer): its caps in order, how
 -- far it goes at the last, one span.
 local AID2 = { t = now - 3000, level = 12, skillLine = FIRST_AID, name = "First Aid", rank = 150 }
 title, lines = P.Tips({ AID2, AID }, now)
 Eq(title, "First Aid at 75, then 150", "one profession: its caps in the order reached")
-Eq(lines[1], "As far as a Journeyman goes", "how far the training goes at the last")
+Eq(lines[1], "Skill limit reached", "how far the training goes at the last")
 Eq(lines[2], At(AID.t):gsub(" at ", " from ") .. os.date(" to %H:%M", AID2.t) .. DOT .. "levels 11 to 12",
     "a span and a level range, not a time each")
 Eq(#lines, 2, "two lines")
@@ -202,7 +200,7 @@ Eq(#e.skillCaps, 1, "the level's cap")
 local plate = page.plates[1]
 Eq(plate.counts.skills, 1, "the cap's stairs are not drawn")
 local tips = Tips(plate)
-Check(Any(tips, "^First Aid at 75|As far as an Apprentice goes|[^|]*, level 10$"),
+Check(Any(tips, "^First Aid at 75|Skill limit reached|[^|]*, level 10$"),
     "the stairs' tooltip: " .. table.concat(tips, "; "))
 -- It claims its room, apart from the other marks.
 local spots = 0
@@ -215,7 +213,7 @@ local said = {}
 for _, item in ipairs(page.items) do
     if item.text then said[#said + 1] = item.text end
 end
-Check(Any(said, "First Aid reached 75, as far as an Apprentice goes%."), "the prose has no cap")
+Check(Any(said, "I reached the skill limit of 75 in First Aid%."), "the prose has no cap")
 local caption = page.captionPool[1]:GetText()
 Check(caption:find("First Aid at 75", 1, true), "the caption: " .. tostring(caption))
 
@@ -255,13 +253,13 @@ do
     end
     -- One flight of stairs each, on the plate of the zone it was reached in.
     Eq(table.concat(flights, ","), "11:1454x1,12:1442x1", "the caps' stairs")
-    Check(Any(marked, "^11: First Aid at 75|As far as an Apprentice goes|[^|]*, level 11$"),
+    Check(Any(marked, "^11: First Aid at 75|Skill limit reached|[^|]*, level 11$"),
         "level 11's stairs' tooltip: " .. table.concat(marked, "; "))
-    Check(Any(marked, "^12: Mining at 150|As far as a Journeyman goes|[^|]*, level 12$"),
+    Check(Any(marked, "^12: Mining at 150|Skill limit reached|[^|]*, level 12$"),
         "level 12's stairs' tooltip: " .. table.concat(marked, "; "))
     Check(Any(words, "^11: .*First Aid at 75"), "the cap is not in level 11's words: " .. table.concat(words, "; "))
     Check(Any(words, "^12: .*Mining at 150"), "the cap is not in level 12's words: " .. table.concat(words, "; "))
-    Check(Any(prose, "^11: First Aid reached 75, as far as an Apprentice goes%."), "the cap is not in level 11's prose")
-    Check(Any(prose, "^12: Mining reached 150, as far as a Journeyman goes%."), "the cap is not in level 12's prose")
+    Check(Any(prose, "^11: I reached the skill limit of 75 in First Aid%."), "the cap is not in level 11's prose")
+    Check(Any(prose, "^12: I reached the skill limit of 150 in Mining%."), "the cap is not in level 12's prose")
 end
 ns.TestData.Remove()

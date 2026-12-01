@@ -34,7 +34,7 @@ ns.Locale.Add("deDE", {
     ["Keep my own route"] = "Meine eigene Route aufzeichnen",
 
     -- UI/Settings/Macro.lua
-    ["Open Social Diary"] = "Social Diary öffnen",
+    ["Open Adventurer’s Diary"] = "Adventurer’s Diary öffnen",
     ["Your macros are full, so there is no room for it. %s works anywhere, typed in chat."] =
         "Deine Makros sind voll, es ist kein Platz mehr dafür. %s funktioniert überall, im Chat eingegeben.",
     ["Place it in your action bars."] = "Lege es in deine Aktionsleisten.",
@@ -93,15 +93,15 @@ ns.Locale.Add("deDE", {
     ["Changelog"] = "Versionshinweise",
 
     -- UI/Settings/Sections/Credits.lua
-    ["Social Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] =
-        "Social Diary steht unter der GNU General Public License v3 oder neuer. Versionen bis 1.7.0 standen unter der MIT-Lizenz.",
+    ["Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] =
+        "Adventurer’s Diary steht unter der GNU General Public License v3 oder neuer. Versionen bis 1.7.0 standen unter der MIT-Lizenz.",
     ["Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later."] =
         "Dungeonkarten, Bosse, Routen und Beutetabellen: Dungeon Crawler Forever von Per, GPL v3 oder neuer.",
     ["Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later."] =
         "Positionen der Kreaturen entlang der Dungeonrouten: TrinityCore und VMaNGOS, über advocaite/TrinityCore, GPL v2 oder neuer.",
     ["The Neuton Italic font: SIL Open Font License 1.1."] = "Die Schrift Neuton Italic: SIL Open Font License 1.1.",
-    ["Questie and QuestieDB, which Social Diary reads from while the game runs, if you have them installed."] =
-        "Questie und QuestieDB, aus denen Social Diary liest, während das Spiel läuft, falls du sie installiert hast.",
+    ["Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed."] =
+        "Questie und QuestieDB, aus denen Adventurer’s Diary liest, während das Spiel läuft, falls du sie installiert hast.",
     ["Map art by %1$s, for %2$s."] = "Kartenzeichnungen von %1$s, für %2$s.",
     ["Map art by %s."] = "Kartenzeichnungen von %s.",
     ["Thanks"] = "Dank",
@@ -123,8 +123,6 @@ ns.Locale.Add("deDE", {
     -- UI/Settings/Sections/Feedback.lua
     ["Bugs and ideas"] = "Fehler und Ideen",
     ["Report a bug or suggest an idea on GitHub."] = "Melde einen Fehler oder schlage eine Idee auf GitHub vor.",
-    ["Comments"] = "Kommentare",
-    ["Leave a comment on CurseForge."] = "Hinterlasse einen Kommentar auf CurseForge.",
     ["Copy and Paste this link"] = "Diesen Link kopieren und einfügen",
     ["You are on version |cff%1$s%2$s|r."] = "Du nutzt Version |cff%1$s%2$s|r.",
     ["If something breaks, try to write down what happened as precisely as possible!"] =
@@ -134,8 +132,8 @@ ns.Locale.Add("deDE", {
 
     -- UI/Settings/Sections/Integrations.lua
     ["Questie installed"] = "Questie installiert",
-    ["Mobs get their real names and quest drops are checked against real drop rates. Social Diary only reads from it."] =
-        "Kreaturen bekommen ihre echten Namen, und Questbeute wird mit den echten Dropchancen abgeglichen. Social Diary liest nur daraus.",
+    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."] =
+        "Kreaturen bekommen ihre echten Namen, und Questbeute wird mit den echten Dropchancen abgeglichen. Adventurer’s Diary liest nur daraus.",
     ["Found, but this version isn't supported."] = "Gefunden, aber diese Version wird nicht unterstützt.",
     ["Deathlog installed"] = "Deathlog installiert",
     ["Adds permadeath notes in Hardcore. Not available until Hardcore is released."] =
@@ -199,18 +197,18 @@ ns.Locale.Add("deDE", {
     ["Language"] = "Sprache",
 
     -- UI/Settings/Sections/Memory.lua
-    ["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB on disk."] =
-        "%1$d im Tagebuch, %2$s, %3$s, %4$s und %5$s.  Etwa %6$d KB auf der Festplatte.",
+    ["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB before compression."] =
+        "%1$d im Tagebuch, %2$s, %3$s, %4$s und %5$s.  Etwa %6$d KB vor der Komprimierung.",
     ["%d character known|%d characters known##plural"] = "%d Charakter bekannt|%d Charaktere bekannt",
     ["%d session|%d sessions##plural"] = "%d Sitzung|%d Sitzungen",
     ["%d interaction|%d interactions##plural"] = "%d Begegnung|%d Begegnungen",
     ["%d sighting|%d sightings##plural"] = "%d Sichtung|%d Sichtungen",
-    ["Over %d MB: a lot to read at every login and /reload. Your diary keeps its history for good, so lowering the maximum chat lines (Recording) or deleting sightings is what brings it down."] =
-        "Über %d MB: viel zu lesen bei jedem Login und /reload. Dein Tagebuch behält seine Geschichte für immer. Weniger Chatzeilen (Aufzeichnung) oder das Löschen der Sichtungen machen es wieder kleiner.",
-    ["The shared diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."] =
-        "Das gemeinsame Tagebuch liegt nur auf diesem Computer, in %s. Nichts wird an andere Spieler oder an einen Server gesendet.",
-    ["This character's diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."] =
-        "Das Tagebuch dieses Charakters liegt nur auf diesem Computer, in %s. Nichts wird an andere Spieler oder an einen Server gesendet.",
+    ["Over %d MB before compression. Large diaries can take longer to load. To make yours smaller, lower the maximum chat lines in Recording or delete sightings you no longer need."] =
+        "Über %d MB vor der Komprimierung. Große Tagebücher können länger zum Laden brauchen. Du kannst die Höchstzahl der Chatzeilen unter „Aufzeichnung“ senken oder Sichtungen löschen, die du nicht mehr brauchst.",
+    ["The shared diary is stored on this computer, in %s."] =
+        "Das gemeinsame Tagebuch liegt nur auf diesem Computer, in %s.",
+    ["This character's diary is stored on this computer, in %s."] =
+        "Das Tagebuch dieses Charakters liegt nur auf diesem Computer, in %s.",
     ["Delete the shared diary?\n\nEvery diary entry, note, session and interaction your characters wrote in it goes, and every character's road in it. Your settings, and any diary a character keeps of its own, are kept. This cannot be undone."] =
         "Das gemeinsame Tagebuch löschen?\n\nJeder Eintrag, jede Notiz, Sitzung und Begegnung, die deine Charaktere darin festgehalten haben, geht verloren, ebenso der Weg jedes Charakters darin. Deine Einstellungen und jedes eigene Tagebuch eines Charakters bleiben erhalten. Das kann nicht rückgängig gemacht werden.",
     ["Delete this character's diary?\n\nEvery diary entry, note, session and interaction it recorded goes, and its road. Your settings, and your other characters' diaries, are kept. This cannot be undone."] =
@@ -258,6 +256,13 @@ ns.Locale.Add("deDE", {
     ["Only works if nameplates are on. Doesn't work in dungeons, raids or battlegrounds."] =
         "Nur mit eingeschalteten Namensplaketten. Nicht in Dungeons, Schlachtzügen oder Schlachtfeldern.",
     ["Enable sightings in cities - performance warning:"] = "Sichtungen in Städten (kostet Leistung):",
+
+    -- UI/Settings/Sections/Recording.lua: auto-add
+    ["Auto-Add Players"] = "Spieler automatisch eintragen",
+    ["Off unless you switch it on. Adds someone after 5 minutes grouped with you without a break (not in battlegrounds), or once they’ve been seen near you 3 separate times. Anyone you remove from the diary stays out."] =
+        "Aus, bis du es einschaltest. Trägt Spieler ein, mit denen du 5 Minuten ohne Pause in einer Gruppe warst (nicht auf Schlachtfeldern) oder die zu drei verschiedenen Zeiten in deiner Nähe waren. Wen du aus dem Tagebuch entfernst, bleibt draußen.",
+    ["Sightings count only while “Notice who passes you in the open world” is on."] =
+        "Sichtungen zählen nur, solange „Bemerken, wer in der offenen Welt an dir vorbeikommt“ eingeschaltet ist.",
 
     -- UI/Settings/Sections/Shortcuts.lua
     ["Open the journal"] = "Tagebuch öffnen",

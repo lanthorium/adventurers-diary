@@ -11,7 +11,7 @@ local MORPHEUS, FRIZ = "Fonts\\MORPHEUS.TTF", "Fonts\\FRIZQT__.TTF"
 
 local function FakeFont(name, members)
     local font = { name = name, members = members }
-    function font:GetFont() return self.file end
+    function font:GetFont() return self.file, self.size, self.flags end
     function font:SetFont(file, size, flags) self.file, self.size, self.flags = file, size, flags end
     function font:SetTextColor(...) self.color = { ... } end
     function font:SetShadowOffset(x, y) self.shadow = { x, y } end
@@ -22,7 +22,7 @@ end
 local function Run(env)
     local saved = {}
     for _, key in ipairs({ "CreateFont", "CreateFontFamily", "GetLocale" }) do saved[key] = _G[key] end
-    _G.CreateFont = FakeFont
+    _G.CreateFont = env.plain or FakeFont
     _G.CreateFontFamily, _G.GetLocale = env.family, env.locale
     local chunk = assert(loadfile("UI/Style/Tokens.lua"))
     local ns = { Locale = env.reads and { id = env.reads } }
@@ -52,6 +52,12 @@ Eq(plain.FONT.body.file, FRIZ, "the plain font's file")
 Eq(plain.FONT.body.size, 13, "the plain font's size")
 Eq(plain.FONT.body.flags, "", "the plain font's flags")
 Check(plain.FONT.body.members == nil, "a plain font with members")
+Eq(plain.FONT.reading.file, "Interface\\AddOns\\social_diary\\Fonts\\Alegreya-Medium.ttf",
+    "prose uses the upright diary face")
+Eq(plain.FONT.reading.size, 16, "ordinary prose has a readable base size")
+Eq(plain.FONT.readingTitle.file, "Interface\\AddOns\\social_diary\\Fonts\\Alegreya-MediumItalic.ttf",
+    "chapter headings use the diary face's italic")
+Eq(plain.FONT.readingName.file, plain.FONT.readingTitle.file, "the author's name uses the same italic")
 
 --------------------------------------------------------------------------
 Section("with it: a family per font, its Latin the same")
@@ -95,6 +101,43 @@ Eq(Member(fam.FONT.title, "russian"), "Fonts\\MORPHEUS_CYR.TTF", "Morpheus's Cyr
 Eq(Member(fam.FONT.title, "korean"), "Fonts\\K_Pagetext.TTF", "Morpheus's Korean")
 Eq(fam.FONT.title:GetFont(), MORPHEUS, "Morpheus stays roman")
 Eq(Member(fam.FONT.personName, "russian"), "Fonts\\FRIZQT___CYR.TTF", "Goodmountain's Cyrillic is not Morpheus's")
+local largeReading = fam.FontVariant(fam.FONT.reading, 18)
+Eq(largeReading.members[1].file, fam.FONT.reading.file, "larger story text keeps the reading face")
+Eq(Member(largeReading, "korean"), "Fonts\\2002.TTF", "the reading face keeps the client's Hangul member")
+
+local sized = fam.FontVariant(fam.FONT.noteWritten, 13)
+Eq(sized, fam.FontVariant(fam.FONT.noteWritten, 13), "the resized family is cached")
+Eq(sized, fam.FontVariant(sized, 13), "resizing a variant keeps the same role")
+Eq(sized.members[1].height, 13, "the roman member has the new size")
+Eq(Member(sized, "russian"), "Fonts\\FRIZQT___CYR.TTF", "the resized hand keeps Cyrillic fallback")
+Eq(sized.alphabets.korean.color[1], fam.INK_STRONG[1], "the Korean member keeps the role's ink")
+Eq(fam.FontForText(sized, "Ça va"), sized, "covered letters keep the italic")
+local extended = fam.FontForText(sized, "Příliš žluťoučký kůň")
+Check(fam.IsGoodmountain(extended), "the annotation uses a face with Czech letters")
+Eq(fam.FontForText(sized, "Zażółć gęślą jaźń"), extended, "the fallback is reused for Polish letters")
+Eq(fam.FontForText(sized, "c\204\140"), extended, "the fallback is reused for decomposed accents")
+Eq(extended.size, 13, "the replacement face keeps the measured height")
+Eq(Member(extended, "russian"), Member(sized, "russian"), "Latin fallback keeps other alphabet faces")
+
+local fallback = Run({ locale = English, plain = function(name)
+    local font = FakeFont(name)
+    local set = font.SetFont
+    function font:SetFont(file, size, flags)
+        if file:find("Goodmountain", 1, true) or file:find("Alegreya", 1, true) then return end
+        set(self, file, size, flags)
+        return true
+    end
+    return font
+end })
+Eq(fallback.FONT.personName.file, FRIZ, "an unavailable custom face uses a client font")
+Eq(fallback.FONT.reading.file, FRIZ, "a missing packaged reading face falls back to the client")
+Check(not fallback.IsGoodmountain(fallback.FONT.personName), "the fallback cannot use the Goodmountain arc")
+local fallbackFamily = Run({ locale = English, family = function(name, members)
+    if members[1].file:find("Goodmountain", 1, true) then return FakeFont(name) end
+    return RealFamily(name, members)
+end })
+Eq(fallbackFamily.FONT.personName:GetFont(), FRIZ, "a missing Roman face uses the client's Roman face")
+Eq(Member(fallbackFamily.FONT.personName, "korean"), "Fonts\\2002.TTF", "the fallback remains a family")
 
 --------------------------------------------------------------------------
 Section("what can't be a family stays plain")
@@ -120,6 +163,7 @@ for _, locale in ipairs({ "koKR", "zhCN", "zhTW", "ruRU" }) do
         Eq(style.FONT.title.file, book, "Morpheus on a " .. locale .. " client" .. how)
         Eq(style.FONT.noteWritten.file, text, "the hand on a " .. locale .. " client" .. how)
         Eq(style.FONT.personName.file, text, "Goodmountain on a " .. locale .. " client" .. how)
+        Eq(style.FONT.reading.file, text, "reading font on a " .. locale .. " client" .. how)
         Eq(style.FONT.cover.file, book, "the cover on a " .. locale .. " client" .. how)
         Eq(style.FRIZ, text, "Style.FRIZ on a " .. locale .. " client" .. how)
         Eq(style.MORPHEUS, book, "Style.MORPHEUS on a " .. locale .. " client" .. how)

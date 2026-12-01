@@ -1,0 +1,50 @@
+# Quest diary passages
+
+Compile the reviewed JSONL records from Eastern Kingdoms, Kalimdor, Endgame and Special Quests together. The compiler uses canonical quest IDs across all four inputs, reports conflicting IDs with file and line information and emits one Lua catalog. The addon ships with an empty catalog until a reviewed collection is imported.
+
+```sh
+node Dev/QuestPassages/compile.mjs GAME_BUILD Features/Quests/PassageData.lua EK.jsonl Kalimdor.jsonl Endgame.jsonl Special.jsonl
+luajit Dev/Locale/extract.lua
+luajit tests/run.lua
+```
+
+Replace `GAME_BUILD` with the exact numeric client build verified against the source snapshot. Node.js is needed only to prepare a catalog. The addon reads its local Lua data and uses the normal localization lookup for authored prose. The original JSONL remains the place to retain the encyclopedia, literary drafts, graph, review and provenance.
+
+## Runtime fields
+
+The compiler reads one JSON object per line. Use schema version 1 for this mapping. An optional header of `{"schema_version":1}` explicitly identifies it. The research families use their own keys (`quest_id`, `arc_id` and `passage_id`). Entity, relationship, coverage and manifest rows can stay in the inputs. Only records needed by approved prose enter the catalog.
+
+| Record | Runtime fields |
+| --- | --- |
+| Quest | Positive integer `quest_id`, canonical `title`, exact `game_build`, `availability_status: "confirmed_playable"`, `review_status: "approved"`, `owner_partition` (EK, KALIMDOR, ENDGAME or SPECIAL) and nonempty `source_refs`. Optional `allow_unversioned_history: true` applies only when review establishes that this quest's authored facts are safe for older, unversioned diary records. |
+| Arc | Stable `arc_id`, `quest_ids`, `review_status: "approved"` and nonempty `source_refs`. |
+| Passage | Stable `passage_id` and `variant_id` (the pair identifies an alternative), `subject_type`, `subject_id`, `passage_type`, English `prose`, `review_status: "approved"` and nonempty `source_refs`. Optional integer `priority`, boolean `promote` and the condition lists described below. Arc passages also require `anchor_quest_id`. |
+
+The canonical title is used for an eligible passage when capture did not return the quest title. A quest `completion` passage uses the quest's own hand-in. An arc `opening`, `milestone`, `completion` or `retrospective` passage uses the hand-in of its explicit `anchor_quest_id` from the arc. For example, an opening can be written when the traveller hands in the opening errand. A later hand-in can anchor a retrospective discovery without changing text already settled for the earlier outing.
+
+Write complete stand-alone alternatives in plain text. Use a blank line for a paragraph break. Keep editorial notes, template syntax and game markup in the source material outside `prose`. Have the copy and fact conditions reviewed together before marking a passage approved. A generic base variant should read truthfully even with incomplete history, a skipped introduction or an unknown prior completion. To make a return feel distinct, require an earlier hand-in of the same quest in a different cycle.
+
+## Character evidence
+
+Every fact is an object in `required_facts`, `excluded_facts` or `knowledge_requirements`. Omitted lists are empty. The required and knowledge lists must be positively supported. An excluded fact must be disproven by positive evidence of a different value. An unknown fact satisfies neither rule.
+
+| Fact object | Evidence |
+| --- | --- |
+| `{"fact":"hand_in_npc","value":41}` | The anchor's observed recipient ID. A different observed ID can satisfy an exclusion. |
+| `{"fact":"hand_in_map","value":1436}` | The anchor's recorded map ID. A different recorded ID can satisfy an exclusion. |
+| `{"fact":"quest_accepted"}` | An observed acceptance of the anchor quest in its own cycle, earlier than the hand-in. |
+| `{"fact":"objectives_met"}` | An observed objective completion of the anchor quest in its own cycle, earlier than the hand-in. |
+| `{"fact":"quest_turned_in","quest_id":990001}` | A compatible earlier hand-in recorded for this character. If the ID is the anchor itself, the earlier hand-in must belong to another cycle. |
+
+An explicit anchor must be a real, recorded hand-in. A timestamp equal to the anchor's time does not establish prior knowledge. Quest prerequisites, arc edges, third-party history, omitted observations and unfinished quest states cannot supply character evidence. The compiler rejects exclusions of occurrence facts because the engine has no event that proves they never happened. A different observed quest can establish an alternative branch when the research verifies it as the relevant outcome.
+
+Arc conclusions require at least one positively required earlier hand-in from a different member of their arc. List every observed step or knowledge prerequisite necessary to support the specific conclusion. An arc record's graph and `completion_conditions` document the research. They do not unlock a passage on their own.
+
+The compiler orders each anchor's candidates by priority, then by the number of distinct conditions and finally by the stable passage and variant IDs. Default priorities are 20 for arc conclusions, 10 for other arc passages and 0 for standalone quest completions. The diary uses the first eligible candidate and continues to use its existing writer when none qualifies or when a directly recorded joint hand-in owns the scene. Standalone entries keep the existing diary's selection rules by default. Arc passages are eligible to lead automatically. Set `promote` explicitly to override that default for a noteworthy quest or a quieter arc variant. One hand-in yields at most one authored passage in the dated diary. The existing book settles the words and their evidence under that outing, including the exact passage and variant IDs. Installing revised data does not silently replace settled words.
+
+The invented examples in [QuestPassages.jsonl](../../tests/fixtures/QuestPassages.jsonl) show the input format. The engine test opens the normal dated diary and uses its Copy action. To verify the compiler against that fixture, run `node --test Dev/QuestPassages/compile.test.mjs`.
+
+## Development research
+
+Use the invented Ferry Bell fixture to verify the compiler. Keep draft manuscripts and generated
+research catalogues in the development checkout. The diary writer uses the approved runtime catalogue.

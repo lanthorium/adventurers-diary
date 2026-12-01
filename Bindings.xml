@@ -9,4 +9,7 @@
     <Binding name="SOCIALDIARY_JOURNAL" category="ADDONS">
         SocialDiary_ToggleJournal()
     </Binding>
+    <Binding name="SOCIALDIARY_MARK" category="ADDONS">
+        SocialDiary_MarkMoment()
+    </Binding>
 </Bindings>

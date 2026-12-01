@@ -21,14 +21,14 @@ local FONT = Style.FONT
 local J = ns.UI.Journal
 local L, Fmt = ns.L, ns.Fmt
 
-local BOOK = ns.UI.Journal.BOOK
-local LEFT_X, LEFT_W, RIGHT_X, RIGHT_W = BOOK.LEFT_X, BOOK.LEFT_W, BOOK.RIGHT_X, BOOK.RIGHT_W
+local PAGE = J.CONTENT
+local LEFT_X, LEFT_W, RIGHT_X, RIGHT_W = PAGE.LEFT_X, PAGE.LEFT_W, PAGE.RIGHT_X, PAGE.RIGHT_W
 
 local REMEMBER = "SOCIALDIARY_REMEMBER"
 
 -- The left page's rhythm: where the opening line starts, the gap before
 -- each way in, and under its heading.
-local WAYS = { top = 54, gap = 16, under = 6 }
+local WAYS = { top = PAGE.TOP + 30, underSearch = PAGE.TOP + 62, gap = 16, under = 6 }
 -- The right-click menu, drawn in ink: its width, a line, the padding, how
 -- far in its text starts, and its frame's ink. The red ring round
 -- Remember this: its size, how far it overshoots where it began, how
@@ -253,8 +253,12 @@ end
 
 -- Shown while the diary is `empty`, hidden once someone is in it. The
 -- list's own controls are the caller's to hide (UI/Journal/People.lua).
-function J.RefreshWelcome(empty)
+function J.RefreshWelcome(empty, showSearch)
     if not welcome then return end
     welcome:SetShown(empty)
-    if empty then Refresh() end
+    if empty then
+        welcome.intro:ClearAllPoints()
+        welcome.intro:SetPoint("TOPLEFT", LEFT_X, -(showSearch and WAYS.underSearch or WAYS.top))
+        Refresh()
+    end
 end

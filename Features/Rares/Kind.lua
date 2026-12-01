@@ -1,9 +1,6 @@
--- Rare kills (SES-4): a rare, rare elite or world boss killed by the user
--- or their group during a together session, counted for every participant
--- grouped right then ("killed Humar the Pridelord" on their timeline). A
--- feature in a folder of its own (.claude/skills/new-feature/folder.md),
--- and a detection and nothing else: no row kind, no route list, no moment
--- on the plates, no mark, no margin note, no caption words.
+-- Rare kills go to the group session when that session can account for
+-- them. An independently credited kill also belongs in the player's
+-- outing when no shared session accounts for it.
 --
 --   Kind.lua     this header, and the feature's namespace
 --   Capture.lua  PARTY_KILL, and the unit still on the corpse that says
@@ -28,3 +25,14 @@ local addonName, ns = ...
 
 local Rares = {}
 ns.Rares = Rares
+
+local Journey = ns.Journey
+Journey.RegisterList("ownRares", { cap = 200 })
+
+function Rares.Add(j, name, npcID, kind, at, where)
+    return Journey.Append(j, "ownRares", { name = name, npcID = npcID, kind = kind, t = at }, where)
+end
+
+ns.JourneyRecap.RegisterMoment("own-rare", { order = 73, list = "ownRares", readingOnly = true,
+    excerpt = function(rare) return "rare", rare.name end,
+    searchTerms = function(rare, add) add(rare.name) end })

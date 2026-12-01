@@ -1,13 +1,12 @@
 -- The journal window (JNL-1, JNL-2, JNL-4, JNL-6).
 --
--- An open book, with no window frame: a leather cover round two pages. The
+-- An open book with a leather binding and painted parchment. The
 -- People list on the left page (search, sort, filters), the selected
 -- person's page on the right (portrait, who they are, your note, the story
 -- so far, then the timeline). An index tab on the right edge lays the map
--- on the book as a loose sheet (UI/Map/HeatSheet.lua). Ribbons hanging out of
--- the bottom of the book switch between the journal's pages: green for Your
--- Diary (8.11), red for People, purple for Recently nearby (JNL-3), grey
--- for the settings. The lists are virtual
+-- on the book as a loose sheet (UI/Map/HeatSheet.lua). The brass tabs on
+-- the binding switch between Your Diary, Map, People, Recently nearby,
+-- and Settings. The lists are virtual
 -- (ns.UI.VirtualList), so the frame count stays fixed no matter how big the
 -- diary grows. The look lives in the Style files (UI/Style/Tokens.lua on).
 --
@@ -34,24 +33,36 @@ local addonName, ns = ...
 local Style = ns.Style
 local FONT = Style.FONT
 
-local WIDTH, HEIGHT = 840, 600
+local WIDTH, BOOK_H = 928, 568
 local COVER = 16  -- how far the cover reaches past the pages
-local BOOK_W, BOOK_H = WIDTH - 2 * COVER, HEIGHT - 2 * COVER
-local LEFT_PAGE = 286
+local TAB_TOP, TAB_HEIGHT, TAB_GAP = 8, 28, 5
+local COVER_TOP = TAB_TOP + TAB_HEIGHT + 4
+local HEIGHT = COVER_TOP + BOOK_H + COVER
+local BOOK_W = WIDTH - 2 * COVER
+local LEFT_PAGE = 374
 local LEFT_X, LEFT_W = 26, LEFT_PAGE - 50
 local RIGHT_X = LEFT_PAGE + 30
 local PROFILE_W = BOOK_W - RIGHT_X - 26
 local PROFILE_TOP, PROFILE_BOTTOM = 20, 14
 local PROFILE_H = BOOK_H - PROFILE_TOP - PROFILE_BOTTOM
 
--- The book's geometry, for the pages that live in their own files
--- (UI/Journal/People.lua, UI/Journal/Profile.lua, UI/Journal/Nearby.lua and
--- on): ns.UI.Journal.BOOK, which each takes as a local BOOK.
+-- Book geometry for artwork and layouts that span the leaves.
 local BOOK = {
     BOOK_W = BOOK_W, BOOK_H = BOOK_H,
     LEFT_X = LEFT_X, LEFT_W = LEFT_W,
     RIGHT_X = RIGHT_X, RIGHT_W = PROFILE_W,
     TOP = PROFILE_TOP, RIGHT_H = PROFILE_H,
+}
+
+-- Safe reading margins inside the deckled edges, curl and binding. The
+-- left text column leaves room for a scrollbar along its binding side.
+local CONTENT_LEFT = 44
+local CONTENT_TOP, CONTENT_RIGHT_TOP, CONTENT_FOOT = 30, 40, BOOK_H - 32
+local CONTENT = {
+    LEFT_X = CONTENT_LEFT, LEFT_W = LEFT_PAGE - 44 - CONTENT_LEFT,
+    RIGHT_X = RIGHT_X, RIGHT_W = BOOK_W - RIGHT_X - 44,
+    TOP = CONTENT_TOP, RIGHT_TOP = CONTENT_RIGHT_TOP,
+    FOOT = CONTENT_FOOT, RIGHT_H = CONTENT_FOOT - CONTENT_RIGHT_TOP,
 }
 
 -- What the journal's files share (UI/Journal/People.lua,
@@ -62,6 +73,7 @@ local BOOK = {
 local J = {}
 ns.UI.Journal = J
 J.BOOK = BOOK
+J.CONTENT = CONTENT
 
 -- The heading of one of the journal's pages, on the left page, and the
 -- count to its right ("3 in the diary", "2 days"). Returns the count, for
@@ -69,11 +81,11 @@ J.BOOK = BOOK
 -- after a ribbon turn: UI/Journal/Pad.lua).
 function J.PageHeading(book, text)
     local title = Style.Text(book, FONT.page)
-    title:SetPoint("TOPLEFT", LEFT_X, -20)
+    title:SetPoint("TOPLEFT", CONTENT.LEFT_X, -CONTENT.TOP)
     title:SetText(text)
 
     local count = Style.Text(book, FONT.small)
-    count:SetPoint("BOTTOMRIGHT", book, "TOPLEFT", LEFT_X + LEFT_W, -36)
+    count:SetPoint("BOTTOMRIGHT", book, "TOPLEFT", CONTENT.LEFT_X + CONTENT.LEFT_W, -CONTENT.TOP - 16)
     count:SetJustifyH("RIGHT")
     return count, title
 end
@@ -153,7 +165,7 @@ function J.PencilDays()
     return ns.Plural(ns.BufferDays(), ns.L["%d day|%d days##plural"])
 end
 
-local RIBBON_W, RIBBON_GAP = 22, 8
+local TAB_MAX_WIDTH = 138
 
 -- The book grows with the diary: a page for each of its own (the ribbon
 -- pages) and
@@ -228,35 +240,63 @@ local function ShowView()
     -- page: either goes once its page is turned away from
     -- (UI/Windows/Intro/Tour.lua).
     ns.UI.Tour.Turned()
+    ns.Fire("SD_MEMORABLE_JOURNAL_TURNED", J.view)
     -- The pad's scopes follow the page (UI/Pad/Catcher.lua).
     ns.UI.Pad.Refresh()
 end
 
 local function Build()
-    -- The cover is the frame: no dialog border, no title bar.
-    local panel = ns.UI.Chrome.Panel("SocialDiaryJournalFrame", WIDTH, HEIGHT, nil, { bare = true, closeOutset = 8 })
+    local panel = ns.UI.Chrome.Panel("SocialDiaryJournalFrame", WIDTH, HEIGHT, nil, { bare = true, closeOutset = -4 })
+    Style.JournalClose(panel.close)
     -- Below the entry dialog, which opens on top of it from the Edit button.
     panel:SetFrameStrata("HIGH")
     -- As large as the player chose (Settings > Interface, UI/Kit/Scale.lua).
     ns.UI.Scale.Register(panel, WIDTH, HEIGHT)
-    Style.Cover(panel, COVER, COVER + LEFT_PAGE)
+    Style.Cover(panel, COVER, COVER_TOP)
+
+    -- UnitLevel can lag behind PLAYER_LEVEL_UP by a sample. Keep using the
+    -- event's level until the unit reading reaches it.
+    local pendingLevel
+    function panel:RefreshBackingBoard(earned)
+        earned = ns.Plain(earned)
+        if type(earned) == "number" and earned >= 1 then
+            pendingLevel = math.max(pendingLevel or 0, earned)
+        end
+        local level = UnitLevel and ns.Plain(UnitLevel("player"))
+        if type(level) ~= "number" or not (level >= 1) then level = nil end
+        if pendingLevel then
+            if level and level >= pendingLevel then pendingLevel = nil else level = pendingLevel end
+        end
+        local faction = UnitFactionGroup and ns.Plain((UnitFactionGroup("player")))
+        self:SetBackingBoard(faction, level)
+    end
+    panel:RefreshBackingBoard()
+    ns.On("PLAYER_LEVEL_UP", function(_, level) panel:RefreshBackingBoard(level) end)
+    ns.On("PLAYER_ENTERING_WORLD", function() panel:RefreshBackingBoard() end)
+    ns.On("UNIT_FACTION", function(_, unit)
+        if ns.Plain(unit) == "player" then panel:RefreshBackingBoard() end
+    end)
 
     panel.book = Style.Book(panel, LEFT_PAGE, BOOK_W, BOOK_H)
-    panel.book:SetPoint("TOPLEFT", COVER, -COVER)
+    panel.book:SetPoint("TOPLEFT", COVER, -COVER_TOP)
     panel.book:SetPoint("BOTTOMRIGHT", -COVER, COVER)
+    local atmosphere = Style.JournalAtmosphere(panel.book, BOOK_H, COVER, COVER_TOP)
+    panel:HookScript("OnShow", function() atmosphere:Open() end)
     -- Closing the book ends writing mode; what was typed is kept. The
     -- introduction's sheet, or its example, goes with it.
     panel:HookScript("OnHide", function()
+        atmosphere:Close()
         J.EndEdit()
         ns.UI.Tour.Closed()
         -- A glimpse is the open page's, not the book's: a book opened
         -- again opens as it would have before.
-        J.glimpse = nil
+        J.glimpse, J.meeting = nil, nil
     end)
 
     ns.On("SD_PAPER_CHANGED", function()
         panel.book:ApplyPaper()
         panel.book:ApplyGrain()
+        atmosphere:ApplyGrain()
     end)
 
     -- One container per page of the journal, each covering the whole book,
@@ -274,20 +314,21 @@ local function Build()
         spec.build(panel.views[spec.key], panel)
     end
 
-    -- The ribbons, left to right in the pages' order, on the left page: they
-    -- turn the journal's main pages, while the right page's index tabs
-    -- belong to whatever page is open. Mirrors where the ornamental one
-    -- hung on the right.
+    -- The tabs follow the same section order as a controller page turn.
     panel.ribbons = {}
-    local x = 112 - RIBBON_W
-    for _, r in ipairs(J.Ribbons()) do
-        -- A ribbon pulled turns the book to its page, with the sound of it:
-        -- from under the introduction's sheet too, which puts it away.
-        panel.ribbons[r.key] = Style.BookRibbon(panel.book, x, RIBBON_W, COVER, r.colour, r.label, function()
+    local ribbons = J.Ribbons()
+    local gaps = (#ribbons - 1) * TAB_GAP
+    local width = math.min(TAB_MAX_WIDTH, math.floor((WIDTH - 120 - gaps) / #ribbons))
+    local x = (WIDTH - #ribbons * width - gaps) / 2
+    for i, r in ipairs(ribbons) do
+        local tab = Style.JournalTab(panel, width, TAB_HEIGHT, r, i % 2 == 0, function()
             if J.view ~= r.key then Style.PlaySound("pageTurn") end
             ns.UI.SetJournalView(r.key)
         end)
-        x = x + RIBBON_W + RIBBON_GAP
+        tab:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -TAB_TOP)
+        atmosphere:RegisterSnowTab(tab, i)
+        panel.ribbons[r.key] = tab
+        x = x + width + TAB_GAP
     end
 
     -- Built: for what hangs on the book's chrome from a file of its own.
@@ -304,7 +345,7 @@ end
 function J.Edit(guid, focusNote)
     if not J.journal or not J.journal:IsShown() then return false end
     J.selected = ns.SafeGUID(guid)
-    J.glimpse = nil
+    J.glimpse, J.meeting = nil, nil
     J.editing = true
     J.view = "people"
     ShowView()
@@ -339,6 +380,7 @@ end
 -- page (the glimpse put away), their glimpse (nobody selected), or nobody.
 -- Returns which.
 local function Choose(guid)
+    J.meeting = nil
     local route = J.Route(guid)
     guid = ns.SafeGUID(guid)
     if route == "page" then
@@ -353,9 +395,10 @@ end
 
 -- Opens `guid` on the People page's right page: their page, or their
 -- glimpse, or nobody (returns "page", "glimpse" or nil).
-function ns.UI.SelectPerson(guid)
+function ns.UI.SelectPerson(guid, match)
     if J.editing then J.EndEdit() end
     local route = Choose(guid)
+    if route and match and match.row then J.meeting = match end
     if not J.journal then return route end
     TurnStack()
     J.journal.people:Refresh()
@@ -369,7 +412,8 @@ function ns.UI.SetJournalView(key)
     if not J.Page(key) then return end
     if key ~= "people" and J.editing then J.EndEdit() end
     -- A glimpse is put away with its page.
-    if key ~= "people" then J.glimpse = nil end
+    if key ~= "people" then J.glimpse, J.meeting = nil, nil end
+    if key ~= "journey" then J.matchStoryReturn = nil end
     J.view = key
     if not J.journal then return end
     ShowView()
@@ -422,12 +466,44 @@ function ns.UI.RefreshTimeline()
     J.RefreshTimelineList()
 end
 
+-- A repair can invalidate several sources. Refresh the current reading
+-- once after the transaction, using the normal position-preserving path.
+local repairQueued, erasedSelection
+ns.On("SD_DIARY_VIEW_INVALIDATED", function(_, owner, ref, guid)
+    if not (ns.UI.JournalShowing("people") or ns.UI.JournalShowing("journey")) then return end
+    local selected = J.selected or J.glimpse
+    if selected and ((not owner and not ref and not guid) or guid == selected) then
+        erasedSelection = selected
+    end
+    if repairQueued then return end
+    local book = ns.db
+    repairQueued = true
+    ns.After(0, function()
+        local erased = erasedSelection
+        erasedSelection = nil
+        repairQueued = nil
+        if ns.db ~= book then return end
+        if ns.UI.JournalShowing("people") then
+            if erased and erased == (J.selected or J.glimpse) then
+                J.editing = false
+                Choose(nil)
+                ns.UI.RefreshJournal()
+            else
+                ns.UI.RefreshTimeline()
+            end
+        elseif ns.UI.JournalShowing("journey") then
+            ns.UI.RefreshJourneyPage(false)
+        end
+    end)
+end)
+
 -- Opened on nobody in particular before the introduction has been seen
 -- (PRV-4), it opens on Your Diary with the introduction's sheet laid on it
 -- (UI/Windows/Intro/Tour.lua); after, on whichever page was open last, Your
 -- Diary to begin with (JRN-16). Opened on someone, it opens on them, and
 -- the parcel keeps offering the introduction until it has been seen.
-function ns.UI.ShowJournal(guid)
+function ns.UI.ShowJournal(guid, view)
+    if ns.DiaryUnavailable() then return end
     J.journal = J.journal or Build()
     -- A book opened afresh is leafed through from the start again, and
     -- counts as an opening for the hints (Core/Hints.lua).
@@ -440,6 +516,12 @@ function ns.UI.ShowJournal(guid)
         -- Their page, or their glimpse (SelectPerson's routing).
         Choose(guid)
         J.view = "people"
+    elseif view and J.Page(view) then
+        if view ~= "people" then
+            J.EndEdit()
+            J.glimpse, J.meeting = nil, nil
+        end
+        J.view = view
     elseif not ns.Setting("introSeen") then
         J.view = "journey"
         unseen = true
@@ -447,7 +529,9 @@ function ns.UI.ShowJournal(guid)
 
     -- Shown before the page is chosen: the Recently nearby page only
     -- refreshes into an open book.
+    J.journal:RefreshBackingBoard()
     J.journal:Show()
+    if J.journal:IsVisible() then J.journal.book.atmosphere:Open() end
     J.journal:Raise()
     ShowView()
 

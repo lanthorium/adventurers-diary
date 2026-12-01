@@ -180,34 +180,6 @@ function Pad.Aside(owner, on)
     Pad.Refresh()
 end
 
--- (Unused since 8 Nov 2026: Forever's Gamepad UI did not drive such a
--- menu in the client, so the pad opens its own instead, Pad.Menu in
--- UI/Pad/Menu.lua. Kept for anything that must still open Blizzard's.)
--- A Blizzard menu (MenuUtil's context menu: the People page's sort and
--- filter, the map sheet's "Show map") opened by an A press: the pad steps
--- aside while it is open, so Forever's Gamepad UI (or the Escape stand-in)
--- has it, and comes back as it closes. Blizzard's menu manager is only
--- read, never called into otherwise (the plan's override rule); without it
--- (an older client, the tests' mock) nothing steps aside.
-local function MenuOpen()
-    local menu = _G.Menu
-    local manager = menu and menu.GetManager and menu.GetManager()
-    return manager ~= nil and manager.GetOpenMenu ~= nil and manager:GetOpenMenu() ~= nil
-end
-local menuWatch
-function Pad.MenuAside()
-    if not MenuOpen() then return false end
-    menuWatch = menuWatch or CreateFrame("Frame")
-    Pad.menuWatch = menuWatch   -- (for the tests)
-    menuWatch:SetScript("OnUpdate", function(self)
-        if MenuOpen() then return end
-        self:SetScript("OnUpdate", nil)
-        Pad.Aside("menu", nil)
-    end)
-    Pad.Aside("menu", true)
-    return true
-end
-
 -- A window outside the book that the player opened, or that opened from
 -- their action (the Remember key, a menu's line, /sd pick, a pick in the
 -- picker): it may take the pad while it is shown, and gives it back the

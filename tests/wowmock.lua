@@ -156,12 +156,12 @@ local NOOPS = {
     "SetMultiLine", "SetAutoFocus", "SetMaxLetters", "SetCursorPosition",
     "HighlightText", "Insert",
     "LockHighlight", "UnlockHighlight", "Disable", "Enable", "SetAlpha",
-    "RegisterForClicks", "SetNormalTexture", "SetHighlightTexture",
-    "SetWordWrap", "SetMaxLines", "EnableMouseWheel",
+    "RegisterForClicks", "SetNormalTexture", "SetPushedTexture", "SetDisabledTexture", "SetHighlightTexture",
+    "SetWordWrap", "SetNonSpaceWrap", "SetRoundLayoutToNearestPixel", "SetMaxLines", "EnableMouseWheel",
     "SetOrientation", "SetValueStep", "SetObeyStepOnDrag", "SetThumbTexture",
     "SetNumeric", "SetSpacing", "SetClipsChildren", "SetBlendMode", "SetScale",
     "SetShadowOffset", "SetShadowColor", "SetGradient", "SetDesaturated",
-    "SetAtlas", "AddMaskTexture", "SetRotation", "SetHitRectInsets",
+    "SetAtlas", "AddMaskTexture", "RemoveMaskTexture", "SetRotation", "SetHitRectInsets",
     "SetFixedFrameStrata", "SetFixedFrameLevel", "SetSnapToPixelGrid", "SetTexelSnappingBias", "SetVertexOffset",
     "SetPassThroughButtons", "EnableKeyboard", "SetPropagateKeyboardInput", "SetHyperlinksEnabled", "SetFixedFrameStrata",
 }
@@ -210,6 +210,28 @@ local function NewWidget(frameType, name, parent, template)
     for i = 1, #NOOPS do
         w[NOOPS[i]] = RECORDERS[NOOPS[i]]
     end
+    function w:SetTexture(file, ...)
+        RECORDERS.SetTexture(self, file, ...)
+        if M.loadedTextures[file] then return true end
+    end
+    function w:GetTexture()
+        local texture = rec.calls.SetTexture
+        return texture and texture[1]
+    end
+    function w:SetBlockingLoadsRequested(blocking) self.blockingTextureLoads = blocking end
+    function w:AddMaskTexture(mask)
+        RECORDERS.AddMaskTexture(self, mask)
+        rec.masks = rec.masks or {}
+        rec.masks[#rec.masks + 1] = mask
+    end
+    function w:RemoveMaskTexture(mask)
+        RECORDERS.RemoveMaskTexture(self, mask)
+        for i, applied in ipairs(rec.masks or {}) do
+            if applied == mask then table.remove(rec.masks, i); return end
+        end
+    end
+    function w:GetMaskTexture(index) return rec.masks and rec.masks[index] end
+    function w:GetNumMaskTextures() return rec.masks and #rec.masks or 0 end
 
     -- Anchors as the client keeps them: one per point, replaced by the same
     -- point again, all dropped by ClearAllPoints. SetAllPoints is two.
@@ -422,10 +444,15 @@ local function NewWidget(frameType, name, parent, template)
     w.width = 0
     function w:GetWidth() return self.width end
     function w:SetWidth(value) self.width, rec.width = value, value end
-    function w:SetHeight(value) rec.height = value end
-    function w:SetSize(width, height) self.width, rec.width, rec.height = width, width, height end
+    function w:SetHeight(value) self.height, rec.height = value, value end
+    function w:SetSize(width, height)
+        self.width, self.height, rec.width, rec.height = width, height, width, height
+    end
 
     function w:RegisterEvent(event)
+        if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid(event) == false then
+            error('Attempt to register unknown event "' .. event .. '"', 2)
+        end
         self.events[event] = true
         M.registered[event] = true
     end
@@ -468,12 +495,15 @@ local function NewWidget(frameType, name, parent, template)
     if frameType == "PlayerModel" then
         function w:SetCreature(npcID)
             M.models = (M.models or 0) + 1
-            self.display, self.loading = M.creatureDisplays[npcID] or 0, true
+            self.nextCreatureDisplay, self.loading = M.creatureDisplays[npcID] or 0, true
         end
         function w:GetDisplayInfo()
             if self.loading then
                 self.loading = false
-                return 0
+                return self.display or 0
+            end
+            if self.nextCreatureDisplay then
+                self.display, self.nextCreatureDisplay = self.nextCreatureDisplay, nil
             end
             return self.display or 0
         end
@@ -493,14 +523,16 @@ local function NewWidget(frameType, name, parent, template)
                 if fn then return fn(self, ...) end
             end
         end
-        Record("SetDisplayInfo", function(self, display) self.display, self.loading = display, false end)
+        Record("ClearModel", function(self) self.display, self.loading, self.nextCreatureDisplay = nil, false, nil end)
+        Record("SetDisplayInfo", function(self, display)
+            self.display, self.loading, self.nextCreatureDisplay = display, false, nil
+        end)
         Record("GetModelFileID", function(self)
             if not self.display or self.display == 0 or (M.blankDisplays or {})[self.display] then return 0 end
             return 100000 + self.display
         end)
         for _, method in ipairs({ "SetFogColor", "SetFogNear", "SetFogFar", "SetFacing", "SetPortraitZoom",
-            "SetCamDistanceScale", "SetViewTranslation", "FreezeAnimation", "SetAnimation", "SetPaused", "SetLight",
-            "ClearModel" }) do
+            "SetCamDistanceScale", "SetViewTranslation", "FreezeAnimation", "SetAnimation", "SetPaused", "SetLight" }) do
             Record(method)
         end
         Record("HasAnimation", function(_, id) return id == 0 end)
@@ -574,6 +606,7 @@ _G.PlaySound = function(id, channel) M.sounds[#M.sounds + 1] = { id, channel } e
 
 -- Every art path exists, unless a test says otherwise.
 M.missingFiles = {}
+M.loadedTextures = {}
 _G.GetFileIDFromPath = function(path)
     if M.missingFiles[path] then return nil end
     return 1
@@ -632,6 +665,7 @@ _G.C_AddOns = {
 }
 
 _G.GetServerTime = function() return M.now end
+_G.GetTime = function() return M.monotonic or M.now end
 _G.GetBuildInfo = function() return "1.60.1", "69893", "Sep 17 2026", 16001 end
 _G.GetLocale = function() return "enUS" end
 _G.GetRealmName = function() return M.realm end
@@ -1229,7 +1263,7 @@ _G.ClearCursor = function() M.cursor = nil end
 
 -- REU-4. M.UnitTooltip(guid) runs every registered unit post-call against a
 -- fresh tooltip and returns the lines added.
-_G.Enum = { TooltipDataType = { Unit = 2 } }
+_G.Enum = { TooltipDataType = { Item = 0, Unit = 2 } }
 M.tooltipCalls = {}
 _G.TooltipDataProcessor = {
     AddTooltipPostCall = function(kind, fn)
@@ -1292,7 +1326,7 @@ end
 
 -- Loads the addon exactly as the TOC does: one shared namespace, in order.
 -- The TOC's SavedVariables are noted, so Reset can take them away again.
-function M.LoadAddon(root)
+function M.LoadAddon(root, graphOnly)
     local ns = {}
     for line in io.lines(root .. "/social_diary.toc") do
         local saved = line:match("^##%s*SavedVariables[%w]*:%s*(.-)%s*$")
@@ -1308,6 +1342,28 @@ function M.LoadAddon(root)
             assert(chunk, err)
             chunk("social_diary", ns)
         end
+    end
+    if graphOnly then return ns end
+    -- Older fixture helpers set up graphs through ns.db. Keep those writes
+    -- pointed at the new store without exposing the old layout in the addon.
+    local InitDB = ns.InitDB
+    function ns.InitDB()
+        local db = InitDB()
+        local view = getmetatable(db)
+        local book = view.__index
+        local history = ns.history
+        if not history then return db end
+        local function HistoryField(key)
+            return ns.HistoryStore.Home(book, key) ~= nil
+        end
+        view.__index = function(_, key)
+            if HistoryField(key) then return history[key] end
+            return book[key]
+        end
+        view.__newindex = function(_, key, value)
+            if HistoryField(key) then history[key] = value else book[key] = value end
+        end
+        return db
     end
     return ns
 end
@@ -1340,7 +1396,23 @@ for key, value in pairs(M) do
     end
 end
 
+-- Every global as the mock left it. A test file that stubs a client
+-- function (hooksecurefunc, BuybackItem, ...) or an addon that sets its own
+-- (SocialDiary_*, SLASH_*, BINDING_*) leaves it behind; Reset takes it all
+-- back. Without that, one file's leftover hooksecurefunc stub made every
+-- later load wrap BuybackItem once more, each wrapper holding a whole copy
+-- of the addon: ~100 MB a file, ~10 GB a run.
+local pristine = {}
+for key, value in pairs(_G) do pristine[key] = value end
+
 function M.Reset()
+    for key in pairs(_G) do
+        if pristine[key] == nil then _G[key] = nil end
+    end
+    for key, value in pairs(pristine) do
+        if rawget(_G, key) ~= value then _G[key] = value end
+    end
+
     for i = 1, #named do _G[named[i]] = nil end
     wipe(named)
     for i = 1, #M.savedVariables do _G[M.savedVariables[i]] = nil end

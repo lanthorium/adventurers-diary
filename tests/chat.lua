@@ -17,11 +17,14 @@ Whisper("CHAT_MSG_WHISPER", "thanks for the help!", "Bram Redfen", 663, GUID)
 local row = Latest(GUID, "whisper_in")
 Check(row, "an incoming whisper was not recorded")
 Eq(row.excerpt, "thanks for the help!", "whisper text not stored")
+Eq(row.directContact, "in", "an incoming whisper is a directed contact")
+Eq(row.me, F.SELF.guid, "the contact keeps the observing character")
 Eq(ns.Recent.Get("whisper"), GUID, "last whisperer not remembered (DIA-3)")
 Eq(ns.Characters.FullName(GUID), "Bram Redfen", "the sender was not identified")
 
 Whisper("CHAT_MSG_WHISPER_INFORM", "any time", "Bram Redfen", 664, GUID)
 Eq(Latest(GUID, "whisper_out").excerpt, "any time", "outgoing whisper not stored")
+Eq(Latest(GUID, "whisper_out").directContact, "out", "the sent whisper is a separate directed receipt")
 
 -- INT-4: under chat lockdown text, sender and guid are all secret. Nothing is
 -- stored, but lineID stays plain and the line is counted.
@@ -40,6 +43,7 @@ Eq(ns.Interactions.For(F.GARRICK.guid), nil, "a stranger's /say was stored")
 Whisper("CHAT_MSG_SAY", "on my way", "Bram Redfen", 672, GUID)
 Eq(Latest(GUID, "say").excerpt, "on my way",
     "/say from a known character was dropped")
+Eq(Latest(GUID, "say").directContact, nil, "heard chat is not a directed contact")
 
 --------------------------------------------------------------------------
 Section("party chat")
@@ -64,3 +68,19 @@ Eq(ns.Interactions.For(F.SELF.guid), nil, "the user's own party line was stored"
 local restricted = ns._test.RestrictedChatCount()
 Whisper("CHAT_MSG_PARTY", mock.secret("hidden"), mock.secret("Numa"), 684, mock.secret(FRIEND))
 Eq(ns._test.RestrictedChatCount(), restricted + 1, "a restricted party line was not counted")
+
+Section("direct contact observes the existing privacy choices")
+ns.SetSetting("storeChat", false)
+Whisper("CHAT_MSG_WHISPER", "do not store this", "Bram Redfen", 685, GUID)
+Eq(Latest(GUID, "whisper_in").excerpt, nil, "disabling excerpts still applies to a directly observed whisper")
+Eq(Latest(GUID, "whisper_in").directContact, "in", "the existing contact metadata does not copy message text")
+Whisper("CHAT_MSG_WHISPER", mock.secret("hidden"), "Bram Redfen", 686, GUID)
+Eq(Latest(GUID, "whisper_in").directContact, nil, "a restricted message cannot attest readable direct contact")
+ns.SetSetting("storeChat", true)
+Whisper("CHAT_MSG_WHISPER", "kept in my diary", "Numa Pompilius", 687, FRIEND)
+mock.now = mock.now + 31 * T.DAY
+ns.Interactions.Prune(mock.now)
+Eq(ns.Interactions.For(GUID), nil, "identified stranger whispers still expire at the existing limit")
+Eq(Latest(FRIEND, "whisper_in").directContact, "in", "a kept person retains their direct contact")
+ns.Characters.Forget(FRIEND)
+Eq(ns.Interactions.For(FRIEND), nil, "forget erases the contact, including any excerpt")

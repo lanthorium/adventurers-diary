@@ -22,7 +22,7 @@ mock.trade = {
 -- As a trade is stored, it is told (SD_TRADE_COMPLETED, Core/Events.lua):
 -- who it was with, and what was received, as the row keeps it.
 local told = {}
-ns.On("SD_TRADE_COMPLETED", function(_, guid, received) told[#told + 1] = { guid = guid, received = received } end)
+ns.On("SD_TRADE_COMPLETED", function(_, guid, received, row) told[#told + 1] = { guid = guid, received = received, row = row } end)
 
 mock.fire("TRADE_SHOW")
 Check(Pending(), "trade snapshot not opened")
@@ -47,6 +47,14 @@ Eq(Pending(), nil, "snapshot not cleared after committing")
 Eq(#told, 1, "the completed trade was not told")
 Eq(told[1] and told[1].guid, GUID, "who the trade told of was with")
 Check(told[1] and told[1].received == row.context.received, "what the trade told of is not what its row received")
+Eq(told[1].row, row, "a confirmed trade did not supply its retained row")
+local firstId = row.context.tradeId
+local givenRef = ns.History.TradeLineRef(row, "given", 1)
+local receivedRef = ns.History.TradeLineRef(row, "received", 1)
+Check(givenRef and receivedRef and givenRef ~= receivedRef, "the same original slot has separate line identities by direction")
+Eq(ns.History.Resolve(ns.ownGUID, givenRef).record, row.context.given[1], "the outgoing reference binds its original receipt leg")
+Eq(ns.History.RefFor(ns.ownGUID, row.context.received[1]), receivedRef, "the incoming receipt leg binds by exact reference")
+Eq(ns.History.Resolve(F.STRANGER.guid, givenRef), nil, "an exact receipt leg does not reveal another owner's history")
 
 -- Completing a trade empties its slots, and those change events can arrive
 -- before the confirmation: the contents as accepted are what is stored.
@@ -60,6 +68,7 @@ mock.fire("TRADE_TARGET_ITEM_CHANGED", 1)
 mock.fire("TRADE_MONEY_CHANGED")
 mock.fire("UI_INFO_MESSAGE", 251)
 row = Latest(GUID, "trade")
+Check(type(firstId) == "number" and row.context.tradeId > firstId, "same-second trades reused a receipt identifier")
 Check(row.context.given and row.context.given[1].count == 3, "the emptied window overwrote what was given")
 Eq(row.context.moneyReceived, 1234, "the emptied window overwrote the money")
 
@@ -102,3 +111,43 @@ Check(Pending(), "snapshot dropped on TRADE_CLOSED, before the verdict")
 mock.RunTimers()
 Eq(Pending(), nil, "stale snapshot never expired")
 Eq(ns.Interactions.Count(GUID), 3, "an abandoned trade was stored")
+
+Section("the same confirmed receipt can be read in the owner's outing")
+mock.now = mock.now + 60
+mock.trade = { given = { { name = "Tin Bar", link = "|Hitem:3576|h[Tin Bar]|h", count = 2 } },
+    received = { { name = "Trail Staff", link = "|cff1eff00|Hitem:90015|h[Trail Staff]|h|r", count = 1 } } }
+mock.fire("TRADE_SHOW")
+mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+mock.fire("UI_INFO_MESSAGE", 251)
+local own = ns.ownGUID
+local journey = ns.Journey.For(own) or {}
+local recap = ns.JourneyRecap
+local context = recap.Context(own, mock.now + 1)
+local function Read(ctx)
+    local entry = recap.Gather(journey, mock.now, mock.now + 1, ctx)
+    return table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
+end
+local partner = ns.Characters.FullName(GUID)
+Check(Read(context):find("I received Trail Staff from " .. partner .. " in exchange for 2 × Tin Bar.", 1, true),
+    "both sides of the confirmed exchange and its partner are named")
+Check(not Read(recap.Context("Player-1-ALT", mock.now + 1)):find("Trail Staff", 1, true),
+    "another character's outing cannot inherit the exchange")
+
+local rare = ns.Interactions.Add(GUID, "trade", { time = mock.now, context = { tradeId = 9876,
+    given = { { link = "|cff0070dd|Hitem:90016|h[Starfire Wand]|h|r", count = 1 } },
+} })
+local read = recap.Gather(journey, mock.now, mock.now + 1, recap.Context(own, mock.now + 1))
+local plan = ns.UI.JourneyText.PlanOuting(read, journey)
+local exchange = plan.episodes[read]
+Check(exchange and exchange.id == "trade:9876" and exchange.records[1] == rare,
+    "the rare exchange leads with the actual receipt")
+Eq(exchange.text, "I gave Starfire Wand to " .. partner .. ".", "an outgoing receipt names who received the gift")
+local _, outgoing = ns.UI.DescribeItem({ kind = "row", row = rare, time = rare.time }, GUID)
+Eq(outgoing, "You gave " .. rare.context.given[1].link, "the People timeline also credits the giver")
+local gift = ns.Interactions.Add(GUID, "trade", { time = mock.now + 1, context = { tradeId = 9877,
+    received = { { link = "|cff0070dd|Hitem:90017|h[Ancient Wand]|h|r", count = 1 } },
+} })
+local _, incoming = ns.UI.DescribeItem({ kind = "row", row = gift, time = gift.time }, GUID)
+Eq(incoming, "You received " .. gift.context.received[1].link, "a gift to the reader credits their part of the receipt")
+ns.Characters.Forget(GUID)
+Check(not Read(context):find("Trail Staff", 1, true), "erasing a receipt also removes its derived outing line")

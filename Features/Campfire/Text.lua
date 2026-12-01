@@ -15,6 +15,34 @@ local L, Fmt = ns.L, ns.Fmt
 -- plate has. Not to be reworded.
 Campfire.WORDS = L["sat by a campfire"]
 
+local function Rest(fire)
+    local zone = fire.zone or MapName(fire.mapID)
+    local sub = fire.subZone and fire.subZone ~= "" and fire.subZone ~= zone and fire.subZone
+    local place = sub or zone
+    if not place or place == "" then return end
+    local where = ns.ZoneIn(not sub and fire.mapID or nil, Text.Written(place), sub and "at" or "in")
+    return Fmt(L["I rested by a campfire %s.##zone"], where)
+end
+
+local function RestClaim(fire, words)
+    return Text.Narrative.Claim("campfire.rested", "rest-at-recorded-place", fire.t, words,
+        { { record = fire, fields = { "t", "mapID", "subZone", "zone" } } }, { map = fire.mapID, subzone = fire.subZone })
+end
+
+Text.RegisterLines("campfire", { at = 81, outing = false, lines = function(e)
+    for _, fire in ipairs(e.campfires or {}) do
+        local line = Rest(fire)
+        if line then return line, nil, { RestClaim(fire, line) } end
+    end
+end, episodes = Text.RecordEpisodes("campfires", 12, function(fire, entry)
+    local words = Rest(fire)
+    local title = L["A campfire"]
+    local titleClaim = Text.Narrative.Claim("campfire.rested", "recorded-campfire-caption", fire.t, title,
+        { { record = fire, fields = { "$domain", "t" } } })
+    return { text = words, title = title, titleClaims = { titleClaim },
+        automatic = entry.kind == "day", interlude = true, claims = { RestClaim(fire, words) } }
+end) })
+
 -- The subzone a plate's campfires (records { t, subZone, ... }) all share,
 -- or nil where they differ, where one has none, or where it is only the
 -- zone's own name (`zone`).

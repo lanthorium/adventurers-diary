@@ -6,7 +6,7 @@
 -- in the item's ink part way, as the pouch of a first found is. A gift
 -- from someone in the diary is that person's moment as well (`join`): kept
 -- with their marks (plate.where, plate.people), so it joins their margin
--- note ("gave you a new cloak", Text.lua's Upgrades.PERSON) and its leader
+-- note ("traded you a new cloak", Text.lua's Upgrades.PERSON) and its leader
 -- may come here.
 --
 -- At its foot the two moments are registered (Kind.lua's
@@ -106,6 +106,7 @@ ns.UI.JourneyPlate.RegisterMark("upgrade", {
         return title, { line }
     end,
     tips = function(list, now) return Upgrades.Tips(list, now) end,
+    action = Upgrades.Story.Action,
     keep = "upgradeMarks", chosen = "upgrade",
     choose = function(marks)
         local mark = marks[1]
@@ -130,6 +131,7 @@ ns.UI.JourneyPlate.RegisterMark("piece", {
         return title, { line }
     end,
     tips = function(list, now) return Upgrades.Tips(list, now) end,
+    action = Upgrades.Story.Action,
     keep = "pieceMarks", chosen = "pieces",
     choose = function(marks)
         local chosen

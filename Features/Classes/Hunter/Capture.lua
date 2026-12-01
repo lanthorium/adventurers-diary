@@ -13,16 +13,16 @@
 -- tells a new pet from an old one.
 --
 -- The client names a new pet "Unknown" first and its family a moment
--- later, so the pet is read Hunter.SETTLE after it came. A rename fires
--- nothing the diary hears; the new name is read at the pet's next summon
--- (Hunter.Named, Kind.lua).
+-- later, so the pet is read Hunter.SETTLE after it came. A later name is
+-- used only while the exact observed pet token can still link to the tame.
 --
 -- Listening is kept small. A character who is not a hunter registers
 -- nothing: the question is asked on SD_WORLD_SETTLED (Core/Events.lua), and
--- the events are taken on or off by the answer. A hunter hears two:
+-- the events are taken on or off by the answer. A hunter hears
 -- UNIT_SPELLCAST_SENT, which the client fires for the player's own casts
 -- only (never for others in view, as the cast's SUCCEEDED does), and
 -- UNIT_PET, read for "player" alone (it fires for the party's pets too).
+-- A failure or interruption can cancel only the matching cast.
 -- No UNIT_NAME_UPDATE, which fires for every unit in view.
 --
 -- Event order. This file is in the TOC's features block, before Capture/:
@@ -58,10 +58,17 @@ local function Number(value)
     return type(value) == "number" and value or nil
 end
 
--- The tame being cast: { t, npcID (the target's, nil where unread), beast }.
+-- The tame being cast, with its own cast and a readable matching target.
 local armed
 -- The pet read last, by its GUID, so UNIT_PET's pair is one reading.
 local lastGUID
+local provenGUID, provenTame
+local readEpoch = 0
+
+local function Reset()
+    armed, lastGUID, provenGUID, provenTame = nil, nil, nil, nil
+    readEpoch = readEpoch + 1
+end
 
 -- The pet as it is now, Hunter.SETTLE after it came; `tame` its cast.
 local function Read(guid, tame)
@@ -77,25 +84,34 @@ local function Read(guid, tame)
             beast = tame.beast or ns.CreatureNames.Of(j, npcID), family = family,
             petLevel = Number(UnitLevel("pet")), name = given })
         if rec then
+            provenGUID, provenTame = guid, rec
             ns.Debug("tame: %s (%s), %d in the hour", tostring(rec.beast), tostring(rec.family), rec.n)
             -- Its portrait, from the creature's id (Deaths' reader, at call
             -- time and guarded: folder.md's core helpers).
             if ns.Deaths and ns.Deaths.LookUp then ns.Deaths.LookUp(rec) end
         end
-    else
-        Hunter.Named(j, npcID, name, family)
+    elseif guid == provenGUID and provenTame then
+        Hunter.Named(j, provenTame, npcID, name, family)
     end
 end
 
-local function OnSent(_, unit, target, _, spellID)
+local function OnSent(_, unit, target, cast, spellID)
     if ns.Plain(unit) ~= "player" then return end
     spellID = ns.Plain(spellID)
-    if Hunter.TAME_BEAST[spellID] then
-        armed = { t = ns.Now(), npcID = ns.NpcID(UnitGUID("target")), beast = Text(target) }
-    else
-        -- Any other cast (Call Pet among them) after a tame cut short.
-        armed = nil
+    -- Any other cast, including Call Pet, clears the watch. A different
+    -- current target or a restricted identity cannot place this tame.
+    armed = nil
+    if not Hunter.TAME_BEAST[spellID] then return end
+    local npcID, beast = ns.NpcID(UnitGUID("target")), Text(target)
+    cast = Text(cast)
+    if npcID and beast and cast and beast == Text(UnitName("target")) then
+        armed = { t = ns.Now(), npcID = npcID, beast = beast, cast = cast }
     end
+end
+
+local function Cancelled(_, unit, cast, spellID)
+    if armed and ns.Plain(unit) == "player" and armed.cast == ns.Plain(cast)
+        and Hunter.TAME_BEAST[ns.Plain(spellID)] then armed = nil end
 end
 
 local function OnPet(_, unit)
@@ -106,14 +122,17 @@ local function OnPet(_, unit)
         lastGUID = nil
         return
     end
-    if guid == lastGUID then return end
+    if guid == lastGUID and (guid ~= provenGUID or not provenTame or provenTame.name) then return end
     lastGUID = guid
     local tame
-    if armed and ns.Now() - armed.t <= Hunter.ARMED and (armed.npcID == nil or armed.npcID == npcID) then
-        tame, armed = armed, nil
-        tame.t = ns.Now()
+    local now = ns.Now()
+    if armed and now >= armed.t and now - armed.t <= Hunter.ARMED and armed.npcID == npcID then
+        tame, armed.t = armed, now
+        provenGUID, provenTame = nil, nil
     end
-    C_Timer.After(Hunter.SETTLE, function() Read(guid, tame) end)
+    armed = nil
+    local epoch = readEpoch
+    ns.After(Hunter.SETTLE, function() if readEpoch == epoch then Read(guid, tame) end end)
 end
 
 local listening = false
@@ -131,21 +150,27 @@ local function Listen()
     listening = want
     if want then
         ns.On("UNIT_SPELLCAST_SENT", OnSent)
+        ns.On("UNIT_SPELLCAST_FAILED", Cancelled)
+        ns.On("UNIT_SPELLCAST_INTERRUPTED", Cancelled)
         ns.On("UNIT_PET", OnPet)
         -- The pet out at login came before the settle: read it now, for a
         -- name given since its last summon.
         OnPet(nil, "player")
     else
         ns.Off("UNIT_SPELLCAST_SENT", OnSent)
+        ns.Off("UNIT_SPELLCAST_FAILED", Cancelled)
+        ns.Off("UNIT_SPELLCAST_INTERRUPTED", Cancelled)
         ns.Off("UNIT_PET", OnPet)
-        armed, lastGUID = nil, nil
+        Reset()
     end
 end
 
 ns.On("SD_WORLD_SETTLED", Listen)
+ns.On("PLAYER_LEAVING_WORLD", Reset)
+ns.On("SD_SETTING_CHANGED", function(_, key) if key == "keepRoute" then Reset() end end)
 
 ns._test = ns._test or {}
 ns._test.Hunter = function()
     return { armed = armed, listening = listening,
-        reset = function() armed, lastGUID = nil, nil end }
+        reset = Reset }
 end

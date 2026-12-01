@@ -1,0 +1,632 @@
+local T = ...
+local mock, F = T.mock, T.F
+local Check, Eq, Section = T.Check, T.Eq, T.Section
+
+_G.LOOT_ITEM_CREATED_SELF = "You create: %s."
+_G.LOOT_ITEM_CREATED_SELF_MULTIPLE = "You create: %sx%d."
+_G.LOOT_ITEM_SELF = "You receive loot: %s."
+_G.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
+local offers, cursor = {}, nil
+for _, slot in ipairs({ 1, 3 }) do
+    _G["TradePlayerItem" .. slot .. "ItemButton"] = { HookScript = function(_, _, fn) offers[slot] = fn end }
+end
+_G.C_Cursor = { GetCursorItem = function() return cursor end }
+_G.ItemLocation = {
+    CreateFromEquipmentSlot = function(_, slot) return mock.equipped[slot] end,
+    CreateFromBagAndSlot = function(_, bag, slot) return mock.bags[bag][slot] end,
+}
+_G.C_Item.GetItemGUID = function(item) return item and item.itemGUID end
+_G.C_Item.GetItemLink = function(item) return item and item.link end
+_G.C_Item.GetItemMaxStackSizeByID = function(id) return (id == 2570 or id == 4496 or id == 4327) and 1 or 20 end
+_G.C_Item.GetItemLinkByGUID = function(guid)
+    for _, item in pairs(mock.equipped) do if item.itemGUID == guid then return item.link end end
+end
+_G.C_Item.GetItemSpell = function(id) return "First Aid", id == 1251 and 746 or nil end
+local recipes = { [3275] = { itemID = 1251, name = "Linen Bandage", skill = "First Aid", id = 129 },
+    [2387] = { itemID = 2570, name = "Linen Cloak", skill = "Tailoring", id = 197 },
+    [6686] = { itemID = 4496, name = "Small Brown Pouch", skill = "Tailoring", id = 197 } }
+_G.C_TradeSkillUI = {
+    GetRecipeInfo = function(id)
+        local rec = recipes[id]
+        return rec and { name = rec.name, learned = true }
+    end,
+    GetRecipeOutputItemData = function(id) return recipes[id] end,
+    GetProfessionInfoByRecipeID = function(id)
+        local rec = recipes[id]
+        return rec and { professionName = rec.skill, professionID = rec.id }
+    end,
+}
+
+local ns = T.Boot()
+mock.fire("PLAYER_ENTERING_WORLD")
+mock.RunTimers()
+local Work, Upgrades = ns.Workmanship, ns.Upgrades
+local j = ns.Journey.Mine()
+local function Count() return #Work.List(j) end
+local function Last() return Work.List(j)[Count()] end
+local function Link(id, name, enchant)
+    return ("|cff1eff00|Hitem:%d:%s:::::::10:::::|h[%s]|h|r"):format(id, enchant or "", name)
+end
+local function Craft(id, link, count, guid, flags)
+    local data = flags or {}
+    data.itemID, data.hyperlink, data.quantity, data.itemGUID = id, link, count, guid
+    mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT", data)
+end
+local function Step(seconds)
+    mock.now = mock.now + seconds
+    mock.RunTimers()
+end
+
+local function OutingEpisode(from, to, work)
+    local outing = { from = from, to = to, workmanship = work or {} }
+    return ns.UI.JourneyText.PlanOuting(outing, j).episodes[outing]
+end
+
+Section("a city's plate says what you did")
+local function Caption(...)
+    local moments = { { kind = "stay", seg = { seconds = 420 } } }
+    for _, work in ipairs({ ... }) do moments[#moments + 1] = { kind = "workmanship", work = work } end
+    return ns.UI.JourneyText.PlateCaption({ mapID = 1457, moments = moments })
+end
+Eq(Caption(), "A short stop, 7 min.", "a stop by itself gives the stay")
+Eq(Work.Words({ kind = "learn", recipeID = 99999 }), "You learned a new recipe.",
+    "an unidentified recipe still has a clear ledger line")
+Eq(Work.Words({ kind = "learn", recipeName = "Enchant Bracer - Minor Health" }),
+    "You learned Enchant Bracer - Minor Health.", "learning an enchant does not claim a crafted product")
+Eq(Caption({ kind = "learn", recipeName = "Linen Bandage" }), "Learned Linen Bandage.",
+    "a learned recipe replaces the generic stop")
+Eq(Caption(
+    { kind = "learn", recipeName = "Copper Tonic" },
+    { kind = "learn", recipeName = "Copper Tonic" },
+    { kind = "craft", name = "Travel Salve" },
+    { kind = "learn", recipeName = "Forest Tonic" },
+    { kind = "learn", recipeName = "Clearwater Tonic" },
+    { kind = "learn", recipeName = "Evening Tonic" }),
+    "Learned Copper Tonic, Forest Tonic and Clearwater Tonic.",
+    "up to three distinct recipes share a caption and other kinds keep their own marks")
+Eq(Caption({ kind = "craft", link = Link(1251, "Linen Bandage") }), "Made Linen Bandage.",
+    "a captured item link names the work")
+Eq(Caption({ kind = "enchant", name = "Linen Cloak" }), "Enchanted Linen Cloak.",
+    "an enchant names the affected item")
+Eq(Caption({ kind = "fish" }, { kind = "fish", name = "Raw Brilliant Smallfish" }),
+    "Caught Raw Brilliant Smallfish.", "a later named action is more informative than an unnamed one")
+
+Section("nearby recipe learnings share one dated paragraph")
+do
+    local from = mock.now
+    local learned = {
+        { kind = "learn", recipeID = 30, name = "Forest Tonic", t = from, mapID = 1455, zone = "Ironforge" },
+        { kind = "learn", recipeID = 31, name = "Copper Tonic", t = from + 15, mapID = 1455, zone = "Ironforge" },
+    }
+    local outing = { kind = "day", at = from, from = from, to = from + 300, workmanship = learned,
+        stops = {}, fights = {}, people = {} }
+    local function Read() return ns.UI.JourneyText.OutingStory(outing, outing.to).lines end
+    local lines = Read()
+    Eq(lines[1], "I learned Forest Tonic and Copper Tonic in Ironforge.", "one action names both observed recipes and their place")
+    Eq(#lines, 1, "the recipes were repeated")
+    learned[3] = { kind = "learn", recipeID = 32, name = "Copper Tonic", t = from + 16, mapID = 1455, zone = "Ironforge" }
+    Eq(Read()[1], lines[1], "distinct recipes sharing a display name repeated the same words")
+    learned[3] = nil
+    learned[2].t = from + 220
+    Eq(#Read(), 2, "an unrelated later learning was folded into the first visit")
+    learned[2].t, learned[2].zone, learned[2].mapID = from + 15, "Stormwind City", 1453
+    lines = Read()
+    Eq(lines[2], "I learned Copper Tonic in Stormwind City.", "two places did not keep their own recipe")
+end
+
+Section("expanded dated details collect every compatible craft batch")
+do
+    local from = mock.now
+    local function CraftRecord(id, quantity, t, quality, guid)
+        return { kind = "craft", name = id == 6371 and "Fire Oil" or "Other Oil",
+            itemID = id, quantity = quantity, t = from + t, quality = quality, itemGUID = guid, diaryRecordID = t }
+    end
+    local first, second, third = CraftRecord(6371, 4, 1), CraftRecord(6371, 9, 5), CraftRecord(6371, 8, 7)
+    local records = { first, CraftRecord(6370, 2, 2), CraftRecord(6371, 3, 3, 1),
+        CraftRecord(6371, 1, 4, nil, "Item-1-0-999"), second, CraftRecord(6370, 7, 6), third }
+    local outing = { kind = "day", at = from, from = from, to = from + 300, workmanship = records,
+        stops = {}, fights = {}, people = {} }
+    local story = ns.UI.JourneyText.OutingStory(outing, outing.to)
+    Eq(table.concat(story.details, "\n"), table.concat({
+        "I made 21 × Fire Oil.",
+        "I made 9 × Other Oil.",
+        "I made 3 × Fire Oil.",
+        "I made Fire Oil.",
+    }, "\n"), "every same-product stack is counted without combining qualities or exact copies")
+    local proof = story.detailClaims[1][1]
+    Eq(proof.arguments.quantity, 21, "the exact total is available to the claim")
+    Eq(#proof.sources, 3, "the claim binds each contributing source")
+    Eq(proof.sources[1].record, first, "the earliest batch is retained")
+    Eq(proof.sources[2].record, second, "the second batch is retained")
+    Eq(proof.sources[3].record, third, "the last batch is retained")
+    Check(not table.concat(story.lines, "\n"):find("Fire Oil", 1, true), "routine batches remain in Details")
+end
+
+Section("completed and partially completed recipe batches")
+local bandage = Link(1251, "Linen Bandage")
+mock.fire("LEARNED_SPELL_IN_SKILL_LINE", 3275, 129, true)
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 3275)
+Eq(Count(), 0, "a selection, started craft, or guild spell is not a completed recipe")
+mock.fire("LEARNED_SPELL_IN_SKILL_LINE", 3275, 129, false)
+mock.fire("LEARNED_SPELL_IN_SKILL_LINE", 3275, 129, false)
+Eq(Count(), 1, "the learned recipe stays as one record")
+mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. "x3.")
+Craft(1251, bandage, 1)
+Craft(1251, bandage, 2)
+Craft(1251, bandage, 10, nil, { firstCraftReward = true })
+mock.fire("TRADE_SKILL_CLOSE")
+Step(3)
+local batch = Last()
+Eq(Count(), 2, "created-item chat does not duplicate results")
+Eq(batch.quantity, 3, "only actually completed quantity is kept")
+Eq(batch.crafts, 2, "two observed completions form one batch")
+Check(batch.first and Work.Learned(j, batch.recipeID, batch.t), "the first recipe craft can find its actual learning")
+Eq(batch.profession, "First Aid", "profession is read from the same recipe")
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 3275)
+Craft(1251, bandage, 4, nil, { operationID = 17, multicraft = 2 })
+Craft(1251, bandage, 4, nil, { operationID = 17, multicraft = 2 })
+mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. "x2.")
+mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. "x2.")
+Step(3)
+Eq(batch.quantity, 3, "a new batch did not change the completed partial batch")
+Eq(Last().quantity, 4, "split echoes and a duplicate operation leave the actual completed quantity")
+Eq(Last().crafts, nil, "a duplicated operation did not count as another completed cast")
+Step(125)
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 3275)
+mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. ".")
+Step(3)
+Eq(Last().quantity, 1, "a self-created receipt is kept if the client has no result")
+Eq(Last().first, nil, "a later batch does not claim a first")
+Eq(Last().itemGUID, nil, "a stack receipt has no physical copy")
+local repeatCraft = Last()
+Eq(OutingEpisode(repeatCraft.t, repeatCraft.t + 1, { repeatCraft }), nil,
+    "making another batch is work for Details until it has a notable outcome")
+local repeatOuting = { from = repeatCraft.t, to = repeatCraft.t + 1, workmanship = { repeatCraft } }
+local oldKey = "workmanship:" .. repeatCraft.diaryRecordID
+local remembered = ns.UI.JourneyText.PlanOuting(repeatOuting, j, nil, { selected = { passage = oldKey } })
+Eq(remembered.episodes[repeatOuting].id, oldKey, "the reader can still see a batch story they deliberately chose before")
+local firstCraft = OutingEpisode(batch.t, batch.t + 1, { batch })
+Check(firstCraft, "the learned recipe has its first craft story")
+Eq(firstCraft.text, "I learned the recipe, then made 3 × Linen Bandage.",
+    "the earlier recipe and the first batch read in order")
+
+local firstDated = { kind = "day", from = batch.t, to = batch.t + 1, workmanship = { batch } }
+local datedCraft = ns.UI.JourneyText.PlanOuting(firstDated, j).episodes[firstDated]
+Eq(datedCraft.text, firstCraft.text, "the dated story keeps the exact amount in the main prose")
+Eq(datedCraft.sources, nil, "expanded dated Details does not restate the same completed batch")
+Eq(datedCraft.records[1], batch, "the craft still supports the dated story")
+Eq(datedCraft.records[2], Work.Learned(j, batch.recipeID, batch.t), "the recipe still supports the dated story")
+
+Section("one crafted copy and its first wear and replacement")
+local cloak = Link(2570, "Linen Cloak")
+local exact, clone = "Item-1-0-71", "Item-1-0-72"
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 2387)
+Craft(2570, cloak, 1, exact)
+local made = Last()
+mock.equipped[15] = { link = cloak, itemGUID = clone }
+mock.fire("PLAYER_EQUIPMENT_CHANGED", 15, true)
+Eq(made.wear, nil, "putting on another copy with the same link cannot mark wear")
+local unlinked = OutingEpisode(made.t, made.t + 1, { made })
+Check(unlinked and not unlinked.item and not unlinked.text:find("I equipped", 1, true),
+    "an identical cloak cannot turn the craft into a first-wear story")
+mock.equipped[15].itemGUID = exact
+mock.fire("PLAYER_EQUIPMENT_CHANGED", 15, true)
+Check(made.wear and made.wear.t == mock.now, "the exact copy can be worn in an empty slot")
+local worn = OutingEpisode(made.t, made.t + 1, { made })
+Check(worn and worn.item == made and worn.text:find("I equipped Linen Cloak, which I’d made", 1, true)
+    and not worn.text:find("first time", 1, true), "the exact copy's recorded wear supports the item history")
+local laterAt = made.t + ns.DAY
+local earlierCraft = { kind = "craft", t = made.t, name = "Bronze Shortsword",
+    itemGUID = "Item-1-0-73", wear = { t = laterAt } }
+local laterOuting = { from = laterAt, to = laterAt + 1 }
+local laterWear = ns.UI.JourneyText.PlanOuting(laterOuting, { workmanship = { earlierCraft } }).episodes[laterOuting]
+Eq(laterWear.text, "I equipped Bronze Shortsword, which I’d made on " .. ns.UI.Format.DayMonth(made.t, laterAt) .. ".",
+    "equipping a crafted weapon keeps the earlier date even without a recorded place")
+local hiddenWear = { t = made.wear.t, itemGUID = exact, custom = { hidden = true } }
+local hiddenHistory = { workmanship = { made }, upgrades = { hiddenWear } }
+local hiddenOuting = { from = made.t, to = made.wear.t + 1 }
+Eq(ns.UI.JourneyText.PlanOuting(hiddenOuting, hiddenHistory).episodes[hiddenOuting], nil,
+    "a hidden exact wear cannot reappear as part of a craft story")
+local changed = Link(2570, "Linen Cloak", 33)
+Craft(2570, changed, nil, exact, { isEnchant = true })
+Eq(Last(), made, "an unverified enchant link doesn't assert a target")
+mock.equipped[15].link = changed
+Craft(2570, changed, nil, exact, { isEnchant = true })
+Eq(Last().kind, "enchant", "confirmed enchant target becomes its own fact")
+Upgrades.Saw(j, 15, "piece", changed, exact)
+local new = Link(3319, "Short Cloak")
+local replacementKey = Upgrades.Key(new)
+Upgrades.Arrived(j, { key = replacementKey, link = new, quality = 2, equipLoc = "INVTYPE_CLOAK" },
+    { t = mock.now, level = 18 })
+Step(30)
+local was, gift, storyID = Upgrades.Before(j, 15, "piece")
+Upgrades.PutOn(j, replacementKey, { t = mock.now, level = 18, slot = 15, kind = "piece",
+    was = was, wasGift = gift, wasStory = storyID })
+local replacement = Upgrades.Confirm(j, replacementKey)
+local story = Upgrades.ItemStory(j, replacement, true)
+Eq(story and story.item, made, "the replacement points back to the actual crafted copy")
+Eq(Upgrades.ItemStory(j, made).replacement, replacement, "pressing the craft can find the replacement")
+Check(Upgrades.ItemStory(j, made).enchanted, "the item story also knows exact enchantment")
+Check(Upgrades.Story.Has(replacement), "an upgrade can offer a replacement's earlier story")
+
+Section("an identical equipped copy cannot inherit the craft's upgrade")
+local silk = Link(4327, "Silk Cloak")
+local silkKey, silkID = Upgrades.Key(silk), "Item-1-0-81"
+mock.itemInfo[4327] = { classID = 4, subclassID = 1, equipLoc = "INVTYPE_CLOAK" }
+Craft(4327, silk, 1, silkID)
+Upgrades.Arrived(j, { key = silkKey, link = silk, quality = 2, equipLoc = "INVTYPE_CLOAK" },
+    { t = mock.now, level = 18 })
+mock.equipped[15] = { link = silk, quality = 2, itemGUID = silkID }
+mock.fire("PLAYER_EQUIPMENT_CHANGED", 15, true)
+local fitting = Upgrades.Candidate(j, silkKey)
+Eq(fitting and fitting.on and fitting.on.storyCopy, silkID, "the tracked copy began its fitting")
+mock.equipped[15].itemGUID = "Item-1-0-82"
+mock.fire("PLAYER_EQUIPMENT_CHANGED", 15, true)
+Step(125)
+local upgrades = Upgrades.List(j)
+local ordinary = upgrades[#upgrades]
+local _, _, previousCopy = Upgrades.Before(j, 15, "piece")
+Check(ordinary.key == silkKey and ordinary.itemGUID == nil and previousCopy == nil,
+    "the ordinary upgrade or its eventual replacement asserted the identical crafted copy")
+
+Section("exact copies join only a completed accepted trade")
+local bag = Link(4496, "Small Brown Pouch")
+local bagID = "Item-1-0-73"
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 6686)
+Craft(4496, bag, 1, bagID)
+local madeBag = Last()
+local function Offer(guid, slot)
+    slot = slot or 1
+    mock.SetUnit("NPC", F.STRANGER)
+    mock.trade = { given = {}, received = {} }
+    mock.fire("TRADE_SHOW")
+    cursor = guid and { itemGUID = guid, link = bag }
+    if cursor then offers[slot](nil, "LeftButton", false) end
+    if slot == 3 then mock.trade.given[1] = { name = "Small Brown Pouch", link = bag, count = 1 } end
+    mock.trade.given[slot] = { name = "Small Brown Pouch", link = bag, count = 1 }
+    mock.fire("TRADE_PLAYER_ITEM_CHANGED", slot)
+    mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+    cursor = nil
+end
+Offer(bagID)
+mock.fire("UI_INFO_MESSAGE", 250)
+Eq(madeBag.recipient, nil, "cancellation leaves the craft alone")
+Offer("Item-1-0-74")
+mock.fire("UI_INFO_MESSAGE", 251)
+Eq(madeBag.recipient, nil, "the same link isn't a physical item match")
+Offer(bagID)
+mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+mock.fire("TRADE_ACCEPT_UPDATE", 0, 0)
+mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+mock.fire("UI_INFO_MESSAGE", 251)
+Eq(madeBag.recipient, nil, "an accepted replacement with the same link loses the stale association")
+Step(31)
+Offer(bagID, 3)
+mock.trade.given = {}
+mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+mock.fire("TRADE_CLOSED")
+mock.fire("UI_INFO_MESSAGE", 251)
+local sent = Upgrades.ItemStory(j, madeBag)
+Check(sent and sent.trade and sent.person == F.STRANGER.guid, "the accepted exact copy links to the retained trade")
+local exactLeg = sent.trade.context.given[2]
+Eq(sent.trade.context.given[1].itemGUID, nil, "the otherwise identical unproven trade leg has no instance ID")
+Eq(exactLeg.itemGUID, bagID, "only the exact captured outgoing leg identifies the crafted copy")
+Eq(exactLeg.slot, 3, "the original slot survives compaction into the second receipt leg")
+Eq(madeBag.tradeSlot, 3, "the exact crafted copy remembers its confirmed outgoing slot")
+local exactRef = ns.History.TradeLineRef(sent.trade, "given", 3)
+Eq(ns.History.Resolve(ns.ownGUID, exactRef).record, exactLeg, "shared history resolves the exact leg")
+local exactTrade = ns.History.Query(ns.ownGUID, { domain = "interactions", role = "given",
+    subject = { kind = "itemCopy", id = bagID } })
+Eq(#exactTrade.rows, 1, "exact outgoing copy and direction are independently queryable")
+Eq(exactTrade.rows[1].record, sent.trade, "exact copy and receipt views point to the same settled transaction")
+exactLeg.itemGUID = "Item-1-0-OTHER"
+Check(not Upgrades.ItemStory(j, madeBag).trade, "a corrected identical replacement in the same slot breaks exact-copy continuity")
+exactLeg.itemGUID = bagID
+local beforeTransfer = OutingEpisode(madeBag.t, sent.trade.time, { madeBag })
+Check(beforeTransfer and not beforeTransfer.person, "the earlier outing cannot give away the later trade")
+local transfer = OutingEpisode(sent.trade.time, sent.trade.time + 1)
+Check(transfer and transfer.person == F.STRANGER.guid and transfer.item == madeBag
+    and transfer.text:find("the Small Brown Pouch", 1, true)
+    and transfer.text:find("I gave ", 1, true),
+    "the completed one-way transfer recalls the earlier craft")
+sent.trade.context.moneyReceived = 100
+local exchange = OutingEpisode(sent.trade.time, sent.trade.time + 1)
+Check(exchange and exchange.text:find("I traded ", 1, true), "a recorded payment makes the transfer an exchange")
+sent.trade.context.moneyReceived = nil
+local oldTradeZone = sent.trade.subZone
+sent.trade.subZone = "Stonebrook Ford"
+local afterMaking = OutingEpisode(madeBag.t, sent.trade.time + 1, { madeBag })
+Check(afterMaking and afterMaking.text:find("I gave ", 1, true)
+    and afterMaking.text:find("At Stonebrook Ford", 1, true)
+    and afterMaking.text:find("I’d made", 1, true),
+    "the exact copy links the gift at its own recorded place to the earlier craft")
+sent.trade.subZone = oldTradeZone
+madeBag.wear = { t = sent.trade.time - 1 }
+local complete = OutingEpisode(madeBag.t, sent.trade.time + 1, { madeBag })
+Check(complete and complete.item == madeBag and complete.text:find("I wore the piece, then gave it to ", 1, true),
+    "wear and trade of the same copy are told in their recorded order")
+madeBag.wear = nil
+madeBag.custom = { hidden = true }
+Eq(OutingEpisode(sent.trade.time, sent.trade.time + 1), nil, "an excluded craft cannot reappear through its trade")
+madeBag.custom = nil
+
+Section("actual fishing and confirmed bandaging")
+local fish = Link(6289, "Raw Longjaw Mud Snapper")
+local function Fishing(source, take, receiptFirst)
+    mock.loot = { { link = fish, sources = { source, 1 } } }
+    mock.fire("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-fishing", 7620)
+    mock.fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", "Cast-fishing", 7620)
+    mock.fire("LOOT_READY", true)
+    mock.fire("LOOT_OPENED", true, false)
+    if receiptFirst then mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. fish .. ".") end
+    if take then mock.fire("LOOT_SLOT_CLEARED", 1) end
+    mock.fire("LOOT_CLOSED")
+    if not receiptFirst then mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. fish .. ".") end
+end
+local bobber = "GameObject-0-1-1412-9-35591-000000001"
+Step(1)
+local count = Count()
+Fishing("Creature-0-1-1412-9-35591-000000001", true, false)
+Fishing(bobber, false, true)
+Eq(Count(), count, "a corpse or a receipt with an unlooted bobber proves no catch")
+local previousSubZone = mock.subZone
+mock.subZone = "Stonewater Pier"
+Fishing(bobber, true, true)
+Check(Last().kind == "fish" and Last().first, "a confirmed first catch is saved")
+local firstCatch = Last()
+local discovery = OutingEpisode(firstCatch.t, firstCatch.t + 1, { firstCatch })
+Check(discovery and discovery.text:find("I caught my first recorded Raw Longjaw Mud Snapper.", 1, true),
+    "the first catch is told as a recorded discovery")
+Step(930)
+Fishing(bobber, true, false)
+Check(Last().kind == "fish" and Last().returned and not Last().first, "a spaced return to the same waters is a new visit")
+local catch = Last()
+local fishing = { from = catch.t, to = catch.t + 1, workmanship = { catch } }
+local fishingPlan = ns.UI.JourneyText.PlanOuting(fishing, j)
+Eq(fishingPlan.episodes[fishing], nil, "a later catch at the same waters does not repeat the first discovery as a headline")
+local returned = fishingPlan.options[fishing][1]
+Check(returned and returned.text == "I fished at Stonewater Pier again and caught Raw Longjaw Mud Snapper."
+    and returned.records[1] == catch, "the repeat catch names the waters in its story")
+Eq(returned and returned.relatedAt, firstCatch.t, "the fishing return links the earlier catch at the same waters")
+Check(returned and returned.relatedAvailable and returned.relatedAvailable(), "the earlier catch is available to reread")
+firstCatch.custom = { hidden = true }
+Check(not returned.relatedAvailable(), "an excluded catch no longer supplies a reading destination")
+local withoutEarlierCatch = ns.UI.JourneyText.PlanOuting(fishing, j).options[fishing][1]
+Check(withoutEarlierCatch and not withoutEarlierCatch.relatedAt, "the hidden earlier catch cannot supply a new link")
+firstCatch.custom = nil
+Step(1)
+Offer(nil)
+mock.fire("UI_INFO_MESSAGE", 251)
+Step(1)
+Fishing(bobber, true, false)
+Check(Last() ~= catch and Last().kind == "fish", "a settled trade separates matching catches without changing the ordinary fish story")
+Eq(catch.quantity, 1, "the earlier catch keeps its own amount before the trade")
+Eq(Last().quantity, 1, "the later catch keeps its distinct amount")
+mock.subZone = previousSubZone
+Step(1)
+mock.SetUnit("target", F.STRANGER)
+mock.fire("UNIT_SPELLCAST_SENT", "player", ns.Characters.FullName(F.STRANGER.guid), "Cast-bandage", 746)
+mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-other", 746)
+Eq(Last().kind, "fish", "another cast doesn't stand in for the bandage")
+mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-bandage", 746)
+Eq(Last().patient, F.STRANGER.guid, "a uniquely observed recipient can be recorded")
+Eq(Last().recipeID, nil, "bandaging keeps no inferred link to made stacks")
+
+Section("routine bandaging remains a detail of the outing")
+local aid, text = Last(), ns.UI.JourneyText
+local context = { me = ns.ownGUID, notes = {}, visits = {}, sessions = {} }
+local outing = ns.JourneyRecap.Gather(j, aid.t, aid.t + 1, context)
+outing.kind = "day"
+local plan = text.PlanOuting(outing, j)
+Eq(plan.episodes[outing], nil, "a successful cast alone does not supply a main story")
+Eq(#plan.options[outing], 0, "routine bandaging is not a story choice")
+local account = text.OutingStory(outing, mock.now, nil, plan)
+local bandaging = "I bandaged " .. ns.Characters.FullName(F.STRANGER.guid) .. "."
+Check(table.concat(account.details, " "):find(bandaging, 1, true), "Details still names the recorded recipient")
+outing.passage = { kind = "detail", mapID = aid.mapID }
+Check(not (text.DayPassage(outing, mock.now, {}) or ""):find(bandaging, 1, true),
+    "a day overview's fallback does not promote a bandage either")
+Check(not ns.JourneyDays.HasCards({ workmanship = { aid } }), "a bandage alone does not create a dated entry")
+for _, moment in ipairs(ns.JourneyRecap.Moments(j, outing, context, true)) do
+    Check(moment.work ~= aid, "routine bandaging has no dedicated map highlight")
+end
+
+Section("read the crafted copy and its exact trade")
+ns.UI.ShowJournal()
+ns.UI.SetJournalView("journey")
+local page, mark = ns.UI.JourneyPage(), nil
+for _, at in ipairs(T.DiaryPages(page)) do
+    T.OpenDiaryPage(page, at.i, at.k)
+    for _, plate in ipairs(page.plates) do
+        for _, candidate in ipairs(plate:Marks()) do
+            for _, moment in ipairs(candidate.frame.spot and candidate.frame.spot.list or {}) do
+                if candidate.frame.action and moment.work == madeBag then mark = candidate end
+            end
+        end
+    end
+    if mark then break end
+end
+Check(mark, "the craft has a readable action on the route's plate")
+mark.frame.scripts.OnMouseUp(mark.frame, "LeftButton")
+local view = Upgrades.Story.View()
+Check(view and view:IsShown(), "the map mark opens the existing Item story")
+for _ = 1, #view.stories do
+    if view.title:GetText() == "Small Brown Pouch" then break end
+    view.nextItem:Click()
+end
+Eq(view.title:GetText(), "Small Brown Pouch", "a nearby craft doesn't hide the bag")
+Check(view.prose[1]:GetText():find("You made it", 1, true), "the sheet describes where it was made")
+Check(view.trade:IsShown(), "the exact trade is available from the craft")
+view.trade:Click()
+Check(view.prose[2]:GetText():find("Small Brown Pouch", 1, true), "the sheet reads the retained trade")
+view.trade:Click()
+view.back:Click()
+Check(not view:IsShown(), "closing the item story returns to its plate")
+
+mark.frame.scripts.OnMouseUp(mark.frame, "LeftButton")
+for _ = 1, #view.stories do
+    if view.title:GetText() == "Small Brown Pouch" then break end
+    view.nextItem:Click()
+end
+Check(view.history:IsShown(), "the craft and confirmed handoff have related pages")
+view.history:Click()
+local history = ns.UI.YourDiary.MemoryHistory.View()
+local checkpoints = history and history.rows.data or {}
+Eq(#checkpoints, 2, "the item has one craft and one exact transfer checkpoint")
+Eq(checkpoints[1].words, "You made it.", "the craft remains the first checkpoint")
+Eq(checkpoints[2].words, "You gave it to " .. ns.Characters.FullName(F.STRANGER.guid) .. ".",
+    "the retained exact trade identifies the recipient")
+local Diary = ns.UI.YourDiary
+Check(Diary.OpenOutingAt(madeBag.t), "the craft has a dated starting page")
+local tradeEntry, tradeOuting = Diary.OutingAt(sent.trade.time)
+history.rows:Reveal(2)
+history.rows:RowOf(2):Click()
+Check(tradeEntry and page.open == tradeEntry.index and page.piece == tradeOuting,
+    "opening the transfer checkpoint reveals its dated outing")
+Check(Diary.ReturnToOuting(), "the reader can return to the item's checkpoints")
+local restored = ns.UI.YourDiary.MemoryHistory.View()
+Check(restored and restored.rows.data[2], "return opens the same related pages")
+restored.back:Click()
+
+Section("an enchant is readable alongside a gift's original trade")
+local gift, giftID = Link(2501, "Given Blade"), "Item-1-0-83"
+mock.SetUnit("NPC", F.STRANGER)
+mock.trade = { given = {}, received = { { name = "Given Blade", link = gift, count = 1 } } }
+mock.fire("TRADE_SHOW")
+mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+mock.fire("UI_INFO_MESSAGE", 251)
+local received = ns._test.LatestInteraction(F.STRANGER.guid, "trade")
+local givenUpgrade = ns.Journey.Append(j, "upgrades", { t = mock.now, level = 18, receivedLevel = 18,
+    key = Upgrades.Key(gift), link = gift, from = "trade", itemGUID = giftID,
+    guid = F.STRANGER.guid, tradeId = received.context.tradeId, was = {} })
+local receiptOuting = { from = mock.now, to = mock.now + 1, wornPieces = { givenUpgrade } }
+local receipt = ns.UI.JourneyText.PlanOuting(receiptOuting, j).episodes[receiptOuting]
+Check(receipt and receipt.person == F.STRANGER.guid and receipt.item == givenUpgrade
+    and receipt.text:find(ns.Characters.FullName(F.STRANGER.guid) .. " gave me Given Blade. I put it on.", 1, true),
+    "the item story credits the one-way gift before the recipient wears that exact copy")
+Eq(receipt.claims[1].predicate, "item.received", "the gift has its own receipt claim")
+Eq(receipt.claims[2].predicate, "item.worn", "the later wear keeps its separate evidence")
+givenUpgrade.itemGUID = nil
+Eq(ns.UI.JourneyText.PlanOuting(receiptOuting, j).episodes[receiptOuting], nil,
+    "an ordinary trade for the same item type does not establish which copy went on")
+givenUpgrade.itemGUID = giftID
+Step(1)
+local enchantedGift = Link(2501, "Given Blade", 33)
+mock.equipped[16] = { link = enchantedGift, itemGUID = giftID }
+Craft(2501, enchantedGift, nil, giftID, { isEnchant = true })
+Upgrades.Story.Open({ givenUpgrade })
+Check(view.trade:IsShown() and view.nextItem:IsShown(), "the enchant displaced the gift's original trade")
+view.nextItem:Click()
+Check(view.prose[1]:GetText():find("You enchanted it", 1, true), "the gift has no way to read its later enchant")
+view.back:Click()
+
+Section("the map opens a completed partial batch and its learned recipe")
+local batchMark
+for _, at in ipairs(T.DiaryPages(page)) do
+    T.OpenDiaryPage(page, at.i, at.k)
+    for _, plate in ipairs(page.plates) do
+        for _, candidate in ipairs(plate:Marks()) do
+            for _, moment in ipairs(candidate.frame.spot and candidate.frame.spot.list or {}) do
+                if moment.work == batch and candidate.frame.action then batchMark = candidate end
+            end
+        end
+    end
+    if batchMark then break end
+end
+Check(batchMark, "a completed batch had no readable mark")
+batchMark.frame.scripts.OnMouseUp(batchMark.frame, "LeftButton")
+for _ = 1, #view.stories do
+    if view.stories[view.index].record == batch then break end
+    view.nextItem:Click()
+end
+Eq(view.title:GetText(), "Linen Bandage", "the batch did not use the Item story sheet")
+Check(view.prose[1]:GetText():find("3 × Linen Bandage", 1, true), "the card omitted the actual partial yield")
+Check(view.prose[2]:GetText():find("You learned the recipe", 1, true), "same-second observed learning lost its link")
+Check(not view.trade:IsShown() and not view.worn:IsShown(), "the stack borrowed an exact copy's story")
+view.back:Click()
+
+Section("distinct batches, delayed receipts and a long run of completions")
+Step(60)
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 3275)
+mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. "x2.")
+mock.now = mock.now + 3 -- The receipt timer has not run yet when another craft completes.
+Craft(1251, bandage, 1, nil, { operationID = 100 })
+Step(1)
+local longBatch = Last()
+Eq(longBatch.quantity, 3, "a stale echo check discarded a real pending chat receipt")
+for i = 1, 2 do
+    Step(40)
+    Craft(1251, bandage, 1, nil, { operationID = 100 + i })
+end
+Check(Last() == longBatch and longBatch.quantity == 5 and longBatch.recipeID == 3275,
+    "a long uninterrupted batch lost recipe linkage or completed results")
+mock.fire("UPDATE_TRADESKILL_CAST_STOPPED", false)
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 3275)
+mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. ".") -- Delayed echo of the previous batch's last result.
+mock.fire("UPDATE_TRADESKILL_CAST_STOPPED", false)
+Step(3)
+Check(Last() == longBatch and longBatch.quantity == 5, "an old echo turned a cancelled batch into a completed one")
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 3275)
+mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. "x2.")
+Step(3)
+Check(Last() ~= longBatch and Last().quantity == 2 and longBatch.quantity == 5,
+    "the previous batch consumed a new batch's receipt")
+
+Section("recipe learning can arrive before its profession metadata")
+local learnedAt, firstCount = mock.now, Count()
+mock.fire("NEW_RECIPE_LEARNED", 77750)
+Eq(Count(), firstCount, "unresolved metadata was written immediately")
+recipes[77750] = { itemID = 90070, name = "Learned Linen Pattern", skill = "Tailoring", id = 197 }
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77750)
+Craft(90070, Link(90070, "Learned Linen Pattern"), 2)
+local firstWork = Last()
+Step(1)
+local learned = Last()
+Check(learned.kind == "learn" and learned.recipeID == 77750 and learned.t == learnedAt,
+    "the learning signal lost its observed recipe or time")
+mock.fire("LEARNED_SPELL_IN_SKILL_LINE", 77750, 197, false)
+Eq(Count(), firstCount + 2, "the second learning signal duplicated the milestone")
+Eq(Upgrades.ItemStory(j, firstWork).learned, learned, "late resolution rewrote the same-second learning order")
+recipes[77751] = { itemID = 90071, name = "Another Pattern", skill = "Tailoring", id = 197 }
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77751)
+local line = "You create: " .. Link(90071, "Another Pattern") .. "."
+for _ = 1, 2 do mock.fire("CHAT_MSG_LOOT", line, nil, nil, nil, nil, nil, nil, nil, nil, nil, 450) end
+mock.fire("NEW_RECIPE_LEARNED", 77751)
+Step(3)
+local beforeLearning = Last()
+Check(beforeLearning.quantity == 1 and Upgrades.ItemStory(j, beforeLearning).learned == nil,
+    "duplicated chat or deferred persistence changed what was observed before learning")
+
+Section("an enchant can settle after the result, on the same identifiable piece")
+local enchantCount = Count()
+local finalGift = Link(2501, "Given Blade", 69)
+recipes[77752] = { itemID = 2501, name = "An Unrelated Enchant", skill = "Enchanting", id = 333 }
+mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77752)
+Craft(2501, finalGift, 1, giftID, { isEnchant = true, operationID = 200 })
+Eq(Count(), enchantCount, "the in-flight target was credited before being verified")
+mock.equipped[16].link = finalGift
+Step(1)
+Check(Count() == enchantCount + 1 and Last().kind == "enchant" and Last().itemGUID == giftID and Last().quantity == nil,
+    "the settled exact enchant was lost or counted as another created item")
+Eq(Last().recipeID, nil, "the target's enchant borrowed the currently selected recipe")
+local noRouteResult = Link(2501, "Given Blade", 99)
+Craft(2501, noRouteResult, 1, giftID, { isEnchant = true, operationID = 201 })
+ns.SetSetting("keepRoute", false)
+ns.SetSetting("keepRoute", true)
+mock.equipped[16].link = noRouteResult
+Step(2)
+Eq(Count(), enchantCount + 1, "an enchant from before the route was paused returned afterwards")
+
+Section("exact replacements can happen in the same server second")
+local sameSecond = Link(2570, "Another Linen Cloak")
+local sameID = "Item-1-0-91"
+Craft(2570, sameSecond, nil, sameID)
+local sameTime = Last()
+Check(sameTime.itemGUID == sameID and sameTime.quantity == 1, "a non-stackable result lost its exact copy when quantity was absent")
+Work.Wear(j, sameID, 18, mock.now)
+local different = Link(91200, "Another Cloak")
+local nextKey = Upgrades.Key(different)
+Upgrades.Arrived(j, { key = nextKey, link = different, quality = 2 }, { t = mock.now, level = 18 })
+Upgrades.PutOn(j, nextKey, { t = mock.now, level = 18, slot = 15, kind = "piece", was = sameSecond, wasStory = sameID })
+local nextCopy = Upgrades.Confirm(j, nextKey)
+Eq(Upgrades.ItemStory(j, sameTime).replacement, nextCopy, "the exact replacement was lost to the timestamp tie")

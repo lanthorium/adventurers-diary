@@ -1,15 +1,15 @@
 ## Interface: 16001
-## Title: Social Diary
+## Title: Adventurer’s Diary
 ## Notes: Remembers the people you meet in the open world.
 ## Author: social-diary
-## Version: 4.1.1
-## SavedVariables: SocialDiaryDB
+## Version: 4.2.4
+## SavedVariables: SocialDiaryDB, SocialDiaryCartographyDB
 ## SavedVariablesPerCharacter: SocialDiaryCharDB
 ## LoadSavedVariablesFirst: 1
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## AddonCompartmentFunc: SocialDiary_OnCompartmentClick
 ## X-Category: Social
-## OptionalDeps: QuestieDB, Questie
+## OptionalDeps: QuestieDB, Questie, ForeverChronicle, OpenMap, Auctioneer, Auc-Advanced, Auctionator, TheFishingLog
 ## X-License: GPL-3.0-or-later
 
 Core/Addon.lua
@@ -70,6 +70,18 @@ Locales/deDE/JourneyMatch.lua
 Locales/deDE/JourneyStory.lua
 Locales/deDE/Settings.lua
 Locales/deDE/Windows.lua
+Locales/ptBR/Grammar.lua
+Locales/ptBR/Core.lua
+Locales/ptBR/FeaturesA.lua
+Locales/ptBR/FeaturesB.lua
+Locales/ptBR/Words.lua
+Locales/ptBR/Timeline.lua
+Locales/ptBR/JourneyMatch.lua
+Locales/ptBR/Journey.lua
+Locales/ptBR/JournalDungeon.lua
+Locales/ptBR/Misc.lua
+Locales/ptBR/Settings.lua
+Locales/ptBR/Windows.lua
 Locales/zhCN/Grammar.lua
 Locales/zhCN/Core.lua
 Locales/zhCN/FeaturesA.lua
@@ -80,6 +92,16 @@ Locales/zhCN/Journey.lua
 Locales/zhCN/JournalDungeon.lua
 Locales/zhCN/Settings.lua
 Locales/zhCN/Windows.lua
+Locales/zhTW/Grammar.lua
+Locales/zhTW/Core.lua
+Locales/zhTW/FeaturesA.lua
+Locales/zhTW/FeaturesB.lua
+Locales/zhTW/Words.lua
+Locales/zhTW/JourneyMatch.lua
+Locales/zhTW/Journey.lua
+Locales/zhTW/JournalDungeon.lua
+Locales/zhTW/Settings.lua
+Locales/zhTW/Windows.lua
 Locales/plPL/Grammar.lua
 Locales/plPL/Core.lua
 Locales/plPL/Features.lua
@@ -90,18 +112,28 @@ Locales/plPL/Battlegrounds.lua
 Locales/plPL/Settings.lua
 Locales/plPL/Windows.lua
 Locales/plPL/Words.lua
+Core/HistoryStore.lua
+Core/PeopleStorage.lua
 Core/DB.lua
 Core/Bridges/Questie.lua
+Core/Bridges/Chronicle.lua
 Core/Identity.lua
 Core/Location.lua
+Core/ObservedHostiles.lua
 Core/Characters.lua
 Core/Heat.lua
+Core/Cartography/Model.lua
+Core/Cartography/Engine.lua
+Core/Cartography/Packs.lua
+Core/Cartography/Store.lua
+Core/Cartography/Fixtures.lua
 Core/Registry.lua
 Core/Rows.lua
 Core/Interactions.lua
 Core/Sightings.lua
 Core/Diary.lua
 Core/Notes.lua
+Core/JournalMemories.lua
 Core/Sessions.lua
 # The tour's example person, written through the stores above.
 Core/Sample.lua
@@ -150,16 +182,34 @@ Core/Roster.lua
 Core/Reunions.lua
 Core/AutoAdd.lua
 Core/Timeline.lua
+Core/StoryInterest.lua
+Core/SharedStories.lua
 Core/People.lua
+Core/Relationships.lua
+Core/GearHistory.lua
+Core/PeopleSearch.lua
 Core/Candidates.lua
+Core/JourneySegments.lua
 Core/Journey.lua
 Core/Sittings.lua
 Core/CreatureNames.lua
 Core/Custom.lua
 Core/JourneyRecap.lua
+Core/MemorablePlaces.lua
+Core/ChapterPeriods.lua
+Core/JourneyDays.lua
+Core/StoryChapters.lua
+Core/PublishedBook.lua
+Core/FamiliarFaces.lua
 Core/PersonPlate.lua
 Core/Glimpse.lua
 Core/Events.lua
+Core/HistoryArchive.lua
+Core/HistoryPostings.lua
+Core/HistoryRevisions.lua
+Core/History.lua
+Core/Memoir.lua
+Core/MemorableEntries.lua
 # After Events.lua: its PLAYER_LOGIN handler runs after the one that
 # loads the saved data.
 Core/Hints.lua
@@ -177,7 +227,11 @@ UI/Style/Tokens.lua
 UI/Style/Art.lua
 UI/Style/Sound.lua
 UI/Style/Draw.lua
+UI/Style/MapIcons.lua
+UI/Style/Atlas.lua
 UI/Style/Book.lua
+UI/Style/JournalWeatherSpots.lua
+UI/Style/JournalAtmosphere.lua
 UI/Style/Cover.lua
 UI/Style/Widgets.lua
 UI/Style/Person.lua
@@ -204,19 +258,29 @@ UI/Windows/Entry.lua
 UI/Windows/Picker.lua
 UI/Paper/Sheet.lua
 UI/Map/OverlayData.lua
+UI/Map/Cartography/Precincts.lua
 UI/Map/Art.lua
+UI/Map/TerrainData.lua
 UI/Map/Dungeon.lua
 UI/Ink/Blot.lua
+UI/Map/Cartography/OutingMaterials.lua
+UI/Map/Cartography/Paint.lua
+UI/Map/Cartography/Packs/Stormwind.lua
+UI/Map/Cartography/Client.lua
+UI/Map/Cartography/Review.lua
+UI/Map/Cartography/Sheet.lua
+UI/Map/Cartography/Diagnostics.lua
 UI/Map/HeatSheet.lua
 UI/Ink/Pen.lua
+# Blood on a slip (the witness's card, a fight's strip): the pen's seeded stream and the blots' sums.
+UI/Ink/Blood.lua
 UI/Ink/Trail.lua
-UI/Ink/Hand.lua
-UI/Ink/HandData.lua
 UI/Journey/Plate.lua
 UI/Paper/LinkSheet.lua
 UI/Paper/NoteSheet.lua
 UI/Paper/HintSlip.lua
 UI/Words/Timeline.lua
+UI/Words/Stories.lua
 # The person's page's words (ns.UI.PersonText): its strips, their tooltips,
 # its plate's marks.
 UI/Words/Person.lua
@@ -225,12 +289,16 @@ UI/Words/Person.lua
 UI/Journey/Text/Grammar.lua
 UI/Journey/Text/Time.lua
 UI/Journey/Text/Notes.lua
+UI/Journey/Text/Narrative.lua
+UI/Journey/Text/ItemLinks.lua
 UI/Journey/Text/Prose.lua
+UI/Journey/Text/Chapters.lua
 UI/Journey/Text/Zones.lua
 UI/Journey/Text/Tips.lua
 UI/Journey/Text/Caption.lua
 UI/Journey/Text/Margin.lua
 UI/Journey/Text/Run.lua
+UI/Journey/Text/DungeonStory.lua
 UI/Journey/Text/Match.lua
 UI/Journey/Text/MatchStory.lua
 UI/Journal/Book.lua
@@ -239,18 +307,32 @@ UI/Journal/Pad.lua
 # Your Diary's page (ns.UI.YourDiary): the module and its look first, each
 # file after those it takes from as it loads, the page itself last.
 UI/Journey/Look.lua
+UI/Journey/RouteMap.lua
+UI/Map/Adventure.lua
+UI/Map/OpenMap.lua
+UI/Journey/Memories.lua
+UI/Journey/MemoryHistory.lua
+UI/Journey/OutingCopy.lua
+UI/Journey/SubjectHistory.lua
+UI/Journey/BookText.lua
+UI/Journey/PublishedBook.lua
 UI/Journey/Left.lua
+UI/Journey/ArchiveData.lua
+UI/Journey/Archive.lua
 UI/Journey/Layouts.lua
 UI/Journey/Leaders.lua
 UI/Journey/People.lua
+UI/Journey/GroupStories.lua
 UI/Journey/Margin.lua
 UI/Journey/Caption.lua
+UI/Journey/Faces.lua
 UI/Journey/Full.lua
 UI/Journey/Empty.lua
 UI/Journey/Run.lua
 UI/Journey/Match.lua
 UI/Journey/MatchStory.lua
 UI/Journey/Page.lua
+UI/Map/Journal.lua
 UI/Journey/CardSheet.lua
 UI/Journey/Pad.lua
 UI/Journey/CardPad.lua
@@ -264,6 +346,7 @@ UI/Journal/People.lua
 UI/Journal/PersonPlate.lua
 UI/Journal/Clippings.lua
 UI/Journal/Header.lua
+UI/Journal/Gear.lua
 UI/Journal/Profile.lua
 # A dungeon run laid out on the table over the book (ns.UI.DungeonPage):
 # the marks on its map first, how high everything on it lies (its
@@ -280,6 +363,9 @@ UI/Dungeon/Tutorial.lua
 UI/Dungeon/Pad.lua
 UI/Journal/Nearby.lua
 UI/Journal/NearbyPad.lua
+Features/CreatureHistory/Page.lua
+Features/CreatureHistory/Backdrops.lua
+Features/CreatureHistory/Pad.lua
 UI/Journal/Empty.lua
 UI/Journal/Glimpse.lua
 UI/Journal/PeoplePad.lua
@@ -292,11 +378,16 @@ UI/Journal/Hints.lua
 UI/Journal/HintPad.lua
 # The reunion toast: the card first (ns.UI.Toast), its words, the queue and
 # the entry point, then placing it.
+UI/NotificationSlot.lua
 UI/Windows/Reunion/Toast.lua
 UI/Windows/Reunion/Words.lua
 UI/Windows/Reunion/Queue.lua
 UI/Windows/Reunion/Placing.lua
 UI/Windows/Reunion/Pad.lua
+UI/Journey/EntryLink.lua
+UI/Windows/Memorable/Audio.lua
+UI/Windows/Memorable/Slip.lua
+UI/Windows/Memorable/Queue.lua
 UI/Blizzard/Tooltip.lua
 # Settings: the page first (ns.UI.Settings), then its kit, the quiet list,
 # the macros, and a file per section in the order the page lists them; the
@@ -307,7 +398,10 @@ UI/Settings/Quiet.lua
 UI/Settings/Macro.lua
 UI/Settings/Sections/Recording.lua
 UI/Settings/Sections/Interface.lua
+UI/Map/Cartography/Settings.lua
 UI/Settings/Sections/Toasts.lua
+UI/Settings/Sections/Developer.lua
+UI/Settings/Sections/Memorable.lua
 UI/Settings/Sections/Shortcuts.lua
 UI/Settings/Sections/Dungeons.lua
 UI/Settings/Sections/Language.lua
@@ -369,6 +463,7 @@ UI/Blizzard/Minimap.lua
 # Duels anywhere in the block: the client events it hears are its own, and
 # the two messages it fires are heard by core first (ns.Duelling).
 Features/LevelUps/Kind.lua
+Features/LevelUps/Text.lua
 Features/LevelUps/Capture.lua
 Features/Trade/Kind.lua
 Features/Trade/Capture.lua
@@ -379,6 +474,18 @@ Features/Campfire/Text.lua
 Features/Campfire/Mark.lua
 Features/Campfire/Slip.lua
 Features/Campfire/Capture.lua
+Features/SharedDrinks/Kind.lua
+Features/SharedDrinks/Text.lua
+Features/SharedDrinks/Capture.lua
+Features/SharedPlay/Kind.lua
+Features/SharedPlay/Text.lua
+Features/SharedPlay/Capture.lua
+Features/SmallFavors/Kind.lua
+Features/SmallFavors/Text.lua
+Features/SmallFavors/Capture.lua
+Features/SharedTravel/Kind.lua
+Features/SharedTravel/Text.lua
+Features/SharedTravel/Capture.lua
 Features/Met/Kind.lua
 Features/Met/Text.lua
 Features/Met/Mark.lua
@@ -387,21 +494,66 @@ Features/Firsts/Kind.lua
 Features/Firsts/Text.lua
 Features/Firsts/Mark.lua
 Features/Firsts/Card.lua
+Features/Firsts/Memorable.lua
 Features/Firsts/Capture.lua
 Features/Upgrades/Kind.lua
+Features/Upgrades/Provenance.lua
 Features/Upgrades/Text.lua
+Features/Upgrades/Story.lua
+Features/Upgrades/Tooltip.lua
 Features/Upgrades/Mark.lua
 Features/Upgrades/Card.lua
+Features/Upgrades/InventoryOrigins.lua
+Features/Upgrades/GearReceipts.lua
 Features/Upgrades/Capture.lua
+Features/Upgrades/GearMilestones.lua
 Features/ProfessionCaps/Kind.lua
 Features/ProfessionCaps/Text.lua
 Features/ProfessionCaps/Mark.lua
+Features/ProfessionCaps/Memorable.lua
 Features/ProfessionCaps/Capture.lua
+Features/Reputation/Kind.lua
+Features/Reputation/Text.lua
+Features/Reputation/Capture.lua
+Features/Gathering/Kind.lua
+Features/Gathering/People.lua
+Features/Gathering/Text.lua
+Features/Gathering/Person.lua
+Features/Gathering/Card.lua
+Features/Gathering/Mark.lua
+Features/Gathering/Capture.lua
+# Combat stories observe the combat boundary first. Quest snapshots, road
+# segments, fatal pulls and attributed aid can then refer to that encounter.
+Features/CombatStories/Kind.lua
+Features/CombatStories/Capture.lua
+Features/Workmanship/Kind.lua
+Features/Workmanship/Text.lua
+Features/Workmanship/Mark.lua
+Features/Workmanship/FishingLog.lua
+Features/Workmanship/Capture.lua
+Features/TravelStories/Kind.lua
+Features/TravelStories/Text.lua
+Features/TravelStories/LandmarkReturns.lua
+Features/TravelStories/Card.lua
+Features/TravelStories/Mark.lua
+Features/TravelStories/Capture.lua
 Features/QuestFinales/Kind.lua
 Features/QuestFinales/Data.lua
 Features/QuestFinales/Text.lua
 Features/QuestFinales/Mark.lua
+Features/QuestFinales/Memorable.lua
 Features/QuestFinales/Capture.lua
+Features/Quests/Kind.lua
+Features/Quests/Passages.lua
+Features/Quests/PassageData.lua
+Features/Quests/Text.lua
+Features/Quests/Capture.lua
+Features/ChapterEvidence/Kind.lua
+Features/ChapterEvidence/Text.lua
+Features/ChapterEvidence/Capture.lua
+Features/ChapterEvidence/PartyQuestSync.lua
+Features/InstanceFinales/Memorable.lua
+Features/InstanceFinales/Text.lua
 Features/Duels/Kind.lua
 Features/Duels/Text.lua
 Features/Duels/Mark.lua
@@ -409,8 +561,27 @@ Features/Duels/Slip.lua
 Features/Duels/Capture.lua
 Features/WorldPvP/Kind.lua
 Features/WorldPvP/Capture.lua
+Features/SharedAdventures/Memorable.lua
+Features/SharedAdventures/Stories.lua
 Features/Rares/Kind.lua
+Features/Rares/Text.lua
+Features/Rares/Memorable.lua
 Features/Rares/Capture.lua
+Features/WorldMoments/Kind.lua
+Features/WorldMoments/Text.lua
+Features/WorldMoments/Mark.lua
+Features/WorldMoments/Capture.lua
+Features/WorldMoments/Announcements.lua
+Features/WorldMoments/Participation.lua
+Features/OutingAtmosphere/Kind.lua
+Features/OutingAtmosphere/Text.lua
+Features/OutingAtmosphere/Capture.lua
+# Auction mail capture follows its route and reading registration.
+Features/AuctionSales/Kind.lua
+Features/AuctionSales/Text.lua
+Features/AuctionSales/Capture.lua
+Features/CreatureHistory/Kind.lua
+Features/CreatureHistory/Reading.lua
 Features/Deaths/Kind.lua
 Features/Deaths/Text.lua
 Features/Deaths/Card.lua
@@ -420,6 +591,10 @@ Features/CloseCalls/Text.lua
 Features/CloseCalls/Mark.lua
 Features/CloseCalls/Card.lua
 Features/CloseCalls/Capture.lua
+Features/BadPulls/Kind.lua
+Features/BadPulls/Text.lua
+Features/BadPulls/Conditions.lua
+Features/BadPulls/Capture.lua
 Features/Witnesses/Kind.lua
 Features/Witnesses/Text.lua
 Features/Witnesses/Card.lua
@@ -428,6 +603,9 @@ Features/Hunts/Text.lua
 Features/Hunts/Mark.lua
 Features/Hunts/HuntCard.lua
 Features/Hunts/LuckyCard.lua
+Features/Classes/ClassLearning/Kind.lua
+Features/Classes/ClassLearning/Text.lua
+Features/Classes/ClassLearning/Capture.lua
 # A class's moments: one feature a class, in the Classes group
 # (Features/Classes/<Class>/). A hunter's tames hear UNIT_SPELLCAST_SENT
 # and UNIT_PET, which nothing else hears, and only on a hunter; their
@@ -443,12 +621,16 @@ Features/Classes/Hunter/Capture.lua
 Capture/Menus.lua
 Capture/Group.lua
 Capture/Instances.lua
+Features/CreatureHistory/Capture.lua
+Features/CreatureHistory/Archive.lua
 # Battleground matches: the only capture that writes inside a match
 # (ns.InBattleground keeps the rest out). Independent of Instances.
 Capture/Matches.lua
 Capture/Together.lua
+Capture/Gear.lua
 Capture/Nearby.lua
 Capture/Sightings.lua
+Capture/Boat.lua
 Capture/Journey.lua
 # Hunts' capture stays where it always was, after Capture/: it
 # shares the quest events, the kills, the loot window and the login with
@@ -459,7 +641,14 @@ Features/Hunts/Capture.lua
 # same units as Capture/Nearby.lua's reunion toast and must still run after
 # it, as on every event it shares with Capture/
 # (Features/Witnesses/Capture.lua's header).
+# The meter reader loads before its capture client; both stay after the
+# earlier capture handlers so observed names cannot alter a reunion toast.
+Features/Witnesses/Meter.lua
 Features/Witnesses/Capture.lua
+Features/CombatStories/Text.lua
+Features/Resurrections/Kind.lua
+Features/Resurrections/Text.lua
+Features/Resurrections/Capture.lua
 
 #@do-not-package@
 # Development tooling: diagnostics, /sd art, /sd journey and /sd testdata. They
@@ -471,7 +660,6 @@ Dev/Art.lua
 Dev/Diagnostics.lua
 Dev/LootProbe.lua
 Dev/CloseCallProbe.lua
-Dev/HandTest.lua
 Dev/SightingsDebug.lua
 Dev/JourneyDebug.lua
 Dev/PaceDebug.lua
@@ -479,6 +667,12 @@ Dev/TestData.lua
 Dev/TestMatches.lua
 Dev/Hints.lua
 Dev/Pad.lua
+Dev/LifeHistory/History.lua
+Dev/LifeHistory/Outdoors.lua
+Features/Resurrections/Dev.lua
+Features/Upgrades/LifeHistoryDev.lua
+Dev/LifeHistory/Dungeon.lua
+Dev/LifeHistory/Reader.lua
 Features/LevelUps/Dev.lua
 Features/Trade/Dev.lua
 Features/Chat/Dev.lua
@@ -486,6 +680,7 @@ Features/Campfire/Dev.lua
 Features/Firsts/Dev.lua
 Features/Upgrades/Dev.lua
 Features/ProfessionCaps/Dev.lua
+Features/Workmanship/Dev.lua
 Features/QuestFinales/Dev.lua
 Features/WorldPvP/Dev.lua
 Features/Deaths/Dev.lua
@@ -494,4 +689,6 @@ Features/Witnesses/Dev.lua
 Features/Hunts/Dev.lua
 Features/Duels/Dev.lua
 Features/Classes/Hunter/Dev.lua
+Features/Classes/ClassLearning/Dev.lua
+Features/CombatStories/Dev.lua
 #@end-do-not-package@

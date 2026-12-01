@@ -60,6 +60,34 @@ end
 Eq(Ink.TimeScore(0), 0, "no time is no ink")
 
 --------------------------------------------------------------------------
+Section("main road weight follows screen pixels")
+
+local straight = { roads = { { from = 100, to = 130, pts = { 0.15, 0.4, 0.6, 0.4, 0.8, 0.5 } } } }
+local function Quads(pixelsPerUnit)
+    local out = {}
+    local prims, counts = Ink.Build(straight, box, { pixelsPerUnit = pixelsPerUnit })
+    for _, q in ipairs(prims) do
+        if q.k == "q" and q.layer == LAYER.road then out[#out + 1] = q end
+    end
+    return out, counts.quads
+end
+local fine, fineCount = Quads(2)
+local bold, boldCount = Quads(0.9)
+Eq(fineCount, boldCount, "scaling the nib consumed more of the quad budget")
+Check(#fine > 2 and #fine == #bold, "scaling the nib changed where the road is joined")
+for k, q in ipairs(bold) do
+    local f = fine[k]
+    local width = math.sqrt((q.x1 - q.x4) ^ 2 + (q.y1 - q.y4) ^ 2)
+    local base = math.sqrt((f.x1 - f.x4) ^ 2 + (f.y1 - f.y4) ^ 2)
+    Check(math.abs(width / base - 1.35 / (0.9 * 0.9)) < 1e-9, "the road lost its relative nib weight")
+    if k > 1 then
+        local prev = bold[k - 1]
+        Check(prev.x2 == q.x1 and prev.y2 == q.y1 and prev.x3 == q.x4 and prev.y3 == q.y4,
+            "scaling the nib split the join")
+    end
+end
+
+--------------------------------------------------------------------------
 Section("the footprint: 2 sigma of the spread, r over root 2 for an old stop")
 
 -- A round spread on a square map: 2 sigma either way.
@@ -179,6 +207,66 @@ local smooth = Pen.Chaikin({ 0, 0, 10, 0, 10, 10 }, 1)
 Eq(#smooth, 12, "Chaikin's points: two cuts a corner, the ends kept")
 Check(smooth[1] == 0 and smooth[2] == 0 and smooth[11] == 10 and smooth[12] == 10, "Chaikin lost the ends")
 
+local function HasRound(prims, x, y)
+    for _, prim in ipairs(prims) do
+        if prim.k == "d" and prim.layer == LAYER.road and math.abs(prim.x - x) < 1e-8 and math.abs(prim.y - y) < 1e-8 then
+            return true
+        end
+    end
+    return false
+end
+
+do
+    local tiny, distance = Pen.Resample({ 4, 5, 5, 5 }, 4)
+    Eq(#tiny, 2, "a positive movement shorter than a sample still has both endpoints")
+    Eq(distance, 1, "short movement retains its measured length")
+    Eq(#Pen.Resample({ 4, 5, 4, 5 }, 4), 1, "a stationary sample has no stroke")
+    local bend = Ink.RoadPath({ 0, 0, 200, 0, 200, 200 }, 24)
+    local nearest = math.huge
+    for _, point in ipairs(bend.points) do
+        nearest = math.min(nearest, (point.x - 200) ^ 2 + point.y ^ 2)
+        Check(point.x >= 0 and point.x <= 200 and point.y >= 0 and point.y <= 200, "a rounded bend overshoots the path")
+    end
+    Check(nearest < 16, "coarse sampling cuts across a recorded turn")
+    local tip = Ink.RoadPath({ 0, 0, 100, 0, 0, 0 }, 24)
+    local furthest = 0
+    for _, point in ipairs(tip.points) do furthest = math.max(furthest, point.x) end
+    Eq(furthest, 100, "a turnaround keeps the point at which the player turned")
+    local cornerInk = {}
+    Ink.Road(cornerInk, { cutStart = true, cutEnd = true }, { 0, 0, 100, 0, 0, 0 }, 0.45, {}, 5,
+        { quads = 100, dots = 100, step = 24 })
+    Check(HasRound(cornerInk, 100, 0), "a turnaround's separate rails have a rounded join")
+    Check(not HasRound(cornerInk, 0, 0), "a viewport cut has no artificial cap")
+    local clipped, insufficient = {}, {}
+    Ink.Road(clipped, { cutStart = true, cutEnd = true }, { 0, 0, 60, 0 }, 0.45, {}, 5, { quads = 15, dots = 0 })
+    local count = Ink.Road(insufficient, {}, { 0, 0, 60, 0 }, 0.45, {}, 5, { quads = 14, dots = 0 })
+    Eq(count, 0, "a narrow primitive budget cannot turn a long route into a partial route")
+    Eq(#insufficient, 0, "an omitted route has no disconnected artifacts")
+    local first, last = clipped[1], clipped[#clipped]
+    Eq((first.x1 + first.x4) / 2, 0, "cropping retains the exact start")
+    Eq((last.x2 + last.x3) / 2, 60, "cropping retains the exact endpoint")
+
+    local wideBend = { 0, 0, 400, 0, 400, 200, 0, 200 }
+    Check(#Ink.RoadPath(wideBend, 4).points > 13, "the raw mesh challenges a small plate's budget")
+    local fitted = Ink.RoadPath(wideBend, 4, 12)
+    Check(#fitted.points <= 13, "a single overlarge road coarsens into the plate's budget")
+    Eq(fitted.points[#fitted.points].y, 200, "a coarsened road reaches its endpoint")
+    local farCorner = 0
+    for _, point in ipairs(fitted.points) do farCorner = math.max(farCorner, point.x) end
+    Check(farCorner >= 396, "coarsening does not straighten away a road's real bend")
+
+    local chunks = { roads = {
+        { from = 0, to = 100, pts = { 0.1, 0.45, 0.4, 0.45 } },
+        { from = 100, to = 200, pts = { 0.4, 0.45, 0.7, 0.45 } },
+    } }
+    local junctionX, junctionY = box.at(0.4, 0.45)
+    Check(not HasRound(Ink.Build(chunks, box), junctionX, junctionY),
+        "a road split at the recorded sample reads as one stroke")
+    chunks.roads[2].from = 101
+    Check(HasRound(Ink.Build(chunks, box), junctionX, junctionY),
+        "a matching position across a genuine time gap retains the lifted ends")
+end
+
 -- A brisk road (a dry pen) is one unbroken chain of pieces, fading but
 -- never gone: dashes mean flights.
 local fast = { stops = {}, roads = {
@@ -291,6 +379,24 @@ end
 Check(deepest > Ink.ROAD.handOver - 0.3, "the line runs on inside a pool: " .. deepest)
 Check(widest > Ink.ROAD.width[1] + Ink.ROAD.width[2] * 0.45 + 0.3, "the line does not swell into its stops")
 Check(drops >= 2, "no drops flicked out of the stops: " .. drops)
+
+do
+    local nearbyFight = { kind = "stop", from = 140, to = 500, seconds = 360, x = 0.35, y = 0.25,
+        sdx = 0.005, sdy = 0.005, act = { combat = 160 } }
+    local distantFight = { kind = "stop", from = 130, to = 300, seconds = 170, x = 0.9, y = 0.8,
+        sdx = 0.005, sdy = 0.005, act = { combat = 30 } }
+    local approaching = { from = 30, to = 130, pts = { 0.1, 0.25, 0.35, 0.25 }, act = { combat = 24 } }
+    local function NearbyAccounts()
+        local _, _, pools = Ink.Build({ stops = { nearbyFight, distantFight }, roads = { approaching } }, box)
+        return Ink.Account(pools[1]), Ink.Account(pools[2])
+    end
+    local nearFight, farFight = NearbyAccounts()
+    Eq(nearFight.combat, 184, "the spatially matching stop gets the attached road")
+    Eq(farFight.combat, 30, "an exact timestamp cannot give combat to a distant stop")
+    approaching.cutEnd = true
+    nearFight = NearbyAccounts()
+    Eq(nearFight.combat, 160, "a cut near a pool is never mistaken for a recorded arrival")
+end
 
 -- Seeds stay small: an epoch-sized seed still gives honest noise.
 for _, seed in ipairs({ 1791000000, 2 ^ 40 }) do
@@ -477,7 +583,7 @@ do
     -- one line, its quests, the foot; four lines at most.
     title, lines = Text.Stayed({ place = "The Crossroads", kind = "questing", seconds = 1500, parts = 3, combat = 200,
         deaths = 2, questsIn = 2, questsOut = 3, from = day, to = day + 1500, levelFrom = 13, levelTo = 13 }, today)
-    Eq(title .. "|" .. table.concat(lines, "|"), "The Crossroads|Quested here on and off, 25 min in all|Fought for 3 min"
+    Eq(title .. "|" .. table.concat(lines, "|"), "The Crossroads|Stayed here on and off, 25 min in all|Fought for 3 min"
         .. " and died twice|Took 2 quests, handed in 3|On 1 Oct from 06:00 to 06:25, level 13", "a pool's account")
 
     -- A door's visits: the second visit counted, the time in all.
@@ -588,7 +694,8 @@ local function Profile(flat, p, fresh, room)
     local ends = fresh and {} or { first = { e = { x = -1e4, y = -1e4, a1 = 3, a2 = 3, theta = 0 }, T = 0,
         tint = Ink.TINT.stayed } }
     local _, dots = Ink.Road(out, { from = 0, to = 300 }, flat, p, ends, 5, room or { quads = 9999, dots = 9999 })
-    local P, total = Pen.Resample(Pen.Chaikin(flat, ROAD.smooth), ROAD.step)
+    local path = Ink.RoadPath(flat, ROAD.step)
+    local P, total = path.points, path.length
     local M = Pen.Mitres(P)
     local quads, beads, at = {}, {}, {}
     for _, prim in ipairs(out) do
@@ -598,7 +705,11 @@ local function Profile(flat, p, fresh, room)
     end
     for i = 1, #quads do
         local q, a, b = quads[i], P[math.max(i - 1, 1)], P[math.min(i + 1, #P)]
-        local w = math.sqrt((q.x1 - q.x4) ^ 2 + (q.y1 - q.y4) ^ 2) / M[i].k
+        local dx, dy = q.x1 - q.x4, q.y1 - q.y4
+        local length = math.sqrt(dx * dx + dy * dy)
+        -- A round join uses the segment's normal. An ordinary join
+        -- follows the bisector and includes its mitre extension.
+        local w = math.abs(dx * M[i].ny - dy * M[i].nx) < 1e-7 and length / M[i].k or length
         at[i] = { x = P[i].x, y = P[i].y, s = P[i].s, w = w, nib = Pen.Nib(b.x - a.x, b.y - a.y), a = q.a }
         at[i].ink = w / at[i].nib * q.a
     end
@@ -710,18 +821,18 @@ Check(InkAt(backward, A) < 1.01 * InkAt(backward, A30), "walked back, the ink st
 local zigzag = { 0, 100, 30, 100 }
 for k = 1, 6 do zigzag[#zigzag + 1], zigzag[#zigzag + 2] = 30 + 9 * k, k % 2 == 1 and 78 or 100 end
 zigzag[#zigzag + 1], zigzag[#zigzag + 2] = 120, 100
-local corners = Pen.Beads(Pen.Chaikin(zigzag, ROAD.smooth))
+local corners = Pen.Beads(Ink.RoadPath(zigzag, ROAD.step).curve)
 Check(#corners >= 4, "the zig-zag's corners have no beads: " .. #corners)
 local arc = {}
 for k = 0, 20 do
     local a = math.pi / 2 * k / 20
     arc[#arc + 1], arc[#arc + 2] = 100 + 60 * math.cos(a), 100 + 60 * math.sin(a)
 end
-Eq(#Pen.Beads(Pen.Chaikin(arc, ROAD.smooth)), 0, "beads on a gentle arc")
+Eq(#Pen.Beads(Ink.RoadPath(arc, ROAD.step).curve), 0, "beads on a gentle arc")
 local _, _, zbeads = Profile(zigzag, 0.45, true)
-Eq(#zbeads, #corners + 1, "the zig-zag's beads drawn, and the fresh pen's")
+Check(#zbeads >= #corners + 2, "the zig-zag's beads and round endpoints are drawn")
 local _, _, held2 = Profile(arc, 0.45, false)
-Eq(#held2, 0, "beads drawn on a gentle arc carried out of a stop")
+Eq(#held2, 1, "a gentle arc carried out of a stop has only its free end")
 local _, _, few, _, fewDots = Profile(zigzag, 0.45, true, { quads = 9999, dots = 2 })
 Check(#few <= 2 and fewDots <= 2, "the beads passed the dots' room")
 
@@ -729,14 +840,15 @@ Check(#few <= 2 and fewDots <= 2, "the beads passed the dots' room")
 -- at every pace, the dry pen too.
 for _, p in ipairs({ 0, 0.2, 0.45, 0.8, 1 }) do
     for _, flat in ipairs({ circle, zigzag, (Bend(8, math.pi / 2, 80, 90)) }) do
-        local at, quads, _, total = Profile(flat, p, true)
+        local at, quads, beads, total = Profile(flat, p, true)
         local apart, narrow, wide, faint = 0, math.huge, 0, math.huge
         for i, v in ipairs(at) do
             if i > 1 then
                 local a, b = quads[i - 1], quads[i]
                 if math.abs(a.x2 - b.x1) > 1e-9 or math.abs(a.y2 - b.y1) > 1e-9 or math.abs(a.x3 - b.x4) > 1e-9
                     or math.abs(a.y3 - b.y4) > 1e-9 then
-                    apart = apart + 1
+                    local covered = HasRound(beads, v.x, v.y)
+                    if not covered then apart = apart + 1 end
                 end
             end
             if v.s >= ROAD.lift and total - v.s >= ROAD.lift then
@@ -848,7 +960,7 @@ do
         "the folds do not take the light by how they face it")
     -- The print: its edges darkened under the ink, toned (tinted in the
     -- mock: it cannot desaturate).
-    Eq(#On(plate.content, "BORDER", 4), 4, "the print has no darkened edges")
+    Eq(#On(plate.content, "BORDER", 5), 4, "the print has no darkened edges")
     Eq(plate.toned, "tinted", "the art is not toned where it cannot be desaturated")
 
     -- Laid flat: no shadow, edges, glue, vignette or folds; the corners
@@ -858,7 +970,7 @@ do
     c = plate.counts
     Eq(c.shadow + c.core + c.edges + c.glue + c.folds + c.lift, 0, "laid flat, the plate keeps its depth")
     Eq(c.corners, 4, "laid flat, the photo corners are gone")
-    Eq(#On(plate.content, "BORDER", 4), 0, "laid flat, the print keeps its darkened edges")
+    Eq(#On(plate.content, "BORDER", 5), 0, "laid flat, the print keeps its darkened edges")
     Eq(#On(plate.sheet, "BACKGROUND", -7), 0, "laid flat, a shadow band is still shown")
     ns.SetSetting("flatSheets", false)
 

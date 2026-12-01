@@ -1,0 +1,212 @@
+-- ForeverChronicle's playback library does not expose its character journal.
+-- v4 uses the version-1 account table and a separate, active-character
+-- SavedVariables table. Read those shapes without acquiring or changing
+-- any of the other addon's records. A different schema needs an adapter.
+local _, ns = ...
+local Bridge = {}
+ns.ChronicleBridge = Bridge
+
+local function PlainCall(fn, ...)
+    if type(fn) ~= "function" then return end
+    local ok, value = pcall(fn, ...)
+    if ok then return ns.Plain(value) end
+end
+
+local function Sources()
+    if not (C_AddOns and PlainCall(C_AddOns.IsAddOnLoaded, "ForeverChronicle") == true) then return end
+    local libStub = rawget(_G, "LibStub")
+    if type(libStub) ~= "table" then return end
+    local api = PlainCall(libStub.GetLibrary, libStub, "Chronicle-1.0", true)
+    local account, character = rawget(_G, "ChronicleDB"), rawget(_G, "ChronicleCharDB")
+    if type(api) ~= "table" or api.apiVersion ~= 4 or type(api.ChapterOf) ~= "function"
+        or type(account) ~= "table" or account.version ~= 1 or type(account.quests) ~= "table"
+        or type(character) ~= "table" or type(character.journal) ~= "table" or type(character.done) ~= "table" then
+        return
+    end
+    return account, character, api
+end
+
+function Bridge.Available()
+    return Sources() ~= nil
+end
+
+local function ForOwner(owner)
+    if not owner or owner ~= ns.ownGUID or not ns.db or ns.dbReadOnly
+        or ns.Setting("useChronicle") ~= true or ns.Setting("keepRoute") ~= true then return end
+    return Sources()
+end
+
+local function Text(value, limit)
+    value = ns.Plain(value)
+    if type(value) == "string" and #value <= limit then return ns.Diary.Clean(value, limit) end
+end
+
+local function PositiveInteger(value)
+    value = ns.Plain(value)
+    if type(value) == "number" and value > 0 and value < math.huge and value % 1 == 0 then return value end
+end
+
+local function Since()
+    return PositiveInteger(ns.db.meta and ns.db.meta.chronicleAfter)
+end
+
+local function QuestRow(account, id)
+    local row = ns.Plain(account.quests[id])
+    if type(row) == "table" and row.id == id then return row end
+end
+
+local function NPC(value)
+    value = ns.Plain(value)
+    if type(value) == "table" then return Text(value.name, 120) end
+end
+
+local function OwnDialogue(q, name)
+    if not (name and q and not q.fromParty and not q.fromLog and Text(q.detail, 4096)
+        and type(q.by) == "table" and type(q.by.detail) == "table") then return false end
+    return q.by.detail.name == name
+end
+
+local function Title(row, id)
+    return row and Text(row.title, 180)
+        or Text(C_QuestLog and PlainCall(C_QuestLog.GetTitleForQuestID, id), 180)
+end
+
+local function DateAfter(value, since)
+    local at = PositiveInteger(value)
+    return at and (not since or at > since) and at or nil
+end
+
+local function HasDatedContext(rows, since, place)
+    if type(rows) ~= "table" then return false end
+    for label, stamp in pairs(rows) do
+        if DateAfter(stamp, since) then
+            label = Text(label, 240)
+            if label and (not place or label:match("^area:[^:]+:.+$")) then return true end
+        end
+    end
+    return false
+end
+
+-- The dated reader needs at least one fillable day. A reset or an
+-- undated-only journal must not displace its usual empty state.
+function Bridge.HasHistory(owner)
+    local account, character = ForOwner(owner)
+    if not account then return false end
+    local since = Since()
+    for _, row in ipairs(character.journal) do
+        if type(row) == "table" and DateAfter(row.t, since) then
+            local id = PositiveInteger(row.id)
+            if id and character.done[id] == true and Title(QuestRow(account, id), id) then return true end
+        end
+    end
+    return HasDatedContext(character.areaSeen, since, true)
+        or HasDatedContext(character.library, since) or HasDatedContext(character.tales, since)
+end
+
+function Bridge.Quest(owner, id)
+    local account, character, api = ForOwner(owner)
+    id = PositiveInteger(id)
+    if not account or not id then return end
+    local q = QuestRow(account, id)
+    local since = Since()
+    if q and since and (PositiveInteger(q.seen) or 0) <= since then q = nil end
+    local name = Text(PlainCall(UnitName, "player"), 120)
+    local context = {
+        title = Title(q, id),
+        giver = q and NPC(q.giver),
+        recipient = q and NPC(q.ender),
+        objective = q and Text(q.objectives, 384),
+        partyDialogue = q and type(q.fromParty) == "string" or nil,
+        -- Who most recently supplied the text is independent of when the
+        -- account first created the row.
+        dialogue = OwnDialogue(q, name) or nil,
+    }
+    if character.done[id] == true or (type(character.active) == "table" and PositiveInteger(character.active[id])) then
+        local ok, title, step, total, _, chapterID = pcall(api.ChapterOf, api, id)
+        if ok then
+            step, total = PositiveInteger(step), PositiveInteger(total)
+            if step and total and step <= total then
+                context.chapterID, context.chapterTitle = Text(chapterID, 160), Text(title, 180)
+                context.step, context.total = step, total
+            end
+        end
+    end
+    if next(context) then return context end
+end
+
+local function AppendHistory(history, since, source, kind)
+    if type(source) ~= "table" then return end
+    for key, rawTime in pairs(source) do
+        local at, title = DateAfter(rawTime, since), Text(key, 240)
+        if title and at then
+            if kind == "place" then
+                local zone, subZone = title:match("^area:([^:]+):(.+)$")
+                if zone and subZone then
+                    history[#history + 1] = {
+                        kind = kind, id = "chronicle:" .. title, t = at, zone = zone, subZone = subZone, title = subZone,
+                    }
+                end
+            else
+                local label = kind == "tale" and title:gsub(":%d+$", "") or title
+                history[#history + 1] = { kind = kind, id = "chronicle:" .. kind .. ":" .. title, t = at, title = label }
+            end
+        end
+    end
+end
+
+-- Return newly normalized scalar rows. AT belongs to the character's
+-- turn-in, area or library/tale record, never the account's text metadata.
+-- zoneSeen reflects the most recent stay and cannot date a first visit.
+function Bridge.History(owner)
+    local account, character = ForOwner(owner)
+    if not account then return end
+    local dated, undated, seenDated, seenUndated = {}, {}, {}, {}
+    local since = Since()
+    for _, saved in ipairs(character.journal) do
+        if type(saved) == "table" then
+            local id, at = PositiveInteger(saved.id), PositiveInteger(saved.t)
+            if id and character.done[id] == true and (not since or at and at > since) then
+                local title = Title(QuestRow(account, id), id)
+                if title then
+                    local key = "chronicle:quest:" .. id .. (at and ":" .. at or "")
+                    local list, seen = at and dated or undated, at and seenDated or seenUndated
+                    if not seen[key] and (at or saved.t == nil or saved.t == 0) then
+                        seen[key] = true
+                        list[#list + 1] = {
+                            kind = "quest", id = key, t = at, questID = id, title = title,
+                            state = at and "turnedIn" or "completed", zone = at and Text(saved.zone, 120) or nil,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    AppendHistory(dated, since, character.areaSeen, "place")
+    AppendHistory(dated, since, character.library, "book")
+    AppendHistory(dated, since, character.tales, "tale")
+    if not since then
+        local name = Text(PlainCall(UnitName, "player"), 120)
+        for rawID in pairs(account.quests) do
+            local id = PositiveInteger(rawID)
+            local q = id and QuestRow(account, id)
+            if OwnDialogue(q, name) then
+                local title, giver, zone = Title(q, id), NPC(q.giver), Text(q.zone, 120)
+                -- An account row may date from an earlier capture or from
+                -- backfill. The speaker and place are context only.
+                if title and giver and zone then
+                    undated[#undated + 1] = {
+                        kind = "dialogue", id = "chronicle:dialogue:" .. id, questID = id,
+                        title = title, giver = giver, zone = zone, subZone = Text(q.subzone, 120),
+                        objective = Text(q.objectives, 384),
+                    }
+                end
+            end
+        end
+    end
+    table.sort(undated, function(a, b) return a.id < b.id end)
+    table.sort(dated, function(a, b)
+        if a.t ~= b.t then return a.t < b.t end
+        return a.id < b.id
+    end)
+    return { dated = dated, undated = undated }
+end

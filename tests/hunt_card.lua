@@ -39,7 +39,7 @@ local lines = ns.Hunts.KillLines(HORNS)
 Eq(#lines, 2, "a line a kind")
 Eq(lines[1], "killed 17" .. NB .. "Sunscale Scytheclaws", "the kind killed most first")
 Eq(lines[2], "killed 9" .. NB .. "Sunscale Lashtails", "then the other")
-Eq(table.concat(ns.Hunts.KillLines(HORNS, true), "|"), "Sunscale Scytheclaws and others", "the short line")
+Eq(table.concat(ns.Hunts.KillLines(HORNS, true), "|"), "Several creature types", "the short line does not imply that the whole tally belongs to one kind")
 for _, line in ipairs(ns.Hunts.KillLines(HORNS, true)) do Check(not line:find("&"), "an ampersand: " .. line) end
 Eq(table.concat(ns.Hunts.KillLines({ kills = 26, need = 5, expected = 12, name = "Sunscale Scytheclaw" }), "|"),
     "Sunscale Scytheclaws", "one kind with the rates: its name, the figure counts them")
@@ -51,14 +51,157 @@ local four = { kills = 30, need = 5, name = "A", byKind = { [1] = { n = 12, name
     name = "Wolf" }, [3] = { n = 6, name = "Boar" }, [4] = { n = 3, name = "Bear" } } }
 Eq(table.concat(ns.Hunts.KillLines(four), "|"), "killed 12" .. NB .. "Raptors|killed 9" .. NB .. "Wolves|killed 9"
     .. NB .. "others for" .. NB .. "5", "past three kinds the rest together, and without the rates what it was for")
-Eq(table.concat(ns.Hunts.KillLines(four, true), "|"), "killed 30" .. NB .. "As and others for" .. NB .. "5",
+Eq(table.concat(ns.Hunts.KillLines(four, true), "|"), "30" .. NB .. "kills for 5" .. NB .. "drops",
     "without the rates the short line counts them all")
 local title, tip = ns.Hunts.CardTip(BANDANAS, now, 2.2)
-Eq(title, ns.Hunts.Line(BANDANAS), "the card's tooltip title")
-Check(tip[1] == "For Red Linen Goods" and tip[2] == "Usually 2 each" and tip[3]:find(", level 9$"),
+Eq(title, "6" .. NB .. "Red Linen Bandanas", "the card's tooltip title names its reward once")
+Check(tip[1] == "Killed 37" .. NB .. "Defias Rogue Wizards"
+    and tip[2] == "For “Red Linen Goods”" and tip[3] == "Usually 2 each" and tip[4]:find(", level 9$"),
     "the card's tooltip without the rates: " .. table.concat(tip, "; "))
 _, tip = ns.Hunts.CardTip(HORNS, now, 2.2)
 for _, line in ipairs(tip) do Check(not line:find("^Usually"), "the rates' card says the usual") end
+
+Section("mixed hunts lead with the find and keep the tally in Details")
+do
+    local outing = { kind = "day", at = HORNS.t, from = HORNS.t, to = HORNS.t + 1, hunts = { HORNS },
+        stops = {}, people = {}, fights = {} }
+    local story = ns.UI.JourneyText.OutingStory(outing, now)
+    Eq(story.lines[1], "I collected 5" .. NB .. "Intact Raptor Horns for “Raptor Horns”.",
+        "the main account names the find and quest")
+    Eq(story.sources[1], "Killed 17" .. NB .. "Sunscale Scytheclaws and 9" .. NB .. "Sunscale Lashtails",
+        "the expanded account lost the exact count of either species")
+    Eq(story.sources[2], "Recorded 26" .. NB .. "kills of creatures that could drop it.",
+        "the total belongs beside the species breakdown")
+    local single = { t = HORNS.t, item = "Page 4", need = 1, kills = 30, title = "Chapter I", byKind = HORNS.byKind }
+    outing.hunts = { single }
+    Eq(ns.UI.JourneyText.OutingStory(outing, now).lines[1], "I found Page 4 for “Chapter I”.",
+        "a single page reads as a find")
+    single.title = nil
+    Eq(ns.UI.JourneyText.OutingStory(outing, now).lines[1], "I found Page 4.",
+        "the writer omits a goal the diary did not record")
+    four.t, outing.hunts = HORNS.t, { four }
+    story = ns.UI.JourneyText.OutingStory(outing, now)
+    Eq(story.sources[1], "Killed 12" .. NB .. "Raptors, 9" .. NB .. "Wolves, 6" .. NB .. "Boars and 3" .. NB .. "Bears",
+        "the expanded account applied the short card's limit on named species")
+end
+
+--------------------------------------------------------------------------
+Section("a recorded final quest item leads into its outcome")
+
+do
+    local Text, Journey, Quests = ns.UI.JourneyText, ns.Journey, ns.Quests
+    local from, at, id = now - 90, now - 30, 91011
+    local route = Journey.Begin(ns.ownGUID, from, 11, mock.mapID)
+    local item, title = "the Brass Seal", "Open the East Gate"
+    local function Snapshot(have)
+        return { { kind = "item", key = item, have = have, need = 1, done = have == 1 } }
+    end
+    Quests.Accept(route, id, from, title, Snapshot(0))
+    local completion, observation = Quests.Observe(route, id, at, title, Snapshot(1))
+    local fight = Journey.Append(route, "combatEncounters", { t = at - 5, started = at - 5, ended = at + 1 })
+    completion.encounter = fight.diaryRecordID
+    local hunt = { t = at, questID = id, item = item, title = title, need = 1, kills = 26,
+        byKind = HORNS.byKind, diaryRecordID = ns.NewJourneyID() }
+    local outing = { kind = "day", me = ns.ownGUID, at = from, from = from, to = now, hunts = { hunt },
+        questEpisodes = { completion }, combatEncounters = { fight }, stops = {}, people = {}, fights = {} }
+    local words = "I found the Brass Seal, the last thing I needed for “Open the East Gate”."
+    local function Read(preferences)
+        return Text.OutingStory(outing, now, nil, Text.PlanOuting(outing, route, nil, preferences))
+    end
+    local story = Read()
+    Eq(table.concat(story.lines, "\n"), words, "the item and quest completion are one event in the book")
+    Eq(#story.lineGroups[1], 2, "both episodes remain attached to the paragraph")
+    Check(table.concat(story.lineGroups[1][2].sources, " "):find("Sunscale", 1, true),
+        "the original hunt still carries its species tally")
+    local chosen = { selected = { hunt = "hunts:" .. hunt.diaryRecordID } }
+    Check(not table.concat(Read(chosen).lines, "\n"):find(words, 1, true),
+        "an explicitly chosen hunt keeps its wording")
+    outing.hunts = nil
+    Eq(table.concat(Read().lines, "\n"), "I collected the Brass Seal for “Open the East Gate”.",
+        "the recorded acquisition leads a combat passage even for an ordinary hunt")
+    fight.ended = now + 1
+    Eq(Read().lines[1], "I collected the Brass Seal for “Open the East Gate”.",
+        "an acquisition remains readable when its linked fight falls outside this reading")
+    fight.ended = at + 1
+    outing.hunts = { hunt }
+    observation.changes[1].kind = "monster"
+    Check(not table.concat(Read().lines, "\n"):find(words, 1, true), "a non-item change cannot prove the link")
+    observation.changes[1].kind = "item"
+    local cycle = observation.cycle
+    observation.cycle = cycle + 1
+    Check(not table.concat(Read().lines, "\n"):find(words, 1, true), "another quest cycle cannot prove the link")
+    observation.cycle = cycle
+
+    local handIn = Quests.TurnIn(route, id, at + 10, title, 0, 0, { id = 91234, name = "Gatekeeper Mae" })
+    completion.encounter, outing.combatEncounters = nil, {}
+    outing.questEpisodes = { completion, handIn }
+    story = Read()
+    Eq(story.lines[1], words, "a final item can complete a quest outside combat")
+    Check(story.lines[2] and story.lines[2]:find("Gatekeeper Mae", 1, true), "the later hand-in remains distinct")
+    outing.hunts = nil
+    story = Read()
+    Eq(story.lines[1], "I collected the Brass Seal for “Open the East Gate”.",
+        "the acquisition leads without needing a surfaced hunt or a combat link")
+    Check(story.lines[2] and story.lines[2]:find("Gatekeeper Mae", 1, true), "the acquisition leaves the hand-in distinct")
+    completion.mapID, completion.subZone = mock.mapID, "The East Gate"
+    observation.mapID = mock.mapID
+    local stop = { kind = "stop", from = from, to = now, mapID = mock.mapID, subZone = completion.subZone }
+    route.segments = { stop }
+    Journey.Touch()
+    Eq(Read().lines[1], "I collected the Brass Seal for “Open the East Gate” at The East Gate.",
+        "a named stop covering both readings locates the acquisition")
+    stop.subZone = "The Mill"
+    Eq(Read().lines[1], "I collected the Brass Seal for “Open the East Gate”.",
+        "a completion in another place does not locate the acquisition")
+
+    local token, collect = "Carved Brass Token", "Carved Brass Tokens"
+    local function Tokens(have)
+        return { { kind = "item", key = token, have = have, need = 4, done = have == 4 } }
+    end
+    Quests.Accept(route, id + 1, from, collect, Tokens(3))
+    local final, change = Quests.Observe(route, id + 1, at, collect, Tokens(4))
+    hunt.questID, hunt.item, hunt.title, hunt.need = id + 1, token, collect, 4
+    outing.questEpisodes = { final }
+    Eq(Read().lines[1], "I collected the last Carved Brass Token I needed for “Carved Brass Tokens”.",
+        "the final observed item in a larger collection is named")
+    outing.hunts = { hunt }
+    Eq(Read().lines[1], "I found the last Carved Brass Token I needed.", "the last item leads without repeating its quest title")
+    change.changes[1].from = 2
+    Check(not table.concat(Read().lines, "\n"):find("the last Carved Brass Token", 1, true),
+        "a jump of two items cannot certify a single last find")
+end
+
+--------------------------------------------------------------------------
+Section("incomplete hunts keep their counts in the outing's details")
+
+do
+    local Text = ns.UI.JourneyText
+    local hunt = { item = "Silver Pendant", need = 10, kills = 11, t = now - 1, expected = 50, partial = true,
+        diaryRecordID = ns.NewJourneyID() }
+    local outing = { kind = "day", at = now - 100, from = now - 100, to = now + 1,
+        stops = {}, people = {}, fights = {}, partialHunts = { hunt } }
+    local story = Text.OutingStory(outing, now)
+    local words = "I collected 10" .. NB .. "Silver Pendants, with at least 11" .. NB .. "kills recorded along the way."
+    Eq(#story.lines, 0, "a partial observation alone is not a standout")
+    Eq(story.details[1], words, "details qualify the observed count")
+    Eq(Text.Lines(outing, now, nil, true)[1], words, "the complete account also qualifies the count")
+    local option = Text.PlanOuting(outing, nil).options[outing][1]
+    local chosen = Text.PlanOuting(outing, nil, nil, { selected = { test = option.id } })
+    story = Text.OutingStory(outing, now, nil, chosen)
+    Eq(story.lines[1], words, "a deliberately chosen hunt still tells the qualified count")
+    Eq(#story.details, 0, "the chosen lines do not reappear in details")
+
+    outing.attempts = { { id = 3, name = "Bramble Caverns", startedAt = now - 90 } }
+    story = Text.OutingStory(outing, now)
+    Eq(story.lines[1], "I visited Bramble Caverns.", "the hunt does not replace the dungeon's introduction")
+    Eq(story.details[1], words, "the qualified count stays available with the dungeon story")
+
+    outing.attempts = nil
+    hunt.kills = 0
+    story = Text.OutingStory(outing, now)
+    Eq(story.details[1], "I collected 10" .. NB .. "Silver Pendants. The full kill count wasn’t recorded.",
+        "a hunt with no confirmed kills never implies no creatures were killed")
+end
 
 --------------------------------------------------------------------------
 Section("the tally's tooltip: every hunt on it told once")
@@ -272,7 +415,7 @@ local s = New(HORNS)
 local h0 = s.box[4]
 Check(s:Smaller(), "no first step")
 s:Layout(10, 10, 150)
-Eq(table.concat(s:Lines(), "|"), "Sunscale Scytheclaws and others", "the first step's line")
+Eq(table.concat(s:Lines(), "|"), "Several creature types", "the first step's line")
 local h1 = s.box[4]
 Check(s:Smaller(), "no second step")
 s:Layout(10, 10, 150)
@@ -290,13 +433,18 @@ q.item.scripts.OnEnter(q.item)
 Eq(GameTooltip.link, "item:5055", "the icon's tooltip is not the item's")
 local said = {}
 for _, line in ipairs(GameTooltip.lines or {}) do said[#said + 1] = line[1] end
-Check(said[1] == ns.Hunts.Line(HORNS) and said[2]:find("^17" .. NB) and said[3] == "For Raptor Horns",
-    "the icon's tooltip lines: " .. table.concat(said, "; "))
+Eq(said[1], "Killed 17" .. NB .. "Sunscale Scytheclaws and 9" .. NB .. "Sunscale Lashtails",
+    "the icon lists the kills once")
+Eq(said[2], "5" .. NB .. "drops, 14" .. NB .. "more kills than expected", "the needed quantity and luck")
+Eq(said[3], "For “Raptor Horns”", "the quest follows the hunt details")
+Eq(#said, 4, "the native tooltip does not gain a second heading")
 q.item.scripts.OnLeave(q.item)
 local sack = New({ kills = 30, need = 3, item = "Nothing Known", name = "Gnoll" }, 150, nil)
 GameTooltip.text, GameTooltip.link = nil, nil
 sack.item.scripts.OnEnter(sack.item)
-Check(GameTooltip.link == nil and GameTooltip.text == "Nothing Known", "the sack's tooltip is not the item's name")
+Check(GameTooltip.link == nil and GameTooltip.text == ns.Hunts.Tip(sack.hunt, now),
+    "a fallback tooltip uses the reward heading")
+Check(GameTooltip.lines[1][1]:find("^Killed"), "the fallback heading appears only once")
 Eq(sack.icon.recorded.calls.SetTexture[1], Card.SACK, "the sack is not drawn")
 sack.item.scripts.OnLeave(sack.item)
 

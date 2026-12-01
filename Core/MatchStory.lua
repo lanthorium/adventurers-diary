@@ -48,11 +48,11 @@ Story.ZERG = { share = 0.25, floor = 240, fights = 6, fought = 0.3 }
 -- `carry` seconds (or brought home); outnumbered is twice as many and at
 -- least `more` more; one on one is `duel` seconds or longer; fell together
 -- is two deaths `together` seconds apart; a nemesis killed you `nemesis`
--- times; across the evening from the sitting's `evening`th match.
+-- times; repeat appearances from the sitting's `evening`th match.
 Story.STRIP = { carry = 20, more = 2, duel = 10, together = 5, nemesis = 3, evening = 3, perLine = 3 }
 
 -- A trailing stretch after the last capture is a phase of its own when it
--- is this long (the clock ran out on it); a stand-off is a phase this long
+-- is this long; a stand-off is a phase this long
 -- or a third of the match; both flags out counts past `both` seconds.
 Story.PHASE = { tail = 30, standoff = 360, both = 30 }
 
@@ -64,7 +64,7 @@ Story.KINDS = {
     { kind = "nemesis", est = 0.1 },       -- one enemy, 3+ times, you never got them
     { kind = "zerg", est = 0.15 },         -- The Zerg
     { kind = "acquaintance", est = 0.2 },  -- a diary person beside you, from the world
-    { kind = "evening", est = 0.2 },       -- a stranger, the third match tonight
+    { kind = "evening", est = 0.2 },       -- a stranger from earlier matches
     { kind = "duel", est = 0.3 },          -- you against one, 10 s or more
     { kind = "revenge", est = 0.3 },       -- one of ours killed who killed you
     { kind = "person", est = 0.4 },        -- a diary person, either side
@@ -372,10 +372,12 @@ local function Phases(story)
             if c.ends == "returned" and c.to > p.from and c.to <= p.to and #c.holds > 0 then broken = true end
         end
         local cap = p.cap
-        if #phases == 1 then
-            p.key = cap and "lastflag" or "nocap"
-        elseif not cap then
-            p.key = "clock"
+        if not cap then
+            if story.match.state == "left" then
+                p.key = Matches.ObservedExit(story.match) and "left" or "recordend"
+            else
+                p.key = final and "aftercap" or "nocap"
+            end
         elseif cap == final and (cap.us == 3 or cap.them == 3) then
             p.key = "lastflag"
         elseif i == 1 then
@@ -423,6 +425,33 @@ local function FirstSeen(story, ref)
         end
     end
     return t
+end
+
+-- Count one appearance per match. A name can fill in older rows only while
+-- the recorded GUIDs for that exact name agree.
+local function Appearances(matches, position, person, key)
+    local guid = ns.SafeGUID(person.guid)
+    local nameGUID, byGUID, byName, conflicting = guid, 0, 0, false
+    for i = 1, position do
+        local seenGUID, seenName = false, false
+        for _, packed in ipairs(matches[i].players or {}) do
+            local player = Matches.Unpack(packed)
+            if player then
+                local other = ns.SafeGUID(player.guid)
+                if guid and other == guid then seenGUID = true end
+                if Matches.Key(player.name) == key then
+                    seenName = true
+                    if other then
+                        if nameGUID and nameGUID ~= other then conflicting = true end
+                        nameGUID = nameGUID or other
+                    end
+                end
+            end
+        end
+        if seenGUID then byGUID = byGUID + 1
+        elseif seenName then byName = byName + 1 end
+    end
+    return byGUID + (conflicting and 0 or byName)
 end
 
 local function Candidates(story, match, ctx, opts)
@@ -518,8 +547,7 @@ local function Candidates(story, match, ctx, opts)
         end
     end
 
-    -- Across the evening: an enemy or stranger in this sitting's third
-    -- match (or later) with them, never a diary person.
+    -- Count appearances on either side up through this match.
     if ctx.session and ctx.position and ctx.position >= S.evening then
         local counted = {}
         for _, p in ipairs(Matches.Players(match)) do
@@ -527,19 +555,11 @@ local function Candidates(story, match, ctx, opts)
             if k and not counted[k] and p.guid ~= match.me and k ~= Matches.Key(opts.own)
                 and not Matches.Who(p, ctx.names) then
                 counted[k] = true
-                local n = 0
-                for _, m in ipairs(ctx.session.matches) do
-                    if (m.startedAt or 0) <= (match.startedAt or 0) then
-                        for _, s in ipairs(m.players) do
-                            local q = Matches.Unpack(s)
-                            if Matches.SameName(q.name, p.name) then n = n + 1 break end
-                        end
-                    end
-                end
+                local n = Appearances(ctx.session.matches, ctx.position, p, k)
                 if n >= S.evening then
                     local ref = ctx.RefOf(p.name)
                     local t = ref and FirstSeen(story, ref)
-                    Add({ kind = "evening", person = k, name = p.name, count = n, side = Matches.Side(match, p),
+                    Add({ kind = "evening", person = k, name = p.name, count = n,
                         t = t or story.T, carry = t and CarryAt(story, t) })
                 end
             end

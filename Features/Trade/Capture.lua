@@ -36,8 +36,9 @@ end
 -- Held only while a trade is in flight. Never persisted: it is rebuilt from
 -- the live window on every change.
 local pending = nil
+local hooked = {}
 
-local function ReadSide(infoFn, linkFn)
+local function ReadSide(infoFn, linkFn, exact)
     local items = nil
 
     for slot = 1, TradeSlots() do
@@ -46,9 +47,14 @@ local function ReadSide(infoFn, linkFn)
 
         if name then
             items = items or {}
+            local link = ns.Plain(linkFn and linkFn(slot))
+            local quantity = ns.Plain(count) or 1
+            local offered = exact and pending.offered[slot]
+            if offered and offered.link == link and quantity == 1 then exact[slot] = offered.guid end
             items[#items + 1] = {
-                link = ns.Plain(linkFn and linkFn(slot)) or name,
-                count = ns.Plain(count) or 1,
+                link = link or name,
+                count = quantity,
+                slot = slot,
             }
         end
     end
@@ -61,12 +67,58 @@ end
 local function Snapshot()
     if not pending or pending.closed then return end
 
+    local exact = {}
     pending.contents = {
-        given = ReadSide(GetTradePlayerItemInfo, GetTradePlayerItemLink),
+        given = ReadSide(GetTradePlayerItemInfo, GetTradePlayerItemLink, exact),
+        exact = next(exact) and exact or nil,
         received = ReadSide(GetTradeTargetItemInfo, GetTradeTargetItemLink),
         moneyGiven = ns.Plain(GetPlayerTradeMoney and GetPlayerTradeMoney()) or 0,
         moneyReceived = ns.Plain(GetTargetTradeMoney and GetTargetTradeMoney()) or 0,
     }
+end
+
+-- Trade slots expose a link and a quantity, without an instance ID.
+-- On the stock button, the cursor can prove which item was offered.
+local function Offered(slot, button, down)
+    if not pending or pending.closed or down or button ~= "LeftButton"
+        or (IsModifiedClick and IsModifiedClick()) then return end
+    pending.cursor[slot] = nil
+    if not (C_Cursor and C_Cursor.GetCursorItem and C_Item and C_Item.GetItemGUID and C_Item.GetItemLink) then return end
+    local location = ns.Plain(C_Cursor.GetCursorItem())
+    if not location or (C_Item.DoesItemExist and ns.Plain(C_Item.DoesItemExist(location)) ~= true) then return end
+    local id = ns.Plain(C_Item.GetItemGUID(location))
+    local link = ns.Plain(C_Item.GetItemLink(location))
+    if type(id) ~= "string" or not id:match("^Item%-%w[%w%-]*$") or type(link) ~= "string" then return end
+    local observation, trade = { guid = id, link = link }, pending
+    trade.cursor[slot] = observation
+    ns.After(0.5, function()
+        if trade.cursor[slot] == observation then trade.cursor[slot] = nil end
+    end)
+end
+
+local function WatchOfferButtons()
+    for i = 1, TradeSlots() do
+        local button = _G["TradePlayerItem" .. i .. "ItemButton"]
+        if button and button.HookScript and not hooked[button] then
+            local slot = i
+            button:HookScript("PreClick", function(_, mouse, down) Offered(slot, mouse, down) end)
+            hooked[button] = true
+        end
+    end
+end
+
+local function PlayerItemChanged(_, slot)
+    if not pending or pending.closed then return end
+    slot = ns.Plain(slot)
+    if type(slot) == "number" and slot >= 1 and slot <= TradeSlots() then
+        local item = pending.cursor[slot]
+        pending.cursor[slot] = nil
+        local link = ns.Plain(GetTradePlayerItemLink and GetTradePlayerItemLink(slot))
+        pending.offered[slot] = item and item.link == link and item or nil
+    else
+        pending.cursor, pending.offered = {}, {}
+    end
+    Snapshot()
 end
 
 -- Numbers in the classic API, booleans in some newer builds.
@@ -89,7 +141,10 @@ local function Open()
         guid = record.guid,
         level = record.level,
         started = ns.Now(),
+        cursor = {},
+        offered = {},
     }
+    WatchOfferButtons()
     Snapshot()
 end
 
@@ -98,22 +153,34 @@ local function Commit()
 
     local guid = pending.guid
     local c = pending.agreed or pending.contents or {}
+    local accepted, counts = {}, {}
+    local exact = pending.agreed and c.exact or {}
+    for _, item in pairs(exact) do counts[item] = (counts[item] or 0) + 1 end
+    for _, leg in ipairs(c.given or {}) do
+        local item = exact[leg.slot]
+        if item and counts[item] == 1 then
+            leg.itemGUID, accepted[leg.slot] = item, item
+        end
+    end
 
-    ns.Interactions.Add(guid, "trade", {
+    local id = ns.db.meta.nextTradeId or 1
+    local row = ns.Interactions.Add(guid, "trade", {
         theirLevel = pending.level,
         context = {
+            tradeId = id,
             given = c.given,
             received = c.received,
             moneyGiven = c.moneyGiven ~= 0 and c.moneyGiven or nil,
             moneyReceived = c.moneyReceived ~= 0 and c.moneyReceived or nil,
         },
     })
+    ns.db.meta.nextTradeId = id + 1
 
     -- The picker's "you traded with them" (Core/Candidates.lua).
     ns.Recent.Set("trade", guid)
     -- For whoever cares what was received from whom (SD_TRADE_COMPLETED,
     -- Core/Events.lua), as the trade is stored.
-    ns.Fire("SD_TRADE_COMPLETED", guid, c.received)
+    ns.Fire("SD_TRADE_COMPLETED", guid, c.received, row, next(accepted) and accepted or nil)
     ns.Debug("trade completed with %s: gave %d item(s) and %dc, got %d item(s) and %dc (%s)",
         ns.Characters.FullName(guid) or guid, c.given and #c.given or 0, c.moneyGiven or 0,
         c.received and #c.received or 0, c.moneyReceived or 0,
@@ -122,7 +189,7 @@ local function Commit()
 end
 
 ns.On("TRADE_SHOW", Open)
-ns.On("TRADE_PLAYER_ITEM_CHANGED", Snapshot)
+ns.On("TRADE_PLAYER_ITEM_CHANGED", PlayerItemChanged)
 ns.On("TRADE_TARGET_ITEM_CHANGED", Snapshot)
 ns.On("TRADE_MONEY_CHANGED", Snapshot)
 

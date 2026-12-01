@@ -12,16 +12,97 @@ local ns = T.Boot()
 local Pad = ns.UI.Pad
 local J = ns.UI.Journal
 
+-- Exercise the space a wrapped translation takes in each long settings pane.
+local Text, CityName = ns.Style.Text, ns.CityName
+local cityNames = {}
+local cities = ns.SightingCapture.Cities()
+for i, city in ipairs(cities) do cityNames[city.key] = "City " .. string.char(64 + i) end
+ns.CityName = function(key) return cityNames[key] or CityName(key) end
+local trailingHint = ns.L["Sightings count only while “Notice who passes you in the open world” is on."]
+local units = ns.L["lines"]
+ns.Style.Text = function(...)
+    local text = Text(...)
+    local GetStringHeight = text.GetStringHeight
+    function text:GetStringHeight()
+        if self:GetText():find("The first time the diary is written", 1, true) == 1 then return 56 end
+        if self:GetText():find("Off unless you switch it on", 1, true) == 1 then return 90 end
+        if self:GetText() == "City F" then return 42 end
+        return GetStringHeight(self)
+    end
+    local GetStringWidth = text.GetStringWidth
+    function text:GetStringWidth()
+        if self:GetText() == units then return 50 end
+        return GetStringWidth(self)
+    end
+    return text
+end
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("settings")
 local book = ns.UI.JournalFrame()
 local page = ns.UI.SettingsPage()
+ns.Style.Text, ns.CityName = Text, CityName
 
 -- In the client a frame starts shown; here every widget starts hidden.
 local function ShowAll(frame)
     frame:Show()
     for _, child in ipairs({ frame:GetChildren() }) do ShowAll(child) end
 end
+Section("Interface scrolls to the last setting and keeps its place")
+page:ShowSection("interface")
+local pane = page.panes.interface
+local last = page.showLanguageHint
+local scroll, bar = pane:GetChildren()
+local viewHeight = scroll.recorded.height
+local lastBottom = -last.recorded.points[1].args[4] + last.height
+Check(lastBottom > viewHeight, "fixture did not overflow the settings page")
+Eq(scroll.child, last:GetParent(), "the overflowing setting is outside the scroll child")
+Eq(pane.title:GetParent(), pane, "the title should stay fixed above the scroll area")
+Check(bar:IsShown(), "the overflowing settings do not show a scrollbar")
+scroll.scripts.OnMouseWheel(scroll, -1)
+local scrolled = scroll:GetVerticalScroll()
+Check(scrolled > 0, "the wheel did not scroll the page")
+page:Refresh()
+page:ShowSection("sounds")
+page:ShowSection("interface")
+Eq(scroll:GetVerticalScroll(), scrolled, "revisiting Interface lost its scroll position")
+bar:SetValue(0)
+local tooltips = page.tooltips
+tooltips.scripts.OnMouseWheel(tooltips, -1)
+Eq(scroll:GetVerticalScroll(), scrolled, "the wheel did not scroll over a checkbox")
+bar:SetValue(select(2, bar:GetMinMaxValues()))
+Check(lastBottom <= scroll:GetVerticalScroll() + viewHeight, "the scrollbar cannot reveal the full last setting")
+bar:SetValue(0)
+Eq(scroll:GetVerticalScroll(), 0, "the scrollbar did not return to the start")
+page:ShowSection("recording")
+Section("Recording stays inside the page and scrolls to its last hint")
+local recording = page.panes.recording
+local recordingScroll, recordingBar = recording:GetChildren()
+Check(recordingScroll and recordingScroll.frameType == "ScrollFrame", "Recording needs a bounded scrolling body")
+local tail
+for _, widget in ipairs(mock.frames) do
+    if widget:GetParent() == recordingScroll.child and widget:GetText() == trailingHint then tail = widget end
+end
+Check(tail ~= nil, "the last Recording hint belongs to the scroll body")
+local tailBottom = -tail.recorded.points[1].args[4] + tail:GetStringHeight()
+local recordingHeight = recordingScroll:GetHeight()
+Check(tailBottom > recordingHeight and recordingBar:IsShown(), "the wrapped Recording fixture should overflow")
+local rightEdge = recordingScroll.recorded.points[1].args[3] + recordingScroll:GetWidth()
+    + recordingBar.recorded.points[1].args[3] + recordingBar:GetWidth()
+Check(rightEdge <= recording:GetWidth(), "the scrollbar fits inside the parchment margin")
+local start, limit = recordingBar:GetMinMaxValues()
+recordingBar:SetValue(limit)
+Check(tailBottom <= recordingScroll:GetVerticalScroll() + recordingHeight, "the last hint is reachable")
+page:ShowSection("sounds")
+page:ShowSection("recording")
+Eq(recordingScroll:GetVerticalScroll(), limit, "reopening Recording preserves its offset")
+recordingBar:SetValue(start)
+local tall, nextRow = page.cities[cities[6].key], page.cities[cities[7].key]
+Check(tall.height == 42, "the right-hand city should wrap")
+local tallTop = -tall.recorded.points[1].args[4]
+Check(-nextRow.recorded.points[1].args[4] >= tallTop + tall.height, "a taller right city cannot overlap the next row")
+local numberRight = page.chatLines.box.recorded.points[1].args[3]
+local unitLeft = page.chatLines.unit.recorded.points[1].args[3]
+Check(numberRight + unitLeft + page.chatLines.unit:GetStringWidth() <= 0, "the translated number unit fits within the row")
 ShowAll(page)
 page:Refresh()   -- (one pane shown again, the open section's)
 
@@ -80,6 +161,23 @@ Eq(Prompt(), (not before) and "Untick" or "Tick", "the prompt after")
 Press("PAD1")
 Eq(ns.Setting("keepRoute"), before, "A again did not switch it back")
 
+Press("PADDDOWN")
+Eq(At().frame, page.sharePartyQuestHandIns, "down reaches the quest hand-in sharing switch")
+Eq(ns.Setting("sharePartyQuestHandIns"), true, "hand-in sharing is on by default")
+Press("PAD1")
+Eq(ns.Setting("sharePartyQuestHandIns"), false, "A opts out of sharing")
+Press("PAD1")
+Eq(ns.Setting("sharePartyQuestHandIns"), true, "A enables sharing again")
+
+Press("PADDDOWN")
+Eq(At().frame, page.sharePartyQuestObjectives, "down reaches objective completion sharing")
+Eq(ns.Setting("sharePartyQuestObjectives"), false, "objective sharing requires its own opt-in")
+Press("PAD1")
+Eq(ns.Setting("sharePartyQuestObjectives"), true, "A opts into objective sharing")
+Press("PAD1")
+Eq(ns.Setting("sharePartyQuestObjectives"), false, "A opts out of objective sharing")
+Eq(ns.Setting("sharePartyQuestHandIns"), true, "objective sharing leaves the hand-in preference alone")
+
 --------------------------------------------------------------------------
 Section("a number counts with left and right; faded settings are passed over")
 
@@ -133,6 +231,7 @@ for _ = 1, 40 do
 end
 Check(reached, "the auto-add switch never landed on")
 Eq(At().kind, "switch", "auto-add's kind")
+Check(tailBottom <= recordingScroll:GetVerticalScroll() + recordingHeight, "the last control's hint follows controller focus")
 local auto = ns.Setting("autoAdd")
 Eq(Prompt(), auto and "Untick" or "Tick", "auto-add's prompt")
 Press("PAD1")
@@ -166,6 +265,9 @@ Eq(At().frame, page.paperGrain, "a step moved off the scale")
 Press(up == 1 and "PADDLEFT" or "PADDRIGHT")
 Eq(ns.Setting("paperGrain"), grain, "the step back")
 
+Press("PADDDOWN")
+Eq(At().frame, page.diaryScale, "Diary Size follows texture intensity on Interface")
+
 --------------------------------------------------------------------------
 Section("links are found and followed with A")
 
@@ -183,6 +285,65 @@ link:SetScript("OnClick", function() clicked = clicked + 1 end)
 Press("PAD1")
 Eq(clicked, 1, "A did not follow the link")
 link:SetScript("OnClick", was)
+
+--------------------------------------------------------------------------
+Section("gamepad focus reveals the full last setting")
+
+for _ = 1, 20 do
+    if At().frame == last then break end
+    Press("PADDDOWN")
+end
+Eq(At().frame, last, "the last Interface setting was not reachable")
+Check(lastBottom <= scroll:GetVerticalScroll() + viewHeight, "focus left the last description below the page")
+local languageHint = ns.Setting("showLanguageHint")
+Press("PAD1")
+Eq(ns.Setting("showLanguageHint"), not languageHint, "the last setting did not toggle")
+for _ = 1, 20 do
+    if At().frame == page.tooltips then break end
+    Press("PADDUP")
+end
+Eq(At().frame, page.tooltips, "the first Interface setting was not reachable again")
+Eq(scroll:GetVerticalScroll(), 0, "focus left the first section heading above the page")
+
+--------------------------------------------------------------------------
+Section("Developer and its weather preview are reachable by controller")
+
+Press("PAD2")
+for _ = 1, 12 do
+    if At().key == "nav:developer" then break end
+    Press("PADDDOWN")
+end
+Eq(At().key, "nav:developer", "focus reaches the Developer submenu from Interface")
+Press("PAD1")
+Check(page.weatherPreview and At().frame == page.weatherPreview.choice, "focus reaches the weather preview")
+Press("PAD1")
+Eq(Pad.Top().key, "menu", "the preview opens the controller menu")
+Eq(At().element.text, "Live weather", "the live selection holds focus")
+Press("PADDDOWN")
+Press("PAD1")
+Eq(page.weatherPreview.choice.label:GetText(), "Rain", "the controller starts a rain preview")
+Eq(At().frame, page.weatherPreview.choice, "focus returns to the weather preview")
+Press("PAD1")
+Press("PADDDOWN")
+Press("PADDDOWN")
+Eq(At().element.text, "Surface swim", "the controller can reach the surface swim preview")
+Press("PAD1")
+Eq(page.weatherPreview.choice.label:GetText(), "Surface swim", "the controller starts a surface swim preview")
+Press("PAD1")
+Press("PADDDOWN")
+Eq(At().element.text, "After a dive", "the controller can reach the dive preview")
+Press("PAD1")
+Eq(page.weatherPreview.choice.label:GetText(), "After a dive", "the controller starts a dive preview")
+Eq(At().frame, page.weatherPreview.choice, "focus returns from the immersion previews")
+Press("PADDDOWN")
+Check(page.weatherPreviewSpeed and At().frame == page.weatherPreviewSpeed.choice, "focus reaches the preview speed")
+Press("PAD1")
+Eq(Pad.Top().key, "menu", "the speed control opens the controller menu")
+Eq(At().element.text, "1×", "normal speed is selected by default")
+Press("PADDDOWN")
+Press("PAD1")
+Eq(page.weatherPreviewSpeed.choice.label:GetText(), "2×", "the controller can change preview speed")
+Eq(At().frame, page.weatherPreviewSpeed.choice, "focus returns to the speed control")
 
 --------------------------------------------------------------------------
 Section("every section's settings are reachable, none are read-only")

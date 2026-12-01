@@ -200,7 +200,8 @@ local LOOSE = { x = 160, y = 442, steps = 6, outer = 4, inner = 2,
 local BOOK = { x = 238, y = 96, w = 250, h = 330, title = "SOCIAL\nDIARY" }
 local RIBBONS = {
     top = 322, width = 16, notch = 6, edge = 2, sheen = { 4, 3, 0.14 }, shadow = { 1, 1, 0.30 },
-    at = { journey = { 40, 64, 4 }, people = { 62, 52, -2 }, nearby = { 84, 70, 6 }, settings = { 106, 46, 1 } },
+    at = { journey = { 40, 64, 4 }, map = { 62, 58, -3 }, people = { 84, 52, -2 },
+        creatures = { 106, 62, 2 }, nearby = { 128, 70, 6 }, settings = { 150, 46, 1 } },
 }
 
 -- The diary's note, beside the book: its top left and size, its margin and
@@ -250,9 +251,7 @@ end
 local MORPHEUS, FRIZ, NEUTON = Style.MORPHEUS, Style.FRIZ, Style.NEUTON_ITALIC
 
 local function Font(name, file, size, colour, shadow)
-    local font = CreateFont(name)
-    font:SetFont(file, size, "")
-    font:SetTextColor(colour[1], colour[2], colour[3], colour[4] or 1)
+    local font = Style.BuildFont(name, file, size, colour)
     if shadow then
         font:SetShadowColor(0, 0, 0, shadow)
         font:SetShadowOffset(1, -1)

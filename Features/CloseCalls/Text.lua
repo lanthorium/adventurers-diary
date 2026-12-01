@@ -17,21 +17,63 @@ local L, Fmt = ns.L, ns.Fmt
 -- A close call's creature in a sentence: "a Plainstrider", "Hogger", "a
 -- Plainstrider and two others" (it was one of `foes` targeted); nil when
 -- no creature was.
+local function CreatureName(call)
+    local name = CloseCalls.CreatureFact(call, "name")
+    return Text.KillerName({ name = name, rank = CloseCalls.CreatureFact(call, "rank"), bare = call.bare })
+end
+
 local function Foes(call)
-    local name = Text.KillerName(call)
+    local name = CreatureName(call)
     if not name then return nil end
-    local more = (call.foes or 1) - 1
+    local more = (CloseCalls.CreatureFact(call, "foes") or 1) - 1
     if more < 1 then return name end
     return Fmt(L["%1$s and %2$s"], name, ns.Plural(more, L["another|%s others##plural"], NUMBER[more] or tostring(more)))
 end
 
--- A close call in a sentence: "Got away from a Plainstrider with 6%
--- health.", or, no creature targeted, "Got out of a fight with 6%
--- health."
 function CloseCalls.Sentence(call)
     local foes = Foes(call)
-    if foes then return Fmt(L["Got away from %1$s with %2$s."], foes, Health(call)) end
-    return Fmt(L["Got out of a fight with %s."], Health(call))
+    if CloseCalls.HealthPct(call) then
+        return foes and Fmt(L["A close call with %1$s at %2$s."], foes, Health(call))
+            or Fmt(L["A close call at %s."], Health(call))
+    end
+    return foes and Fmt(L["A close call with %s."], foes) or L["A close call."]
+end
+
+local function WithNote(words, call)
+    return call.description and words .. " " .. Text.Written(call.description) or words
+end
+
+function CloseCalls.StoryNote(call)
+    local edits = call.customOf and call.customOf.custom
+    local foe = edits and edits.name and Foes(call)
+    local words, pct = nil, CloseCalls.HealthPct(call)
+    if foe then
+        words = pct and Fmt(L["You marked the fight with %1$s as a close call at %2$s."], foe, Health(call))
+            or Fmt(L["You marked the fight with %s as a close call."], foe)
+    else
+        words = pct and Fmt(L["You marked this fight as a close call at %s."], Health(call))
+            or L["You marked this fight as a close call."]
+    end
+    return WithNote(words, call)
+end
+
+-- In the adventurer's own account, a note takes the lead. The measured
+-- or chosen health and any named opponent still have a place in Details.
+function CloseCalls.JournalStory(call)
+    local note = call.description and Text.Written(call.description)
+    local authored = (note and note ~= "") or call.confirmed or call.customOf or call.inserted
+    local foe = CreatureName(call)
+    local words
+    if authored then
+        words = note and note ~= "" and note or L["I marked this fight as a close call."]
+    else
+        words = foe and Fmt(L["I survived the fight against %s."], Text.Written(foe)) or L["I survived the fight."]
+    end
+    local foes = Foes(call)
+    local sources, pct = {}, CloseCalls.HealthPct(call)
+    if foes and (authored or foes ~= foe) then sources[#sources + 1] = Fmt(L["Against %s"], Text.Written(foes)) end
+    if pct then sources[#sources + 1] = Fmt(L["Health noted at %s%%"], tostring(pct)) end
+    return words, sources
 end
 
 -- A close call's creature's level and rank, as its card's tag says them
@@ -42,9 +84,9 @@ end
 local TAG = { elite = L["Elite"], rare = L["Rare"], rareelite = L["Rare Elite"], worldboss = L["Boss"] }
 
 function CloseCalls.Tag(call)
-    local level = call and call.foeLevel
+    local level = call and CloseCalls.CreatureFact(call, "foeLevel")
     local lv = level == -1 and L["Lv ??"] or (type(level) == "number" and level > 0 and Fmt(L["Lv %d"], level)) or nil
-    local rank = call and TAG[call.rank]
+    local rank = call and TAG[CloseCalls.CreatureFact(call, "rank")]
     if lv and rank then return Fmt(L["%1$s (%2$s)"], lv, rank) end
     return lv or rank
 end
@@ -71,7 +113,7 @@ local FOES = 2
 local function Against(calls)
     local by, names = {}, {}
     for _, call in ipairs(calls) do
-        local name = Text.KillerName(call)
+        local name = CreatureName(call)
         if name then
             if not by[name] then
                 by[name] = { name = name, n = 0, call = call }
@@ -107,17 +149,23 @@ function CloseCalls.Tips(calls, now)
     if n == 1 then
         local call = calls[1]
         local foes = Foes(call)
-        local pct = tostring(call.pct or 0)
-        local lines = { foes and Fmt(L["%1$s%% health left, against %2$s"], pct, foes) or Fmt(L["%s%% health left"], pct) }
+        local lines = {}
+        local pct = CloseCalls.HealthPct(call)
+        if pct then lines[#lines + 1] = Fmt(L["Health noted at %s%%"], tostring(pct)) end
+        if foes then lines[#lines + 1] = Fmt(L["Against %s"], foes) end
         if foes then lines[#lines + 1] = CloseCalls.Tag(call) end
+        if call.description then lines[#lines + 1] = Text.Written(call.description) end
         lines[#lines + 1] = ns.Deaths.Foot(calls, now)
         return CloseCalls.Heading(), lines
     end
-    local low
+    local low = math.huge
     for _, call in ipairs(calls) do
-        if not low or (call.pct or 0) < low then low = call.pct or 0 end
+        local pct = CloseCalls.HealthPct(call)
+        if not pct then low = nil; break end
+        low = math.min(low, pct)
     end
-    local lines = { Fmt(L["Down to %s%% health at worst"], tostring(low)) }
+    local lines = {}
+    if low and n > 0 then lines[1] = Fmt(L["Lowest health noted was %s%%"], tostring(low)) end
     local against, one = Against(calls)
     if against then lines[#lines + 1] = against end
     if one then lines[#lines + 1] = CloseCalls.Tag(one) end
@@ -134,19 +182,21 @@ end
 -- under its chart, how many it was against, "fought against three"; ""
 -- against one ("fought" alone says nothing). And its tooltip.
 function CloseCalls.Deed(call)
-    local foes = call.foes or 1
+    local foes = CloseCalls.CreatureFact(call, "foes") or 1
     if foes <= 1 then return "" end
     return Fmt(L["fought against %s"], NUMBER[foes] or tostring(foes))
 end
 
 function CloseCalls.FoeTip(call, now)
     local lines = { CloseCalls.Tag(call) }
-    lines[#lines + 1] = Fmt(L["Left you with %s%% health"], tostring(call.pct or 0))
-    local more = (call.foes or 1) - 1
+    local pct = CloseCalls.HealthPct(call)
+    if pct then lines[#lines + 1] = Fmt(L["Health noted at %s%%"], tostring(pct)) end
+    local more = (CloseCalls.CreatureFact(call, "foes") or 1) - 1
     if more > 0 then
         lines[#lines + 1] = ns.Plural(more, L["One more was in the fight|%s more were in the fight##plural"],
             Capital(NUMBER[more] or tostring(more)))
     end
+    if call.description then lines[#lines + 1] = Text.Written(call.description) end
     lines[#lines + 1] = When(call.t, call.level, now)
     return call.name, lines
 end
@@ -160,12 +210,31 @@ end
 -- ("combat", the `run` it shares with the luck with a quest's drops,
 -- which runs on after it: Features/Hunts/Text.lua's "hunts", 75).
 local PROSE = { most = 2 }
+local DISTINCTIVE = { rare = true, rareelite = true, worldboss = true }
+
+local function Priority(call)
+    if call.confirmed or call.inserted or call.customOf then return 58 end
+    if CloseCalls.CreatureFact(call, "name") and DISTINCTIVE[CloseCalls.CreatureFact(call, "rank")] then return 52 end
+    if CloseCalls.HealthPct(call) then return 50 end
+    return 38
+end
 
 function CloseCalls.Lines(e)
-    local parts = {}
-    local calls = e.closeCalls or {}
-    for i = 1, math.min(#calls, PROSE.most) do parts[#parts + 1] = CloseCalls.Sentence(calls[i]) end
-    local more = #calls - PROSE.most
+    local parts, candidates = {}, {}
+    for i, call in ipairs(e.closeCalls or {}) do
+        if not CloseCalls.ContextOnly(call) and not CloseCalls.SameRecord(call, e.gatheringCloseCall)
+            and not CloseCalls.SameRecord(call, e.travelCloseCall) then
+            candidates[#candidates + 1] = { call = call, at = call.t or 0, order = i, priority = Priority(call) }
+        end
+    end
+    table.sort(candidates, function(a, b)
+        if a.priority ~= b.priority then return a.priority > b.priority end
+        return Text.Narrative.Earlier(a, b)
+    end)
+    local more = math.max(0, #candidates - PROSE.most)
+    for i = #candidates, PROSE.most + 1, -1 do candidates[i] = nil end
+    table.sort(candidates, Text.Narrative.Earlier)
+    for _, entry in ipairs(candidates) do parts[#parts + 1] = WithNote(CloseCalls.Sentence(entry.call), entry.call) end
     if more > 0 then
         parts[#parts + 1] = Fmt(L["And %s.##more"], ns.Plural(more,
             L["one more close call|%s more close calls##plural"], NUMBER[more] or tostring(more)))
@@ -175,7 +244,16 @@ function CloseCalls.Lines(e)
 end
 
 -- After the professions' caps (60), first of the fights' paragraph.
-Text.RegisterLines("close", { at = 70, run = "combat", lines = function(e) return CloseCalls.Lines(e) end })
+Text.RegisterLines("close", { at = 70, run = "combat", lines = CloseCalls.Lines, episodes = function(e, _, add)
+    for _, call in ipairs(e.closeCalls or {}) do
+        if not CloseCalls.ContextOnly(call) and not call.inserted and not call.custom
+            and not CloseCalls.SameRecord(call, e.gatheringCloseCall) and not CloseCalls.SameRecord(call, e.travelCloseCall) then
+            local line, sources = CloseCalls.JournalStory(call)
+            add(Text.Story({ text = line, at = call.t, title = CloseCalls.Heading(), records = { call },
+                priority = Priority(call), sources = sources }))
+        end
+    end
+end })
 
 --------------------------------------------------------------------------
 -- On a plate (Text.RegisterCaption)
@@ -194,7 +272,7 @@ Text.RegisterLines("close", { at = 70, run = "combat", lines = function(e) retur
 -- deaths, 50) and is told at 50 in the tail (after the deaths, 40).
 local function Calls(calls, c)
     if #calls == 1 then
-        local name = not c.said.close and Text.KillerName(calls[1])
+        local name = not c.said.close and CreatureName(calls[1])
         return name and Fmt(L["a close call with %s"], name) or L["a close call"]
     end
     return ns.Plural(#calls, L["%s close call|%s close calls##plural"], NUMBER[#calls] or tostring(#calls))

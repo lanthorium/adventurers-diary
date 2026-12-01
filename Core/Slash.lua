@@ -93,12 +93,17 @@ end
 -- The diary (DIA-2's slash-command entry point)
 --------------------------------------------------------------------------
 
--- Resolves what the user typed, or falls back to their target. Returns the
--- GUID, or nil after having explained why.
-local function ResolveArgument(text, unitFallback)
+-- Resolve a typed name or, where allowed, the selected player. Forget may
+-- additionally resolve a name that only appears in recorded evidence.
+local function ResolveArgument(text, unitFallback, findUnlinked)
     if text and text ~= "" then
         local guid, hits = ns.Characters.FindByName(text)
-        if guid then return guid end
+        if findUnlinked then
+            local name, forget, extra = findUnlinked(text)
+            if hits == 0 and extra == 1 then return nil, name, forget end
+            hits = hits + extra
+        end
+        if guid and hits == 1 then return guid end
 
         if hits == 0 then
             ns.Print(L["no character called |cffffffff%s|r on record."], text)
@@ -173,13 +178,41 @@ end
 
 -- PRV-3: any character, in the diary or not. Name only: forgetting whoever
 -- happens to be targeted is too easy to do by accident.
+local nameForgetLookups = {}
+
+-- Some evidence names a person without establishing their character GUID.
+-- A lookup reports recorded full names and callbacks that remove them.
+function Slash.RegisterNameForget(lookup)
+    nameForgetLookups[#nameForgetLookups + 1] = lookup
+end
+
+local function FindUnlinked(text)
+    local first, surname = ns.NormalizeName(text)
+    if not first then return nil, nil, 0 end
+    first, surname = first:lower(), surname and surname:lower()
+    local matched, name, forget, count = {}, nil, nil, 0
+    local function Add(fullName, erase)
+        local key = fullName:lower()
+        if matched[key] then return end
+        matched[key] = true
+        local _, linked = ns.Characters.FindByName(fullName)
+        if linked == 0 then
+            name, forget, count = fullName, erase, count + 1
+        end
+    end
+    for _, lookup in ipairs(nameForgetLookups) do
+        lookup(first, surname, Add)
+    end
+    return name, forget, count
+end
+
 local function CommandForget(text)
     if not text or text == "" then
         ns.Print(L["usage: |cffffd100/sd forget <name>|r"])
         return
     end
-    local guid = ResolveArgument(text, false)
-    if guid then ns.UI.ConfirmForget(guid) end
+    local guid, name, forget = ResolveArgument(text, false, FindUnlinked)
+    if guid or forget then ns.UI.ConfirmForget(guid, name, forget) end
 end
 
 --------------------------------------------------------------------------
@@ -290,8 +323,11 @@ local function SightingCity(text)
         local key = tonumber(arg)
         if not key and arg ~= "" then key = arg end
         if not key then
+            local mapID = ns.Plain(C_Map.GetBestMapForUnit("player"))
+            local capital, cityName = ns.CapitalMap(mapID, ns.Plain(GetSubZoneText and GetSubZoneText()),
+                ns.Plain(GetRealZoneText()))
             key = (verb == "remove" and ns.City())
-                or ns.Plain(C_Map.GetBestMapForUnit("player"))
+                or (cityName and capital) or mapID
         end
         if key == nil or key == "sanctuary" then
             ns.Print(verb == "add" and L["nothing to add here."] or L["nothing to remove here."])
@@ -328,6 +364,8 @@ Register("journal", function() ns.UI.ToggleJournal() end,
     L["open the journal (also plain |cffffd100/sd|r)"], { alias = { "" } })
 Register("add", CommandAdd, L["add your target to the diary, or |cffffd100/sd add <name>|r"])
 Register("remember", function() ns.UI.TogglePicker() end, L["open the Remember this picker"])
+Register("mark", function(rest) ns.UI.YourDiary.MarkMoment(rest:lower() == "photo") end,
+    L["mark this moment in Your Diary (add |cffffd100photo|r for a screenshot)"])
 Register("list", CommandList, L["list diary entries"])
 Register("remove", CommandRemove, L["remove <name> from the diary"])
 Register("sightings", function(rest) Dispatch(groups.sightings, rest) end,
@@ -357,5 +395,6 @@ SLASH_SOCIALDIARY1 = "/sd"
 SLASH_SOCIALDIARY2 = "/socialdiary"
 
 SlashCmdList.SOCIALDIARY = function(input)
+    if ns.DiaryUnavailable() then return end
     Dispatch(groups[""], input)
 end

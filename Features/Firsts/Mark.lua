@@ -5,7 +5,7 @@
 -- pouch, in the ink of the best of them, its tooltip telling them together. A gift
 -- from someone in the diary is that person's moment as well (`join`):
 -- kept with their marks (plate.where, plate.people), so it joins their
--- margin note ("gave you your first blue", Text.lua's Firsts.PERSON) and
+-- margin note ("traded you your first blue", Text.lua's Firsts.PERSON) and
 -- its leader may come here.
 
 local addonName, ns = ...
@@ -45,6 +45,7 @@ end
 -- to the pouch), each with the ink it was drawn in (its `arg`).
 ns.UI.JourneyPlate.RegisterMark("find", {
     order = 5, cap = 10, count = "finds",
+    sourceRecord = function(moment) return moment.find end,
     radius = POUCH.height / 2 + 1, halo = POUCH.height + 4,
     tip = function(m, now)
         local title, line = Firsts.Tip(m, now)

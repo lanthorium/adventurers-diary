@@ -129,11 +129,11 @@ local function OnMenu(tag, _, rootDescription, contextData)
     rootDescription:CreateDivider()
 
     if ns.Diary.IsDiary(guid) then
-        rootDescription:CreateButton(L["Social Diary: open entry"], function()
+        rootDescription:CreateButton(L["Adventurer’s Diary: open entry"], function()
             ns.UI.ShowEntry(guid)
         end)
     else
-        rootDescription:CreateButton(L["Social Diary: remember this"], function()
+        rootDescription:CreateButton(L["Adventurer’s Diary: remember this"], function()
             -- The token only while it is still them: the party slots or the
             -- target can move while the menu is open.
             local still = unit and ns.Plain(UnitGUID(unit)) == guid and unit or nil

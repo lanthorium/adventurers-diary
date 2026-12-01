@@ -151,7 +151,7 @@ Eq(Suggest.Truncate("short", 61), "short", "a short text as it is")
 
 local url = Suggest.URL({ locale = "deDE", version = "4.0.0", key = "Met %s in the wild##test",
     current = "Bram in der Wildnis getroffen", suggestion = "Bram draußen getroffen" })
-Check(url:find("^https://github%.com/social%-diary/social_diary/issues/new%?template=translation%.yml&") ~= nil,
+Check(url:find("https://github.com/lanthorium/adventurers-diary/issues/new?template=translation.yml&", 1, true) == 1,
     "the address and its form: " .. url)
 Check(url:find("&title=%5BdeDE%5D%20Bram%20in", 1, true) ~= nil, "a title with the locale")
 Check(url:find("&locale=deDE&", 1, true) ~= nil, "the locale")
@@ -510,7 +510,8 @@ Pad.Input.Force(nil); Pad.Input.Changed()
 --------------------------------------------------------------------------
 Section("without the folder: the Language page stands, with no switch")
 
-mock.Reset()
+mock.Reset()   -- puts the client's GetLocale back: German again
+_G.GetLocale = function() return "deDE" end
 ns = T.Load()
 mock.SetUnit("player", T.F.SELF)
 mock.fire("ADDON_LOADED", ns.addonName)

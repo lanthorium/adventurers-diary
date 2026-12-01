@@ -3,13 +3,13 @@
 -- sheet near what each is about, a pencil leader to it: a boss's face
 -- ("Wiped once", "Killed on the third try", an item that dropped there for
 -- you or for someone in the diary), the way in ("Ran back once", "as a
--- ghost"), or where a wipe on the way happened. The strips are
+-- ghost"), or where deaths close together on the way are placed. The strips are
 -- ns.UI.PaperStrip's, as the plates' margin notes are (UI/Journey/
 -- Margin.lua); the leaders are drawn with the pen, as the plates' are
 -- (UI/Journey/Leaders.lua), but on the sheet, through its toolkit, so
 -- they fold and take the light with it.
 --
--- Chosen, not dumped (MAP-15): wipes first, then near wipes, then loot
+-- Chosen, not dumped (MAP-15): wipes and larger death groups first, then smaller groups and loot
 -- for you and the diary's people, then tries, then the runs back; at most NOTES.most, the
 -- rest counted ("and 2 more", in pencil by the floors' label; told in
 -- the bosses' tooltips too). A stranger's loot is never a note, but for
@@ -121,9 +121,9 @@ function DungeonPage.Tier(items)
 end
 
 -- The notes worth a strip, in the order they are chosen: { rank, kind
--- ("wipe", "wayWipe", "near", "wayNear", "snagged", "finally", "loot",
+-- ("wipe", "wayDeaths", "near", "wayNear", "snagged", "finally", "loot",
 -- "wayLoot", "bad", "tries", "ranBack"), boss (or door = true,
--- or wipe = its index in notes.wipes, or wayLoot = its in notes.wayLoot), name, what, guid (a diary entry to
+-- or cluster = its index in notes.clusters, or wayLoot = its in notes.wayLoot), name, what, guid (a diary entry to
 -- open, not the page's own person), items, seed }. A boss's loot for you
 -- and the diary's people is one note, its items in its heading (MAP-13:
 -- one leader a boss): `items` = { { item, guid (theirs to open, or nil),
@@ -184,7 +184,7 @@ function DungeonPage.Choose(visit, notes, guid)
         if (e.wipes or 0) > 0 then
             Add({ rank = 1, order = FirstDeath(e.deaths) or e.at or math.huge, kind = "wipe", boss = e.boss,
                 name = Words.Wipes(e.wipes),
-                what = e.killed and Words.KilledOn(e.tries) or (not e.killed and Words.STANDING) or nil })
+                what = Words.KilledOn(e.killedTry) or (not e.killed and Words.NO_KILL) or nil })
         end
         local items, links, guids, seen, owner, first = {}, {}, {}, {}, nil, nil
         for _, entry in ipairs(e.loot or {}) do
@@ -211,13 +211,13 @@ function DungeonPage.Choose(visit, notes, guid)
         end
         if (e.near or 0) > 0 then
             Add({ rank = 1.5, order = FirstDeath(e.deaths) or e.at or math.huge, kind = "near", boss = e.boss,
-                name = Words.NEARLY, what = Words.WentDown(e.nearDeaths or 2) })
+                name = Words.DEATHS, what = Words.WentDown(e.nearDeaths) })
         end
         if (e.wipes or 0) == 0 and (e.tries or 0) > 1 then
-            local name = Words.Tries(e.tries, e.killed)
+            local name = Words.Tries(e.killedTry or e.tries, e.killedTry ~= nil)
             if name then
                 Add({ rank = 3, order = i, kind = "tries", boss = e.boss, name = name,
-                    what = not e.killed and Words.STANDING or nil })
+                    what = not e.killed and Words.NO_KILL or nil })
             end
         end
     end
@@ -238,13 +238,13 @@ function DungeonPage.Choose(visit, notes, guid)
                 tier = DungeonPage.Tier({ it }) })
         end
     end
-    for i, w in ipairs(notes.wipes or {}) do
-        Add({ rank = 1, order = FirstDeath(w.deaths) or 0, kind = "wayWipe", wipe = i, name = Words.WAY_WIPE,
-            what = Words.WipedTo(visit, w) })
+    for i, w in ipairs(notes.clusters or {}) do
+        Add({ rank = 1, order = FirstDeath(w.deaths) or 0, kind = "wayDeaths", cluster = i, name = Words.WAY_DEATHS,
+            what = Words.WentDown(w.players) })
     end
     for i, w in ipairs(notes.near or {}) do
-        Add({ rank = 1.5, order = FirstDeath(w.deaths) or 0, kind = "wayNear", near = i, name = Words.NEARLY,
-            what = Words.WentDown(#w.deaths) })
+        Add({ rank = 1.5, order = FirstDeath(w.deaths) or 0, kind = "wayNear", near = i, name = Words.WAY_DEATHS,
+            what = Words.WentDown(w.players) })
     end
     if (notes.ranBack or 0) > 0 then
         Add({ rank = 4, order = 0, kind = "ranBack", door = true, name = Words.RanBack(notes.ranBack),
@@ -749,7 +749,7 @@ end
 local function Target(plan, note)
     if note.when and not note.boss then return DungeonPage.Anchor(plan, note.when) end
     local t = plan.targets
-    return (note.door and t.door) or (note.wipe and t["wipe:" .. note.wipe]) or (note.near and t["near:" .. note.near])
+    return (note.door and t.door) or (note.cluster and t["cluster:" .. note.cluster]) or (note.near and t["near:" .. note.near])
         or (note.wayLoot and t["loot:" .. note.wayLoot])
         or (note.boss and t[note.boss.name]) or nil
 end

@@ -81,6 +81,7 @@ local function Out(what)
     Eq(Sample.Present(), false, what .. ": Thex was left in the diary")
     Eq(Tour.step, nil, what .. ": the sheet is still out")
     Eq(Tour.example, nil, what .. ": the example is still up")
+    Eq(J.journal.views.journey:GetAlpha(), 1, what .. ": the ordinary page's writing stayed covered")
     Eq(J.query.search, "", what .. ": the search was not cleared")
     Unchanged(what)
 end
@@ -156,6 +157,8 @@ Check(_G.SocialDiaryJournalFrame:IsShown(), "the book did not open")
 Eq(ns.UI.JournalView(), "journey", "the tour does not lie on Your Diary")
 Eq(Tour.step, 1, "the tour did not start at its first step")
 Check(host:IsShown() and view:IsShown(), "the sheet is not on the book")
+Eq(host:GetParent(), J.journal.book, "the sheet is owned by hidden page content")
+Eq(J.journal.views.journey:GetAlpha(), 0, "ordinary page writing can show outside the sheet")
 Check(Played("sheetOpen"), "laying the sheet did not rustle")
 Eq(ns.db.settings.introSeen, false, "laying the sheet counted as seeing it")
 Eq(Tour.strips.step.foot.label:GetText(), "Continue", "step 1's foot is not Continue")
@@ -210,11 +213,35 @@ for _, b in pairs(Tour.boxes) do
 end
 
 --------------------------------------------------------------------------
+Section("a display change settles the tour in place")
+
+local function RoadWidth()
+    for _, entry in ipairs(Tour.layers.roadB.list) do
+        local p = entry.prim
+        if p.k == "q" and p.layer == ns.UI.InkTrail.LAYER.road then
+            return math.sqrt((p.x1 - p.x4) ^ 2 + (p.y1 - p.y4) ^ 2)
+        end
+    end
+end
+local width, physicalSize = RoadWidth(), GetPhysicalScreenSize
+Tour.Continue()
+Check(Tour.strips.ghost:IsShown(), "setup: the narration was not cross-fading")
+GetPhysicalScreenSize = function() return 1280, 720 end
+mock.fire("DISPLAY_SIZE_CHANGED")
+Eq(Tour.step, 2, "changing display lost the reader's place in the tour")
+Check(RoadWidth() > width, "changing display did not remeasure ink")
+Check(not Tour.strips.ghost:IsShown() and not host:GetScript("OnUpdate"), "the narration transition was stranded")
+Eq(J.journal.views.journey:GetAlpha(), 0, "changing display exposed page writing")
+GetPhysicalScreenSize = physicalSize
+mock.fire("DISPLAY_SIZE_CHANGED")
+Tour.Go(1, false)
+
+--------------------------------------------------------------------------
 Section("the steps and their lines")
 
 local leaders, arrows = Shown()
 Eq(leaders .. "/" .. arrows, "1/0", "step 1's lines")
-local WANT = { "1/0", "2/0", "2/0", "1/1", "1/1" }
+local WANT = { "1/0", "1/0", "2/0", "1/1", "1/1" }
 for n = 2, 5 do
     sounds = {}
     To(n)
@@ -226,6 +253,11 @@ for n = 2, 5 do
         Check(Inked(Tour.layers.pool) == #Tour.layers.pool.list, "step 2's pool does not all show")
         Check(Inked(Tour.layers.roadB) == #Tour.layers.roadB.list, "step 2's road does not all show")
         Check(Tour.layers.pouch.marks.ink.used > 0, "the pouch is not on the plate")
+        Eq(Tour.layers.roadB.frame:GetAlpha(), 0.55, "the road recedes gently under the fight")
+        Check(Tour.boxes.find.w >= 210 and Tour.boxes.find.w <= 220, "the first-green card did not take the wider slot")
+        Check(Tour.lines.find.dot:IsShown(), "the first-green card's connection did not survive")
+        Check(Tour.boxes.find.x + Tour.boxes.find.w < Tour.boxes.bram.x,
+            "the first-green card would overlap the later witness")
         Eq(Tour.strips.find.fade, 1, "the find card's box is not at full strength")
         -- A fight's pool: read as fighting from what was done there, in
         -- the trail's rust.
@@ -292,6 +324,7 @@ sounds = {}
 Tour.strips.thex.link:Click()
 Eq(Tour.step, nil, "the sheet stayed out")
 Check(not host:IsShown(), "the sheet was not put away")
+Eq(J.journal.views.journey:GetAlpha(), 1, "the example left the ordinary page covered")
 Eq(Sample.Present(), true, "Thex was not written")
 Eq(ns.UI.JournalView(), "people", "the book did not turn to People")
 Eq(J.selected, GUID, "Thex is not selected")
@@ -327,6 +360,7 @@ Eq(#ns.People.Query(J.query), 1, "the real person did not come back to the list"
 --------------------------------------------------------------------------
 Section("every way out of the sheet")
 
+local roadTexture = Tour.layers.roadB.textures[1]
 local WAYS = {
     { "a click beside it", function() view.onPutAway("LeftButton") end },
     { "Escape", function()
@@ -358,6 +392,7 @@ for n = 1, 5 do
         end
     end
 end
+Eq(Tour.layers.roadB.textures[1], roadTexture, "reopening the tour allocated a replacement road texture")
 -- Never laid in a fight.
 ns.UI.CloseJournal()
 mock.inCombat = true

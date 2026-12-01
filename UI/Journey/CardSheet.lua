@@ -92,6 +92,7 @@ local PERSON = { most = 4, row = 18, level = 20, out = 4, foot = 2, hot = 0.12, 
 -- pick and another are the user's own, word for word.
 local WORDS = {
     add = L["Add custom event..."], pick = L["What happened here?"], another = L["Choose another"], which = L["Which one?"],
+    road = L["Add a road note"],
     hidden = L["Left out of this page"], save = L["Save"], cancel = L["Cancel"],
     hide = L["Leave it out"], reset = L["Undo my changes"], remove = L["Delete this card"],
     confirm = L["Delete this card you wrote?\n\nIt comes off the map and the page. This cannot be undone."],
@@ -158,6 +159,16 @@ local function RingOff()
     if view.ringOn then
         view.ringOn:SetRing(nil)
         view.ringOn = nil
+    end
+end
+
+local function ShowRing(at)
+    RingOff()
+    local plate, pencil = view.plate, YourDiary.LEADER
+    if plate and (not plate.At or plate.At(at.x, at.y)) then
+        plate:SetRing({ mapID = at.mapID, x = at.x, y = at.y, look = setmetatable({ colour = pencil.colour,
+            alpha = pencil.alpha, nib = pencil.pen.nib }, { __index = RING }) })
+        view.ringOn = plate
     end
 end
 
@@ -331,12 +342,12 @@ end
 -- The kinds that may be added, by their types' order, then their `at` within a
 -- type, then by name, so the order does not hang on `pairs`. A kind whose
 -- `offer` says no (a class's moment on another class) is left out.
-local function Kinds()
+local function Kinds(where)
     local order, list = {}, {}
     for i, group in ipairs(GROUPS) do order[group.key] = i end
     for kind, moment in pairs(ns.JourneyRecap.MOMENTS) do
         local spec = moment.custom
-        if spec and spec.label and ns.Custom.Offered(kind) then
+        if spec and spec.label and ns.Custom.Placeable(kind, where) then
             local at = order[spec.group] or order.other
             list[#list + 1] = { kind = kind, spec = spec, type = at, words = GROUPS[at].words, at = spec.at or 0 }
         end
@@ -349,6 +360,14 @@ local function Kinds()
     return list
 end
 CardSheet.Kinds = Kinds
+
+local function CanAdd(where)
+    if not where then return false end
+    for kind, moment in pairs(ns.JourneyRecap.MOMENTS) do
+        if moment.custom and moment.custom.label and ns.Custom.Placeable(kind, where) then return true end
+    end
+    return false
+end
 
 local Open
 
@@ -387,7 +406,11 @@ local function FillCell(cell, x, k)
     cell.kit.P = strip:Paper()
     cell.kit:Begin()
     local mark = ns.UI.JourneyPlate.MARKS[k.kind]
-    if mark then mark.draw(cell.kit, C.w / 2 - C.mark, 0) end
+    if mark then
+        local x = C.w / 2 - C.mark
+        if mark.halo then cell.kit.Cartouche(x, 0, mark.halo) end
+        mark.draw(cell.kit, x, 0)
+    end
     cell.kit:Finish()
 end
 
@@ -430,11 +453,14 @@ local function Build()
     view.save = K.Link(FONT.strong, function()
         local t
         if view.where then
-            local rec = ns.Custom.Insert(view.kind, (Fields()), view.where)
-            t = rec and rec.t
+            local rec = ns.Custom.Insert(view.kind, (Fields()), view.where, view.anchor)
+            if not rec then return end
+            t = rec.t
         else
             local fields, any = Fields()
-            if any then ns.Custom.Edit(view.kind, view.rec, fields) end
+            if any or view.confirmation then
+                if not ns.Custom.Edit(view.kind, view.rec, fields, view.confirmation ~= nil) then return end
+            end
         end
         Style.PlaySound("write")
         Close(true)
@@ -472,7 +498,10 @@ local function Build()
     YourDiary.page.right:HookScript("OnHide", function()
         if view:IsShown() then view:Hide(true) end
     end)
-    view:HookScript("OnHide", RingOff)
+    view:HookScript("OnHide", function()
+        RingOff()
+        view.plate, view.anchor = nil, nil
+    end)
     view:HookScript("OnHide", PadRefresh)
     view:Hide()
 end
@@ -509,7 +538,7 @@ local function Lay(spec)
     local M, W = SHEET.margin, SHEET.w
     local rows = view.rows
     local rec, inserted = view.rec, view.rec and view.rec.inserted
-    local detected = rec and not inserted
+    local detected = rec and not inserted and not view.confirmation
     local saved = rec and (rec.customOf or rec)
     local changed = detected and saved.custom ~= nil
     local quiet = detected or inserted
@@ -572,14 +601,20 @@ end
 
 -- The form for `rec` of `kind`, or a new one to go `where`. A new one always
 -- starts from the kind's defaults: nothing typed outlives its form.
-function Open(kind, rec, where)
+function Open(kind, rec, where, anchor, confirmation)
     local spec = ns.Custom.Spec(kind)
     if not spec then return end
+    if where and spec.anchor then
+        anchor = anchor or spec.anchor(ns.Journey.Mine(), where)
+        if not anchor then return CardSheet.Pick() end
+    end
     if not view then Build() end
     RowsOff(kind)
     ShowForm(true)
     view.kind, view.rec, view.where, view.rows = kind, rec, where, RowsOf(kind, spec)
-    view.title:SetText(spec.heading or Capital(spec.label))
+    view.anchor, view.confirmation = anchor, confirmation
+    if where then ShowRing(anchor or where) end
+    view.title:SetText(confirmation or spec.heading or Capital(spec.label))
     local values = rec and ns.Custom.Values(rec) or spec.defaults or {}
     -- What a detected card shows but keeps elsewhere (Core/Custom.lua's `values`).
     if rec and spec.values then spec.values(values, rec.customOf or rec) end
@@ -609,10 +644,16 @@ end
 
 CardSheet.Edit = function(kind, rec) Open(kind, rec) end
 
+function CardSheet.Confirm(kind, rec, heading)
+    Open(kind, rec, nil, nil, heading)
+end
+
 -- The picker, for the spot already held (view.where): from the menu, or back
 -- from the form.
 function CardSheet.Pick()
-    local P, kinds = PICKER, Kinds()
+    local P, kinds = PICKER, Kinds(view.where)
+    view.anchor = nil
+    ShowRing(view.where)
     RowsOff(nil)
     ShowForm(false)
     view.kind, view.rec, view.rows = nil, nil, nil
@@ -637,20 +678,10 @@ function CardSheet.Pick()
 end
 
 -- The picker for a new card at `where` on `plate`, and the ring there.
-local function StartAdding(plate, where)
+local function StartAdding(plate, where, road)
     if not view then Build() end
-    view.where = where
-    local L = YourDiary.LEADER
-    RingOff()
-    -- (only where the spot is on the picture: the pad's spot, where the player
-    -- stands, may be elsewhere on the zone, and a ring held at the edge would
-    -- say a place that is not it)
-    if not plate.At or plate.At(where.x, where.y) then
-        plate:SetRing({ mapID = where.mapID, x = where.x, y = where.y, look = setmetatable({ colour = L.colour,
-            alpha = L.alpha, nib = L.pen.nib }, { __index = RING }) })
-        view.ringOn = plate
-    end
-    CardSheet.Pick()
+    view.plate, view.where = plate, where
+    if road then Open("travelnote", nil, where, road) else CardSheet.Pick() end
 end
 function CardSheet.View() return view end
 
@@ -665,7 +696,8 @@ function CardSheet.View() return view end
 -- Where a card added with the pad goes (.claude/controller-plan.md, step 4,
 -- the user's decision 1: there is no cursor to say a spot, so where the player
 -- stands). On a page with a time of its own, on a zone's map only, as the
--- menu's. The player not on this plate's zone (elsewhere, or in an instance,
+-- menu's. A selected road mark supplies its own recorded position. The
+-- player not on this plate's zone (elsewhere, or in an instance,
 -- where the position is not given) has no place here to lend: then the spot of
 -- the mark Y was pressed on, which is the very spot a right click on it gives;
 -- on the plate itself, nothing (nil), and Y is not offered. Never a made-up
@@ -674,7 +706,7 @@ local function PadWhere(plate, frame)
     local e, mapID = plate.entry, plate.mapID
     if not (e and e.from and e.to and e.to > e.from and ns.ZoneOf(mapID) == mapID) then return nil end
     local zone, x, y = ns.ZoneWhere()
-    if zone ~= mapID then
+    if zone ~= mapID or (frame and frame.what == "travel") then
         x, y = nil, nil
         local at = frame and frame.padAt
         if at and plate.MapAtCard then x, y = plate:MapAtCard(at[1], at[2]) end
@@ -683,14 +715,20 @@ local function PadWhere(plate, frame)
     return { mapID = mapID, x = x, y = y, from = e.from, to = e.to }
 end
 
+local function RoadAnchor(where)
+    local spec = where and ns.Custom.Spec("travelnote")
+    return spec and spec.anchor(ns.Journey.Mine(), where)
+end
+
 local function PlaceMenu(plate)
-    -- (the pad: straight to the picker at its spot, no menu; the cards left
-    -- out of this page are the mouse's to bring back)
+    -- The pad goes straight to the road note or picker. Choose another
+    -- in the note form also opens the picker at this map selection.
     if padCall then
         local where = PadWhere(plate, padCall.frame)
-        if where and Kinds()[1] ~= nil then
-            padCall.did = "add"
-            if not padCall.dry then StartAdding(plate, where) end
+        local road = RoadAnchor(where)
+        if road or CanAdd(where) then
+            padCall.did = road and "road" or "add"
+            if not padCall.dry then StartAdding(plate, where, road) end
         end
         return
     end
@@ -698,16 +736,18 @@ local function PlaceMenu(plate)
     local x, y = plate:MapAtCursor()
     local where = x and e and e.from and e.to and e.to > e.from and ns.ZoneOf(mapID) == mapID
         and { mapID = mapID, x = x, y = y, from = e.from, to = e.to } or nil
-    local adds = where and Kinds()[1] ~= nil
+    local adds = CanAdd(where)
+    local road = RoadAnchor(where)
     local hidden = {}
     for _, h in ipairs(e and e.hidden or {}) do
         if ns.Custom.Spec(h.kind) then hidden[#hidden + 1] = h end
     end
-    if not (adds or hidden[1]) then return end
+    if not (road or adds or hidden[1]) then return end
     MenuUtil.CreateContextMenu(plate.over, function(_, root)
+        if road then root:CreateButton(WORDS.road, function() StartAdding(plate, where, road) end) end
         if adds then root:CreateButton(WORDS.add, function() StartAdding(plate, where) end) end
         if hidden[1] then
-            if adds then root:CreateDivider() end
+            if road or adds then root:CreateDivider() end
             root:CreateTitle(WORDS.hidden)
             for _, h in ipairs(hidden) do
                 root:CreateButton(Described(ns.Custom.Spec(h.kind), h.rec), function()
@@ -756,7 +796,7 @@ end
 -- no right button. `frame` is what the pad stands on among a plate's marks (a
 -- mark's square or a pass's button, whose own right click is asked, so a
 -- print's or a slip's says its card as under the mouse), nil for the plate
--- itself. Returns what it did, "edit" or "add", or nil for nothing; `dry`
+-- itself. Returns "edit", "road" or "add", or nil for nothing; `dry`
 -- only says what it would do (the prompt's words), doing nothing.
 function CardSheet.PadRight(plate, frame, dry)
     local call = { plate = plate, frame = frame, dry = dry }

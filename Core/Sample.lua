@@ -39,31 +39,32 @@ local MIN = 60
 local LINEN = "|cnIQ1:|Hitem:2589::::::::::::|h[Linen Cloth]|h|r"
 
 function Sample.Present()
-    local db = ns.db
-    return db ~= nil and (db.characters[GUID] ~= nil or db.diary[GUID] ~= nil
-        or db.interactions[GUID] ~= nil or db.around[GUID] ~= nil)
+    local graph = ns.history
+    return graph ~= nil and (graph.characters[GUID] ~= nil or graph.diary[GUID] ~= nil
+        or graph.interactions[GUID] ~= nil or graph.around[GUID] ~= nil)
 end
 
 -- Everything Write wrote, gone; whether he was there. The session counter
 -- Write moved goes back too, unless another session has been opened since.
 function Sample.Remove()
-    local db = ns.db
-    if not db or not Sample.Present() then return false end
+    local graph = ns.history
+    if not graph or not Sample.Present() then return false end
 
-    local record = db.characters[GUID]
+    local meta = ns.db.meta
+    local record = graph.characters[GUID]
     local mark = record and type(record.sample) == "table" and record.sample
-    local restore = mark and mark.session and db.meta.nextSessionId == mark.session + 1
+    local restore = mark and mark.session and meta.nextSessionId == mark.session + 1
 
     -- Every sample session has him as its only participant, so forgetting
     -- him drops them; any left over (one somebody else joined) go by mark.
     ns.Characters.Forget(GUID)
-    for id, session in pairs(db.sessions) do
+    for id, session in pairs(graph.sessions) do
         if session.sample then
-            db.sessions[id] = nil
-            if db.meta.openSession == id then db.meta.openSession = nil end
+            graph.sessions[id] = nil
+            if meta.openSession == id then meta.openSession = nil end
         end
     end
-    if restore and db.sessions[mark.session] == nil then db.meta.nextSessionId = mark.session end
+    if restore and graph.sessions[mark.session] == nil then meta.nextSessionId = mark.session end
     ns.Touch()
     return true
 end

@@ -66,10 +66,10 @@ local MAX_RELATIONSHIP_CHARS = 60
 function Diary.Get(guid)
     guid = ns.SafeGUID(guid)
     if not guid then return nil end
-    return ns.db.diary[guid]
+    return ns.history.diary[guid]
 end
 
--- db.diary is the single source of truth for membership. The character record
+-- The graph diary collection is the single source of truth for membership. The character record
 -- deliberately carries no isDiary flag: two copies of the same fact drift, and
 -- this one decides whether a person's history is kept forever or pruned.
 function Diary.IsDiary(guid)
@@ -77,20 +77,20 @@ function Diary.IsDiary(guid)
 end
 
 function Diary.Count()
-    return ns.CountKeys(ns.db.diary)
+    return ns.CountKeys(ns.history.diary)
 end
 
 -- Every entry, in no order: `for guid, entry in Diary.Each() do`. For the
 -- derived views (People, Heat) that visit them all and sort their own way.
 function Diary.Each()
-    return pairs(ns.db.diary)
+    return pairs(ns.history.diary)
 end
 
 -- Everyone, newest first, for /sd list. The journal's People list (JNL-1)
 -- filters and sorts through People.Index instead.
 function Diary.List()
     local list = {}
-    for _, entry in pairs(ns.db.diary) do
+    for _, entry in pairs(ns.history.diary) do
         list[#list + 1] = entry
     end
     table.sort(list, function(a, b)
@@ -133,13 +133,18 @@ end
 -- Insert. A draft keeps this until Done, so the unit token is read once, at
 -- the moment the user asked: by Done the target may be somebody else.
 local function Prepare(guid, opts)
-    -- A unit token is the richer source, so prefer it and fall back to the
-    -- GUID alone (the chat-name path, DIA-2a).
-    local record
-    if opts.unit then
-        record = ns.Characters.ObserveUnit(opts.unit)
+    guid = ns.SafeGUID(guid)
+    if not guid then return nil end
+
+    -- A picker can hold a unit token that now points to someone else.
+    -- The selected GUID owns the entry; only their unit can enrich it.
+    local unit = opts.unit
+    if unit and ns.PlayerGUIDFromUnit(unit, { includeSelf = true }) ~= guid then
+        unit = nil
     end
+    local record = unit and ns.Characters.ObserveUnit(unit)
     if not record then
+        unit = nil
         record = ns.Characters.ObserveGUID(guid) or ns.Characters.Get(guid)
     end
     if not record then return nil end
@@ -156,7 +161,7 @@ local function Prepare(guid, opts)
 
         -- DIA-5: identity as it was at the moment of adding. The character
         -- record keeps the live values; these are the snapshot.
-        guildAtAdd = CaptureGuild(opts.unit),
+        guildAtAdd = CaptureGuild(unit),
         class = record.class,
         race = record.race,
         sex = record.sex,
@@ -165,19 +170,19 @@ local function Prepare(guid, opts)
 
     -- Added off a unit token (target, mouseover, a unit frame in range): they
     -- are right here.
-    local here = opts.unit and UnitIsVisible and UnitIsVisible(opts.unit) and true or false
-    return entry, here
+    local here = unit and UnitIsVisible and ns.Plain(UnitIsVisible(unit)) == true or false
+    return entry, here, unit
 end
 
 -- Writes a prepared entry into the diary, unless they are in it already.
 -- `quiet` says nothing in chat: the tour's example person (Core/Sample.lua)
 -- is written by the addon, not added by the user.
-local function Insert(entry, here, quiet)
+local function Insert(entry, here, quiet, unit)
     local guid = entry.guid
-    local existing = ns.db.diary[guid]
+    local existing = ns.history.diary[guid]
     if existing then return existing, false end
 
-    ns.db.diary[guid] = entry
+    ns.history.diary[guid] = entry
     ns.Touch()
     -- Where they were seen before they were added, then where they are now.
     ns.Heat.Backfill(guid, entry.addedAt)
@@ -189,6 +194,7 @@ local function Insert(entry, here, quiet)
     end
     ns.Debug("%d buffered interaction(s) came with them",
         ns.Interactions.Count(guid))
+    ns.Fire("SD_DIARY_ADDED", guid, unit)
 
     return entry, true
 end
@@ -202,10 +208,10 @@ end
 function Diary.Add(guid, opts)
     opts = opts or {}
 
-    local prepared, here = Prepare(guid, opts)
+    local prepared, here, unit = Prepare(guid, opts)
     if not prepared then return nil, false end
 
-    local entry, added = Insert(prepared, here, opts.quiet)
+    local entry, added = Insert(prepared, here, opts.quiet, unit)
     if not added then return entry, false end
 
     guid = entry.guid
@@ -222,7 +228,7 @@ end
 -- still read "Not seen nearby yet.". Run at login, before the roll-up folds
 -- the rows away; only touches entries with no `seen`, so repeating is free.
 function Diary.FillSeen()
-    for guid in pairs(ns.db.diary) do
+    for guid in pairs(ns.history.diary) do
         local record = ns.Characters.Get(guid)
         if record and not record.seen then ns.Characters.SeenFromSightings(guid) end
     end
@@ -337,7 +343,7 @@ Diary.ToggleTag = OnDiary(Edit.ToggleTag)
 -- GUID -- on an entry of its own; Save adds the person as written. `opts`
 -- is Add's, read now. Nil when the character cannot be identified.
 function Diary.Draft(guid, opts)
-    local entry, here = Prepare(guid, opts or {})
+    local entry, here, unit = Prepare(guid, opts or {})
     if not entry then return nil end
     guid = entry.guid
 
@@ -364,7 +370,7 @@ function Diary.Draft(guid, opts)
     -- (a menu, a command) keeps their entry, with what was written here
     -- put on it.
     function draft.Save()
-        local saved, added = Insert(entry, here)
+        local saved, added = Insert(entry, here, nil, unit)
         if not added then
             if entry.note then saved.note = entry.note end
             if entry.relationship then saved.relationship = entry.relationship end
@@ -399,7 +405,7 @@ end
 
 -- PRV-3: the entries, as one of the stores Characters.Forget walks.
 ns.RegisterStore("diary", function(guid)
-    if guid == nil then wipe(ns.db.diary) else ns.db.diary[guid] = nil end
+    if guid == nil then wipe(ns.history.diary) else ns.history.diary[guid] = nil end
 end)
 
 -- Two outcomes, and the user picks:
@@ -410,10 +416,10 @@ end)
 --   "purge"  everything the addon knows about them is deleted.
 function Diary.Remove(guid, mode)
     guid = ns.SafeGUID(guid)
-    if not guid or not ns.db.diary[guid] then return false end
+    if not guid or not ns.history.diary[guid] then return false end
 
     local name = ns.Characters.FullName(guid) or guid
-    ns.db.diary[guid] = nil
+    ns.history.diary[guid] = nil
     -- Taken out by hand: auto-add must not put them back.
     ns.AutoAdd.Decline(guid)
     ns.Touch()

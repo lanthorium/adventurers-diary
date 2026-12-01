@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Adventurer’s Diary Archive
+## Author: social-diary
+## Version: @project-version@
+## LoadOnDemand: 1
+## Dependencies: social_diary
+## SavedVariables: SocialDiaryArchiveDB
+## SavedVariablesPerCharacter: SocialDiaryArchiveCharDB
+## LoadSavedVariablesFirst: 1
+## X-License: GPL-3.0-or-later
+
+Archive.lua

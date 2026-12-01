@@ -1,6 +1,6 @@
 # Packages a release when a version tag is pushed:
 #
-#   git tag v1.0.0 && git push origin v1.0.0
+#   git tag v1.0.0 && git push origin refs/tags/v1.0.0
 #
 # The tag must match the TOC's ## Version line. Tests run first; the zip
 # (without Dev/, tests/ and the rest .pkgmeta ignores) lands on a GitHub
@@ -14,6 +14,9 @@ on:
   push:
     tags:
       - "v*"
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -41,10 +44,12 @@ jobs:
     permissions:
       contents: write
     env:
-      GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - uses: BigWigsMods/packager@v2
+        with:
+          args: -n adventurers-diary-{project-version}{classic}

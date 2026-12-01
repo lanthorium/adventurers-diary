@@ -7,13 +7,6 @@ if not ns.Locale.Is("deDE") then return end
 
 ns.Locale.Add("deDE", {
     -- Features/Campfire/Kind.lua: the timeline's line, the card form
-    ["sat by a campfire together"] = "ihr saßt zusammen am Lagerfeuer",
-    ["{You} and %1$s sat by a campfire together %2$s, %3$s##zone"] = "{Du hast} mit %1$s %2$s, %3$s, am Lagerfeuer gesessen",
-    ["{You} and %1$s sat by a campfire together %2$s##zone"] = "{Du hast} mit %1$s %2$s am Lagerfeuer gesessen",
-    ["{You} and %s sat by a campfire together"] = "{Du hast} mit %s am Lagerfeuer gesessen",
-    ["Sat by a campfire together %1$s, %2$s##zone"] = "Gemeinsam %1$s, %2$s, am Lagerfeuer gesessen",
-    ["Sat by a campfire together"] = "Gemeinsam am Lagerfeuer gesessen",
-    ["Sat by a campfire together %s##zone"] = "Gemeinsam %s am Lagerfeuer gesessen",
     ["Campfire"] = "Lagerfeuer",
     ["A campfire"] = "Ein Lagerfeuer",
     ["Where"] = "Wo",
@@ -139,23 +132,21 @@ ns.Locale.Add("deDE", {
     ["%1$s from %2$s"] = "%1$s von %2$s",
     ["your first find"] = "dein erster Fund",
     ["from %s"] = "von %s",
-    ["a gift"] = "ein Geschenk",
-    ["%1$s gave you %2$s"] = "%1$s gab dir %2$s",
-    ["%s was a gift"] = "bekam %s geschenkt",
-    ["A quest gave you %s"] = "Eine Quest gab dir %s",
-    ["Bought %1$s %2$s##zone"] = "Kaufte %1$s %2$s",
-    ["Bought %s"] = "Kaufte %s",
+    ["from a trade"] = "aus einem Handel",
+    ["%1$s traded you %2$s"] = "Bei einem Handel mit %1$s hast du %2$s erhalten",
+    ["Received %s in a trade"] = "Du hast %s bei einem Handel erhalten",
     ["Made %1$s %2$s##zone"] = "Stellte %1$s %2$s her",
     ["Made %s"] = "Stellte %s her",
     ["%s came by mail"] = "bekam %s per Post",
-    ["Found %1$s %2$s##zone"] = "Fand %1$s %2$s",
-    ["Found %s"] = "Fand %s",
+    ["Found %1$s %2$s##zone"] = "<cap>%1$s %2$s gefunden",
+    ["Found %s"] = "<cap>%s gefunden",
     ["%1$s: %2$s."] = "%1$s: %2$s.",
     ["a quest's reward"] = "Questbelohnung",
     ["bought"] = "gekauft",
     ["by mail"] = "per Post",
     ["made by hand"] = "selbst hergestellt",
     ["looted"] = "erbeutet",
+    ["traded by %s"] = "im Handel mit %s erhalten",
     ["found"] = "gefunden",
     -- After the first in a tooltip's title ("Deine erste Tasche und dein
     -- erstes Grünes"): German needs the possessive again, for its gender.
@@ -166,9 +157,9 @@ ns.Locale.Add("deDE", {
     ["first find"] = "dein erster Fund",
     ["an item"] = "ein Gegenstand",
     ["at level %d"] = "auf Stufe %d",
-    ["gave you %s"] = "gab dir %s",
+    ["traded you %s"] = "hat dir %s beim Handeln übergeben",
     ["%1$s: %2$s"] = "%1$s: %2$s",
-    ["%s, a gift"] = "%s, ein Geschenk",
+    ["%s from a trade"] = "%s aus einem Handel",
 
     -- Features/LevelUps/Kind.lua: the timeline's line
     ["%1$s is now level %2$s"] = "%1$s ist jetzt Stufe %2$s",
@@ -188,18 +179,10 @@ ns.Locale.Add("deDE", {
     ["%1$s; %2$s##list"] = "%1$s; %2$s",
 
     -- Features/ProfessionCaps/Text.lua: a cap in the prose, the caption, the tooltip
-    ["as far as a Journeyman goes"] = "so weit ein Geselle kommt",
-    ["as far as an Apprentice goes"] = "so weit ein Lehrling kommt",
-    ["as far as an Artisan goes"] = "so weit ein Fachmann kommt",
-    ["as far as an Expert goes"] = "so weit ein Experte kommt",
     ["a profession"] = "ein Beruf",
     ["its cap##at"] = "dem Maximum",
     ["its cap##reached"] = "das Maximum",
     ["%1$s at %2$s"] = "%1$s auf %2$s",
-    ["Then %1$s, %2$s."] = "Dann %1$s, %2$s.",
-    ["Then %s."] = "Dann %s.",
-    ["%1$s reached %2$s, %3$s."] = "%1$s erreichte %2$s, %3$s.",
-    ["%1$s reached %2$s."] = "%1$s erreichte %2$s.",
     ["%s profession at its cap|%s professions at their cap##plural"] = "%s Beruf auf dem Maximum|%s Berufe auf dem Maximum",
     ["%1$s, then %2$s"] = "%1$s, dann %2$s",
 
@@ -225,6 +208,56 @@ ns.Locale.Add("deDE", {
     ["got %s"] = "%s bekommen",
     ["Traded"] = "Gehandelt",
     ["Traded: %s"] = "Gehandelt: %s",
+
+    -- Features/Upgrades/Kind.lua
+    ["{You} wore %s from the trade"] = "{Du hast} %s aus dem Handel angelegt",
+    ["{You} wore an item from the trade"] = "{Du hast} einen Gegenstand aus dem Handel angelegt",
+
+    -- Features/Upgrades/Story.lua
+    ["Item story"] = "Geschichte des Gegenstands",
+
+    -- Features/Upgrades/Text.lua: the card's heading, how it came
+    ["Looted"] = "Erbeutet",
+    ["A quest's reward"] = "Questbelohnung",
+    ["Bought"] = "Gekauft",
+    ["Made it yourself"] = "Selbst hergestellt",
+    ["Came by mail"] = "Per Post gekommen",
+    ["From a quest"] = "Aus einer Quest",
+    ["Made by hand"] = "Selbst gemacht",
+    ["By mail"] = "Per Post",
+    ["From %s"] = "Von %s",
+    ["From a trade"] = "Aus einem Handel",
+    ["Newly worn"] = "Neu angelegt",
+    -- the slot's phrase, whole and in the accusative: it follows "gab dir"
+    ["a new helm"] = "einen neuen Helm",
+    ["a new necklace"] = "eine neue Halskette",
+    ["new shoulders"] = "neue Schultern",
+    ["a new chest piece"] = "ein neues Brustteil",
+    ["a new belt"] = "einen neuen Gürtel",
+    ["new leggings"] = "neue Beinkleider",
+    ["new boots"] = "neue Stiefel",
+    ["new bracers"] = "neue Armschienen",
+    ["new gloves"] = "neue Handschuhe",
+    ["a new ring"] = "einen neuen Ring",
+    ["a new trinket"] = "ein neues Schmuckstück",
+    ["a new cloak"] = "einen neuen Umhang",
+    ["a new weapon"] = "eine neue Waffe",
+    ["a new off-hand piece"] = "etwas Neues für die Nebenhand",
+    ["a new ranged weapon"] = "eine neue Fernkampfwaffe",
+    ["a new shield"] = "einen neuen Schild",
+    ["a new off-hand weapon"] = "eine neue Nebenhandwaffe",
+    ["a new wand"] = "einen neuen Zauberstab",
+    ["a new relic"] = "ein neues Relikt",
+    ["a new piece"] = "ein neues Ausrüstungsteil",
+    ["a new piece|%s new pieces##plural"] = "ein neues Teil|%s neue Teile",
+    -- tooltips
+    ["%1$s, in place of %2$s"] = "%1$s, anstelle von %2$s",
+    ["Worn until level %d"] = "Getragen bis Stufe %d",
+    ["Worn before"] = "Vorher getragen",
+    -- the caption and the level's entry (Präteritum, items named bare)
+    ["a new piece of gear|%s new pieces of gear##plural"] = "ein neues Ausrüstungsteil|%s neue Ausrüstungsteile",
+
+    -- Features/Workmanship/Text.lua
 
     -- Features/WorldPvP/Kind.lua: the timeline's lines
     ["{You} killed %1$s %2$s##zone"] = "{Du hast} %1$s %2$s getötet",

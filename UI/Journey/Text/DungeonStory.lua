@@ -1,0 +1,181 @@
+-- Compose completed runs whose saved encounter order and outcomes agree.
+local _, ns = ...
+local Text = ns.UI.JourneyText
+
+local function Pulls(visit)
+    local total = visit.bossTotal or ns.Dungeons.BossTotal(visit.instanceID, visit.difficultyID, visit.wing)
+    local tally = visit.bossesKilled or {}
+    if type(total) ~= "number" or total < 3 or #tally ~= total then return end
+    local events, known = {}, {}
+    for index, pull in ipairs(visit.pulls or {}) do
+        local outcome = not pull.secret and ns.Instances.PullOutcome(pull)
+        if outcome == "failure" then return end
+        if outcome == "success" then
+            if type(pull.name) ~= "string" or pull.name == "" or known[pull.name]
+                or type(pull.start) ~= "number" or type(pull.stop) ~= "number"
+                or pull.start < visit.startedAt or pull.start >= pull.stop or pull.stop > visit.endedAt then return end
+            known[pull.name] = true
+            events[#events + 1] = { kind = "boss", at = pull.stop, start = pull.start, name = pull.name,
+                ref = index }
+        end
+    end
+    if #events ~= total then return end
+    table.sort(events, function(a, b) return a.at < b.at end)
+    for i, beat in ipairs(events) do
+        if beat.name ~= tally[i] or (i > 1 and events[i - 1].at >= beat.start) then return end
+    end
+    return events, total
+end
+
+local function Inside(visit, at)
+    for _, span in ipairs(visit.spans or {}) do
+        if span.from and span.to and span.from <= at and at < span.to then return true end
+    end
+end
+
+local function Party(visit)
+    local names, guids, seen = {}, {}, {}
+    for _, member in ipairs(visit.members or {}) do
+        local guid = member.guid
+        if guid and guid ~= visit.me and member.joined == visit.startedAt and not seen[guid]
+            and type(member.first) == "string" and member.first ~= "" then
+            seen[guid] = true
+            names[#names + 1] = member.surname and member.surname ~= "" and
+                (member.first .. " " .. member.surname) or member.first
+            guids[#guids + 1] = guid
+        end
+    end
+    return names, guids
+end
+
+local function Deaths(visit, events)
+    local deaths, ids = {}, {}
+    for index, death in ipairs(visit.deathLog or {}) do
+        if death.guid == visit.me and type(death.time) == "number" and Inside(visit, death.time) then
+            local killer = death.killer
+            events[#events + 1] = { kind = "death", at = death.time, order = index,
+                killer = killer and killer.source == "recap" and killer or nil, ref = ns.JourneyID(death.deathID) }
+            deaths[#deaths + 1] = death
+            if death.deathID then ids[death.deathID] = true end
+        end
+    end
+    for i = 1, #(visit.spans or {}) - 1 do
+        local before, after = visit.spans[i], visit.spans[i + 1]
+        if before.ghost == true and before.from and before.to and after.from and before.to < after.from then
+            for _, death in ipairs(deaths) do
+                if before.from <= death.time and death.time <= before.to then
+                    events[#events + 1] = { kind = "return", at = after.from, before = before, after = after, death = death }
+                    break
+                end
+            end
+        end
+    end
+    return ids
+end
+
+-- Choose sentence subjects and paragraph breaks from the ordered facts.
+-- Each sentence keeps the encounters or items the locale will name.
+local function Outline(events, total, ended)
+    local priority = { ["return"] = 1, boss = 2, gear = 3, death = 4 }
+    table.sort(events, function(a,b)
+        if a.at ~= b.at then return a.at < b.at end
+        if a.kind ~= b.kind then return priority[a.kind] < priority[b.kind] end
+        return (a.order or 0) < (b.order or 0)
+    end)
+    local sentences = { { kind = "opening" } }
+    local paragraphs, defeated, i = { sentences }, 0, 1
+    while i <= #events do
+        local event = events[i]
+        local returned
+        if event.kind == "return" then
+            sentences = {}
+            paragraphs[#paragraphs + 1] = sentences
+            local nextEvent = events[i + 1]
+            if nextEvent and nextEvent.kind == "boss" and type(event.after.to) == "number"
+                and event.at <= nextEvent.start and nextEvent.at <= event.after.to then
+                returned = event
+                event, i = nextEvent, i + 1
+            end
+        end
+        local sentence = { kind = event.kind }
+        if event.kind == "boss" or event.kind == "gear" then
+            local group = {}
+            repeat
+                group[#group + 1] = events[i]
+                i = i + 1
+            until returned or not events[i] or events[i].kind ~= event.kind
+            sentence.group = group
+            if event.kind == "boss" then
+                defeated = defeated + #group
+                local nextEvent = events[i]
+                if returned then
+                    sentence.kind, sentence.last, sentence.returned = "returnBoss", defeated == total, returned
+                elseif defeated == total then
+                    sentence.kind = "close"
+                elseif nextEvent and nextEvent.kind == "death" and group[#group].at < nextEvent.at then
+                    sentence.kind = "afterBoss"
+                    sentence.death = nextEvent
+                    i = i + 1
+                elseif defeated == 1 then
+                    sentence.kind = "firstBoss"
+                end
+            end
+        else
+            if event.kind == "death" then sentence.death = event
+            else sentence.returned = event end
+            i = i + 1
+        end
+        if sentence.death then sentence.shortly = ended - sentence.death.at <= 60 end
+        sentences[#sentences + 1] = sentence
+    end
+    return paragraphs
+end
+
+local function ReadRun(visit, scope, journey)
+    local last = visit.spans and visit.spans[#visit.spans]
+    local from, to = visit.startedAt, visit.endedAt
+    if scope.kind ~= "day" or (visit.instanceType ~= "party" and visit.instanceType ~= "raid")
+        or (scope.me or ns.ownGUID) ~= visit.me
+        or not ns.JourneyID(visit.id) or not (from and to and from < to and last and last.to == to)
+        or from < scope.from or to >= scope.to or ns.Instances.Current() == visit
+        or type(visit.name) ~= "string" or visit.name == "" then return end
+    local events, total = Pulls(visit)
+    if not events then return end
+    local dead = Deaths(visit, events)
+    local records = { visit }
+    for index, upgrade in ipairs(ns.Journey.List(journey, "upgrades")) do
+        if type(upgrade.t) == "number" and Inside(visit, upgrade.t)
+            and (not upgrade.instanceID or upgrade.instanceID == visit.instanceID)
+            and not upgrade.custom then
+            local link = upgrade.link
+            if type(link) == "string" then
+                local ref, name = link:match("|H(item:%d+[%d:%-]*)|h%[(.-)%]|h")
+                if name and name ~= "" then
+                    events[#events + 1] = { kind = "gear", at = upgrade.t, ref = ref, name = name, order = index }
+                    records[#records + 1] = upgrade
+                end
+            end
+        end
+    end
+    for _, death in ipairs(ns.Journey.List(journey, "deaths")) do
+        if dead[death.deathID] and not death.custom then records[#records + 1] = death end
+    end
+    local names, people
+    if visit.instanceType == "party" then names, people = Party(visit) end
+    -- The counted boss roster is the authority for calling this a full
+    -- clear. The raw visit tally can include rare or optional encounters.
+    local counted, expected, full = ns.DungeonRun.Bosses(visit)
+    return { events = events, names = names, people = people, records = records, total = total,
+        full = full and counted == total and expected == total }
+end
+
+function Text.DungeonStory(visit, scope, journey)
+    local facts = ReadRun(visit, scope, journey)
+    if not facts then return end
+    local title = Text.Written(visit.name)
+    local paragraphs = Outline(facts.events, facts.total, visit.endedAt)
+    local words, claims = Text.WriteDungeonScene(visit, title, facts, paragraphs)
+    return { id = ("dungeon-story:%d"):format(visit.id), title = title, at = visit.startedAt, endAt = visit.endedAt,
+        text = words, claims = claims,
+        people = facts.people, records = facts.records, priority = 82, outcome = "success" }
+end

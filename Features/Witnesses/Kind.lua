@@ -1,9 +1,10 @@
--- Witnesses: strangers around the user's fights, who stood by while the
--- user died, who waded in, and who pulled them through a fight they only
--- just survived (14 Oct). A feature in a folder of its own
+-- Witnesses: people who saw a death or took part in the user's defence.
+-- New rows keep the observation that qualified them; old rows have no such
+-- proof and retain their bounded words. A written account stays the player's.
+-- A feature in a folder of its own
 -- (.claude/skills/new-feature/folder.md):
 --
---   Kind.lua     what a witness is to the diary: its three row kinds,
+--   Kind.lua     what a witness is to the diary: its row kinds,
 --                their words and icons on the timeline, and the finding of
 --                a moment's witnesses by time
 --   Text.lua     its words on Your Diary's plates: the card's (the name,
@@ -50,17 +51,33 @@ local addonName, ns = ...
 local Witnesses = {}
 ns.Witnesses = Witnesses
 
-local WATCHED, HELPED, SAVED = "watched_death", "tried_to_help", "saved_you"
-Witnesses.WATCHED, Witnesses.HELPED, Witnesses.SAVED = WATCHED, HELPED, SAVED
+local WATCHED, HELPED, SAVED, AID = "watched_death", "tried_to_help", "saved_you", "helped_you"
+Witnesses.WATCHED, Witnesses.HELPED, Witnesses.SAVED, Witnesses.AID = WATCHED, HELPED, SAVED, AID
 
--- Seconds an onlooker watched the user die (the timeline's words below,
--- the card's, Text.lua's Look): under `saw` they only saw it; from
--- `merciless` on, they watched mercilessly. A look is unbroken while no
--- reading in between finds them looking elsewhere, or in combat, and
--- readings are no more than `gap` apart (the scan's beat, and some:
--- Capture.lua).
-local WATCHING = { saw = 1.5, merciless = 5, gap = 2.5 }
+-- The largest interval the capture accepts between readings. A target
+-- streak establishes an observation, regardless of its length.
+local WATCHING = { gap = 2.5 }
 Witnesses.WATCHING = WATCHING
+
+-- The version belongs to the new capture contract, not to the old kind
+-- names. In particular an old saved_you row is never upgraded by reading
+-- it. The method and action must agree before stronger words are used.
+function Witnesses.Proven(c)
+    if type(c) ~= "table" or c.evidence ~= 1 then return false end
+    if c.method == "target_streak" then return c.action == "witness" end
+    if c.method == "party_kill" then return c.action == "kill" end
+    return c.method == "meter" and (c.action == "heal" or c.action == "absorb" or c.action == "dispel")
+end
+
+-- One role is shared by timeline, card and grouping. Several people can
+-- share a deed only when this returns the same value: a shield and a heal
+-- are both help, but a card saying "healed you" must not include the shielder.
+function Witnesses.Role(kind, c)
+    if (kind == HELPED or kind == AID) and Witnesses.Proven(c) and c.action ~= "witness" then
+        return c.action
+    end
+    return (kind == SAVED or kind == AID) and "survived" or "died"
+end
 
 --------------------------------------------------------------------------
 -- The People rows
@@ -70,44 +87,27 @@ Witnesses.WATCHING = WATCHING
 -- user's side only, each at the death's or the close call's own time
 -- (Capture.lua says what each takes):
 --
---   watched_death  they looked on as the user died. context.watched is for
---                  how long, unbroken, up to the death (WATCHING), and
---                  context.subZone where
---   tried_to_help  they fought one of the user's foes in the fight the user
---                  died in, or finished one off
---   saved_you      the same, in a fight the user survived with little of
---                  their health left; context.pct is what was left
+-- The three historical kinds remain readable. Version-one evidence adds
+-- a continuous watch or a directly attributed intervention; helped_you
+-- keeps the latter when the user survived. Nothing infers rescue or health
+-- left from damage totals. A killed threat need not be the eventual killer,
+-- so fatal-aid words do not join the action's creature to the death.
 --
 -- Each carries the creature ({ npcID, name, rank } in context) where one
 -- was known. Always a line (`moment`); the picker says why it offers them.
--- Each sets Core/Rows.lua's `witness`, what the witness did ("watched" or
--- "helped"): the core's index of witnesses reads it (Journey.WitnessIndex),
--- and the card and the plate's choice go by it (who acted before who
--- watched).
+-- Each sets Core/Rows.lua's historical `witness` category ("watched" or
+-- "helped"): the core's index reads it (Journey.WitnessIndex), and the
+-- card keeps the existing selection order. It is not an action claim.
 --
--- Their words: "Bram watched you die to a Sunscale Lashtail", "Bram tried
--- to save you from a Sunscale Lashtail", "Bram saved you at 6% health",
--- each "in Hillsbrad Foothills". The creature as Your Diary names a killer
--- (ns.UI.TimelineText.Foe).
+-- Targeting can be unrelated to the player's fight. Historical rows name
+-- neither an inferred cause nor a health value. New action rows name a
+-- creature only for an attributed killing blow on the exact observed threat.
 
 local TT = ns.UI.TimelineText
-local Foe, Place = TT.Foe, TT.Place
+local Place, Foe = TT.Place, TT.Foe
 local L, Fmt = ns.L, ns.Fmt
 
 local function Always() return true end
-
--- Each sentence is whole, one template for each of its optional parts:
--- the creature (`foe`) and the place (`zone`, the zone's phrase), each
--- template's values in the order they are named (them, foe, health,
--- zone).
-local function Values(...)
-    local values = {}
-    for i = 1, select("#", ...) do
-        local v = select(i, ...)
-        if v then values[#values + 1] = v end
-    end
-    return unpack(values)
-end
 
 -- Where a witness's row was, as one phrase ("in Coldridge Valley"): the
 -- subzone where the row keeps one (`sub`, which has no id: ns.ZoneIn asks
@@ -118,84 +118,99 @@ local function Where(row, sub, unplaced)
     return Place(row)
 end
 
--- "Bram mercilessly watched you die to a Kobold Vermin in Coldridge
--- Valley": by how long they watched (WATCHING), under 1.5 s only "saw you
--- die", from 5 s on "mercilessly". In the subzone where there is one; a
--- row kept before the watching was timed is plain "watched".
-local WATCHED_WORDS = {
-    watched = {
-        foe = { zone = L["%1$s watched {you} die to %2$s %3$s##zone"], alone = L["%1$s watched {you} die to %2$s"] },
-        none = { zone = L["%1$s watched {you} die %2$s##zone"], alone = L["%s watched {you} die"] },
-    },
-    saw = {
-        foe = { zone = L["%1$s saw {you} die to %2$s %3$s##zone"], alone = L["%1$s saw {you} die to %2$s"] },
-        none = { zone = L["%1$s saw {you} die %2$s##zone"], alone = L["%s saw {you} die"] },
-    },
-    merciless = {
-        foe = { zone = L["%1$s mercilessly watched {you} die to %2$s %3$s##zone"],
-            alone = L["%1$s mercilessly watched {you} die to %2$s"] },
-        none = { zone = L["%1$s mercilessly watched {you} die %2$s##zone"], alone = L["%s mercilessly watched {you} die"] },
-    },
-}
+-- Both death-side kinds have the same observable outcome. Whole templates
+-- keep the place optional and let shared-diary wording name the owner.
+local function DeathText(row, guid, unplaced)
+    local them = guid and ns.Characters.Name(guid) or L["Someone"]
+    local sub = row.type == WATCHED and row.context and row.context.subZone
+    local zone = Where(row, sub, unplaced)
+    local template = zone and L["%1$s was seen around the time {you} died %2$s##zone"]
+        or L["%s was seen around the time {you} died"]
+    return ns.UI.Format.You(row.me, Fmt(template, them, zone))
+end
 
-ns.Rows.Register(WATCHED, { witness = "watched", plate = 3, moment = Always, reason = L["they watched you die"],
-    text = function(row, guid, unplaced)
-        local them = guid and ns.Characters.Name(guid) or L["They##someone"]
-        local c = row.context or {}
-        local watching = Witnesses.WATCHING
-        local how = "watched"
-        if c.watched and c.watched < watching.saw then
-            how = "saw"
-        elseif c.watched and c.watched >= watching.merciless then
-            how = "merciless"
+ns.Rows.Register(WATCHED, { witness = "watched", plate = 3, moment = Always,
+    reason = L["they were seen around the time you died"], text = DeathText, icon = "around",
+    recollection = function(row)
+        if Witnesses.Proven(row.context) and row.context.action == "witness" then
+            return L["I saw them nearby around the time I fell."]
         end
-        local foe = Foe(row)
-        local zone = Where(row, c.subZone, unplaced)
-        local template = WATCHED_WORDS[how][foe and "foe" or "none"][zone and "zone" or "alone"]
-        return ns.UI.Format.You(row.me, Fmt(template, Values(them, foe, zone)))
     end,
-    icon = "around" })
+})
 
-local HELPED_WORDS = {
-    foe = { zone = L["%1$s tried to save {you} from %2$s %3$s##zone"], alone = L["%1$s tried to save {you} from %2$s"] },
-    none = { zone = L["%1$s tried to save {you} %2$s##zone"], alone = L["%s tried to save {you}"] },
-}
-
-ns.Rows.Register(HELPED, { witness = "helped", plate = 3, moment = Always, reason = L["they tried to save you"],
+ns.Rows.Register(SAVED, { witness = "helped", plate = 3, moment = Always, reason = L["they were seen during a fight you survived"],
     text = function(row, guid, unplaced)
-        local them = guid and ns.Characters.Name(guid) or L["They##someone"]
-        local foe = Foe(row)
+        local them = guid and ns.Characters.Name(guid) or L["Someone"]
         local zone = Where(row, nil, unplaced)
-        local template = HELPED_WORDS[foe and "foe" or "none"][zone and "zone" or "alone"]
-        return ns.UI.Format.You(row.me, Fmt(template, Values(them, foe, zone)))
+        local template = zone and L["%1$s was seen during a fight {you} survived %2$s##zone"]
+            or L["%s was seen during a fight {you} survived"]
+        return ns.UI.Format.You(row.me, Fmt(template, them, zone))
     end,
     icon = "together" })
 
--- "Bram saved you from a Kobold Vermin at 6% health in Coldridge Valley".
-local SAVED_WORDS = {
-    foe = {
-        health = { zone = L["%1$s saved {you} from %2$s at %3$s%%\194\160health %4$s##zone"],
-            alone = L["%1$s saved {you} from %2$s at %3$s%%\194\160health"] },
-        none = { zone = L["%1$s saved {you} from %2$s %3$s##zone"], alone = L["%1$s saved {you} from %2$s"] },
-    },
-    none = {
-        health = { zone = L["%1$s saved {you} at %2$s%%\194\160health %3$s##zone"],
-            alone = L["%1$s saved {you} at %2$s%%\194\160health"] },
-        none = { zone = L["%1$s saved {you} %2$s##zone"], alone = L["%s saved {you}"] },
-    },
+local AID_WORDS = {
+    heal = { zone = L["%1$s healed {you} during the fight %2$s##zone"], alone = L["%s healed {you} during the fight"] },
+    absorb = { zone = L["%1$s shielded {you} during the fight %2$s##zone"], alone = L["%s shielded {you} during the fight"] },
+    dispel = { zone = L["%1$s removed a harmful effect from {you} during the fight %2$s##zone"],
+        alone = L["%s removed a harmful effect from {you} during the fight"] },
 }
 
-ns.Rows.Register(SAVED, { witness = "helped", plate = 3, moment = Always, reason = L["they saved you"],
-    text = function(row, guid, unplaced)
-        local them = guid and ns.Characters.Name(guid) or L["They##someone"]
-        local foe = Foe(row)
-        local pct = row.context and row.context.pct
-        local health = pct and tostring(pct)
-        local zone = Where(row, nil, unplaced)
-        local template = SAVED_WORDS[foe and "foe" or "none"][health and "health" or "none"][zone and "zone" or "alone"]
-        return ns.UI.Format.You(row.me, Fmt(template, Values(them, foe, health, zone)))
-    end,
-    icon = "together" })
+local function AidReason(row)
+    local role = Witnesses.Role(row.type, row.context)
+    if role == "heal" then return L["they healed you in a fight"] end
+    if role == "absorb" then return L["they shielded you in a fight"] end
+    if role == "dispel" then return L["they removed a harmful effect from you"] end
+    if role == "kill" then return ns.Plural(row.context.kills or 1,
+        L["they finished off %d foe that had been attacking you|they finished off %d foes that had been attacking you##plural"]) end
+    return row.type == HELPED and L["they were seen around the time you died"]
+        or L["they were seen during a fight you survived"]
+end
+
+local function AidText(row, guid, unplaced)
+    local them = guid and ns.Characters.Name(guid) or L["Someone"]
+    local role = Witnesses.Role(row.type, row.context)
+    local words, zone = AID_WORDS[role], Where(row, nil, unplaced)
+    -- One person lands a killing blow. Several kills are several
+    -- threats removed, never several helpers credited with one blow.
+    if role == "kill" then
+        local kills = row.context.kills or 1
+        local foe = kills == 1 and Foe(row)
+        if foe then
+            return ns.UI.Format.You(row.me, Fmt(zone and L["%1$s finished off %2$s after it had been attacking {you} %3$s##zone"]
+                or L["%1$s finished off %2$s after it had been attacking {you}"], them, foe, zone))
+        end
+        return ns.UI.Format.You(row.me, ns.Plural(kills, zone
+            and L["%1$s finished off %2$d foe that had been attacking {you} %3$s|%1$s finished off %2$d foes that had been attacking {you} %3$s##zone##plural"]
+            or L["%1$s finished off %2$d foe that had been attacking {you}|%1$s finished off %2$d foes that had been attacking {you}##plural"],
+            them, kills, zone))
+    end
+    if not words then
+        if row.type == HELPED then return DeathText(row, guid, unplaced) end
+        return ns.UI.Format.You(row.me, Fmt(zone and L["%1$s was seen during a fight {you} survived %2$s##zone"]
+            or L["%s was seen during a fight {you} survived"], them, zone))
+    end
+    return ns.UI.Format.You(row.me, Fmt(zone and words.zone or words.alone, them, zone))
+end
+
+local function AidAnchor(row)
+    local context = row.context
+    return Witnesses.Proven(context) and context.action ~= "witness" and ns.JourneyID(context.encounter) or nil
+end
+
+local function PartyKill(row)
+    local fact = row.context
+    if Witnesses.Proven(fact) and fact.action == "kill" and fact.grouped and fact.name then
+        return fact, fact.actionAt or row.time
+    end
+end
+
+ns.Rows.Register(HELPED, { witness = "helped", plate = 3, moment = Always, anchorID = AidAnchor, partyKill = PartyKill,
+    reason = AidReason, text = AidText, icon = "together" })
+ns.Rows.Register(AID, { witness = "helped", plate = 3, anchorID = AidAnchor, partyKill = PartyKill,
+    -- Ordinary support in an existing group belongs inside its exchange.
+    -- Details remain available without making every party pull a headline.
+    moment = function(row) return not (row and row.context and row.context.grouped == true) end,
+    reason = AidReason, text = AidText, icon = "together" })
 
 --------------------------------------------------------------------------
 -- A moment's witnesses
@@ -203,8 +218,7 @@ ns.Rows.Register(SAVED, { witness = "helped", plate = 3, moment = Always, reason
 --
 -- Capture.lua writes each row at the death's or the close call's own time:
 -- the same PLAYER_DEAD, the same close-call judge. So a death or a close
--- call on the route finds its witnesses by time, as fights find their
--- strangers (Journey.FightIndex), and the route keeps no names (forgetting
+-- call on the route finds its witnesses by time, and the route keeps no names (forgetting
 -- someone takes their rows, and with them their part on the plates).
 
 -- Seconds a row's time may be from its moment's: both are read in the same
@@ -220,10 +234,17 @@ function Witnesses.At(index, t, types)
     if type(t) ~= "number" then return found end
     for _, w in ipairs(index or {}) do
         if w.t > t + SLACK then break end
-        if w.t >= t - SLACK and types[w.row.type] then found[#found + 1] = w end
+        local c = w.row.context
+        -- New capture knows the exact endpoint of its encounter. It must
+        -- not attach a contribution to another fight a second or two later.
+        if w.t >= t - SLACK and types[w.row.type] and (not Witnesses.Proven(c) or c.ended == t) then
+            found[#found + 1] = w
+        end
     end
     local Get = ns.Rows.Get
     table.sort(found, function(a, b)
+        local pa, pb = Witnesses.Proven(a.row.context), Witnesses.Proven(b.row.context)
+        if pa ~= pb then return pa end
         local ha, hb = Get(a.row.type).witness == "helped", Get(b.row.type).witness == "helped"
         if ha ~= hb then return ha end
         local wa = a.row.context and a.row.context.watched or 0
@@ -248,12 +269,10 @@ end
 -- the same reason it never goes through At or Card.Choose: a written witness
 -- and a real one can share a plate, each with their own card.
 --
--- The three deeds the card knows, as what the card reads off a chosen witness
--- (Card.lua's Choose): the row type and its `witness` flag. "Saw" is a watch
--- of no seconds, because that is what makes Look say "saw" and spill the
--- smallest of the blood; the plain "watched" and "mercilessly" are how long
--- someone really watched, which only the capture can know, so they are not
--- offered. A card whose box was unticked says the plainest thing, "saw".
+-- The three deeds are explicit player interpretations. They share the
+-- historical row kind names but `written` keeps them separate from automatic
+-- observations. "Saw" uses the smallest stain; targeting duration never
+-- changes a deed or its decoration. An unticked choice defaults to "saw".
 local DEEDS = {
     saw = { kind = "watched", type = WATCHED, watched = 0 },
     tried = { kind = "helped", type = HELPED },
@@ -287,10 +306,35 @@ end
 
 -- Rank 3 as a death and a close call have it, the moments a witness belongs to,
 -- though any card here outranks them all by being the player's (Recap's Rank).
--- Full, not light: it puts a card in the margin. No list: inserted cards reach
--- e.witnessed through Gather alone, so `gather` has nothing to do.
+-- Inserted cards reach e.witnessed through Gather. A chapter can also
+-- use assistance observed on this character's outing.
 ns.JourneyRecap.RegisterMoment("witnessed", { order = 25, entry = "witnessed", field = "witnessed", rank = 3,
-    gather = function() end,
+    gather = function(_, a, b, e, ctx)
+        if not ctx.me then return end
+        ctx.outcomeWitnesses = ctx.outcomeWitnesses or ns.Journey.WitnessIndex()
+        local index = ctx.outcomeWitnesses
+        local lo, hi = 1, #index + 1
+        while lo < hi do
+            local mid = math.floor((lo + hi) / 2)
+            if index[mid].t < a then lo = mid + 1 else hi = mid end
+        end
+        for i = lo, #index do
+            local w = index[i]
+            if w.t >= b then break end
+            local row, c = w.row, w.row.context
+            if row.me == ctx.me and (row.type == AID or row.type == HELPED) and Witnesses.Proven(c)
+                and c.action ~= "witness" then
+                if c.encounter then
+                    e.combatAid = e.combatAid or {}
+                    e.combatAid[#e.combatAid + 1] = w
+                end
+                if not c.grouped or c.substantial then
+                    e.observedAid = e.observedAid or {}
+                    e.observedAid[#e.observedAid + 1] = w
+                end
+            end
+        end
+    end,
     custom = {
         label = L["Witness"],
         heading = L["A witness"],

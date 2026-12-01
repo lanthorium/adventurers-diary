@@ -1,8 +1,6 @@
 -- Trade (INT-1): a trade the client confirmed, a row on the person traded
--- with, saying what changed hands. A feature in a folder of its own
--- (.claude/skills/new-feature/folder.md), and a People row
--- and nothing else, as Chat is: no route list, no moment on the plates, no
--- mark, no margin note, no caption words.
+-- with, saying what changed hands. Significant exchanges can also supply
+-- a factual line in the player's outing from the same receipt.
 --
 --   Kind.lua     what a trade is to the diary: its row kind, its words and
 --                icon on the timeline
@@ -28,7 +26,7 @@
 --     DEALT_RANK, UI/Journal/Nearby.lua's words);
 --   - ns.Recent's "trade" (Core/Candidates.lua's RECENT_KINDS: the picker's
 --     "you traded with them"), which Capture.lua sets through ns.Recent.Set;
---   - SD_TRADE_COMPLETED (guid, received), the message Capture.lua fires
+--   - SD_TRADE_COMPLETED (guid, received, row), the message Capture.lua fires
 --     as it stores a trade (Core/Events.lua), for whoever cares what was
 --     received from whom; this feature does not know who listens.
 --
@@ -56,17 +54,162 @@ ns.Trade = Trade
 local Items = ns.UI.TimelineText.Items
 local L, Fmt = ns.L, ns.Fmt
 
+local function ItemName(item)
+    local link = item and item.link
+    if type(link) ~= "string" or link == "" then return nil end
+    return link:match("|h%[(.-)%]|h") or link:match("^%[(.-)%]$") or link
+end
+
+-- The search result names just the item the reader remembers. Direction
+-- is from the other person's side, as their name heads the result.
+local function SearchClues(row)
+    local c, lines = row.context or {}, {}
+    local function Side(items, wording)
+        for _, item in ipairs(items or {}) do
+            local name = ItemName(item)
+            if name then
+                local count = item.count
+                local what = count and count > 1 and Fmt(L["%1$d × %2$s"], count, name) or name
+                lines[#lines + 1] = Fmt(wording, what)
+            end
+        end
+    end
+    Side(c.received, L["Gave you %s"])
+    Side(c.given, L["You gave them %s"])
+    return lines
+end
+
 ns.Rows.Register("trade", { proximity = true, plate = 7, opens = true, meeting = true, dealt = "trade", matters = true,
-    activity = "trade",
+    activity = "trade", storyOpening = true, pastEncounter = function() return true end,
+    anchorID = function(row) return row.context and row.context.tradeId end,
+    searchClues = SearchClues,
     moment = function(row) return ns.Timeline.TradeQuality(row) >= ns.Timeline.UNCOMMON end,
     text = function(row)
         local c = row.context or {}
+        local format = ns.UI.Format
+        local given = c.given and #c.given > 0 and Items(c.given)
+        local received = c.received and #c.received > 0 and Items(c.received)
+        local paid = (c.moneyGiven or 0) > 0 and format.Money(c.moneyGiven)
+        local collected = (c.moneyReceived or 0) > 0 and format.Money(c.moneyReceived)
+        if (given or paid) and not (received or collected) then
+            return Fmt(format.You(row.me, L["{You} gave %s"]), format.List({ given or paid, given and paid or nil }))
+        elseif (received or collected) and not (given or paid) then
+            return Fmt(format.You(row.me, L["{You} received %s"]), format.List({ received or collected, received and collected or nil }))
+        end
         local parts = {}
-        if c.given then parts[#parts + 1] = Fmt(L["gave %s"], Items(c.given)) end
-        if c.moneyGiven then parts[#parts + 1] = Fmt(L["gave %s"], ns.UI.Format.Money(c.moneyGiven)) end
-        if c.received then parts[#parts + 1] = Fmt(L["got %s"], Items(c.received)) end
-        if c.moneyReceived then parts[#parts + 1] = Fmt(L["got %s"], ns.UI.Format.Money(c.moneyReceived)) end
+        if given then parts[#parts + 1] = Fmt(L["gave %s"], given) end
+        if paid then parts[#parts + 1] = Fmt(L["gave %s"], paid) end
+        if received then parts[#parts + 1] = Fmt(L["got %s"], received) end
+        if collected then parts[#parts + 1] = Fmt(L["got %s"], collected) end
         if #parts == 0 then return L["Traded"] end
         return Fmt(L["Traded: %s"], ns.UI.TimelineText.Join(parts, L["%1$s; %2$s"]))
     end,
     icon = "trade" })
+
+-- Derived from the completed interaction rows each time the source
+-- changes. No receipt or partner is copied to the route's saved data.
+local snapshots = setmetatable({}, { __mode = "k" })
+
+-- A single outgoing item can be the deed on a quiet day even when it is
+-- ordinary quality. A reciprocal or multi-line exchange uses the usual rules.
+local function StandaloneItem(context)
+    local items = context.given
+    if items and #items == 1 and items[1].count == 1 and not next(context.received or {})
+        and (context.moneyGiven or 0) == 0 and (context.moneyReceived or 0) == 0 then
+        return ItemName(items[1]) ~= nil
+    end
+end
+
+local function ConfirmedTrades(ctx)
+    local cached = snapshots[ctx]
+    if cached and cached.version == ns.dataVersion then return cached.rows end
+    local rows = {}
+    for guid, interactions in pairs(ctx.interactions or {}) do
+        for _, row in ipairs(interactions) do
+            local c = row.context
+            if row.me == ctx.me and row.type == "trade" and c and type(c.tradeId) == "number" then
+                local quality = ns.Timeline.TradeQuality(row)
+                local standalone = quality < 3 and StandaloneItem(c) == true
+                if quality >= ns.Timeline.UNCOMMON or standalone then
+                    rows[#rows + 1] = { row = row, guid = guid, quality = quality, standalone = standalone }
+                end
+            end
+        end
+    end
+    table.sort(rows, function(a, b)
+        if a.row.time ~= b.row.time then return a.row.time < b.row.time end
+        return a.row.context.tradeId < b.row.context.tradeId
+    end)
+    snapshots[ctx] = { rows = rows, version = ns.dataVersion }
+    return rows
+end
+
+ns.JourneyRecap.RegisterMoment("local-trade", { order = 49, entry = "confirmedTrades", readingOnly = true,
+    gather = function(_, first, last, entry, ctx)
+        if not ctx.me then return end
+        for _, trade in ipairs(ConfirmedTrades(ctx)) do
+            if trade.row.time >= last then break end
+            if trade.row.time >= first then entry.confirmedTrades[#entry.confirmedTrades + 1] = trade end
+        end
+    end })
+
+local function TradedSide(items, money)
+    local parts = {}
+    for _, item in ipairs(items or {}) do
+        local name = ItemName(item)
+        if name then
+            name = ns.UI.JourneyText.Written(name)
+            parts[#parts + 1] = type(item.count) == "number" and item.count > 1 and Fmt(L["%1$d × %2$s"], item.count, name)
+                or name
+        end
+    end
+    if type(money) == "number" and money > 0 then parts[#parts + 1] = ns.UI.Format.Money(money) end
+    return ns.UI.Format.List(parts)
+end
+
+local function TradeStory(trade, standalone)
+    local c = trade.row.context
+    local given, received = TradedSide(c.given, c.moneyGiven), TradedSide(c.received, c.moneyReceived)
+    local name = ns.Characters.FullName(trade.guid)
+    local partner = name and ns.UI.JourneyText.Written(name)
+    if given and received then
+        return partner and Fmt(L["I received %1$s from %2$s in exchange for %3$s."], received, partner, given)
+            or Fmt(L["I traded %1$s for %2$s."], given, received)
+    end
+    if received then
+        return partner and Fmt(L["I received %1$s from %2$s."], received, partner)
+            or Fmt(L["I received %s in a trade."], received)
+    end
+    if given then
+        if standalone and ns.Locale.Is("enUS") then
+            local id = tonumber(c.given[1].link:match("|Hitem:(%d+)"))
+            local max = id and C_Item and C_Item.GetItemMaxStackSizeByID
+                and ns.Plain(C_Item.GetItemMaxStackSizeByID(id))
+            if max == 1 then given = ns.UI.JourneyText.IndefiniteItem(given) end
+        end
+        return partner and Fmt(L["I gave %1$s to %2$s."], given, partner) or Fmt(L["I gave away %s."], given)
+    end
+end
+
+ns.UI.JourneyText.RegisterLines("local-trade", { at = 48, outing = false,
+    lines = function(entry)
+        for _, trade in ipairs(entry.confirmedTrades or {}) do
+            local standalone = entry.kind == "day" and trade.standalone
+            if standalone or trade.quality >= ns.Timeline.UNCOMMON then return TradeStory(trade, standalone) end
+        end
+    end,
+    episodes = function(entry, _, add)
+        for _, trade in ipairs(entry.confirmedTrades or {}) do
+            local row = trade.row
+            local standalone = entry.kind == "day" and trade.standalone
+            local text = (standalone or trade.quality >= ns.Timeline.UNCOMMON) and TradeStory(trade, standalone)
+            if text then
+                local ref, title = ns.History.Ref(row, "interactions"), L["A trade"]
+                local claim = ref and ns.UI.JourneyText.Narrative.Claim("trade.completed", "confirmed-trade-caption", row.time, title,
+                    { { ref = ref, fields = { "$kind", "time", "context.tradeId" } } }, { trade = row.context.tradeId })
+                add(ns.UI.JourneyText.Story({ id = "trade:" .. row.context.tradeId, text = text, at = row.time, title = title, titleClaims = { claim },
+                    person = trade.guid, records = { row }, priority = 43, automatic = trade.quality >= 3 or standalone }))
+            end
+        end
+    end,
+})

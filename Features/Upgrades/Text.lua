@@ -1,5 +1,5 @@
 -- Upgrades' words: the card's heading (how the item came), the slot's
--- phrase (the small note and the caption), the tooltips, a giver's words
+-- phrase (the small note and the caption), the tooltips, the trader's words
 -- on their margin note (Upgrades.PERSON), the caption's words and the
 -- level's sentences. What is said where is the signed proposal's
 -- (.claude/ui-proposal/upgrades.md, "Strings"). Copy changes go through
@@ -34,20 +34,19 @@ local function WasName(rec)
 end
 Upgrades.WasName = WasName
 
--- Who gave an upgrade, while the diary still knows them.
-local function Giver(rec)
-    return rec.from == "trade" and rec.guid and ns.db.characters[rec.guid] and rec.guid or nil
+-- Who supplied an upgrade in a trade, while the diary still knows them.
+local function Trader(rec)
+    return rec and rec.from == "trade" and ns.Characters.Get(rec.guid) and rec.guid or nil
 end
-Upgrades.Giver = Giver
+Upgrades.Trader = Trader
 
 --------------------------------------------------------------------------
 -- The card's heading
 --------------------------------------------------------------------------
 
 -- How the item came, in the diary's hand, over the card. `short` is the
--- narrow form, tried where the full one does not fit. A gift always names
--- its giver (the user, 15 Nov: "always name them"), while the diary knows
--- them; nothing said how it came, and it is only "newly worn". The diary
+-- narrow form, tried where the full one does not fit. A trade names the
+-- trader while the diary knows them. An unknown source is "newly worn". The diary
 -- speaks to "you", so what the player made is "yourself", never "myself".
 local HEADING = { loot = L["Looted"], quest = L["A quest's reward"], vendor = L["Bought"],
     craft = L["Made it yourself"], mail = L["Came by mail"] }
@@ -55,8 +54,9 @@ local HEADING_SHORT = { quest = L["From a quest"], craft = L["Made by hand"], ma
 
 function Upgrades.Heading(rec, short)
     if rec.from == "trade" then
-        local giver = Giver(rec)
-        return giver and Fmt(L["From %s"], Who(giver)) or L["A gift"]
+        local name = Who(Trader(rec))
+        if not name then return L["From a trade"] end
+        return short and Fmt(L["From %s"], name) or Capital(Fmt(L["traded by %s"], name))
     end
     return short and HEADING_SHORT[rec.from] or HEADING[rec.from] or L["Newly worn"]
 end
@@ -68,8 +68,8 @@ end
 -- What was put on, by its slot: the small note's line for one piece, and
 -- the caption's word ("new gloves": the user, 15 Nov). The off hand and
 -- the ranged slot say what the item is where the client tells. Each is
--- whole, its article with it: the giver's margin note says it after "gave
--- you" (PERSON, below).
+-- whole, its article with it: the trader's margin note says it after
+-- "traded you" (PERSON, below).
 local SLOT = {
     [1] = L["a new helm"], [2] = L["a new necklace"], [3] = L["new shoulders"], [5] = L["a new chest piece"],
     [6] = L["a new belt"], [7] = L["new leggings"], [8] = L["new boots"], [9] = L["new bracers"],
@@ -111,8 +111,8 @@ local HOW = { loot = L["looted"], quest = L["a quest's reward"], vendor = L["bou
 
 function Upgrades.How(rec)
     if rec.from == "trade" then
-        local giver = Giver(rec)
-        return giver and Fmt(L["from %s"], Who(giver)) or L["a gift"]
+        local name = Who(Trader(rec))
+        return name and Fmt(L["traded by %s"], name) or L["from a trade"]
     end
     return HOW[rec.from]
 end
@@ -182,20 +182,64 @@ function Upgrades.WasLine(rec, now)
     return rec.level and Fmt(L["Worn until level %d"], rec.level) or L["Worn before"]
 end
 
+-- The story is about the traded item, wherever it is opened. The level at
+-- the trade and the level at first wear describe different moments.
+function Upgrades.StoryWords(story)
+    local item, level = story.gift, story.receivedLevel
+    local name = Who(Trader(item))
+    local lines = {}
+    if name then
+        lines[1] = level and Fmt(L["%1$s traded you this at level %2$d."], name, level)
+            or Fmt(L["%s traded you this."], name)
+    else
+        lines[1] = level and Fmt(L["You received this in a trade at level %d."], level)
+            or L["You received this in a trade."]
+    end
+    if item.level and item.level ~= level then
+        lines[#lines + 1] = Fmt(L["You put it on at level %d."], item.level)
+    end
+    local replacement = story.replacement
+    if replacement then
+        local nextItem = Name(replacement)
+        if nextItem and replacement.level then
+            lines[#lines + 1] = Fmt(L["At level %1$d, you set it aside for %2$s."], replacement.level, nextItem)
+        elseif nextItem then
+            lines[#lines + 1] = Fmt(L["You set it aside for %s."], nextItem)
+        elseif replacement.level then
+            lines[#lines + 1] = Fmt(L["You set it aside at level %d."], replacement.level)
+        else
+            lines[#lines + 1] = L["You set it aside later."]
+        end
+    end
+    return Name(item) or L["Item from a trade"], lines
+end
+
+function Upgrades.OutingWords(story, now)
+    local item = story.item
+    local function When(at)
+        local day = Day(at, now)
+        if story.found == story.worn then
+            return Fmt(L["%1$s at %2$s##date"], day, ns.UI.Format.Clock(at))
+        end
+        return day
+    end
+    return story.name or Capital(L["a new piece"]), {
+        Fmt(L["It was in your bags on %s."], When(item.found)),
+        Fmt(L["You first wore it on %s."], When(item.t)),
+    }
+end
+
 --------------------------------------------------------------------------
--- The giver's margin note
+-- The trader's margin note
 --------------------------------------------------------------------------
 
--- A gift that was worn is its giver's moment too (Kind.lua's moment:
--- `person`): on their margin note it is something done together (tier 1,
--- as a first they gave is). It says the slot's own phrase after "gave
--- you", as a first's note does ("gave you your first blue"): "gave you
--- new gloves", "gave you a new cloak". The slot's phrase is held together
+-- A worn item from a trade is its trader's moment too (Kind.lua's
+-- `person`): "traded you new gloves". The slot's phrase is held together
 -- by no-break spaces, as the note's other phrases are.
 Upgrades.PERSON = {
     tier = 1,
     say = function(m)
-        return Fmt(L["gave you %s"], Glue(Upgrades.Slot(m.upgrade or m)))
+        return Fmt(L["traded you %s"], Glue(Upgrades.Slot(m.upgrade or m)))
     end,
 }
 
@@ -203,10 +247,10 @@ Upgrades.PERSON = {
 -- The caption's words
 --------------------------------------------------------------------------
 
--- One upgrade in a plate's caption, and whether who gave it is said, here
+-- One upgrade in a plate's caption, and whether its trader is named, here
 -- or on the card. With its card beside the plate (`c.said.upgrade`: the
 -- moments or records whose card is drawn) the slot's phrase is enough;
--- left off, the item is named; a gift whose giver the card does not name
+-- left off, the item is named. A piece whose trader the card does not name
 -- (it is left off) names them, where the diary knows them and no margin
 -- note of theirs is beside the plate ("new bracers", "new bracers:
 -- Wolfskin Bracers", "new bracers from Brannoc": a first found's joins).
@@ -215,9 +259,10 @@ function Upgrades.Caption(m, c)
     local slot = Upgrades.Slot(rec)
     local shown = c.said.upgrade or {}
     if shown[m] or shown[rec] then return slot, m.gift == true end
-    local giver = Giver(rec)
-    if giver and c.named[giver] then return slot, true end
-    if giver and ns.Diary.IsDiary(giver) then return Fmt(L["%1$s from %2$s"], slot, Short(giver)), true end
+    local trader = Trader(rec)
+    if trader and c.named[trader] then return slot, true end
+    local short = trader and ns.Diary.IsDiary(trader) and Short(trader)
+    if short then return Fmt(L["%1$s from %2$s"], slot, short), true end
     local name = Name(rec)
     return name and Fmt(L["%1$s: %2$s"], slot, name) or slot, false
 end
@@ -239,8 +284,7 @@ end
 -- An item's name takes no article and no pronoun after it: the diary
 -- cannot tell "the Wolfskin Bracers ... them" from "the Tattered Cloak ...
 -- it", and "the" sits badly before a name that is someone's ("Thornspike's
--- Hood"). So the old item is "your ...", the new one is said bare, and a
--- gift is "a gift from ...".
+-- Hood"). The old item is "your ..." and the new one is said bare.
 --
 -- An upgrade always took the place of something of its kind (Kind.lua,
 -- since 16 Nov); nil, so nothing is said of it, only where that item's
@@ -248,10 +292,10 @@ end
 function Upgrades.Sentence(rec, first)
     local name, was = Name(rec) or L["a new piece"], WasName(rec)
     if not was then return nil end
-    if first then return Fmt(L["Your %s made way for it."], was) end
-    local giver = Giver(rec)
-    if giver then return Fmt(L["Your %1$s made way for %2$s, a gift from %3$s."], was, name, Who(giver)) end
-    return Fmt(L["Your %1$s made way for %2$s."], was, name)
+    if first then return Fmt(L["My %s made way for it."], was) end
+    local trader = Who(Trader(rec))
+    if trader then return Fmt(L["I replaced my %1$s with %2$s from a trade with %3$s."], was, name, trader) end
+    return Fmt(L["I replaced my %1$s with %2$s."], was, name)
 end
 
 -- The other pieces, counted and never named. `alone`: the entry has no
@@ -262,10 +306,10 @@ function Upgrades.More(n, alone)
     local number = NUMBER[n] or tostring(n)
     if alone then
         return Capital(ns.Plural(n,
-            L["You put on a new piece of gear.|You put on %s new pieces of gear.##plural"], number))
+            L["I put on a new piece of gear.|I put on %s new pieces of gear.##plural"], number))
     end
     return Capital(ns.Plural(n,
-        L["one more piece of gear went on besides.|%s more pieces of gear went on besides.##plural"], number))
+        L["I put on one other piece of gear.|I put on %s other pieces of gear.##plural"], number))
 end
 
 -- The entry's paragraph, or nil: the leading upgrade's sentence, then the
@@ -295,7 +339,100 @@ end
 
 -- The upgrades' paragraph, straight after the firsts found (40) and
 -- before a chain's finales (50): what was found, then what was put on.
-Text.RegisterLines("upgrade", { at = 45, lines = function(e) return Upgrades.Lines(e) end })
+local function ReceivedStory(name, source)
+    if not source or source.inferred then return end
+    if source.kind == "quest" and source.title then
+        return Fmt(L["I received %1$s for “%2$s”."], name, Text.Written(source.title))
+    end
+    if source.boss then
+        local words = source.won and L["I won %1$s after %2$s fell."] or L["I looted %1$s after %2$s fell."]
+        return Fmt(words, name, Text.Written(source.boss))
+    end
+    if source.won and source.title then
+        return Fmt(L["I won %1$s %2$s.##zone"], name, ns.DungeonIn(source.instanceID, Text.Written(source.title)))
+    end
+end
+
+local function WearEpisodes(e, j, add)
+    for _, list in ipairs({ e.upgrades or {}, e[Upgrades.PIECES] or {} }) do
+        for _, rec in ipairs(list) do
+            local name = Name(rec)
+            if name and not (rec.custom or rec.customOf or rec.inserted) and rec.t >= e.from and rec.t < e.to then
+                local line, outline, person, priority, receipt, claims
+                local automatic = true
+                local function Worn(words)
+                    return Text.Narrative.Claim("item.worn", "recorded-wear-of-exact-copy", rec.t, words, {
+                        { record = rec, fields = { "t", "itemGUID", "link" } },
+                    }, { item = rec.itemGUID })
+                end
+                if rec.from == "trade" and rec.tradeId and rec.itemGUID then
+                    local story = Upgrades.TradeStory(j, rec)
+                    local trade = story and story.trade
+                    local trader = Trader(rec)
+                    local who = trader and ns.Characters.FullName(trader)
+                    if trade and who and trade.time <= rec.t then
+                        receipt = trade
+                        person, priority = trader, 90
+                        who = Text.Written(who)
+                        local earlier = trade.time < e.from
+                        local context = trade.context
+                        if not next(context.given or {}) and (context.moneyGiven or 0) == 0 then
+                            local function Gift()
+                                local words = earlier and Fmt(L["%1$s had given it to me on %2$s."], who,
+                                    ns.UI.Format.DayMonth(trade.time, rec.t)) or Fmt(L["%1$s gave me %2$s."], who, name)
+                                return words, { Text.Narrative.Claim("item.received", "recorded-gift-of-exact-copy", trade.time, words, {
+                                    { record = rec, fields = { "itemGUID", "link", "from", "guid", "tradeId" } },
+                                    { record = trade, fields = { "time", "context.tradeId", "context.received",
+                                        "context.given", "context.moneyGiven" } },
+                                }, { item = rec.itemGUID, person = trader }) }
+                            end
+                            local function Wear()
+                                local words = earlier and Fmt(L["I put on %s."], name) or L["I put it on."]
+                                return words, { Worn(words) }
+                            end
+                            local gift, wear = { write = Gift }, { write = Wear }
+                            outline = earlier and { wear, gift } or { gift, wear }
+                        elseif earlier then
+                            local worn = Fmt(L["I put on %s."], name)
+                            line = worn .. " " .. Fmt(L["I’d traded for it with %1$s on %2$s."], who,
+                                ns.UI.Format.DayMonth(trade.time, rec.t))
+                            claims = { Worn(worn) }
+                        else
+                            line = Fmt(L["I traded with %1$s for %2$s and put it on."], who, name)
+                        end
+                    end
+                elseif rec.soloOrigin and Upgrades.Story.OutingOrigin(rec) then
+                    local origin = ReceivedStory(name, Upgrades.Provenance(j, rec))
+                    local gained = (Upgrades.Gain(rec) or 0) > 0
+                    automatic = not not origin or gained or (rec.quality or 0) >= 3
+                    priority = automatic and 75 or 30
+                    if origin then
+                        local worn = L["I wore the piece."]
+                        line, claims = origin .. " " .. worn, { Worn(worn) }
+                    elseif gained then
+                        line = Upgrades.Sentence(rec)
+                    end
+                    if not line then
+                        local worn = Fmt(L["I put on %s."], name)
+                        local bags = Fmt(L["It was in my bags on %s."], ns.UI.Format.DayMonth(rec.found, rec.t))
+                        line, claims = worn .. " " .. bags, { Worn(worn), Text.Narrative.Claim(
+                            "item.observed-in-bags", "recorded-copy-in-bags", rec.found, bags, {
+                                { record = rec, fields = { "t", "found", "itemGUID", "link" } },
+                            }, { item = rec.itemGUID }) }
+                    end
+                end
+                if line or outline then
+                    add(Text.Story({ text = line, outline = outline, at = rec.t, item = rec, person = person,
+                        itemAction = Upgrades.Story.Action, automatic = automatic,
+                        records = { rec, receipt }, claims = claims, title = name,
+                        thread = rec.itemGUID and ("item:" .. rec.itemGUID), priority = priority }))
+                end
+            end
+        end
+    end
+end
+
+Text.RegisterLines("upgrade", { at = 45, lines = Upgrades.Lines, outing = false, episodes = WearEpisodes })
 
 -- "A first found wins" (the user, 15 Nov): an upgrade whose item is a
 -- first found on the same plate is left to the first's words, as its card

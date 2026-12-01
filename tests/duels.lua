@@ -175,6 +175,24 @@ mock.fire("DUEL_FINISHED")
 mock.RunTimers()
 Eq(#DuelRows(BRAM.guid), 2, "a duel past the gap joined the old series")
 Eq(#D.List(j), 2, "a duel past the gap joined the old route record")
+local previous, rematch = D.List(j)[1], D.List(j)[2]
+local Text = ns.UI.JourneyText
+local firstEntry = { from = previous.t, to = previous.ended + 1, duels = { previous } }
+Check(Text.PlanOuting(firstEntry, j).episodes[firstEntry], "the first decisive series can tell its outcome")
+local rematchEntry = { from = rematch.t, to = rematch.ended + 1, duels = { rematch } }
+local rematchStory = Text.PlanOuting(rematchEntry, j).episodes[rematchEntry]
+Check(rematchStory and rematchStory.text:find("again", 1, true) and rematchStory.relatedAt == previous.t,
+    "a rematch that changes the recorded verdict can lead and recalls the earlier series")
+Check(rematchStory.relatedAvailable(), "the earlier observed duel can be opened")
+
+local won, lost, last = rematch.won, rematch.lost, rematch.last
+rematch.won, rematch.lost, rematch.last = 0, 1, "lost"
+local rematchPlan = Text.PlanOuting(rematchEntry, j)
+Eq(rematchPlan.episodes[rematchEntry], nil, "a rematch with the same result stays out of the automatic story")
+local option = rematchPlan.options[rematchEntry][1]
+local chosen = Text.PlanOuting(rematchEntry, j, nil, { selected = { test = option.id } })
+Eq(chosen.episodes[rematchEntry].id, option.id, "a repeat outcome remains deliberately selectable")
+rematch.won, rematch.lost, rematch.last = won, lost, last
 
 --------------------------------------------------------------------------
 Section("what is no duel, and a duel with no one found")
@@ -249,6 +267,7 @@ Section("the route lets go of the opponent (PRV-3)")
 local LIST = ns.Journey.LISTS.duels
 Check(LIST and LIST.forget and LIST.prune, "the duels list registers no forget or prune")
 LIST.forget(j, BRAM.guid)
+Eq(rematchStory.relatedAvailable(), false, "a forgotten opponent can no longer join two duels")
 for _, rec in ipairs(D.List(j)) do Check(rec.guid ~= BRAM.guid, "a forgotten opponent kept on the route") end
 Eq(D.List(j)[1].won, 1, "forgetting took the duel with it")
 -- A stranger the buffer has let go, and not in the diary: given up at
@@ -264,3 +283,34 @@ Eq(rec.guid, NUMA.guid, "someone in the diary given up")
 
 _G.DUEL_COUNTDOWN, _G.DUEL_WINNER_KNOCKOUT, _G.DUEL_WINNER_RETREAT = nil, nil, nil
 _G.StartDuel, _G.hooksecurefunc = nil, nil
+
+--------------------------------------------------------------------------
+Section("shared diary series stay with their author")
+
+ns.ShareDiary(true)
+ns.InitDB()
+local ALT = F.PUG.guid
+local aRoute = ns.Journey.Begin(SELF.guid, mock.now)
+local a = D.Added(BRAM.guid, "won", mock.now - 20, mock.now, ns.Where())
+ns.ownGUID = ALT
+mock.now = mock.now + 120
+local bRoute = ns.Journey.Begin(ALT, mock.now)
+local b = D.Added(BRAM.guid, "lost", mock.now - 20, mock.now, ns.Where())
+Eq(#DuelRows(BRAM.guid), 2, "another author starts a separate People series")
+Eq(a.me, SELF.guid, "the first row's author")
+Eq(b.me, ALT, "the other row's author")
+Eq(D.List(aRoute)[1].won, 1, "the first route records its win")
+Eq(D.List(bRoute)[1].lost, 1, "the other route records its loss")
+Eq(a.context.lost, nil, "the other author's loss did not change the first row")
+
+ns.ownGUID = SELF.guid
+mock.now = mock.now + 120
+local rematchRow = D.Added(BRAM.guid, "fled", mock.now - 20, mock.now, ns.Where())
+Eq(rematchRow, a, "a same-author rematch can carry on past another author's row")
+Eq(a.context.fled, 1, "the rematch updates its own author's counts")
+Eq(#D.List(aRoute), 1, "the same route series carries on")
+
+local _, reversed = D.Added(BRAM.guid, "lost", mock.now - 1, mock.now + 10, ns.Where())
+Eq(#DuelRows(BRAM.guid), 3, "a duel starting before the prior one ended starts a new People series")
+Eq(#D.List(aRoute), 2, "a reversed gap starts a new route series")
+Eq(reversed.lost, 1, "the new series recorded its own outcome")

@@ -86,7 +86,8 @@ local Upgrades = ns.Upgrades
 local T = Upgrades.T
 
 local UPGRADES = {
-    source = 10,   -- how fresh a trade, a line or a closed window still says how it came
+    source = T.source,
+    lateTrade = 2, -- a bag update can precede the confirmation in the same exchange
     slack = 1,     -- seconds past the two minutes the check waits, so it finds them done
 }
 
@@ -95,7 +96,7 @@ local function Level()
     return type(level) == "number" and level or nil
 end
 
-local watching = false
+local watching
 -- The last reading: copies held by key, in the bags and worn together
 -- (`held`), in the bags alone (`bagged`), and the keys worn (`wearing`).
 local held, bagged, wearing = {}, {}, {}
@@ -104,8 +105,8 @@ local held, bagged, wearing = {}, {}, {}
 local bankOpen, bank = false, nil
 -- A worn candidate's clock: when it started, by key. This session's only.
 local since = {}
--- Whether a check is already waiting on a timer.
-local waiting = false
+-- The current timer's token, invalidated when the observer stops watching.
+local waiting
 
 -- How the next arrival may have come (the firsts' way): each window's
 -- state (true while open, else when it closed); the last trade completed
@@ -114,6 +115,16 @@ local waiting = false
 -- "push" (handed over: a quest's or a vendor's); and the candidates just
 -- made, for a line that comes after the bags changed: { key, t }.
 local windows, lastTrade, said, made = {}, nil, {}, {}
+
+local function ResetObservation()
+    -- Keep wear already settled to a candidate. Unsettled intervals and
+    -- arrival evidence do not carry across a gap in recording.
+    watching, held, bagged, wearing, since, waiting = nil, {}, {}, {}, {}, nil
+    bank, lastTrade, said, made = nil, nil, {}, {}
+    for kind, state in pairs(windows) do
+        if state ~= true then windows[kind] = nil end
+    end
+end
 
 local function Window(kind, open)
     windows[kind] = open or ns.Now()
@@ -141,9 +152,48 @@ local function Item(link, quality)
         subclassID = ns.Plain(subclassID) }
 end
 
+-- Some client readings hide the item's instance. The ordinary upgrade
+-- still works when the instance cannot be read.
+local function Identity(item)
+    if item.itemGUID == nil then
+        local guid
+        if C_Item.GetItemGUID and ItemLocation then
+            local loc
+            if item.equipSlot and ItemLocation.CreateFromEquipmentSlot then
+                loc = ItemLocation:CreateFromEquipmentSlot(item.equipSlot)
+            elseif item.bag and ItemLocation.CreateFromBagAndSlot then
+                loc = ItemLocation:CreateFromBagAndSlot(item.bag, item.bagSlot)
+            end
+            if loc and (not C_Item.DoesItemExist or ns.Plain(C_Item.DoesItemExist(loc))) then
+                guid = ns.Plain(C_Item.GetItemGUID(loc))
+            end
+        end
+        item.itemGUID = type(guid) == "string" and guid ~= "" and guid or false
+    end
+    return item.itemGUID or nil
+end
+
+local function Wearing(cand, item)
+    if not cand or not item or item.key ~= cand.key then return false end
+    if not cand.itemGUID then return true end
+    local id = Identity(item)
+    if id then return id == cand.itemGUID end
+end
+
+-- An ordinary upgrade can still count when the exact copy cannot be tied
+-- to its arrival. A known different copy breaks that tie.
+local function CheckArrival(cand, item)
+    local on = cand.on
+    local checksStory = on and on.storyCopy and on.slot == item.equipSlot
+    if not (cand.arrivalGUID or checksStory) then return end
+    local id = Identity(item)
+    if id and id ~= cand.arrivalGUID then cand.arrivalGUID = nil end
+    if checksStory and id ~= on.storyCopy then on.storyCopy = nil end
+end
+
 -- A container's items counted into `counts` (and each kept in `items`, by
 -- key). Returns its size.
-local function Count(bag, counts, items)
+local function Count(bag, counts, items, copies)
     local C = C_Container
     local size = ns.Plain(C.GetContainerNumSlots(bag))
     size = type(size) == "number" and size or 0
@@ -152,7 +202,14 @@ local function Count(bag, counts, items)
         local item = info and Item(info.hyperlink, info.quality)
         if item then
             counts[item.key] = (counts[item.key] or 0) + 1
-            if items then items[item.key] = item end
+            if items then
+                item.bag, item.bagSlot = bag, slot
+                items[item.key] = item
+                if copies and Upgrades.IsGear(item) then
+                    local guid = Identity(item)
+                    if guid and guid:match("^Item%-") then copies[guid] = item.key end
+                end
+            end
         end
     end
     return size
@@ -160,11 +217,11 @@ end
 
 -- The bags: copies by key, and an item of each; nil while the backpack
 -- does not read (bags not yet loaded are not "none").
-local function Bags()
+local function Bags(copies)
     local C = C_Container
     if not (C and C.GetContainerNumSlots) or (ns.Plain(C.GetContainerNumSlots(0)) or 0) <= 0 then return nil end
     local counts, items = {}, {}
-    for bag = 0, NUM_BAG_SLOTS or 4 do Count(bag, counts, items) end
+    for bag = 0, NUM_BAG_SLOTS or 4 do Count(bag, counts, items, copies) end
     return counts, items
 end
 
@@ -172,35 +229,58 @@ end
 local function Worn()
     local on = {}
     for _, slot in ipairs(Upgrades.SLOTS) do
-        on[slot] = Item(GetInventoryItemLink("player", slot), GetInventoryItemQuality("player", slot))
+        local item = Item(GetInventoryItemLink("player", slot), GetInventoryItemQuality("player", slot))
+        if item then item.equipSlot, on[slot] = slot, item end
     end
     return on
 end
 
--- The bank's contents by key, read while its window is open; nil where no
--- container of it reads. Which containers a bank is differs by client
--- (the old bank's own container and its bag slots; the new one's tabs),
--- so every one this client names is asked.
-local function Bank()
-    local C = C_Container
-    if not (C and C.GetContainerNumSlots) then return nil end
-    local ids, seen = {}, {}
-    local function Add(id)
+-- Only the single currently equipped match is offered for confirmation.
+-- A covered slot may hide a second copy, so do not choose through it.
+function Upgrades.UniqueEquippedCopy(key)
+    if not (key and GetInventoryItemLink and C_Item and ItemLocation) then return end
+    local match
+    for _, slot in ipairs(Upgrades.SLOTS) do
+        local link = GetInventoryItemLink("player", slot)
+        if ns.IsSecret(link) then return end
+        if Upgrades.Key(link) == key then
+            if match then return end
+            match = slot
+        end
+    end
+    local guid = match and Identity({ equipSlot = match })
+    if guid and guid:match("^Item%-") then return guid end
+end
+
+-- The character bank uses separate tabs or a main container with bank bags,
+-- depending on the client.
+function Upgrades.BankContainers()
+    local ids, seen, purchased = {}, {}, {}
+    local function Add(id, required)
         id = ns.Plain(id)
-        if type(id) == "number" and not seen[id] then
+        if type(id) ~= "number" then return end
+        if not seen[id] then
             seen[id] = true
             ids[#ids + 1] = id
         end
+        if required then purchased[id] = true end
     end
     Add(BANK_CONTAINER)
     for i = 1, NUM_BANKBAGSLOTS or 0 do Add((NUM_BAG_SLOTS or 4) + i) end
     if C_Bank and C_Bank.FetchPurchasedBankTabIDs and Enum and Enum.BankType then
         local tabs = C_Bank.FetchPurchasedBankTabIDs(Enum.BankType.Character)
         if type(tabs) == "table" and not ns.IsSecret(tabs) then
-            for _, id in ipairs(tabs) do Add(id) end
+            for _, id in ipairs(tabs) do Add(id, true) end
         end
     end
+    return ids, purchased
+end
+
+local function Bank()
+    local C = C_Container
+    if not (C and C.GetContainerNumSlots) then return nil end
     local counts, read = {}, false
+    local ids = Upgrades.BankContainers()
     for _, id in ipairs(ids) do
         if Count(id, counts) > 0 then read = true end
     end
@@ -237,12 +317,19 @@ end
 -- How the item of `key` came, as far as can be told: received in a trade
 -- just now (from whom), else what was said about it, else whichever
 -- window was open or just closed.
-local function Came(key, now)
+local function FromTrade(trade, key)
+    if not trade or trade.claimed[key] or Upgrades.Received(trade.received, key) ~= 1 then return end
+    if not trade.row then return trade end
+    local rows = ns.Interactions.For(trade.guid) or {}
+    for i = #rows, 1, -1 do
+        if rows[i] == trade.row then return trade end
+    end
+end
+
+local function Came(key, now, unique)
     local trade = lastTrade
-    if trade and now - trade.t <= UPGRADES.source then
-        for _, r in ipairs(trade.received or {}) do
-            if Upgrades.Key(r.link) == key then return "trade", trade.guid end
-        end
+    if unique and trade and now - trade.t <= UPGRADES.source and FromTrade(trade, key) then
+        return "trade", trade
     end
     local word = said[key]
     if word and now - word.t <= UPGRADES.source then
@@ -331,7 +418,7 @@ local function Tick(j, on, now)
                 Upgrades.Wore(j, key, now - from)
                 local link
                 for _, item in pairs(on) do
-                    if item.key == key then link = item.link end
+                    if Wearing(cand, item) then link = item.link end
                 end
                 local rec = Upgrades.Confirm(j, key, { link = link, ilvl = not cand.on.ilvl and ItemLevel(link or cand.link) or nil,
                     wasIlvl = not cand.on.wasIlvl and ItemLevel(cand.on.was) or nil })
@@ -343,9 +430,11 @@ local function Tick(j, on, now)
         end
     end
     if soonest and not waiting then
-        waiting = true
+        local token = {}
+        waiting = token
         ns.After(soonest + UPGRADES.slack, function()
-            waiting = false
+            if waiting ~= token then return end
+            waiting = nil
             Read()
         end)
     end
@@ -357,9 +446,13 @@ local function Arm(j, counts, on, now)
     local anyWorn = next(on) ~= nil
     for i = #(j.fitting or {}), 1, -1 do
         local cand = j.fitting[i]
-        local worn = false
-        for _, item in pairs(on) do worn = worn or item.key == cand.key end
-        if worn then
+        local worn, uncertain = false, false
+        for _, item in pairs(on) do
+            local match = Wearing(cand, item)
+            if match then CheckArrival(cand, item) end
+            worn, uncertain = worn or match, uncertain or match == nil
+        end
+        if worn or (uncertain and not cand.on and not cand.banked and not counts[cand.key]) then
             if cand.on then
                 -- Still on from a session before: its clock goes on.
                 since[cand.key] = now
@@ -369,7 +462,7 @@ local function Arm(j, counts, on, now)
             end
         elseif (counts[cand.key] or 0) > 0 then
             cand.banked = nil
-        elseif not cand.banked and anyWorn then
+        elseif not uncertain and not cand.banked and anyWorn then
             -- Neither held, worn nor in the bank: gone while the diary
             -- was not watching. (With nothing at all read as worn, the
             -- character's slots may not have loaded: nothing is given up
@@ -377,29 +470,43 @@ local function Arm(j, counts, on, now)
             table.remove(j.fitting, i)
         end
     end
-    watching = true
+    watching = j
 end
 
 -- `arm`: whether this reading may be the first (the bags' own update, or
 -- the world settled; a slot changing as the character loads may not).
 function Read(arm)
     local j = ns.Journey.Kept()
-    if not j then
-        -- Not watching: what was held is forgotten, as the route's own
-        -- capture forgets (the clocks with it: seconds not yet written
-        -- down are lost, never guessed).
-        watching, since, bank = false, {}, nil
-        return
-    end
-    local counts, items = Bags()
+    if watching and watching ~= j then ResetObservation() end
+    if not j then return end
+    local copies = arm and {} or nil
+    local counts, items = Bags(copies)
     if not counts then return end
     local on, now = Worn(), ns.Now()
+    local equipped = {}
+    for _, item in pairs(on) do
+        local guid = Identity(item)
+        if guid and guid:match("^Item%-") then
+            equipped[guid] = true
+            if copies then copies[guid] = item.key end
+        end
+    end
+    Upgrades.ObserveGear(j, copies, equipped, bankOpen, now)
     local total, wornNow = {}, {}
     for key, n in pairs(counts) do total[key] = n end
     for _, item in pairs(on) do
         total[item.key] = (total[item.key] or 0) + 1
         wornNow[item.key] = true
         items[item.key] = items[item.key] or item
+    end
+    if arm then
+        for _, cand in ipairs(j.fitting or {}) do
+            -- Without the instance the diary cannot tell which of these
+            -- copies was the receipt. It can still recognise an upgrade.
+            if cand.from == "trade" and not cand.itemGUID and (total[cand.key] or 0) > 1 then
+                cand.from, cand.guid, cand.tradeId, cand.receivedLevel = nil, nil, nil, nil
+            end
+        end
     end
 
     if not watching then
@@ -442,12 +549,17 @@ function Read(arm)
                             Note("arrived %s: its quality did not read, not counted", it.link)
                         end
                     elseif not cand then
-                        local from, guid = Came(key, now)
-                        local link = items[key].link
+                        local unique = n == 1 and not held[key]
+                        local from, trade = Came(key, now, unique)
+                        local item = items[key]
+                        local link = item.link
+                        local id = unique and not RETURNING[from] and Identity(item) or nil
                         if RETURNING[from] then
                             Note("%s came back (%s): no arrival", link, from)
-                        elseif Upgrades.Arrived(j, items[key], { t = now, level = Level(), from = from, guid = guid }) then
-                            made[#made + 1] = { key = key, t = now }
+                        elseif Upgrades.Arrived(j, item, { t = now, level = Level(), from = from,
+                            guid = trade and trade.guid, trade = trade and trade.row, arrivalGUID = id }) then
+                            if trade then trade.claimed[key] = true end
+                            made[#made + 1] = { key = key, t = now, unique = unique, itemGUID = id }
                             Note("arrived %s (%s): waiting to be put on", link, from or "nothing said")
                         else
                             Note("arrived %s: already counted once, no candidate", link)
@@ -478,17 +590,44 @@ function Read(arm)
             if bankOpen then bank = banked end
         end
 
+        local wornCandidates, unread = {}, {}
+        for _, item in pairs(on) do
+            local cand = Upgrades.Candidate(j, item.key)
+            local match = Wearing(cand, item)
+            if match then
+                CheckArrival(cand, item)
+                wornCandidates[item.key] = cand
+            elseif match == nil then unread[item.key] = true end
+        end
+
+        -- Finish a departing candidate before measuring its replacement.
+        for key, from in pairs(since) do
+            if not wornCandidates[key] then
+                since[key] = nil
+                local cand = Upgrades.Candidate(j, key)
+                if not unread[key] and Upgrades.Wore(j, key, now - from) then
+                    local rec = Upgrades.Confirm(j, key, { ilvl = not cand.on.ilvl and ItemLevel(cand.link) or nil,
+                        wasIlvl = not cand.on.wasIlvl and ItemLevel(cand.on.was) or nil })
+                    if rec then Note("UPGRADE confirmed (worn %ds): %s over %s, ilvl %s", T.worn, rec.link,
+                        rec.was.link, Levels(rec.was.ilvl, rec.ilvl)) end
+                elseif cand and not unread[key] then
+                    Note("took off %s: %s worn, still a candidate", cand.link, SoFar(cand, now))
+                end
+            end
+        end
+
         -- Put on: a candidate found in a slot. The first time is kept,
         -- measured against the last thing of its kind worn there; with
         -- none, or with that one still worn, it is given up (the header).
         -- Every time after, its clock runs.
         for _, slot in ipairs(Upgrades.SLOTS) do
             local item = on[slot]
-            local cand = item and Upgrades.Candidate(j, item.key)
+            local cand = item and wornCandidates[item.key]
+            if cand and not Wearing(cand, item) then cand = nil end
             local newly = item and not wearing[item.key]
             if cand and not cand.on then
                 local kind = Upgrades.Kind(item, slot)
-                local was = Upgrades.Before(j, slot, kind)
+                local was, wasGift, wasStory = Upgrades.Before(j, slot, kind)
                 local wasKey = was and Upgrades.Key(was)
                 if not was or wasKey == item.key or wornNow[wasKey] then
                     Note("put on %s (slot %d, %s): NO upgrade, %s", item.link, slot, kind,
@@ -497,13 +636,15 @@ function Read(arm)
                         or ("the last of its kind there, %s, is still worn"):format(was))
                     Upgrades.Gone(j, item.key)
                     since[item.key] = nil
+                    wornCandidates[item.key] = nil
                     cand = nil
                 else
                     local spot = ns.Journey.Spot()
                     spot.zone = ns.Where().zone
                     local ilvl, wasIlvl = ItemLevel(item.link), ItemLevel(was)
                     Upgrades.PutOn(j, item.key, { t = now, level = Level(), slot = slot, kind = kind, was = was,
-                        ilvl = ilvl, wasIlvl = wasIlvl }, spot)
+                        ilvl = ilvl, wasIlvl = wasIlvl, wasGift = wasGift,
+                        wasStory = wasStory, itemGUID = Identity(item) }, spot)
                     Note("put on %s (slot %d, %s): UPGRADE over %s, ilvl %s; counts once worn %ds", item.link, slot,
                         kind, was, Levels(wasIlvl, ilvl), T.worn)
                 end
@@ -517,28 +658,14 @@ function Read(arm)
             end
             if cand then since[item.key] = since[item.key] or now end
         end
-
-        -- Taken off: its seconds go onto the candidate.
-        for key, from in pairs(since) do
-            if not wornNow[key] then
-                since[key] = nil
-                local cand = Upgrades.Candidate(j, key)
-                if Upgrades.Wore(j, key, now - from) then
-                    local rec = Upgrades.Confirm(j, key, { ilvl = not cand.on.ilvl and ItemLevel(cand.link) or nil,
-                        wasIlvl = not cand.on.wasIlvl and ItemLevel(cand.on.was) or nil })
-                    if rec then Note("UPGRADE confirmed (worn %ds): %s over %s, ilvl %s", T.worn, rec.link,
-                        rec.was.link, Levels(rec.was.ilvl, rec.ilvl)) end
-                elseif cand then
-                    Note("took off %s: %s worn, still a candidate", cand.link, SoFar(cand, now))
-                end
-            end
-        end
     end
 
     -- What is worn and no candidate is the measure of its kind in its slot
     -- (a candidate becomes one when it is confirmed, Upgrades.Confirm).
     for slot, item in pairs(on) do
-        if not Upgrades.Candidate(j, item.key) then Upgrades.Saw(j, slot, Upgrades.Kind(item, slot), item.link) end
+        if Wearing(Upgrades.Candidate(j, item.key), item) == false then
+            Upgrades.Saw(j, slot, Upgrades.Kind(item, slot), item.link, Identity(item))
+        end
     end
     if arm then held, bagged = total, counts end
     wearing = wornNow
@@ -549,6 +676,17 @@ ns.On("BAG_UPDATE_DELAYED", function() Read(true) end)
 ns.On("PLAYER_EQUIPMENT_CHANGED", function() Read(false) end)
 -- The first reading after entering the world, which only arms.
 ns.On("SD_WORLD_SETTLED", function() Read(true) end)
+ns.On("SD_SETTING_CHANGED", function(_, key, enabled)
+    if key == "keepRoute" and not enabled then ResetObservation() end
+end)
+ns.On("SD_ROUTE_RESUMED", function()
+    if watching ~= ns.Journey.Kept() then ResetObservation() end
+    Read(true)
+end)
+
+ns.RegisterStore("upgrade observation", function(guid)
+    if not guid then ResetObservation() end
+end)
 
 -- The bank's window, and its own slots changing (the bags' update may
 -- not come for those).
@@ -628,16 +766,28 @@ end)
 
 -- A trade completed: what arrives just after it, among what was received,
 -- came from who it was with.
-ns.On("SD_TRADE_COMPLETED", function(_, guid, received)
-    lastTrade = { guid = guid, t = ns.Now(), received = received }
+ns.On("SD_TRADE_COMPLETED", function(_, guid, received, row)
+    local now = ns.Now()
+    lastTrade = { guid = guid, t = now, received = received, row = row, claimed = {} }
+    local j = ns.Journey.Kept()
+    if not j then return end
+    for i = #made, 1, -1 do
+        local m = made[i]
+        if now - m.t > UPGRADES.lateTrade then break end
+        local cand = m.unique and Upgrades.Candidate(j, m.key)
+        if cand and cand.t == m.t and not cand.on and not cand.from and FromTrade(lastTrade, m.key) then
+            Upgrades.CreditTrade(cand, m.itemGUID, guid, row)
+            lastTrade.claimed[m.key] = true
+        end
+    end
 end)
 
 -- For the tests: a session's end without the client's (what a login finds
 -- is then read afresh), and the clocks.
 ns._test.Upgrades = {
     Forget = function()
-        watching, held, bagged, wearing, since, waiting = false, {}, {}, {}, {}, false
-        bankOpen, bank, windows, lastTrade, said, made = false, nil, {}, nil, {}, {}
+        bankOpen, windows = false, {}
+        ResetObservation()
     end,
     Since = function() return since end,
 }

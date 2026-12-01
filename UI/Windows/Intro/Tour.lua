@@ -76,15 +76,15 @@ ns.UI.Tour = Tour
 -- and at the map's light its middle third read as darker panels.)
 local SHEET = { w = 720, h = 540, key = "intro", turn = 1.0, at = { 6, 2 }, name = "SocialDiaryIntroTour",
     book = "SocialDiaryJournalFrame", crease = { light = 0.9 } }
--- Where Your Diary's right page lies on the sheet (its top left): the plate,
--- its slot and the row of strips under it are the page's own
--- (UI/Journey/Look.lua's LAYOUT[1][1].top), from there.
+-- Where Your Diary's right page lies on the sheet. The plate uses the
+-- book's slot; the tour gives the teaching cards their own row.
 local PAGE = { x = 20, y = 4 }
 -- No fold through a strip (K.Clear): each fold moved at most `reach` px to
 -- keep `pad` px clear of every strip in every state it takes.
 local CLEAR = { reach = 120, pad = 6 }
 -- Laid back: what earlier steps showed, at `alpha`, its leaders hidden.
-local BACK = 0.32
+local BACK = 0.55
+local FOCAL_MARK = 1.35
 -- Frame levels over the sheet: the leaders and arrows over the plate
 -- (PLATE.level 5, its card's own frames to about 13 over that), the strips
 -- over them, the progress marks' buttons with the strips.
@@ -120,13 +120,16 @@ local MARKS = { pin6 = { 24, 281, level = 6 }, pin7 = { 301, 142, level = 7 }, p
 -- PIN.ring).
 local PIN = { ring = 1.5 }
 
--- The strips in the row under the plate (the slot's `row` boxes), their
--- turns as the mockup lays them (degrees, clockwise as there: SetRotation
--- takes them negated), and Thex's a little wider so "+ Add" has room.
-local ROW = { find = { box = 1, turn = -1.0 }, bram = { box = 2, turn = 0.9 }, thex = { box = 3, turn = -1.3, w = 150 } }
+-- The wide first-green card keeps its place when the later examples
+-- arrive. The last strip extends beneath the raised instruction slip.
+local ROW = {
+    find = { x = 30, w = 216, turn = 0.25 },
+    bram = { x = 260, w = 150, turn = 0.9 },
+    thex = { x = 424, w = 150, turn = -1.3 },
+}
 -- The step strip: its top left on the sheet, its width and turn (clockwise),
 -- and the most lines its words take (its fourth for the longer steps).
-local STEP = { x = 498, y = 250, w = 200, turn = 0.8, lines = 5 }
+local STEP = { x = 498, y = 164, w = 200, turn = 0.45, lines = 5 }
 -- The ending's strip: on the open book (x, y from its top left), its width
 -- and turn (clockwise), a level over the person's page.
 local ENDING = { x = 470, y = 400, w = 230, turn = -1.2, level = 30 }
@@ -152,7 +155,7 @@ local BLOT = { size = 5, alpha = 0.6, peak = 0.92, at = 0.35, from = 0.2 }
 -- no "→": UI/Paper/Strip.lua's EXTRA.arrow), so its words end without one.
 local CONTINUE = L["Continue"]
 local STEPS = {
-    { heading = L["Social Diary"],
+    { heading = L["Adventurer’s Diary"],
         words = function() return L["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] end },
     { heading = L["What you did"],
         words = function() return L["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] end },
@@ -205,7 +208,7 @@ local MOTION = {
     arrive = 240, stamp = 0.7, stampTime = 140, slide = { -3, -8 }, out = 200, back = 300,
     [1] = { road = { 240, 1000 }, pin = 760, say = { 1000, 1220 }, leader = { 1220, 1460 } },
     [2] = { wash = { 0, 200 }, dab = { 120, 480 }, rim = { 420, 640 }, drops = { 640, 720 }, pouch = 720,
-        findLeader = { 800, 1000 }, card = { 900, 1120 }, say = { 1120, 1300 }, leader = { 1300, 1500 } },
+        findLeader = { 800, 1000 }, card = { 900, 1120 }, say = { 1120, 1300 } },
     [3] = { bram = 0, thex = 150, bramLeader = { 300, 540 }, bramStrip = { 500, 760 }, thexLeader = { 620, 860 },
         thexStrip = { 820, 1080 }, say = { 1080, 1300 } },
     [4] = { add = { 100, 320 }, say = { 320, 540 }, arrow = { 540, 860 } },
@@ -300,6 +303,10 @@ end
 
 local Go, Exit, Ending
 
+local function RestorePage()
+    Tour.container:SetAlpha(Tour.pageAlpha)
+end
+
 -- A layer of the plate, shown a piece at a time: its textures in the order
 -- they reveal, alpha on its frame.
 local function Reveal(list, upto)
@@ -319,7 +326,6 @@ local function Build(parent)
     local S = view.sheet
     -- Away until it is laid, so laying it rustles and arrives.
     view:Hide(true)
-    Tour.container = parent
     Tour.view, Tour.K = view, K
     -- A click beside it puts it away; on it, finishes an entrance.
     view.onPutAway = function() host:Hide() end
@@ -357,7 +363,7 @@ local function Build(parent)
     local layers = {}
     local function Layer(key, level)
         local frame, kit = plate:Layer(level)
-        layers[key] = { frame = frame, kit = kit, list = {} }
+        layers[key] = { frame = frame, kit = kit, list = {}, pools = {} }
         return layers[key]
     end
     for _, key in ipairs({ "roadA", "roadB" }) do Layer(key, 1) end
@@ -369,7 +375,8 @@ local function Build(parent)
     -- from a pool of its sublevel (Ink.LAYER); `list` in the order they
     -- were made, the order they show.
     local function Ink2(layer, prims)
-        local pools = {}
+        local pools = layer.pools
+        for _, pool in pairs(pools) do pool:Begin() end
         for _, prim in ipairs(prims) do
             local pool = pools[prim.layer]
             if not pool then
@@ -381,6 +388,7 @@ local function Build(parent)
             layer.kit.Prim(prim, texture)
             layer.list[#layer.list + 1] = { texture = texture, prim = prim }
         end
+        for _, pool in pairs(pools) do pool:Finish() end
         table.sort(layer.list, function(a, b) return a.prim.n < b.prim.n end)
         local textures = {}
         for i, each in ipairs(layer.list) do textures[i] = each.texture end
@@ -389,7 +397,7 @@ local function Build(parent)
 
     -- A mark on its layer: drawn through the marks' kit (Plate.MarkKit) at
     -- `scale` of its size about where it lies (a stamp grows into place).
-    local function Mark(layer, at, draw)
+    local function Mark(layer, at, draw, multiplier)
         local mx, my = slot.pad + at[1], slot.pad + at[2]
         local scale = 1
         local K2 = layer.kit
@@ -407,7 +415,7 @@ local function Build(parent)
         local kit = Plate.MarkKit(layer.frame, place, quad, plate.paper)
         layer.at, layer.marks = { mx, my }, kit
         function layer:Draw(s)
-            scale = s or 1
+            scale = (s or 1) * (multiplier or 1)
             kit:Begin()
             draw(kit, mx, my)
             kit:Finish()
@@ -424,7 +432,7 @@ local function Build(parent)
         layer.number = number
         Mark(layer, spec, function(kit, x, y)
             local size = math.max(MARK.pin, layer.kit.Width(number) + MARK.pinPad)
-            kit.Dot(kit.halo, x, y, size + 4, plate.paper, MARK.halo)
+            kit.Cartouche(x, y, size + 4)
             local text = Style.TAG_TEXT
             if begun then
                 kit.Dot(kit.ink, x, y, size, Style.INK_STRONG, 0.92)
@@ -448,13 +456,13 @@ local function Build(parent)
         local find = Plate.MARKS.find
         if not find then return end
         local colour = find.arg and find.arg({ { what = "uncommon", t = 0, kind = "find" } })
-        if find.halo then kit.Dot(kit.halo, x, y, find.halo, plate.paper, MARK.halo) end
+        if find.halo then kit.Cartouche(x, y, find.halo) end
         find.draw(kit, x, y, colour)
-    end)
+    end, FOCAL_MARK)
     -- Time spent together with Thex: the ring of a session
     -- (Plate.SHAPE.session).
     Mark(layers.thex, MARKS.thex, function(kit, x, y)
-        kit.Dot(kit.halo, x, y, MARK.together + 4, plate.paper, MARK.halo)
+        kit.Cartouche(x, y, MARK.together + 4)
         Plate.SHAPE.session(kit, x, y)
     end)
     -- Where Bram saved you: a witness's own registered mark ("witnessed"),
@@ -468,15 +476,14 @@ local function Build(parent)
         local spec = Plate.MARKS.witnessed
         if not spec then return end
         local arg = spec.arg and spec.arg(bramMark.list)
-        if spec.halo then kit.Dot(kit.halo, x, y, spec.halo, plate.paper, MARK.halo) end
+        if spec.halo then kit.Cartouche(x, y, spec.halo) end
         spec.draw(kit, x, y, arg)
     end)
 
     ----------------------------------------------------------------------
     -- The strips
 
-    local row = slot.row
-    local function Box(which) return row[ROW[which].box] end
+    local rowY = PAGE.y + slot.row[1].y
 
     -- The find card is the margin's own "find" kind (ns.UI.JourneyMargin),
     -- made and written through its registration as the page does: an item
@@ -607,13 +614,14 @@ local function Build(parent)
 
     -- A strip's leader to a mark (frame px): from the strip's edge nearest
     -- it to `stop` px short of it, in a pencil dot (the page's LEADER).
-    local function Leader(line, strip, mx, my)
+    local function Leader(line, strip, mx, my, radius)
         local L = Look.LEADER
         local sx, sy = strip:Nearest(mx, my)
         local dx, dy = mx - sx, my - sy
         local d = math.sqrt(dx * dx + dy * dy)
-        if d <= L.stop + 1 then return end
-        local tx, ty = mx - dx / d * L.stop, my - dy / d * L.stop
+        local gap = math.max(L.stop, (radius or 0) + 3)
+        if d <= gap + 1 then return end
+        local tx, ty = mx - dx / d * gap, my - dy / d * gap
         Ink3(line, Curve(sx, sy, tx, ty, L.bow, L.pen.curve), L.colour, L.alpha, L.pen.width, L.pen.nib, L.pen.taper,
             L.pen.step)
         line.live = true
@@ -669,9 +677,9 @@ local function Build(parent)
         line.dot:Hide()
     end
 
-    local LINES = { stepPin = Line(), stepPool = Line(), find = Line(), bram = Line(), thex = Line(),
+    local LINES = { stepPin = Line(), find = Line(), bram = Line(), thex = Line(),
         add = Line(), name = Line() }
-    for _, key in ipairs({ "stepPin", "stepPool", "find", "bram", "thex" }) do LINES[key].hasDot = true end
+    for _, key in ipairs({ "stepPin", "find", "bram", "thex" }) do LINES[key].hasDot = true end
     Tour.lines = LINES
 
     ----------------------------------------------------------------------
@@ -734,18 +742,19 @@ local function Build(parent)
         -- Each strip's size, in its widest state, before the sheet is laid.
         local boxes = {}
         local function Note(key, x, y, w, h) boxes[key] = { x = x, y = y, w = w, h = h } end
-        local fb, bb, tb = Box("find"), Box("bram"), Box("thex")
+        local fb, bb, tb = ROW.find, ROW.bram, ROW.thex
         find.note.tilt = 0
-        Note("find", PAGE.x + fb.x, PAGE.y + fb.y, Measure(find, fb.w))
+        find.note.least = fb.w
+        Note("find", fb.x, rowY, Measure(find, fb.w))
         bram.note.tilt = 0
-        Note("bram", PAGE.x + bb.x, PAGE.y + bb.y, Measure(bram, bb.w))
+        Note("bram", bb.x, rowY, Measure(bram, bb.w))
         local tw, th = 0, 0
         for n = 3, 5 do
             thex:SetNote(ThexNote(n))
             local w, h = Measure(thex, ROW.thex.w)
             tw, th = math.max(tw, w), math.max(th, h)
         end
-        Note("thex", PAGE.x + tb.x, PAGE.y + tb.y, tw, th)
+        Note("thex", tb.x, rowY, tw, th)
         local tall = 0
         for n = 1, 5 do
             step:SetNote(StepNote(n))
@@ -782,7 +791,7 @@ local function Build(parent)
         -- Its ink, made up: the two roads and the pool, each on its layer.
         local box = { at = function(x, y) return plate.At(x, y) end, fullW = art.w, fullH = art.h,
             pxPerYard = ROUTE.yards }
-        local opts = { kind = ns.UI.JourneyText.StopKind }
+        local opts = { kind = ns.UI.JourneyText.StopKind, pixelsPerUnit = ns.UI.Scale.PixelsPerUnit(plate.content) }
         local primsA = Ink.Build(ROUTE.A, box, opts)
         local primsB, _, pools = Ink.Build(ROUTE.B, box, opts)
         local road, pool = {}, {}
@@ -815,7 +824,6 @@ local function Build(parent)
             parts[key] = textures
         end
         layers.pool.parts = parts
-        Tour.pool = e
         -- For the tests: what the pool was read as (its kind, its tint).
         Tour.poolKind, Tour.poolTint = pools[1] and pools[1].kind, pools[1] and pools[1].tint
         for _, key in ipairs({ "pin6", "pin7", "pouch", "bram", "thex" }) do layers[key]:Draw(1) end
@@ -874,8 +882,9 @@ local function Build(parent)
         if n == 1 then
             Leader(LINES.stepPin, step, MarkAt("pin7"))
         elseif n == 2 then
-            Leader(LINES.stepPool, step, plate:SheetToPage(Tour.pool.x, Tour.pool.y))
-            Leader(LINES.find, find, MarkAt("pouch"))
+            local mx, my = MarkAt("pouch")
+            local mark = Plate.MARKS.find
+            Leader(LINES.find, find, mx, my, mark and mark.radius and mark.radius * FOCAL_MARK)
         end
         if n == 3 then Leader(LINES.bram, bram, MarkAt("bram")) end
         if n >= 3 then Leader(LINES.thex, thex, MarkAt("thex")) end
@@ -959,7 +968,6 @@ local function Build(parent)
                 local list = parts[key]
                 Track(M[key][1], M[key][2], function(t) Reveal(list, t) end, true)
             end
-            Pen(LINES.stepPool, M.leader)
             Stamp("pouch", M.pouch)
             Pen(LINES.find, M.findLeader)
             Lay(find, M.card)
@@ -1045,12 +1053,17 @@ function Tour.Lay()
     -- A run out on the table goes first: Escape is the book's again.
     if J.visit and ns.UI.DungeonPage and ns.UI.DungeonPage.Close then ns.UI.DungeonPage.Close(true) end
     if ns.UI.Parcel and ns.UI.Parcel.HideSlip then ns.UI.Parcel.HideSlip() end
-    local host = Tour.host or Build(J.journal.views.journey)
+    local host = Tour.host or Build(J.journal.book)
     Finish()
     host:Show()
     host:Lay()
     StandIn(SHEET.book, SHEET.name)
     Tour.step = 1
+    -- The sheet owns its own layer. Conceal ordinary page writing beside
+    -- and under the folded silhouette while keeping page state intact.
+    Tour.container = J.journal.views.journey
+    Tour.pageAlpha = Tour.container:GetAlpha()
+    Tour.container:SetAlpha(0)
     host:Compose(1)
     Tour.view:Show()
     if not Flat() then host:Enter(1, nil) end
@@ -1069,6 +1082,7 @@ function Exit()
     local host = Tour.host
     if host:IsShown() then host:Hide() end
     Tour.view:Hide(true)
+    RestorePage()
     -- Put away while the book lies open (a click beside it, Escape, a
     -- fight), it rustles; gone with its page or the book, it is silent.
     if Tour.container:IsVisible() then Style.PlaySound("sheetClose") end
@@ -1110,6 +1124,7 @@ function Ending()
     StandIn(SHEET.name, SHEET.book)
     Tour.host:Hide()
     Tour.view:Hide(true)
+    RestorePage()
     Style.PlaySound("sheetClose")
     local Sample, J = ns.Sample, ns.UI.Journal
     if not Sample.Present() then Sample.Write() end
@@ -1197,6 +1212,13 @@ end
 ns.On("PLAYER_REGEN_DISABLED", function()
     if Tour.step then Exit() end
     if Tour.example then Leave(false) end
+end)
+
+ns.UI.Scale.OnChange(function()
+    if not Tour.step then return end
+    Finish()
+    Tour.host:Lay()
+    Tour.host:Compose(Tour.step)
 end)
 
 Tour.SHEET, Tour.STEPS, Tour.WORDS, Tour.MOTION, Tour.ROUTE, Tour.MARKS, Tour.BACK = SHEET, STEPS, WORDS, MOTION,

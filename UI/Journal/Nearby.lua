@@ -23,32 +23,29 @@ local FONT = Style.FONT
 local INK, INK_STRONG = Style.INK, Style.INK_STRONG
 local DAY = ns.DAY
 
-local BOOK = ns.UI.Journal.BOOK
 local J = ns.UI.Journal
+local CONTENT = J.CONTENT
 
 local ROW_HEIGHT = Style.ROW_HEIGHT
-local DAYS_TOP = 84
-local DAY_ROWS = math.floor((BOOK.BOOK_H - DAYS_TOP - 14) / ROW_HEIGHT)
+local HINT_TOP, DAYS_TOP = CONTENT.TOP + 30, CONTENT.TOP + 64
+local DAYS_X = CONTENT.LEFT_X - 2
+local DAY_ROWS = math.floor((CONTENT.FOOT - DAYS_TOP) / ROW_HEIGHT)
 local TABLE_TOP = 100
-local TABLE_ROWS = math.floor((BOOK.RIGHT_H - TABLE_TOP) / ROW_HEIGHT)
+local TABLE_ROWS = math.floor((CONTENT.RIGHT_H - TABLE_TOP) / ROW_HEIGHT)
 local QUIET = 5     -- a day with fewer people than this reads as quiet
 local BAR_MAX = 60  -- the busiest day's bar, in pixels
 
 -- Table columns, in row coordinates. A row stops short of the scrollbar, and
 -- the headings use the same numbers so they line up. Left to right: class,
 -- level, the name and its marks, zone, subzone, and + Add / Open / Added.
-local ROW_W = BOOK.RIGHT_W - ns.UI.SCROLLBAR_WIDTH - 2
+local ROW_W = CONTENT.RIGHT_W - ns.UI.SCROLLBAR_WIDTH - 2
 local GAP = 8
 local LEVEL_RIGHT = 40  -- two figures, after the 16 px class icon
 local NAME_X = 48
 local NAME_W = 128      -- a name and surname with a mark and ×N beside it
 local NAME_RIGHT = NAME_X + NAME_W
-local ACTION_W = 54     -- "Added" and its feather
--- Zone and subzone share the rest evenly, about 14 letters each: enough for
--- "Elwynn Forest" or "The Crossroads"; "Hillsbrad Foothills" trails off.
 local ZONE_X = NAME_RIGHT + GAP
-local PLACE_W = math.floor((ROW_W - 4 - ACTION_W - GAP - ZONE_X - GAP) / 2)
-local SUBZONE_X = ZONE_X + PLACE_W + GAP
+local ADD, OPEN, ADDED = L["+ Add"], L["Open"], L["Added"]
 local MARK = 12
 
 local page
@@ -65,14 +62,22 @@ local addedHere = {}
 
 local FILTERS = {
     { key = "everyone", label = L["Everyone"] },
-    { key = "dealt", label = L["Dealt with"] },
+    { key = "dealt", label = L["Contact and activity"] },
     { key = "before", label = L["Seen before"] },
     { key = "hostile", label = L["Hostile"] },
 }
 
--- The "dealt with" marks (ns.Sightings.DayEntries works out which one;
+-- The contact and activity marks (ns.Sightings.DayEntries works out which one;
 -- Core/Rows.lua's Rows.DEALT lists them).
-local DEALT_TEXT = { together = L["Grouped with you"], trade = L["Traded with you"], talk = L["Talked with you"] }
+local DEALT_TEXT = {
+    group_join = L["Grouped with {you}"],
+    trade = L["Traded with {you}"],
+    whisper_in = L["Whispered {you}"],
+    whisper_out = L["{You} whispered them"],
+    say = L["{You} heard them speak nearby"],
+    yell = L["{You} heard them yell nearby"],
+    party = L["Spoke in party chat"],
+}
 
 -- The first click on a heading sorts the way people expect for that column;
 -- the second reverses it; the third goes back to the latest seen first.
@@ -193,10 +198,12 @@ local function TooltipLines(row)
             e.days, Format.DayMonth(e.first, ns.Now())), 1, 0.82, 0 }
     end
     if e.firstLevel and e.level and e.firstLevel < e.level then
-        lines[#lines + 1] = { Fmt(L["Level %d when you first saw them"], e.firstLevel), 0.66, 0.66, 0.66 }
+        lines[#lines + 1] = { Fmt(L["First recorded level %d"], e.firstLevel), 0.66, 0.66, 0.66 }
     end
-    if e.dealt and DEALT_TEXT[e.dealt] then
-        lines[#lines + 1] = { Fmt(L["%1$s at %2$s##time"], DEALT_TEXT[e.dealt], Format.Clock(e.dealtAt)), 1, 0.82, 0 }
+    local contact = e.contact
+    local action = contact and DEALT_TEXT[contact.type]
+    if action then
+        lines[#lines + 1] = { Fmt(L["%1$s at %2$s##time"], Format.You(contact.me, action), Format.Clock(contact.time)), 1, 0.82, 0 }
     end
     -- Where they were seen, in full, worded as the profile's line will be
     -- once they are added: "in Goldshire, Elwynn Forest". DayEntries has
@@ -268,16 +275,16 @@ local function BuildEntryRow(list)
     -- A fixed width without wrapping: a long name ends in an ellipsis.
     row.zone = Style.Text(row, FONT.body)
     row.zone:SetPoint("LEFT", ZONE_X, 0)
-    row.zone:SetWidth(PLACE_W)
+    row.zone:SetWidth(page.placeWidth)
     row.zone:SetWordWrap(false)
 
     row.subZone = Style.Text(row, FONT.body)
-    row.subZone:SetPoint("LEFT", SUBZONE_X, 0)
-    row.subZone:SetWidth(PLACE_W)
+    row.subZone:SetPoint("LEFT", page.subZoneX, 0)
+    row.subZone:SetWidth(page.placeWidth)
     row.subZone:SetWordWrap(false)
 
     row.add = Style.Link(row, FONT.small, function() AddFromRow(row) end)
-    row.add:SetText(L["+ Add"])
+    row.add:SetText(ADD)
     row.add:SetPoint("RIGHT", -4, 0)
 
     local function OpenProfile()
@@ -285,12 +292,12 @@ local function BuildEntryRow(list)
     end
 
     row.open = Style.Link(row, FONT.small, OpenProfile)
-    row.open:SetText(L["Open"])
+    row.open:SetText(OPEN)
     row.open:SetPoint("RIGHT", -4, 0)
 
     -- Just added: says so in faded ink, and still opens their new profile.
     row.added = Style.Link(row, FONT.small, OpenProfile)
-    row.added:SetText(L["Added"])
+    row.added:SetText(ADDED)
     row.added:SetColor(Style.INK_FADED[1], Style.INK_FADED[2], Style.INK_FADED[3])
     row.added:SetPoint("RIGHT", -4, 0)
 
@@ -471,10 +478,16 @@ function ns.UI.RefreshNearbyPage()
         end
         items[#items + 1] = { start = d.start, count = d.count, max = max, label = DayLabel(d.start, now) }
     end
-    page.days:SetData(items, true)
-
     page.hint:SetText(ns.Plural(ns.BufferDays(),
         L["Everyone you passed in the open world. Kept for %d day.|Everyone you passed in the open world. Kept for %d days.##plural"]))
+    local daysTop = math.max(DAYS_TOP, HINT_TOP + math.ceil(page.hint:GetStringHeight()) + 6)
+    if daysTop ~= page.daysTop then
+        page.daysTop = daysTop
+        page.days:ClearAllPoints()
+        page.days:SetPoint("TOPLEFT", DAYS_X, -daysTop)
+        page.days:SetNumRows(math.floor((CONTENT.FOOT - daysTop) / ROW_HEIGHT))
+    end
+    page.days:SetData(items, true)
     page.dayCount:SetText(ns.Plural(#days, L["%d day|%d days##plural"]))
     page.noDays:SetText(#days == 0 and EmptyText() or "")
     page.right:SetShown(selectedDay ~= nil)
@@ -504,20 +517,22 @@ local function BuildPage(parent)
     page.dayCount, page.heading = J.PageHeading(parent, L["Recently nearby"])
 
     page.hint = Style.Text(parent, FONT.small)
-    page.hint:SetPoint("TOPLEFT", BOOK.LEFT_X, -50)
-    page.hint:SetWidth(BOOK.LEFT_W)
+    page.hint:SetPoint("TOPLEFT", CONTENT.LEFT_X, -HINT_TOP)
+    page.hint:SetWidth(CONTENT.LEFT_W)
+    page.hint:SetWordWrap(true)
 
     page.days = J.List(parent, ROW_HEIGHT, DAY_ROWS, BuildDayRow, UpdateDayRow,
-        BOOK.LEFT_W + 20, "TOPLEFT", BOOK.LEFT_X - 6, -DAYS_TOP)
+        CONTENT.LEFT_W + 20, "TOPLEFT", DAYS_X, -DAYS_TOP)
+    page.daysTop = DAYS_TOP
 
     page.noDays = Style.Text(parent, FONT.faded)
-    page.noDays:SetPoint("TOPLEFT", BOOK.LEFT_X, -DAYS_TOP - 6)
-    page.noDays:SetWidth(BOOK.LEFT_W)
+    page.noDays:SetPoint("TOPLEFT", page.days, "TOPLEFT", CONTENT.LEFT_X - DAYS_X, -6)
+    page.noDays:SetWidth(CONTENT.LEFT_W)
 
     -- Right page: the table.
     local r = CreateFrame("Frame", nil, parent)
-    r:SetPoint("TOPLEFT", BOOK.RIGHT_X, -BOOK.TOP)
-    r:SetSize(BOOK.RIGHT_W, BOOK.RIGHT_H)
+    r:SetPoint("TOPLEFT", CONTENT.RIGHT_X, -CONTENT.RIGHT_TOP)
+    r:SetSize(CONTENT.RIGHT_W, CONTENT.RIGHT_H)
     page.right = r
 
     page.title = Style.Text(r, FONT.title)
@@ -539,9 +554,20 @@ local function BuildPage(parent)
 
     page.filter = Style.Link(r, FONT.body, function(self) ShowFilterMenu(self) end)
     page.filter:SetPoint("RIGHT", r, "TOPRIGHT", 0, -52)
-    page.filter.padAt = { BOOK.RIGHT_W - 30, 52 }
+    page.filter.padAt = { CONTENT.RIGHT_W - 30, 52 }
 
     -- Column headings, on the rows' own coordinates.
+    -- Reserve the translated actions first, then divide the remaining
+    -- place column space evenly. The feather is 14px plus a 4px gap.
+    local measure = Style.Text(r, FONT.small)
+    measure:Hide()
+    local actionWidth = 54
+    for _, label in ipairs({ ADD, OPEN, ADDED }) do
+        measure:SetText(label)
+        actionWidth = math.max(actionWidth, math.ceil(measure:GetStringWidth()) + 20)
+    end
+    page.placeWidth = math.floor((ROW_W - 4 - actionWidth - 2 * GAP - ZONE_X) / 2)
+    page.subZoneX = ZONE_X + page.placeWidth + GAP
     page.headings = {}
     local function Heading(key, text, x)
         local link = Style.Link(r, FONT.heading, function() SortBy(key) end)
@@ -554,7 +580,7 @@ local function BuildPage(parent)
     page.headings.level.alignRight = true
     Heading("name", L["Name"], NAME_X + 20):SetPoint("LEFT", r, "TOPLEFT", NAME_X, -86)
     Heading("zone", L["Zone"], ZONE_X + 20):SetPoint("LEFT", r, "TOPLEFT", ZONE_X, -86)
-    Heading("subzone", L["Subzone"], SUBZONE_X + 20):SetPoint("LEFT", r, "TOPLEFT", SUBZONE_X, -86)
+    Heading("subzone", L["Subzone"], page.subZoneX + 20):SetPoint("LEFT", r, "TOPLEFT", page.subZoneX, -86)
 
     page.arrow = r:CreateTexture(nil, "ARTWORK")
     page.arrow:SetSize(9, 8)
@@ -566,10 +592,11 @@ local function BuildPage(parent)
     rule:SetColorTexture(INK[1], INK[2], INK[3], 0.30)
 
     page.table = J.List(r, ROW_HEIGHT, TABLE_ROWS, BuildEntryRow, UpdateEntryRow,
-        BOOK.RIGHT_W, "TOPLEFT", 0, -TABLE_TOP)
+        CONTENT.RIGHT_W, "TOPLEFT", 0, -TABLE_TOP)
 
     page.empty = Style.Text(r, FONT.faded)
     page.empty:SetPoint("TOPLEFT", 4, -TABLE_TOP - 8)
+    page.empty:SetWidth(ROW_W - 4)
 
     -- For the pad (UI/Journal/NearbyPad.lua): the query, and how a heading
     -- sorts at its first click.

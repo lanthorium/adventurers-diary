@@ -84,6 +84,9 @@ Section("a minute sat out")
 
 Plate(1, STRANGER, true)
 Plate(2, STRANGER2, false)
+mock.groupSize = 2
+mock.SetUnit("party1", F.Like(FRIEND, { visible = false }))
+auras.party1 = { Aura(COUNTDOWN, 60) }
 local aura = Sit()
 Check(ns._test.Campfire().sitting, "the countdown was not taken for sitting")
 Pass(30)
@@ -96,8 +99,12 @@ Eq(rec.subZone, "Bloodhoof Village", "its subzone")
 Eq(rec.t, mock.now, "its time")
 Eq(Rows(STRANGER.guid), 1, "the one who sat too has no row")
 Eq(Rows(STRANGER2.guid), 0, "one who only stood by got a row")
+Eq(Rows(FRIEND.guid), 0, "a far party member with the same aura got a nearby row")
+mock.groupSize = 0
+mock.SetUnit("party1", nil)
 local row = ns.db.interactions[STRANGER.guid][#ns.db.interactions[STRANGER.guid]]
 Eq(row.context.subZone, "Bloodhoof Village", "the row's subzone")
+Eq(row.context.nearby, true, "the row keeps the nearby observation")
 Eq(row.zone, "Mulgore", "the row's zone")
 Eq(row.theirLevel, STRANGER.level, "their level")
 Check(not ns._test.Campfire().sitting, "still sitting after the countdown went")
@@ -203,3 +210,18 @@ Gone(aura)
 mock.inInstance = false
 Eq(#C.List(j), 3, "a campfire inside an instance")
 Eq(Rows(FRIEND.guid), 2, "a row inside an instance")
+
+Section("delayed removals cannot move a campfire to the player's new location")
+ns._test.Campfire().reset()
+aura = Sit()
+Pass(55)
+mock.position = { x = 0.8, y = 0.8 }
+Gone(aura)
+Eq(#C.List(j), 3, "the old countdown does not become a campfire at the new location")
+Eq(Rows(FRIEND.guid), 2, "the earlier companions do not move with the countdown")
+
+aura = Sit()
+Pass(55)
+mock.fire("PLAYER_LEAVING_WORLD")
+Gone(aura)
+Eq(#C.List(j), 3, "a countdown interrupted by loading cannot finish in the next world")

@@ -22,8 +22,8 @@
 --     outcome nil), or, before any countdown, a challenge called off
 --     (nothing).
 -- The lines are matched through the client's own global strings, so any
--- locale reads (LOC-1). A result line naming two others (a duel nearby the
--- user only watched) is not the user's: left (not in scope).
+-- locale reads (LOC-1). A result naming two others is forwarded separately
+-- so an observer can check whether both players were nearby.
 --
 -- Who the opponent is: the challenge's unit, or the name matched against
 -- the units that can name a player near the user (target, focus,
@@ -193,12 +193,13 @@ ns.On("CHAT_MSG_SYSTEM", function(_, text)
     if won then
         if IsMe(won[1]) then return Ended("won", won[2]) end
         if IsMe(won[2]) then return Ended("lost", won[1]) end
-        return
+        return ns.Fire("SD_OTHER_DUEL_RESULT", won[1], won[2], false)
     end
     local fled = Read(DUEL_WINNER_RETREAT, text)
     if fled then
         if IsMe(fled[2]) then return Ended("fled", fled[1]) end
         if IsMe(fled[1]) then return Ended("they_fled", fled[2]) end
+        ns.Fire("SD_OTHER_DUEL_RESULT", fled[1], fled[2], true)
     end
 end)
 

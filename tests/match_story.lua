@@ -66,8 +66,14 @@ do
         GetAvailableCombatSessions = function() return sessions end,
         GetCombatSessionFromID = function(id, kind) return { combatSources = (sources[id] or {})[kind] or {} } end,
     }
+    local recapAt
     _G.C_DeathRecap = { GetRecapEvents = function(id)
-        if id == 91 then return { { overkill = 0, sourceName = "Hesk Morrow" }, { overkill = 40, sourceName = "Ilsa Venn" } } end
+        if id == 91 then return {
+            { overkill = 40, sourceName = "Ilsa Venn", sourceGUID = "Player-4620-00110011",
+                destGUID = SELF.guid, timestamp = recapAt },
+            { overkill = 60, sourceName = "Hesk Morrow", sourceGUID = "Player-4620-00110012",
+                destGUID = BRAM.guid, timestamp = recapAt + 1 },
+        } end
         return {}
     end }
     local m = Matches.Enter({ map = 489, mapName = "Warsong Gulch", faction = 0 }, mock.now)
@@ -106,6 +112,7 @@ do
         [9] = { { name = OWN, isLocalPlayer = true, deathTimeSeconds = 15, deathRecapID = 91 } },
     }
     mock.now = m.startedAt + 200
+    recapAt = m.startedAt + 195
     mock.fire("PLAYER_REGEN_ENABLED")
     mock.RunTimers()
     local fs = Matches.Fights(m)
@@ -197,6 +204,113 @@ Eq(s.phases[4].key, "lastflag", "the last flag")
 Eq(s.lines[1].to, 190, "the line breaks at the capture nearest the middle")
 Eq(s.lines[2].from, 190, "the second line starts there")
 Eq(s.zerg, nil, "a short match with flags always out is no zerg")
+
+Section("a match tells the player's objectives in their observed sequence")
+do
+    local Text = ns.UI.JourneyText
+    local words, at, claims = Text.MatchTurningPoint(m)
+    Eq(words, "I brought our flag back, then carried theirs home. My side won the match.",
+        "the return and next allied capture read as one turn without claiming the return won the match")
+    Eq(at, m.startedAt, "the reading keeps its match bookmark")
+    Check(claims and #claims == 2 and claims[1].predicate == "battleground.return-and-capture"
+        and claims[1].at == S0 + 60 + 190 and claims[2].predicate == "battleground.result",
+        "the recorded objective and final result have independent support")
+    local candidate
+    ns.StoryChapters.AddCandidates({ kind = "day", me = ns.ownGUID, from = S0, to = S0 + 481,
+        battlegrounds = { m } }, nil, function(kind, story) if kind == "match" then candidate = story end end)
+    Check(candidate and candidate.claims and candidate.claims[1].at == claims[1].at,
+        "the regular outing passes the match's timed evidence to its composer")
+    Eq(Text.MatchTurningPoint(m, S0 + 60 + 150), "I brought our flag back.",
+        "a reading ending before the later capture and the result cannot borrow them")
+
+    local split = Matches.New({ map = 489, startedAt = 8000, t0 = 0, faction = 0, duration = 300 })
+    local foe = Matches.Ref(split, "Feivel Ashgrove", OWN)
+    Matches.Flag(split, 8010, "p", 0, foe)
+    Matches.Flag(split, 8030, "r", 0, "0")
+    Matches.Flag(split, 8050, "p", 0, foe)
+    Matches.Flag(split, 8080, "c", 0, foe)
+    Matches.Flag(split, 8100, "p", 1, "0")
+    Matches.Flag(split, 8150, "c", 1, "0")
+    Eq(Text.MatchTurningPoint(split), "I brought our flag back. The other side captured it before I brought theirs home.",
+        "an opposing capture between my actions changes the scene and an unknown result stays unstated")
+    Matches.Remove(split.id)
+end
+
+Section("the match words distinguish a local departure from a match result")
+do
+    local Text = ns.UI.JourneyText
+    local leave = Matches.New({ map = 489, startedAt = 10000, t0 = 0, faction = 0, state = "left", duration = 720 })
+    Matches.Flag(leave, 10010, "p", 1, "0")
+    Matches.Flag(leave, 10050, "c", 1, "0")
+    local incomplete = assert(Story.Build(leave, { own = OWN }))
+    Eq(Text.MatchSubtitle(leave), "12 minutes recorded", "a legacy partial record never supplies the time of departure")
+    Eq(Text.TicketResult(leave), "Result unknown", "a legacy partial record does not establish why it ended")
+    Eq(Text.StorySub(incomplete), "12 minutes recorded", "the story gives only the recorded span")
+    Eq(Text.StoryPhase(incomplete.phases[#incomplete.phases].key), "End of my record", "the last phase claims no departure")
+    local episode = { kind = "match", match = leave, time = leave.startedAt, side = "with", seconds = 720,
+        all = {}, named = {}, headline = {} }
+    local function PeopleWords() return select(3, ns.UI.DescribeItem(episode, GARRICK.guid)) end
+    local function TogetherWords() return ns.UI.StoryText.For(episode, GARRICK.guid).passage end
+    Check(PeopleWords():find("result unknown", 1, true), "the People timeline also keeps the outcome unknown")
+    Check(TogetherWords():find("I have no result for this match.", 1, true), "Together Diary does not infer a departure")
+    leave.leftObserved = true
+    local early = assert(Story.Build(leave, { own = OWN }))
+    Eq(Text.MatchSubtitle(leave), "Left after 12 minutes", "the board measures the player's time")
+    Eq(Text.StorySub(early), "I left after 12 minutes", "the story gives no match duration after departure")
+    Eq(Text.StoryPhase(early.phases[#early.phases].key), "Before I left", "a recording tail does not establish a time limit")
+    Check(PeopleWords():find("you left the battleground", 1, true), "the People timeline names the observed exit")
+    Check(TogetherWords():find("I left the battleground.", 1, true), "Together Diary names the observed exit")
+    leave.state = "noboard"
+    local unknown = assert(Story.Build(leave, { own = OWN }))
+    Eq(Text.MatchSubtitle(leave), "Result unknown, 12 minutes", "an unread winner does not establish a draw")
+    Eq(Text.TicketResult(leave), "Result unknown", "the ticket also marks the missing winner")
+    Eq(Text.StorySub(unknown), "Result unknown, 12 minutes", "the story also marks the missing winner")
+    Eq(Text.StoryPhase(unknown.phases[#unknown.phases].key), "After the last capture I saw", "an ending needs proof of a time limit")
+    leave.duration = nil
+    Eq(Text.MatchSubtitle(leave), "Result unknown", "an absent duration remains absent")
+    Matches.Remove(leave.id)
+
+    local expired = Matches.Enter({ map = 489 }, 40000)
+    expired.seenAt = 40720
+    Matches.Expire(48000)
+    Eq(Text.MatchSubtitle(expired), "12 minutes recorded", "an expired match ends at the last observation")
+    Eq(expired.leftObserved, nil, "expiry records no observed exit")
+    Matches.Remove(expired.id)
+end
+
+Section("repeat appearances count both sides and stop at this match")
+do
+    local matches = {}
+    for i = 1, 4 do
+        local match = Matches.New({ map = 489, startedAt = 20000, t0 = 0, faction = 0,
+            state = "complete", duration = 720,
+            players = { Matches.Pack({ name = "Hesk Morrow", side = i % 2 }) } })
+        matches[i] = match
+    end
+    local current = matches[3]
+    Matches.Flag(current, 20010, "p", 1, "0")
+    local function Repeated()
+        local story = assert(Story.Build(current, { own = OWN, session = { matches = matches } }))
+        for _, candidate in ipairs(story.candidates) do
+            if candidate.kind == "evening" then return candidate, story end
+        end
+    end
+    local repeatPlayer, story = Repeated()
+    Check(repeatPlayer, "the third match records the repeat player")
+    Eq(ns.UI.JourneyText.StoryStrip(repeatPlayer, story).print, "They were in three of my matches",
+        "both sides count and a later match with the same start time does not")
+    current.players[1] = Matches.Pack({ guid = "Player-1-11", name = "Hesk Morrow" })
+    matches[1].players[1] = Matches.Pack({ guid = "Player-1-12", name = "Hesk Morrow" })
+    matches[2].players[1] = Matches.Pack({ guid = "Player-1-13", name = "Hesk" })
+    Eq(Repeated(), nil, "a matching name cannot override conflicting GUIDs")
+    matches[1].players[1] = Matches.Pack({ guid = "Player-1-11", name = "Hesk" })
+    matches[2].players[1] = Matches.Pack({ name = "Hesk Morrow" })
+    repeatPlayer = Repeated()
+    Check(repeatPlayer and repeatPlayer.count == 3, "a matching GUID connects renamed rows, and an exact unambiguous legacy name fills in")
+    matches[2].players[1] = Matches.Pack({ name = "Hesk" })
+    Eq(Repeated(), nil, "a legacy first name alone cannot stand in for a different scoreboard name")
+    for _, match in ipairs(matches) do Matches.Remove(match.id) end
+end
 
 --------------------------------------------------------------------------
 Section("the sociogram: what belongs to a branch")
@@ -383,7 +497,13 @@ do
     local kinds = {}
     for _, line in ipairs(short.lines) do for _, x in ipairs(line.strips) do kinds[x.kind] = true end end
     Check(kinds.nemesis, "the third Warsong's nemesis strip")
-    Check(kinds.evening, "Feivel, a third time tonight")
+    Check(kinds.evening, "a familiar player in a third match")
+    for _, strip in ipairs(short.candidates) do
+        if strip.kind == "evening" then
+            Eq(ns.UI.JourneyText.StoryStrip(strip, short).print, "They were in three of my matches",
+                "a repeat counts appearances without claiming their team or the time of day")
+        end
+    end
     for _, st in ipairs({ long, short }) do
         for i, line in ipairs(st.lines) do
             Check(#line.strips >= 1 and #line.strips <= 3, "a line's strips: " .. i)

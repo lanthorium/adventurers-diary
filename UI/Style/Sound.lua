@@ -29,6 +29,7 @@ Style.SOUNDS = {
     sheetClose = { "IG_QUEST_LOG_CLOSE", "IG_SPELLBOOK_CLOSE" },
     pageTurn = { "IG_ABILITY_PAGE_TURN", "IG_SPELLBOOK_OPEN" },
     write = { "IG_WRITE_QUEST", "IG_QUEST_LIST_SELECT" },
+    memoryWrite = { "IG_WRITE_QUEST" },
     hint = { "IG_QUEST_LIST_OPEN", "IG_CHARACTER_INFO_TAB" },
     foeAlert = { "RAID_WARNING", "READY_CHECK" },
     -- The parcel at login torn open (UI/Windows/Intro/Parcel.lua): a bag opened, the
@@ -43,8 +44,7 @@ function Style.PlaySound(key, channel)
     for _, name in ipairs(Style.SOUNDS[key] or {}) do
         local id = SOUNDKIT[name]
         if id then
-            PlaySound(id, channel or "SFX")
-            return
+            return PlaySound(id, channel or "SFX")
         end
     end
 end

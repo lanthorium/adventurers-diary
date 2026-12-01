@@ -63,11 +63,9 @@ function Text.RunWhose(item, name)
     return name:find("s$") and (name .. "'") or (name .. "'s")
 end
 
--- The fallen note's first line: "we fell once", "we fell twice", "we fell
--- six times".
+-- The fallen note counts individual party deaths.
 function Text.RunFell(n)
-    if n == 2 then return L["we fell twice"] end
-    return ns.Plural(n, L["we fell once|we fell %s times##plural"], Said(n))
+    return ns.Plural(n, L["%d party death|%d party deaths##plural"])
 end
 
 -- One of the fallen with how often: "you", "you twice", "Brom thrice",
@@ -113,6 +111,23 @@ function Text.RunOthers(n)
     return ns.Plural(n, L["and %d other|and %d others##plural"])
 end
 
+function Text.EarlierParty(names, earlier, current)
+    local days = math.floor((ns.DayStart(current.startedAt) - ns.DayStart(earlier.startedAt)) / ns.DAY + 0.5)
+    local when = L["earlier that day"]
+    if days == 1 then
+        when = L["the day before"]
+    elseif days > 60 then
+        when = Fmt(L["on %s"], ns.UI.Format.DayMonth(earlier.startedAt, current.startedAt))
+    elseif days > 1 then
+        when = ns.Plural(days, L["%d day earlier|%d days earlier##plural"])
+    end
+    local where = earlier.name or ns.Dungeons.Name(earlier.instanceID, earlier.wing)
+    local who = ns.UI.Format.List(names)
+    if not where then return Fmt(L["I was with %1$s %2$s."], who, when) end
+    return Fmt(L["I was with %1$s %2$s %3$s."], who, ns.ZoneIn(nil, where), when),
+        Fmt(L["%1$s, %2$s, %3$s##earlier run"], where, who, when)
+end
+
 Text.RUN = {
     nobody = L["Nobody fell."],
     nothing = L["No noteworthy drops."],
@@ -121,6 +136,8 @@ Text.RUN = {
     open = L["Click to open its map."],
     sheet = L["Click to open its sheet."],
     add = L["+ Add"],
+    earlier = L["Open the earlier run"],
+    back = L["Back to the later run"],
 }
 
 -- The title's tooltip, TLN-12's line: "Razorfen Kraul, 35 min, 4 of 6
@@ -134,4 +151,253 @@ function Text.RunTip(visit, seconds, k, m, deaths, names)
     local with = ns.UI.Format.List(names or {}, { max = 4, shown = 3, more = ns.UI.Format.OTHERS })
     if with then line = Fmt(L["%1$s, with %2$s"], line, with) end
     return line
+end
+
+-- Keep encounter results in order. Consecutive attempts can share a
+-- sentence when their encounter IDs and recorded times establish a retry.
+function Text.EncounterClaim(visit, pull, outcome, words, form, unit)
+    if not (ns.JourneyID(pull.id) and type(pull.start) == "number" and type(pull.stop) == "number") then return end
+    return Text.Narrative.Claim("encounter.outcome", form, pull.stop, words, { {
+        record = visit, collection = "pulls", match = { id = pull.id, start = pull.start },
+        fields = { "name", "stop", "outcome", "killed", "groupDown", "secret", "startObserved", "confirmation", "confirmedAt" },
+    } }, { visit = visit.id, encounter = pull.id, attempt = pull.start, outcome = outcome }, unit)
+end
+
+function Text.RunTurningPoints(visit)
+    local outcomes, hasFailure = {}, false
+    for order, pull in ipairs(visit.pulls or {}) do
+        if not pull.secret and type(pull.name) == "string" and pull.name ~= "" and type(pull.stop) == "number" then
+            local outcome = ns.Instances.PullOutcome(pull)
+            if outcome == "failure" or outcome == "success" then
+                outcomes[#outcomes + 1] = { at = pull.stop, pull = pull, order = order, outcome = outcome, failures = {} }
+                hasFailure = hasFailure or outcome == "failure"
+            end
+        end
+    end
+    if not hasFailure then return {} end
+    table.sort(outcomes, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end
+        return a.order < b.order
+    end)
+
+    local points, victories = {}, {}
+    for _, beat in ipairs(outcomes) do
+        local pull, previous = beat.pull, points[#points]
+        local success = beat.outcome == "success"
+        if success then
+            victories[pull.name] = true
+            if pull.id then victories[pull.id] = true end
+        end
+        local same = previous and previous.outcome == "failure" and pull.id and previous.pull.id == pull.id
+            and previous.at < beat.at
+        local wipe = pull.groupDown == true
+        local datedStart = type(pull.start) == "number" and pull.start < beat.at
+        local separate = same and datedStart and previous.at <= pull.start
+        if same and not success and datedStart and not separate and previous.wipe == wipe then
+            -- Overlapping copies do not establish separate attempts.
+            beat.failures, beat.wipe = previous.failures, previous.wipe
+            points[#points] = beat
+        elseif separate and (success or previous.wipe == wipe) then
+            previous.failures[#previous.failures + 1] = previous.pull
+            beat.failures, beat.wipe = previous.failures, previous.wipe
+            points[#points] = beat
+        else
+            beat.wipe = wipe
+            points[#points + 1] = beat
+        end
+    end
+    for _, name in ipairs(visit.bossesKilled or {}) do victories[name] = true end
+
+    for i, beat in ipairs(points) do
+        local name = Text.Written(beat.pull.name)
+        local attempts = #beat.failures
+        local line
+        if beat.outcome == "success" then
+            if attempts == 0 then
+                line = Fmt(L["The encounter with %s ended in victory."], name)
+            elseif beat.wipe then
+                line = ns.Plural(attempts,
+                    L["My whole group was dead when the fight with %2$s ended. The encounter ended in victory on a later attempt.|My whole group was dead at the end of %1$s fights with %2$s. The encounter ended in victory on a later attempt.##plural"],
+                    Said(attempts), name)
+            else
+                line = ns.Plural(attempts,
+                    L["An earlier attempt against %2$s failed. This time the encounter ended in victory.|After %1$s failed attempts against %2$s, this one ended in victory.##plural"],
+                    Said(attempts), name)
+            end
+        elseif beat.wipe then
+            line = ns.Plural(attempts + 1,
+                L["My whole group was dead when the fight with %2$s ended.|My whole group was dead at the end of %1$s fights with %2$s.##plural"],
+                Said(attempts + 1), name)
+        else
+            line = ns.Plural(attempts + 1,
+                L["One attempt against %2$s ended in defeat.|%1$s attempts against %2$s ended in defeat.##plural"],
+                Said(attempts + 1), name)
+        end
+        local claims, unit = {}, {}
+        local form = beat.wipe and "recorded-group-wipe" or attempts > 0 and "distinct-retry-outcomes" or "recorded-encounter-outcome"
+        for _, failed in ipairs(beat.failures) do
+            local claim = Text.EncounterClaim(visit, failed, "failure", line, form, unit)
+            if not claim then claims = nil; break end
+            claims[#claims + 1] = claim
+        end
+        local decisive = Text.EncounterClaim(visit, beat.pull, beat.outcome, line, form, unit)
+        if decisive and claims then claims[#claims + 1] = decisive else claims = nil end
+        local sentences = { { text = line, claims = claims } }
+        if i == #points and beat.outcome == "failure" and type(visit.endedAt) == "number" and visit.endedAt >= beat.at then
+            local spans = visit.spans
+            local lastSpan = spans and spans[#spans]
+            local raw = beat.pull.name
+            if (not lastSpan or lastSpan.to) and not (victories[raw] or victories[beat.pull.id] or visit.inferred and visit.inferred[raw]) then
+                sentences[#sentences + 1] = { text = Fmt(L["I have no note of beating %s on that visit."], name) }
+            end
+        end
+        local lines, proof = Text.Narrative.Write({ sentences })
+        beat.text, beat.title, beat.claims = lines[1], name, proof[1]
+    end
+    return points
+end
+
+-- Pass full lists as written for this locale. A linked killer can still
+-- take its article because the standalone form begins with the diarist.
+local DungeonWords = {
+    opening = function(visit, title)
+        if visit.instanceType == "raid" then return Fmt(L["I entered the raid at %s."], title) end
+        local zonePhrase = ns.DungeonIn(visit.instanceID, title, "into")
+        return zonePhrase and Fmt(L["I went %s.##dungeon entry"], zonePhrase) or L["I went inside."]
+    end,
+    firstBoss = function(name) return Fmt(L["%s fell first.##dungeon"], name) end,
+    bosses = function(names) return Fmt(L["%s went down.##dungeon"], names) end,
+    close = function(names, single, full)
+        if full and single then return Fmt(L["%s was the last boss to fall."], names) end
+        return Fmt(full and L["With %s down, every boss had fallen."] or L["%s fell before the run ended."], names)
+    end,
+    equip = function(names) return Fmt(L["I put on my %s."], names) end,
+    returnInside = L["I made it back inside."],
+    returnBoss = function(name, full)
+        return Fmt(full and L["After I made it back inside, %s was the last boss to fall."]
+            or L["After I made it back inside, %s fell."], name)
+    end,
+    death = function(killer, shortly)
+        if killer then
+            return Fmt(shortly and L["I was killed by %s just before the run ended."]
+                or L["I was killed by %s."], killer)
+        end
+        return shortly and L["I died just before the run ended."] or L["I died."]
+    end,
+    afterBoss = function(names, killer, shortly)
+        if killer then
+            return Fmt(shortly and L["After %1$s went down, %2$s killed me just before the run ended."]
+                or L["After %1$s went down, %2$s killed me."], names, killer)
+        end
+        return Fmt(shortly and L["After %s went down, I died just before the run ended."]
+            or L["After %s went down, I died."], names)
+    end,
+}
+
+local function RunLink(ref, name)
+    return "|H" .. ref .. "|h|cff" .. ns.Style.HEX.accent .. Text.Written(name) .. "|r|h"
+end
+
+local function EnemyLink(visitID, kind, ref, name)
+    return RunLink(("sdrunenemy:%d:%s:%d"):format(visitID, kind, ref), name)
+end
+
+local function ReturnClaim(visit, returned, words, unit)
+    local death = returned.death
+    return Text.Narrative.Claim("encounter.ghost-return", "recorded-visit-return", returned.at, words, {
+        { record = visit, collection = "deathLog", match = { guid = death.guid, time = death.time }, fields = { "deathID" } },
+        { record = visit, collection = "spans", match = { from = returned.before.from }, fields = { "to", "ghost" } },
+        { record = visit, collection = "spans", match = { from = returned.after.from }, fields = { "to" } },
+    }, { visit = visit.id, returned = returned.at }, unit)
+end
+
+local function ClosingClaims(visit, sentence, words, full)
+    local claims, unit = {}, {}
+    if sentence.returned then claims[1] = ReturnClaim(visit, sentence.returned, words, unit) end
+    local at
+    for _, event in ipairs(sentence.group) do
+        local claim = Text.EncounterClaim(visit, visit.pulls[event.ref], "success", words, "recorded-visit-victory", unit)
+        if not claim then return end
+        claims[#claims + 1], at = claim, event.at
+    end
+    if full then
+        claims[#claims + 1] = Text.Narrative.Claim("encounter.last-boss", "counted-visit-encounters", at, words, {
+            { record = visit, fields = { "instanceID", "difficultyID", "wing", "bossTotal", "bossesKilled", "pulls" } },
+        }, { visit = visit.id }, unit)
+    elseif not sentence.returned then
+        claims[#claims + 1] = Text.Narrative.Claim("encounter.before-exit", "recorded-visit-exit", visit.endedAt, words, {
+            { record = visit, fields = { "endedAt" } },
+        }, { visit = visit.id }, unit)
+    end
+    return claims
+end
+
+local function WriteDungeonSentence(visit, facts, sentence)
+    local kind = sentence.kind
+    if kind == "return" then
+        local words = DungeonWords.returnInside
+        return words, { ReturnClaim(visit, sentence.returned, words) }
+    end
+
+    local words
+    if sentence.group then
+        local names = {}
+        for _, event in ipairs(sentence.group) do
+            if event.kind == "gear" then
+                names[#names + 1] = RunLink("sditem:" .. event.ref, event.name)
+            else
+                names[#names + 1] = EnemyLink(visit.id, "pull", event.ref, event.name)
+            end
+        end
+        words = ns.UI.Format.List(names)
+    end
+    local killer
+    if sentence.death then
+        local death = sentence.death
+        local name = death.killer and Text.KillerName(death.killer)
+        if name then
+            killer = death.ref and EnemyLink(visit.id, "death", death.ref, name) or Text.Written(name)
+        end
+    end
+    if kind == "gear" then return DungeonWords.equip(words) end
+    if kind == "close" then
+        words = DungeonWords.close(words, #sentence.group == 1, facts.full)
+        return words, ClosingClaims(visit, sentence, words, facts.full)
+    end
+    if kind == "returnBoss" then
+        words = DungeonWords.returnBoss(words, sentence.last and facts.full)
+        return words, ClosingClaims(visit, sentence, words, sentence.last and facts.full)
+    end
+    if kind == "afterBoss" then return DungeonWords.afterBoss(words, killer, sentence.shortly) end
+    if kind == "firstBoss" then return DungeonWords.firstBoss(words) end
+    if kind == "boss" then return DungeonWords.bosses(words) end
+    return DungeonWords.death(killer, sentence.shortly)
+end
+
+function Text.WriteDungeonScene(visit, title, facts, paragraphs)
+    local written = {}
+    for i, paragraph in ipairs(paragraphs) do
+        local sentences = {}
+        for _, sentence in ipairs(paragraph) do
+            if sentence.kind == "opening" then
+                sentences[#sentences + 1] = { write = function() return DungeonWords.opening(visit, title) end }
+                local names = {}
+                for j, name in ipairs(facts.names or {}) do names[j] = Text.Written(name) end
+                if #names > 0 then
+                    sentences[#sentences + 1] = { write = function()
+                        return Fmt(L["I was in a group with %s."], ns.UI.Format.List(names))
+                    end }
+                end
+            else
+                sentences[#sentences + 1] = { write = function() return WriteDungeonSentence(visit, facts, sentence) end }
+            end
+        end
+        written[i] = sentences
+    end
+    local lines, groups = Text.Narrative.Write(written)
+    local claims = {}
+    for i = 1, #lines do
+        for _, claim in ipairs(groups[i] or {}) do claims[#claims + 1] = claim end
+    end
+    return table.concat(lines, "\n\n"), #claims > 0 and claims or nil
 end

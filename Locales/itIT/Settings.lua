@@ -5,7 +5,7 @@ if not ns.Locale.Is("itIT") then return end
 
 ns.Locale.Add("itIT", {
     -- UI/Settings/Macro.lua
-    ["Open Social Diary"] = "Apri Social Diary",
+    ["Open Adventurer’s Diary"] = "Apri Adventurer’s Diary",
     ["Your macros are full, so there is no room for it. %s works anywhere, typed in chat."] = "Le tue macro sono piene, quindi non c’è posto. %s funziona ovunque, scritto in chat.",
     ["Place it in your action bars."] = "Mettila nelle tue barre delle azioni.",
     ["place it with your mouse in a slot on your controller's action bar."] = "mettila col mouse in uno slot della barra delle azioni del controller.",
@@ -47,11 +47,11 @@ ns.Locale.Add("itIT", {
     ["Fixes"] = "Correzioni",
     ["Changelog"] = "Registro delle modifiche",
     -- UI/Settings/Sections/Credits.lua
-    ["Social Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Social Diary è rilasciato sotto la GNU General Public License v3 o successiva. Le versioni fino alla 1.7.0 erano sotto la licenza MIT.",
+    ["Adventurer’s Diary is released under the GNU General Public License v3 or later. Versions up to 1.7.0 were under the MIT License."] = "Adventurer’s Diary è rilasciato sotto la GNU General Public License v3 o successiva. Le versioni fino alla 1.7.0 erano sotto la licenza MIT.",
     ["Dungeon maps, bosses, routes and loot tables: Dungeon Crawler Forever by Per, GPL v3 or later."] = "Mappe dei dungeon, boss, percorsi e tabelle del bottino: Dungeon Crawler Forever di Per, GPL v3 o successiva.",
     ["Creature positions along dungeon routes: TrinityCore and VMaNGOS, via advocaite/TrinityCore, GPL v2 or later."] = "Posizioni delle creature lungo i percorsi dei dungeon: TrinityCore e VMaNGOS, tramite advocaite/TrinityCore, GPL v2 o successiva.",
     ["The Neuton Italic font: SIL Open Font License 1.1."] = "Il font Neuton Italic: SIL Open Font License 1.1.",
-    ["Questie and QuestieDB, which Social Diary reads from while the game runs, if you have them installed."] = "Questie e QuestieDB, da cui Social Diary legge mentre il gioco è in esecuzione, se li hai installati.",
+    ["Questie and QuestieDB, which Adventurer’s Diary reads from while the game runs, if you have them installed."] = "Questie e QuestieDB, da cui Adventurer’s Diary legge mentre il gioco è in esecuzione, se li hai installati.",
     ["Map art by %1$s, for %2$s."] = "Illustrazioni delle mappe di %1$s, per %2$s.",
     ["Map art by %s."] = "Illustrazioni delle mappe di %s.",
     ["Thanks"] = "Ringraziamenti",
@@ -68,8 +68,6 @@ ns.Locale.Add("itIT", {
     -- UI/Settings/Sections/Feedback.lua
     ["Bugs and ideas"] = "Bug e idee",
     ["Report a bug or suggest an idea on GitHub."] = "Segnala un bug o proponi un’idea su GitHub.",
-    ["Comments"] = "Commenti",
-    ["Leave a comment on CurseForge."] = "Lascia un commento su CurseForge.",
     ["Copy and Paste this link"] = "Copia e incolla questo link",
     ["You are on version |cff%1$s%2$s|r."] = "Stai usando la versione |cff%1$s%2$s|r.",
     ["If something breaks, try to write down what happened as precisely as possible!"] = "Se qualcosa si rompe, prova ad annotare che cosa è successo nel modo più preciso possibile.",
@@ -77,7 +75,7 @@ ns.Locale.Add("itIT", {
     ["Feedback"] = "Opinioni",
     -- UI/Settings/Sections/Integrations.lua
     ["Questie installed"] = "Questie installato",
-    ["Mobs get their real names and quest drops are checked against real drop rates. Social Diary only reads from it."] = "I mob ricevono il loro nome vero e i drop delle quest sono confrontati con le percentuali reali. Social Diary si limita a leggere da lì.",
+    ["Mobs get their real names and quest drops are checked against real drop rates. Adventurer’s Diary only reads from it."] = "I mob ricevono il loro nome vero e i drop delle quest sono confrontati con le percentuali reali. Adventurer’s Diary si limita a leggere da lì.",
     ["Found, but this version isn't supported."] = "Trovato, ma questa versione non è supportata.",
     ["Deathlog installed"] = "Deathlog installato",
     ["Adds permadeath notes in Hardcore. Not available until Hardcore is released."] = "Aggiunge note di morte permanente in Hardcore. Non disponibile finché Hardcore non esce.",
@@ -110,14 +108,14 @@ ns.Locale.Add("itIT", {
     ["When a new major version such as 3.0 is installed, the book points you to what changed. Applies to every character."] = "Quando viene installata una nuova versione maggiore, come la 3.0, il libro ti indica che cosa è cambiato. Vale per tutti i personaggi.",
     ["Interface"] = "Interfaccia",
     -- UI/Settings/Sections/Memory.lua
-    ["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB on disk."] = "%1$d nel diario, %2$s, %3$s, %4$s e %5$s.  Circa %6$d KB su disco.",
+    ["%1$d in the diary, %2$s, %3$s, %4$s and %5$s.  About %6$d KB before compression."] = "%1$d nel diario, %2$s, %3$s, %4$s e %5$s.  Circa %6$d KB prima della compressione.",
     ["%d character known|%d characters known##plural"] = "%d personaggio noto|%d personaggi noti",
     ["%d session|%d sessions##plural"] = "%d sessione|%d sessioni",
     ["%d interaction|%d interactions##plural"] = "%d interazione|%d interazioni",
     ["%d sighting|%d sightings##plural"] = "%d avvistamento|%d avvistamenti",
-    ["Over %d MB: a lot to read at every login and /reload. Your diary keeps its history for good, so lowering the maximum chat lines (Recording) or deleting sightings is what brings it down."] = "Oltre %d MB: è molto da leggere a ogni login e /reload. Il tuo diario conserva la sua storia per sempre, quindi ciò che la riduce è abbassare il massimo di righe di chat (Registrazione) o eliminare gli avvistamenti.",
-    ["The shared diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."] = "Il diario condiviso è conservato solo su questo computer, in %s. Non viene inviato nulla ad altri giocatori né a nessun server.",
-    ["This character's diary is stored only on this computer, in %s. Nothing is sent to other players or to any server."] = "Il diario di questo personaggio è conservato solo su questo computer, in %s. Non viene inviato nulla ad altri giocatori né a nessun server.",
+    ["Over %d MB before compression. Large diaries can take longer to load. To make yours smaller, lower the maximum chat lines in Recording or delete sightings you no longer need."] = "Oltre %d MB prima della compressione. I diari grandi possono richiedere più tempo per caricarsi. Per ridurre le dimensioni del tuo, abbassa il limite di righe di chat in Registrazione o elimina gli avvistamenti che non ti servono più.",
+    ["The shared diary is stored on this computer, in %s."] = "Il diario condiviso è conservato solo su questo computer, in %s.",
+    ["This character's diary is stored on this computer, in %s."] = "Il diario di questo personaggio è conservato solo su questo computer, in %s.",
     ["Delete the shared diary?\n\nEvery diary entry, note, session and interaction your characters wrote in it goes, and every character's road in it. Your settings, and any diary a character keeps of its own, are kept. This cannot be undone."] = "Eliminare il diario condiviso?\n\nSpariscono tutte le voci, note, sessioni e interazioni che i tuoi personaggi vi hanno scritto, e la strada di ogni personaggio. Le tue impostazioni, e gli eventuali diari propri dei personaggi, restano. L’operazione non si può annullare.",
     ["Delete this character's diary?\n\nEvery diary entry, note, session and interaction it recorded goes, and its road. Your settings, and your other characters' diaries, are kept. This cannot be undone."] = "Eliminare il diario di questo personaggio?\n\nSpariscono tutte le voci, note, sessioni e interazioni che ha registrato, e la sua strada. Le tue impostazioni e i diari degli altri tuoi personaggi restano. L’operazione non si può annullare.",
     ["Share one diary between all your characters?\n\nThe interface reloads, and every character then uses the shared diary (empty if they never shared one). Nothing is copied or deleted: each character's own diary stays as it is, for if you switch back."] = "Condividere un solo diario tra tutti i tuoi personaggi?\n\nL’interfaccia si ricarica e ogni personaggio passa a usare il diario condiviso (vuoto se non ne hanno mai condiviso uno). Non viene copiato né eliminato nulla: il diario proprio di ogni personaggio resta com’è, nel caso tu torni indietro.",

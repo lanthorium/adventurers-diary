@@ -214,7 +214,7 @@ end
 
 -- A font string in `path` at `size`, coloured.
 local function Font(fs, path, size, colour)
-    fs:SetFont(path, size, "")
+    fs:SetFontObject(Style.FontAt(path, size))
     if colour then fs:SetTextColor(colour[1], colour[2], colour[3], colour[4] or 1) end
     return fs
 end
@@ -353,28 +353,11 @@ end
 local ELLIPSIS = "\226\128\166"
 local function Wrap(run, words, path, size, width, most)
     local m = run.measure
-    m:SetFont(path, size, "")
-    local function W(s)
-        m:SetText(s)
-        m:SetSize(0, 0)
-        return Surface.Width(m)
-    end
-    local lines, cur = {}, ""
-    for word in tostring(words or ""):gmatch("%S+") do
-        local next = cur == "" and word or (cur .. " " .. word)
-        if cur ~= "" and W(next) > width then
-            lines[#lines + 1] = cur
-            cur = word
-        else
-            cur = next
-        end
-    end
-    if cur ~= "" then lines[#lines + 1] = cur end
+    m:SetFontObject(Style.FontAt(path, size))
+    local lines = Style.WrapLines(m, tostring(words or ""), width)
     if #lines > most then
-        local last = table.concat(lines, " ", most)
-        while #last > 1 and W(last .. ELLIPSIS) > width do last = last:sub(1, -2) end
-        for i = #lines, most, -1 do lines[i] = nil end
-        lines[most] = last:gsub("%s+$", "") .. ELLIPSIS
+        lines[most] = Style.FitText(m, lines[most], width, ELLIPSIS)
+        for i = #lines, most + 1, -1 do lines[i] = nil end
     end
     if #lines == 0 then lines[1] = "" end
     return lines
@@ -382,7 +365,7 @@ end
 
 local function Measure(run, words, path, size)
     local m = run.measure
-    m:SetFont(path, size, "")
+    m:SetFontObject(Style.FontAt(path, size))
     m:SetText(words)
     m:SetSize(0, 0)
     return Surface.Width(m)
@@ -515,7 +498,7 @@ local function StripWords(s, b, words, size, under)
     for i = pieces + 1, #(p.under or {}) do p.under[i]:Hide() end
 end
 
--- The fallen note: a cross and the tally, "we fell n times", then everyone
+-- The fallen note: a cross and the party death tally, then everyone
 -- named; or "Nobody fell.".
 local function FallenNote(run, visit)
     local F, L = RUN.fallen, LOOK
@@ -596,7 +579,7 @@ end
 -- middle at y, with the house link's hairline under it (Style.Link's look on
 -- the page's own pieces, as the hit boxes take the mouse here). Darker under
 -- the mouse. Returns its width.
-local function LinkWord(run, words, size, cx, y, onEnter, onClick)
+local function LinkWord(run, words, size, cx, y, onEnter, onClick, maxWidth)
     local fs = Next(run, "sigLink", function() return Style.Text(run.board, FONT.pencilSmall) end)
     Font(fs, Style.FRIZ, size, Style.GRAPHITE)
     fs:SetText(words)
@@ -605,6 +588,11 @@ local function LinkWord(run, words, size, cx, y, onEnter, onClick)
     fs:ClearAllPoints()
     fs:SetPoint("CENTER", run.board, "TOPLEFT", cx, -y)
     local w = Measure(run, words, Style.FRIZ, size)
+    if maxWidth and w > maxWidth then
+        w = maxWidth
+        fs:SetWordWrap(false)
+        fs:SetWidth(w)
+    end
     local G, I = Style.GRAPHITE, Style.INK_STRONG
     local line = Stroke(run, cx - w / 2, y + size / 2 + 1, cx + w / 2, y + size / 2 + 1, 1, G, Style.HAIRLINE)
     local hit = Hit(run, { x = cx - w / 2 - 2, y = y - size / 2 - 2, w = w + 4, h = size + 5 }, function(self)
@@ -635,7 +623,8 @@ local function Signatures(run, visit, deaths)
     local people, nameless = ns.DungeonRun.Party(visit, ns.Diary.IsDiary)
     local total = #people + nameless
     run.unnamed = nil
-    local input = { open = deaths == 0, addW = Measure(run, Text.RUN.add, Style.FRIZ, L.words.add),
+    local earlier, names = ns.Instances.EarlierParty(visit)
+    local input = { open = deaths == 0, earlier = earlier ~= nil, addW = Measure(run, Text.RUN.add, Style.FRIZ, L.words.add),
         moreW = Measure(run, Text.RunOthers(total), Style.FRIZ, L.words.others), people = {} }
     for i, p in ipairs(people) do
         p.name = p.first or NameOf(visit, p.guid)
@@ -678,7 +667,7 @@ local function Signatures(run, visit, deaths)
             end or nil)
             sig.pad = { kind = "sig", key = "sig:" .. tostring(guid), words = fs, kept = p.kept and true or nil }
             if not p.kept then
-                local below = laid.roster and R.add or S.add
+                local below = laid.roster and R.add or (earlier and S.add - 2 or S.add)
                 local add = LinkWord(run, Text.RUN.add, L.words.add, at.x + at.w / 2, at.y + below, nil, function()
                     AddMember(visit, guid)
                 end)
@@ -720,6 +709,23 @@ local function Signatures(run, visit, deaths)
         end)
         more.others = true
         more.pad.kind, more.pad.key = "others", "others"
+    end
+    if earlier then
+        local words, compact = Text.EarlierParty(names, earlier, visit)
+        local width = S.stop - S.x
+        -- Prefer the whole sentence. Long dungeon names and translations
+        -- keep their full wording in the tooltip, also read on pad focus.
+        local label = words
+        if compact and Measure(run, words, Style.FRIZ, 12) > width then
+            label = compact
+        end
+        local link = LinkWord(run, label, 12, (S.x + S.stop) / 2, 525, function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(words, 1, 1, 1, 1, true)
+            GameTooltip:AddLine(Text.RUN.earlier)
+            GameTooltip:Show()
+        end, function() YourDiary.FollowPartyRun(earlier.id) end, width)
+        link.pad.kind, link.pad.key = "earlier", "earlier"
     end
 end
 
@@ -943,6 +949,10 @@ function YourDiary.DrawRun(e, visit)
 
     -- Everyone on the run: a signature opens its page, "+ Add" keeps a name.
     Signatures(run, visit, deaths)
+    if page.runTrail then
+        local back = LinkWord(run, Text.RUN.back, 12, 233, 18, nil, YourDiary.ReturnPartyRun, RUN.sig.stop - RUN.sig.x)
+        back.pad.kind, back.pad.key = "returnRun", "returnRun"
+    end
 
     Finish(run)
     run.keepsakes = keep

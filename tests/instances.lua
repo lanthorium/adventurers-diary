@@ -58,3 +58,18 @@ Instances.New({ name = "Ragefire Chasm", startedAt = 400, members = {} })
 Eq(ns.db.meta.nextVisitId, 4, "a removed id was given out again")
 ns.ForgetEverywhere(nil)
 Eq(next(ns.db.instances), nil, "forgetting everyone left visits")
+
+Section("a late killer update keeps the closed visit's earlier evidence")
+local at = mock.now
+local visit = Instances.Enter({ instanceID = 43, name = "Wailing Caverns", instanceType = "party" }, at)
+local death = assert(Instances.Death(ns.ownGUID, nil, at + 60))
+Instances.Close(at + 120)
+local ref, owner = ns.History.Ref(visit, "visits"), ns.ownGUID
+local earlier = assert(ns.HistoryRevisions.Current(owner))
+Check(not ns.History.ResolveAt(owner, ref, earlier).record.deathLog[1].killer, "earlier knowledge lacks the new attribution")
+mock.now = at + 180
+Instances.SetKiller(death, { name = "A Druid of the Fang", npcID = 3840 })
+local later = assert(ns.HistoryRevisions.Current(owner))
+Check(later ~= earlier, "the closed visit updates before any live history query")
+Eq(ns.History.ResolveAt(owner, ref, later).record.deathLog[1].killer.npcID, 3840, "the exact visit has the new attribution")
+Eq(ns.History.ResolveAt(owner, ref, earlier).record.deathLog[1].killer, nil, "the archived original remains detached")

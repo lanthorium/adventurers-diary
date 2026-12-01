@@ -80,7 +80,7 @@ end
 -- the latest (pruning runs at login), so it is a day to say "until", not a
 -- time. Nil without a record.
 function Glimpse.Until(guid)
-    local record = ns.db.characters[guid]
+    local record = ns.history.characters[guid]
     if not record then return nil end
     return Latest(guid, record) + ns.BufferDays() * ns.DAY
 end
@@ -100,7 +100,7 @@ end
 function Glimpse.Of(guid, now)
     guid = ns.SafeGUID(guid)
     if not guid or ns.Diary.Get(guid) then return nil end
-    local record = ns.db.characters[guid]
+    local record = ns.history.characters[guid]
     if not record or record.isSelf or ns.OwnCharacters()[guid] then return nil end
     now = now or ns.Now()
 
@@ -110,7 +110,7 @@ function Glimpse.Of(guid, now)
 
     -- The hinge, through the plate's own reader (they are not in the
     -- diary, so it is a row or nothing); then what came after it.
-    local ctx = { diary = ns.db.diary, interactions = ns.db.interactions, characters = ns.db.characters }
+    local ctx = { diary = ns.history.diary, interactions = ns.history.interactions, characters = ns.history.characters }
     local hinge, _, how = ns.JourneyRecap.Hinge(guid, ctx)
     if how == "row" then g.hinge = hinge end
     if not g.hinge then

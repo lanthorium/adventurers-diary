@@ -113,3 +113,50 @@ Eq(ns.People.Stats(A.guid).seconds, seconds + 30, "time together not in the inde
 -- Forgetting someone drops them from the index.
 ns.Characters.Forget(A.guid)
 Eq(Names(ns.People.Query({})), "", "a forgotten entry is still indexed")
+
+Section("finding people by a remembered encounter")
+local function Search(text)
+    return ns.People.Query({ search = text })
+end
+ns.Characters.Observe(A.guid, { first = "Bram", class = "PRIEST" })
+ns.Diary.Add(A.guid, { source = "test" })
+ns.Characters.Observe(B.guid, { first = "Norwood", class = "DRUID" })
+local now = ns.Now()
+local gift = ns.Interactions.Add(B.guid, "trade", {
+    time = now - 120, where = { zone = "Westfall" }, context = { received = {
+        { link = "|cff112233|Hitem:9001:0|h[Lesser Healing Potion]|h|r", count = 3 },
+        { link = "Linen Cloth", count = 5 } } } })
+local sent = ns.Interactions.Add(B.guid, "trade", { time = now - 60, where = { zone = "Redridge" },
+    context = { given = { { link = "Iron Ore", count = 2 } } } })
+local run = ns.Instances.New({ startedAt = now - 40, endedAt = now - 20, name = "The Deadmines",
+    members = { { guid = A.guid, class = "PRIEST" }, { guid = B.guid, class = "DRUID" },
+        { guid = ns.ownGUID, class = "PRIEST" } } })
+
+local result = Search("  HeALing   Potion  ")
+Eq(#result, 1, "one person behind the item")
+Eq(result[1].guid, B.guid, "the stranger who gave the potion")
+Eq(result[1].entry, nil, "search inked the stranger")
+Eq(result[1].match.row, gift, "search lost the exact earlier exchange")
+Check(result[1].match.text:find("Gave you 3", 1, true) and result[1].match.text:find("Lesser Healing Potion", 1, true)
+    and result[1].match.text:find("Westfall", 1, true), "reason must name the direction, quantity, item and place")
+Eq(Search("Iron Ore")[1].match.row, sent, "outgoing trade not found")
+Check(Search("Iron Ore")[1].match.text:find("You gave them", 1, true), "outgoing trade direction reversed")
+Eq(#Search("healing redridge"), 0, "words from two trades were combined")
+Eq(#Search("healing linen"), 0, "words from two different items were combined")
+Eq(#Search("9001"), 0, "matched hidden link metadata")
+Eq(#Search("priest deadmines"), 1, "dungeon and class failed to narrow the roster")
+Eq(Search("Deadmines priest")[1].match.visit, run, "wrong dungeon run")
+Eq(Search("Deadmines druid")[1].guid, B.guid, "pencilled party member missing")
+Eq(Search("Norwood ore")[1].match.row, sent, "name and item did not combine")
+Eq(#ns.People.Query({ search = "ore", tag = "friend" }), 0, "stranger passed a diary-only filter")
+Eq(ns.People.Query({ search = "potion", zone = "Redridge" })[1].match.row, gift, "their other meeting zone hid the matching trade")
+Eq(Names(Search("   ")), "Bram", "blank query exposed strangers")
+Eq(ns.People.Stats(A.guid).match, nil, "search reason leaked into the normal profile")
+ns.Diary.AddTag(A.guid, "Deadmines")
+Eq(Search("Deadmines priest")[1].match.visit, run, "a tag hid the matching meeting")
+Eq(Search("Bram")[1].match.kind, "profile", "a plain name opened an arbitrary encounter")
+Check(ns.People.HasPencilled(), "search unavailable for someone still pencilled in")
+ns.Interactions.Remove(B.guid, gift)
+Eq(#Search("potion"), 0, "removed trade stayed searchable")
+ns.Characters.Forget(B.guid)
+Eq(#Search("Norwood Deadmines"), 0, "run resurrected a forgotten stranger")

@@ -1,0 +1,625 @@
+-- Earlier pages and subject histories share the same book inset. Every
+-- action resolves the current owner and source before opening or copying.
+local _, ns = ...
+local UI, Style, L, Fmt = ns.UI, ns.Style, ns.L, ns.Fmt
+local Diary, Format, Pad = UI.YourDiary, UI.Format, UI.Pad
+local ItemLinks = UI.JourneyText.ItemLinks
+local Font = Style.FONT
+local History = {}
+Diary.MemoryHistory = History
+
+local WIDTH, INSET, LIST_HEIGHT = 356, 22, 226
+local ROW, LIMIT = 24, 8
+local SHEET_TOP, HEADER_TOP, RULE_GAP, LIST_GAP, FOOTER = 66, 16, 8, 7, 38
+local CONTENT = WIDTH - 2 * INSET
+local TEXT_WIDTH = CONTENT - UI.SCROLLBAR_WIDTH - 4
+local view, state, copy
+local COPY = "SOCIAL_DIARY_COPY_SUBJECT"
+
+local function ClearCopy()
+    local opened = copy
+    copy = nil
+    if opened then opened.box:SetText("") end
+    if StaticPopup_Hide then StaticPopup_Hide(COPY) end
+end
+
+StaticPopupDialogs[COPY] = {
+    text = L["Copy this history"],
+    button1 = L["Close"],
+    hasEditBox = true,
+    maxLetters = 0,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    OnShow = function(self) Pad.Aside(self, true) end,
+    OnHide = function(self)
+        if copy and copy.dialog == self then copy = nil end
+        local box = self.EditBox or self.editBox
+        if box then box:SetText(""); box:SetMultiLine(false) end
+        Pad.Aside(self, nil)
+    end,
+}
+
+local function Close()
+    if not state then return false end
+    state = nil
+    ClearCopy()
+    view:Hide()
+    view.heading:SetText("")
+    view.rows:SetData({}, false)
+    for _, row in ipairs(view.rows.rows) do
+        row.date:SetText("")
+        row.words:SetText("")
+    end
+    Pad.Refresh()
+    return true
+end
+
+local function Back()
+    if ItemLinks.ClosePad() then return true end
+    if state and state.back then return state.back() end
+    return Close()
+end
+
+local function Current()
+    if state and state.book == ns.db and state.owner == ns.ownGUID and state.generation == ns.wipeGeneration
+        and UI.JournalShowing("journey") then
+        return state.resolve()
+    end
+end
+
+local function RestoreRow(key, position)
+    view.rows:SetPosition(position or 0)
+    local scope = Pad.Input.Active() and Pad.Scope("memoryHistory")
+    if scope and scope.focus then scope.focus:Focus(key, "pages") end
+end
+
+local function Follow(key)
+    local data = Current()
+    if not data then History.Refresh(); return end
+    for _, row in ipairs(History.Rows(data)) do
+        if row.key == key then
+            if row.action then return row.action() end
+            if not row.open then return end
+            local resolve, beforeOpen = state.resolve, state.beforeOpen
+            local back, position, questExpanded = state.back, view.rows.pos, state.questExpanded
+            Close()
+            if beforeOpen then beforeOpen() end
+            local label = (data.subject or data.index) and L["Back to history"] or L["Back to earlier pages"]
+            local function Resume()
+                if History.Open(resolve, beforeOpen, back, questExpanded) then RestoreRow(key, position) end
+            end
+            local opened = Diary.FollowOutingLink(row.open, label, Resume)
+            if opened == false then
+                Resume()
+                ns.Print(L["This diary entry is no longer available."])
+            end
+            return
+        end
+    end
+    History.Refresh()
+    ns.Print(L["This diary entry is no longer available."])
+end
+
+local function Words(parent, font, width)
+    local text = Style.Text(parent, font)
+    text:SetWidth(width)
+    text:SetWordWrap(true)
+    return text
+end
+
+local function MakeRow(list)
+    local row = Style.GroupedRow(list, function(button)
+        button.date = Words(button, Font.heading, TEXT_WIDTH)
+        button.date:SetPoint("TOPLEFT", 0, -5)
+        button.words = Words(button, Font.reading, TEXT_WIDTH)
+        return { button.date, button.words }
+    end)
+    -- The same fine underline as the book's links, on the existing row
+    -- hit area so it keeps one mouse and controller target.
+    row.underline = row:CreateTexture(nil, "ARTWORK")
+    row.underline:SetPoint("TOPLEFT", row.words, "BOTTOMLEFT", 0, -1)
+    row.underline:SetHeight(1)
+    row.underline:SetColorTexture(Style.INK[1], Style.INK[2], Style.INK[3], Style.HAIRLINE)
+    row:SetScript("OnClick", function(self)
+        if self.item and not self.item.readOnly then Follow(self.item.key) end
+    end)
+    if row.SetHyperlinksEnabled then row:SetHyperlinksEnabled(true) end
+    local function ShowItem(self, link)
+        if type(link) ~= "string" then return end
+        for _, item in ipairs(self.item and self.item.itemLinks or {}) do
+            if link == "sditem:" .. item.payload then return ItemLinks.Show(self, item) end
+        end
+    end
+    row:SetScript("OnHyperlinkEnter", ShowItem)
+    row:SetScript("OnHyperlinkClick", ShowItem)
+    row:SetScript("OnHyperlinkLeave", ItemLinks.Hide)
+    row:HookScript("OnLeave", ItemLinks.Hide)
+    row:HookScript("OnHide", ItemLinks.Hide)
+    return row
+end
+
+local function RowText(row, item)
+    row:SetHeading(item)
+    if item.readOnly then row.highlight:SetAlpha(0) end
+    row.selected:Hide()
+    row.date:SetText(item.date)
+    row.date:SetShown(item.date ~= "")
+    row.words:ClearAllPoints()
+    if item.date ~= "" then row.words:SetPoint("TOPLEFT", row.date, "BOTTOMLEFT", 0, -3)
+    else row.words:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -4) end
+    row.words:SetFontObject(item.font)
+    if row.itemWords ~= item.linked then ItemLinks.Hide(row) end
+    row.itemWords = item.linked
+    row.words:SetText(item.linked or item.words)
+    if item.tool then row.underline:SetWidth(math.min(TEXT_WIDTH, row.words:GetStringWidth())) end
+    row.underline:SetShown(item.tool == true)
+end
+
+local function Build(journal)
+    local book = UI.Journal.CONTENT
+    local sheet, paper = UI.LooseSheet(journal.book, WIDTH, 270,
+        { glued = true, straight = true, quiet = true, level = 82, paper = Style.PAPER })
+    local surface = sheet.sheet
+    sheet.paper = paper
+    sheet.rubric = Words(surface, Font.headingRubric, CONTENT)
+    sheet.rubric:SetPoint("TOPLEFT", INSET, -HEADER_TOP)
+    sheet.heading = Words(surface, Font.readingTitle, CONTENT)
+    sheet.heading:Show()
+    local rule = Style.Rule(surface, CONTENT)
+    rule:SetPoint("TOPLEFT", sheet.heading, "BOTTOMLEFT", 0, -RULE_GAP)
+    sheet.dateMeasure = Words(surface, Font.heading, TEXT_WIDTH)
+    sheet.wordsMeasure = Words(surface, Font.reading, TEXT_WIDTH)
+    sheet.dateMeasure:Hide()
+    sheet.wordsMeasure:Hide()
+    sheet.rows = UI.Journal.List(surface, ROW, math.ceil(LIST_HEIGHT / ROW) + 1, MakeRow, RowText,
+        CONTENT, "TOPLEFT", rule, "BOTTOMLEFT", 0, -LIST_GAP)
+    sheet.rows:SetSmooth(LIST_HEIGHT)
+    sheet.rows:Show()
+    sheet.back = Style.Link(surface, Font.strong, Back)
+    sheet.back:SetHeight(24)
+    sheet.back:SetPoint("BOTTOMLEFT", INSET, 7)
+    sheet.back:SetText(L["Close"])
+    sheet.back:Show()
+    sheet:EnableMouse(true)
+    sheet:SetScript("OnMouseDown", function(_, button) if button == "LeftButton" then Close() end end)
+    sheet.left = book.RIGHT_X + (book.RIGHT_W - WIDTH) / 2
+    sheet:Hide()
+    return sheet
+end
+
+local function AddRow(rows, source, day, words, font, key, minimumWordsHeight)
+    view.dateMeasure:SetText(day)
+    view.wordsMeasure:SetFontObject(font)
+    view.wordsMeasure:SetText(words)
+    local headingHeight = day ~= "" and view.dateMeasure:GetStringHeight() + 4 or 0
+    local height = headingHeight + math.max(view.wordsMeasure:GetStringHeight(), minimumWordsHeight or 0) + 9
+    rows[#rows + 1] = { key = key or source.key, date = day, words = words, linked = source.linked,
+        itemLinks = source.itemLinks, open = source.open, readOnly = source.readOnly,
+        tool = source.tool, font = font, height = math.max(ROW, math.ceil(height)) }
+end
+
+-- Controller reading moves a row at a time. Keep every piece of a long
+-- description within the same viewport used by the existing scroll list.
+local function AddQuestText(rows, source, day, words, font)
+    view.wordsMeasure:SetFontObject(font)
+    view.wordsMeasure:SetText("Ag")
+    local lineHeight = math.ceil(view.wordsMeasure:GetStringHeight())
+    local limit = math.max(1, math.floor((LIST_HEIGHT - ROW) / (lineHeight + 4)))
+    local lines = Style.WrapLines(view.wordsMeasure, words, TEXT_WIDTH)
+    for i = 1, #lines, limit do
+        local last = math.min(i + limit - 1, #lines)
+        local key = i == 1 and source.key or (source.key .. ":" .. i)
+        AddRow(rows, source, i == 1 and day or "", table.concat(lines, "\n", i, last), font, key, (last - i + 1) * lineHeight)
+    end
+end
+
+local function Draw(data, keep)
+    view.heading:SetText(data.name:gsub("|", "||"))
+    local rubric = data.subject and L["History"] or data.index and "" or L["Earlier pages"]
+    view.rubric:SetText(Style.Upper(rubric))
+    view.rubric:SetShown(rubric ~= "")
+    local titleTop = HEADER_TOP + (rubric ~= "" and view.rubric:GetStringHeight() + 4 or 0)
+    view.heading:ClearAllPoints()
+    view.heading:SetPoint("TOPLEFT", view.sheet, "TOPLEFT", INSET, -titleTop)
+    view.back:SetText(state.back and L["Back"] or L["Close"])
+    local rows, now, previousDay = {}, ns.Now(), nil
+    local reading = not data.index and Style.FontVariant(Font.reading, ns.Setting("largeStoryText") and 18 or 16) or Font.body
+    local sourceRows = History.Rows(data)
+    local first = (data.subject or data.index) and 1 or math.max(1, #sourceRows - LIMIT + 1)
+    for i = first, #sourceRows do
+        local source = sourceRows[i]
+        local dated = source.at and date("%Y-%m-%d", source.at)
+        local day = source.section or (dated and dated ~= previousDay and Format.DayMonth(source.at, now)) or ""
+        previousDay = not source.section and dated or nil
+        local words = source.words:gsub("|", "||")
+        local font = source.tool and Font.strong or reading
+        if source.readOnly then AddQuestText(rows, source, day, words, font)
+        else AddRow(rows, source, day, words, font) end
+    end
+    local contentHeight = 0
+    for _, row in ipairs(rows) do contentHeight = contentHeight + row.height end
+    local viewport = math.min(LIST_HEIGHT, math.max(ROW, contentHeight))
+    view.rows:SetSmooth(viewport)
+    view.rows:SetData(rows, keep)
+    local height = math.ceil(titleTop + view.heading:GetStringHeight() + RULE_GAP + 1 + LIST_GAP + viewport + FOOTER)
+    view.paper.Mount(view.left, SHEET_TOP, WIDTH, height)
+    view.paper.Lay()
+end
+
+function History.Open(resolve, beforeOpen, back, questExpanded)
+    if not UI.JournalShowing("journey") then return false end
+    local data = resolve()
+    if not (data and data.name and (#data.rows > 0 or data.subject or data.index)) then return false end
+    local journal = UI.JournalFrame()
+    view = view or Build(journal)
+    GameTooltip:Hide()
+    if copy then ClearCopy() end
+    state = { resolve = resolve, beforeOpen = beforeOpen, back = back, questExpanded = questExpanded,
+        questID = data.subject and data.subject.kind == "quest" and data.subject.id or nil,
+        owner = ns.ownGUID, book = ns.db, generation = ns.wipeGeneration }
+    Draw(data)
+    view:Show()
+    Pad.Refresh()
+    return true
+end
+
+function History.Refresh()
+    if not state then return end
+    local data = Current()
+    if not (data and data.name and (#data.rows > 0 or data.subject or data.index)) then Close(); return end
+    if copy and copy.text ~= Diary.SubjectHistory.Copy(data) then ClearCopy() end
+    Draw(data, true)
+    Pad.Refresh()
+end
+
+function History.View() return state and view end
+
+local function SubjectOwner()
+    return Diary.page and Diary.page.ctx and Diary.page.ctx.me or ns.ownGUID
+end
+
+local function OpenKeptOuting(page, day, saved)
+    if saved.entryRef and Diary.OpenOutingDestination({ outingRef = saved.entryRef }) then return true end
+    -- When the original chapter is gone, the dated page still holds the excerpt.
+    local entry = page.recap.dates[day]
+    if not entry then return false end
+    Diary.OpenLevel(entry.index)
+    local key = "outing:" .. ns.JournalMemories.OutingRowRef(saved.ref, saved.entryRef) .. ":heading"
+    for i, item in ipairs(page.items) do
+        if item.memoryKey == key then page.entries:Reveal(i); return true end
+    end
+    return false
+end
+
+local function KeptOuting(owner)
+    local page, memories = Diary.page, ns.JournalMemories
+    if not (page and page.daily and page.recap) then return end
+    local dates = memories.Dates(owner)
+    table.sort(dates, function(a, b) return a > b end)
+    for _, day in ipairs(dates) do
+        if page.recap.dates[day] then
+            local outings = memories.Outings(owner, day)
+            for i = #outings, 1, -1 do
+                local saved = outings[i]
+                if saved.kept then
+                    return { key = "kept-story", words = L["Read a kept outing"],
+                        open = function() return OpenKeptOuting(page, day, saved) end }
+                end
+            end
+        end
+    end
+end
+
+function History.OpenIndex()
+    local owner = SubjectOwner()
+    return History.Open(function()
+        if SubjectOwner() == owner then
+            local data = Diary.SubjectHistory.Index(owner)
+            data.index = true
+            data.kept = KeptOuting(owner)
+            return data
+        end
+    end)
+end
+
+function History.OpenSubject(subject, cursor, back)
+    local owner = SubjectOwner()
+    return History.Open(function()
+        if SubjectOwner() ~= owner then return end
+        local data = Diary.SubjectHistory.Reading(owner, subject, cursor)
+        if not data and cursor then data = Diary.SubjectHistory.Reading(owner, subject) end
+        return data
+    end, nil, back)
+end
+
+function History.OpenMemoir()
+    return History.OpenSubject({ kind = "memoir", id = SubjectOwner() })
+end
+
+local function Copy()
+    local text = Diary.SubjectHistory.Copy(Current())
+    if not text then return end
+    local dialog = StaticPopup_Show(COPY)
+    local box = dialog and (dialog.EditBox or dialog.editBox)
+    if box then
+        copy = { box = box, dialog = dialog, text = text }
+        box:SetMultiLine(true)
+        box:SetText(text)
+        box:SetFocus()
+        box:HighlightText()
+    end
+end
+
+local function QuestDetails(rows, brief)
+    if not brief then return end
+    local expanded = state and state.questExpanded
+    rows[#rows + 1] = { key = "quest-details", tool = true, words = expanded and L["Hide quest details"] or L["Quest details"],
+        action = function()
+            state.questExpanded = not state.questExpanded
+            History.Refresh()
+        end }
+    if not expanded then return end
+    local heading = L["Objectives"]
+    if brief.summary then
+        rows[#rows + 1] = { key = "quest-details:summary", section = heading, words = brief.summary, readOnly = true }
+        heading = nil
+    end
+    for i, objective in ipairs(brief.objectives or {}) do
+        local words = objective.required and objective.required > 1
+            and Fmt(L["%1$s (%2$d required)"], objective.text, objective.required) or objective.text
+        rows[#rows + 1] = { key = "quest-details:objective:" .. i, section = heading, words = words, readOnly = true }
+        heading = nil
+    end
+    if brief.description then
+        rows[#rows + 1] = { key = "quest-details:description", section = L["Description"], words = brief.description, readOnly = true }
+    end
+end
+
+-- The view and Copy consume the same immutable written paragraphs. The
+-- supporting live memories remain available as links below the reading.
+function History.Rows(data)
+    if data.index then
+        local rows, previous = {}, nil
+        for _, row in ipairs(data.rows) do
+            local subject, key = row.subject, row.key
+            local group = row.section ~= previous and row.section or nil
+            if row.detail then group = group and ns.Fmt(L["%1$s, %2$s"], group, row.detail) or row.detail end
+            local words = row.memory and row.words .. "\n" .. row.memory or row.words
+            rows[#rows + 1] = { key = row.key, words = words, section = group,
+                action = function()
+                    local position = view.rows.pos
+                    History.OpenSubject(subject, nil, function()
+                        if not History.OpenIndex() then return false end
+                        RestoreRow(key, position)
+                        return true
+                    end)
+                end }
+            previous = row.section
+        end
+        if data.kept then table.insert(rows, 1, data.kept) end
+        if #rows == 0 then rows[1] = { key = "empty", words = L["No histories yet."] } end
+        return rows
+    end
+    if not data.subject then return data.rows end
+    local rows, shown = {}, {}
+    local resolve = ns.History.Resolver(data.owner)
+    local function Open(ref)
+        return function() return Diary.SubjectHistory.OpenSource(data.owner, ref, data.subject) end
+    end
+    if data.edition then
+        rows[#rows + 1] = { key = "copy", tool = true, words = L["Copy this history"], action = Copy }
+    end
+    if state and state.writing then
+        rows[#rows + 1] = { key = "write", words = L["Writing history…"] }
+    elseif data.writable then
+        local function Write()
+            local reading, current = Current(), state
+            if not (reading and reading.writable and current and not current.writing) then return end
+            current.writing = true
+            History.Refresh()
+            local function Active() return state == current end
+            local function Done(success)
+                if not Active() then return end
+                current.writing = nil
+                if not success then ns.Print(L["This history changed. Try writing it again."]) end
+                History.Refresh()
+            end
+            if not Diary.SubjectHistory.Write(reading.owner, reading.subject, Active, Done)
+                and current.writing then Done(false) end
+        end
+        local label = data.edition and L["Continue this history"] or L["Write this history"]
+        rows[#rows + 1] = { key = "write", tool = true, words = label, action = Write }
+    end
+    QuestDetails(rows, data.questBrief)
+    for _, line in ipairs(Diary.SubjectHistory.Lines(data)) do
+        local source = line.block and ItemLinks.FromBlock(data.owner, line.block, resolve)
+        local linked, items = ItemLinks.Render(line.words:gsub("|", "||"), source)
+        rows[#rows + 1] = { key = "reading:" .. line.key, section = line.section, words = line.words,
+            linked = linked, itemLinks = items, open = line.source and Open(line.source) or nil }
+        if line.source then shown[line.source] = true end
+    end
+    for _, row in ipairs(data.rows) do
+        if not shown[row.key] then
+            local source = not row.authored and row.source and resolve(row.source)
+            local linked, items
+            if source and not source.hidden then
+                linked, items = ItemLinks.Render(row.words:gsub("|", "||"), { [source.record] = true })
+            end
+            rows[#rows + 1] = { key = "memory:" .. row.key, at = row.at, words = row.words,
+                linked = linked, itemLinks = items, open = row.source and Open(row.source) or nil }
+        end
+    end
+    if data.cursor then
+        rows[#rows + 1] = { key = "more", tool = true, words = L["More memories"], action = function()
+            local back = state.back
+            return History.OpenSubject(data.subject, data.cursor, back)
+        end }
+    end
+    if #rows == 0 then rows[1] = { key = "empty", words = L["No memories here yet."] } end
+    return rows
+end
+
+local function Ordered(rows)
+    table.sort(rows, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end
+        return a.key < b.key
+    end)
+    return rows
+end
+
+local function At(key, at, words, mapID, subZone)
+    local destination = words and Diary.OutingDestination(at)
+    if not destination then return end
+    destination.mapID, destination.subZone = mapID, subZone
+    return { key = key, at = at, words = words, open = function() return Diary.OpenOutingDestination(destination) end }
+end
+
+function History.Person(guid, before)
+    local name = ns.Diary.IsDiary(guid) and ns.Characters.FullName(guid)
+    if not name then return end
+    local owner, rows, seen = ns.ownGUID, {}, {}
+    local function Keep(at, words)
+        if type(at) ~= "number" then return end
+        local entry, k = Diary.OutingAt(at)
+        if not entry then return end
+        local outing = entry.outings[k]
+        local ref = ns.JourneyDays.OutingRef(outing) or outing.from
+        if outing.from < before and not seen[ref] then
+            local link = At("person:" .. ref, at, words)
+            if link then rows[#rows + 1], seen[ref] = link, true end
+        end
+    end
+    local encounters = ns.Interactions.For(guid) or {}
+    for i = #encounters, 1, -1 do
+        local row = encounters[i]
+        local kind = row.me == owner and ns.Rows.PastEncounter(row)
+        if kind then
+            local words = kind.activity == "trade" and L["Traded together"] or kind.text(row, guid)
+            Keep(row.time, words)
+        end
+        if #rows >= LIMIT then return { name = name, rows = Ordered(rows) } end
+    end
+    for _, item in ipairs(ns.Timeline.For(guid)) do
+        local visit, match = item.visit, item.match
+        local session = item.session
+        local at, words
+        if visit and visit.me == owner and visit.name then
+            at, words = visit.startedAt, Fmt(L["Grouped in %s"], visit.name)
+        elseif match and match.me == owner and match.mapName then
+            if item.side == "with" then at, words = match.startedAt, Fmt(L["On the same side in %s"], match.mapName) end
+            if item.side == "against" then at, words = match.startedAt, Fmt(L["On opposing sides in %s"], match.mapName) end
+        elseif session and session.me == owner and item.participant then
+            local spans = ns.Sessions.NearStretches(session, item.participant)
+            if spans and spans[1] then at, words = spans[1][1], L["Spent time together"] end
+        end
+        Keep(at, words)
+        if #rows >= LIMIT then break end
+    end
+    return { name = name, rows = Ordered(rows) }
+end
+
+function History.Place(mapID, before, subZone)
+    local page = Diary.page
+    local map = ns.MapName(mapID)
+    local name = subZone or map
+    if not (name and page and page.daily and page.days) then return end
+    local rows, notes = {}, {}
+    local owner = page.ctx.me
+    for i = #page.days.entries, 1, -1 do
+        local entry = page.days.entries[i]
+        if entry.day < before then
+            for k = #entry.outings, 1, -1 do
+                local outing = entry.outings[k]
+                local dated = ns.JourneyDays.ChapterDate(entry, outing)
+                local at = ns.JourneyDays.PlaceAt(dated, mapID, subZone)
+                if at then
+                    local ref = ns.JourneyDays.OutingRef(outing) or outing.from
+                    local key = "place:" .. ref
+                    if dated.from ~= outing.from then key = key .. ":" .. entry.day end
+                    local link = At(key, at, Fmt(L["Visited %s."], name), mapID, subZone)
+                    if link then rows[#rows + 1] = link end
+                end
+            end
+            local memory = not subZone and ns.JournalMemories.Get(owner, entry.day, mapID)
+            if memory and (memory.note or memory.nextNote) then
+                local day = entry.day
+                local nextTime = not memory.note
+                notes[#notes + 1] = { key = "note:" .. day, at = day, words = nextTime and L["Note for next time"] or L["Your note"],
+                    open = function()
+                        local current = page.recap.dates[day]
+                        if not current then return false end
+                        Diary.OpenLevel(current.index)
+                        local key = tostring(mapID) .. (nextTime and ":next-note" or ":note")
+                        for row, item in ipairs(page.items) do
+                            if item.memoryKey == key then page.entries:Reveal(row); break end
+                        end
+                        return true
+                    end }
+            end
+            if #rows + #notes >= LIMIT then break end
+        end
+    end
+    for _, row in ipairs(notes) do rows[#rows + 1] = row end
+    return { name = name, rows = Ordered(rows) }
+end
+
+-- Item providers already know whether these endpoints refer to the same
+-- copy. The inset never joins item names or type IDs on its own.
+function History.Item(name, checkpoints)
+    local rows = {}
+    for _, point in ipairs(checkpoints) do
+        local link = At(point.key, point.at, point.words)
+        if link then rows[#rows + 1] = link end
+    end
+    return { name = name, rows = Ordered(rows) }
+end
+
+local function Reveal(item)
+    view.rows:Reveal(item.index)
+    local row = view.rows:RowOf(item.index)
+    ItemLinks.PadFocus(row)
+    item.frame, item.words = row, row and row.words
+end
+
+Pad.RegisterScope("memoryHistory", {
+    layer = 36,
+    host = function() return UI.Journal.journal end,
+    active = function() return state ~= nil end,
+    build = function(f)
+        f:Group("pages", { mode = "list", reveal = Reveal })
+        for i, item in ipairs(view.rows.data) do
+            local key = item.key
+            f:Add("pages", { key = key, index = i, readOnly = item.readOnly, press = function()
+                if item.readOnly then return end
+                if not item.itemLinks then return Follow(key) end
+                local actions = item.open and { { label = L["Read the source"], press = function() Follow(key) end } }
+                return ItemLinks.Choose(view.rows:RowOf(i), item.itemLinks, actions)
+            end })
+        end
+        f:Add("pages", { key = "close", frame = view.back, words = view.back.label })
+    end,
+    back = Back,
+    legend = function(scope)
+        local item = scope.focus and scope.focus:Current()
+        local back = state and state.back and L["Back"] or L["Close"]
+        if item and item.readOnly then return { { "PAD2", back } } end
+        local action = item and item.key == "close" and back or L["Open"]
+        return { { "PAD1", action, main = true }, { "PAD2", back } }
+    end,
+})
+
+ns.On("SD_JOURNAL_BUILT", function(_, journal) journal:HookScript("OnHide", Close) end)
+ns.On("SD_MEMORABLE_JOURNAL_TURNED", function(_, page) if page ~= "journey" then Close() end end)
+ns.On("SD_DIARY_CHANGED", History.Refresh)
+ns.On("SD_MEMORABLE_INVALIDATED", History.Refresh)
+ns.On("SD_QUEST_BRIEF_CHANGED", function(_, id)
+    if state and state.questID == id then History.Refresh() end
+end)
+ns.On("SD_DIARY_VIEW_INVALIDATED", function(_, owner)
+    if owner and owner ~= SubjectOwner() then return end
+    ClearCopy()
+    local current = state
+    if current then ns.After(0, function() if state == current then History.Refresh() end end) end
+end)
+ns.RegisterStore("copy subject history", ClearCopy)

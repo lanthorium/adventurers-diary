@@ -63,6 +63,8 @@
 --            a card of this kind now: a class's moments only on that class
 --            (asked at call time; offered where nil). It gates inserting only:
 --            a card already on the route is still edited, hidden and reset
+--   anchor   optional function(j, where) -> an observed { mapID, x, y, t }
+--            for a kind that can only be placed on recorded evidence
 -- and each field, for its row on the form (UI/Journey/CardSheet.lua): label;
 -- hint (optional: beside a number, under a text while it is empty); for a
 -- choice names (value → words). A choice is shown as a box per value, at most
@@ -89,6 +91,14 @@ Custom.Spec = SpecOf
 function Custom.Offered(kind)
     local spec = SpecOf(kind)
     return spec ~= nil and (spec.offer == nil or spec.offer() == true)
+end
+
+function Custom.Placeable(kind, where)
+    local spec = SpecOf(kind)
+    if not spec or not Custom.Offered(kind) then return false end
+    if not spec.anchor then return true end
+    local j = Journey.Mine()
+    return j ~= nil and where ~= nil and spec.anchor(j, where) ~= nil
 end
 
 --------------------------------------------------------------------------
@@ -133,8 +143,8 @@ end
 -- first.
 function Custom.Inserted(j, kind, a, b)
     local list = {}
-    for _, rec in ipairs(j and j.custom or {}) do
-        if rec.kind == kind and rec.t >= a and rec.t < b then
+    for _, rec in ipairs(Journey.List(j, "custom")) do
+        if type(rec) == "table" and rec.kind == kind and type(rec.t) == "number" and rec.t >= a and rec.t < b then
             local copy = Copy(rec)
             copy.customOf, copy.inserted = rec, true
             list[#list + 1] = copy
@@ -268,15 +278,22 @@ end
 -- (Journey.Mine rather than Kept: it is their writing, not capture, so it
 -- does not stop with "Keep my own route" off). `where` = { mapID, x, y, from,
 -- to }: the spot on a zone map, and the open page's time, which it stays
--- within. Returns the saved record, or nil where the kind cannot be or there
--- is no route.
-function Custom.Insert(kind, fields, where)
+-- within. A form may hold the anchor it resolved when it opened, so a road
+-- settling while the player writes cannot move their chosen spot.
+function Custom.Insert(kind, fields, where, anchor)
     local spec, j = SpecOf(kind), Journey.Mine()
     if not (spec and Custom.Offered(kind) and j and where and where.mapID and where.x and where.y and where.from
             and where.to) then
         return nil
     end
-    local t = Custom.TimeNear(j, where.mapID, where.x, where.y, where.from, where.to)
+    local t
+    if spec.anchor then
+        anchor = anchor or spec.anchor(j, where)
+        if not anchor or anchor.mapID ~= where.mapID or anchor.t < where.from or anchor.t >= where.to then return nil end
+        where, t = anchor, anchor.t
+    else
+        t = Custom.TimeNear(j, where.mapID, where.x, where.y, where.from, where.to)
+    end
     local rec = { kind = kind, t = t, mapID = where.mapID, x = where.x, y = where.y,
         level = ns.JourneyRecap.LevelAt(j, t) }
     for key, value in pairs(Cleaned(spec, spec.defaults or {})) do
@@ -287,6 +304,7 @@ function Custom.Insert(kind, fields, where)
     for key, value in pairs(values) do
         if value == false then rec[key] = nil else rec[key] = value end
     end
+    rec.diaryRecordID = Journey.NewID(j)
     j.custom = j.custom or {}
     local at = #j.custom + 1
     while at > 1 and j.custom[at - 1].t > t do at = at - 1 end
@@ -305,18 +323,20 @@ end
 -- Fields changed on a card of `kind`. An inserted card takes them outright. A
 -- detected one keeps them apart; a value back at what was detected is no
 -- change, and with no change left its `custom` goes, as Reset's would.
-function Custom.Edit(kind, rec, fields)
+function Custom.Edit(kind, rec, fields, confirm)
     local spec, j = SpecOf(kind), Journey.Mine()
     if not (spec and j and rec) then return false end
     local saved = Saved(rec)
     local values = Cleaned(spec, fields or {})
     Creature(j, spec, values)
     if Position(j, saved) then
+        if confirm then return false end
         for key, value in pairs(values) do
             if value == false then saved[key] = nil else saved[key] = value end
         end
     else
         local changes = saved.custom or {}
+        if confirm and not (spec.confirm and spec.confirm(j, saved, changes)) then return false end
         changes.hidden = nil
         for key, value in pairs(values) do
             local same = saved[key] == value or (value == false and saved[key] == nil)
@@ -334,6 +354,9 @@ function Custom.Move(rec, mapID, x, y)
     local j = Journey.Mine()
     if not (rec and mapID and x and y) then return false end
     local saved = Saved(rec)
+    -- An anchored note keeps its place on the road.
+    local spec = SpecOf(saved.kind)
+    if spec and spec.anchor then return false end
     if Position(j, saved) then
         saved.mapID, saved.x, saved.y = mapID, x, y
     else
@@ -384,8 +407,14 @@ function Custom.Remove(rec)
     local j = Journey.Mine()
     local at = rec and Position(j, Saved(rec))
     if not at then return false end
+    local id = Saved(rec).diaryRecordID
     table.remove(j.custom, at)
     Journey.Touch()
+    if ns.JourneyID(id) then
+        local ref = ("r:%.0f"):format(id)
+        ns.History.EraseRevision(ns.ownGUID, ref)
+        ns.PublishedBook.InvalidateSource(ns.ownGUID, ref)
+    end
     return true
 end
 

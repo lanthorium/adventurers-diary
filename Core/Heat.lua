@@ -32,14 +32,6 @@ local function Cell(x, y)
     return row * grid + col
 end
 
--- The centre of a cell, in the map's 0..1 coordinates.
-function Heat.CellXY(cell)
-    local grid = Heat.GRID
-    local row = math.floor(cell / grid)
-    local col = cell % grid
-    return (col + 0.5) / grid, (row + 0.5) / grid
-end
-
 function Heat.Add(record, where)
     if not (record and where and where.mapID and where.x and where.y) then return end
 
@@ -108,77 +100,18 @@ function Heat.Maps(guid)
     return list
 end
 
--- One map's cells, summed across the records: cells, highest count, total.
+-- One map's cells and total, summed across the records.
 function Heat.Cells(guid, mapID)
-    local cells, max, total = {}, 0, 0
+    local cells, total = {}, 0
     local records = Records(guid)
     for i = 1, #records do
         local map = records[i].heat and records[i].heat[mapID]
         if map then
             for cell, count in pairs(map) do
-                local sum = (cells[cell] or 0) + count
-                cells[cell] = sum
-                if sum > max then max = sum end
+                cells[cell] = (cells[cell] or 0) + count
                 total = total + count
             end
         end
     end
-    return cells, max, total
-end
-
--- How strongly each cell is drawn, normalised for how much heat the map
--- holds: { { cell, count, t, crowd }, ... }, strongest first.
---
--- `t` (0..1) is the cell's count blended with its neighbours' (SHADE.blend),
--- over the map's strongest blend, so where you lingered stands out from the
--- trail that led there. It is curved by the map's total: the square root
--- while there are a few sightings, so a single one still shows, easing to
--- straight by SHADE.full sightings, so on a busy map a passing sighting stays
--- a trace instead of joining a band of ink. `crowd` is how many marked cells
--- touch the cell, itself included (1..9), for the map to thin overlapping
--- marks by.
-local SHADE = { blend = { side = 0.5, corner = 0.25 }, few = 20, full = 200 }
-
--- The power a map's strengths (0..1 of its strongest) are raised to, for
--- `total` sightings on it: 0.5 up to SHADE.few, 1 from SHADE.full, eased
--- between them by the logarithm.
-function Heat.Power(total)
-    total = total or 0
-    if total <= SHADE.few then return 0.5 end
-    return 0.5 + 0.5 * math.min(1, math.log(total / SHADE.few) / math.log(SHADE.full / SHADE.few))
-end
-
-function Heat.Shade(cells, total)
-    local grid = Heat.GRID
-    local list, strongest = {}, 0
-    for cell, count in pairs(cells) do
-        local row, col = math.floor(cell / grid), cell % grid
-        local blend, crowd = count, 1
-        for dr = -1, 1 do
-            for dc = -1, 1 do
-                local r, c = row + dr, col + dc
-                if (dr ~= 0 or dc ~= 0) and r >= 0 and r < grid and c >= 0 and c < grid then
-                    local near = cells[r * grid + c]
-                    if near then
-                        blend = blend + near * ((dr == 0 or dc == 0) and SHADE.blend.side or SHADE.blend.corner)
-                        crowd = crowd + 1
-                    end
-                end
-            end
-        end
-        if blend > strongest then strongest = blend end
-        list[#list + 1] = { cell = cell, count = count, blend = blend, crowd = crowd }
-    end
-
-    local power = Heat.Power(total)
-    for i = 1, #list do
-        local entry = list[i]
-        entry.t = (entry.blend / strongest) ^ power
-        entry.blend = nil
-    end
-    table.sort(list, function(a, b)
-        if a.t ~= b.t then return a.t > b.t end
-        return a.cell < b.cell
-    end)
-    return list
+    return cells, total
 end

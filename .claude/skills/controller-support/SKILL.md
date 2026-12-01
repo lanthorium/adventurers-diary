@@ -91,7 +91,7 @@ Background, if you need more than this file:
      `Pad.Menu.Open(owner, generator)` (`UI/Pad/Menu.lua`) with the **same
      generator** the mouse's `MenuUtil.CreateContextMenu` gets, exposed from
      its file (`J.SortMenu`, `J.FilterMenu()`, `Style.ChoiceGenerator`):
-     the choices can never drift. Never `Pad.MenuAside()` and hope.
+     the choices can never drift.
    - **Nothing is added to a Blizzard menu while the Gamepad UI is on.**
      `Capture/Menus.lua` (`Menu.ModifyMenu` on the unit menus) returns
      before touching the menu when `Pad.Input.GamepadUI()` is true: the
@@ -112,7 +112,7 @@ Background, if you need more than this file:
 | `Focus.lua` | The focus model. Groups (`list` / `spatial`, `wrap`, jumps `left/right/up/down`, `reveal`), items, `Remember`, `EnterGroup`, `Focus(key)`, `Within`. |
 | `Look.lua` | The look. You never draw focus yourself: you describe the item (fields below) and `Look` does it. |
 | `Controls.lua` | `Pad.Controls.Find(root, skip)` and `.Add(f, group, found, opts)`: a form's or sheet's controls found rather than listed. |
-| `Catcher.lua` | `Pad.RegisterScope`, `Pad.Refresh`, `Pad.Top`, `Pad.Opened` / `Owns`, `Pad.Aside`, `Pad.RegisterJoin` / `JoinAside` / `LandAside`. (`Pad.MenuAside` is kept but unused: see rule 6.) |
+| `Catcher.lua` | `Pad.RegisterScope`, `Pad.Refresh`, `Pad.Top`, `Pad.Opened` / `Owns`, `Pad.Aside`, `Pad.RegisterJoin` / `JoinAside` / `LandAside`. |
 | `Menu.lua` | `Pad.Menu.Open(owner, generator)`, `.Close()`, `.IsOpen()`, `.Record(owner, generator)`: a MenuUtil generator laid on the diary's own slip, walked by the pad. |
 
 `Dev/Pad.lua`: `/sd pad` prints every signal and the last reason the pad

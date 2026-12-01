@@ -1,7 +1,7 @@
 -- A hunter's tames (Features/Classes/Hunter/): Tame Beast cast and the pet
 -- that came of it is a tame; the quest's rod beasts, Call Pet and Revive
--- Pet are not; tames within the hour are one; a rename is read at the next
--- summon; nobody but a hunter listens.
+-- Pet are not; tames within the hour are one; a rename requires an exact
+-- observed pet token; nobody but a hunter listens.
 
 local T = ...
 local mock, F = T.mock, T.F
@@ -68,7 +68,6 @@ mock.fire("PLAYER_ENTERING_WORLD")
 mock.RunTimers()
 Check(not ns._test.Hunter().listening, "a warrior listens")
 Check(not ns.IsRegistered("UNIT_PET"), "UNIT_PET registered for a warrior")
-Check(not ns.IsRegistered("UNIT_SPELLCAST_SENT"), "UNIT_SPELLCAST_SENT registered for a warrior")
 
 mock.SetUnit("player", HUNTER)
 ns.Fire("SD_WORLD_SETTLED")
@@ -136,17 +135,25 @@ Eq(#H.List(j), 1, "a summon was a tame")
 Eq(H.List(j)[1].n, 1, "a summon merged in")
 
 --------------------------------------------------------------------------
-Section("a rename, read at the next summon")
+Section("only a still-identical pet can name a recorded tame")
 
 Gone()
 mock.now = mock.now + 120
 Cast(883)
 Comes(Pet(BOAR, "Bristlemane", "Boar", 9))
-Eq(rec.name, "Bristlemane", "the name given")
+Eq(rec.name, nil, "a different pet token of the same species does not prove the name")
 Gone()
 Cast(883)
 Comes(Pet(BOAR, "Someone Else", "Boar", 9))
-Eq(rec.name, "Bristlemane", "a name, once read, is kept")
+Eq(rec.name, nil, "a second same-species pet token does not repair the uncertainty")
+Gone()
+Cast(883)
+Comes(bristle, "Bristlemane")
+Eq(rec.name, "Bristlemane", "a readable identical pet token names the observed tame")
+local ref = assert(ns.History.Ref(rec, "tames"))
+local _, checkpoint = ns.History.Version(ns.ownGUID, ref)
+local exact = assert(ns.History.ResolveAt(ns.ownGUID, ref, checkpoint))
+Eq(exact.record.name, "Bristlemane", "the exact correction reaches the production evidence archive")
 
 --------------------------------------------------------------------------
 Section("a tame cut short is nothing")
@@ -178,17 +185,37 @@ Eq(rec.n, 1, "another creature's pet merged in as a tame")
 Gone()
 ns._test.Hunter().reset()
 
+mock.SetUnit("target", Beast(CAT, "Savannah Prowler"))
+Cast(1515, "Savannah Prowler")
+mock.fire("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-3-1-1-1-1515-0000", 1515)
+Comes(Pet(CAT, "Cat", "Cat", 13))
+Eq(rec.n, 1, "the matching cast interruption rules out a tame even when the species matches")
+Gone()
+
+mock.SetUnit("target", F.Like(Beast(CAT, "Savannah Prowler"), { guid = mock.secret("restricted") }))
+Cast(1515, "Savannah Prowler")
+Comes(Pet(CAT, "Cat", "Cat", 13))
+Eq(rec.n, 1, "an unreadable target cannot establish which pet was tamed")
+Gone()
+
 --------------------------------------------------------------------------
 Section("tames within the hour are one, the one kept")
 
 mock.now = rec.t + 30 * 60
 mock.position = { x = 0.40, y = 0.70 }
-Tame(Beast(CAT, "Savannah Prowler"), Pet(CAT, "Cat", "Cat", 13))
+local _, beforeMerge = ns.History.Version(ns.ownGUID, ref)
+Tame(Beast(CAT, "Savannah Prowler"), Pet(CAT, "Prowler", "Cat", 13))
 Eq(#H.List(j), 1, "a tame within the hour was another")
 Eq(rec.n, 2, "the two counted")
 Eq(rec.beast, "Savannah Prowler", "the one kept")
 Eq(rec.family, "Cat", "its family")
-Eq(rec.name, nil, "the first pet's name went with it")
+Eq(rec.name, "Prowler", "only the new pet's proved name belongs to the merged tame")
+local mergedFact = assert(ns.History.ResolveAt(ns.ownGUID, ref, ns.HistoryRevisions.Current(ns.ownGUID)))
+Eq(mergedFact.record.npcID, CAT, "the capture commits the merged tame without waiting for a later reader")
+Eq(mergedFact.record.name, "Prowler", "the merged pet's known name reaches claim evidence")
+local earlierFact = assert(ns.History.ResolveAt(ns.ownGUID, ref, beforeMerge))
+Eq(earlierFact.record.npcID, BOAR, "the earlier version retains the original creature")
+Eq(earlierFact.record.name, "Bristlemane", "the previous knowledge retains the exact earlier name")
 Eq(rec.x, 0.40, "where the one kept was tamed")
 Eq(rec.display, nil, "the first beast's portrait went with it")
 for _ = 1, 3 do mock.RunTimers() end
@@ -208,26 +235,25 @@ mock.now = newest.t + H.NAMING + 60
 Cast(883)
 Comes(Pet(BOAR, "Tusk", "Boar", 9))
 Eq(newest.name, nil, "a name read a week on was taken")
-Eq(H.Named(j, CAT, "Whisker", "Cat", newest.t + 60), nil, "another creature's name was taken")
-Eq(H.Named(j, BOAR, "Boar", "Boar", newest.t + 60), nil, "the family's name was taken")
-Eq(H.Named(j, BOAR, "Tusk", "Boar", newest.t + 60), newest, "a name in time")
+Eq(H.Named(j, newest, CAT, "Whisker", "Cat", newest.t + 60), nil, "another creature's name was taken")
+Eq(H.Named(j, newest, BOAR, "Boar", "Boar", newest.t + 60), nil, "the family's name was taken")
+Eq(H.Named(j, newest, BOAR, "Tusk", "Boar", newest.t + 60), newest, "a name in time")
 Gone()
 
 --------------------------------------------------------------------------
-Section("the pet out at login is read for its name")
+Section("a login pet has no continuous identity proof")
 
 H.List(j)[2].name = nil
 mock.now = newest.t + 3600
 mock.SetUnit("pet", Pet(BOAR, "Tusk", "Boar", 9))
 ns._test.Hunter().reset()
--- The settle finds a hunter already listening: it reads nothing new. A
--- fresh login (off, then on) does.
+-- A fresh session sees this pet but has no proof that it was that tame.
 mock.SetUnit("player", WARRIOR)
 ns.Fire("SD_WORLD_SETTLED")
 mock.SetUnit("player", HUNTER)
 ns.Fire("SD_WORLD_SETTLED")
 mock.RunTimers()
-Eq(newest.name, "Tusk", "the pet out at the settle was not read")
+Eq(newest.name, nil, "the pet out at login cannot rename an earlier tame by species")
 Gone()
 
 --------------------------------------------------------------------------
@@ -246,7 +272,7 @@ Section("a warrior again hears nothing")
 mock.SetUnit("player", WARRIOR)
 ns.Fire("SD_WORLD_SETTLED")
 Check(not ns.IsRegistered("UNIT_PET"), "UNIT_PET still registered")
-Check(not ns.IsRegistered("UNIT_SPELLCAST_SENT"), "UNIT_SPELLCAST_SENT still registered")
+Check(not ns._test.Hunter().listening, "the hunter's cast listener is still active")
 
 --------------------------------------------------------------------------
 Section("/sd testdata: two tames on the made-up route, and never written to")

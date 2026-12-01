@@ -1,0 +1,157 @@
+-- The outing and its map describe what the character could observe. A
+-- creature found dead has no credited killer, and a bystander has no part
+-- in the duel's result. An announcement describes the words the character
+-- received, with a place only when the speaker was nearby.
+local _, ns = ...
+local WorldMoments, Text, L, Fmt = ns.WorldMoments, ns.UI.JourneyText, ns.L, ns.Fmt
+
+local function AnnouncementWords(rec)
+    if type(rec.title) ~= "string" or (rec.state ~= "began" and rec.state ~= "ended") then return end
+    local title = Text.Written(rec.title)
+    if title == "" then return end
+    local began = rec.state == "began"
+    if rec.source == "nearby" then
+        local label = Fmt(began and L["Opening announced for the %s"] or L["End announced for the %s"], title)
+        local speaker = Text.Written(rec.name)
+        if speaker ~= "" then
+            return Fmt(began and L["I was nearby when %1$s announced the start of the %2$s."]
+                or L["I was nearby when %1$s announced the end of the %2$s."], speaker, title), label
+        end
+        return Fmt(began and L["I was nearby when the start of the %s was announced."]
+            or L["I was nearby when the end of the %s was announced."], title), label
+    elseif rec.source == "realm" then
+        return Fmt(began and L["I heard a realm-wide announcement about the start of the %s."]
+            or L["I heard a realm-wide announcement about the end of the %s."], title),
+            Fmt(L["Realm-wide news of the %s"], title)
+    elseif rec.source == "news" then
+        return Fmt(began and L["Word reached me that the %s had begun."]
+            or L["Word reached me that the %s had ended."], title), Fmt(L["News of the %s"], title)
+    end
+end
+
+local function Words(rec, through)
+    if rec.kind == "announcement" then return AnnouncementWords(rec) end
+    if rec.kind == "rare" or rec.kind == "rareFallen" then
+        if type(rec.name) ~= "string" or rec.name == "" then return end
+        local name = Text.Written(rec.name)
+        if rec.kind == "rareFallen" then
+            if rec.direct == false then
+                return Fmt(L["I was near %s’s remains."], name), Fmt(L["Near the remains of %s"], name)
+            end
+            return Fmt(L["I found %s dead."], name), Fmt(L["Found %s dead"], name)
+        end
+        if type(rec.fallenAt) == "number" and (not through or rec.fallenAt < through) then
+            if rec.direct == false then
+                return Fmt(L["I was near %s while it was alive and again after it died."], name),
+                    Fmt(L["Near %s before and after its death"], name)
+            end
+            return Fmt(L["I saw %s alive and later found it dead."], name),
+                Fmt(L["Found %s dead after seeing it alive"], name)
+        end
+        if rec.direct == false then
+            return Fmt(L["I was near %s."], name), Fmt(L["Near %s"], name)
+        end
+        return Fmt(L["I spotted %s."], name), Fmt(L["Spotted %s"], name)
+    end
+    if rec.kind ~= "duel" and rec.kind ~= "duelFled" then return end
+    local winner = rec.winnerGUID and ns.Characters.FullName(rec.winnerGUID)
+    local loser = rec.loserGUID and ns.Characters.FullName(rec.loserGUID)
+    if winner and loser then
+        winner, loser = Text.Written(winner), Text.Written(loser)
+        local people = { rec.winnerGUID, rec.loserGUID }
+        if rec.kind == "duelFled" then
+            return Fmt(L["I was nearby when %1$s fled a duel with %2$s."], loser, winner),
+                Fmt(L["%1$s fled a duel with %2$s"], loser, winner), people
+        end
+        return Fmt(L["I was nearby when %1$s beat %2$s in a duel."], winner, loser),
+            Fmt(L["%1$s beat %2$s in a duel"], winner, loser), people
+    end
+    if rec.kind == "duelFled" then
+        return L["A duel nearby ended when one of the fighters fled."], L["A duel ended in retreat"]
+    end
+    return L["A duel ended nearby."], L["A duel nearby"]
+end
+
+local function Claim(rec, form, words)
+    local fields
+    if rec.kind == "announcement" then
+        fields = { "kind", "t", "title", "state", "source", "name" }
+    elseif rec.kind == "rare" or rec.kind == "rareFallen" then
+        fields = { "kind", "t", "name", "npcID", "direct", "fallenAt" }
+    else
+        fields = { "kind", "t", "winnerGUID", "loserGUID" }
+    end
+    return Text.Narrative.Claim("world." .. rec.kind, form, rec.t, words, { { record = rec, fields = fields } })
+end
+
+local function RareObservations(rec, through)
+    if rec.kind ~= "rare" or type(rec.t) ~= "number" or type(rec.fallenAt) ~= "number" or rec.fallenAt <= rec.t
+        or (through and rec.fallenAt >= through) or rec.direct == false then return end
+    local place, later = Text.Narrative.Place(rec), Text.Narrative.Place(rec.fallenWhere)
+    if not (place and later and place ~= later) then return end
+    local name = Text.Written(rec.name)
+    if not name or name == "" then return end
+    local function Spotted()
+        local words = Fmt(L["I spotted %1$s %2$s.##zone"], name, place)
+        return words, { Text.Narrative.Claim("world.rare-sighting", "recorded-rare-location", rec.t, words, {
+            { record = rec, fields = { "kind", "t", "name", "npcID", "spawnGUID", "direct", "mapID", "subZone", "zone" } },
+        }) }
+    end
+    local function Found()
+        local words = Fmt(L["Later I found it dead %s.##zone"], later)
+        return words, { Text.Narrative.Claim("world.rare-remains", "recorded-rare-location", rec.fallenAt, words, {
+            { record = rec, fields = { "kind", "name", "npcID", "spawnGUID", "fallenAt", "fallenWhere.mapID",
+                "fallenWhere.subZone", "fallenWhere.zone" } },
+        }) }
+    end
+    return { { write = Spotted }, { write = Found } }
+end
+
+-- A world moment may carry a quiet outing. Busier passages can keep
+-- it in Details. The writer omits records claimed by the main account from
+-- this paragraph, so the same observation is only told once.
+Text.RegisterLines("worldMoment", { at = 83,
+    episodes = Text.RecordEpisodes("worldMoments", 46, function(rec, entry)
+        local outline = RareObservations(rec, entry.to)
+        local line, title, people = Words(rec, entry.to)
+        if line then
+            outline = outline or { { text = line, claims = { Claim(rec, "recorded-world-moment", line) } } }
+            return { outline = outline, title = title, people = people, interlude = true,
+                priority = rec.kind == "announcement" and rec.source ~= "nearby" and 36 or nil,
+                titleClaims = { Claim(rec, "recorded-world-moment-title", title) } }
+        end
+    end),
+    lines = function(entry)
+        local outline = {}
+        for _, rec in ipairs(entry.worldMoments or {}) do
+            local observation = RareObservations(rec, entry.to)
+            if observation then
+                for _, sentence in ipairs(observation) do outline[#outline + 1] = sentence end
+            else
+                local line = Words(rec, entry.to)
+                if line then outline[#outline + 1] = { text = line, claims = { Claim(rec, "recorded-world-moment", line) } } end
+            end
+        end
+        local lines, claims = Text.Narrative.Write({ outline })
+        return lines[1], nil, claims[1]
+    end,
+})
+
+function WorldMoments.Tip(rec, now)
+    if rec.kind == "announcement" and rec.source ~= "nearby" then return end
+    local _, title = Words(rec)
+    local name = rec.kind == "marked" and rec.rec and rec.rec.placeName
+    if rec.kind == "marked" then title = name and Text.Written(name) or L["A moment you marked"] end
+    if not title then return end
+    local lines = {}
+    if rec.kind == "marked" and type(rec.subject) == "string" and rec.subject ~= "" then
+        lines[#lines + 1] = Fmt(L["Recently spotted %s"], Text.Written(rec.subject))
+    end
+    local place = Text.Narrative.Place(rec)
+    if place and (not name or name ~= (rec.subZone or ns.MapName(rec.mapID) or rec.zone)) then
+        lines[#lines + 1] = Text.Capital(place)
+    end
+    local time = Text.Foot({ times = { rec.t } }, now)
+    if time then lines[#lines + 1] = time end
+    return title, lines
+end

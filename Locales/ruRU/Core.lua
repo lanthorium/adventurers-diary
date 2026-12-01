@@ -5,8 +5,8 @@ if not ns.Locale.Is("ruRU") then return end
 
 ns.Locale.Add("ruRU", {
     -- Capture/Menus.lua
-    ["Social Diary: open entry"] = "Social Diary: открыть запись",
-    ["Social Diary: remember this"] = "Social Diary: запомнить",
+    ["Adventurer’s Diary: open entry"] = "Adventurer’s Diary: открыть запись",
+    ["Adventurer’s Diary: remember this"] = "Adventurer’s Diary: запомнить",
     -- Core/Candidates.lua
     ["your target"] = "твоя цель",
     ["under your cursor"] = "под курсором",
@@ -114,7 +114,7 @@ ns.Locale.Add("ruRU", {
     -- UI/Kit/Confirm.lua
     ["Delete"] = "Удалить",
     ["Cancel"] = "Отмена",
-    ["Delete everything Social Diary knows about %s?\n\nThis cannot be undone."] = "Удалить всё, что Social Diary знает о персонаже %s?\n\nЭто нельзя отменить.",
+    ["Delete everything Adventurer’s Diary knows about %s?\n\nThis cannot be undone."] = "Удалить всё, что Adventurer’s Diary знает о персонаже %s?\n\nЭто нельзя отменить.",
     ["Remove %s from the diary?\n\nTheir history can stay as an ordinary character, where the buffer's retention rules apply to it again."] = "Убрать персонажа %s из дневника?\n\nЕго история может остаться как у обычного персонажа, и к ней снова применяются правила хранения буфера.",
     ["Keep history"] = "Оставить историю",
     ["Delete everything"] = "Удалить всё",
@@ -135,8 +135,7 @@ ns.Locale.Add("ruRU", {
     ["Show map"] = "Показать карту",
     ["Everyone"] = "Все",
     ["ALSO SEEN IN"] = "ЕЩЁ НА КАРТАХ",
-    ["Your diary was seen here %d time|Your diary was seen here %d times##plural"] = "В дневнике здесь отмечено: %d раз|В дневнике здесь отмечено: %d раза|В дневнике здесь отмечено: %d раз",
-    ["Seen here %d time|Seen here %d times##plural"] = "Замечено здесь: %d раз|Замечено здесь: %d раза|Замечено здесь: %d раз",
+    ["%d sighting here|%d sightings here##plural"] = "Здесь замечали %d раз|Здесь замечали %d раза|Здесь замечали %d раз",
     ["Just %s"] = "Только %s",
     ["Just them"] = "Только этот персонаж",
     ["No maps yet"] = "Карт пока нет",

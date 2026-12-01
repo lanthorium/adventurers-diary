@@ -117,7 +117,9 @@ Eq(bag.t, mock.now, "when it was found")
 Eq(bag.mapID, MULGORE, "the zone it was found in")
 Eq(bag.x, 0.5, "where it was found")
 Eq(bag.link, POUCH, "which bag")
-Eq(bag.from, "loot", "how it came")
+Eq(bag.from, "loot", "the loot window is the capture hint")
+local _, bagTip = Firsts.Tip({ what = "bag", find = bag }, mock.now)
+Check(bagTip:find(", found,", 1, true), "a loot window does not confirm how the bag arrived")
 Check(bag.level, "the level it was found at")
 Eq(bag.guid, nil, "a looted bag has a giver")
 mock.fire("LOOT_CLOSED")
@@ -194,7 +196,7 @@ local function Came(say, after)
     local rec = j.firsts.uncommon
     j.firsts.uncommon = saved
     Put(7, nil)
-    return rec and rec.from
+    return rec and rec.from, rec
 end
 local function Chat(text) mock.fire("CHAT_MSG_LOOT", text, "Me") end
 -- The green bag found above is out of the bags meanwhile.
@@ -215,7 +217,10 @@ Eq(Came(function() end), nil, "an open mailbox alone said how it came")
 -- A line after the bags changed still says how.
 Eq(Came(function() Chat("You create: " .. GREEN .. ".") end, true), "craft", "a line after the bags changed")
 Eq(Came(function() Chat("You create: " .. GREEN .. "x2.") end), "craft", "two made at once")
-Eq(Came(function() Chat("You receive loot: " .. GREEN .. ".") end), "loot", "a looted green")
+local lootOrigin, lootRecord = Came(function() Chat("You receive loot: " .. GREEN .. ".") end)
+Eq(lootOrigin, "loot", "a looted green")
+local _, lootTip = Firsts.Tip({ what = "uncommon", find = lootRecord }, mock.now)
+Check(lootTip:find(", looted,", 1, true), "the item's own loot line confirms the source")
 Eq(Came(function()
     mock.fire("MERCHANT_SHOW")
     Chat("You receive item: " .. GREEN .. ".")
@@ -316,17 +321,17 @@ local function Find(what, rec)
     return { kind = "find", what = what, t = rec.t, find = rec, gift = gift, guid = rec.guid,
         person = gift and Firsts.PERSON or nil }
 end
-local loot = { t = d0, mapID = MULGORE, link = BRACERS, from = "loot", level = 6 }
+local loot = { t = d0, mapID = MULGORE, link = BRACERS, from = "loot", lootReceipt = true, level = 6 }
 local gift = { t = d0, mapID = MULGORE, link = POUCH, from = "trade", guid = KOKO, level = 5 }
 local stranger = { t = d0, mapID = MULGORE, link = POUCH, from = "trade", level = 5 }
 
 Eq(Firsts.Sentence("uncommon", loot), "Found your first green in Mulgore: Wolfskin Bracers.", "a green found")
-Eq(Firsts.Sentence("bag", gift), "Koko Skybluff gave you your first bag: Small Brown Pouch.", "a bag given")
-Eq(Firsts.Sentence("bag", stranger), "Your first bag was a gift: Small Brown Pouch.", "a bag from someone gone")
-Eq(Firsts.Sentence("rare", { t = d0, link = BLUE, from = "quest" }), "A quest gave you your first blue: Pathfinder Footpads.",
-    "a quest's blue")
+Eq(Firsts.Sentence("bag", gift), "Koko Skybluff traded you your first bag: Small Brown Pouch.", "a bag received from a known trader")
+Eq(Firsts.Sentence("bag", stranger), "Received your first bag in a trade: Small Brown Pouch.", "a bag received from an unknown trader")
+Eq(Firsts.Sentence("rare", { t = d0, link = BLUE, from = "quest" }), "Found your first blue: Pathfinder Footpads.",
+    "a quest-window hint does not establish a reward")
 Eq(Firsts.Sentence("bag", { t = d0, mapID = MULGORE, link = POUCH, from = "vendor" }),
-    "Bought your first bag in Mulgore: Small Brown Pouch.", "a bag bought")
+    "Found your first bag in Mulgore: Small Brown Pouch.", "a merchant-window hint does not establish a purchase")
 Eq(Firsts.Sentence("shoulder", { t = d0, from = "mail" }), "Your first shoulders came by mail.", "shoulders by mail")
 Eq(Firsts.Sentence("bag", { t = d0, mapID = MULGORE, link = POUCH, from = "craft" }),
     "Made your first bag in Mulgore: Small Brown Pouch.", "a bag made")
@@ -338,7 +343,7 @@ plate.moments = { Find("bag", gift) }
 Eq(Text.PlateCaption(plate), "A first bag from Koko.", "a plate with a gift")
 Eq(Text.PlateCaption(plate, nil, { named = { [KOKO] = true } }), "A first bag.", "a gift Koko's note already tells")
 plate.moments = { Find("bag", stranger) }
-Eq(Text.PlateCaption(plate), "A first bag, a gift.", "a gift from someone gone")
+Eq(Text.PlateCaption(plate), "A first bag from a trade.", "a trade from someone gone")
 plate.moments = { { kind = "level", level = 6, t = d0 }, Find("shoulder", loot) }
 Eq(Text.PlateCaption(plate), "First shoulders: Wolfskin Bracers.", "a level-up and a first: the first leads")
 plate.moments = { { kind = "level", level = 6, t = d0 }, Find("bag", loot), { kind = "death", t = d0 } }
@@ -350,13 +355,13 @@ Eq(Text.PlateCaption(plate), "A first green and a first bag.", "two firsts")
 plate.moments = { { kind = "level", level = 5, t = d0 }, { kind = "death", t = d0 }, { kind = "death", t = d0 } }
 Eq(Text.PlateCaption(plate), "Two deaths.", "a level-up plate's caption changed")
 
-Eq(Text.MarginWhat({ Find("bag", gift) }), "gave you your\194\160first\194\160bag", "a giver's margin note")
+Eq(Text.MarginWhat({ Find("bag", gift) }), "traded you your\194\160first\194\160bag", "a trader's margin note")
 Check(Text.MarginWhat({ { kind = "session", seconds = 2700 }, { kind = "note" }, Find("bag", gift) })
-    :find("^gave you your\194\160first\194\160bag and "), "a gift is not first on a busy margin note")
+    :find("^traded you your\194\160first\194\160bag and "), "a trade is not first on a busy margin note")
 
 local head, line = Firsts.Tip(Find("bag", gift), d0)
 Eq(head, "Your first bag", "a first's tooltip heading")
-Check(line:find("^Small Brown Pouch, from Koko Skybluff, at level 5, "), "a first's tooltip line: " .. line)
+Check(line:find("^Small Brown Pouch, traded by Koko Skybluff, at level 5, "), "a first's tooltip line: " .. line)
 head, line = Firsts.Tip(Find("uncommon", loot), d0)
 Check(line:find("^Wolfskin Bracers, looted, at level 6, "), "a looted first's tooltip line: " .. line)
 head, line = Firsts.Tip(Find("bag", { t = d0, link = POUCH, from = "craft", level = 5 }), d0)
@@ -370,21 +375,21 @@ local at = function(t) return (ns.UI.Format.At(t, d0):gsub("^%l", string.upper))
 local lines
 head, lines = Firsts.Tips({ Find("bag", gift) }, d0)
 Eq(head, "Your first bag", "a lone first's title")
-Eq(table.concat(lines, "|"), "Small Brown Pouch, from Koko Skybluff|" .. at(d0) .. DOT .. "level 5",
+Eq(table.concat(lines, "|"), "Small Brown Pouch, traded by Koko Skybluff|" .. at(d0) .. DOT .. "level 5",
     "a lone first: the item and how, then when and the level, once")
 -- A green bag is two firsts and one item: named once, how it came once.
 local greenBag = { t = d0, mapID = MULGORE, link = GREEN_BAG, from = "vendor", level = 7 }
 head, lines = Firsts.Tips({ Find("uncommon", greenBag), Find("bag", greenBag) }, d0)
 Eq(head, "Your first bag and first green", "a green bag's title: both firsts, once each")
-Eq(table.concat(lines, "|"), "Green Leather Bag, bought|" .. at(d0) .. DOT .. "level 7",
+Eq(table.concat(lines, "|"), "Green Leather Bag, found|" .. at(d0) .. DOT .. "level 7",
     "a green bag's item and when, never twice")
 -- Two items on one spot, the best first (the pouch sorts them so): each
 -- once, the firsts in the title in their order, one span and level range.
 local blueLater = { t = d0 + 1500, mapID = MULGORE, link = BLUE, from = "quest", level = 7 }
 head, lines = Firsts.Tips({ Find("rare", blueLater), Find("bag", gift), Find("uncommon", loot) }, d0)
 Eq(head, "Your first blue, first bag and first green", "three firsts' title, the best first")
-Eq(lines[1], "Pathfinder Footpads, a quest's reward", "the best item first")
-Eq(lines[2], "Small Brown Pouch, from Koko Skybluff", "then the next")
+Eq(lines[1], "Pathfinder Footpads, found", "the best item first")
+Eq(lines[2], "Small Brown Pouch, traded by Koko Skybluff", "then the next")
 Eq(lines[3], "Wolfskin Bracers, looted", "then the last")
 Eq(lines[4], at(d0):gsub(" at ", " from ") .. date(" to %H:%M", d0 + 1500) .. DOT .. "levels 5 to 7",
     "a span and a level range, not a time each")
@@ -400,17 +405,21 @@ Eq(#lines, 2, "and when")
 -- The slip's tooltip is the pouch's words for its one item.
 local slip = FC.Tip({ moments = { Find("uncommon", greenBag), Find("bag", greenBag) } }, d0)
 Eq(slip[1][1], "Your first bag and first green", "the slip's title")
-Eq(slip[2][1], "Green Leather Bag, bought", "the slip's item, once")
+Eq(slip[2][1], "Green Leather Bag, found", "the slip's item, once")
 Eq(#slip, 3, "the slip's tooltip: a title and two lines")
 -- Under the item's own tooltip (its link names it), how alone.
 head, lines = Firsts.Tips({ Find("bag", greenBag) }, d0, true)
-Eq(lines[1], "Bought", "bare: how, the name left to the link")
+Eq(lines[1], "Found", "bare: how, the name left to the link")
 
 -- The entry's prose ends with its firsts.
 lines = Text.Lines({ kind = "level", level = 5, from = d0, to = d0 + 600, seconds = 600, places = {},
     stops = {}, flights = {}, people = {}, fights = {}, notes = {}, deaths = {}, dungeons = {},
     finds = { { kind = "uncommon", rec = loot } } }, d0 + DAY)
-Eq(lines[#lines], "Found your first green in Mulgore: Wolfskin Bracers.", "the prose's firsts")
+Eq(lines[#lines], "I found Wolfskin Bracers in Mulgore. That was my first recorded green item.", "the prose's firsts")
+Eq(Firsts.Lines({ finds = { { kind = "bag", rec = greenBag }, { kind = "rare", rec = blueLater } } }),
+    "I found Green Leather Bag in Mulgore. That was my first recorded bag. "
+        .. "I found Pathfinder Footpads in Mulgore. That was my first recorded blue item.",
+    "the diary names the finds without turning nearby windows into purchases or rewards")
 
 --------------------------------------------------------------------------
 Section("a gift's giver goes as a fight's does")
@@ -493,10 +502,10 @@ local function Tipped(pattern)
     end
     return false
 end
-Check(Tipped("^Your first bag|Small Brown Pouch, looted|[^|]*, level 5$"), "the bag's tooltip: "
+Check(Tipped("^Your first bag|Small Brown Pouch, found|[^|]*, level 5$"), "the bag's tooltip: "
     .. table.concat(tips, " / "))
-Check(Tipped("^Your first blue|Pathfinder Footpads, from Tika Dawnhoof|[^|]*, level 5$"), "the blue's tooltip")
-Check(Tipped("^Your first shoulders|Ragged Leather Spaulders, a gift|[^|]*, level 5$"), "the shoulders' tooltip")
+Check(Tipped("^Your first blue|Pathfinder Footpads, traded by Tika Dawnhoof|[^|]*, level 5$"), "the blue's tooltip")
+Check(Tipped("^Your first shoulders|Ragged Leather Spaulders, from a trade|[^|]*, level 5$"), "the shoulders' tooltip")
 
 -- The pouch is drawn: a body, a neck and a mouth, on its paper halo.
 do
@@ -527,7 +536,7 @@ for i = 1, page.notePool.used do
 end
 Check(tikaNote, "the giver has no margin note: " .. table.concat(notes, "; "))
 Eq(#notes, 1, "a gift from a stranger has a margin note: " .. table.concat(notes, "; "))
-Check(tikaNote and tikaNote:What():find("gave you your\194\160first\194\160blue"), "the giver's note: "
+Check(tikaNote and tikaNote:What():find("traded you your\194\160first\194\160blue"), "the trader's note: "
     .. (tikaNote and tikaNote:What() or ""))
 local led = false
 for _, link in ipairs(page.links) do
@@ -592,7 +601,7 @@ do
         end
     end
     Eq(pouches, 3, "a green bag is one pouch")
-    Check(said and said:find("^Your first bag and first green|Green Leather Bag, looted|[^|]*, level 5$"),
+    Check(said and said:find("^Your first bag and first green|Green Leather Bag, found|[^|]*, level 5$"),
         "the green bag's pouch: " .. tostring(said))
     route.firsts.bag, route.firsts.uncommon = bag, nil
     Reopen()
@@ -616,10 +625,10 @@ Eq(Firsts.Heading("shoulder"), "Your first shoulders!", "shoulders' heading")
 Eq(Firsts.Heading({ "uncommon", "bag" }), "Your first bag and first green item!", "a green bag's heading")
 Eq(Firsts.Heading("rare", true), "Your first blue!", "a blue's short heading")
 local fromTika = { t = d0, mapID = MULGORE, link = POUCH, from = "trade", guid = TIKA, level = 5 }
-Eq(Firsts.GiftLine(fromTika, {}), "from Tika", "a giver with no note of her own")
-Eq(Firsts.GiftLine(fromTika, { [TIKA] = true }), nil, "a giver whose note says so already")
-Eq(Firsts.GiftLine(stranger, {}), "a gift", "a gift from someone gone")
-Eq(Firsts.GiftLine(loot, {}), nil, "a find looted is a gift")
+Eq(Firsts.TradeLine(fromTika, {}), "from Tika", "a trader with no note of her own")
+Eq(Firsts.TradeLine(fromTika, { [TIKA] = true }), nil, "a trader whose note says so already")
+Eq(Firsts.TradeLine(stranger, {}), "from a trade", "a trade from someone gone")
+Eq(Firsts.TradeLine(loot, {}), nil, "a looted item has no trade line")
 
 -- The caption with the card shown names no item; without it, as before.
 do
@@ -804,7 +813,7 @@ card = Shown(page.findPool)[1]
 -- the box's rule darkens.
 card.item.scripts.OnEnter(card.item)
 Eq(GameTooltip.link, BLUE, "the box does not show the item's tooltip")
-Eq(GameTooltip.lines[1] and GameTooltip.lines[1][1], "Your first blue, looted", "the firsts and how under it")
+Eq(GameTooltip.lines[1] and GameTooltip.lines[1][1], "Your first blue, found", "the firsts and how under it")
 Check(GameTooltip.lines[2] and GameTooltip.lines[2][1]:find(", level 7$") and #GameTooltip.lines == 2,
     "then when, once: " .. tostring(GameTooltip.lines[2] and GameTooltip.lines[2][1]))
 Check(card.hot, "the box does not answer the mouse")
@@ -922,10 +931,10 @@ do
     white:Layout(300, 10, 260)
     Eq(Hex(white.iconEdge.recorded.calls.SetColorTexture), Hex(INKS), "a white item's icon is not edged in ink")
     mock.itemInfo[4496].icon = 0
-    -- A gift's line under the box, in ink.
-    white:SetFind(item, "w", d0, "a gift")
+    -- The trade's line under the box, in ink.
+    white:SetFind(item, "w", d0, "from a trade")
     white:Layout(300, 10, 260)
-    Eq(white:What(), "a gift", "a gift's line")
+    Eq(white:What(), "from a trade", "the trade's line")
     Check(white.lines[1].recorded.calls.SetTextColor[1] == ns.Style.INK[1], "the gift's line is not in ink")
     -- A name too long for any column: left off.
     local long = Link(4496, "Exceedingly Long Name Of A Bag Nobody Could Ever Fit In A Margin Column")

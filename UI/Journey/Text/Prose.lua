@@ -9,9 +9,12 @@
 local addonName, ns = ...
 
 local Text = ns.UI.JourneyText
+local Narrative = Text.Narrative
+local Interest = ns.StoryInterest
 local List = ns.UI.Format.List
 local Spoken, Capital, MapName, Who = Text.Spoken, Text.Capital, Text.MapName, Text.Who
 local Day, Place, Short = Text.Day, Text.Place, Text.Short
+local WORDS, Glue = Text.WORDS, Text.Glue
 local Upper = Text.Upper
 local L, Fmt = ns.L, ns.Fmt
 
@@ -25,10 +28,10 @@ function Text.Prologue(prologue)
     if not prologue then return nil end
     local zone = MapName(prologue.mapID)
     if zone then
-        return Fmt(L["This diary began at level %1$d, %2$s, on %3$s.##zone"], prologue.level,
+        return Fmt(L["I was level %1$d %2$s when this diary began on %3$s.##zone"], prologue.level,
             ns.ZoneIn(prologue.mapID, zone), Day(prologue.at))
     end
-    return Fmt(L["This diary began at level %1$d, on %2$s."], prologue.level, Day(prologue.at))
+    return Fmt(L["I was level %1$d when this diary began on %2$s."], prologue.level, Day(prologue.at))
 end
 
 --------------------------------------------------------------------------
@@ -38,6 +41,7 @@ end
 -- "LEVEL 12", "WEEK OF 6 OCTOBER": the rubric over the entry, written in
 -- sentence case and set in capitals here (the copywriter's §4).
 function Text.Title(e, now)
+    if e.kind == "day" then return Upper(Day(e.day, now)) end
     if e.kind == "week" then
         return Upper(Fmt(L["Week of %s"], Day(e.week, now)))
     end
@@ -58,18 +62,19 @@ end
 
 -- How the entry opens: where and when it began.
 local function Opening(e, now)
+    if e.kind == "day" then return nil end
     if e.kind == "week" then
         local r = e.reached
         if r then
             local where, zone = Where(r)
             if zone then
-                return Fmt(L["Reached level %1$d %2$s, %3$s, on %4$s. The road goes on.##zone"], e.level or 0,
+                return Fmt(L["I reached level %1$d %2$s, %3$s, on %4$s.##zone"], e.level or 0,
                     where, zone, Day(r.at, now))
             elseif where then
-                return Fmt(L["Reached level %1$d %2$s, on %3$s. The road goes on.##zone"], e.level or 0, where,
+                return Fmt(L["I reached level %1$d %2$s on %3$s.##zone"], e.level or 0, where,
                     Day(r.at, now))
             end
-            return Fmt(L["Reached level %1$d, on %2$s. The road goes on."], e.level or 0, Day(r.at, now))
+            return Fmt(L["I reached level %1$d on %2$s."], e.level or 0, Day(r.at, now))
         end
         return nil
     end
@@ -81,108 +86,218 @@ local function Opening(e, now)
             local d = first.dungeon
             local id = d and ((d.seg and d.seg.instanceID) or (d.visit and d.visit.instanceID))
             local phrase = d and ns.DungeonIn(id, place) or ns.ZoneIn(first.mapID, place)
-            return Fmt(L["Your road begins here, on %1$s, %2$s.##zone"], Day(e.from, now), phrase)
+            return Fmt(L["My first entry was on %1$s, %2$s.##zone"], Day(e.from, now), phrase)
         end
-        return Fmt(L["Your road begins here, on %s."], Day(e.from, now))
+        return Fmt(L["My first entry was on %s."], Day(e.from, now))
     end
     local r = e.reached
     if not r then return nil end
     local where, zone = Where(r)
-    if zone then return Fmt(L["Reached on %1$s %2$s, %3$s.##zone"], Day(r.at, now), where, zone) end
-    if where then return Fmt(L["Reached on %1$s %2$s.##zone"], Day(r.at, now), where) end
-    return Fmt(L["Reached on %s."], Day(r.at, now))
+    local day = Day(r.at, now)
+    if zone then return Fmt(L["I reached level %1$d on %2$s %3$s, %4$s.##zone"], e.level, day, where, zone) end
+    if where then return Fmt(L["I reached level %1$d on %2$s %3$s.##zone"], e.level, day, where) end
+    return Fmt(L["I reached level %1$d on %2$s."], e.level, day)
 end
+-- The level's dateline belongs to its rubric even while a later sitting
+-- is open. The left page writes it separately from that sitting's prose,
+-- so a copied `first` flag cannot restart the diary on every evening.
+Text.Opening = Opening
 
 -- The zones and their times are not told here: the ledger under the entry
 -- (the zone rows) carries them, a dungeon's row marked with its doorway.
 -- The prose keeps what is a story: where the time went, who was there.
 
--- Where the longest stops' time went, as a diary puts it, in a sentence or
--- two that vary from entry to entry so a long road does not read as a log.
--- The stops come in the order made. `first`: the earliest, by what was done
--- there, two ways of saying it, each a whole sentence taking the same three
--- values (%1$s the time spoken and capitalised, %2$s as is, %3$s the place),
--- of which it uses those it needs, so a translation can put them where
--- its own sentence wants them. `later`: the stops after it, named, with
--- their deed only where it differs from the first's, listed in one of the
--- `openers`' sentences.
---
--- A way is its template and the place's job in it (ns.ZoneIn's role: the
--- place's phrase, "at Red Cloud Mesa", is the locale's), or no role where
--- the place stands bare, as the subject. Values: the time capitalised, the
--- time, the place.
-local STOPS = {
-    first = {
-        fighting = { { L["%1$s of fighting %3$s.##zone"], "at" }, { L["%3$s kept you fighting for %2$s."] } },
-        questing = { { L["%1$s of quests %3$s.##zone"], "round" }, { L["Quests kept you %3$s for %2$s.##zone"], "at" } },
-        resting = { { L["%1$s resting %3$s.##zone"], "at" }, { L["You rested %2$s %3$s.##zone"], "at" } },
-        none = { { L["%1$s %3$s.##zone"], "at" }, { L["You lingered %3$s for %2$s.##zone"], "at" } },
-    },
-    later = {
-        fighting = { L["fighting %s##zone"], "near" },
-        questing = { L["quests %s##zone"], "at" },
-        resting = { L["a rest %s##zone"], "at" },
-    },
-    openers = { L["Later, %s."], L["Then %s."], L["After that, %s."] },
-}
-
--- Which way an entry says it: the same every time for the same entry, and
--- different from its neighbours.
-local function Seed(e)
-    return (e.level or 0) + math.floor((e.week or 0) / ns.DAY)
+-- The stop's duration covers everything there. Activity counters only
+-- describe the part of a stop that the record can place in this entry.
+local function StopPlace(seg)
+    if seg.subZone and seg.subZone ~= "" then
+        local capital, name = ns.CapitalMap(seg.mapID, seg.subZone)
+        return ns.ZoneIn(nil, name or seg.subZone, capital and "in" or "at")
+    end
+    local name = MapName(seg.mapID)
+    return name and ns.ZoneIn(seg.mapID, name)
 end
 
--- A stop's place for a way: its phrase by the way's role, or bare. A
--- stop is a subzone where the client gave one (no id), else its zone.
-local function StopPlace(seg, name, role)
-    if not role then return name end
-    return ns.ZoneIn(not seg.subZone and seg.mapID or nil, name, role)
+local function StopActivity(stop, entry)
+    local seg = stop.seg
+    if (not entry.from or not seg.from or seg.from >= entry.from)
+        and (not entry.to or not seg.to or seg.to <= entry.to) then
+        return seg.act or {}
+    end
 end
 
-local function Stops(e)
-    local first = e.stops[1]
-    if not first then return nil end
-    local seed = Seed(e)
-    local where = first.seg.subZone or MapName(first.seg.mapID)
-    if not where then return nil end
-    local ways = STOPS.first[first.main or "none"] or STOPS.first.none
-    local way = ways[seed % #ways + 1]
-    local d = Spoken(first.seconds)
-    local text = Fmt(way[1], Capital(d), d, StopPlace(first.seg, where, way[2]))
+local stopFields = { "kind", "from", "to", "mapID", "subZone" }
+local durationFields = { "kind", "from", "to", "seconds", "mapID", "subZone" }
+local activityFields = { "kind", "from", "to", "seconds", "mapID", "subZone", "act" }
 
-    local later, seen = {}, { [where] = true }
-    for i = 2, #e.stops do
-        local stop = e.stops[i]
-        local name = stop.seg.subZone
-        if name and not seen[name] then
-            seen[name] = true
-            local deed = stop.main ~= first.main and stop.main and STOPS.later[stop.main]
-            later[#later + 1] = deed and Fmt(deed[1], StopPlace(stop.seg, name, deed[2])) or name
+local function StopClaim(seg, predicate, words, fields, arguments, unit)
+    arguments = arguments or { map = seg.mapID, subzone = seg.subZone }
+    return Narrative.Claim(predicate, "recorded-stop-detail", seg.from, words,
+        { { record = seg, fields = fields } }, arguments, unit)
+end
+
+local function StopTime(stop, entry)
+    local seg = stop.seg
+    local first, last = seg.from, seg.to
+    if first and last then first, last = math.max(first, entry.from or first), math.min(last, entry.to or last) end
+    -- The recap may prorate activity time across a partial segment. Only
+    -- certify a count observed over the whole stop or a continuous clip.
+    local exact = first and last and (first == seg.from and last == seg.to or not seg.seconds or seg.seconds == seg.to - seg.from)
+        and stop.seconds == (first == seg.from and last == seg.to and seg.seconds or last - first)
+    return first, last, exact
+end
+
+local function StopLine(stop, entry, where)
+    local seg = stop.seg
+    local first, last, exact = StopTime(stop, entry)
+    local duration = exact and Spoken(stop.seconds)
+    local line = duration and Fmt(L["I spent %1$s %2$s.##zone"], duration, where)
+        or Fmt(L["I stopped %s.##zone"], where)
+    local elapsed = { map = seg.mapID, subzone = seg.subZone, from = first, to = last, seconds = stop.seconds }
+    local claims = { exact and StopClaim(seg, "route.stayed", line, durationFields, elapsed)
+        or StopClaim(seg, "route.stopped", line, stopFields) }
+    local act = StopActivity(stop, entry)
+    if act then
+        if (act.combat or 0) > 0 then
+            if act.combat < 120 or not exact then
+                local fighting = act.combat < 120 and L["I fought briefly there."]
+                    or Fmt(L["I fought there for %s."], Spoken(act.combat))
+                claims[#claims + 1] = StopClaim(seg, "route.fought", fighting, activityFields)
+                return line .. " " .. fighting, claims
+            end
+            local fighting = Fmt(L["I spent %1$s %2$s, including %3$s of fighting.##zone"], duration, where, Spoken(act.combat))
+            local unit = {}
+            return fighting, { StopClaim(seg, "route.stayed", fighting, durationFields, elapsed, unit),
+                StopClaim(seg, "route.fought", fighting, activityFields, nil, unit) }
+        end
+        if stop.main == "questing" then
+            local quests = L["I worked on some quests while I was there."]
+            claims[#claims + 1] = StopClaim(seg, "route.questing", quests, activityFields)
+            return line .. " " .. quests, claims
         end
     end
-    if #later > 0 then
-        text = text .. " " .. Fmt(STOPS.openers[seed % #STOPS.openers + 1], List(later))
-    end
-    return text
+    return line, claims
 end
 
--- "Flew to Orgrimmar." The places, not how many.
-local function Flights(e)
-    local names, seen, ids = {}, {}, {}
-    for _, seg in ipairs(e.flights) do
-        local name = MapName(seg.mapID2)
-        if name and not seen[name] then
-            seen[name] = true
-            names[#names + 1] = name
-            ids[name] = seg.mapID2
+-- The destination belongs to the time of arrival.
+local function Trips(e)
+    local list = {}
+    local function Add(trips, words, unknown)
+        for _, trip in ipairs(trips or {}) do
+            local at = trip.to or e.from or 0
+            if (not e.from or at >= e.from) and (not e.to or at < e.to) then
+                local name = trip.mapID1 ~= trip.mapID2 and MapName(trip.mapID2)
+                local arrival = name and { mapID = trip.mapID2, name = name, t = at, transport = true } or nil
+                local line = name and Fmt(words, ns.ZoneIn(trip.mapID2, name, "to")) or unknown
+                list[#list + 1] = { text = line, at = at, arrival = arrival, order = #list + 1, record = trip }
+            end
         end
     end
-    if #names == 0 then return nil end
-    -- One place takes its own phrase; a list takes the plain preposition
-    -- (or one per name, where a locale says so: ns.ZonesIn).
-    if #names == 1 then return Fmt(L["Flew %s.##zone"], ns.ZoneIn(ids[names[1]], names[1], "to")) end
-    local function Listed(them) return List(them, { max = 3, shown = 2 }) end
-    return Fmt(L["Flew %s.##zone"], ns.ZonesIn(names, "to", Listed))
+    Add(e.flights, L["I flew %s.##zone"], L["I took a flight."])
+    Add(e.boats, L["I took the boat %s.##zone"], L["I took a boat."])
+    table.sort(list, Narrative.Earlier)
+    return list
+end
+
+local function RouteLines(e, told, mainStop)
+    local route = Trips(e)
+    for _, stop in ipairs(e.stops or {}) do
+        route[#route + 1] = { stop = stop, at = math.max(e.from or 0, stop.seg.from or 0), order = #route + 1 }
+    end
+    table.sort(route, Narrative.Earlier)
+    local lines, routine, claims = {}, {}, {}
+    local function AtMainStop(seg)
+        return mainStop and mainStop.mapID and seg.mapID == mainStop.mapID and seg.subZone == mainStop.subZone
+    end
+    local function Write(words, evidence)
+        lines[#lines + 1] = words
+        for _, claim in ipairs(evidence or {}) do claims[#claims + 1] = claim end
+    end
+    local function WriteRoutine()
+        if #routine == 1 then
+            local beat = routine[1]
+            Write(StopLine(beat.stop, e, beat.place))
+        elseif #routine > 1 then
+            local places, stops, previous, fought = {}, {}, nil, nil
+            local elapsed, last, exact, durationSources = 0, nil, true, {}
+            for _, beat in ipairs(routine) do
+                local seg = beat.stop.seg
+                if not previous or seg.mapID ~= previous.mapID or seg.subZone ~= previous.subZone then
+                    places[#places + 1] = beat.place
+                    stops[#stops + 1] = seg
+                end
+                previous, fought = seg, fought or (beat.combat > 0 and seg or nil)
+                local from, to, timed = StopTime(beat.stop, e)
+                exact = exact and timed and (not last or from >= last)
+                last = to
+                elapsed = elapsed + beat.stop.seconds
+                durationSources[#durationSources + 1] = { record = seg, fields = durationFields }
+            end
+            local words, evidence
+            if #places == 1 and exact then
+                words = Fmt(L["I spent %1$s %2$s.##zone"], Spoken(elapsed), places[1])
+                evidence = { Narrative.Claim("route.stayed", "recorded-stop-detail", routine[1].at, words, durationSources,
+                    { map = previous.mapID, subzone = previous.subZone, seconds = elapsed }) }
+            elseif #places > 1 then
+                local last = table.remove(places)
+                words = Fmt(L["I stopped %1$s, then %2$s.##zone"], List(places), last)
+            else
+                words = Fmt(L["I stopped %s.##zone"], places[1])
+            end
+            if not evidence then
+                local unit, ordered = {}, true
+                evidence = {}
+                for i = 2, #stops do
+                    if not stops[i - 1].to or not stops[i].from or stops[i - 1].to > stops[i].from then
+                        ordered = false
+                        break
+                    end
+                end
+                if ordered then
+                    for _, seg in ipairs(stops) do
+                        evidence[#evidence + 1] = StopClaim(seg, "route.stopped", words, stopFields, nil, unit)
+                    end
+                end
+            end
+            Write(words, evidence)
+            if fought then
+                local combat = L["I fought briefly along the way."]
+                Write(combat, { StopClaim(fought, "route.fought", combat, activityFields) })
+            end
+        end
+        routine = {}
+    end
+    for _, beat in ipairs(route) do
+        local stop = beat.stop
+        local where = stop and StopPlace(stop.seg)
+        local act = stop and StopActivity(stop, e)
+        local combat = act and act.combat or 0
+        local questing = act and stop.main == "questing" and combat == 0
+        local short = e.kind == "day" and where and stop.seconds < 15 * 60
+        -- Keep substantial stops and recorded travel as boundaries. A trip
+        -- already told in the main account still breaks the run in Details.
+        if short and combat < 120 and not questing then
+            local previous = routine[#routine]
+            if previous and AtMainStop(previous.stop.seg) ~= AtMainStop(stop.seg) then WriteRoutine() end
+            beat.place, beat.combat = where, combat
+            routine[#routine + 1] = beat
+        else
+            WriteRoutine()
+            if short and questing then
+                local words = Fmt(L["I worked on some quests %s.##zone"], where)
+                Write(words, { StopClaim(stop.seg, "route.questing", words, activityFields) })
+            elseif where then
+                Write(StopLine(stop, e, where))
+            elseif beat.record and not (told and told[beat.record]) then
+                local record = beat.record
+                Write(beat.text, { Narrative.Claim("route.travelled", "recorded-transport", beat.at, beat.text, {
+                    { record = record, fields = { "kind", "from", "to", "mapID1", "mapID2" } },
+                }, { mode = record.kind, origin = record.mapID1, destination = record.mapID2 }) })
+            end
+        end
+    end
+    WriteRoutine()
+    if #lines > 0 then return table.concat(lines, " "), claims end
 end
 
 -- "With Tester Testerson for four hours and Kaelith Dawnsong briefly."
@@ -192,27 +307,97 @@ local PEOPLE = { max = 4, shown = 3, more = ns.UI.Format.OTHERS }
 Text.PEOPLE = PEOPLE
 
 local function People(e)
-    local parts = {}
+    local parts, flags, grouped, stillGrouped, continuing = {}, {}, {}, {}, 0
     for _, person in ipairs(e.people) do
         local name = Who(person.guid)
         if name then
-            parts[#parts + 1] = person.seconds >= 300 and Fmt(L["%1$s for %2$s##with"], name, Spoken(person.seconds))
-                or Fmt(L["%s briefly"], name)
+            if person.grouped and not person.company then
+                local list = person.continuing and stillGrouped or grouped
+                list[#list + 1] = name
+            else
+                parts[#parts + 1] = person.seconds >= 300 and Fmt(L["%1$s for %2$s##with"], name, Spoken(person.seconds))
+                    or name
+                flags[#flags + 1] = person.continuing == true
+                if person.continuing then continuing = continuing + 1 end
+            end
         end
     end
+    local party, still = List(grouped, PEOPLE), List(stillGrouped, PEOPLE)
+    local partyLine = party and Fmt(L["I grouped with %s along the way."], party)
+    if still then
+        local line = Fmt(L["I was still grouped with %s."], still)
+        partyLine = partyLine and line .. " " .. partyLine or line
+    end
+    local limit = #parts > PEOPLE.max and PEOPLE.shown or #parts
+    local shownContinuing = 0
+    for i = 1, limit do if flags[i] then shownContinuing = shownContinuing + 1 end end
+    if shownContinuing > 0 and continuing < #parts then
+        local sentences, run, flag = {}, {}, flags[1]
+        for i = 1, limit do
+            if flags[i] ~= flag then
+                sentences[#sentences + 1] = Fmt(flag and L["I was still with %s."] or L["I was with %s."], List(run))
+                run, flag = {}, flags[i]
+            end
+            run[#run + 1] = parts[i]
+        end
+        sentences[#sentences + 1] = Fmt(flag and L["I was still with %s."] or L["I was with %s."], List(run))
+        if limit < #parts then
+            sentences[#sentences + 1] = ns.Plural(#parts - limit,
+                L["I was with %d other person as well.|I was with %d other people as well.##plural"])
+        end
+        if partyLine then sentences[#sentences + 1] = partyLine end
+        return table.concat(sentences, " ")
+    end
     local list = List(parts, PEOPLE)
-    return list and Fmt(L["With %s."], list) or nil
+    local companyLine = list and Fmt(continuing == #parts and L["I was still with %s."] or L["I was with %s."], list)
+    if companyLine and partyLine then return companyLine .. " " .. partyLine end
+    return companyLine or partyLine
 end
 
--- A fight in a few words. A stranger the buffer has let go is "a fight",
--- and how it ended (JRN-10).
+local function Reunions(e, alreadyNamed)
+    if not e.reunions or #e.reunions == 0 then return nil end
+    local continuing = {}
+    for _, person in ipairs(e.people) do
+        if person.continuing then continuing[person.guid] = true end
+    end
+    local lines, named, records = {}, {}, {}
+    for _, reunion in ipairs(e.reunions) do
+        local name = not continuing[reunion.guid] and not (alreadyNamed and alreadyNamed[reunion.guid]) and Who(reunion.guid)
+        if name then
+            local count = reunion.days == 1 and L["a##one"] or WORDS[reunion.days] or tostring(reunion.days)
+            local days = Glue(ns.Plural(reunion.days, L["%s day|%s days##plural"], count))
+            local words = reunion.grouped and L["I grouped with %1$s again after %2$s."]
+                or L["I crossed paths with %1$s again after %2$s."]
+            lines[#lines + 1] = Fmt(words, name, days)
+            named[reunion.guid] = true
+            for _, source in ipairs(reunion.sources or {}) do records[#records + 1] = source end
+        end
+    end
+    return #lines > 0 and table.concat(lines, " ") or nil, named, records
+end
+
+local function Additions(e)
+    local names = {}
+    for _, addition in ipairs(e.additions or {}) do
+        local name = Who(addition.guid)
+        if name then names[#names + 1] = name end
+    end
+    local list = List(names, PEOPLE)
+    return list and Fmt(L["I inked %s into my diary."], list) or nil
+end
+
+-- A fight in a few words. A stranger the buffer has let go is described
+-- as the mark kept them ("lost to a level 16 Dwarf Hunter", Text.FoeName:
+-- the plate's strip says the same), or, with nothing kept, "a fight" and
+-- how it ended (JRN-10).
 function Text.Fight(mark, index)
     local guid = ns.Journey.FightWho(mark, index)
     local name = guid and Who(guid)
+    local foe = not name and Text.FoeName(Text.FoeOf(mark, index)) or nil
     if mark.outcome == "won" then
-        return name and Fmt(L["beat %s"], name) or L["won a fight"]
+        return name and Fmt(L["beat %s"], name) or foe and Fmt(L["beat %s##foe"], foe) or L["won a fight"]
     end
-    return name and Fmt(L["lost to %s"], name) or L["lost a fight"]
+    return name and Fmt(L["lost to %s"], name) or foe and Fmt(L["lost to %s##foe"], foe) or L["lost a fight"]
 end
 
 local function Fights(e, index)
@@ -220,7 +405,7 @@ local function Fights(e, index)
     for _, mark in ipairs(e.fights) do parts[#parts + 1] = Text.Fight(mark, index) end
     local list = List(parts, { max = 4, shown = 3 })
     if not list then return nil end
-    return Fmt(L["%s."], Capital(list))
+    return Fmt(L["I %s."], list)
 end
 
 -- Two sentences as one paragraph, either may be missing.
@@ -231,8 +416,10 @@ end
 
 -- A quiet stretch still says something, briefly.
 local function Quiet(e)
-    if e.kind == "week" then return nil end
-    if e.seconds <= 0 then return L["Nothing on the road at this level."] end
+    -- A sitting is only part of its level. Missing words there cannot
+    -- establish that nothing happened at the level as a whole.
+    if e.kind == "week" or e.at or e.sitting then return nil end
+    if e.seconds <= 0 then return L["I have no entry for the road at this level."] end
     return nil
 end
 
@@ -257,20 +444,46 @@ end
 -- `spec` (Text.RegisterLines(key, spec)), `key` the kind's name, never one
 -- of PARAGRAPHS' keys; registering a key again replaces it:
 --   at      its place among the paragraphs
---   lines   function(e, now, index) → its paragraph (its sentences joined
+--   lines   function(e, now, index, summary) → its paragraph (its sentences joined
 --           by a space), or nil where it has nothing to say: e the entry
 --           (its gathered lists, by the recap moment's `entry`), now and
---           index as Text.Lines has them
+--           index as Text.Lines has them. The day overview passes summary=true.
 --   run     optional: the name of a paragraph several kinds write
 --           together ("combat": the fights' paragraph, which more than
 --           one feature writes). The first of them with something to
 --           say starts it, in its place; each after it with something to
 --           say runs on in it, after a space, rather than starting one
 --           of its own. So kinds told as one paragraph can live apart.
+--   episodes optional: (e, journey, add) offers concise stories grounded
+--            in linked records, with their outcome time and source records.
+--            automatic=false keeps an episode available by explicit choice.
+--            detailsOnly=true keeps only choices the reader already made.
+--            join(previous, next) and compose(group) can write adjacent
+--            related episodes in one paragraph, preserving their own ids.
+--            supporting=true allows a quiet episode only beside a story
+--            that can join it.
+--            records are the facts told. evidence is optional evidence
+--            that the story uses without taking it out of another account.
+--            sharedOutcome lets alternate accounts of one outcome hide together.
+--   refinePlan optional: (scope, journey, phases, plan, hidden) arranges
+--            related episodes after selection and before passages are written.
+--   lines may return source records second and claim descriptions for the exact wording third.
+--   origin   optional: the source of the paragraph if it describes one
+--            particular event. Allows the fallback to use the same story ID.
+--   activityOpening  optional opener when a recorded crossing leads to the story's activity
+--   outing   false if the paragraph belongs in the details by default
+--   onlyInDetails  true to omit the paragraph from the complete map account as well
+--            A details-only writer may return several { text, key, claims } blocks.
+--   detailActions optional: (phase, owner, notes, list) appends timed Details links.
 local PARAGRAPHS = {
     { at = 10, key = "opening", lines = function(e, now) return Opening(e, now) end },
-    { at = 20, key = "time", lines = function(e) return Join(Stops(e), Flights(e)) end },
-    { at = 30, key = "people", lines = function(e, now, index) return Join(People(e), Fights(e, index)) end },
+    { at = 20, key = "time", lines = function(e)
+        local line, claims = RouteLines(e)
+        return line, nil, claims
+    end },
+    { at = 30, key = "people", lines = function(e, now, index)
+        return Join(Join(Join(People(e), Reunions(e)), Additions(e)), Fights(e, index))
+    end },
 }
 -- The diary's paragraphs are the registry's core entries, first among
 -- the kinds at their numbers; Ordered() is every paragraph in its place,
@@ -286,6 +499,85 @@ function Text.RegisterLines(key, spec)
     return paragraphKinds:Add(key, spec)
 end
 
+-- A provider can give an independent action a single exact wording.
+-- Connected scenes can instead submit several sentence roles to realize.
+function Text.Story(beat)
+    if not beat.outline and type(beat.text) == "string" and beat.text ~= "" then
+        beat.outline = { { text = beat.text, claims = beat.claims } }
+    end
+    return beat
+end
+
+-- A dated feature record can supply its own chapter beat. Read the
+-- gathered entry so a hidden record or another character cannot reappear.
+-- Written cards and edits keep their separate place in the diary.
+function Text.RecordEpisodes(field, priority, describe)
+    return function(entry, journey, add)
+        for _, item in ipairs(entry[field] or {}) do
+            local record = item.rec or item
+            if type(record.t) == "number" and not (record.custom or record.customOf or record.inserted) then
+                local beat = describe(item, entry, journey)
+                if beat then
+                    beat.at = beat.at or record.t
+                    beat.priority = beat.priority or priority
+                    beat.records = beat.records or { record }
+                    add(Text.Story(beat))
+                end
+            end
+        end
+    end
+end
+
+local function PlaceVisit(record, entry)
+    -- Let the ordinary route account tell a fully recorded stop.
+    for _, stop in ipairs(entry.stops or {}) do
+        local seg = stop.seg
+        if seg.mapID == record.mapID and seg.subZone == record.subZone
+            and seg.from <= record.t and record.t < seg.to then return end
+    end
+    local name = Text.Written(record.subZone)
+    if name == "" then return end
+    local line = Fmt(L["I visited %s."], name)
+    local claim = Narrative.Claim("route.memorable-place", "recorded-place-visit", record.t, line,
+        { { record = record, fields = { "t", "mapID", "subZone", "placeID", "observedSince" } } })
+    return line, name, claim
+end
+
+Text.RegisterLines("memorable-place", { at = 78,
+    episodes = Text.RecordEpisodes("memorablePlaceVisits", 46, function(record, entry)
+        local line, name, claim = PlaceVisit(record, entry)
+        if line then
+            return { text = line, title = name, interlude = true, claims = { claim } }
+        end
+    end),
+    lines = function(entry)
+        local lines, claims = {}, {}
+        for _, record in ipairs(entry.memorablePlaceVisits or {}) do
+            local line, _, claim = PlaceVisit(record, entry)
+            if line then
+                lines[#lines + 1] = line
+                claims[#claims + 1] = claim
+            end
+        end
+        if lines[1] then return table.concat(lines, " "), nil, claims end
+    end,
+})
+
+-- Recheck the actual record when an earlier chapter is opened. It may
+-- have been forgotten, edited or pruned since this page was drawn.
+function Text.LinkEarlier(beat, journey, field, prior, at, label)
+    local guid = prior.guid
+    beat.relatedAt, beat.relatedLabel = prior.t, label
+    beat.chapterFrom, beat.chapterTo = prior.t, at
+    beat.relatedAvailable = function()
+        if journey ~= ns.Journey.Mine() or prior.custom or prior.guid ~= guid then return false end
+        for _, rec in ipairs(ns.Journey.List(journey, field)) do
+            if rec == prior then return true end
+        end
+        return false
+    end
+end
+
 -- Takes a kind's paragraph out of every entry's prose again (a test's own
 -- kind).
 function Text.RemoveLines(key)
@@ -298,23 +590,1174 @@ function Text.Paragraphs()
     return paragraphKinds:Ordered()
 end
 
-function Text.Lines(e, now, index)
-    local lines, runs = {}, {}
+local function VisitLine(visit)
+    local name = visit.name and Text.Written(visit.name)
+    if name and name ~= "" then return Fmt(L["I visited %s."], name) end
+    if visit.instanceType == "party" then return L["I entered a dungeon."] end
+    if visit.instanceType == "raid" then return L["I entered a raid."] end
+    return L["I entered a dungeon or raid."]
+end
+
+-- `withoutOpening` is used when the rubric's level-wide dateline has
+-- already been written. All remaining paragraphs are asked of the same
+-- selected sitting as its plates; registered kinds and shared runs keep
+-- their full account, including events that have no map position.
+function Text.Lines(e, now, index, withoutOpening, keys, origins, evidence, includeDetails)
+    local lines, runs, opening = {}, {}, false
     for _, p in ipairs(Text.Paragraphs()) do
-        local text = p.lines(e, now, index)
+        local text, _, claims
+        if (includeDetails or not p.onlyInDetails) and not (withoutOpening and p.key == "opening") then
+            text, _, claims = p.lines(e, now, index)
+        end
+        if text and p.key == "opening" then opening = true end
         local at = text and p.run and runs[p.run]
-        if at then
+        if type(text) == "table" then
+            for _, block in ipairs(text) do
+                lines[#lines + 1] = block.text
+                if keys then keys[#lines] = p.key .. ":" .. block.key end
+                if evidence then evidence[#lines] = block.claims end
+            end
+        elseif at then
             lines[at] = lines[at] .. " " .. text
+            if evidence and type(claims) == "table" then
+                local gathered = ns.ListFor(evidence, at)
+                for _, claim in ipairs(claims) do gathered[#gathered + 1] = claim end
+            end
         elseif text then
             lines[#lines + 1] = text
+            if keys then keys[#lines] = p.key end
+            if origins and p.origin then origins[#lines] = p.origin(e) end
+            if evidence and type(claims) == "table" then
+                local gathered = ns.ListFor(evidence, #lines)
+                for _, claim in ipairs(claims) do gathered[#gathered + 1] = claim end
+            end
             if p.run then runs[p.run] = #lines end
         end
     end
-    if #lines <= 1 then
+    -- A dateline alone is quiet; one substantive paragraph is already a
+    -- story. This distinction matters when the dateline is written
+    -- separately, and when a recorded event has no captured route time.
+    if #lines == 0 or (#lines == 1 and opening) then
         local quiet = Quiet(e)
-        if quiet then lines[#lines + 1] = quiet end
+        if quiet then
+            lines[#lines + 1] = quiet
+            if keys then keys[#lines] = "quiet" end
+        end
+    end
+    if e.kind == "day" then
+        for _, visit in ipairs(e.attempts or {}) do
+            local line = VisitLine(visit)
+            local fields = { "id", "name", "instanceID", "startedAt" }
+            if not visit.name or visit.name == "" then fields[#fields + 1] = "instanceType" end
+            local claims = { Narrative.Claim("instance.visited", "recorded-instance-entry", visit.startedAt, line, {
+                { record = visit, fields = fields },
+            }, { visit = visit.id, instance = visit.instanceID }) }
+            for _, pull in ipairs(visit.pulls or {}) do
+                if pull.name then
+                    local attempt = Fmt(L["I attempted %s."], Text.Written(pull.name))
+                    line = Join(line, attempt)
+                    if type(pull.id) == "number" and type(pull.start) == "number" then
+                        claims[#claims + 1] = Narrative.Claim("encounter.attempted", "recorded-encounter-start", pull.start, attempt, {
+                            { record = visit, collection = "pulls", match = { id = pull.id, start = pull.start },
+                                fields = { "id", "start", "name" } },
+                        }, { visit = visit.id, encounter = pull.id })
+                    end
+                    break
+                end
+            end
+            lines[#lines + 1] = line
+            if keys then keys[#lines] = "visit:" .. (visit.id or visit.startedAt) end
+            if origins then origins[#lines] = visit end
+            if evidence then evidence[#lines] = claims end
+        end
     end
     return lines
+end
+
+local function PassagePlace(mapID, name, role)
+    if name and name ~= "" then return ns.ZoneIn(nil, Text.Written(name), role) end
+    local zone = MapName(mapID)
+    return zone and ns.ZoneIn(mapID, zone, role == "at" and "in" or role)
+end
+
+local function RestedLogin(record)
+    local zone = record.zone or MapName(record.mapID)
+    local name = record.subZone
+    local where = name and name ~= "" and name ~= zone and ns.ZoneIn(nil, Text.Written(name), "in")
+        or zone and ns.ZoneIn(record.mapID, Text.Written(zone))
+    local line = where and Fmt(L["I was %s when I logged in.##zone"], where)
+        or L["I logged in at a rest area."]
+    local claim = Narrative.Claim("route.rested-login", "recorded-resting-at-login", record.t, line,
+        { { record = record, fields = { "t", "mapID", "zone", "subZone" } } })
+    return line, { claim }
+end
+
+function Text.DayPassage(e, now, index)
+    local passage = e.passage
+    if not passage then return nil end
+    local kind = passage.kind
+    if kind == "note" then
+        return (Text.Note({ notes = { passage } }))
+    elseif kind == "crossing" then
+        local person = Who(passage.guid)
+        local from, to = PassagePlace(passage.fromMap), PassagePlace(passage.toMap)
+        if person and from and to then
+            return Fmt(L["I was with %1$s %2$s and later %3$s.##zone"], person, from, to)
+        end
+    elseif kind == "death_stop" then
+        local stop = PassagePlace(passage.stopMap, passage.stopName, "at")
+        return stop and Fmt(L["I stopped %s.##zone"], stop) or nil
+    elseif kind == "death" then
+        return nil
+    elseif kind == "stop" then
+        local stop = PassagePlace(passage.stopMap, passage.stopName, "at")
+        if stop then return Fmt(L["I stopped %s.##zone"], stop) end
+    elseif kind == "quest" then
+        return Fmt(L["I turned in “%s”."], Text.Written(passage.name))
+    elseif kind == "gear" then
+        return Fmt(L["I equipped %s."], Text.Written(passage.name))
+    elseif kind == "find" then
+        local word = passage.authored and L["I kept a note of finding %s for the first time."] or L["I found %s."]
+        return Fmt(word, Text.Written(passage.name))
+    elseif kind == "visit" then
+        return VisitLine(passage)
+    elseif kind == "detail" then
+        for _, paragraph in ipairs(Text.Paragraphs()) do
+            local key = paragraph.key
+            if paragraph.outing ~= false and key ~= "opening" and key ~= "time" and key ~= "people" then
+                local line = paragraph.lines(e, now, index, true)
+                if line and line ~= "" then return line end
+            end
+        end
+        local login = e.restedLogins and e.restedLogins[1]
+        if login then return (RestedLogin(login)) end
+        if not passage.mapID then return People(e) or Fights(e, index) end
+    end
+    local place = passage.name and Text.Written(passage.name) or MapName(passage.mapID)
+    return place and Fmt(L["I visited %s."], place)
+end
+
+local Original = Narrative.Source
+
+local PASSAGE_LEAD = { crossing = true, quest = true, find = true }
+
+local function LeadPassage(passage)
+    return passage and (PASSAGE_LEAD[passage.kind] or (passage.kind == "gear" and passage.authored))
+end
+
+local function QuestingStop(phase)
+    for _, stop in ipairs(phase.stops or {}) do
+        local seg = stop.seg
+        if stop.main == "questing" and (not phase.from or not seg.from or seg.from >= phase.from)
+            and (not phase.to or not seg.to or seg.to <= phase.to) then
+            local where = StopPlace(seg)
+            if where then return seg, where end
+        end
+    end
+end
+
+local function CanLead(phase, episode)
+    if not Interest.Automatic(episode) then return false end
+    if episode.interestScore >= Interest.main then return true end
+    if LeadPassage(phase.passage) or #(phase.attempts or {}) > 0 or #(phase.flights or {}) > 0
+        or #(phase.boats or {}) > 0 or #(phase.fights or {}) > 0 then return false end
+    for _, person in ipairs(phase.people or {}) do
+        if Who(person.guid) then return false end
+    end
+    for _, stop in ipairs(phase.stops or {}) do
+        if stop.main == "questing" and episode.kind ~= "chronicle" then return false end
+    end
+    return true
+end
+
+local function StoryID(episode)
+    if episode.id then return episode.id end
+    for _, value in ipairs(episode.records or {}) do
+        local rec = Original(value)
+        if type(rec) == "table" and ns.JourneyID(rec.diaryRecordID) then
+            return episode.kind .. ":" .. rec.diaryRecordID
+        end
+    end
+    if episode.thread then return episode.kind .. ":" .. episode.thread end
+end
+
+local function CompanionEpisodes(scope, add)
+    for _, join in ipairs(scope.partyJoins or {}) do
+        local name = Who(join.guid)
+        if name then
+            add("party-join", Text.Story({ at = join.t, title = Text.Written(name), person = join.guid,
+                text = Fmt(L["I grouped with %s."], Text.Written(name)), partyJoin = join.guid,
+                automatic = false, detail = true, priority = 35, records = { join.row },
+                id = ("party-join:%d:%s"):format(join.t, join.guid) }))
+        end
+    end
+    for _, moment in ipairs(scope.companionMoments or {}) do
+        local guid, rec = moment.guid, moment.rec
+        local name = Who(guid)
+        if name then
+            name = Text.Written(name)
+            local tag, title, line
+            if moment.kind == "death" then
+                tag, title = "companion-death", Fmt(L["%s died"], name)
+                line = Fmt(L["%s died during the outing."], name)
+            else
+                tag, title = "companion-rare", Text.Written(rec.name)
+                line = Fmt(L["%1$s brought down %2$s."], name, title)
+            end
+            local event = moment.kind == "rare" and (rec.npcID or rec.name) or ""
+            add(tag, Text.Story({ at = rec.time, title = title, text = line, person = guid,
+                id = ("%s:%d:%s:%s"):format(tag, rec.time, event, guid), records = { rec },
+                priority = moment.kind == "rare" and 62 or 52, automatic = moment.kind ~= "death",
+                actors = moment.kind == "rare" and { [guid] = true } or nil }))
+        end
+    end
+end
+
+local function UninterruptedArrival(phase, arrival, through)
+    if not arrival then return end
+    local name = arrival.subZone or arrival.name
+    local zoneID = ns.ZoneOf(arrival.mapID) or arrival.mapID
+    local zone = arrival.zone or MapName(zoneID)
+    through = through or math.huge
+    local function Left(seg)
+        if not (arrival.t and seg.to > arrival.t and seg.from <= through) then return end
+        local mapID = ns.ZoneOf(seg.mapID) or seg.mapID
+        local stoppedIn = MapName(mapID)
+        return arrival.transport and zoneID and mapID and zoneID ~= mapID
+            or zone and stoppedIn and stoppedIn ~= zone
+            or not arrival.transport and seg.subZone and seg.subZone ~= "" and seg.subZone ~= name
+    end
+    for _, stop in ipairs(phase.stops or {}) do
+        if Left(stop.seg) then return end
+    end
+    if arrival.transport then
+        for _, road in ipairs(phase.roads or {}) do
+            if Left(road.seg) then return end
+        end
+        for _, trips in ipairs({ phase.flights or {}, phase.boats or {} }) do
+            for _, trip in ipairs(trips) do
+                if trip.from and trip.from >= arrival.t and trip.from < through then return end
+            end
+        end
+    end
+    return arrival
+end
+
+local ComposePassage
+
+local function PlaceEvents(plan, phases)
+    local split = {}
+    for _, phase in ipairs(phases) do split[phase] = {} end
+    for _, phase in ipairs(phases) do
+        for _, story in ipairs(plan.stories[phase]) do
+            if not story.events then
+                split[phase][#split[phase] + 1] = story
+            else
+                local groups = {}
+                for _, event in ipairs(story.events) do
+                    for _, part in ipairs(phases) do
+                        if event.at >= (part.from or -math.huge) and event.at < (part.to or math.huge) then
+                            local events = ns.ListFor(groups, part)
+                            events[#events + 1] = event
+                            break
+                        end
+                    end
+                end
+                for part, events in pairs(groups) do
+                    local view = story
+                    if part ~= phase or #events ~= #story.events then
+                        view = {}
+                        for key, value in pairs(story) do view[key] = value end
+                        view.events, view.phase, view.parentStory = events, part, story
+                    end
+                    split[part][#split[part] + 1] = view
+                end
+            end
+        end
+    end
+    for _, phase in ipairs(phases) do
+        local primary, lead = plan.episodes[phase], nil
+        plan.stories[phase] = split[phase]
+        for _, story in ipairs(split[phase]) do
+            if primary and (story == primary or story.parentStory == primary) then lead = story; break end
+            if not lead or story.interestScore > lead.interestScore then lead = story end
+        end
+        plan.episodes[phase] = lead
+    end
+end
+
+-- A quiet beat can sit between two independent paragraphs. Check the
+-- assembled stories first so a rest won't split a fight or a quest sequence.
+local function Interlude(stories, options, background, owner)
+    if #stories < 2 then return end
+    local quiet = {}
+    for _, option in ipairs(options) do
+        if option.interlude and not option.chosen and Interest.Automatic(option) then quiet[#quiet + 1] = option end
+    end
+    if #quiet == 0 then return end
+    table.sort(quiet, Narrative.Earlier)
+    local accounts = {}
+    for _, story in ipairs(stories) do
+        if story.interlude then return end
+        if not (background and background.skip[story]) then accounts[#accounts + 1] = story end
+    end
+    local paragraphs = Narrative.Compose(accounts, owner)
+    for i = 2, #paragraphs do
+        local before, after = paragraphs[i - 1], paragraphs[i]
+        for _, option in ipairs(quiet) do
+            if option.at >= after.startAt then break end
+            if option.at > before.endAt then return option end
+        end
+    end
+end
+
+function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkpoint)
+    phases = phases or { scope }
+    local candidates, selected, hidden, inferences = {}, {}, {}, {}
+    if preferences then
+        selected, hidden, inferences = preferences.selected or {}, preferences.hidden or {}, preferences.inferences or {}
+    end
+    local saved = {}
+    local writers = Text.Paragraphs()
+    local ranks = preferences and preferences.ranks or {}
+    for key, id in pairs(selected) do saved[id] = math.max(saved[id] or 0, ranks[key] or 0) end
+    local function Add(kind, episode)
+        if not episode.outline or type(episode.at) ~= "number" then return end
+        episode.order, episode.kind = #candidates + 1, kind
+        episode.id = StoryID(episode)
+        episode.interestScore = Interest.Score(episode)
+        if episode.detailsOnly and not (saved[episode.id] or hidden[episode.id]) then return end
+        local quest = episode.quest
+        if quest and quest.afterProgress then
+            episode.follow = function(previous)
+                local progress = previous.questProgress
+                if progress and progress.id == quest.id and progress.cycle == quest.cycle then
+                    local setup = quest.beforeProgress
+                    if setup and (not progress.started or setup.at > progress.started) then return end
+                    local focus = progress.focus
+                    if focus and quest.turnedIn and (focus.paired or not quest.witnesses)
+                        and not (quest.arc or episode.manuallyChosen or episode.authored
+                            or ns.JournalMemories.GetEncounterNote(scope.me or ns.ownGUID, episode.id))
+                        and episode.at > focus.fightEnded then
+                        return focus.handIn(quest.place), focus.opening, nil, setup and setup.text, nil, setup and setup.claims
+                    end
+                    if setup then
+                        return quest.afterProgress(progress), setup.text .. " " .. progress.afterSetup, setup.at
+                    end
+                    return quest.afterProgress(progress)
+                end
+            end
+        end
+        episode.title = episode.title or L["Story"]
+        candidates[#candidates + 1] = episode
+    end
+    for _, spec in ipairs(writers) do
+        if checkpoint then checkpoint() end
+        if spec.episodes then
+            spec.episodes(scope, journey, function(episode)
+                Add(spec.key, episode)
+                if episode.extraStory then Add(spec.key, Text.Story(episode.extraStory)) end
+            end)
+        end
+    end
+    CompanionEpisodes(scope, Add)
+    -- The outing knows about both observations even when the route
+    -- divides them into two passages. Tell the crossing on arrival.
+    local passage = scope.passage
+    if #phases > 1 and passage and passage.kind == "crossing" and not ns.StoryChapters.AddCandidates then
+        local line = Text.DayPassage(scope)
+        if line then
+            Add("crossing", Text.Story({ text = line, priority = 70, person = passage.guid,
+                at = passage.after, crossing = true }))
+        end
+    end
+    if ns.StoryChapters.AddCandidates then ns.StoryChapters.AddCandidates(scope, journey, Add) end
+    table.sort(candidates, function(a, b)
+        if a.interestScore ~= b.interestScore then return a.interestScore > b.interestScore end
+        if a.priority ~= b.priority then return a.priority > b.priority end
+        if a.at ~= b.at then return a.at < b.at end
+        return a.order < b.order
+    end)
+
+    local companyScope = scope.partyCompanions and {
+        companions = scope.partyCompanions, from = scope.from, to = scope.to,
+        partial = (scope.outingFrom and scope.outingFrom ~= scope.from)
+            or (scope.outingTo and scope.outingTo ~= scope.to),
+    }
+    local plan = { episodes = {}, stories = {}, claimed = {}, options = {}, hidden = {},
+        phaseKeys = {}, priorArrivals = {}, companyIntroduced = {}, companyScope = companyScope,
+        hiddenAccounts = {}, readings = {}, now = now, index = index }
+    local visible, available, hiddenRecords, hiddenOutcomes = {}, {}, {}, {}
+    for _, phase in ipairs(phases) do
+        plan.options[phase], plan.hidden[phase] = {}, {}
+        plan.stories[phase] = {}
+        plan.phaseKeys[phase] = phase.passageRef or ns.StoryChapters.Key(scope)
+    end
+    for _, episode in ipairs(candidates) do
+        if checkpoint then checkpoint() end
+        for _, phase in ipairs(phases) do
+            if episode.at >= (phase.from or -math.huge) and episode.at < (phase.to or math.huge) then
+                episode.phase = phase
+                if episode.id and not available[episode.id] then
+                    local list = hidden[episode.id] and plan.hidden[phase] or plan.options[phase]
+                    list[#list + 1] = episode
+                    available[episode.id] = episode
+                    local record = Original(episode.records and episode.records[1])
+                    if hidden[episode.id] and record then
+                        hiddenRecords[record] = true
+                        if episode.sharedOutcome then hiddenOutcomes[episode.sharedOutcome] = true end
+                    end
+                    episode.inferenceState = inferences[episode.id]
+                    if episode.inferenceState and episode.confirmed then episode.inference = true end
+                    if episode.inference and episode.inferenceState == "dismiss" then
+                        episode.text, episode.outline = episode.observed, nil
+                    elseif episode.inference and episode.inferenceState == "confirm" then
+                        episode.text, episode.outline = episode.confirmed, nil
+                    end
+                end
+                if not episode.id or (available[episode.id] == episode and not hidden[episode.id]) then
+                    visible[#visible + 1] = episode
+                end
+                break
+            end
+        end
+    end
+    local function Choose(episode, manual, contextual)
+        local phase = episode.phase
+        if episode.chosen or hiddenOutcomes[episode.sharedOutcome] then return end
+        if not manual and hidden[episode.followsStory] then return end
+        if not manual and not contextual
+            and (not CanLead(phase, episode) or (plan.episodes[phase] and episode.interestScore < Interest.main)) then
+            return
+        end
+        for _, rec in ipairs(episode.records or {}) do
+            local original = Original(rec)
+            if plan.claimed[original] or (not manual and hiddenRecords[original]) then return end
+        end
+        for _, rec in ipairs(episode.evidence or {}) do
+            if not manual and hiddenRecords[Original(rec)] then return end
+        end
+        episode.text, episode.claims = Narrative.Words(episode)
+        if not episode.companyInScene then episode.outline = nil end
+        episode.chosen = true
+        episode.manuallyChosen = manual or nil
+        local primary = plan.episodes[phase]
+        if not primary or primary.outingMilestone and not (episode.outingMilestone or primary.manuallyChosen) then
+            plan.episodes[phase] = episode
+        end
+        local stories = plan.stories[phase]
+        stories[#stories + 1] = episode
+        if episode.crossing then plan.crossing = episode end
+        for _, rec in ipairs(episode.records or {}) do plan.claimed[Original(rec)] = true end
+    end
+    local manual = {}
+    for _, episode in ipairs(visible) do
+        if episode.id and saved[episode.id] then manual[#manual + 1] = episode end
+    end
+    table.sort(manual, function(a, b)
+        if saved[a.id] ~= saved[b.id] then return saved[a.id] > saved[b.id] end
+        return a.order < b.order
+    end)
+    for _, episode in ipairs(manual) do Choose(episode, true) end
+    for _, episode in ipairs(visible) do Choose(episode, false) end
+    local InTime = Narrative.Earlier
+    table.sort(visible, InTime)
+    -- Deeds introduce their actors. The separate roster receipt remains in
+    -- Details unless the reader chose that join or attached a note to it.
+    for _, episode in ipairs(visible) do
+        if episode.partyJoin and ns.JournalMemories.GetEncounterNote(scope.me or ns.ownGUID, episode.id) then
+            Choose(episode, false, true)
+        end
+    end
+    for _, episode in ipairs(visible) do
+        if episode.supporting and not episode.chosen then
+            local before, after
+            for _, chosen in ipairs(plan.stories[episode.phase]) do
+                if InTime(chosen, episode) then
+                    if not before or InTime(before, chosen) then before = chosen end
+                elseif not after or InTime(chosen, after) then
+                    after = chosen
+                end
+            end
+            if (before and Narrative.CanJoin(before, episode)) or (after and Narrative.CanJoin(episode, after)) then
+                Choose(episode, false, true)
+            end
+        end
+    end
+    for _, phase in ipairs(phases) do
+        if #plan.hidden[phase] > 0 and not plan.episodes[phase] then
+            for _, option in ipairs(plan.options[phase]) do
+                if Interest.Automatic(option) and option.interestScore >= Interest.main then Choose(option, false, true) end
+                if plan.episodes[phase] then break end
+            end
+        end
+    end
+    if scope.kind == "day" then
+        for _, phase in ipairs(phases) do
+            local key = plan.phaseKeys[phase]
+            local passage = phase.passage
+            local lead = not plan.episodes[phase] and passage and passage.kind == "quest" and Original(passage.record)
+            if lead then
+                for _, option in ipairs(plan.options[phase]) do
+                    if option.researchPassage and option.quest.record == lead then
+                        Choose(option, false, true)
+                        break
+                    end
+                end
+            end
+            if not (plan.episodes[phase] or LeadPassage(phase.passage) or #plan.hidden[phase] > 0
+                or #(phase.attempts or {}) > 0 or #(phase.fights or {}) > 0
+                or key and hidden["account:" .. key]) and QuestingStop(phase) then
+                for _, option in ipairs(plan.options[phase]) do
+                    local quest = option.routineTurnIn and option.quest
+                    if quest and quest.place and not (quest.record.custom or quest.record.customOf or quest.record.inserted) then
+                        Choose(option, false, true)
+                    end
+                    if plan.episodes[phase] then break end
+                end
+            end
+        end
+        for _, episode in ipairs(visible) do
+            if episode.outingMilestone then Choose(episode, false, true) end
+        end
+    end
+    PlaceEvents(plan, phases)
+    local levelLog = scope.kind == "level" or scope.kind == "week"
+    if levelLog then
+        local activity = {}
+        for _, phase in ipairs(phases) do
+            local beats = {}
+            for i, episode in ipairs(plan.stories[phase]) do beats[i] = episode end
+            activity[phase] = beats
+        end
+        -- Ordinary hand-ins can support a summary even when none would
+        -- be chosen as a story on its own.
+        for _, episode in ipairs(visible) do
+            if episode.routineTurnIn and not (episode.chosen or episode.researchPassage) then
+                local record = Original(episode.records[1])
+                if not (plan.claimed[record] or hiddenRecords[record]) then
+                    local events = activity[episode.phase]
+                    events[#events + 1] = episode
+                end
+            end
+        end
+        plan.background = Narrative.OutingBackground(phases, activity, scope.me, true)
+        for _, episode in ipairs(visible) do
+            if plan.background and plan.background.skip[episode] then Choose(episode, false, true) end
+        end
+    elseif scope.kind == "day" then
+        plan.background = Narrative.OutingBackground(phases, plan.stories, scope.me)
+    end
+    for _, spec in ipairs(writers) do
+        if spec.refinePlan then spec.refinePlan(scope, journey, phases, plan, hidden) end
+    end
+    if scope.kind == "day" then
+        for _, phase in ipairs(phases) do
+            local rest = Interlude(plan.stories[phase], plan.options[phase], plan.background, scope.me)
+            if rest then
+                Choose(rest, false, true)
+                if rest.chosen then break end
+            end
+        end
+    end
+    local arrival
+    for _, phase in ipairs(phases) do
+        if checkpoint then checkpoint() end
+        local stories = plan.stories[phase]
+        table.sort(stories, InTime)
+        plan.priorArrivals[phase] = arrival
+        local key = plan.phaseKeys[phase]
+        local id = key and ("account:" .. key)
+        plan.hiddenAccounts[phase] = id and hidden[id]
+        local reading
+        if now then
+            local primary = plan.episodes[phase]
+            if id and (hidden[id] or ((not primary or primary.outingMilestone) and #plan.hidden[phase] == 0)) then
+                reading = ComposePassage(phase, now, index, {}, plan.claimed, arrival, plan.crossing,
+                    false, false, plan.options[phase], nil, plan.companyIntroduced, plan.companyScope)
+                if #reading.lines > 0 then
+                    local same
+                    if not hidden[id] and reading.origin then
+                        for _, option in ipairs(plan.options[phase]) do
+                            if Interest.Automatic(option) then
+                                for _, rec in ipairs(option.records or {}) do
+                                    if Original(rec) == reading.origin then same = option; break end
+                                end
+                                if same then break end
+                            end
+                        end
+                    end
+                    if same then
+                        Choose(same, false, true)
+                        -- A newly claimed source can have been shown as
+                        -- context in an earlier passage.
+                        if same.chosen then plan.readings = {} end
+                    end
+                    primary = plan.episodes[phase]
+                    if not primary or primary.outingMilestone or hidden[id] then
+                        local fallback = { id = id, title = L["The outing"],
+                            text = table.concat(reading.lines, " "), fallback = true }
+                        local options = hidden[id] and plan.hidden[phase] or plan.options[phase]
+                        options[#options + 1] = fallback
+                        if not hidden[id] then
+                            plan.episodes[phase] = fallback
+                            table.insert(stories, 1, fallback)
+                        end
+                    end
+                end
+            end
+        end
+        if now then
+            local episode = plan.episodes[phase]
+            local active = episode and (not episode.fallback or #stories > 1) and stories or {}
+            if not reading or #active > 0 or #plan.hidden[phase] > 0 or plan.hiddenAccounts[phase] then
+                reading = ComposePassage(phase, now, index, active, plan.claimed, arrival, plan.crossing,
+                    #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
+                    plan.companyIntroduced, plan.companyScope)
+            end
+            plan.readings[phase] = reading
+            for _, guid in ipairs(reading.companyPeople or {}) do
+                if not plan.companyIntroduced[guid] then plan.companyIntroduced[guid] = phase.from end
+            end
+            arrival = UninterruptedArrival(phase, reading.arrival or arrival and arrival.transport and arrival)
+        else
+            local last = stories[#stories]
+            arrival = last and UninterruptedArrival(phase, last.arrival)
+        end
+    end
+    return plan
+end
+
+local function Unclaimed(e, claimed)
+    if not next(claimed) then return e end
+    local rest = {}
+    for key, value in pairs(e) do
+        if not claimed[Original(value)] then
+            rest[key] = value
+            if type(value) == "table" then
+                local copy
+                for i, rec in ipairs(value) do
+                    if claimed[Original(rec)] then
+                        if not copy then
+                            copy = {}
+                            for k = 1, i - 1 do copy[k] = value[k] end
+                        end
+                    elseif copy then
+                        copy[#copy + 1] = rec
+                    end
+                end
+                if copy then rest[key] = copy end
+            end
+        end
+    end
+    return rest
+end
+
+local function CompanyLine(e, crossing)
+    for _, person in ipairs(e.people or {}) do
+        local name = (not crossing or crossing.person ~= person.guid) and Who(person.guid)
+        if name then
+            if person.grouped and not person.company then
+                local words = person.continuing and L["I was still grouped with %s."]
+                    or L["I grouped with %s along the way."]
+                return Fmt(words, name), person.sources, { person.guid }
+            end
+            local words = person.continuing and L["I was still with %s."] or L["I was with %s."]
+            return Fmt(words, name), person.sources, { person.guid }
+        end
+    end
+end
+
+local function EarlierCompany(earlier, guid, phase)
+    local first = earlier and earlier[guid]
+    return first and first < phase.from
+end
+
+local function ObservedJoin(row)
+    return row and row.context and row.context.observed == true
+end
+
+local function CompanyForm(scope, evidence)
+    if scope.partial then return L["I was with %s."] end
+    local duration = scope.to - scope.from
+    -- Dated outings end one second past their last recorded observation.
+    -- The final tick may close a continuous span, but never fills a gap inside it.
+    if evidence.seconds == duration or (evidence.through == scope.to - 1 and evidence.seconds == duration - 1) then
+        return L["I spent the whole outing with %s."]
+    end
+    if evidence.seconds >= duration * 0.95 then return L["I spent almost the whole outing with %s."] end
+    return L["I spent most of the outing with %s."]
+end
+
+local function RegularCompany(e, scope, earlier, inScene, add)
+    local groups, byForm, people = {}, {}, nil
+    for _, person in ipairs(e.partyCompany or {}) do
+        local evidence = scope.companions[person.guid]
+        local name = evidence and not (inScene[person.guid] or EarlierCompany(earlier, person.guid, e)) and Who(person.guid)
+        if name then
+            local form = CompanyForm(scope, evidence)
+            local group = byForm[form]
+            if not group then
+                group = { form = form, names = {}, people = {}, sources = {}, at = person.partyNearAt }
+                byForm[form], groups[#groups + 1] = group, group
+            end
+            group.names[#group.names + 1], group.people[#group.people + 1] = Text.Written(name), person.guid
+            for _, source in ipairs(evidence.sources) do group.sources[#group.sources + 1] = source end
+            group.at = math.min(group.at, person.partyNearAt)
+            people = people or {}
+            people[#people + 1] = person.guid
+        end
+    end
+    for _, group in ipairs(groups) do
+        add(Fmt(group.form, List(group.names)), "company", group.at, nil, group.sources, group.people)
+    end
+    return people
+end
+
+local function OutingCompany(e, crossing, named, tellJoins, earlier, companions)
+    local party, company, nearby, sources, people = {}, {}, {}, {}, {}
+    named = named or {}
+    if crossing and crossing.person then named[crossing.person] = true end
+    for _, join in ipairs(e.partyJoins or {}) do
+        local name = tellJoins and not named[join.guid]
+            and (not EarlierCompany(earlier, join.guid, e) or ObservedJoin(join.row)) and Who(join.guid)
+        if name then
+            party[#party + 1], named[join.guid] = Text.Written(name), true
+            people[#people + 1] = join.guid
+            if join.row then sources[#sources + 1] = join.row end
+            for _, observer in ipairs(e.people or {}) do
+                if observer.guid == join.guid then
+                    for _, source in ipairs(observer.sources or {}) do sources[#sources + 1] = source end
+                    break
+                end
+            end
+        end
+    end
+    for _, person in ipairs(e.company or {}) do
+        local name = not named[person.guid] and not (companions and person.partyNearAt) and Who(person.guid)
+        if name then
+            local seen = (person.seconds or 0) > 0 and company or nearby
+            seen[#seen + 1] = Text.Written(name)
+            people[#people + 1] = person.guid
+            for _, source in ipairs(person.sources or {}) do sources[#sources + 1] = source end
+        end
+    end
+    local joined, together, seen = List(party, PEOPLE), List(company, PEOPLE), List(nearby, PEOPLE)
+    local words = Join(joined and Fmt(L["I grouped with %s."], joined),
+        together and Fmt(L["I spent some time with %s."], together))
+    return Join(words, seen and Fmt(L["I was with %s."], seen)), sources, people
+end
+
+local function IsArrival(arrival, mapID, name, at)
+    if not arrival or not mapID then return false end
+    if arrival.t and (not at or at < arrival.t or not arrival.transport and at - arrival.t > 5 * 60) then return false end
+    name = name and name ~= "" and name or MapName(mapID)
+    if arrival.kind == "place" then
+        -- Chronicle supplies a zone and subzone name in place of a map ID.
+        return arrival.subZone == name and arrival.zone == MapName(ns.ZoneOf(mapID) or mapID)
+    end
+    return arrival.mapID == mapID and arrival.name and arrival.name == name
+end
+
+local function PlaceAlreadyTold(e, arrival, told, mapID, name, at)
+    if IsArrival(arrival, mapID, name, at)
+        and (not arrival.transport or UninterruptedArrival(e, arrival, at)) then return true end
+    -- A later leg can supply the active arrival. The earlier flight still
+    -- tells the generic place observation taken at its own landing time.
+    for record, landing in pairs(told) do
+        if record.kind == "flight" and type(landing) == "table" and landing.t == at
+            and IsArrival(landing, mapID, name, at) then return true end
+    end
+end
+
+-- A passage boundary inside a recorded visit does not create another stop.
+-- The opening passage can still locate an outing that began mid-visit.
+local function EarlierStop(e, record)
+    return record and record.kind == "stop" and e.outingFrom and e.outingFrom < e.from and record.from < e.from
+end
+
+local function StopFallback(e, arrival, told, previous)
+    for _, stop in ipairs(e.stops or {}) do
+        local seg = stop.seg
+        if EarlierStop(e, seg) then
+            previous = seg
+        -- A second sample in the same place can be a reload or a gap in
+        -- recording. A different landmark can still start its own account.
+        elseif not (previous and previous.mapID and previous.mapID == seg.mapID and previous.subZone == seg.subZone) then
+            local at = math.max(seg.from, e.from or seg.from)
+            if PlaceAlreadyTold(e, arrival, told, seg.mapID, seg.subZone, at) then return end
+            local where = PassagePlace(seg.mapID, seg.subZone, "at")
+            if where then return Fmt(L["I stopped %s.##zone"], where), at, seg, "route.stopped" end
+        end
+    end
+end
+
+local function PlaceLine(e, now, index, arrival, told)
+    local seg, where = QuestingStop(e)
+    if seg then return Fmt(L["I worked on some quests %s.##zone"], where), seg.from, seg, "route.questing" end
+    local passage = e.passage
+    if passage and (passage.kind == "stop" or passage.kind == "place") then
+        local mapID, name = passage.stopMap, passage.stopName
+        if passage.kind == "place" then mapID, name = passage.mapID, passage.name end
+        local source
+        if passage.kind == "stop" then
+            for _, stop in ipairs(e.stops or {}) do
+                local segment = stop.seg
+                if segment.mapID == mapID and segment.subZone == name and math.max(segment.from, e.from) == passage.t then
+                    source = segment
+                    break
+                end
+            end
+        else
+            for _, place in ipairs(e.places or {}) do
+                if place.first == passage.t and place.mapID == mapID and place.name == name then
+                    source = place.record
+                    break
+                end
+            end
+        end
+        if EarlierStop(e, source) then return StopFallback(e, arrival, told, source) end
+        if PlaceAlreadyTold(e, arrival, told, mapID, name, passage.t) then return end
+        return Text.DayPassage(e, now, index), passage.t, source, passage.kind == "stop" and "route.stopped" or nil
+    end
+    return StopFallback(e, arrival, told)
+end
+
+local function FallbackDetail(keys, e)
+    for i, key in ipairs(keys) do
+        if key:match("^visit:") then return i end
+    end
+    local allowed = {}
+    for _, spec in ipairs(Text.Paragraphs()) do allowed[spec.key] = spec.outing ~= false and not spec.onlyInDetails end
+    for i, key in ipairs(keys) do
+        if allowed[key] and key ~= "time" and key ~= "people" and key ~= "quiet"
+            and (key ~= "travel" or e.travelPriority) then return i end
+    end
+end
+
+local function Transport(e, add, told, hasStory)
+    local trips = Trips(e)
+    -- On a long stretch the last crossings orient the reader. The day's
+    -- full travel is still listed with the other details.
+    local arrival
+    for i = math.max(1, #trips - 2), #trips do
+        local trip = trips[i]
+        if trip.arrival or not hasStory then
+            local record = trip.record
+            local claim = Narrative.Claim("route.travelled", "recorded-transport", trip.at, trip.text, {
+                { record = record, fields = { "kind", "from", "to", "mapID1", "mapID2" } },
+            }, { mode = record.kind, origin = record.mapID1, destination = record.mapID2 })
+            add(trip.text, "time", trip.at, trip.arrival, { record }, nil, { claim })
+            told[trip.record] = trip.arrival or true
+        end
+        arrival = trip.arrival
+    end
+    return arrival
+end
+
+ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossing, removed, hiddenAccount, options,
+    background, earlierCompany, companyScope)
+    local companions = companyScope and companyScope.companions
+    local hasStory = false
+    for _, beat in ipairs(stories) do
+        if not (beat.outingMilestone or beat.fallback) then hasStory = true; break end
+    end
+    local rest = Unclaimed(e, claimed)
+    local passage, lead, origin = e.passage
+    if not removed and not hasStory and LeadPassage(passage) and not claimed[Original(passage.record)] then
+        lead = Text.DayPassage(e, now, index)
+        origin = lead and Original(passage.record)
+        if origin then rest = Unclaimed(rest, { [origin] = true }) end
+    end
+    local detailKeys, detailOrigins, detailClaims = {}, {}, {}
+    local details = Text.Lines(rest, now, index, true, detailKeys, detailOrigins, detailClaims, true)
+    local beats, condensed, fallback = {}, {}, nil
+    local function Context(line, key, at, arrival, records, people, claims)
+        if not line then return end
+        beats[#beats + 1] = { text = line, key = key, at = at or e.from or 0, order = -1000 + #beats,
+            arrival = arrival, records = records, people = people, claims = claims }
+    end
+
+    local told, transportArrival, mainStop, companyPeople = {}, nil, nil, {}
+    local companyInScene, sceneContext = {}, {}
+    for _, beat in ipairs(stories) do
+        if not beat.fallback then
+            if background and background.skip[beat] then
+                condensed[#condensed + 1] = beat
+            else
+                beats[#beats + 1] = beat
+                if beat.companyInScene then
+                    local introduced = {}
+                    for _, guid in ipairs(beat.companyInScene) do
+                        introduced[guid] = companyInScene[guid] or EarlierCompany(earlierCompany, guid, e)
+                        companyInScene[guid] = true
+                        companyPeople[#companyPeople + 1] = guid
+                    end
+                    sceneContext[beat] = introduced
+                end
+            end
+        end
+    end
+    if not removed or hasStory then
+        for _, summary in ipairs(background and background.summaries[e] or {}) do
+            Context(summary.text, "routine-turn-ins", summary.at, nil, summary.records)
+        end
+        if lead then
+            local claims
+            if passage.kind == "quest" and origin and origin.state == "turnedIn" then
+                claims = { Narrative.Claim("quest.turned-in", "recorded-hand-in", passage.t, lead, {
+                    { record = origin, fields = { "questID", "cycle", "state", "title", "t" } },
+                }, { quest = origin.questID, cycle = origin.cycle }) }
+            end
+            Context(lead, "story", passage.t, nil, { origin }, nil, claims)
+        elseif not hasStory then
+            fallback = FallbackDetail(detailKeys, rest)
+            if fallback then
+                local record = detailOrigins[fallback]
+                origin = Original(record)
+                local key = detailKeys[fallback]
+                local arrival = record and key == "travel" and record.arrival
+                if arrival then arrival = { mapID = arrival.mapID, name = arrival.name, t = record.t } end
+                Context(details[fallback], key, record and (record.t or record.startedAt), arrival, { origin })
+            end
+        end
+        local key = fallback and detailKeys[fallback]
+        local visit = key and key:match("^visit:")
+        local named = Narrative.Mentioned(stories)
+        local reunions, reunited, reunionSources = Reunions(e, named)
+        for guid in pairs(reunited or {}) do named[guid] = true end
+        local company, sources, people
+        if e.kind == "day" then
+            if companions then
+                for _, guid in ipairs(RegularCompany(e, companyScope, earlierCompany, companyInScene, Context) or {}) do
+                    companyPeople[#companyPeople + 1] = guid
+                end
+            end
+            company, sources, people = OutingCompany(e, crossing, named, not (hasStory or companions), earlierCompany, companions)
+            if reunions and not (lead or visit) then
+                company = Join(reunions, company)
+                for _, source in ipairs(reunionSources) do sources[#sources + 1] = source end
+                for guid in pairs(reunited) do people[#people + 1] = guid end
+            end
+        elseif not (lead or visit) then
+            if reunions then
+                company, sources, people = reunions, reunionSources, {}
+                for guid in pairs(reunited) do people[#people + 1] = guid end
+            else
+                company, sources, people = CompanyLine(e, crossing)
+            end
+        end
+        if not hiddenAccount then transportArrival = Transport(rest, Context, told, e.kind == "day" and hasStory) end
+        if not (lead or visit) and (not hasStory or e.kind ~= "day") then
+            local arrival = hasStory and stories[#stories].arrival
+                or key == "travel" and rest.travels and rest.travels[1] and rest.travels[1].arrival
+                or transportArrival or priorArrival
+            local line, at, source, predicate = PlaceLine(e, now, index, arrival, told)
+            local claims
+            if line and source and predicate then
+                local fields = { "kind", "from", "mapID", "subZone" }
+                if predicate == "route.stopped" then
+                    mainStop = source
+                    if e.kind == "day" and source.from >= e.from and source.to <= e.to
+                        and ns.JourneyRecap.MainActivity(source) == "resting" then
+                        local where = PassagePlace(source.mapID, source.subZone, "at")
+                        if where then
+                            line, predicate = Fmt(L["I rested %s.##zone"], where), "route.rested"
+                            fields[#fields + 1] = "to"
+                        end
+                    end
+                end
+                if predicate == "route.questing" or predicate == "route.rested" then fields[#fields + 1] = "act" end
+                claims = { Narrative.Claim(predicate, "recorded-route-place", at or e.from, line,
+                    { { record = source, fields = fields } }, { map = source.mapID, subzone = source.subZone }) }
+            end
+            Context(line, "place", at or e.to or e.from, nil, { source }, nil, claims)
+        end
+        local join = #(e.partyJoins or {}) == 1 and #(e.company or {}) == 0 and e.partyJoins[1]
+        local companyAt = not reunions and join and join.t or (not hasStory and e.from or e.to)
+        Context(company, "company", companyAt, nil, sources, people)
+        if company then
+            for _, guid in ipairs(people) do companyPeople[#companyPeople + 1] = guid end
+        end
+    elseif not hiddenAccount then
+        -- Hiding an incident does not remove a route recorded independently.
+        Transport(rest, Context, told)
+    end
+
+    local loginDetails = {}
+    if not hiddenAccount then
+        local landing = transportArrival or priorArrival
+        for _, login in ipairs(rest.restedLogins or {}) do
+            local line, claims = RestedLogin(login)
+            if landing and landing.transport and login.t >= landing.t and UninterruptedArrival(rest, landing, login.t)
+                and (not login.mapID or login.mapID == landing.mapID)
+                and (not login.zone or login.zone == "" or login.zone == landing.name)
+                and (not login.subZone or login.subZone == "" or login.subZone == landing.name) then
+                loginDetails[#loginDetails + 1] = { text = line, claims = claims, at = login.t }
+            else
+                Context(line, "rested-login", login.t, nil, { login }, nil, claims)
+            end
+        end
+    end
+
+    local lines, keys, lineStories, lineGroups, lineEvidence, lineNotes = {}, {}, {}, {}, {}, {}
+    local seenKeys, arrival = {}, nil
+    local travel = paragraphKinds:Get("travel")
+    local roads, openedRoads = e.kind == "day" and rest.roadArrivals or {}, {}
+    local function AddRoadOpening(paragraph, previousAt)
+        local first = paragraph.group[1]
+        if paragraph.opening or paragraph.noteAnchor or first.key or first.separateFromArrival then return end
+        for i = #roads, 1, -1 do
+            local road = roads[i]
+            if not openedRoads[road] and road.t >= previousAt then
+                local line, claim = travel.activityOpening(road, rest, first)
+                if line then
+                    openedRoads[road] = true
+                    paragraph.text = line .. " " .. paragraph.text
+                    paragraph.claims = paragraph.claims or {}
+                    table.insert(paragraph.claims, 1, claim)
+                    return
+                end
+            end
+        end
+    end
+    local readingOwner = (e.kind == "day" or e.kind == "level" or e.kind == "week") and e.me
+    local paragraphs, routineDetails, routineClaims = Narrative.Compose(beats, readingOwner, sceneContext)
+    local previousAt = -math.huge
+    for _, paragraph in ipairs(paragraphs) do
+        if travel and travel.activityOpening and #roads > 0 then AddRoadOpening(paragraph, previousAt) end
+        local last = paragraph.group[#paragraph.group]
+        previousAt = math.max(previousAt, paragraph.endAt or last.endAt or last.at)
+        local beat, i = paragraph.beat, #lines + 1
+        lines[i] = paragraph.text
+        lineEvidence[i] = paragraph
+        lineNotes[i] = paragraph.noteAnchor
+        if paragraph.opening then arrival = paragraph.opening.arrival end
+        for _, member in ipairs(paragraph.group) do
+            if member.arrival then arrival = member.arrival end
+        end
+        if beat.key then
+            local used = seenKeys[beat.key]
+            keys[i] = used and beat.key .. ":" .. i or beat.key
+            seenKeys[beat.key] = true
+        else
+            local key = paragraph.noteAnchor and ("event:" .. paragraph.noteAnchor.ref)
+                or (#stories == 1 and "story" or "story:" .. (beat.id or beat.order))
+            keys[i] = seenKeys[key] and key .. ":" .. i or key
+            seenKeys[key] = true
+            lineStories[i], lineGroups[i] = beat, paragraph.group
+        end
+    end
+
+    local extra, extraKeys, extraClaims, extraOrigins, extraTimes = {}, {}, {}, {}, {}
+    local function AddDetail(line, key, claims, origin, time)
+        if not line then return end
+        local at = #extra + 1
+        extra[at], extraKeys[at], extraClaims[at], extraOrigins[at] = line, key, claims, origin
+        extraTimes[at] = time
+    end
+    for i, line in ipairs(details) do
+        if i ~= fallback then
+            local key, claims = detailKeys[i], detailClaims[i]
+            if key == "time" and (mainStop or next(told)) then line, claims = RouteLines(rest, told, mainStop) end
+            AddDetail(line, key, claims, detailOrigins[i])
+        end
+    end
+    for _, login in ipairs(loginDetails) do AddDetail(login.text, "rested-login:" .. login.at, login.claims, nil, login.at) end
+    for i, line in ipairs(routineDetails) do AddDetail(line, "routine-action:" .. i, routineClaims[i]) end
+    for _, beat in ipairs(condensed) do
+        local key = "routine:" .. (beat.id or beat.order)
+        if beat.events then
+            for i, event in ipairs(beat.events) do AddDetail(event.text, key .. ":" .. i, event.claims, nil, event.at) end
+        else
+            AddDetail(beat.text, key, beat.claims, nil, not beat.endAt and beat.at)
+        end
+    end
+    local function RepeatedRoster(option)
+        return option.partyJoin and EarlierCompany(earlierCompany, option.partyJoin, e)
+            and not ObservedJoin(option.records[1])
+    end
+    local detailsByTime, joined = {}, {}
+    for _, join in ipairs(e.partyJoins or {}) do joined[join.guid] = true end
+    for _, option in ipairs(options or {}) do
+        if option.detail and not option.chosen and (not option.partyJoin or hasStory or companions or RepeatedRoster(option)) then
+            detailsByTime[#detailsByTime + 1] = option
+        end
+    end
+    table.sort(detailsByTime, Narrative.Earlier)
+    for _, option in ipairs(detailsByTime) do
+        if option.detailCoveredBy and claimed[option.detailCoveredBy] then
+            AddDetail(option.detailRemainder, option.id)
+        elseif RepeatedRoster(option) or companions and option.partyJoin and not ObservedJoin(option.records[1]) then
+            AddDetail(Fmt(L["I was in a group with %s."], option.title), option.id, nil, nil, option.at)
+        else
+            local words, claims = Narrative.Words(option)
+            AddDetail(words, option.id, claims, nil, not option.endAt and option.at)
+        end
+    end
+    if companions then
+        for _, person in ipairs(e.company or {}) do
+            local guid = person.guid
+            local name = person.partyNearAt and not (companions[guid] or joined[guid]) and Who(guid)
+            if name then
+                AddDetail(Fmt(L["I saw %s nearby."], Text.Written(name)), "nearby-party:" .. guid, nil, nil, person.partyNearAt)
+            end
+        end
+    end
+    for _, moment in ipairs(rest.companionMoments or {}) do
+        local name = moment.kind == "death" and Who(moment.guid)
+        if name then
+            AddDetail(Fmt(L["%s died during the outing."], Text.Written(name)),
+                ("companion-death:%d:%s"):format(moment.rec.time, moment.guid), nil, nil, moment.rec.time)
+        end
+    end
+    return { lines = lines, keys = keys, details = extra, detailKeys = extraKeys, detailClaims = extraClaims,
+        detailOrigins = extraOrigins, detailTimes = extraTimes,
+        lineStories = lineStories, lineGroups = lineGroups, lineEvidence = lineEvidence, lineNotes = lineNotes,
+        origin = origin, arrival = arrival, companyPeople = companyPeople }
+end
+
+function Text.OutingStory(e, now, index, plan)
+    plan = plan or Text.PlanOuting(e, ns.Journey.For(e.me or ns.ownGUID))
+    local episode = plan.episodes[e]
+    local stories = plan.stories and plan.stories[e] or (episode and { episode } or {})
+    local priorArrival = plan.priorArrivals and plan.priorArrivals[e]
+    local removed = plan.hidden and plan.hidden[e] and #plan.hidden[e] > 0
+    local hiddenAccount = plan.hiddenAccounts and plan.hiddenAccounts[e]
+    local active = episode and (not episode.fallback or #stories > 1) and stories or {}
+    local reading = plan.readings and now == plan.now and index == plan.index and plan.readings[e]
+        or ComposePassage(e, now, index, active, plan.claimed, priorArrival, plan.crossing, removed, hiddenAccount,
+            plan.options and plan.options[e], plan.background, plan.companyIntroduced, plan.companyScope)
+    if plan.background and plan.background.skip[episode] then episode = nil end
+    reading.stories = stories
+    for _, key in ipairs({ "id", "title", "inference", "inferenceState", "sources", "sourceClaims",
+        "item", "itemAction", "person", "people", "relatedAt", "relatedLabel", "relatedAvailable" }) do
+        if episode then reading[key] = episode[key] end
+    end
+    return reading
+end
+
+function Text.OutingLines(e, now, index)
+    local story = Text.OutingStory(e, now, index)
+    return story.lines, story.keys
+end
+
+function Text.EarlierVisit(visit, mapID, now)
+    local day = Day(visit.entry.day, now)
+    local zone = visit.zoneFallback and MapName(mapID)
+    local label = zone and Fmt(L["See %1$s on %2$s"], zone, day) or Fmt(L["See this place on %s"], day)
+    local fact = visit.fact
+    if not fact then return label end
+    local line
+    if fact.kind == "level" then
+        local spot = fact.subZone and fact.subZone ~= "" and fact.subZone ~= MapName(mapID)
+            and PassagePlace(mapID, fact.subZone, "at")
+        line = spot and Fmt(L["I reached level %1$d %2$s.##zone"], fact.level, spot)
+            or Fmt(L["I reached level %d."], fact.level)
+    else
+        line = Text.DayPassage({ passage = fact }, now)
+    end
+    return line and (label .. "\n" .. line) or label
 end
 
 -- "so far" under the level being played now.
@@ -323,14 +1766,14 @@ function Text.Current(e)
 end
 
 -- JRN-23: the line under a level's prose for a first sighting in
--- hindsight. "You first saw Koko in Mulgore. You'd meet again at level 4."
+-- hindsight. "I first saw Koko in Mulgore. We met again while I was level 4."
 function Text.Hindsight(f)
     local name = Short(f.guid) or L["someone##whom"]
     local zone = MapName(f.mapID)
-    local line = zone and Fmt(L["You first saw %1$s %2$s.##zone"], name, ns.ZoneIn(f.mapID, zone))
-        or Fmt(L["You first saw %s."], name)
+    local line = zone and Fmt(L["I first saw %1$s %2$s.##zone"], name, ns.ZoneIn(f.mapID, zone))
+        or Fmt(L["I first saw %s."], name)
     if f.metLevel and f.level and f.metLevel > f.level then
-        return line .. " " .. Fmt(L["You'd meet again at level %d."], f.metLevel)
+        return line .. " " .. Fmt(L["We met again while I was level %d."], f.metLevel)
     end
-    return line .. " " .. L["You'd meet again before the level was out."]
+    return line .. " " .. L["We met again before I reached the next level."]
 end

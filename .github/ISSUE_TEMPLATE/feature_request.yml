@@ -6,7 +6,6 @@ body:
     attributes:
       value: |
         Thank you for the idea. Start from the game rather than the addon: what happened, and what you wish the diary had written down.
-        Only half an idea, or a question? [Discussions](https://github.com/social-diary/social_diary/discussions) is a good place for that.
 
   - type: textarea
     id: moment

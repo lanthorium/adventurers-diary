@@ -111,7 +111,7 @@ function Timeline.Unique(zones)
     return out
 end
 
-local TRAVEL = { road = true, flight = true }
+local TRAVEL = { road = true, flight = true, boat = true }
 
 -- How much of [a, b] falls inside the stretches, { { from, to }, ... }.
 local function Within(stretches, a, b)
@@ -135,11 +135,15 @@ end
 -- near, nothing at all. Nothing is saved.
 function Timeline.Zones(session, zones, participant)
     local from, to = session.startedAt or 0, session.endedAt or ns.Now()
-    local j = ns.db.journey and session.me and ns.db.journey[session.me]
+    local j = ns.history.journey and session.me and ns.history.journey[session.me]
     local out = { zones = {}, total = 0, travel = 0, timed = false }
     local byName = {}
     local near = ns.Sessions.NearStretches(session, participant)
     if near and #near == 0 then return out end
+    if not near and participant then
+        if type(participant.since) == "number" then from = math.max(from, participant.since) end
+        if type(participant.last) == "number" then to = math.min(to, participant.last) end
+    end
 
     if j and ns.Journey and ns.Journey.All then
         for _, seg in ipairs(ns.Journey.All(j)) do
@@ -329,7 +333,8 @@ end
 
 local function NewSession(session, guid)
     local p = session.participants[guid]
-    local episode = { kind = "session", time = session.startedAt, session = session,
+    local since = p and p.since
+    local episode = { kind = "session", time = type(since) == "number" and since or session.startedAt, session = session,
         participant = p, seconds = p and p.seconds or 0, zones = Timeline.Unique(p and p.zones or session.zones), rows = {}, all = {},
         key = session }
 
@@ -515,6 +520,58 @@ end
 -- other note is a top-level line at its own time. Notes are placed after
 -- Fold, so a loose one can never split or join an exchange.
 
+local ANCHOR_KINDS = { session = true, visit = true, match = true, row = true }
+
+function Timeline.CopyAnchor(anchor)
+    if type(anchor) ~= "table" or not ANCHOR_KINDS[anchor.kind] or type(anchor.id) ~= "number"
+        or not ns.SafeGUID(anchor.me) or type(anchor.time) ~= "number" then return nil end
+    if anchor.kind == "row" and not ns.Rows.Get(anchor.rowType).anchorID then return nil end
+    return { kind = anchor.kind, id = anchor.id, me = anchor.me, rowType = anchor.rowType, time = anchor.time,
+        zone = anchor.zone, mapID = anchor.mapID, x = anchor.x, y = anchor.y, instanceID = anchor.instanceID,
+        myLevel = anchor.myLevel }
+end
+
+function Timeline.SameAnchor(a, b)
+    return a and b and a.kind == b.kind and a.id == b.id and a.me == b.me and a.rowType == b.rowType
+end
+
+local function RowAnchor(row)
+    local get = row and ns.Rows.Get(row.type).anchorID
+    if not get then return nil end
+    return Timeline.CopyAnchor({ kind = "row", rowType = row.type, id = get(row), me = row.me, time = row.time,
+        zone = row.zone, mapID = row.mapID, x = row.x, y = row.y, instanceID = row.instanceID, myLevel = row.myLevel })
+end
+
+local function VisitAnchor(visit)
+    return Timeline.CopyAnchor({ kind = "visit", id = visit.id, me = visit.me, time = visit.startedAt,
+        zone = visit.name, instanceID = visit.instanceID, myLevel = visit.levelStart })
+end
+
+function Timeline.Anchor(item)
+    if not item then return nil end
+    if item.kind == "session" then
+        local session, participant = item.session, item.participant
+        return Timeline.CopyAnchor({ kind = "session", id = session.id, me = session.me, time = item.time,
+            zone = participant and participant.zones and participant.zones[1],
+            myLevel = item.time == session.startedAt and session.myLevelStart or nil })
+    elseif item.kind == "visit" then
+        return VisitAnchor(item.visit)
+    elseif item.kind == "match" then
+        local match = item.match
+        return Timeline.CopyAnchor({ kind = "match", id = match.id, me = match.me, time = match.startedAt,
+            zone = match.mapName, mapID = match.mapID })
+    elseif item.kind == "row" then
+        return RowAnchor(item.row)
+    elseif item.kind == "exchange" then
+        for _, child in ipairs(item.all) do
+            if child.kind == "row" then
+                local anchor = RowAnchor(child.row)
+                if anchor then return anchor end
+            end
+        end
+    end
+end
+
 -- When a run was going on: a session or a visit from start to end, or to
 -- now while it lasts; an exchange until EXCHANGE_GAP after its last row,
 -- the time in which another row would still have joined it. A visit that
@@ -542,11 +599,23 @@ local function Span(episode)
 end
 
 -- Every run on the page, and the visits inside sessions.
-local function Runs(items, into)
+local function Runs(items, into, anchors)
+    local function Save(anchor, item)
+        if not anchor then return end
+        local kind = anchor.rowType or anchor.kind
+        local owner = ns.ListFor(anchors, anchor.me)
+        local sources = ns.ListFor(owner, kind)
+        sources[anchor.id] = sources[anchor.id] or item
+    end
     for i = 1, #items do
         local item = items[i]
         if Span(item) then into[#into + 1] = item end
-        if item.kind == "session" then Runs(item.all, into) end
+        Save(Timeline.Anchor(item), item)
+        local replaced = item.replacing
+        if replaced then
+            Save({ kind = "session", me = replaced.me, id = replaced.id }, item)
+        end
+        if item.all then Runs(item.all, into, anchors) end
     end
     return into
 end
@@ -570,9 +639,20 @@ end
 
 -- `items` is the folded top level, newest first.
 local function PlaceNotes(items, guid)
-    local runs = Runs(items, {})
-    for _, note in ipairs(ns.Notes.For(guid)) do
-        local run = RunAt(runs, note.time)
+    local notes = ns.Notes.For(guid)
+    if #notes == 0 then return end
+    local anchors = {}
+    local runs = Runs(items, {}, anchors)
+    for _, note in ipairs(notes) do
+        local anchor = Timeline.CopyAnchor(note.anchor)
+        local run
+        if anchor then
+            local owner = anchors[anchor.me]
+            local kind = owner and owner[anchor.rowType or anchor.kind]
+            run = kind and kind[anchor.id]
+        else
+            run = RunAt(runs, note.time)
+        end
         if run then
             run.notes = run.notes or {}
             run.notes[#run.notes + 1] = note
@@ -590,6 +670,129 @@ end
 -- The timeline
 --------------------------------------------------------------------------
 
+local function OrderedVisits(guid)
+    local visits = ns.Instances.For(guid)
+    table.sort(visits, function(a, b)
+        if a.startedAt ~= b.startedAt then return a.startedAt < b.startedAt end
+        return a.id < b.id
+    end)
+    return visits
+end
+
+-- A recorded failure becomes an earlier chapter only for a later,
+-- explicitly successful attempt at that same readable encounter.
+local function PreviousAttempts(visits)
+    local failures, earlier = {}, {}
+    for _, visit in ipairs(visits) do
+        if visit.me and visit.instanceID then
+            local owner = ns.ListFor(failures, visit.me)
+            local instance = ns.ListFor(owner, visit.instanceID)
+            local encounters = ns.ListFor(instance, visit.difficultyID or 0)
+            for _, pull in ipairs(visit.pulls or {}) do
+                if not pull.secret and pull.id and pull.name and pull.stop then
+                    local outcome = ns.Instances.PullOutcome(pull)
+                    local previous = encounters[pull.id]
+                    if outcome == "success" and previous and previous.visit ~= visit
+                        and previous.pull.stop <= visit.startedAt then
+                        earlier[visit] = earlier[visit] or previous
+                    end
+                end
+            end
+            for _, pull in ipairs(visit.pulls or {}) do
+                if not pull.secret and pull.id and pull.name and pull.stop then
+                    local outcome = ns.Instances.PullOutcome(pull)
+                    if outcome == "success" then
+                        encounters[pull.id] = nil
+                    elseif outcome == "failure" then
+                        encounters[pull.id] = { pull = pull, visit = visit, anchor = VisitAnchor(visit) }
+                    end
+                end
+            end
+        end
+    end
+    return earlier
+end
+
+-- An earlier date has its own link. A nested run can use the same earlier
+-- reference without making the surrounding group a second meeting.
+local function Callbacks(items)
+    local last, days = {}, {}
+    for i = #items, 1, -1 do
+        local item = items[i]
+        local anchor = Timeline.Anchor(item)
+        if anchor then
+            local owner, day = anchor.me, date("%Y-%m-%d", anchor.time)
+            local prior = last[owner]
+            if prior and prior.day ~= day then days[owner] = prior end
+            local earlier = days[owner]
+            item.earlier = earlier
+            for _, child in ipairs(item.all or {}) do
+                if child.kind == "visit" or child.kind == "match" then child.earlier = earlier end
+            end
+            last[owner] = { time = anchor.time, day = day, zone = anchor.zone, mapID = anchor.mapID, anchor = anchor,
+                source = item.visit or item.session or item.match or item.row }
+        end
+    end
+end
+
+-- The closest completed exchange can open the next group story if both
+-- records place this person in the same zone. This only connects the
+-- chronology, without saying why they traded or chose to group.
+local function OpenWithExchange(top, sessions, rows)
+    local byOwner, attached = {}, {}
+    for _, item in ipairs(top) do
+        local row = item.row
+        if row and row.zone and ns.Rows.Get(row.type).storyOpening and RowAnchor(row) then
+            local events = ns.ListFor(byOwner, row.me)
+            events[#events + 1] = { time = row.time, item = item, order = #events + 1 }
+        end
+    end
+    if not next(byOwner) then return top end
+    for _, row in ipairs(rows) do
+        local events = byOwner[row.me]
+        if events and row.type == "group_leave" then
+            events[#events + 1] = { time = row.time, order = #events + 1 }
+        end
+    end
+    for _, episode in ipairs(sessions) do
+        local session = episode.session
+        local events = byOwner[session.me]
+        local since = episode.participant and episode.participant.since
+        if events and session.source == "group" and type(since) == "number" then
+            events[#events + 1] = { time = math.max(episode.time, since),
+                episode = episode, order = #events + 1 }
+        end
+    end
+    for _, events in pairs(byOwner) do
+        table.sort(events, function(a, b)
+            if a.time ~= b.time then return a.time < b.time end
+            return a.order < b.order
+        end)
+        local exchange
+        for _, event in ipairs(events) do
+            if event.item then
+                exchange = event.item
+            else
+                local row, episode = exchange and exchange.row, event.episode
+                local zones = episode and episode.participant.zones
+                if row and zones and zones[1] == row.zone and event.time > row.time
+                    and event.time - row.time <= EXCHANGE_GAP and date("%Y-%m-%d", event.time) == date("%Y-%m-%d", row.time) then
+                    AddToSession(episode, row)
+                    episode.time = math.min(episode.time, row.time)
+                    attached[exchange] = true
+                end
+                exchange = nil
+            end
+        end
+    end
+    if not next(attached) then return top end
+    local rest = {}
+    for _, item in ipairs(top) do
+        if not attached[item] then rest[#rest + 1] = item end
+    end
+    return rest
+end
+
 -- Top-level items, newest first. Episodes carry their children: `lines` are
 -- shown folded, `all` when opened, oldest first and one level in.
 function Timeline.For(guid)
@@ -599,27 +802,37 @@ function Timeline.For(guid)
 
     local top, sessions, order = {}, {}, {}
 
-    for _, session in ipairs(ns.Sessions.For(guid)) do
+    local history = ns.Sessions.For(guid)
+    for _, session in ipairs(history) do
         local episode = NewSession(session, guid)
         sessions[session.id] = episode
         order[#order + 1] = episode
     end
 
     local rows = ns.Interactions.For(guid) or {}
+    local joins = ns.Sessions.BufferedJoins(guid, history, rows)
     for i = 1, #rows do
         local row = rows[i]
         if not TypeOf(row).hidden then
-            local episode = row.session and sessions[row.session]
+            local bufferedJoin = joins[row]
+            local episode = sessions[row.session or bufferedJoin]
             if episode then
+                -- The party could already have been together before this
+                -- person joined it. Use their actual join on their page.
+                if bufferedJoin then episode.time = row.time end
                 AddToSession(episode, row)
             else
                 top[#top + 1] = RowItem(row)
             end
         end
     end
+    top = OpenWithExchange(top, order, rows)
 
-    for _, visit in ipairs(ns.Instances.For(guid)) do
+    local visits = OrderedVisits(guid)
+    local previous = PreviousAttempts(visits)
+    for _, visit in ipairs(visits) do
         local episode = NewVisit(visit)
+        episode.previousAttempt = previous[visit]
         local host
         for _, id in ipairs(visit.sessionIds or {}) do
             host = host or sessions[id]
@@ -690,8 +903,14 @@ function Timeline.For(guid)
     local first = ns.JourneyRecap and ns.JourneyRecap.FirstSightingOf(guid)
     if first then top[#top + 1] = { kind = "first", time = first.t, first = first } end
 
-    table.sort(top, function(a, b) return a.time > b.time end)
+    local orderAt = {}
+    for i, item in ipairs(top) do orderAt[item] = i end
+    table.sort(top, function(a, b)
+        if a.time ~= b.time then return a.time > b.time end
+        return orderAt[a] < orderAt[b]
+    end)
     local out = Fold(top)
+    Callbacks(out)
     PlaceNotes(out, guid)
     return out
 end

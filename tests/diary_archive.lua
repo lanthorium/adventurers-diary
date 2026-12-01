@@ -1,0 +1,160 @@
+local T = ...
+local mock, Check, Eq = T.mock, T.Check, T.Eq
+local ns = T.Boot()
+local Diary, Memories = ns.UI.YourDiary, ns.JournalMemories
+local me = ns.ownGUID
+local function Date(year, month, day)
+    return os.time({ year = year, month = month, day = day, hour = 12 })
+end
+local first, second, latest = Date(2025, 12, 23), Date(2026, 11, 18), Date(2026, 11, 19)
+local overnight, winter = first + 12 * 3600 - 30, Date(2025, 12, 24)
+local route = ns.Journey.Begin(me, first, 12, 1412)
+local firstPlace, secondPlace, latestPlace = "Lone Pine", "Stone Bridge", "Old Watchtower"
+local function Stop(at, mapID, name)
+    return { kind = "stop", from = at, to = at + 90, seconds = 90, mapID = mapID,
+        x = 0.45, y = 0.55, subZone = name, levelFrom = 12, levelTo = 12 }
+end
+route.segments = {
+    Stop(first, 1412, firstPlace), Stop(overnight, 1412, "Lantern Trail"),
+    Stop(winter, 1413, "Snowy Camp"), Stop(second, 1413, secondPlace),
+    Stop(second + 1200, 1412, "Quiet Ridge"), Stop(latest, 1412, latestPlace),
+}
+route.sittings = ns.Sittings.Lines({
+    { from = first, to = first + 90 }, { from = overnight, to = overnight + 90 },
+    { from = winter, to = winter + 90 }, { from = second, to = second + 90 },
+    { from = second + 1200, to = second + 1290 }, { from = latest, to = latest + 90 },
+})
+mock.now = latest + 600
+local saved = "I waited by the watchtower."
+Check(Memories.SetEncounterNote(me, { ref = "fixture:watchtower", at = latest + 60, mapID = 1412 }, saved),
+    "save a memory through the durable note store")
+ns.Journey.Touch()
+ns.UI.ShowJournal(nil, "journey")
+Check(Diary.OpenOutingAt(second), "start reading the middle date")
+local page = ns.UI.JourneyPage()
+
+T.Section("Entries browses dates without moving the reading bookmark")
+page.dayHistory:Click()
+local archive = page.archive
+Check(archive and archive.left:IsShown() and archive.right:IsShown(), "Entries opens both archive leaves")
+do
+    local left, right = archive.left.recorded.points[1].args, archive.right.recorded.points[1].args
+    Check(left[1] >= 44 and right[1] + archive.right:GetWidth() <= 852, "both archive leaves clear the outer trim")
+    Check(left[2] <= -30 and left[2] == right[2] and -right[2] + archive.right:GetHeight() <= 536,
+        "the archive follows the header and footer margins")
+    local toolsTop = archive.right:GetHeight() - archive.tools:GetHeight() - archive.tools.recorded.points[1].args[2]
+    local calendarFoot = 0
+    for _, cell in ipairs(archive.grid) do
+        if cell:IsShown() then calendarFoot = math.max(calendarFoot, cell:GetHeight() - cell.recorded.points[1].args[2]) end
+    end
+    Check(archive.grid[36]:IsShown() and calendarFoot + 6 <= toolsTop,
+        "a six-week month keeps its last dates clear of Diary tools")
+end
+local function ReadingDay()
+    return page.recap.entries[page.open].day
+end
+local function SelectCell(day)
+    for _, cell in ipairs(archive.grid) do
+        if cell:IsShown() and cell.archiveRow and cell.archiveRow.day == ns.DayStart(day) then
+            cell:Click()
+            return cell
+        end
+    end
+end
+Eq(archive.selected.day, ns.DayStart(second), "the archive starts on the open day")
+Check(archive.details and #archive.details.chapters == 2, "the left page lists both playable chapters")
+local nextPassageID = ns.db.meta.nextJourneyID
+Check(SelectCell(latest), "the monthly calendar exposes the next recorded date")
+Eq(ns.db.meta.nextJourneyID, nextPassageID, "previewing the date does not allocate saved passage IDs")
+Eq(archive.selected.day, ns.DayStart(latest), "selecting a date updates the left page")
+Eq(ReadingDay(), ns.DayStart(second), "browsing does not move the reader")
+Check(archive.details.chapters[1].title:find(latestPlace, 1, true), "the chapter uses its real location")
+
+T.Section("Date and location search, saved memories and years use the same archive")
+local function Search(text)
+    archive.search:SetText(text)
+    archive.search:GetScript("OnTextChanged")(archive.search, true)
+end
+archive.modeButtons.list:Click()
+Search("lone pine")
+Check(archive.list:IsShown() and #archive.list.data == 1, "location search narrows the chronological list")
+Eq(archive.list.data[1].day, ns.DayStart(first), "place search matches case-insensitively")
+Search("2026-11-18")
+Eq(archive.list.data[1].day, ns.DayStart(second), "search accepts a full numeric date")
+Search("Rosehold")
+Eq(#archive.list.data, 0, "an unmatched query has no dates")
+Check(not archive.continue:IsShown(), "an unmatched query cannot open a stale chapter")
+archive.clear:Click()
+Eq(archive.search:GetText(), "", "clear returns to browsing the archive")
+Eq(archive.selected.day, ns.DayStart(latest), "clearing a query recovers the last picked date")
+archive.saved:Click()
+Eq(#archive.list.data, 1, "saved memories filter uses the stored note")
+Eq(archive.list.data[1].day, ns.DayStart(latest), "the filtered result is the noted day")
+archive.saved:Click()
+archive.modeButtons.year:Click()
+archive.previous:Click()
+Eq(archive.state.year, 2025, "Year view can turn to an earlier recorded year")
+for _, cell in ipairs(archive.grid) do
+    if cell:IsShown() and cell.archiveMonth == 12 then cell:Click(); break end
+end
+Eq(archive.state.mode, "month", "choosing a month opens it on this same leaf")
+Eq(archive.state.month, 12, "the calendar opened on December")
+Check(SelectCell(first), "the historical calendar opens the recorded date")
+
+T.Section("ribbon navigation and a continued chapter preserve the archive")
+archive.modeButtons.list:Click()
+Search("snowy camp")
+ns.UI.SetJournalView("settings")
+ns.UI.SetJournalView("journey")
+Check(archive.right:IsShown(), "turning away and back resumes the archive")
+Eq(archive.state.mode, "list", "the list remains the chosen view")
+Eq(archive.search:GetText(), "snowy camp", "the query survives the ribbon turn")
+Eq(archive.selected.day, ns.DayStart(winter), "the same matching date remains selected")
+Eq(#archive.details.chapters, 2, "the date indexes both the continued and the new chapter")
+archive.continue:Click()
+Eq(ReadingDay(), ns.DayStart(winter), "Continue uses the day's own preferred chapter")
+Check(Diary.ReturnToOuting(), "return to the filtered archive")
+local chapters = archive.chapters
+chapters:Reveal(1)
+chapters:RowOf(1):Click()
+Eq(ReadingDay(), ns.DayStart(first), "the continued chapter opens its original date")
+Eq(page.recap.entries[page.open].outings[page.piece].from, overnight, "the original chapter is opened")
+Check(Diary.ReturnToOuting(), "return from the continued chapter")
+archive.clear:Click()
+archive.modeButtons.month:Click()
+Check(SelectCell(first), "the calendar resumes the historical month")
+
+T.Section("Continue reading restores the existing story and geographical page")
+archive.continue:Click()
+Check(not page.readHistory and not archive.right:IsShown(), "opening a chapter puts the archive away")
+Eq(ReadingDay(), ns.DayStart(first), "the existing reader opens the chosen date")
+Check(page.daily and page.right:IsShown(), "the geographical page is shown alongside the narrative")
+Check(Diary.ReturnToOuting(), "Back to entries returns to the archive")
+Check(archive.left:IsShown() and archive.selected.day == ns.DayStart(first), "the return restores the browsed date")
+Eq(archive.state.month, 12, "the return restores the same month")
+
+T.Section("a controller can search, select a date and return to the reader")
+local Pad = ns.UI.Pad
+mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+Pad.Opened(ns.UI.JournalFrame())
+local focus = Pad.Scope("yourdiary").focus
+local catcher = Pad.Catcher(ns.UI.JournalFrame())
+local function Press(key)
+    mock.PadPress(catcher, key, true)
+    mock.PadPress(catcher, key, false)
+end
+Check(focus:Focus("archive-search", "archiveControls"), "the controller can reach the search")
+Press("PAD1")
+Check(archive.search:HasFocus(), "the search is writable")
+Press("PAD2")
+Check(not archive.search:HasFocus() and archive.right:IsShown(), "Back ends typing before closing the archive")
+Check(focus:Focus("day:" .. ns.DayStart(first), "archiveDates"), "the controller can reach the recorded calendar day")
+Press("PAD1")
+Check(focus:Focus("archive-continue", "archiveLeft"), "the controller can reach Continue reading")
+Press("PAD1")
+Check(not archive.right:IsShown() and ReadingDay() == ns.DayStart(first), "the controller opens the selected story")
+Press("PAD2")
+Check(archive.right:IsShown() and archive.selected.day == ns.DayStart(first), "Back restores the browsed calendar")
+Press("PAD2")
+Check(not archive.right:IsShown() and ReadingDay() == ns.DayStart(second), "Back to the diary restores the original story")

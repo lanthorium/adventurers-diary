@@ -65,9 +65,11 @@ local Quote = ns.UI.TimelineText.Quote
 local L = ns.L
 
 ns.Rows.Register("whisper_in", { chat = true, plate = 7, dealt = "talk", matters = true, activity = "chat",
+    directContact = "in",
     text = function(row) return Quote(row.excerpt, L["They whispered"]) end,
     icon = "whisper" })
 ns.Rows.Register("whisper_out", { chat = true, plate = 7, dealt = "talk", matters = true, activity = "chat",
+    directContact = "out",
     text = function(row) return Quote(row.excerpt, ns.UI.Format.You(row.me, L["{You} whispered"])) end,
     icon = "whisper" })
 ns.Rows.Register("say", { chat = true, plate = 7, proximity = true, opens = true, dealt = "talk", matters = true,

@@ -162,7 +162,8 @@ mock.SetUnit("target", VET)
 mock.fire("PLAYER_TARGET_CHANGED")
 ns._test.DrainSightings()
 Eq(ns.db.sightings[VET.guid][1].level, 30, "the level on the first row")
-mock.now, mock.mapID, VET.level = mock.now + 61, 1413, -1
+-- Past a meeting's gap: crossing a zone line together is one row (#42).
+mock.now, mock.mapID, VET.level = mock.now + 301, 1413, -1
 mock.fire("PLAYER_TARGET_CHANGED")
 ns._test.DrainSightings()
 Eq(#ns.db.sightings[VET.guid], 2, "a new zone did not start a row")
@@ -286,6 +287,8 @@ Eq(UI.Format.DayLabel(monday, day), date("%A", monday) .. ", 5 October", "an ear
 Eq(UI.Format.DayLabel(lastYear, day), date("%A", lastYear) .. ", 6 October 2025", "a day last year")
 Eq(UI.Format.At(ns.DayStart(day) - 60, day), "yesterday at " .. date("%H:%M", ns.DayStart(day) - 60),
     "At and DayLabel disagree about yesterday")
+local newYear = os.time({ year = 2027, month = 1, day = 1, hour = 0, min = 1, sec = 0 })
+Eq(UI.Format.Ago(newYear - 120, newYear), "yesterday", "relative dates cross the year boundary at midnight")
 -- Moved out of Style (UI/Words/Format.lua), still inked in Style's colours.
 Eq(UI.Format.WhoLine({ level = 6, race = "Tauren", class = "DRUID", faction = "Horde" }, "Kin"),
     "Level 6 Tauren Druid, |cff8c1a12Horde|r  |cff705936<Kin>|r", "UI.Format.WhoLine")

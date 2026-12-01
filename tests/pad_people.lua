@@ -253,7 +253,7 @@ local episode
 for _, it in ipairs(Scope().focus.groups.page.items) do
     local line = it.line
     if line and not line.fold and not line.visit and not line.note and line.item and line.item.hidden
-        and line.item.hidden > 0 then
+        and line.item.hidden > 0 and (not line.actionKey or line.actionKey == "details") then
         episode = episode or it
     end
 end
@@ -261,12 +261,12 @@ Check(episode, "setup: an episode with more inside")
 Check(Scope().focus:Focus(episode.key, "page"), "setup: onto it")
 Check(p.timeline:RowOf(episode.index) ~= nil, "the line not scrolled into view")
 Check(Red(At().words), "the line's words not red")
-Eq(Legend().PAD1, "See the rest", "a folded episode's prompt")
+Eq(Legend().PAD1, episode.line.actionKey and "Show details" or "See the rest", "a folded episode's prompt")
 local lines = #p.timeline.data
 Press("PAD1")
 Check(#p.timeline.data > lines, "A did not open the episode")
 Eq(At().key, episode.key, "the pad left the episode")
-Eq(Legend().PAD1, "Fold it up", "an open episode's prompt")
+Eq(Legend().PAD1, episode.line.actionKey and "Hide details" or "Fold it up", "an open episode's prompt")
 Press("PAD1")
 Eq(#p.timeline.data, lines, "A did not fold it again")
 -- (down the whole page: the list follows)
@@ -280,8 +280,22 @@ Eq(At().group, "tabs", "up off the top not the tabs")
 Section("an item in a line: its tooltip only, never a click")
 
 local trade
-for _, it in ipairs(Scope().focus.groups.page.items) do
-    if it.line and it.line.text and it.line.text:find("|Hitem:") then trade = trade or it end
+local function VisibleTrade()
+    for _, it in ipairs(Scope().focus.groups.page.items) do
+        if it.line and it.line.text and it.line.text:find("|Hitem:") then return it end
+    end
+end
+trade = VisibleTrade()
+if not trade then
+    local disclosures = {}
+    for _, it in ipairs(Scope().focus.groups.page.items) do
+        if it.line and it.line.actionKey == "details" then disclosures[#disclosures + 1] = it.key end
+    end
+    for _, key in ipairs(disclosures) do
+        if Scope().focus:Focus(key, "page") and At().line.text == "Show details" then Press("PAD1") end
+        trade = VisibleTrade()
+        if trade then break end
+    end
 end
 Check(trade, "setup: a line with an item")
 Check(Scope().focus:Focus(trade.key, "page"), "setup: onto it")
@@ -369,6 +383,175 @@ Check(Red(journal.peopleTitle), "the title not red")
 Press("PADDDOWN")
 Eq(At().key, "person:" .. tostring(J.selected), "the first press not on the open person's row")
 Check(not Red(journal.peopleTitle), "the title kept the box")
+
+--------------------------------------------------------------------------
+Section("a remembered item: read its pencilled meeting and return to the same result")
+
+do
+    local guid = "Player-0000-001DAADA"
+    ns.Characters.Observe(guid, { first = "Ira", class = "PRIEST" })
+    ns.Interactions.Add(guid, "trade", { context = { received = { { link = "[Amber Thread]", count = 3 } } } })
+    Check(Scope().focus:Focus("search", "left"), "could not reach the search box")
+    Press("PAD1")
+    journal.search:SetText("amber thread")
+    journal.search:GetScript("OnTextChanged")(journal.search)
+    local key = "person:" .. guid
+    for _ = 1, 3 do Press("PADDDOWN") end
+    Eq(At().key, key, "could not walk to the pencilled result")
+    Eq(Legend().PAD1, "Open the meeting", "the prompt did not describe the result")
+    Press("PAD1")
+    Eq(At().group, "meeting", "the pad did not land on the matching exchange")
+    Check(journal.meeting:IsShown() and not ns.Diary.Get(guid), "the meeting was not read in pencil")
+    Press("PAD2")
+    Eq(At().key, key, "Back lost the matching result")
+    Press("PAD1")
+    Press("PADDDOWN")
+    Eq(At().key, "story", "could not walk from the exchange to its story link")
+    Press("PAD1")
+    Eq(At().group, "glimpse", "the story link did not focus the pencilled page")
+    Press("PAD2")
+    Eq(At().key, key, "Back from the story lost the result")
+
+    local visit = ns.Instances.New({ name = "The Deadmines", startedAt = mock.now - 1000,
+        endedAt = mock.now - 400, instanceID = 36,
+        members = { { guid = guid, first = "Ira", class = "PRIEST" } } })
+    journal.search:SetText("Deadmines priest")
+    journal.search:GetScript("OnTextChanged")(journal.search)
+    Check(Scope().focus:Focus(key, "left"), "the dungeon clue did not find the pencilled priest")
+    Press("PAD1")
+    Check(J.visit and J.visit.id == visit.id and Pad.Top().key == "spread", "the matching run did not open")
+    J.RefreshProfile()
+    Check(J.visit and J.visit.id == visit.id, "refresh closed a stranger's matching run")
+    ns.UI.DungeonPage.Close()
+    Eq(At().key, key, "the spread did not give the pad back to its search result")
+    Check(J.glimpse == guid and not ns.Diary.Get(guid), "reading a pencilled member's run inked them")
+end
+
+--------------------------------------------------------------------------
+Section("wide details separate from names while focus keeps the same result")
+
+do
+    local guid = "Player-0000-001DAADB"
+    local name = ("Wayfarer"):rep(7)
+    ns.Characters.Observe(guid, { first = name, class = "PRIEST" })
+    ns.Diary.Add(guid, { source = "test" })
+    ns.Interactions.Add(guid, "trade", { context = { received = { { link = "[Ochre Thread]", count = 3 } } } })
+    local originalAgo = ns.UI.Format.Ago
+    local localized = ("ein unerwartet langer übersetzter Zeitraum "):rep(2)
+    ns.UI.Format.Ago = function() return localized end
+
+    J.SetSort("lastMet")
+    journal.search:SetText("ochre thread")
+    journal.search:GetScript("OnTextChanged")(journal.search)
+    local key = "person:" .. guid
+    Check(Scope().focus:Focus(key, "left"), "the matching person could not be reached")
+    local item, row = At(), At().frame
+    Eq(row.detail:GetText(), localized, "the expanded metadata changed")
+    Eq(row.detail.recorded.points[1].point, "TOPLEFT", "wide metadata stayed in the name's line")
+    Check(row.reason.recorded.points[1].args[2] < row.detail.recorded.points[1].args[2],
+        "the search snippet did not move below the metadata")
+    Eq(GameTooltip.text, name, "controller focus did not expose the full name")
+    J.RefreshList(true)
+    Eq(At().key, item.key, "remeasuring the list lost the focused person")
+
+    ns.UI.Format.Ago = originalAgo
+end
+
+--------------------------------------------------------------------------
+Section("a shared story reads inline and an anchored note comes back to its place")
+
+do
+    local guid = "Player-0000-001DAADC"
+    local now = mock.now
+    local longName = "A Hand-Stitched Travelling Bag from the Southern Watch"
+    ns.Characters.Observe(guid, { first = "Mira", surname = "Reed" })
+    ns.Diary.Add(guid, { source = "test", quiet = true })
+    ns.Interactions.Add(guid, "trade", { time = now - 2 * T.DAY, session = false,
+        context = { tradeId = 7101, received = { { link = "|cff0070dd|Hitem:7101|h[" .. longName .. "]|h|r", count = 1 } } } })
+    ns.UI.SelectPerson(guid)
+    local function ForStory(key)
+        for _, item in ipairs(Scope().focus.groups.page.items) do
+            if item.line and item.line.actionKey == key then return item end
+        end
+    end
+    local disclosure = ForStory("details")
+    Check(disclosure and not ForStory("write"), "the note action is available when details open")
+    local passage
+    for index, line in ipairs(p.timeline.data) do
+        if line.passage then
+            passage = index
+            break
+        end
+    end
+    Check(passage, "the trade has a passage")
+    p.timeline:Reveal(passage)
+    local spread = p.timeline:RowOf(passage)
+    Check(spread and spread.text:GetText():find(longName, 1, true), "the trade's item is rendered inline")
+    Check(spread.item.uncut, "the passage can be read without a tooltip")
+    Check(Scope().focus:Focus(disclosure.key, "page"), "the story's details can be reached")
+    Eq(Legend().PAD1, "Show details", "the folded action names what it opens")
+    Press("PAD1")
+    Eq(At().key, disclosure.key, "opening details preserves focus")
+    Eq(Legend().PAD1, "Hide details", "the open action offers to fold")
+    local write = ForStory("write")
+    Check(write and Scope().focus:Focus(write.key, "page"), "the anchored note is reachable in the details")
+    Press("PAD1")
+    Eq(Pad.Top().key, "note", "the note sheet opens from the story")
+    Check(p.noteSheet.occasion:GetText():find("About", 1, true), "the sheet identifies when the story happened")
+    p.noteSheet.box:SetValue("We talked about taking the eastern road.")
+    p.noteSheet.save:Click()
+    Eq(Pad.Top().key, "people", "saving takes the reader back to the profile")
+    Eq(At().key, write.key, "saving returns focus to the story's note action")
+    local note = ns.Notes.For(guid)[1]
+    Check(note and note.anchor, "the note keeps the selected story")
+    Eq(note.anchor.id, 7101, "the note attaches to the exact transfer")
+    Eq(note.time, now - 2 * T.DAY, "the note keeps the event date")
+    Eq(note.writtenAt, now, "the note keeps the writing date separately")
+    local found
+    for _, line in ipairs(p.timeline.data) do
+        if line.note == note then found = line end
+    end
+    Check(found ~= nil, "the note appears beside its story")
+    J.EditNote(note)
+    Check(p.noteSheet.written:GetText():find("Written", 1, true), "editing shows the writing date")
+    p.noteSheet.cancel:Click()
+
+    local storyAt = now - 2 * T.DAY
+    ns.db.journey[ns.ownGUID] = nil
+    local journey = ns.Journey.Begin(ns.ownGUID, storyAt - 600, 10, 1412)
+    journey.segments[1] = { kind = "stop", from = storyAt - 600, to = storyAt + 600,
+        mapID = 1412, x = 0.4, y = 0.6, seconds = 1200, levelFrom = 10, levelTo = 10 }
+    ns.Journey.Touch()
+    ns.UI.RefreshTimeline()
+    local chapter = ForStory("chapter")
+    Check(chapter and Scope().focus:Focus(chapter.key, "page"), "the older story can open its outing")
+    Eq(Legend().PAD1, "Read in Your Diary", "the link names the destination")
+    local position = p.timeline.pos
+    Press("PAD1")
+    Eq(ns.UI.JournalView(), "journey", "the shared story opens Your Diary")
+    local page = ns.UI.JourneyPage()
+    Eq(page.recap.entries[page.open].outings[page.piece].from, storyAt - 600, "the older outing opens")
+    local diaryFocus = Pad.Scope("yourdiary").focus
+    Check(diaryFocus:Focus("route-map", "left"), "the outing's Day map can be reached from the bookmarks")
+    Press("PAD1")
+    Check(page.routeMap, "the Day map opens from the outing")
+    Press("PAD2")
+    Check(not page.routeMap, "the first Back returns to the outing")
+    Press("PAD2")
+    Eq(ns.UI.JournalView(), "people", "the next Back returns to People")
+    Eq(J.selected, guid, "Back restores the selected person")
+    Eq(At().key, chapter.key, "Back restores the exact chapter link")
+    Eq(p.timeline.pos, position, "Back restores the reading position")
+
+    ns.Interactions.Add(guid, "trade", { time = now - 16 * T.DAY, session = false,
+        context = { tradeId = 7102, received = { { link = "[A Folded Map]", count = 1 } } } })
+    ns.UI.RefreshTimeline()
+    local previous = ForStory("earlier")
+    Check(previous and Scope().focus:Focus(previous.key, "page"), "the earlier meeting is reachable")
+    Press("PAD1")
+    Eq(At().line.item.row.context.tradeId, 7102, "the callback leads to the earlier transfer")
+    Scope().focus:EnterGroup("left")
+end
 
 --------------------------------------------------------------------------
 Section("B on the left page closes the book")

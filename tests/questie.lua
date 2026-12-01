@@ -24,14 +24,19 @@ local MEAT = "|cffffffff|Hitem:4739::::::::5:::::|h[Plainstrider Meat]|h|r"
 -- in; GetRaw gives the English.
 local db = {
     npc = { [2955] = "Plainstrider", [2956] = "Adult Plainstrider", [3108] = "Encrusted Surf Crawler",
-        [474] = "Defias Rogue Wizard" },
+        [474] = "Defias Rogue Wizard", [2306] = "Baron Vardus" },
     german = { [2955] = "Ebenenschreiter" },
     items = { [4739] = { name = "Plainstrider Meat", npcDrops = { 2956, 2955 } },
         [5001] = { name = "Gnoll Paw", npcDrops = { 98 } }, [5002] = { name = "Gnoll Tooth", npcDrops = { 98 } },
-        [1019] = { name = "Red Linen Bandana", npcDrops = { 474 } } },
+        [1019] = { name = "Red Linen Bandana", npcDrops = { 474 } },
+        -- `flags` as the server has them: 2048 is a drop a corpse gives
+        -- everyone on the quest (a head), alone or among other flags.
+        [3626] = { name = "Head of Baron Vardus", npcDrops = { 2306 }, flags = 2048 },
+        [5004] = { name = "Gnoll Chief's Ear", flags = 2052 }, [5005] = { name = "Gnoll Rag", flags = 4160 } },
     quests = { [781] = { objectives = { nil, nil, { { 4739, nil, 0 } } } },
         [800] = { objectives = { nil, nil, { { 5001 }, { 5002 } } } },
-        [83] = { objectives = { nil, nil, { { 1019 } } } } },
+        [83] = { objectives = { nil, nil, { { 1019 } } } },
+        [566] = { objectives = { nil, nil, { { 3626 } } } } },
 }
 local function Entity(get)
     return {
@@ -54,9 +59,9 @@ local function Bring()
                 -- The bandana as QuestieDB has it (12 Oct): 66% for every
                 -- Defias in the server data, 37% on Wowhead.
                 return { wowheadData = "return { [4739] = { [2955] = 30.0, [2956] = 40.0 }, [5001] = { [98] = 10.0 },"
-                        .. " [1019] = { [474] = 36.9752 } }",
+                        .. " [1019] = { [474] = 36.9752 }, [3626] = { [2306] = 81.6895 } }",
                     cmangosData = "return { [4739] = { [2955] = 25.0, [2956] = 50.0 }, [5002] = { [98] = 0 },"
-                        .. " [1019] = { [474] = 66.0 } }" }
+                        .. " [1019] = { [474] = 66.0 }, [3626] = { [2306] = 100.0 } }" }
             end
             if name == "QuestieItemDropCorrections" then
                 return { Era = { [5001] = { [98] = -1 }, [5003] = { [98] = 60.0 } } }
@@ -77,6 +82,7 @@ Away()
 Eq(Q.On(), false, "on without QuestieDB")
 Eq(Q.NpcName(2955), nil, "a name without QuestieDB")
 Eq(Q.DropRate(4739, 2955), nil, "a rate without QuestieDB")
+Eq(Q.PartyLoot(3626), nil, "a copy for everyone without QuestieDB")
 Bring()
 Eq(Q.On(), true, "off with QuestieDB")
 Eq(Q.Status(), "on", "the settings' status with QuestieDB")
@@ -110,6 +116,11 @@ Eq(Q.ItemFor(800, "Something Else"), nil, "one of two, unmatched")
 Eq(Q.ItemFor(999, "Plainstrider Meat"), nil, "an unknown quest")
 Eq(table.concat(Q.Droppers(4739), ","), "2955,2956", "every kind that drops it")
 Eq(Q.Droppers(9999), nil, "an item nothing drops")
+Eq(Q.PartyLoot(3626), true, "a head, a copy for everyone on the quest")
+Eq(Q.PartyLoot(5004), true, "the flag among others")
+Eq(Q.PartyLoot(5005), false, "other flags without it")
+Eq(Q.PartyLoot(4739), false, "an item with no flags")
+Eq(Q.PartyLoot(9999), false, "an unknown item")
 
 Eq(Q.DropRate(4739, 2955), 25.0, "cmangos before wowhead")
 Eq(Q.DropRate(5001, 98), 10.0, "a correction pointing at wowhead")
@@ -148,6 +159,14 @@ Bring()
 --------------------------------------------------------------------------
 Section("a hunt with QuestieDB: every kind, and what it should have taken (EXT-2)")
 
+-- The user's own loot lines (the client's enUS strings): a hunt counts only
+-- what was looted.
+_G.LOOT_ITEM_SELF = "You receive loot: %s."
+_G.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
+local function Looted(n)
+    mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. MEAT .. "x" .. n .. ".", "x", "", "", "", "", 0, 0, "", 0, 1, F.SELF.guid)
+end
+
 local QUEST = { questID = 781, title = "Break Sharptusk!", objectives = {
     { text = "Plainstrider Meat: 0/7", type = "item", numFulfilled = 0, numRequired = 7, finished = false } } }
 mock.quests = { QUEST }
@@ -168,6 +187,7 @@ for _ = 1, 11 do mock.fire("PARTY_KILL", STRANGER.guid, ADULT) end
 mock.fire("PARTY_KILL", SELF.guid, WOLF)
 mock.loot = { { link = MEAT, sources = { STRIDER, 1 } } }
 mock.fire("LOOT_OPENED")
+Looted(7)
 QUEST.objectives[1].numFulfilled, QUEST.objectives[1].finished = 7, true
 mock.fire("QUEST_LOG_UPDATE")
 mock.RunTimers()
@@ -182,8 +202,8 @@ Eq(done.byKind[2956].name, "Adult Plainstrider", "the other's name")
 -- 20 at 25% and 11 at 50%: 10.5 items in 31 kills, so 7 should take 20.7.
 Eq(done.expected, 20.7, "the kills it should have taken")
 Eq(ns.Hunts.BadLuck(j, done), true, "31 where 20.7 were expected was not bad luck")
-Eq(ns.Hunts.Line(done), "31" .. NB .. "Plainstriders and others for 7" .. NB .. "Plainstrider Meat, 10" .. NB
-    .. "more than expected", "the words")
+Eq(ns.Hunts.Line(done), "31" .. NB .. "kills for 7" .. NB .. "Plainstrider Meat, 10" .. NB
+    .. "more kills than expected", "the words")
 
 -- Without QuestieDB: the loot window alone, no expectation, as before.
 Away()
@@ -196,6 +216,7 @@ Check(hunt and not hunt.from[2956], "without QuestieDB, a kind before it dropped
 for _ = 1, 4 do mock.fire("PARTY_KILL", SELF.guid, STRIDER) end
 for _ = 1, 3 do mock.fire("PARTY_KILL", STRANGER.guid, ADULT) end
 mock.fire("LOOT_OPENED")
+Looted(7)
 QUEST.objectives[1].numFulfilled, QUEST.objectives[1].finished = 7, true
 mock.fire("QUEST_LOG_UPDATE")
 mock.RunTimers()
@@ -259,6 +280,7 @@ Loot("You receive loot: " .. MEAT .. ".", SELF.guid)
 Loot("Someone receives loot: " .. MEAT .. ".", "Player-4615-0CCCCCCC")
 Loot("Someone receives loot: |cffffffff|Hitem:2589::::::::5:::::|h[Linen Cloth]|h|r.", STRANGER.guid)
 Eq(hunt.shared, 2, "the group's copies (not the user's, a stranger's or another item)")
+Looted(6)
 QUEST.objectives[1].numFulfilled, QUEST.objectives[1].finished = 7, true
 mock.fire("QUEST_LOG_UPDATE")
 mock.RunTimers()
@@ -275,6 +297,96 @@ mock.groupSize = 0
 Eq(ns.Hunts.Expected({ [1] = { n = 5 }, [2] = { n = 5 } }, 10, 2, function(id) return id == 1 and 20 or nil end), nil,
     "an expectation with a kind unrated")
 Eq(ns.Hunts.Expected({ [1] = { n = 10 } }, 10, 2, function() return 20 end), 10, "two at 20%")
+
+--------------------------------------------------------------------------
+Section("what a corpse gives everyone on the quest is no one's to miss")
+
+-- Baron Vardus's head (22 Nov, in the client): one kill gave the user
+-- theirs and the group member theirs. Counted as the group's, that was
+-- 1 kill for 2 where 2 were expected at his 100%: good luck.
+local VARDUS = "Creature-0-4615-1-832-2306-00004B6C11"
+local HEAD = "|cffffffff|Hitem:3626::::::::35:::::|h[Head of Baron Vardus]|h|r"
+local WANTED = { questID = 566, title = "WANTED: Baron Vardus", objectives = {
+    { text = "Head of Baron Vardus: 0/1", type = "item", numFulfilled = 0, numRequired = 1, finished = false } } }
+mock.quests = { QUEST, WANTED }
+mock.groupSize = 2
+mock.SetUnit("party1", STRANGER)
+mock.fire("GROUP_ROSTER_UPDATE")
+mock.fire("QUEST_ACCEPTED", 566)
+mock.RunTimers()
+hunt = ns.Hunts.Hunting(j, 566, 1)
+Check(hunt and hunt.itemID == 3626, "setup: the head not counted")
+mock.fire("PARTY_KILL", SELF.guid, VARDUS)
+Loot("Someone receives loot: " .. HEAD .. ".", STRANGER.guid)
+Eq(hunt.shared, nil, "the group member's own copy counted as one the user missed")
+Loot("You receive loot: " .. HEAD .. ".", SELF.guid)
+WANTED.objectives[1].numFulfilled, WANTED.objectives[1].finished = 1, true
+mock.fire("QUEST_LOG_UPDATE")
+mock.RunTimers()
+done = ns.Hunts.List(j)[#ns.Hunts.List(j)]
+Check(done and done.questID == 566, "the head's hunt kept nothing")
+Eq(done.kills, 1, "the one kill")
+Eq(done.shared, nil, "no copies of the group's")
+Eq(ns.Hunts.Items(done), 1, "the one head the kill gave the user")
+Eq(done.expected, 1, "one kill expected for one head")
+Eq(ns.Hunts.GoodLuck(done), false, "the one kill that was expected was good luck")
+Eq(ns.Hunts.BadLuck(j, done), false, "or bad")
+mock.quests = { QUEST }
+mock.groupSize = 0
+
+-- Counted while QuestieDB was away, and known by the hunt's end: the
+-- copies stay as they were caught, marked, and out of the reckoning.
+ns.Hunts.Begin(j, { questID = 566, index = 2, title = "WANTED: Baron Vardus", item = "Head of Baron Vardus", need = 1,
+    t = mock.now, itemID = 3626, droppers = { 2306 } })
+Away()
+ns.Hunts.Kill(j, 2306, "Baron Vardus")
+Eq(ns.Hunts.Shared(j, "Head of Baron Vardus", 3626, 1), true, "without QuestieDB, a group member's copy is not counted")
+ns.Hunts.Looted(j, "Head of Baron Vardus", 3626, 1)
+Bring()
+done = ns.Hunts.Done(j, 566, 2, { t = mock.now, Rates = { Q.DropRate, Q.WowheadRate } }, { mapID = 1412, x = 0.5, y = 0.5 })
+Eq(done.shared, 1, "what was caught of the group is kept")
+Eq(done.each, true, "marked: each their own")
+Eq(ns.Hunts.Items(done), 1, "and left out of the items")
+Eq(done.expected, 1, "and of what was expected")
+
+-- A hunt kept before (the saved one): read with QuestieDB here, its
+-- copies are marked and its rate read again; without, it is as it was.
+local head = { t = mock.now, mapID = 1412, x = 0.5, y = 0.5, level = 35, questID = 566, title = "WANTED: Baron Vardus",
+    item = "Head of Baron Vardus", itemID = 3626, need = 1, shared = 1, kills = 1, npcID = 2306, name = "Baron Vardus",
+    expected = 2 }
+local function Among(list, rec)
+    for _, r in ipairs(list) do
+        if r == rec then return true end
+    end
+    return false
+end
+j.hunts[#j.hunts + 1] = head
+Away()
+Eq(ns.Hunts.Rated(head), true, "without QuestieDB a kept rate is lost")
+Eq(head.expected, 2, "without QuestieDB, the rate as it was kept")
+Eq(head.each, nil, "without QuestieDB, nothing is known of the item")
+Eq(Among(R.Gather(j, 0, mock.now + 1, {}).fortunes, head), true, "setup: as it was kept, it is good luck")
+Bring()
+Eq(Among(R.Gather(j, 0, mock.now + 1, {}).fortunes, head), false, "the head is still good luck on the page")
+Eq(head.each, true, "its copies marked: each their own")
+Eq(head.shared, 1, "what was caught of the group is kept in the record")
+Eq(ns.Hunts.Items(head), 1, "the one head")
+Eq(head.expected, 1, "its rate read again, for the one head")
+Eq(ns.Hunts.GoodLuck(head), false, "one kill where one was expected is good luck")
+-- Marked once, it reads the same with QuestieDB gone again.
+Away()
+Eq(ns.Hunts.Rated(head), true, "marked, its rate is lost without QuestieDB")
+Eq(ns.Hunts.Items(head), 1, "marked, the group's copies are back without QuestieDB")
+Eq(head.expected, 1, "marked, its rate changes without QuestieDB")
+Bring()
+table.remove(j.hunts)
+-- What only one of the group can loot is the group's as before.
+local meat = { questID = 781, item = "Plainstrider Meat", itemID = 4739, need = 7, shared = 2, kills = 20, npcID = 2955,
+    expected = 36 }
+Eq(ns.Hunts.Rated(meat), true, "the meat's rate is lost")
+Eq(meat.each, nil, "the meat's copies are marked each their own")
+Eq(ns.Hunts.Items(meat), 9, "the meat the group took is not counted")
+Eq(meat.expected, 36, "the meat's rate is read again")
 
 --------------------------------------------------------------------------
 Section("bad luck with the rate known: eight more, and a quarter more")
@@ -302,21 +414,29 @@ Eq(ns.Hunts.BadLuck(k, Luck(10, 20)) and ns.Hunts.GoodLuck(Luck(10, 20)), false,
 
 local lucky = { kills = 4, need = 7, expected = 58.3, name = "Plainstrider", item = "Plainstrider Meat" }
 Eq(ns.Hunts.Line(lucky), "4" .. NB .. "Plainstriders for 7" .. NB .. "Plainstrider Meat, 54" .. NB
-    .. "fewer than expected", "good luck in a few words")
-Eq(ns.Hunts.Fortune(lucky), "It took only 4" .. NB .. "Plainstriders to get 7" .. NB .. "Plainstrider Meat, 54" .. NB
-    .. "fewer than expected.", "good luck in a sentence")
+    .. "fewer kills than expected", "good luck in a few words")
+Eq(ns.Hunts.Fortune(lucky), "It took only 4" .. NB .. "Plainstriders to get 7" .. NB .. "Plainstrider Meat.",
+    "the short account leaves rate estimates to the hunt's detail")
 Eq(ns.Hunts.Fortune({ kills = 1, need = 1, expected = 10, name = "Sharptalon", item = "Sharptalon's Claw" }),
-    "The first Sharptalon gave up its Sharptalon's Claw, where 10" .. NB .. "were expected.", "the first kill")
+    "The first Sharptalon gave up its Sharptalon's Claw.", "the first kill")
+do
+    local goal = { t = 20, title = "The Orchard Account", kills = 31, need = 7, item = "Copper Token", expected = 17 }
+    local lucky = { t = 10, kills = 1, need = 1, name = "Sharptalon", item = "Sharptalon's Claw" }
+    local prose = ns.Hunts.Lines({ hunts = { goal }, fortunes = { lucky } })
+    local first, last = prose:find("Sharptalon", 1, true), prose:find("“The Orchard Account”", 1, true)
+    Check(first and last and first < last and not prose:find("expected", 1, true),
+        "both outcomes are told in time order and the longer hunt keeps its purpose")
+end
 Eq(ns.Hunts.ExpectedWords({ kills = 20, expected = 20.3 }), "", "even")
 
 local tip, lines = ns.Hunts.Tip({ kills = 31, need = 7, name = "Plainstrider", item = "Plainstrider Meat",
     expected = 20.7, title = "Break Sharptusk!", t = mock.now, level = 12,
     byKind = { [2956] = { n = 11, name = "Adult Plainstrider" }, [2955] = { n = 20, name = "Plainstrider" } } },
     mock.now)
-Eq(tip, "31" .. NB .. "Plainstriders and others for 7" .. NB .. "Plainstrider Meat, 10" .. NB .. "more than expected",
-    "the tooltip's heading")
-Eq(lines[1], "20" .. NB .. "Plainstriders, 11" .. NB .. "Adult Plainstriders", "each kind's own kills, most first")
-Eq(lines[2], "For Break Sharptusk!", "the quest")
+Eq(tip, "7" .. NB .. "Plainstrider Meat", "the tooltip's heading")
+Eq(lines[1], "Killed 20" .. NB .. "Plainstriders and 11" .. NB .. "Adult Plainstriders", "each kind's own kills, most first")
+Eq(lines[2], "10" .. NB .. "more kills than expected", "the difference only once")
+Eq(lines[3], "For “Break Sharptusk!”", "the quest")
 
 --------------------------------------------------------------------------
 Section("chain finales (JRN-28)")
@@ -351,7 +471,7 @@ local finale = Finales.List(j)[1]
 Check(finale, "the finale was not kept")
 Eq(finale.questID, 3924, "the quest")
 Eq(finale.title, "Samophlange Manual", "the client's title")
-Eq(finale.n, 8, "the whole chain")
+Eq(finale.chainLength, 8, "the whole chain")
 Eq(finale.started.t, began, "where it began")
 mock.fire("QUEST_TURNED_IN", 3924, 1000, 0)
 Eq(#Finales.List(j), 1, "the same finale twice")
@@ -374,8 +494,8 @@ do
     Eq(title, lone[1], "a lone finale's title, as its own tooltip")
     Eq(table.concat(said, "|"), table.concat(lone[2], "|"), "and its lines")
     Check(said[#said]:find(", level %d+$"), "its when and level, once: " .. said[#said])
-    local seed = { title = "The Demon Seed", n = 7, t = mock.now - 600, level = 21 }
-    local f = { title = finale.title, n = finale.n, t = mock.now - 60, level = 22 }
+    local seed = { title = "The Demon Seed", chainLength = 7, t = mock.now - 600, level = 21 }
+    local f = { title = finale.title, chainLength = finale.chainLength, t = mock.now - 60, level = 22 }
     title, said = Finales.Tips({ seed, f }, mock.now)
     Eq(title, "Two chains finished", "two on a spot: counted in the title")
     Eq(said[1], OPEN .. "The Demon Seed" .. CLOSE .. ", a chain of 7 quests", "each chain once, with its length")
@@ -400,28 +520,72 @@ titles[46] = nil
 mock.fire("QUEST_TURNED_IN", 46, 500, 0)
 finale = Finales.List(j)[2]
 Eq(finale.title, "Bounty on Murlocs", "the data's title, where the client has none")
-Eq(finale.n, #chain.routes[1] - 1, "the quests done")
+Eq(finale.chainLength, nil, "partial flags cannot establish the full chain length")
 Eq(finale.started, nil, "no start")
-Eq(Finales.Sentence(finale), "The end of " .. OPEN .. "Bounty on Murlocs" .. CLOSE .. ", a chain of six.",
-    "the prose without a start")
+Eq(Finales.Sentence(finale), "The end of " .. OPEN .. "Bounty on Murlocs" .. CLOSE .. ".",
+    "the observed ending still appears")
 
--- Two routes to one end: the one most done counts.
+-- Two routes to one end: the fully supported route has a known length.
 local two = Finales.CHAINS[93949]
 Check(two and #two.routes == 2, "setup: no finale with two routes")
 done = {}
 for i = 1, #two.routes[2] - 1 do done[two.routes[2][i]] = true end
 log.IsQuestFlaggedCompleted = function(id) return done[id] == true end
 mock.fire("QUEST_TURNED_IN", 93949, 500, 0)
-Eq(Finales.List(j)[3].n, #two.routes[2], "the other faction's route, done in full")
+Eq(Finales.List(j)[3].chainLength, #two.routes[2], "the other faction's route, done in full")
 
--- A client that cannot say what is done: the chain is taken whole.
+-- An observed beginning still belongs in the diary when the client
+-- cannot establish how many of the listed quests were completed.
 log.IsQuestFlaggedCompleted = nil
 local quiet = Finales.CHAINS[166]
+mock.fire("QUEST_ACCEPTED", quiet.routes[1][1])
+mock.now = mock.now + ns.DAY
 mock.fire("QUEST_TURNED_IN", 166, 500, 0)
-Eq(Finales.List(j)[4].n, #quiet.routes[1], "the whole chain, unasked")
+local observed = Finales.List(j)[4]
+Eq(observed.chainLength, nil, "an unavailable API cannot establish the full chain length")
+Check(Finales.Sentence(observed):find("The chain began", 1, true), "the starting day belongs to the chain")
+local _, details = Finales.Tip(observed, mock.now)
+Check(details[1]:find("^Chain begun "), "the tooltip distinguishes the chain beginning from the closing quest")
+local reading, claims = Finales.Reading(observed)
+Check(reading:find("I’d started the chain", 1, true), "the diary recalls a known chain beginning without a known length")
+Check(not reading:find("I’d taken it on", 1, true), "the chain's start does not become the closing quest's acceptance")
+Check(claims[2].arguments.chain, "the start claim identifies the chain")
+
+local legacy = { title = observed.title, t = observed.t, n = 7, started = observed.started }
+Check(Finales.Sentence(legacy):find("a day before", 1, true), "legacy records still have their observed beginning")
+Check(not Finales.Sentence(legacy):find("a chain of", 1, true), "legacy counts are not exact chain lengths")
+local _, legacyDetails = Finales.Tips({ legacy, observed }, mock.now)
+Eq(legacyDetails[1], OPEN .. legacy.title .. CLOSE, "multi-finale tooltips omit uncertified legacy lengths")
+
+local branches = Finales.CHAINS[3628]
+local otherJourney = { chainStarts = { [branches.routes[1][1]] = { t = mock.now - ns.DAY },
+    [branches.routes[2][1]] = { t = mock.now - 2 * ns.DAY } } }
+local ambiguous = Finales.Add(otherJourney, 3628, { Done = function() return true end })
+Eq(ambiguous.chainLength, nil, "two complete branches can still disagree on length")
+Eq(ambiguous.started, nil, "two distinct observed branch starts cannot identify one beginning")
+Check(Finales.Sentence(ambiguous):find(branches.title, 1, true), "the shared confirmed ending stays readable")
+
+local sameLength = Finales.CHAINS[656]
+local same = Finales.Add(otherJourney, 656, { Done = function() return true end })
+Eq(same.chainLength, #sameLength.routes[1], "branches that agree can support the length")
+local unreadable = Finales.Add(otherJourney, 55, { Done = function() return nil end })
+Eq(unreadable.chainLength, nil, "unreadable completion flags cannot establish length")
+local oneStart = { chainStarts = { [branches.routes[1][1]] = { t = mock.now - ns.DAY } } }
+local uncertain = Finales.Add(oneStart, 3628)
+Eq(uncertain.started, nil, "one observed branch start cannot resolve an ambiguous ending")
+Check(next(oneStart.chainStarts), "the independently observed beginning remains saved")
+local known = {}
+for _, id in ipairs(branches.routes[1]) do known[id] = true end
+local partlyReadable = Finales.Add({ chainStarts = oneStart.chainStarts }, 3628, { Done = function(id) return known[id] end })
+Eq(partlyReadable.chainLength, nil, "an unreadable alternate route may still change the number of steps")
+Eq(partlyReadable.started, nil, "an unreadable alternate route may still change the start")
+
+local index = ns.JourneyDays.Build(j, { me = ns.ownGUID, now = mock.now }, { zones = {} })
+local found = ns.JournalMemories.Find(index, ns.ownGUID, "samophlange manual")
+Eq(found[1] and found[1].clue, "Samophlange Manual", "find the outing by its confirmed quest finale title")
 
 local function Spans(seconds)
-    return Finales.Sentence({ title = "X", n = 7, t = 1000 + seconds, started = { t = 1000 } })
+    return Finales.Sentence({ title = "X", chainLength = 7, t = 1000 + seconds, started = { t = 1000 } })
 end
 Check(Spans(3 * 3600):find("three hours before", 1, true), "three hours")
 Check(Spans(ns.DAY):find("a day before", 1, true), "a day")

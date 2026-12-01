@@ -29,22 +29,23 @@ local function Kinds(hunt)
 end
 Hunts.Kinds = Kinds
 
+-- A named item uses the objective's words. Otherwise, say what was
+-- collected as drops.
+local function DropCount(hunt)
+    return hunt.item and Items(hunt.need or 0, hunt.item)
+        or Counts(hunt.need or 0, L["one drop|%d drops##plural"])
+end
+
 -- A hunt in a few words: "31 Plainstriders for 7 Plainstrider Meat"; "31
--- kills" when the creature has no name. Of several kinds, the one killed
--- most is named and the count is all of them: "31 Plainstriders and others
--- for 7 Plainstrider Meat" (12 Oct).
+-- kills" when the creature has no name or the total includes several kinds.
 --
 -- Parts: the kills and the items apart ("31 Plainstriders", "7
 -- Plainstrider Meat"), for the sentences that say them in their own words.
 local function Parts(hunt)
     local kills = hunt.kills or 0
-    -- An item with no name kept is "one drop", "7 drops": its own plural,
-    -- where a named one is counted by the game's name (Items).
-    local items = hunt.item and Items(hunt.need or 0, hunt.item)
-        or Counts(hunt.need or 0, L["one drop|%d drops##plural"])
-    if not (hunt.name and hunt.name ~= "") then return Counts(kills, KILLS), items end
+    local items = DropCount(hunt)
+    if not (hunt.name and hunt.name ~= "") or Kinds(hunt) > 1 then return Counts(kills, KILLS), items end
     local what = kills == 1 and hunt.name or Plural(hunt.name)
-    if Kinds(hunt) > 1 then what = Fmt(L["%s and others"], what) end
     return Count(kills, what), items
 end
 
@@ -53,14 +54,14 @@ function Hunts.Words(hunt)
 end
 
 -- How far a hunt was from what the drop rates said (EXT-2, EXT-3): "14
--- more than expected", "54 fewer than expected"; "" where nothing was
+-- more kills than expected", "54 fewer kills than expected"; "" where nothing was
 -- expected, or it came out even.
 function Hunts.ExpectedWords(hunt)
     if not hunt.expected then return "" end
     local off = math.floor((hunt.kills or 0) - hunt.expected + 0.5)
     if off == 0 then return "" end
-    return Counts(math.abs(off), off > 0 and L["%d more than expected|%d more than expected##plural"]
-        or L["%d fewer than expected|%d fewer than expected##plural"])
+    return Counts(math.abs(off), off > 0 and L["%d more kills than expected|%d more kills than expected##plural"]
+        or L["%d fewer kills than expected|%d fewer kills than expected##plural"])
 end
 
 -- The hunt with it: "31 Plainstriders for 7 Plainstrider Meat, 14 more
@@ -87,22 +88,6 @@ end
 local function Killed(n, name)
     if not (name and name ~= "") then return Counts(n, KILLS) end
     return Count(n, n == 1 and name or Plural(name))
-end
-
--- Its mark's tooltip: the words, each kind's own kills where there were
--- several ("20 Plainstriders, 11 Elder Plainstriders"), the quest it was
--- for, when.
-function Hunts.Tip(hunt, now)
-    local lines = {}
-    local kinds = SortedKinds(hunt)
-    if #kinds > 0 then
-        local parts = {}
-        for _, k in ipairs(kinds) do parts[#parts + 1] = Killed(k.n, k.name) end
-        lines[#lines + 1] = ns.UI.TimelineText.Join(parts)
-    end
-    if hunt.title and hunt.title ~= "" then lines[#lines + 1] = Fmt(L["For %s"], hunt.title) end
-    lines[#lines + 1] = Text.Foot({ from = hunt.t, levelFrom = hunt.level }, now)
-    return Hunts.Line(hunt), lines
 end
 
 -- A tooltip's last line for everything under one mark, as the core says
@@ -162,7 +147,8 @@ end
 -- alone "31 kills". One kill: "Dropped by the first Hezrul Bloodmark".
 local TIP_KINDS = 3
 
-local function KilledLine(hunts)
+local function KilledLine(hunts, limit)
+    limit = limit or TIP_KINDS
     local kinds = KindsOf(hunts)
     -- One kill, the first of them: no figure ("Killed 1 Hezrul Bloodmark"
     -- reads as a tally of one), as the prose says it (Hunts.Fortune).
@@ -171,11 +157,11 @@ local function KilledLine(hunts)
     end
     local named, rest = {}, 0
     for _, k in ipairs(kinds) do
-        if k.name and #named < TIP_KINDS then named[#named + 1] = k else rest = rest + k.n end
+        if k.name and #named < limit then named[#named + 1] = k else rest = rest + k.n end
     end
     if #named == 0 then return rest > 0 and Counts(rest, KILLS) or nil end
     -- Past the kinds named, the last one named joins the others.
-    if rest > 0 and #named == TIP_KINDS and #kinds > TIP_KINDS then
+    if rest > 0 and #named == limit and #kinds > limit then
         rest = rest + table.remove(named).n
     end
     local parts = {}
@@ -215,6 +201,32 @@ local function Wanted(hunt)
     return need > 1 and Count(need, ItemWord(need, item)) or item
 end
 
+-- A single hunt's tooltip: one account of the kills, with their luck, the
+-- quest, and when. The item's own tooltip already supplies the item name.
+function Hunts.CardTip(hunt, now, usual, itemShown)
+    local hunts = { hunt }
+    local lines = { KilledLine(hunts) }
+    local luck = OffLine(hunts)
+    local need = hunt.need or 0
+    if itemShown and need > 1 then
+        local drops = Counts(need, L["%d drop|%d drops##plural"])
+        lines[#lines + 1] = luck and Fmt(L["%1$s, %2$s"], drops, luck) or drops
+    else
+        lines[#lines + 1] = luck
+    end
+    if hunt.title and hunt.title ~= "" then lines[#lines + 1] = Fmt(L["For %s"], Quoted(hunt.title)) end
+    if not hunt.expected and usual then
+        lines[#lines + 1] = Fmt(L["Usually %d each"], math.max(1, math.floor(usual + 0.5)))
+    end
+    lines[#lines + 1] = Foot(hunts, now)
+    if itemShown then return nil, lines end
+    return Capital(Wanted(hunt)), lines
+end
+
+function Hunts.Tip(hunt, now)
+    return Hunts.CardTip(hunt, now)
+end
+
 -- The tooltip of a tally or a star (Mark.lua's `tips`): every hunt on the
 -- mark told once together (9 Nov 2026, as a fight's stain tells its stops;
 -- before, each hunt's Hunts.Tip was stacked under the last, its time
@@ -224,16 +236,11 @@ end
 -- kind, the items, how far off the rates in all, and from when to when.
 -- Four lines at most.
 function Hunts.Tips(hunts, now, lucky)
+    if #hunts == 1 then
+        return Hunts.Tip(hunts[1], now)
+    end
     local lines = {}
     local function Add(line) if line then lines[#lines + 1] = line end end
-    if #hunts == 1 then
-        local hunt = hunts[1]
-        Add(KilledLine(hunts))
-        Add(OffLine(hunts))
-        if hunt.title and hunt.title ~= "" then Add(Fmt(L["For %s"], Quoted(hunt.title))) end
-        Add(Foot(hunts, now))
-        return Capital(Wanted(hunt)), lines
-    end
     Add(KilledLine(hunts))
     local items, seen = {}, {}
     for _, hunt in ipairs(hunts) do
@@ -289,10 +296,8 @@ Hunts.EACH, Hunts.USUALLY = L["each"], L["usually"]
 -- rates, "killed 17 Sunscale Scytheclaws", "killed 9 Sunscale Lashtails"
 -- (one kind: its name alone, "Sunscale Scytheclaws", as the figure counts
 -- them already); without, "killed 37 Defias Rogue Wizards for 6". Past
--- HUNT_KINDS kinds, the rest together, "killed 4 others". `short`: one
--- line, the kind most killed "and others" ("Sunscale Scytheclaws and
--- others"; without the rates, "killed 37 Defias Rogue Wizards and others
--- for 6"). A list, maybe empty.
+-- HUNT_KINDS kinds, the rest together, "killed 4 others". A short mixed
+-- hunt shows the combined count or describes the tally as several types.
 local HUNT_KINDS = 3
 
 function Hunts.KillLines(hunt, short)
@@ -319,45 +324,39 @@ function Hunts.KillLines(hunt, short)
         for i, what in ipairs(whats) do lines[i] = Line(what, i == #whats) end
         return lines
     end
-    local others = #kinds > 1 and named
+    if #kinds > 1 then
+        if rates then return { L["Several creature types"] } end
+        return { Fmt(L["%1$s for %2$s"], Counts(kills, KILLS), Counts(need, L["%d drop|%d drops##plural"])) }
+    end
     if rates then
         if not named then return {} end
-        return { others and Fmt(L["%s and others"], Plural(hunt.name)) or Plural(hunt.name) }
+        return { Plural(hunt.name) }
     end
     local what = Killed(kills, named and hunt.name or nil)
-    if others then what = Fmt(L["%s and others"], what) end
     if not named then what = tostring(kills) end
     return { Line(what, true) }
 end
 
--- The card's tooltip: the mark's, and without the rates the usual it is
--- set against ("Usually 2 each"), when it was known.
-function Hunts.CardTip(hunt, now, usual)
-    local title, lines = Hunts.Tip(hunt, now)
-    if not hunt.expected and usual then
-        table.insert(lines, #lines, Fmt(L["Usually %d each"], math.max(1, math.floor(usual + 0.5))))
-    end
-    return title, lines
+-- Prose recalls the objective. Rate estimates stay on the hunt's detail.
+local function HuntGoal(hunt)
+    return type(hunt.title) == "string" and hunt.title:find("%S") and hunt.title or nil
 end
 
--- A hunt that was good luck in a sentence (EXT-3): "It took only 4
--- Plainstriders to get 7 Plainstrider Meat, 54 fewer than expected."; one
--- item off the first kill, "The first Plainstrider gave up its Sharptalon's
--- Claw, where 10 were expected."
-function Hunts.Fortune(hunt)
-    if hunt.kills == 1 and hunt.need == 1 and hunt.name and hunt.name ~= "" and Kinds(hunt) <= 1 then
-        -- One the player wrote may have no figure to set it against.
-        if not hunt.expected then
-            return Fmt(L["The first %1$s gave up its %2$s."], hunt.name, hunt.item or L["drop"])
-        end
-        local expected = math.floor(hunt.expected + 0.5)
-        return Fmt(L["The first %1$s gave up its %2$s, where %3$s."], hunt.name, hunt.item or L["drop"],
-            Counts(expected, L["%d was expected|%d were expected##plural"]))
-    end
+local function HuntLine(hunt, lucky)
     local kills, items = Parts(hunt)
-    local expected = Hunts.ExpectedWords(hunt)
-    if expected == "" then return Fmt(L["It took only %1$s to get %2$s."], kills, items) end
-    return Fmt(L["It took only %1$s to get %2$s, %3$s."], kills, items, expected)
+    local title = HuntGoal(hunt)
+    if title then
+        return Fmt(lucky and L["It took only %1$s to collect %2$s for %3$s."]
+            or L["It took %1$s to collect %2$s for %3$s."], kills, items, Quoted(title))
+    end
+    if lucky and hunt.kills == 1 and hunt.need == 1 and hunt.name and hunt.name ~= "" and Kinds(hunt) <= 1 then
+        return Fmt(L["The first %1$s gave up its %2$s."], hunt.name, hunt.item or L["drop"])
+    end
+    return Fmt(lucky and L["It took only %1$s to get %2$s."] or L["It took %1$s to get %2$s."], kills, items)
+end
+
+function Hunts.Fortune(hunt)
+    return HuntLine(hunt, true)
 end
 
 -- The lucky card (LuckyCard.lua, JRN-27): good luck in the margin, the
@@ -423,48 +422,118 @@ function Hunts.LuckyCaption(hunt)
     return kind and Fmt(L["%1$s from %2$s"], what, kind) or what
 end
 
--- The level's luck in its prose: each hunt that was bad luck ("It took
--- 31 Plainstriders to get 7 Plainstrider Meat, 14 more than expected."),
--- then each that was good (Hunts.Fortune), at most `most` of each, the rest
--- counted. Nil with none. Told in the fights' paragraph, after the close
--- calls (its `run`, "combat", below).
+local function JournalHunt(hunt, lucky)
+    local kills, items = Parts(hunt)
+    local title = HuntGoal(hunt)
+    local mixed = Kinds(hunt) > 1
+    if mixed and hunt.need == 1 and hunt.item and hunt.item ~= "" then
+        local item = Text.Written(hunt.item)
+        return title and Fmt(L["I found %1$s for %2$s."], item, Quoted(title)) or Fmt(L["I found %s."], item)
+    end
+    if not title and lucky and hunt.kills == 1 and hunt.need == 1
+        and hunt.name and hunt.name ~= "" and not mixed then
+        return Fmt(L["I got %1$s from the first %2$s."], hunt.item or L["a drop"], hunt.name)
+    end
+    local result = title and Fmt(L["I collected %1$s for %2$s."], items, Quoted(title))
+        or Fmt(L["I collected %s."], items)
+    if mixed then return result end
+    local effort = Fmt(lucky and L["It took only %s."] or L["It took %s."], kills)
+    return result .. " " .. effort
+end
+
+-- Keep both outcomes in time order, with a short count when a long
+-- outing contains more hunts than fit in the recap.
 local COMBAT = { most = 2 }
 
 function Hunts.Lines(e)
-    local parts = {}
-    local hunts = e.hunts or {}
-    for i = 1, math.min(#hunts, COMBAT.most) do
-        local h = hunts[i]
-        local kills, items = Parts(h)
-        local expected = Hunts.ExpectedWords(h)
-        parts[#parts + 1] = expected == "" and Fmt(L["It took %1$s to get %2$s."], kills, items)
-            or Fmt(L["It took %1$s to get %2$s, %3$s."], kills, items, expected)
+    local parts, outcomes, other = {}, {}, { slow = 0, lucky = 0 }
+    for _, group in ipairs({ { e.hunts, "slow" }, { e.fortunes, "lucky" } }) do
+        local candidates = {}
+        for i, hunt in ipairs(group[1] or {}) do
+            candidates[i] = { hunt = hunt, at = hunt.t or 0, order = i, goal = HuntGoal(hunt) ~= nil }
+        end
+        table.sort(candidates, function(a, b)
+            if a.goal ~= b.goal then return a.goal end
+            return Text.Narrative.Earlier(a, b)
+        end)
+        other[group[2]] = math.max(0, #candidates - COMBAT.most)
+        for i = 1, math.min(#candidates, COMBAT.most) do
+            local chosen = candidates[i]
+            chosen.kind, chosen.order = group[2], #outcomes + 1
+            outcomes[#outcomes + 1] = chosen
+        end
     end
-    local more = #hunts - COMBAT.most
-    if more > 0 then
-        parts[#parts + 1] = Fmt(L["And %s.##more"], ns.Plural(more,
-            L["one more slow hunt|%s more slow hunts##plural"], NUMBER[more] or tostring(more)))
+    table.sort(outcomes, Text.Narrative.Earlier)
+    for _, outcome in ipairs(outcomes) do parts[#parts + 1] = JournalHunt(outcome.hunt, outcome.kind == "lucky") end
+    if other.slow > 0 then
+        parts[#parts + 1] = Fmt(L["And %s.##more"], ns.Plural(other.slow,
+            L["one more slow hunt|%s more slow hunts##plural"], NUMBER[other.slow] or tostring(other.slow)))
     end
-    local fortunes = e.fortunes or {}
-    for i = 1, math.min(#fortunes, COMBAT.most) do parts[#parts + 1] = Hunts.Fortune(fortunes[i]) end
-    more = #fortunes - COMBAT.most
-    if more > 0 then
-        parts[#parts + 1] = Fmt(L["And %s.##more"], ns.Plural(more,
-            L["one more lucky hunt|%s more lucky hunts##plural"], NUMBER[more] or tostring(more)))
+    if other.lucky > 0 then
+        parts[#parts + 1] = Fmt(L["And %s.##more"], ns.Plural(other.lucky,
+            L["one more lucky hunt|%s more lucky hunts##plural"], NUMBER[other.lucky] or tostring(other.lucky)))
     end
-    if #parts == 0 then return nil end
-    return table.concat(parts, " ")
+    if #parts > 0 then return table.concat(parts, " ") end
 end
 
---------------------------------------------------------------------------
--- In the level's prose (Text.RegisterLines)
---------------------------------------------------------------------------
+local function HuntBeat(hunt, lucky, journey)
+    local text = JournalHunt(hunt, lucky)
+    local sources
+    if hunt.kills and Kinds(hunt) > 1 then
+        sources = { KilledLine({ hunt }, math.huge),
+            Fmt(L["Recorded %s of creatures that could drop it."], Counts(hunt.kills, KILLS)) }
+    end
+    local beat = { text = text, title = hunt.item and Text.Written(hunt.item), sources = sources,
+        thread = hunt.questID and ("quest:" .. hunt.questID), priority = (sources or HuntGoal(hunt)) and 50 or nil }
+    if journey and hunt.questID and hunt.title and hunt.title ~= "" and beat.title and beat.title ~= ""
+        and type(hunt.need) == "number" and hunt.need > 0 then
+        local completion, observation = ns.Quests.ItemCompletion(journey, hunt)
+        if completion then
+            local words = Text.LastQuestItem(beat.title, hunt.need)
+                and Fmt(L["I found the last %s I needed."], beat.title)
+                or Fmt(L["I found %1$s, the last thing I needed for %2$s."], beat.title, Quoted(hunt.title))
+            beat.itemCompletion = { record = completion, text = words, claims = {
+                Text.Narrative.Claim("quest.objectives-met", "recorded-final-item", completion.t, words, {
+                    { record = hunt, fields = { "t", "questID", "item", "itemID", "need" } },
+                    { record = observation, fields = { "t", "questID", "cycle", "changes" } },
+                    { record = completion, fields = { "t", "questID", "cycle", "state", "title" } },
+                }, { quest = completion.questID, cycle = completion.cycle, item = hunt.item }),
+            } }
+        end
+    end
+    return beat
+end
 
--- Bad luck, then good luck with a quest's drops (JRN-26, EXT-3): in the
--- fights' paragraph (the run "combat"), running on after a kind before it
--- there (the close calls', 70), or starting it where none had anything
--- to say.
-Text.RegisterLines("hunts", { at = 75, run = "combat", lines = function(e) return Hunts.Lines(e) end })
+local SlowHunts = Text.RecordEpisodes("hunts", 40, function(hunt, _, journey) return HuntBeat(hunt, false, journey) end)
+local LuckyHunts = Text.RecordEpisodes("fortunes", 40, function(hunt, _, journey) return HuntBeat(hunt, true, journey) end)
+Text.RegisterLines("hunts", { at = 75, run = "combat", lines = Hunts.Lines, episodes = function(e, j, add)
+    SlowHunts(e, j, add)
+    LuckyHunts(e, j, add)
+end })
+
+-- An incomplete hunt still has an outcome. Say how many drops the reader
+-- collected, and qualify the kills without an estimate from the drop rates.
+local function PartialLine(hunt)
+    local kills = hunt.kills or 0
+    if kills > 0 then
+        return Fmt(L["I collected %1$s, with at least %2$s recorded along the way."], DropCount(hunt), Counts(kills, KILLS))
+    end
+    return Fmt(L["I collected %s. The full kill count wasn’t recorded."], DropCount(hunt))
+end
+
+Text.RegisterLines("partial-hunt", {
+    at = 76,
+    outing = false,
+    lines = function(e)
+        local parts = {}
+        for _, hunt in ipairs(e.partialHunts or {}) do parts[#parts + 1] = PartialLine(hunt) end
+        return #parts > 0 and table.concat(parts, " ") or nil
+    end,
+    episodes = Text.RecordEpisodes("partialHunts", 49, function(hunt)
+        return { text = PartialLine(hunt), title = hunt.item and Text.Written(hunt.item), automatic = false,
+            thread = hunt.questID and ("quest:" .. hunt.questID) }
+    end),
+})
 
 --------------------------------------------------------------------------
 -- On a plate (Text.RegisterCaption)

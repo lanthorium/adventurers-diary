@@ -16,8 +16,8 @@ local Style = ns.Style
 local FONT = Style.FONT
 local YourDiary = ns.UI.YourDiary
 
-local BOOK = ns.UI.Journal.BOOK
-local LEFT_X, LEFT_W, RIGHT_X, RIGHT_W = BOOK.LEFT_X, BOOK.LEFT_W, BOOK.RIGHT_X, BOOK.RIGHT_W
+local CONTENT = ns.UI.Journal.CONTENT
+local LEFT_X, LEFT_W, RIGHT_X, RIGHT_W = CONTENT.LEFT_X, CONTENT.LEFT_W, CONTENT.RIGHT_X, CONTENT.RIGHT_W
 
 local ENTRY, LEDGER = YourDiary.ENTRY, YourDiary.LEDGER
 local EMPTY, SKETCH, NOTES = YourDiary.EMPTY, YourDiary.SKETCH, YourDiary.NOTES
@@ -66,7 +66,7 @@ end
 local function BuildEmptyRight(e)
     local G, P, A = Style.GRAPHITE, Style.PAPER, Style.ACCENT
     local lede = Style.Text(e, FONT.faded)
-    lede:SetPoint("TOPLEFT", RIGHT_X, -22)
+    lede:SetPoint("TOPLEFT", RIGHT_X, -CONTENT.TOP)
     lede:SetText(L["Each level's places are glued in here:"])
 
     -- The card's edge, a little askew, and the art's frame inside it.
@@ -193,6 +193,8 @@ local function BuildEmptyLeft(e)
     e.only = Paragraph(e, FONT.small, LEFT_W)
     e.only:SetPoint("TOPLEFT", e.keep, "BOTTOMLEFT", 0, -4)
     e.only:SetText(L["Only your own position, never anyone else's."])
+    e.write = Style.Link(e, FONT.body, YourDiary.WriteToday)
+    e.write:SetText(L["Write about today"])
 
     -- The sample entry, under whichever of the two ends lower.
     e.sampleLede = Paragraph(e, FONT.faded, LEFT_W)
@@ -214,8 +216,8 @@ local function BuildEmptyLeft(e)
 
     local previous = e.sampleTitle
     for i, line in ipairs({
-        L["Reached on 6 October at the Crossroads, The Barrens."],
-        L["An hour of quests round the Crossroads. Then Lushwater Oasis."],
+        L["You reached level 12 on 6 October at the Crossroads, The Barrens."],
+        L["You had quest business at the Crossroads. Later, a rest at Lushwater Oasis."],
         L["With Thex Theximus for forty minutes."],
     }) do
         local t = Paragraph(e, i == 1 and FONT.pencilSmall or FONT.pencil, LEFT_W - ENTRY.indent)
@@ -264,8 +266,28 @@ local function FillEmpty(e, on)
         or L["The diary is not keeping this character's road just now, so there is nothing to tell here yet."])
     e.keep:SetShown(not on)
     e.only:SetShown(not on)
+    e.write:ClearAllPoints()
+    e.write:SetPoint("TOPLEFT", on and e.why or e.only, "BOTTOMLEFT", 0, -EMPTY.under)
+    e.write:Show()
     e.sampleLede:ClearAllPoints()
-    e.sampleLede:SetPoint("TOPLEFT", on and e.why or e.only, "BOTTOMLEFT", 0, -EMPTY.gap - 4)
+    e.sampleLede:SetPoint("TOPLEFT", e.write, "BOTTOMLEFT", 0, -EMPTY.gap - 4)
 end
 
 YourDiary.BuildEmpty, YourDiary.FillEmpty = BuildEmpty, FillEmpty
+
+ns.UI.Pad.RegisterScope("journeyEmpty", {
+    layer = 20,
+    parent = "journal",
+    host = function() return ns.UI.Journal.journal end,
+    active = function()
+        local page = YourDiary.page
+        return page and page.empty:IsShown() and ns.UI.JournalShowing("journey")
+    end,
+    build = function(f)
+        local e = YourDiary.page.empty
+        f:Group("empty", { mode = "list" })
+        f:Add("empty", { key = "write-today", frame = e.write, words = e.write.label })
+        if e.keep:IsShown() then f:Add("empty", { key = "keep-road", frame = e.keep, words = e.keep.label }) end
+    end,
+    legend = function() return { { "PAD1", L["Open"], main = true } } end,
+})

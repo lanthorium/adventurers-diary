@@ -41,11 +41,12 @@ end
 -- The killer card (Card.lua): what the creature did, under its name:
 -- "killed you", "killed you twice", "killed you three times", held
 -- together as a margin note's phrases are.
-function Deaths.Killed(n)
+function Deaths.Killed(n, probable)
+    if probable then return Glue(L["may have killed you"]) end
     n = n or 1
     -- Once says no count, and English has a word for two that is no plural
     -- category (as Text.Times has them); the rest is the count's plural.
-    if n == 1 then return Glue(L["killed you"]) end
+    if n == 1 then return Glue(ns.Locale.They(L["killed you"], nil)) end
     if n == 2 then return Glue(L["killed you twice"]) end
     return Glue(Fmt(L["killed you %s##times"], ns.Plural(n, L["%s time|%s times##plural"], NUMBER[n] or tostring(n))))
 end
@@ -57,15 +58,32 @@ local RANK = { elite = L["Elite"], rare = L["Rare"], rareelite = L["Rare elite"]
 local WORLD = { FALLING = L["A fall"], DROWNING = L["Drowned"], FATIGUE = L["Exhaustion"], FIRE = L["Fire"],
     LAVA = L["Lava"], SLIME = L["Slime"] }
 
+Text.RegisterLines("death-event", { at = 68, lines = function() end,
+    episodes = Text.RecordEpisodes("observedDeaths", 44, function(rec)
+        local foe = not rec.probable and not rec.environment and Text.KillerName(rec)
+        if not foe then return end
+        local spell = rec.spell and Text.Written(rec.spell)
+        return { text = Fmt(L["I was killed by %s."], Text.Written(foe)),
+            title = Text.Written(rec.name), automatic = false,
+            sources = spell and spell ~= "" and { Fmt(L["The killing spell was %s."], spell) } or nil }
+    end) })
+
 -- The killer card's tooltip: the creature's name, its rank, how often it
--- killed you on the plate and with what, and when it last did. A killer
+-- killed you across the plate and with what, and when it last did. A killer
 -- the death recap never confirmed (`probable`) says so, quietly.
 function Deaths.KillerTip(k, now)
     local lines = {}
     if RANK[k.rank] then lines[#lines + 1] = RANK[k.rank] end
-    lines[#lines + 1] = With(Times(k.count or 1, L["Killed you here"], L["Killed you here %s"]), k.spell)
-    if k.last then lines[#lines + 1] = Fmt(L["The last time %s"], ns.UI.Format.At(k.last, now)) end
-    if k.probable then lines[#lines + 1] = L["As near as the diary could tell"] end
+    if k.probable then
+        lines[#lines + 1] = L["May have killed you"]
+        if k.last then lines[#lines + 1] = ns.UI.Format.At(k.last, now) end
+    else
+        local confirmed = k.confirmed or k.count or 1
+        lines[#lines + 1] = With(Times(confirmed, L["Killed you"], L["Killed you %s"]), k.spell)
+        local last = k.lastConfirmed or k.last
+        if last then lines[#lines + 1] = Fmt(L["The last time %s"], ns.UI.Format.At(last, now)) end
+        if k.count and confirmed < k.count then lines[#lines + 1] = L["May have caused other deaths"] end
+    end
     return k.name, lines
 end
 
@@ -82,18 +100,21 @@ end
 local KILLERS = 3
 
 function Deaths.DeathCross(count, deaths, now)
-    local lines, at = {}, {}
+    local lines, confirmed, possible = {}, {}, {}
     for _, d in ipairs(deaths or {}) do
         local key = d.name or (d.environment and ("world:" .. d.environment:upper()))
         if key then
+            local at = d.probable and possible or confirmed
             local line = at[key]
             if not line then
-                line = { n = 0, first = #lines + 1, name = d.name or WORLD[d.environment:upper()] or L["The world"] }
+                line = { n = 0, first = #lines + 1, name = d.name or WORLD[d.environment:upper()] or L["The world"],
+                    spell = not d.probable and d.spell or nil, probable = d.probable }
                 at[key] = line
                 lines[#lines + 1] = line
+            elseif line.spell ~= d.spell then
+                line.spell = nil
             end
             line.n = line.n + 1
-            line.spell = d.spell or line.spell
         end
     end
     table.sort(lines, function(a, b)
@@ -106,7 +127,7 @@ function Deaths.DeathCross(count, deaths, now)
             out[i] = L["And others"]
             break
         end
-        local text = With(line.name, line.spell)
+        local text = line.probable and Fmt(L["Possibly %s"], line.name) or With(line.name, line.spell)
         if line.n == 2 and L["twice"] ~= "" then
             text = Fmt(L["%1$s, %2$s"], text, L["twice"])
         elseif line.n > 1 then
@@ -123,8 +144,7 @@ end
 -- "death" are the route's (its crosses, Core/JourneyRecap.lua), told here.
 -- `said.death` is what killed you, as Text.KillerName writes it, when its
 -- card (Card.lua) found no room beside the plate (or a witness's card did
--- not name it): it goes with the deaths ("Two deaths, to a Sunscale
--- Lashtail."), so its name is still written somewhere. They lead at 50,
+-- not name it): it can name the cause of a single death. They lead at 50,
 -- after a fight with a stranger (the diary's "fights", 45) and before a
 -- close call (60), and a fight lost to strangers already says how it went,
 -- so with that lead the deaths are not added to the tail (40: after the
@@ -141,7 +161,7 @@ do
         return ns.Plural(n, L["a death|%s deaths##plural"], NUMBER[n] or tostring(n))
     end
     local function Died(n, c)
-        local killer = c.said.death
+        local killer = n == 1 and c.said.death
         return killer and Fmt(L["%1$s, to %2$s"], Count(n), killer) or Count(n)
     end
     local function Inserted(c)

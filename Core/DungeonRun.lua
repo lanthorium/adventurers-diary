@@ -7,8 +7,8 @@
 -- Notes(visit) = {
 --   bosses = { { boss, killed, inferred, at, tries, wipes, near, deaths = { death },
 --             loot = { entry }, client, fight = { from, to }, share } },
---             `near` the kills nearly lost (NEAR) and `nearDeaths` the most
---             that went down in one; `inferred` when only its loot told of the kill, `client` the
+--             `near` the grouped death summaries (NEAR) and `nearDeaths` the most
+--             distinct people in one; `inferred` when only its loot told of the kill, `client` the
 --             client's name for it when the data's differs; `fight` from its
 --             first pull to its kill (else its last pull's end), wipes and
 --             all, and `share` that of the run's time inside (`inside`);
@@ -23,11 +23,10 @@
 --             from the leg's start (the kill before, else the run's
 --             start) to the moment, `known` to the kill after, for the
 --             route model (Core/DungeonPace.lua);
---   wipes = { { after, before, frac, open, dt, known, deaths = { death }, killer = name } },
---             wipes to trash on the way, at the leg of their first death;
---   near = { { after, before, frac, open, dt, known, deaths = { death } } },
---             near wipes to trash on the way (NEAR), as `wipes`; a boss's
---             own are its entry's `near` (a count of kills nearly lost);
+--   clusters = { { after, before, frac, open, dt, known, deaths = { death }, players } },
+--             larger groups of nearby death events on the way;
+--   near = { { after, before, frac, open, dt, known, deaths = { death }, players } },
+--             smaller groups of nearby death events on the way;
 --   levels = { { guid, level, time, after, before, frac, open, dt, known } },
 --             level-ups during the run, the user's and the group's, on the
 --             leg they happened on, as a death on the way is (LevelUps);
@@ -49,8 +48,7 @@ local addonName, ns = ...
 local DungeonRun = {}
 ns.DungeonRun = DungeonRun
 
--- Deaths this close together are a wipe when no pull says so: at a boss,
--- or to trash on the way (MAP-17).
+-- Group deaths this close together for display (MAP-17).
 local WIPE_WINDOW = 60
 -- Loot found on the way worth a mark and a strip (4 Nov 2026, the user):
 -- an epic (quality `anyone`) for anyone in the run, a rare (`mine`) or
@@ -59,10 +57,8 @@ local WIPE_WINDOW = 60
 -- saved.
 local WAY_LOOT = { anyone = 4, mine = 3 }
 DungeonRun.WAY_LOOT = WAY_LOOT
--- A near wipe (from deaths alone): a boss killed in a pull that cost the
--- group at least half of it less one (`less`), and never fewer than
--- `least`; or deaths to trash within WIPE_WINDOW that came as near
--- without reaching half (a wipe).
+-- Minimum size of a grouped death summary: within a boss attempt or
+-- within WIPE_WINDOW on the way.
 local NEAR = { less = 1, least = 2 }
 -- A moment on an open leg (no kill after it: none yet, or past the last)
 -- lies `1 - 2^(-dt / half)` of the way to the next boss the way meets, dt
@@ -93,7 +89,7 @@ local function Half(visit, t)
 end
 DungeonRun.Half = Half
 
--- How many dead in a pull, or a cluster, come near a wipe at `t`.
+-- How many distinct deaths are worth grouping at `t`.
 local function Nearly(visit, t)
     return math.max(NEAR.least, Half(visit, t) - NEAR.less)
 end
@@ -244,7 +240,7 @@ function DungeonRun.Notes(visit)
             -- What the client called it, when the data names it otherwise.
             if pull.name and pull.name ~= boss.name then e.client = pull.name end
             e.tries = e.tries + 1
-            if pull.killed then e.killed, e.at = true, e.at or pull.stop end
+            if pull.killed then e.killed, e.at, e.killedTry = true, e.at or pull.stop, e.killedTry or e.tries end
         end
     end
     -- Kills the pulls don't hold (test data, a missed event).
@@ -291,15 +287,21 @@ function DungeonRun.Notes(visit)
     end
     table.sort(kills, function(a, b) return a.at < b.at end)
 
-    -- Deaths (MAP-8, MAP-9).
-    local inPull = {}
+    -- Deaths (MAP-8, MAP-9), retaining each observation while counting
+    -- distinct people for summaries.
+    local inPull, seenInPull = {}, {}
     for _, death in ipairs(visit.deathLog or {}) do
         local boss = death.pull and pullBoss[death.pull] or Killer(visit, death)
         if boss then
             local e = Entry(boss)
             e.deaths[#e.deaths + 1] = death
-            if death.pull then
-                inPull[death.pull] = (inPull[death.pull] or 0) + 1
+            if death.pull and death.guid then
+                local seen = seenInPull[death.pull] or {}
+                seenInPull[death.pull] = seen
+                if not seen[death.guid] then
+                    seen[death.guid] = true
+                    inPull[death.pull] = (inPull[death.pull] or 0) + 1
+                end
             end
         else
             local after, before, frac, open, dt, known = Between(visit, kills, death.time)
@@ -308,17 +310,14 @@ function DungeonRun.Notes(visit)
         end
     end
 
-    -- Wipes (MAP-10): a pull that ended without a kill and with half the
-    -- group dead in it; without pulls, half the group dead at one boss
-    -- within WIPE_WINDOW.
+    -- Only a corroborated failed pull is a wipe. A cluster of death
+    -- events, even at the same boss, is simply a cluster of deaths.
     local half = Half(visit)
     for i, pull in ipairs(visit.pulls or {}) do
         local boss = pullBoss[i]
-        if boss and pull.stop and not pull.killed and (inPull[i] or 0) >= Half(visit, pull.start) then
+        if boss and pull.stop and ns.Instances.PullOutcome(pull) == "failure" and pull.groupDown == true then
             Entry(boss).wipes = Entry(boss).wipes + 1
-        end
-        -- A kill nearly lost (NEAR).
-        if boss and pull.killed and (inPull[i] or 0) >= Nearly(visit, pull.start) then
+        elseif boss and (inPull[i] or 0) >= Nearly(visit, pull.start) then
             local e = Entry(boss)
             e.near = (e.near or 0) + 1
             e.nearDeaths = math.max(e.nearDeaths or 0, inPull[i])
@@ -333,11 +332,13 @@ function DungeonRun.Notes(visit)
             while i <= #list do
                 local j, guids, n = i, {}, 0
                 while j <= #list and list[j].time - list[i].time <= WIPE_WINDOW do
-                    if not guids[list[j].guid] then guids[list[j].guid], n = true, n + 1 end
+                    local guid = list[j].guid
+                    if guid and not guids[guid] then guids[guid], n = true, n + 1 end
                     j = j + 1
                 end
-                if n >= half then
-                    e.wipes = e.wipes + 1
+                if n >= math.max(2, half) then
+                    e.near = (e.near or 0) + 1
+                    e.nearDeaths = math.max(e.nearDeaths or 0, n)
                     i = j
                 else
                     i = i + 1
@@ -346,33 +347,26 @@ function DungeonRun.Notes(visit)
         end
     end
 
-    -- Wipes on the way (MAP-17): half the group dead to trash within
-    -- WIPE_WINDOW, on the leg its first death is on.
-    out.wipes = {}
+    -- Deaths close in time on the way (MAP-17), placed by the first.
+    out.clusters, out.near = {}, {}
     local legs = {}
     for _, l in ipairs(out.legs) do legs[#legs + 1] = l end
     table.sort(legs, function(a, b) return a.death.time < b.death.time end)
-    -- And the near wipes there: as near as NEAR, short of half.
-    out.near = {}
     local i = 1
     while i <= #legs do
         local j, guids, n = i, {}, 0
         while j <= #legs and legs[j].death.time - legs[i].death.time <= WIPE_WINDOW do
-            if not guids[legs[j].death.guid] then guids[legs[j].death.guid], n = true, n + 1 end
+            local guid = legs[j].death.guid
+            if guid and not guids[guid] then guids[guid], n = true, n + 1 end
             j = j + 1
         end
         local t = legs[i].death.time
-        local deaths = {}
-        for k = i, j - 1 do deaths[#deaths + 1] = legs[k].death end
-        if n >= Half(visit, t) then
-            local killer = legs[i].death.killer
-            out.wipes[#out.wipes + 1] = { after = legs[i].after, before = legs[i].before,
-                frac = legs[i].frac, open = legs[i].open, dt = legs[i].dt, known = legs[i].known, deaths = deaths,
-                killer = killer and killer.name }
-            i = j
-        elseif n >= Nearly(visit, t) then
-            out.near[#out.near + 1] = { after = legs[i].after, before = legs[i].before, frac = legs[i].frac,
-                open = legs[i].open, dt = legs[i].dt, known = legs[i].known, deaths = deaths }
+        if n >= Nearly(visit, t) then
+            local deaths = {}
+            for k = i, j - 1 do deaths[#deaths + 1] = legs[k].death end
+            local list = n >= Half(visit, t) and out.clusters or out.near
+            list[#list + 1] = { after = legs[i].after, before = legs[i].before, frac = legs[i].frac,
+                open = legs[i].open, dt = legs[i].dt, known = legs[i].known, deaths = deaths, players = n }
             i = j
         else
             i = i + 1
@@ -451,16 +445,14 @@ function DungeonRun.Notes(visit)
     return out
 end
 
--- How many times the run wiped: at its bosses and on the way. What the card
--- says ("10 deaths, 2 wipes"); the count kept on the record (bosses
--- only, at the time) when there is nothing to work it out from.
+-- Confirmed group wipes only. The older aggregate counted unverified
+-- death rows, so it does not establish a wipe on its own.
 function DungeonRun.Wipes(visit)
-    if not visit then return 0 end
-    if not visit.deathLog or #visit.deathLog == 0 then return visit.wipes or 0 end
-    local notes = DungeonRun.Notes(visit)
-    local n = #notes.wipes
-    for _, e in ipairs(notes.bosses) do n = n + (e.wipes or 0) end
-    return math.max(n, visit.wipes or 0)
+    local n = 0
+    for _, pull in ipairs(visit and visit.pulls or {}) do
+        if pull.stop and ns.Instances.PullOutcome(pull) == "failure" and pull.groupDown == true then n = n + 1 end
+    end
+    return n
 end
 
 -- Where a moment at time `t` lies on the run's way, between its kills
@@ -602,12 +594,12 @@ end
 -- else start to end. Time away on a ghost run is not in a span.
 function DungeonRun.Inside(visit)
     if not visit then return 0 end
-    local n = 0
-    for _, span in ipairs(visit.spans or {}) do
+    local n, spans = 0, visit.spans or {}
+    for _, span in ipairs(spans) do
         local to = span.to or visit.endedAt
         if span.from and to and to > span.from then n = n + to - span.from end
     end
-    if n == 0 and visit.startedAt and visit.endedAt then n = math.max(0, visit.endedAt - visit.startedAt) end
+    if #spans == 0 and visit.startedAt and visit.endedAt then n = math.max(0, visit.endedAt - visit.startedAt) end
     return n
 end
 

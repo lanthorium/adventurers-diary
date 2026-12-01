@@ -23,6 +23,7 @@ QuestFinales.MARK = MARK
 -- round it.
 ns.UI.JourneyPlate.RegisterMark("finale", {
     order = 10, cap = 10, count = "finales",
+    sourceRecord = function(moment) return moment.finale end,
     radius = MARK.rules[1].w / 2, halo = MARK.halo, hover = MARK.halo,
     tip = function(m, now) return QuestFinales.Tip(m.finale, now) end,
     -- Every chain ended on the spot told once together (QuestFinales.Tips).
@@ -31,8 +32,10 @@ ns.UI.JourneyPlate.RegisterMark("finale", {
         for _, m in ipairs(list) do finales[#finales + 1] = m.finale end
         return QuestFinales.Tips(finales, now)
     end,
-    -- Two swelled rules and a full stop.
+    -- The turn-in sign on clients that supply it. Two swelled rules and a
+    -- full stop are the journal's small-scale fallback.
     draw = function(kit, x, y)
+        if kit.Icon("quest", x, y, MARK.halo - 3) then return end
         local F = MARK
         local light = kit.Light(x, y)
         local c = kit.INK_STRONG

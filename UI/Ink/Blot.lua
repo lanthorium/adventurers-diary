@@ -1,8 +1,7 @@
--- The map sheet's heat as ink blots (UI/Map/HeatSheet.lua): the arithmetic
--- alone.
+-- The arithmetic for ink blots on diary paper.
 --
--- Where you saw someone is a handful of cells; drawn one disc a cell, a
--- cluster reads as a pile of coins. Here the cells are melted into blots
+-- Drawn as one disc per point, a cluster reads as a pile of coins. Here
+-- the points are melted into blots
 -- instead, the way drops of ink run together on paper:
 --   field    every cell is a soft round bump (a Gaussian, `sigma` px), as
 --            strong as its weight; the bumps add up, so neighbours flow

@@ -55,6 +55,14 @@ Changed()
 Skill(5, "First Aid", 75, 150, FIRST_AID)
 Changed()
 Eq(j.skillCaps, nil, "a skill-up or training was kept")
+local limit = j.skillTraining and j.skillTraining[1]
+Check(limit, "the known limit increase is a distinct observation")
+Eq(limit.skillLine, FIRST_AID, "the same profession is identified by skill line")
+Eq(limit.before, 75, "the previous known limit")
+Eq(limit.limit, 150, "the latest known limit")
+local limitEntry = R.Gather(j, limit.t, limit.t + 1, {})
+Check(table.concat(ns.UI.JourneyText.Lines(limitEntry, limit.t), " "):find("My training in First Aid could now go to 150, up from 75.", 1, true),
+    "the account describes the new limit without inferring a trainer")
 
 --------------------------------------------------------------------------
 Section("a cap reached, where and when")
@@ -119,6 +127,10 @@ do
     Changed()
     _G.GetProfessions, _G.GetProfessionInfo = G, I
     Eq(#j.skillCaps, 2, "no API, yet a cap")
+    local before = #j.skillTraining
+    Skill(5, "First Aid", 150, 225, FIRST_AID)
+    Changed()
+    Eq(#j.skillTraining, before, "an unavailable baseline cannot establish a limit change")
 end
 
 -- Kept to T.skillCaps, the oldest going.
@@ -159,3 +171,14 @@ Eq(R.Rank(skills[1]), R.RANK.find, "a cap does not rank with a first found")
 Check(R.Rank(skills[1]) < R.RANK.level, "a cap does not outrank a level-up")
 Check(R.Rank(skills[1]) < R.RANK.death, "a cap ranks below a death")
 Eq(#R.Gather(r, d0 + 150, d0 + 1000, {}).skillCaps, 1, "a cap not in its stretch")
+
+Section("a later skill limit recalls the observed cap on that profession")
+local raised = { t = d0 + DAY, skillLine = FIRST_AID, name = "First Aid", before = 150, limit = 225 }
+r.skillTraining = { raised }
+local later = R.Gather(r, raised.t, raised.t + 1, {})
+local story = ns.UI.JourneyText.PlanOuting(later, r).episodes[later]
+Check(story and story.relatedAt == r.skillCaps[2].t and story.text:find("225", 1, true),
+    "the new limit links to reaching the cap even on another outing")
+raised.skillLine = MINING
+local independent = ns.UI.JourneyText.PlanOuting(later, r).episodes[later]
+Check(independent and not independent.relatedAt, "an equal rank on a different profession supplies no earlier chapter")

@@ -67,15 +67,16 @@ ns.UI.Toast = Toast
 -- from its top left): the margin; the middle of the heading's line, its
 -- paraph's size and the darkness its rule starts at; the portrait's size
 -- and top; how far in the name and the line under it start, beside the
--- portrait; the middle of the name, of that line and of the story's first
--- line, the step to the next and how many lines it may take. The story runs
--- the card's full measure, under the portrait. The margins leave a clear 11
+-- portrait; the usual positions of the name, details and story. The story
+-- runs under the portrait and prefers a version within two lines. The card
+-- grows for longer translations. The margins leave a clear 11
 -- pixels or more inside the warning's double rule (WARN_RULE ends 9 in), on
 -- every card, so the warning only adds the rule and moves nothing.
 local CARD = { w = 320, h = 135, top = -120, margin = 20,
     heading = 26, paraph = 6, rule = 0.40,
     portrait = 40, portraitTop = 36, indent = 70,
     name = 48, about = 67, story = 92, line = 16, lines = 2 }
+local SHADOW_ROOM = 30
 -- Never folded: kept flat in the book, so no creases and no grime along
 -- them, only paper a little uneven and corners curling up off the game.
 local CREASE = {
@@ -98,7 +99,7 @@ local WARN_RULE = { inset = 4, outer = 2, gap = 2, inner = 1, alpha = 0.85 }
 -- middle of the screen, in the screen's units, so it stays put across
 -- resolutions and diary sizes the way the default does. Nil for the
 -- default, CARD.top below the top.
-local function Anchor(host)
+local function Anchor(host, offset)
     local at = ns.Setting("toastAt")
     local x, y = 0, CARD.top
     if type(at) == "table" and type(at.x) == "number" and type(at.y) == "number" then x, y = at.x, at.y end
@@ -106,7 +107,13 @@ local function Anchor(host)
     -- size (UI/Kit/Scale.lua) makes larger than the screen's.
     local scale = host:GetScale() or 1
     host:ClearAllPoints()
-    host:SetPoint("TOP", UIParent, "TOP", x / scale, y / scale)
+    host:SetPoint("TOP", UIParent, "TOP", x / scale, y / scale + (offset or 0))
+end
+
+-- Fresh Ink's frame begins at the top of the paper. The reunion frame
+-- has extra room for its uneven edge and shadow.
+function Toast.AnchorSlip(host, offset)
+    Anchor(host, (offset or 0) - SHADOW_ROOM)
 end
 
 -- Reads back where it was dragged to, keeps that, and anchors it there
@@ -142,16 +149,17 @@ end
 
 local function Build()
     local host = CreateFrame("Frame", "SocialDiaryToastFrame", UIParent)
-    host:SetSize(CARD.w + 60, CARD.h + 60)
+    host:SetSize(CARD.w + 2 * SHADOW_ROOM, CARD.h + 2 * SHADOW_ROOM)
+    host.paperHeight = CARD.h
     host:SetFrameStrata("HIGH")
     -- Dragged, it stays on the screen: the card itself, not the margin
     -- left round it for its shadow and turn.
     host:SetMovable(true)
     host:SetClampedToScreen(true)
-    host:SetClampRectInsets(30, -30, -30, 30)
+    host:SetClampRectInsets(SHADOW_ROOM, -SHADOW_ROOM, -SHADOW_ROOM, SHADOW_ROOM)
     -- As large as the diary (UI/Kit/Scale.lua), before it is anchored:
     -- its offset is read at its scale. A new size lays it where it was.
-    ns.UI.Scale.Register(host, CARD.w + 60, CARD.h + 60, { place = Anchor })
+    ns.UI.Scale.Register(host, CARD.w + 2 * SHADOW_ROOM, CARD.h + 2 * SHADOW_ROOM, { place = Anchor })
     Anchor(host)
     host:Hide()
 
@@ -179,8 +187,8 @@ local function Build()
             K.Bend(texture, a, b, c, d)
         end)
     end
-    local function Box(inset, width)
-        local x0, y0, x1, y1 = inset, inset, CARD.w - inset, CARD.h - inset
+    local function Box(inset, width, height)
+        local x0, y0, x1, y1 = inset, inset, CARD.w - inset, height - inset
         Rule(x0, y0, x1, y0 + width)
         Rule(x0, y1 - width, x1, y1)
         Rule(x0, y0 + width, x0 + width, y1 - width)
@@ -189,11 +197,14 @@ local function Build()
 
     host.portrait = Style.Portrait(S, CARD.portrait)
     host.name = Style.Text(S, FONT.page)
-    host.tags = Style.Text(S, FONT.heading)
+    host.tags = Style.Text(S, FONT.secondary)
     host.relationship = Style.Text(S, FONT.noteWritten)
-    host.who = Style.Text(S, FONT.body)
+    host.who = Style.Text(S, FONT.secondary)
+    for _, field in ipairs({ host.heading, host.name, host.tags, host.relationship, host.who }) do
+        field:SetWordWrap(true)
+        field:SetNonSpaceWrap(true)
+    end
     host.lines = {}
-    for i = 1, CARD.lines do host.lines[i] = Style.Text(S, FONT.body) end
 
     -- The whole card is one button: left-click opens them in the journal,
     -- right-click puts it away, and either way the next one comes. While it
@@ -239,9 +250,14 @@ local function Build()
         link:SetFrameLevel(button:GetFrameLevel() + 1)
     end
 
-    local function Show(text, ...)
-        text:SetShown(... ~= nil)
-        if ... ~= nil then K.PlaceText(text, ...) end
+    local function Measure(text, width)
+        text:SetSize(width, 0)
+        return math.ceil(text:GetStringHeight() or 0) + 2
+    end
+
+    local function Place(text, x, y, width, height)
+        text:SetShown(height ~= nil)
+        if height then K.Place(text, x, y, width, height) end
     end
 
     -- Escape hides the frame itself while it is being placed.
@@ -252,84 +268,122 @@ local function Build()
     function host:Fill(snap)
         local text = ns.UI.ReunionText(snap)
         self.text = text
+        local measure = CARD.w - 2 * M
+        local room = CARD.w - CARD.indent - M
+        self.heading:SetText(Style.Upper(text.heading))
+        local headingTop = CARD.heading - CARD.line / 2
+        local headingHeight = Measure(self.heading, measure - 13)
+        local lift = math.max(0, headingHeight - CARD.line)
+
+        self.name:SetText(Style.Upper(text.name))
+        local nameTop = CARD.name - 10 + lift
+        local nameHeight = Measure(self.name, room)
+        local about = math.max(CARD.about - 8 + lift, nameTop + nameHeight + 2)
+
+        self.tags:SetText(text.tags or "")
+        local tagsWidth = math.min(room, K.Width(self.tags) + 2)
+        local tagsHeight = text.tags and Measure(self.tags, tagsWidth)
+        self.relationship:SetText(text.relationship or "")
+        local relationshipTop, relationshipInset = about, CARD.indent
+        if tagsHeight then
+            if tagsWidth + 10 + K.Width(self.relationship) + 2 <= room then
+                relationshipInset = relationshipInset + tagsWidth + 10
+            else
+                relationshipTop = relationshipTop + tagsHeight + 1
+            end
+        end
+        local relationshipRoom = CARD.w - relationshipInset - M
+        local relationshipHeight = text.relationship and Measure(self.relationship, relationshipRoom)
+
+        for _, who in ipairs(text.who or { "" }) do
+            self.who:SetText(who)
+            if K.Width(self.who) + 2 <= room then break end
+        end
+        local whoWidth = math.min(room, math.ceil(K.Width(self.who)) + 2)
+        local whoHeight = text.who and Measure(self.who, whoWidth)
+        local portraitTop = CARD.portraitTop + lift
+        local storyTop = math.max(CARD.story - CARD.line / 2 + lift, portraitTop + CARD.portrait + 8,
+            nameTop + nameHeight + 8, about + (tagsHeight or whoHeight or 0) + 8,
+            relationshipHeight and relationshipTop + relationshipHeight + 8 or 0)
+
+        -- Prefer the fullest story that fits. If even the concise wording is
+        -- longer, lay its remaining lines on the same card.
+        local most = snap.place and 1 or CARD.lines
+        local lines = {}
+        for _, story in ipairs(text.stories) do
+            lines = K.Wrap(story, measure - 2, FONT.reading)
+            if #lines <= most then break end
+        end
+        local y, rows = storyTop, {}
+        for i, line in ipairs(lines) do
+            local fs = self.lines[i]
+            if not fs then
+                fs = Style.Text(S, FONT.reading)
+                self.lines[i] = fs
+            end
+            fs:SetText(line)
+            local lineHeight = Measure(fs, measure)
+            rows[i] = { top = y, height = lineHeight }
+            y = y + lineHeight + 2
+        end
+
+        local linkY = math.max(CARD.story + CARD.line + lift, y + 8)
+        local resetX = M + K.Width(self.done.label) + 16
+        local resetY = linkY
+        if resetX + K.Width(self.reset.label) > CARD.w - M then
+            resetX, resetY = M, linkY + CARD.line + 4
+        end
+        local height = math.max(CARD.h, math.ceil((snap.place and resetY or y) + M - 2))
+        if height ~= self.paperHeight then
+            self.paperHeight = height
+            self:SetHeight(height + 60)
+            ns.UI.Scale.Resize(self, CARD.w + 2 * SHADOW_ROOM, height + 2 * SHADOW_ROOM)
+            K.Reshape(CARD.w, height)
+        end
+
         K.Fall("toast" .. (snap.guid or ""))
         K.Lay()
-        K.PlaceButton(button, 0, 0, CARD.w, CARD.h)
+        K.PlaceButton(button, 0, 0, CARD.w, height)
 
         rules:Begin()
         if text.warning then
             local W = WARN_RULE
-            Box(W.inset, W.outer)
-            Box(W.inset + W.outer + W.gap, W.inner)
+            Box(W.inset, W.outer, height)
+            Box(W.inset + W.outer + W.gap, W.inner, height)
         end
         rules:Finish()
 
         -- The heading: a paraph, red capitals, and a red rule fading out to
         -- the margin.
-        self.heading:SetText(Style.Upper(text.heading))
-        local left, width = K.PlaceText(self.heading, M + 13, CARD.heading)
+        K.Place(self.heading, M + 13, headingTop, measure - 13, headingHeight)
         local P = text.warning and Style.RUBRIC or Style.LAPIS
         self.paraph:SetColorTexture(P[1], P[2], P[3], 1)
         K.Place(self.paraph, M + 3, CARD.heading - CARD.paraph / 2, CARD.paraph, CARD.paraph, math.pi / 4)
         -- A heading that fills the line goes without its rule.
-        local ruleX = left + width + 6
+        local ruleX = M + 13 + K.Width(self.heading) + 8
         local ruleW = CARD.w - M - ruleX
         self.rule:SetShown(ruleW >= 12)
         if ruleW >= 12 then K.Place(self.rule, ruleX, CARD.heading, ruleW, 1) end
 
         -- Their portrait, else the diary's own book.
         self.portrait:SetCharacter(snap.record)
-        K.Place(self.portrait, M, CARD.portraitTop, CARD.portrait, CARD.portrait)
+        K.Place(self.portrait, M, portraitTop, CARD.portrait, CARD.portrait)
+        K.Place(self.name, CARD.indent, nameTop, room, nameHeight)
 
-        -- The name in capitals; the first name alone where the whole is too
-        -- wide.
-        local room = CARD.w - CARD.indent - M
-        self.name:SetText(Style.Upper(text.name))
-        if K.Width(self.name) > room then
-            self.name:SetText(Style.Upper(text.name:match("^(%S+)") or text.name))
-        end
-        K.PlaceText(self.name, CARD.indent, CARD.name)
+        Place(self.tags, CARD.indent, about, tagsWidth, tagsHeight)
+        Place(self.relationship, relationshipInset, relationshipTop, relationshipRoom, relationshipHeight)
+        Place(self.who, CARD.indent, about, whoWidth, whoHeight)
 
-        -- Under it the tags, then the relationship in the user's hand, if it
-        -- fits; or who they are, for an entry with neither.
-        local x = CARD.indent
-        self.tags:SetText(text.tags or "")
-        if text.tags then
-            Show(self.tags, x, CARD.about)
-            x = x + K.Width(self.tags) + 10
-        else
-            Show(self.tags)
-        end
-        self.relationship:SetText(text.relationship or "")
-        local fits = text.relationship and x + K.Width(self.relationship) <= CARD.w - M
-        if fits then Show(self.relationship, x, CARD.about) else Show(self.relationship) end
-        -- Who they are: the longest that fits.
-        for _, who in ipairs(text.who or { "" }) do
-            self.who:SetText(who)
-            if K.Width(self.who) <= room then break end
-        end
-        if text.who then Show(self.who, CARD.indent, CARD.about) else Show(self.who) end
-
-        -- The story: the longest that fits. Being placed, it keeps its
-        -- second line for the links.
-        local most = snap.place and 1 or CARD.lines
-        local measure, lines = CARD.w - 2 * M, nil
-        for _, story in ipairs(text.stories) do
-            lines = K.Wrap(story, measure, FONT.body)
-            if #lines <= most then break end
-        end
         for i, fs in ipairs(self.lines) do
-            local line = i <= most and lines[i] or nil
-            fs:SetText(line or "")
-            if line then Show(fs, M, CARD.story + (i - 1) * CARD.line) else Show(fs) end
+            local row = rows[i]
+            Place(fs, M, row and row.top, measure, row and row.height)
         end
 
         self.done:SetShown(snap.place == true)
         self.reset:SetShown(snap.place == true)
         if snap.place then
-            local y = CARD.story + CARD.line
-            self.done:PlaceAt(M, y)
-            self.reset:PlaceAt(M + K.Width(self.done.label) + 16, y)
+            self.done:PlaceAt(M, linkY)
+            self.reset:PlaceAt(resetX, resetY)
         end
     end
 

@@ -1,5 +1,5 @@
 name: Translation
-description: A line of Social Diary reads oddly or wrongly in your language.
+description: A line of Adventurer’s Diary reads oddly or wrongly in your language.
 title: "[Translation] "
 labels: ["translation"]
 body:
@@ -20,8 +20,8 @@ body:
   - type: input
     id: addon-version
     attributes:
-      label: Social Diary version
-      description: Shown next to the heading in Social Diary's Settings.
+      label: Adventurer’s Diary version
+      description: Shown beside the heading in Settings.
       placeholder: "4.0.0"
     validations:
       required: true

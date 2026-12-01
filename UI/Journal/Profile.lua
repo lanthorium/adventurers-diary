@@ -22,18 +22,18 @@ local J = ns.UI.Journal
 local TimelineLines, FitTimelineLines, BuildTimelineRow, UpdateTimelineRow =
     J.TimelineLines, J.FitTimelineLines, J.BuildTimelineRow, J.UpdateTimelineRow
 
-local BOOK = ns.UI.Journal.BOOK
-local RIGHT_X, PROFILE_W, PROFILE_TOP, PROFILE_H = BOOK.RIGHT_X, BOOK.RIGHT_W, BOOK.TOP, BOOK.RIGHT_H
+local PAGE = J.CONTENT
+local RIGHT_X, PROFILE_W, PROFILE_TOP, PROFILE_H = PAGE.RIGHT_X, PAGE.RIGHT_W, PAGE.RIGHT_TOP, PAGE.RIGHT_H
 local TIMELINE_ROW_HEIGHT = J.TIMELINE_ROW_HEIGHT
 local SHEET = ns.UI.PersonHeader.SHEET
--- The list: from the paper's top edge (SHEET.listTop) to the page's foot,
+-- The list: from the upper margin (SHEET.listTop) to the page's foot,
 -- scrolled by the pixel; as many rows built as the shortest lines could
 -- fill, and two more for the ones cut off at its top and foot. Its
 -- scrollbar starts under the header (SHEET.first), clear of its writing.
 local LIST_TOP, LIST_H = SHEET.listTop, PROFILE_H - SHEET.listTop
 local TIMELINE_MAX_ROWS = math.floor(LIST_H / TIMELINE_ROW_HEIGHT) + 2
 -- Writing mode: the "added" line under the header, the form under it.
-local WRITING = { metaX = 64, metaY = 65, formY = 87 }
+local WRITING = { metaX = 64, metaY = 58, formY = 77, tagRow = 20 }
 
 --------------------------------------------------------------------------
 -- The profile (JNL-2)
@@ -43,13 +43,52 @@ local function Who(s)
     return ns.UI.Format.WhoLine(s.record, s.entry.guildAtAdd, "always")
 end
 
+local function GearHeight(lines, gear)
+    local second = lines[2]
+    return gear and second and second.clippings == gear and second.height or 0
+end
+
+local linkedEntryProviders = {}
+
+-- Feature links belong on the person's date, with the source opened by the
+-- feature. Providers append { key, time, text, open } to the supplied list.
+function J.RegisterPersonEntries(provider)
+    linkedEntryProviders[#linkedEntryProviders + 1] = provider
+end
+
+function J.PersonEntries(guid)
+    local entries = {}
+    for _, provider in ipairs(linkedEntryProviders) do provider(guid, entries) end
+    table.sort(entries, function(a, b)
+        return a.time > b.time or (a.time == b.time and a.key < b.key)
+    end)
+    return entries
+end
+
 -- The list: the page's own line (the plate, the facts, your note), then
 -- the timeline, each sized to fit. `keep` holds where it scrolled to (an
 -- episode opened or folded).
 local function FillTimeline(p, s, keep)
+    local list = p.timeline
+    local preserve = keep and p.readingGuid == s.guid
+    local position = list.pos
+    local oldGearHeight = GearHeight(list.data, p.gear)
+    local oldEnd = (list.data[1] and list.data[1].height or 0) + oldGearHeight
     local lines = { { clippings = p.clippings, height = p.clippings:Fill(s) } }
-    for _, line in ipairs(TimelineLines(ns.Timeline.For(s.guid), s.guid)) do lines[#lines + 1] = line end
-    p.timeline:SetData(FitTimelineLines(lines, p.timeline), keep)
+    local history = ns.GearHistory.ForPerson(s.guid)
+    if history and not p.gear then p.gear = J.NewGearClipping(p.timeline, J.RefreshTimelineList) end
+    if p.gear then
+        local height = p.gear:Fill(s.guid, history)
+        if height then lines[#lines + 1] = { clippings = p.gear, height = height } end
+    end
+    for _, line in ipairs(TimelineLines(ns.Timeline.For(s.guid), s.guid, J.PersonEntries(s.guid))) do
+        lines[#lines + 1] = line
+    end
+    list:SetData(FitTimelineLines(lines, list), preserve)
+    -- The clippings can change height while the reader is in the story below.
+    local shift = lines[1].height + GearHeight(lines, p.gear) - oldEnd
+    if preserve and position >= oldEnd and shift ~= 0 then list:SetPosition(position + shift) end
+    p.readingGuid = s.guid
 end
 
 -- The list alone (ns.UI.RefreshTimeline, UI/Journal/Book.lua).
@@ -59,6 +98,79 @@ function J.RefreshTimelineList()
     -- (its lines handed round: the pad finds its line again by key,
     -- UI/Journal/PeoplePad.lua; with the pad down this does nothing)
     ns.UI.Pad.Refresh()
+end
+
+ns.On("SD_GEAR_CHANGED", function(_, guid)
+    if J.selected == guid and ns.UI.JournalShowing("people") then ns.UI.RefreshTimeline() end
+end)
+
+local partyRefreshQueued
+local function RefreshPartyActivity(guid)
+    if partyRefreshQueued or J.selected ~= guid or not ns.UI.JournalShowing("people") then return end
+    partyRefreshQueued = true
+    ns.After(0, function()
+        partyRefreshQueued = nil
+        if ns.UI.JournalShowing("people") then ns.UI.RefreshTimeline() end
+    end)
+end
+ns.On("SD_PARTY_ACTIVITY_CHANGED", function(_, guid) RefreshPartyActivity(guid) end)
+ns.On("SD_CONFIRMED_ENCOUNTER", function(_, visit)
+    for _, member in ipairs(visit.members or {}) do RefreshPartyActivity(member.guid) end
+end)
+
+local function RevealPersonEntry(key, position)
+    if J.glimpse then
+        if J.FocusGlimpseEntry then J.FocusGlimpseEntry() end
+        return
+    end
+    local list = J.journal.profile.timeline
+    for index, line in ipairs(list.data or {}) do
+        if line.item and line.item.key == key then
+            if position then list:SetPosition(position) end
+            if not list:RowOf(index) then list:Reveal(index) end
+            if J.FocusTimelineLine then J.FocusTimelineLine(line) end
+            return
+        end
+    end
+end
+
+function J.FollowPersonEntry(item)
+    if not item then return end
+    return ns.UI.YourDiary.FromPersonStory(item.time, item.key, {
+        open = item.open,
+        reveal = function(position) RevealPersonEntry(item.key, position) end,
+    })
+end
+
+function J.RevealSharedStory(anchor, position, specialist, actionKey)
+    local p = J.journal and J.journal.profile
+    local guid = J.selected
+    if not (p and guid and anchor) then return false end
+    local function Find()
+        local first, details
+        for index, line in ipairs(p.timeline.data or {}) do
+            if line.item and ns.Timeline.SameAnchor(ns.Timeline.Anchor(line.item), anchor) then
+                if specialist and (line.visit or line.match) then return index end
+                if actionKey and line.actionKey == actionKey then return index end
+                if line.actionKey == "details" then
+                    if not actionKey then return index end
+                    details = details or index
+                end
+                if not first and (line.storyHead or line.when or line.visit or line.match) then first = index end
+            end
+        end
+        return details or first
+    end
+    local index = Find()
+    if not index and J.OpenSharedStoryBranch(ns.Timeline.For(guid), anchor) then
+        J.RefreshTimelineList()
+        index = Find()
+    end
+    if not index then return false end
+    if position then p.timeline:SetPosition(position) end
+    if not position or (actionKey and not p.timeline:RowOf(index)) then p.timeline:Reveal(index) end
+    if J.FocusTimelineLine then J.FocusTimelineLine(p.timeline.data[index]) end
+    return true
 end
 
 --------------------------------------------------------------------------
@@ -71,13 +183,17 @@ end
 
 local RefreshProfile
 
-local function OpenNote(note)
+local function OpenNote(note, anchor)
     local p = J.journal and J.journal.profile
     if not p or not J.selected then return end
     J.EndEdit()
     J.tab = "note"
-    p.noteSheet:Open(J.selected, note)
+    p.noteSheet:Open(J.selected, note, anchor)
     RefreshProfile()
+end
+
+function J.WriteSharedNote(anchor)
+    if anchor then OpenNote(nil, anchor) end
 end
 
 -- A note clicked on the timeline (UI/Journal/Timeline.lua).
@@ -100,6 +216,63 @@ local function ShowGlimpse()
     return g ~= nil
 end
 
+-- A search can lead to a single exchange, even before someone is inked in
+-- or when the exchange is folded inside a run. Read the same stored row
+-- the result matched. Their usual page is one turn away.
+local function BuildMeeting()
+    local page = CreateFrame("Frame", nil, J.journal.profile:GetParent())
+    page:SetSize(PROFILE_W, PROFILE_H)
+    page:SetPoint("TOPLEFT", RIGHT_X, -PROFILE_TOP)
+    page.name = Style.Text(page, FONT.titleSmall)
+    page.name:SetPoint("TOPLEFT", 8, -8)
+    page.name:SetWidth(PROFILE_W - 16)
+    page.when = Style.Text(page, FONT.headingRubric)
+    page.when:SetPoint("TOPLEFT", page.name, "BOTTOMLEFT", 0, -18)
+    page.summary = Style.Text(page, FONT.noteWritten)
+    page.summary:SetPoint("TOPLEFT", page.when, "BOTTOMLEFT", 0, -6)
+    page.summary:SetWidth(PROFILE_W - 24)
+    page.summary:SetWordWrap(true)
+    page.summary:SetNonSpaceWrap(true)
+    page.whole = Style.Text(page, FONT.reading)
+    page.whole:SetPoint("TOPLEFT", page.summary, "BOTTOMLEFT", 0, -12)
+    page.whole:SetWidth(PROFILE_W - 24)
+    page.whole:SetWordWrap(true)
+    page.whole:SetNonSpaceWrap(true)
+    page.whole:SetSpacing(3)
+    page.story = Style.Link(page, FONT.body, function() ns.UI.SelectPerson(J.selected or J.glimpse) end)
+    page.story:SetPoint("TOPLEFT", page.whole, "BOTTOMLEFT", 0, -18)
+    page.story:SetText(ns.L["See their story"])
+    return page
+end
+
+local function ShowMeeting(guid)
+    local book, match = J.journal, J.meeting
+    if match and guid and not J.editing then
+        for _, row in ipairs(ns.Interactions.For(guid) or {}) do
+            if row == match.row then
+                local page = book.meeting or BuildMeeting()
+                book.meeting = page
+                page.name:SetText(Style.Upper(ns.Characters.FullName(guid) or ns.Characters.Name(guid) or ""))
+                page.when:SetText(Style.Upper(ns.UI.Format.At(row.time)))
+                page.summary:SetText(Style.Inkify(match.text))
+                local _, words = ns.UI.DescribeItem({ kind = "row", time = row.time, row = row }, guid)
+                page.whole:SetText(words ~= match.text and Style.Inkify(words) or "")
+                book.profile:Hide()
+                book.profile.map:Hide()
+                book.profile.noteSheet:Hide()
+                book.glimpse:Hide()
+                book.emptyProfile:Hide()
+                if book.welcome:IsShown() then book.welcome.strip:Hide() end
+                page:Show()
+                return true
+            end
+        end
+    end
+    J.meeting = nil
+    if book.meeting then book.meeting:Hide() end
+    return false
+end
+
 local function Draw()
     local p = J.journal.profile
 
@@ -112,14 +285,20 @@ local function Draw()
         J.journal.people:Refresh()
         J.TurnStack()
     end
+    local from = J.outingReturn
+    if from and from.guid ~= (J.selected or J.glimpse) then J.outingReturn, from = nil, nil end
+    local back = from ~= nil and not J.editing and J.tab ~= "map" and J.tab ~= "note"
+    J.journal.outingBack:SetShown(back)
+    J.journal.count:SetShown(not back)
 
     local s = J.selected and ns.People.Stats(J.selected)
     -- A run out on the table is someone's: nobody's page, anyone else's or
     -- writing puts it away.
     -- (One opened from Your Diary is the diary's, not a person's.)
-    if J.visit and J.visit.from ~= "journey" and (not s or J.visit.guid ~= s.guid or J.editing) then
+    if J.visit and J.visit.from ~= "journey" and (J.visit.guid ~= (s and s.guid or J.glimpse) or J.editing) then
         ns.UI.DungeonPage.Close(true)
     end
+    if ShowMeeting(J.selected or J.glimpse) then return end
     if not s then
         -- Someone taken out of the diary with their history kept falls
         -- back to their glimpse: they are a stranger again until the
@@ -132,7 +311,7 @@ local function Draw()
         local glimpsed = ShowGlimpse()
         -- An empty diary's right page is the page drawn in pencil
         -- (UI/Journal/Empty.lua).
-        J.journal.emptyProfile:SetShown(not glimpsed and ns.Diary.Count() > 0)
+        J.journal.emptyProfile:SetShown(not glimpsed and not J.journal.welcome:IsShown() and #J.journal.people.data > 0)
         return
     end
     J.glimpse = nil
@@ -169,7 +348,7 @@ local function Draw()
     p.tabNote:SetSelected(onNote)
     p.tabEdit:SetSelected(false)
 
-    FillTimeline(p, s)
+    FillTimeline(p, s, true)
     if onMap then p.map:SetPerson(s.guid) end
 end
 
@@ -182,6 +361,16 @@ function RefreshProfile()
     ns.UI.Pad.Refresh()
 end
 
+ns.UI.Scale.OnChange(function()
+    if not ns.UI.JournalShowing("people") or not J.selected then return end
+    local p = J.journal.profile
+    if not p:IsShown() then return end
+    local stats = ns.People.Stats(J.selected)
+    if not stats then return end
+    p.header:Set(stats.record, stats.name, Who(stats), stats.entry, J.editing)
+    if p.timeline:IsShown() then FillTimeline(p, stats, true) end
+end)
+
 --------------------------------------------------------------------------
 -- Construction
 --------------------------------------------------------------------------
@@ -192,7 +381,7 @@ local function BuildProfile(panel, book)
     p:SetSize(PROFILE_W, PROFILE_H)
 
     -- The header, the plate, the facts, your note and the timeline, scrolled
-    -- together by the pixel, from the paper's top edge.
+    -- together by the pixel, within the right leaf's margins.
     p.timeline = J.List(p, TIMELINE_ROW_HEIGHT, TIMELINE_MAX_ROWS, BuildTimelineRow, UpdateTimelineRow,
         PROFILE_W, "TOPLEFT", p, "TOPLEFT", 0, -LIST_TOP)
     p.timeline:SetSmooth(LIST_H)
@@ -215,18 +404,18 @@ local function BuildProfile(panel, book)
     p.name, p.who, p.chips, p.relationship = p.header.name, p.header.who, p.header.chips, p.header.relationship
 
     -- Writing mode: the form below the header, the "added" line over it.
-    p.meta = Style.Text(p, FONT.small)
+    p.meta = Style.Text(p, FONT.secondary)
     p.meta:SetPoint("TOPLEFT", WRITING.metaX, -WRITING.metaY)
     p.meta:Hide()
 
-    p.form = ns.UI.Entry.Form(p, PROFILE_W, PROFILE_H - WRITING.formY)
+    p.form = ns.UI.Entry.Form(p, PROFILE_W, PROFILE_H - WRITING.formY, WRITING.tagRow)
     p.form:SetPoint("TOPLEFT", 0, -WRITING.formY)
     p.form:Hide()
     p.form.onDone = function() J.EndEdit() end
 
     -- The map: a loose sheet across both pages (UI/Map/HeatSheet.lua). A click
     -- on the book beside it puts it away.
-    p.map = ns.UI.MapSheet.New(book)
+    p.map = ns.UI.MapSheet.New(book, panel.book.atmosphere)
     p.map.onPutAway = function()
         J.tab = "timeline"
         RefreshProfile()

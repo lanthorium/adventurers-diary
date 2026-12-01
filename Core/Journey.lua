@@ -32,12 +32,34 @@
 
 local addonName, ns = ...
 
-local Journey = {}
+local Journey, StoredSegments = {}, ns.JourneySegments
 ns.Journey = Journey
+
+-- A preview or an old detached route must not consume the selected diary's
+-- identities. Recheck ownership even after delete, testdata or book switch.
+local owners = setmetatable({}, { __mode = "k" })
+
+function Journey.NewID(j)
+    local guid = owners[j]
+    if guid and ns.history.journey[guid] == j and not j.test then return ns.NewJourneyID() end
+end
+
+function Journey.RecordRevision(j, record, domain, details)
+    local guid = owners[j]
+    if guid and ns.history.journey[guid] == j and not j.test and ns.History then
+        return ns.History.RecordRevision(guid, record, domain, details)
+    end
+end
+
+local Segments = StoredSegments.Read
+Journey.Segments = Segments
+Journey.Pack, Journey.Unpack = StoredSegments.Pack, StoredSegments.Unpack
+Journey.PackPoints, Journey.Points = StoredSegments.PackPoints, StoredSegments.Points
 
 -- D14: the numbers, to tune with real routes. Seconds and yards.
 local T = {
     tick = 5,           -- capture's timer
+    roadSampleGap = 6,  -- one scheduled road reading, with a second of clock jitter
     gap = 60,           -- a tick this long after the last is a pause (JRN-2)
     radius = 60,        -- a stop: staying within this...
     dwell = 180,        -- ...for this long (JRN-3)
@@ -70,6 +92,23 @@ local function Touch()
     Journey.version = Journey.version + 1
 end
 Journey.Touch = Touch
+
+local listAppend, listRevise = { listChange = "append" }, { listChange = "revise" }
+
+-- Record an in-place edit to a single retained list entry. Membership or
+-- unrelated mutations still use the ordinary unscoped Touch path.
+function Journey.Revise(j, name, record)
+    Touch()
+    return Journey.RecordRevision(j, record, name, listRevise)
+end
+
+local function Push(j, seg)
+    seg.diaryRecordID = seg.diaryRecordID or Journey.NewID(j)
+    StoredSegments.Append(j, seg)
+    Journey.RecordRevision(j, seg, "route")
+    Touch()
+    return seg
+end
 
 --------------------------------------------------------------------------
 -- Small helpers
@@ -106,240 +145,33 @@ local function Segment(o, kind, from, to, mapID, levelFrom)
 end
 
 --------------------------------------------------------------------------
--- How segments are saved (JRN-19)
---------------------------------------------------------------------------
---
--- In memory a segment is the table prd.md section 7 describes, and every
--- reader gets it that way (Journey.Segments). Saved, each is one line of
--- text: SavedVariables writes a table one field a line, about twenty bytes
--- a value, and a levelling run's thirteen hundred segments came to well
--- over the budget that way. As a line, a stop is about sixty characters:
---
---   s;from;duration;mapID;levelFrom;levelTo;x;y;r;seconds;act;subZone
---   S;from;duration;mapID;levelFrom;levelTo;x;y;r;seconds;sdx;sdy;rho;act;subZone
---   r;from;duration;mapID;levelFrom;levelTo;pts
---   f;from;duration;mapID;levelFrom;levelTo;mapID1;x1;y1;mapID2;x2;y2
---   d;from;duration;mapID;levelFrom;levelTo;instanceID;instanceType;x;y;seconds;name
---
--- `S` is a stop with its shape (since 9 Oct 2026): sdx and sdy, how far
--- the time spent there spread across and down the zone map (one standard
--- deviation, in hundred-thousandths of the map), and rho, how the two lean
--- together (hundredths, -100 to 100). The sheet draws it as an ellipse.
--- Times are epoch seconds, positions thousandths of the map, `act` a
--- letter and a number for each thing done ("c300o2": 300 s fighting, two
--- quests turned in). An empty field is nil; levelTo is empty when it is
--- levelFrom, and a stop's seconds when they are its duration. Text comes
--- last, so a name can hold anything. A road or a dungeon with something done
--- on it is an R or a D: its act comes before its last field, and an r or a d
--- has none (nothing was saved of it before these two). A segment saved as a
--- table (an older build, a test) is read as it is.
-
-local KIND = { stop = "s", road = "r", flight = "f", dungeon = "d" }
-local KIND_OF = { s = "stop", S = "stop", r = "road", R = "road", f = "flight", d = "dungeon", D = "dungeon" }
-local ACT = { { "combat", "c" }, { "questsIn", "i" }, { "questsOut", "o" }, { "deaths", "d" }, { "resting", "r" } }
-local ACT_OF = {}
-for _, a in ipairs(ACT) do ACT_OF[a[2]] = a[1] end
-
-local function Int(v)
-    return type(v) == "number" and tostring(math.floor(v + 0.5)) or ""
-end
-
-local function Milli(v)
-    return type(v) == "number" and tostring(math.floor(v * 1000 + 0.5)) or ""
-end
-
-local function PackAct(act)
-    if not act then return "" end
-    local parts = {}
-    for _, a in ipairs(ACT) do
-        local n = act[a[1]]
-        if n and n >= 0.5 then parts[#parts + 1] = a[2] .. Int(n) end
-    end
-    return table.concat(parts)
-end
-
-local function Pack(seg)
-    local duration = seg.to - seg.from
-    local shaped = seg.kind == "stop" and seg.sdx ~= nil
-    local kind = seg.kind
-    local act = (kind == "road" or kind == "dungeon") and PackAct(seg.act) or ""
-    local letter = shaped and "S" or KIND[kind]
-    if act ~= "" then letter = letter:upper() end
-    local fields = { letter, Int(seg.from), Int(duration), Int(seg.mapID),
-        Int(seg.levelFrom), seg.levelTo ~= seg.levelFrom and Int(seg.levelTo) or "" }
-    if kind == "stop" then
-        fields[#fields + 1] = Milli(seg.x)
-        fields[#fields + 1] = Milli(seg.y)
-        fields[#fields + 1] = Int(seg.r)
-        fields[#fields + 1] = seg.seconds ~= duration and Int(seg.seconds) or ""
-        if shaped then
-            fields[#fields + 1] = Int(seg.sdx * 100000)
-            fields[#fields + 1] = Int(seg.sdy * 100000)
-            fields[#fields + 1] = Int((seg.rho or 0) * 100)
-        end
-        fields[#fields + 1] = PackAct(seg.act)
-        fields[#fields + 1] = seg.subZone or ""
-    elseif kind == "road" then
-        if act ~= "" then fields[#fields + 1] = act end
-        fields[#fields + 1] = seg.pts or ""
-    elseif kind == "flight" then
-        fields[#fields + 1] = Int(seg.mapID1)
-        fields[#fields + 1] = Milli(seg.x1)
-        fields[#fields + 1] = Milli(seg.y1)
-        fields[#fields + 1] = Int(seg.mapID2)
-        fields[#fields + 1] = Milli(seg.x2)
-        fields[#fields + 1] = Milli(seg.y2)
-    else
-        fields[#fields + 1] = Int(seg.instanceID)
-        fields[#fields + 1] = seg.instanceType or ""
-        fields[#fields + 1] = Milli(seg.x)
-        fields[#fields + 1] = Milli(seg.y)
-        fields[#fields + 1] = Int(seg.seconds)
-        if act ~= "" then fields[#fields + 1] = act end
-        fields[#fields + 1] = seg.name or ""
-    end
-    return table.concat(fields, ";")
-end
-Journey.Pack = Pack
-
--- How many fields each kind has: the last takes the rest of the line.
-local FIELDS = { s = 12, S = 15, r = 7, R = 8, f = 12, d = 12, D = 13 }
-
-local function UnpackAct(text)
-    if not text or text == "" then return nil end
-    local act = {}
-    for letter, n in text:gmatch("(%a)(%d+)") do
-        local key = ACT_OF[letter]
-        if key then act[key] = tonumber(n) end
-    end
-    return act
-end
-
-local function Unpack(line)
-    local letter = line:sub(1, 1)
-    local kind = KIND_OF[letter]
-    if not kind then return nil end
-    local count = FIELDS[letter]
-    local f, at = {}, 1
-    for i = 1, count - 1 do
-        local stop = line:find(";", at, true)
-        if not stop then
-            f[i] = line:sub(at)
-            at = #line + 1
-            break
-        end
-        f[i] = line:sub(at, stop - 1)
-        at = stop + 1
-    end
-    if #f == count - 1 then f[count] = line:sub(at) end
-    local function N(i) return tonumber(f[i] or "") end
-    local function M(i) local n = N(i) return n and n / 1000 end
-    local function S(i) return f[i] ~= "" and f[i] or nil end
-
-    local from = N(2) or 0
-    local seg = { kind = kind, from = from, to = from + (N(3) or 0), mapID = N(4), levelFrom = N(5) }
-    seg.levelTo = N(6) or seg.levelFrom
-    if kind == "stop" then
-        seg.x, seg.y, seg.r = M(7), M(8), N(9)
-        seg.seconds = N(10) or (seg.to - seg.from)
-        local at = 11
-        if letter == "S" then
-            local sdx, sdy, rho = N(11), N(12), N(13)
-            if sdx and sdy then seg.sdx, seg.sdy, seg.rho = sdx / 100000, sdy / 100000, (rho or 0) / 100 end
-            at = 14
-        end
-        seg.act = UnpackAct(f[at])
-        seg.subZone = S(at + 1)
-    elseif kind == "road" then
-        if letter == "R" then
-            seg.act = UnpackAct(f[7])
-            seg.pts = f[8] or ""
-        else
-            seg.pts = f[7] or ""
-        end
-    elseif kind == "flight" then
-        seg.mapID1, seg.x1, seg.y1 = N(7), M(8), M(9)
-        seg.mapID2, seg.x2, seg.y2 = N(10), M(11), M(12)
-    else
-        seg.instanceID, seg.instanceType = N(7), S(8)
-        seg.x, seg.y, seg.seconds = M(9), M(10), N(11) or 0
-        if letter == "D" then
-            seg.act = UnpackAct(f[12])
-            seg.name = S(13)
-        else
-            seg.name = S(12)
-        end
-    end
-    return seg
-end
-Journey.Unpack = Unpack
-
--- The segments as tables, oldest first, decoded once and kept in memory
--- (weakly, by record) while nothing else changes the saved list.
-local decoded = setmetatable({}, { __mode = "k" })
-
-function Journey.Segments(j)
-    if not j or not j.segments then return {} end
-    local raw = j.segments
-    local hit = decoded[j]
-    if hit and hit.raw == raw and hit.n == #raw and hit.last == raw[#raw] then return hit.list end
-    local list = {}
-    for i = 1, #raw do
-        local item = raw[i]
-        list[#list + 1] = type(item) == "table" and item or Unpack(item)
-    end
-    decoded[j] = { raw = raw, n = #raw, last = raw[#raw], list = list }
-    return list
-end
-local Segments = Journey.Segments
-
-local function Push(j, seg)
-    local list = Segments(j)
-    local raw = j.segments
-    raw[#raw + 1] = Pack(seg)
-    list[#list + 1] = seg
-    local hit = decoded[j]
-    hit.n, hit.last = #raw, raw[#raw]
-    Touch()
-    return seg
-end
-
--- Takes the newest segment back (Merge).
-local function Pop(j)
-    local list = Segments(j)
-    local raw = j.segments
-    raw[#raw] = nil
-    list[#list] = nil
-    local hit = decoded[j]
-    hit.n, hit.last = #raw, raw[#raw]
-end
-
---------------------------------------------------------------------------
 -- The record
 --------------------------------------------------------------------------
 
 -- The logged-in character's, or nil before it began (Begin).
 function Journey.Mine()
-    local guid = ns.ownGUID
-    return guid and ns.db.journey[guid] or nil
+    return Journey.For(ns.ownGUID)
 end
 
 function Journey.For(guid)
-    return guid and ns.db.journey[guid] or nil
+    local j = guid and ns.history.journey[guid]
+    if j then owners[j] = guid end
+    return j
 end
 
 -- JRN-13 and D10: a character's route starts the first time it is captured,
 -- at the level and in the zone it is in then. Nothing before is made up.
 function Journey.Begin(guid, now, level, mapID)
     if not guid then return nil end
-    local j = ns.db.journey[guid]
+    local j = ns.history.journey[guid]
     if not j then
         j = { startedAt = now, startLevel = level or 1, startMapID = mapID,
             levels = {}, segments = {}, marks = {} }
-        ns.db.journey[guid] = j
+        ns.history.journey[guid] = j
         Touch()
     end
     j.levels, j.segments, j.marks = j.levels or {}, j.segments or {}, j.marks or {}
+    owners[j] = guid
     -- Begun inside a dungeon, the zone comes with the first outdoor sample.
     if not j.startMapID and mapID then j.startMapID = mapID end
     return j
@@ -368,19 +200,18 @@ local function Thin(crumbs, tolerance)
         local first = table.remove(stack)
         local a, b = crumbs[first], crumbs[last]
         local dx, dy = b.wx - a.wx, b.wy - a.wy
-        local len = math.sqrt(dx * dx + dy * dy)
+        local lengthSquared = dx * dx + dy * dy
         local far, at = 0, nil
         for i = first + 1, last - 1 do
             local c = crumbs[i]
-            local d
-            if len == 0 then
-                d = Dist(a, c)
-            else
-                d = math.abs(dy * (c.wx - a.wx) - dx * (c.wy - a.wy)) / len
-            end
-            if d > far then far, at = d, i end
+            local x, y = c.wx - a.wx, c.wy - a.wy
+            local projection = lengthSquared > 0 and (x * dx + y * dy) / lengthSquared or 0
+            -- A turn back along the same line still went beyond either end.
+            local along = math.max(0, math.min(1, projection))
+            local across = (x - along * dx) ^ 2 + (y - along * dy) ^ 2
+            if across > far then far, at = across, i end
         end
-        if at and far > tolerance then
+        if at and far > tolerance * tolerance then
             keep[at] = true
             stack[#stack + 1] = first
             stack[#stack + 1] = at
@@ -395,51 +226,15 @@ local function Thin(crumbs, tolerance)
     return list
 end
 
--- A road's points as the record keeps them: one short string, two
--- characters a coordinate (its thousandths, 0 to 1000, in a 64-letter
--- alphabet that SavedVariables writes as it is). A table of numbers is
--- written one value a line, which over a levelling run came to five times
--- the storage budget (JRN-19); the string keeps the same three decimals.
-local DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-local VALUE = {}
-for i = 1, #DIGITS do VALUE[DIGITS:byte(i)] = i - 1 end
-
-local function Encode(v)
-    local n = math.floor(math.max(0, math.min(1, v)) * 1000 + 0.5)
-    local hi, lo = math.floor(n / 64), n % 64
-    return DIGITS:sub(hi + 1, hi + 1) .. DIGITS:sub(lo + 1, lo + 1)
-end
-
-local function PackPoints(kept)
-    local parts = {}
-    for i = 1, #kept do
-        parts[#parts + 1] = Encode(kept[i].x) .. Encode(kept[i].y)
-    end
-    return table.concat(parts)
-end
-Journey.PackPoints = function(flat)
-    local kept = {}
-    for i = 1, #flat, 2 do kept[#kept + 1] = { x = flat[i], y = flat[i + 1] } end
-    return PackPoints(kept)
-end
-
--- A road's points, flat: { x1, y1, x2, y2, ... } on its zone map. The one
--- way the sheet and the recap read them, so how a road is stored stays this
--- file's business. Unpacked once per road and remembered (weakly).
-local unpacked = setmetatable({}, { __mode = "k" })
-
-function Journey.Points(seg)
-    local pts = seg.pts
-    if type(pts) ~= "string" then return pts or {} end
-    local hit = unpacked[seg]
-    if hit and hit.pts == pts then return hit.list end
-    local list = {}
-    for i = 1, #pts - 1, 2 do
-        local hi, lo = VALUE[pts:byte(i)], VALUE[pts:byte(i + 1)]
-        if hi and lo then list[#list + 1] = (hi * 64 + lo) / 1000 end
-    end
-    unpacked[seg] = { pts = pts, list = list }
-    return list
+-- Use the same thinning and coordinate encoding for the open map and
+-- for the record that eventually replaces it.
+local function RoadPoints(crumbs)
+    local tolerance, kept = T.tolerance, nil
+    repeat
+        kept = Thin(crumbs, tolerance)
+        tolerance = tolerance * 1.5
+    until #kept <= T.points
+    return StoredSegments.PackCrumbs(kept)
 end
 
 local function NewRoad(o, s)
@@ -461,16 +256,8 @@ local function CloseRoad(j, o)
         return nil
     end
 
-    local tolerance = T.tolerance
-    local kept = Thin(crumbs, tolerance)
-    while #kept > T.points do
-        tolerance = tolerance * 1.5
-        kept = Thin(crumbs, tolerance)
-    end
-    if #kept < 2 then return nil end
-
     local seg = Segment(o, "road", crumbs[1].t, crumbs[#crumbs].t, road.mapID, road.levelFrom)
-    seg.pts = PackPoints(kept)
+    seg.pts = RoadPoints(crumbs)
     seg.act = road.act
     return Push(j, seg)
 end
@@ -616,6 +403,7 @@ local function CloseStop(j, o)
     local c = o.c
     o.c = nil
     local seg = Segment(o, "stop", c.since, c.last, c.mapID, c.levelFrom)
+    seg.diaryRecordID = c.diaryRecordID
     seg.x = Round(c.w > 0 and c.zx / c.w or c.first.x)
     seg.y = Round(c.w > 0 and c.zy / c.w or c.first.y)
     seg.r = Spread(c)
@@ -624,10 +412,14 @@ local function CloseStop(j, o)
     seg.act = c.act
     seg.subZone = c.subZone
     Push(j, seg)
-    -- Kept to merge with, should the next stop be on this spot (JRN-3): by
-    -- its place in the list, as the table itself is not what is saved.
-    o.held = { index = #j.segments, ox = c.ox, oy = c.oy, w = c.w, sx = c.sx, sy = c.sy, sq = c.sq,
-        zx = c.zx, zy = c.zy, zxx = c.zxx, zyy = c.zyy, zxy = c.zxy, mapID = c.mapID, inst = c.inst }
+    -- Keep a stop's index for merging on a return (JRN-3). A city with a
+    -- shared map ends at its own boundary, even with another stop nearby.
+    if c.city and c.subZone then
+        o.held = nil
+    else
+        o.held = { index = #Segments(j), ox = c.ox, oy = c.oy, w = c.w, sx = c.sx, sy = c.sy, sq = c.sq,
+            zx = c.zx, zy = c.zy, zxx = c.zxx, zyy = c.zyy, zxy = c.zxy, mapID = c.mapID, inst = c.inst }
+    end
     return seg
 end
 
@@ -643,6 +435,7 @@ local function Merge(j, o, c)
     local between = held.index == n - 1 and list[n] or nil
     if between and (between.kind ~= "road" or between.to - between.from > T.mergeRoad) then return false end
     if c.since - seg.to > T.mergeGap then return false end
+    if not StoredSegments.HasMutableTail(j, between and 2 or 1) then return false end
 
     local hx, hy = held.ox + held.sx / math.max(held.w, 1), held.oy + held.sy / math.max(held.w, 1)
     local cx, cy = Centre(c)
@@ -665,12 +458,13 @@ local function Merge(j, o, c)
     end
     c.extra = c.extra + seg.seconds
     c.since, c.levelFrom = seg.from, seg.levelFrom
+    c.diaryRecordID = seg.diaryRecordID
     c.act = AddAct(AddAct(nil, seg.act), c.act)
     c.subZone = seg.subZone or c.subZone
     if between then c.act = AddAct(c.act, between.act) end
 
-    Pop(j)
-    if between then Pop(j) end
+    StoredSegments.RemoveLast(j)
+    if between then StoredSegments.RemoveLast(j) end
     o.held = nil
     Touch()
     return true
@@ -807,12 +601,31 @@ local function Settle(j)
 end
 Journey.Settle = Settle
 
+-- A missing reading must cut a drawn road. Keep a stationary stop or
+-- candidate in place so brief fights there still add up as one visit.
+function Journey.InterruptRoad(j, nextSample)
+    local o = j.open
+    local prev = o and o.prev
+    if not prev then return end
+    local cluster, road = o.c, o.road
+    if cluster and not cluster.ex and Comparable(prev, nextSample) then
+        local moved = Dist(prev, nextSample)
+        local stationary = not road or (#road.crumbs == 1 and moved <= 1 and Dist(road.crumbs[1], prev) <= 1)
+        if stationary and moved <= T.tolerance then
+            if road and road.act then cluster.act = AddAct(cluster.act, road.act) end
+            o.road, o.prev = nil, nil
+            return
+        end
+    end
+    Settle(j)
+end
+
 --------------------------------------------------------------------------
 -- Feeding (JRN-1)
 --------------------------------------------------------------------------
 
 -- One sample: { t, wx, wy (yards), inst, mapID (the zone map), x, y (on
--- it, 0..1), level, city, resting, subZone }. Capture only sends one with
+-- it, 0..1), level, city, cityName, resting, subZone }. Capture only sends one with
 -- every number readable and out of combat.
 function Journey.Feed(j, sample)
     local o = Open(j)
@@ -871,6 +684,7 @@ function Journey.Step(j, o, s, sample)
             if o.c and o.c.act then o.loose = AddAct(o.loose, o.c.act) end
             c = NewCluster(o, s)
             c.city, c.act, o.loose = true, o.loose, nil
+            c.subZone = sample.cityName
             Weigh(c, s, 1)
         else
             Weigh(c, s, w)
@@ -965,7 +779,10 @@ end
 function Journey.Level(j, level, now, where)
     if not j or type(level) ~= "number" then return end
     where = where or {}
-    j.levels[level] = { at = now, mapID = where.mapID, x = where.x, y = where.y, subZone = where.subZone }
+    local pin = j.levels[level]
+    j.levels[level] = { at = now, mapID = where.mapID, x = where.x, y = where.y, subZone = where.subZone,
+        diaryRecordID = pin and pin.diaryRecordID or Journey.NewID(j) }
+    Journey.RecordRevision(j, j.levels[level], "levels", { level = level })
     local o = Open(j)
     o.level = level
     Touch()
@@ -1052,10 +869,27 @@ function Journey.Land(j, s, now)
     local o = Open(j)
     local taxi = o.taxi
     o.taxi = nil
-    if not taxi or not taxi.mapID or not s then return nil end
-    local seg = Segment(o, "flight", taxi.t, s.t or now, taxi.mapID, taxi.level)
-    seg.mapID1, seg.x1, seg.y1 = taxi.mapID, taxi.x, taxi.y
-    seg.mapID2, seg.x2, seg.y2 = s.mapID, s.x, s.y
+    if not taxi then return nil end
+    local recorded
+    if taxi.mapID and s then
+        local seg = Segment(o, "flight", taxi.t, s.t or now, taxi.mapID, taxi.level)
+        seg.mapID1, seg.x1, seg.y1 = taxi.mapID, taxi.x, taxi.y
+        seg.mapID2, seg.x2, seg.y2 = s.mapID, s.x, s.y
+        recorded = Push(j, seg)
+    end
+    ns.Fire("SD_TRANSPORT_FINISHED", j, "flight", taxi, s)
+    return recorded
+end
+
+-- A confirmed dock-to-dock crossing. Each path contains only the points
+-- observed on that map without a gap, even when the ship crosses a continent.
+function Journey.RecordBoat(j, departure, arrival, pts1, pts2)
+    local o = Open(j)
+    local seg = Segment(o, "boat", departure.t, arrival.t, departure.mapID, departure.level)
+    seg.mapID1, seg.x1, seg.y1 = departure.mapID, departure.x, departure.y
+    seg.mapID2, seg.x2, seg.y2 = arrival.mapID, arrival.x, arrival.y
+    seg.pts1 = #pts1 >= 4 and Journey.PackPoints(pts1) or nil
+    seg.pts2 = #pts2 >= 4 and Journey.PackPoints(pts2) or nil
     return Push(j, seg)
 end
 
@@ -1096,7 +930,8 @@ end
 -- buffer, and a stranger's go after bufferDays (INT-2). The mark keeps when,
 -- where and how it ended; whom only while they are in the diary, so a
 -- stranger's identity never outlives the buffer. Their name is read from
--- the buffer at view time (Journey.FightWho) for as long as it has them.
+-- the buffer at view time (Journey.FightWho) for as long as it has them;
+-- what they looked like (level, race, class: `foe`, Foe below) stays.
 
 local function Compact(marks)
     local keep = {}
@@ -1113,6 +948,34 @@ local function Compact(marks)
     for i = #keep + 1, #marks do marks[i] = nil end
 end
 
+-- What the mark keeps of a foe in place of who they were (20 Nov 2026, the
+-- user: a stranger's strip read "with someone / a fight, lost", which looked
+-- broken): their level, race, class and sex as the character record had them
+-- at the fight, so the plate can say "a level 16 Dwarf Hunter / killed you"
+-- long after the buffer let their name go. A description, never an identity:
+-- no name, no GUID. Race and class by their tokens and IDs, which no locale
+-- changes, the words found at view time (UI/Journey/Text/Margin.lua's
+-- Text.FoeName, through ns.UI.Format.RaceName and ClassName). `sex` too, for
+-- a locale whose class names have a feminine form. Nil where the record says
+-- nothing of them. A field marks of before 20 Nov lack: they read the
+-- buffer's record while it has them (Text.FoeOf).
+local FOE = { "level", "race", "raceID", "class", "classID", "sex" }
+
+local function Foe(guid)
+    local record = guid and ns.history.characters[guid]
+    if not record then return nil end
+    local foe, any = {}, false
+    for _, key in ipairs(FOE) do
+        local value = record[key]
+        if type(value) == "number" or type(value) == "string" then
+            foe[key] = value
+            if key ~= "sex" then any = true end
+        end
+    end
+    return any and foe or nil
+end
+Journey.Foe = Foe
+
 -- `outcome` is "won" or "lost". `where` is { mapID, x, y } on the zone map,
 -- or nil to place it by time.
 function Journey.Fight(j, outcome, guid, now, where)
@@ -1120,7 +983,7 @@ function Journey.Fight(j, outcome, guid, now, where)
     guid = ns.SafeGUID(guid)
     where = where or {}
     local mark = { t = now, kind = "fight", outcome = outcome, mapID = where.mapID, x = where.x, y = where.y,
-        guid = guid and ns.Diary.IsDiary(guid) and guid or nil }
+        guid = guid and ns.Diary.IsDiary(guid) and guid or nil, foe = Foe(guid), diaryRecordID = Journey.NewID(j) }
     local marks = j.marks
     marks[#marks + 1] = mark
     -- Over the cap by a tenth, the oldest strangers' fights go at once.
@@ -1132,12 +995,21 @@ end
 -- Where a moment on the route is marked (Journey.Fought's fights,
 -- Journey.Append's records). `where` is the row's (ns.Where's shape,
 -- whose map may be a cave's or a district's): its position counts only on
--- a zone map, else the mark is placed by time. Without it, here and now.
-local function Spot(where)
+-- a zone map, else the mark is placed by time. A retained observation can
+-- opt into projecting its own district coordinates onto the zone map.
+-- Without a snapshot, take the current position.
+local function Spot(where, project)
     local spot = {}
     if where then
-        if where.mapID and ns.ZoneOf(where.mapID) == where.mapID then
+        local zone = ns.ZoneOf(where.mapID)
+        if zone and zone == where.mapID then
             spot.mapID, spot.x, spot.y = where.mapID, where.x, where.y
+        elseif zone and project then
+            spot.mapID = zone
+            if where.x and where.y then
+                local x, y = ns.ProjectMapPos(where.mapID, zone, where.x, where.y)
+                if x then spot.x, spot.y = Round(x), Round(y) end
+            end
         end
     else
         spot.mapID, spot.x, spot.y = ns.ZoneWhere()
@@ -1166,13 +1038,16 @@ Journey.Kept = Kept
 --
 -- Most of what a feature notes on the road is a list of records, oldest
 -- first, each where and when it happened: j[name] = { { t, mapID, x, y,
--- ... }, ... }, kept to the newest T[name]. Journey.RegisterList(name,
+-- ... }, ... }. Journey.RegisterList(name,
 -- { cap }) declares one (its cap goes into T); Append adds to it, List
 -- reads it. The recap gathers it through its moment (Core/JourneyRecap.lua,
 -- Recap.RegisterMoment).
 --
 -- `spec`:
 --   cap      the newest this many kept (T[name])
+--   retain   keep every admitted occurrence in its existing saved list.
+--            These append-only time fields can be read with Range, without
+--            scanning unrelated dates. Derived indexes are never saved.
 --   named    true: its records carry a creature's `npcID` and `name` as
 --            the death recap gave them, which may come with a made-up
 --            surname; the creature names read off units put it right,
@@ -1193,6 +1068,8 @@ Journey.Kept = Kept
 --            person's GUID kept on a record while the buffer still held
 --            them, given up once it no longer does and they are not in
 --            the diary)
+--   historyLabel / historyWords   optional label and account for Histories.
+--            historyWords(record, row) returns words, the named GUID, and claims.
 --   forget   optional function(j, guid): PRV-3, someone forgotten (the
 --            "journey" store, below), for each character's route: the
 --            feature lets go of `guid` wherever it kept it, `nil` being
@@ -1204,6 +1081,7 @@ Journey.Kept = Kept
 -- `forget` alone: Append and List are never asked of it.
 
 local LISTS = {}
+local byTime = setmetatable({}, { __mode = "k" })
 -- Every registered list, by name (for tests/kinds.lua; read only).
 Journey.LISTS = LISTS
 -- The lists registered `readNames`, in the order they registered
@@ -1220,11 +1098,51 @@ function Journey.RegisterList(name, spec)
         end
     end
     LISTS[name] = spec
-    if spec.cap then T[name] = spec.cap end
+    T[name] = not spec.retain and spec.cap or nil
     if spec.readNames then READ_NAMES[#READ_NAMES + 1] = name end
     if spec.prune then PRUNES[#PRUNES + 1] = name end
     if spec.forget then FORGETS[#FORGETS + 1] = name end
     return spec
+end
+
+-- Visit only authoritative route records. Registered feature lists can
+-- be arrays or keyed by kind, so sort those keys before migration.
+function Journey.VisitSourceIDs(j, rewrite)
+    local function Visit(records, clock)
+        if type(records) ~= "table" then return end
+        local keys = {}
+        for key, record in pairs(records) do
+            if (type(key) == "number" or type(key) == "string") and type(record) == "table"
+                and type(record[clock]) == "number" and record[clock] >= 0 and record[clock] < math.huge then
+                keys[#keys + 1] = key
+            end
+        end
+        table.sort(keys, function(a, b)
+            if type(a) ~= type(b) then return type(a) == "number" end
+            return a < b
+        end)
+        for _, key in ipairs(keys) do
+            local record = records[key]
+            record.diaryRecordID = rewrite(record.diaryRecordID)
+        end
+    end
+    StoredSegments.VisitIDs(j, rewrite)
+    Visit(j.levels, "at")
+    Visit(j.marks, "t")
+    local names = {}
+    for name in pairs(LISTS) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do Visit(j[name], "t") end
+end
+
+local function LowerBound(rows, at, includeEqual)
+    local first, after = 1, #rows + 1
+    while first < after do
+        local mid = math.floor((first + after) / 2)
+        local t = rows[mid].t
+        if t < at or (includeEqual and t == at) then first = mid + 1 else after = mid end
+    end
+    return first
 end
 
 -- `rec` on j's list `name`, stamped now unless it says when, and placed
@@ -1234,54 +1152,144 @@ function Journey.Append(j, name, rec, where)
     if not j then return nil end
     local spot = Spot(where)
     rec.t = rec.t or ns.Now()
+    rec.diaryRecordID = Journey.NewID(j)
     rec.mapID, rec.x, rec.y = spot.mapID, spot.x, spot.y
     local list = j[name] or {}
     j[name] = list
+    local prior = list[#list]
     list[#list + 1] = rec
-    local cap = T[name]
-    -- The oldest goes, past any the player has changed, which do not count
-    -- against the cap either: nothing removes their writing on its own, or
-    -- crowds out what comes next (Core/Custom.lua, as Core/Notes.lua says of
-    -- theirs).
+    local index = byTime[list]
+    if index then
+        if not index.sparse and index.count == #list - 1 and index.tail == prior and type(rec.t) == "number"
+            and rec.t >= 0 and rec.t < math.huge and (index.rows or rec.t >= prior.t) then
+            if index.rows then table.insert(index.rows, LowerBound(index.rows, rec.t, true), rec) end
+            index.tail, index.count = rec, #list
+        else
+            byTime[list] = nil
+        end
+    end
+    local cap, trimmed = T[name], false
+    -- Keep the newest bounded rows. An authored edit or a domain row
+    -- covered by the current retention policy is outside this limit.
     if cap and #list > cap then
+        local spec = LISTS[name]
+        local keepPastCap = spec and spec.keepPastCap
+        local function Protected(record)
+            return record.custom or (keepPastCap and keepPastCap(record))
+        end
         local plain = 0
-        for _, kept in ipairs(list) do
-            if not kept.custom then plain = plain + 1 end
+        for _, candidate in ipairs(list) do
+            if not Protected(candidate) then plain = plain + 1 end
         end
         local i = 1
         while plain > cap do
-            if list[i].custom then
+            if Protected(list[i]) then
                 i = i + 1
             else
+                if spec and spec.onTrim then spec.onTrim(list[i]) end
                 table.remove(list, i)
                 plain = plain - 1
+                trimmed = true
             end
         end
     end
     Touch()
+    Journey.RecordRevision(j, rec, name, not trimmed and listAppend or nil)
+    if trimmed and ns.Memorable then ns.Memorable.Invalidate() end
     return rec
 end
 
 -- j's list `name`, oldest first (empty without one).
 function Journey.List(j, name)
-    return j and j[name] or {}
+    local list = j and j[name]
+    return type(list) == "table" and list or {}
+end
+
+-- Some domain records only learn their earliest observed time after
+-- another delivery. Reorder the derived view without replacing the record.
+function Journey.Retime(j, name, record, at)
+    if record.t == at then return end
+    local list = j[name]
+    if list then byTime[list] = nil end
+    record.t = at
+end
+
+local function Dated(rec)
+    return type(rec) == "table" and type(rec.t) == "number" and rec.t >= 0 and rec.t < math.huge
+end
+
+local function Slot(key)
+    return type(key) == "number" and key >= 1 and key % 1 == 0
+end
+
+local function IndexedRows(list)
+    local count, head, tail = #list, list[1], list[#list]
+    local index = byTime[list]
+    if index and index.count == count and index.head == head and index.tail == tail then return index.rows or list end
+    local rows, earlier, numeric, sparse = list, -math.huge, 0, false
+    for key in pairs(list) do
+        if Slot(key) then
+            numeric = numeric + 1
+            sparse = sparse or key > count
+        end
+    end
+    for i = 1, count do
+        local rec = list[i]
+        if not Dated(rec) or rec.t < earlier then
+            rows = {}
+            break
+        end
+        earlier = rec.t
+    end
+    sparse = sparse or numeric ~= count
+    if rows ~= list or sparse then
+        rows = {}
+        local ordered = {}
+        for key, rec in pairs(list) do
+            if Slot(key) and Dated(rec) then ordered[#ordered + 1] = { record = rec, order = key } end
+        end
+        table.sort(ordered, function(a, b)
+            if a.record.t == b.record.t then return a.order < b.order end
+            return a.record.t < b.record.t
+        end)
+        for i, entry in ipairs(ordered) do rows[i] = entry.record end
+    end
+    byTime[list] = { rows = rows ~= list and rows or nil, count = count, head = head, tail = tail, sparse = sparse }
+    return rows
+end
+
+-- Exact, owner-scoped point occurrences in [from, to). Equal timestamps
+-- keep source order for display without asserting an in-game sequence.
+function Journey.Range(j, name, from, to)
+    local records = Journey.List(j, name)
+    local out = {}
+    if type(from) ~= "number" or type(to) ~= "number" or not (from < to) or next(records) == nil then return out end
+    local rows = IndexedRows(records)
+    for i = LowerBound(rows, from), LowerBound(rows, to) - 1 do
+        out[#out + 1] = rows[i]
+    end
+    return out
+end
+
+function Journey.Retains(name)
+    return LISTS[name] and LISTS[name].retain == true
 end
 
 -- A fight of the user's, kept as a mark on the logged-in character's route
--- while it is kept (Kept): "won" or "lost", with `guid`, at `t` (the time of
--- the fight's row, Core/Rows.lua's `fight`, so FightIndex finds a stranger
--- by it), where `where` says (ns.Where's shape) or here. Returns the mark,
--- or nil. The feature that writes fight rows calls it with each.
-function Journey.Fought(outcome, guid, t, where)
+-- while it is kept (Kept). The interaction row points to this occurrence
+-- by its diary-local mark ID, so a stranger's name lives only in the buffer.
+function Journey.Fought(outcome, guid, row, where)
     local j = Kept()
     if not j then return nil end
-    return Journey.Fight(j, outcome, guid, t or ns.Now(), Spot(where))
+    local mark = Journey.Fight(j, outcome, guid, row.time, Spot(where))
+    row.fightMarkID = mark.diaryRecordID
+    return mark
 end
 
 -- A fight that was not what it seemed (a death the recap put down to
 -- someone else): moved to the player the death recap names, or taken back
 -- (`guid` false).
-function Journey.Refight(j, mark, guid)
+function Journey.Refight(j, mark, guid, row)
     if not (j and mark) then return end
     if guid == false then
         for i = #j.marks, 1, -1 do
@@ -1290,6 +1298,13 @@ function Journey.Refight(j, mark, guid)
     else
         guid = ns.SafeGUID(guid)
         mark.guid = guid and ns.Diary.IsDiary(guid) and guid or nil
+        -- The description moves with it: the new foe's, or none (never the
+        -- first guess's, which was someone else).
+        mark.foe = Foe(guid)
+        if row then
+            mark.t = row.time
+            row.fightMarkID = mark.diaryRecordID
+        end
     end
     Touch()
 end
@@ -1298,23 +1313,77 @@ end
 -- the mark names, else the buffer's row of that fight, while it is there.
 -- `index` is FightIndex's, built once per drawing.
 function Journey.FightWho(mark, index)
-    if mark.guid and ns.db.characters[mark.guid] then return mark.guid end
-    local hit = index and index[mark.t]
-    return hit
+    if mark.guid and ns.history.characters[mark.guid] then return mark.guid end
+    return index and index[mark.diaryRecordID]
 end
 
--- Every fight row in the buffer (a kind that sets Core/Rows.lua's
--- `fight`), by its time: the strangers' names for as long as the buffer
--- keeps them.
+-- Index only explicit links. Older anonymous marks have no proven source
+-- row, and a remaining row at the same time might belong to another fight.
 function Journey.FightIndex()
     local index = {}
     local Get = ns.Rows.Get
-    for guid, rows in pairs(ns.db.interactions) do
-        for i = 1, #rows do
-            if Get(rows[i].type).fight then index[rows[i].time] = guid end
+    for guid, rows in pairs(ns.history.interactions) do
+        for _, row in ipairs(rows) do
+            if row.fightMarkID and Get(row.type).fight then index[row.fightMarkID] = guid end
         end
     end
     return index
+end
+
+-- The user's fights with `who` in the play session (a sitting, Core/
+-- Sittings.lua: an evening at the game, no gap of an hour in it) that holds
+-- `mark`, up to and including it: how many they lost and won (20 Nov 2026,
+-- the user: a foe's strip counts the deaths of one evening, "killed you
+-- again", and a new evening starts plain). A mark is theirs where it names
+-- them or the buffer's row of its fight does (FightWho, by `index`). A
+-- route with no sitting at the time (a test's, a gap) counts back from the
+-- mark as a sitting would be cut: fights no more than Sittings.GAP apart.
+-- Nil, nil with no one to count.
+function Journey.SessionFights(j, mark, who, index)
+    if not (j and mark and who) then return nil, nil end
+    -- The sitting holding it, or the one it came just after (a fight a tick
+    -- past the last heartbeat is still that evening's).
+    local sitting
+    for _, st in ipairs(ns.Sittings and ns.Sittings.List(j) or {}) do
+        if st.from <= mark.t and mark.t - st.to <= ns.Sittings.GAP then sitting = st end
+    end
+    local theirs = {}
+    for _, m in ipairs(j.marks or {}) do
+        if m.kind == "fight" and m.t <= mark.t and Journey.FightWho(m, index) == who then theirs[#theirs + 1] = m end
+    end
+    table.sort(theirs, function(a, b) return a.t < b.t end)
+    local from = sitting and sitting.from
+    if not from then
+        from = mark.t
+        for i = #theirs, 1, -1 do
+            if from - theirs[i].t > (ns.Sittings and ns.Sittings.GAP or 3600) then break end
+            from = theirs[i].t
+        end
+    end
+    local lost, won = 0, 0
+    for _, m in ipairs(theirs) do
+        if m.t >= from then
+            if m.outcome == "lost" then lost = lost + 1 else won = won + 1 end
+        end
+    end
+    return lost, won
+end
+
+-- The spell that killed the user in a fight lost to `who`, as the death
+-- recap named it on the fight's row (a kind that sets Core/Rows.lua's
+-- `fight` to "death", its context.spell), found by the mark's ID; nil
+-- where the buffer has no such row or it named none.
+function Journey.FightSpell(mark, who)
+    local id = mark and mark.diaryRecordID
+    local rows = id and who and ns.history.interactions[who]
+    local Get = ns.Rows.Get
+    for _, row in ipairs(rows or {}) do
+        if row.fightMarkID == id and Get(row.type).fight == "death" then
+            local spell = row.context and row.context.spell
+            return type(spell) == "string" and spell ~= "" and spell or nil
+        end
+    end
+    return nil
 end
 
 --------------------------------------------------------------------------
@@ -1324,9 +1393,8 @@ end
 -- A stranger who was there at one of the user's deaths or close calls is
 -- a row on that player, of a kind that sets Core/Rows.lua's `witness`,
 -- written at the moment's own time. So a death or a close call on the
--- route finds its witnesses by time, as fights find their strangers
--- (FightIndex), and the route keeps no names (forgetting someone takes
--- their rows, and with them their part on the plates). Which witnesses a
+-- route finds its witnesses by time, and the route keeps no names (forgetting
+-- someone takes their rows, and with them their part on the plates). Which witnesses a
 -- moment had, and which the plate shows, is the feature's that writes
 -- the rows.
 
@@ -1335,7 +1403,7 @@ end
 function Journey.WitnessIndex()
     local list = {}
     local Get = ns.Rows.Get
-    for guid, rows in pairs(ns.db.interactions) do
+    for guid, rows in pairs(ns.history.interactions) do
         for i = 1, #rows do
             local row = rows[i]
             if Get(row.type).witness and type(row.time) == "number" then
@@ -1377,7 +1445,7 @@ function Journey.CountedOn(j, t)
     end
     for i = at, 1, -1 do
         local seg = list[i]
-        if seg.kind ~= "flight" then
+        if seg.kind ~= "flight" and seg.kind ~= "boat" then
             return seg.act and (seg.act.deaths or 0) > 0 and seg or nil
         end
     end
@@ -1393,7 +1461,7 @@ function Journey.Prune(now)
     local function Stale(guid, t)
         return guid and t < cutoff and not ns.Diary.IsDiary(guid)
     end
-    for _, j in pairs(ns.db.journey) do
+    for _, j in pairs(ns.history.journey) do
         for _, mark in ipairs(j.marks or {}) do
             if Stale(mark.guid, mark.t) then mark.guid = nil end
         end
@@ -1407,7 +1475,7 @@ end
 -- (RegisterList). nil is everyone: the route is the user's own, so it
 -- stays, only names go.
 ns.RegisterStore("journey", function(guid)
-    for _, j in pairs(ns.db.journey or {}) do
+    for _, j in pairs(ns.history.journey or {}) do
         for _, mark in ipairs(j.marks or {}) do
             if guid == nil or mark.guid == guid then mark.guid = nil end
         end
@@ -1418,9 +1486,12 @@ end)
 
 -- One character's route, gone (Settings > Memory).
 function Journey.Delete(guid)
-    if not guid or not ns.db.journey[guid] then return false end
-    ns.db.journey[guid] = nil
+    if not guid or not ns.history.journey[guid] then return false end
+    ns.history.journey[guid] = nil
+    ns.History.EraseRouteRevisions(guid)
+    ns.PublishedBook.Delete(guid)
     Touch()
+    if ns.Memorable then ns.Memorable.Invalidate() end
     return true
 end
 
@@ -1482,17 +1553,7 @@ local function Provisional(j)
         if road.tail and road.tail.t > crumbs[#crumbs].t then crumbs[#crumbs + 1] = road.tail end
         if #crumbs >= 2 then
             local seg = Segment(o, "road", crumbs[1].t, crumbs[#crumbs].t, road.mapID, road.levelFrom)
-            local tolerance, kept = T.tolerance, nil
-            repeat
-                kept = Thin(crumbs, tolerance)
-                tolerance = tolerance * 1.5
-            until #kept <= T.points
-            local flat = {}
-            for _, crumb in ipairs(kept) do
-                flat[#flat + 1] = crumb.x
-                flat[#flat + 1] = crumb.y
-            end
-            seg.pts, seg.open = Journey.PackPoints(flat), true
+            seg.pts, seg.open = RoadPoints(crumbs), true
             list[#list + 1] = seg
         end
     end
@@ -1500,6 +1561,7 @@ local function Provisional(j)
     local c = o.c
     if c and (c.stop or (c.city and c.w and c.last - c.since >= T.city)) then
         local seg = Segment(o, "stop", c.since, c.last, c.mapID, c.levelFrom)
+        seg.diaryRecordID = c.diaryRecordID
         seg.x = Round(c.w > 0 and c.zx / c.w or c.first.x)
         seg.y = Round(c.w > 0 and c.zy / c.w or c.first.y)
         seg.r, seg.seconds, seg.act, seg.subZone, seg.open = Spread(c), StopSeconds(c), c.act, c.subZone, true
@@ -1525,14 +1587,15 @@ local all = setmetatable({}, { __mode = "k" })
 
 function Journey.All(j)
     if not j then return {} end
+    local n = type(j.segments) == "table" and #j.segments or 0
     local hit = all[j]
-    if hit and hit.version == Journey.version and hit.n == #(j.segments or {}) then return hit.list end
+    if hit and hit.version == Journey.version and hit.n == n then return hit.list end
     local list = {}
     for i, seg in ipairs(Segments(j)) do list[i] = seg end
     for _, seg in ipairs(Provisional(j)) do
         if not list[#list] or seg.from >= list[#list].from then list[#list + 1] = seg end
     end
-    all[j] = { version = Journey.version, n = #(j.segments or {}), list = list }
+    all[j] = { version = Journey.version, n = n, list = list }
     return list
 end
 
@@ -1567,6 +1630,11 @@ end
 function Journey.PointIn(seg, t)
     local kind = seg.kind
     if kind == "stop" or kind == "dungeon" then return seg.mapID, seg.x, seg.y end
+    if kind == "boat" then
+        if t <= seg.from then return seg.mapID1, seg.x1, seg.y1 end
+        if t >= seg.to then return seg.mapID2, seg.x2, seg.y2 end
+        return nil
+    end
     if kind == "flight" then
         if t - seg.from < seg.to - t then return seg.mapID1, seg.x1, seg.y1 end
         return seg.mapID2, seg.x2, seg.y2
@@ -1577,6 +1645,46 @@ function Journey.PointIn(seg, t)
     local f = seg.to > seg.from and (t - seg.from) / (seg.to - seg.from) or 0
     local i = math.max(1, math.min(n, math.floor(f * (n - 1) + 0.5) + 1))
     return seg.mapID, pts[2 * i - 1], pts[2 * i]
+end
+
+local function HasRoadLine(points)
+    if #points < 4 or #points % 2 ~= 0 then return false end
+    local moved = false
+    for i = 1, #points, 2 do
+        local x, y = points[i], points[i + 1]
+        if type(x) ~= "number" or type(y) ~= "number" or not (x >= 0 and x <= 1 and y >= 0 and y <= 1) then return false end
+        moved = moved or points[i] ~= points[1] or points[i + 1] ~= points[2]
+    end
+    return moved
+end
+
+-- Closed roads retain vertex order and the times of the two ends. At a
+-- scope boundary, interpolate over that order, like Journey.PointIn.
+function Journey.RoadWithin(seg, from, to)
+    from, to = math.max(from or seg.from, seg.from), math.min(to or seg.to, seg.to)
+    if to <= from then return nil end
+    local points = Journey.Points(seg)
+    if not HasRoadLine(points) then return nil end
+    if from == seg.from and to == seg.to then return seg end
+    local steps = #points / 2 - 1
+    local span = seg.to - seg.from
+    local a, b = steps * (from - seg.from) / span, steps * (to - seg.from) / span
+    local clipped = {}
+    local function Vertex(pos)
+        local step = math.floor(pos)
+        local i, f = 2 * step + 1, pos - step
+        local x, y = points[i], points[i + 1]
+        if f > 0 then x, y = x + f * (points[i + 2] - x), y + f * (points[i + 3] - y) end
+        clipped[#clipped + 1], clipped[#clipped + 2] = x, y
+    end
+    Vertex(a)
+    for i = math.floor(a) + 1, math.ceil(b) - 1 do Vertex(i) end
+    Vertex(b)
+    if not HasRoadLine(clipped) then return nil end
+    -- Counts on a whole road cannot tell which side of the cut they belong to.
+    return { kind = "road", mapID = seg.mapID, from = from, to = to, pts = clipped,
+        levelFrom = seg.levelFrom, levelTo = seg.levelTo,
+        cutStart = seg.cutStart or from > seg.from, cutEnd = seg.cutEnd or to < seg.to }
 end
 
 -- How many yards a zone map spans, across and down, for drawing a stop's
