@@ -361,46 +361,53 @@ end
 local function Snapshot()
     local a = pending
     if not (a and a.sourceGUID and Live() == a.j and GetNumLootItems and GetLootSourceInfo and GetLootSlotLink) then return end
-    if a.closed then loot = nil end
     local now = ns.Now()
-    if a.offers or (a.outcome and a.outcome ~= "gathered") then return end
+    if a.closed or a.lootInvalid or (a.outcome and a.outcome ~= "gathered") then return end
     if a.completed then
         if now - a.completed > LOOT_READY then return end
     elseif now - a.t > CAST_TIMEOUT then
         return
     end
-    local count = ReadNumber(GetNumLootItems()) or 0
-    local offered, ambiguous = {}, {}
-    for slot = 1, count do
+    -- READY can show only part of the window. Keep each verified slot once
+    -- and let OPENED fill the rest without losing receipts already counted.
+    local slots, unrelated = a.lootSlots or {}, a.unrelatedLoot or {}
+    a.lootSlots, a.unrelatedLoot = slots, unrelated
+    local offered, unreadable = {}, {}
+    for slot = 1, ReadNumber(GetNumLootItems()) or 0 do
         local sources = { GetLootSourceInfo(slot) }
         local link = ReadText(GetLootSlotLink(slot))
         local id = link and tonumber(link:match("item:(%d+)"))
         if id then
-            if #sources == 0 then ambiguous[id] = true end
-            local quality = SlotQuality(slot)
+            local previous = slots[slot]
+            local amount = 0
+            if previous and previous.id ~= id then
+                unrelated[previous.id], unrelated[id] = true, true
+            end
+            if #sources == 0 and not previous then unreadable[id] = true end
             for i = 1, #sources, 2 do
                 local guid, n = ReadText(sources[i]), ReadNumber(sources[i + 1])
-                if n and n > 0 and guid == a.sourceGUID then
-                    local item = offered[id] or { count = 0 }
-                    item.count = item.count + n
-                    item.quality = item.quality or quality
-                    offered[id] = item
-                else
-                    ambiguous[id] = true
-                end
+                if guid and guid ~= a.sourceGUID then unrelated[id] = true
+                elseif not (guid and n and n > 0) then unreadable[id] = true
+                else amount = amount + n end
+            end
+            if amount > 0 and not (unreadable[id] or unrelated[id]) then
+                amount = previous and math.max(previous.count, amount) or amount
+                slots[slot] = { id = id, count = amount, quality = SlotQuality(slot) or (previous and previous.quality) }
             end
         end
     end
-    for id in pairs(ambiguous) do offered[id] = nil end
-    if not next(offered) then return end
-    a.verifiedSource = true
-    a.offers, a.receipts, a.ready, a.lines = offered, {}, now, {}
-    loot = a
-    Attribute(a)
-    if a.record then
-        G.Context(a.record, a)
-        G.Species(a.j, a.record)
+    for _, slot in pairs(slots) do
+        local id = slot.id
+        if not (unreadable[id] or unrelated[id]) then
+            local item = offered[id] or { count = 0 }
+            item.count, item.quality = item.count + slot.count, item.quality or slot.quality
+            offered[id] = item
+        end
     end
+    a.offers = offered
+    if not next(offered) then return end
+    if not a.receipts then a.receipts, a.ready, a.lines = {}, now, {} end
+    loot = a
 end
 
 -- Ordinary outdoor looting does not have a spellcast to anchor it. Take
@@ -466,8 +473,10 @@ local function SnapshotWorld()
 end
 
 local function OpenLoot(event, _, fromItem)
+    if loot and loot.closed then loot = nil end
     if event == "LOOT_OPENED" and G.HarvestLootSource() then harvestLoot.open = true end
     if event == "LOOT_OPENED" and ns.Plain(fromItem) == true then
+        if pending and pending == loot then pending.lootInvalid = true end
         loot, worldLoot = nil, nil
         return
     end
@@ -545,8 +554,13 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, player, line)
         local record = a.records[source] or G.Loot(j, a, wanted.name)
         a.records[source] = record
         G.Yield(j, record, id, item.name, item.link, amount, item.quality)
-    elseif a.record then
-        FlushReceipts(a)
+    else
+        if not a.verifiedSource then
+            a.verifiedSource = true
+            Attribute(a)
+            if a.record and a.killBy then G.Context(a.record, a) end
+        end
+        if a.record then FlushReceipts(a) end
     end
 end)
 

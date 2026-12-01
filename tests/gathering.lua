@@ -203,6 +203,19 @@ Check(secondSkin ~= skin and secondSkin.site == skin.site and secondSkin.visit =
     "separate carcasses shared one record or invented a second visit")
 Check(secondSkin.killBy == nil and secondSkin.yield[1].count == 2 and skin.yield[1].count == 1,
     "one carcass borrowed the other carcass's killer or material")
+mock.fire("LOOT_CLOSED")
+mock.now = mock.now + 10
+local mixedCorpse = "Creature-0-10-0-22-1234-03"
+mock.fire("PARTY_KILL", friend, mixedCorpse)
+mock.SetUnit("softinteract", { name = { "Raptor" }, guid = mixedCorpse })
+Cast("Raptor", "skin-mixed-open", SKINNING)
+Complete("skin-mixed-open", SKINNING)
+Offer({ { link = SKIN, sources = { mixedCorpse, 1 } } })
+Offer({ { link = SKIN, sources = { mixedCorpse, 1, OTHER, 1 } } }, "LOOT_OPENED")
+Receive(SKIN, 2, 112)
+Eq(Last().killBy, nil, "a mixed loot window cannot credit the killer from a provisional offer")
+Eq(#Last().yield, 0, "the same mixed window cannot attach an ambiguous hide")
+mock.fire("LOOT_CLOSED")
 ns.Characters.Forget(friend)
 Eq(skin.killBy, nil, "forgotten teammate kept their name aboard the gathering record")
 UnitIsDeadOrGhost = isDead

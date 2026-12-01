@@ -421,10 +421,36 @@ local function FightHarvest(rec, later)
     return table.concat(lines, " ")
 end
 
-local function Episode(e, lead, fights, add)
+local RUN = {
+    mining = { L["I mined %s.##zone"], L["I did some mining."] },
+    herbalism = { L["I gathered herbs %s.##zone"], L["I gathered herbs."] },
+    skinning = { L["I did some skinning %s.##zone"], L["I did some skinning."] },
+}
+
+local function Runs(e)
+    local groups, starts = {}, {}
+    if e.kind ~= "day" then return starts end
+    for _, rec in ipairs(e.gathering or {}) do
+        if RUN[rec.skill] and rec.outcome == "gathered" and ns.JourneyID(rec.diaryRecordID)
+            and not (rec.custom or rec.customOf or rec.inserted) then
+            local key = rec.skill .. ":" .. tostring(rec.mapID) .. ":" .. (rec.subZone or rec.zone or "")
+            local group = groups[key] or {}
+            groups[key] = group
+            if rec == e.gatheringStory or G.StoryScore(rec) > 0 then group.featured = true end
+            if not group.first then group.first = rec
+            elseif not group.second then group.second = rec end
+        end
+    end
+    for _, group in pairs(groups) do
+        if not group.featured then starts[group.first] = group.second or true end
+    end
+    return starts
+end
+
+local function Episode(e, lead, fights, add, run)
     local link = lead == e.gatheringStory and e.gatheringLink or nil
     local priority = G.StoryScore(lead, link)
-    if priority == 0 and not (lead.outcome == "gathered" and lead.subject and ns.JourneyID(lead.diaryRecordID)) then return end
+    if priority == 0 and not (run or lead.outcome == "gathered" and lead.subject and ns.JourneyID(lead.diaryRecordID)) then return end
     local records, sources, evidence = { lead }, {}, {}
     local returned = G.StoryReturn(lead, link)
     local afterHarvest = not returned and FightAfterHarvest(lead, fights, e)
@@ -433,7 +459,7 @@ local function Episode(e, lead, fights, add)
         if link.call then used[#used + 1] = link.call end
         if link.aid then used[#used + 1] = link.aid.row or link.aid end
     end
-    local words, encounter, events
+    local words, encounter, events, claims
     if returned then
         local earlier = BeforeReturn(lead, e.gathering)
         if earlier then records[#records + 1] = earlier end
@@ -455,6 +481,15 @@ local function Episode(e, lead, fights, add)
         elseif encounter then
             records, evidence = { lead }, {}
             words = FightHarvest(lead)
+        elseif type(run) == "table" then
+            local form = RUN[lead.skill]
+            local where = Text.Narrative.Place(lead)
+            words = where and Fmt(form[1], where) or form[2]
+            local fields = { "gatheredAt", "skill", "outcome", "mapID", "subZone", "zone" }
+            evidence = { run }
+            claims = { Text.Narrative.Claim("gathering.activity", "recorded-gathering-run", lead.gatheredAt or lead.t, words,
+                { { record = lead, fields = fields }, { record = run, fields = fields } }) }
+            priority = 50
         else
             local situation = G.Encounter(lead)
             local details
@@ -471,7 +506,8 @@ local function Episode(e, lead, fights, add)
     local notes = condensed and Danger(lead, true, true) or nil
     local id = ns.JourneyID(lead.diaryRecordID)
     local _, notable, first = Harvest(lead)
-    add(Text.Story({ backgroundGathering = condensed and not (notable or first), text = words, at = at, priority = math.max(priority, 32), automatic = priority > 0,
+    add(Text.Story({ backgroundGathering = condensed and not (notable or first), text = words, at = at,
+        priority = math.max(priority, 32), automatic = priority > 0 or run ~= nil, claims = claims,
         title = subject or G.Title(lead), encounter = encounter, events = events, records = records, evidence = evidence, sources = sources,
         words = encounter and not afterHarvest and function(introduced, later)
             return later and not introduced and FightHarvest(lead, true) or words
@@ -733,11 +769,12 @@ local function Episodes(e, journey, add)
     Competition(e, journey, add)
     local lead = e.gatheringStory or G.Lead(e.gathering, nil, G.StoryScore)
     local fights = journey and ns.CombatStories.List(journey) or e.combatEncounters or {}
-    if lead then Episode(e, lead, fights, add) end
+    local runs = Runs(e)
+    if lead then Episode(e, lead, fights, add, runs[lead]) end
     for _, rec in ipairs(e.gathering or {}) do
-        if rec ~= lead and rec.outcome == "gathered" and type(rec.subject) == "string" and rec.subject ~= ""
+        if rec ~= lead and rec.outcome == "gathered" and (runs[rec] or type(rec.subject) == "string" and rec.subject ~= "")
             and not (rec.custom or rec.customOf or rec.inserted) then
-            Episode(e, rec, fights, add)
+            Episode(e, rec, fights, add, runs[rec])
         end
     end
 end

@@ -266,8 +266,17 @@ local function FishingHighlight(rec, name)
     end
 end
 
-local function StandaloneStory(rec, name)
-    if rec.kind == "craft" and rec.first then
+local function StandaloneStory(rec, name, batch)
+    if rec.kind == "craft" and (rec.first or batch) then
+        if batch then
+            local place = CraftPlace(rec, "at")
+            local goods = name
+            if ns.Locale.Is("enUS") then
+                local plural = Text.ItemWord(2, name)
+                goods = rec.quantity > 1 and plural or (plural ~= name and Text.IndefiniteItem(name) or name)
+            end
+            return place and Fmt(L["I made %1$s %2$s.##zone"], goods, place) or Fmt(JOURNAL_WORDS.made, goods)
+        end
         if not ns.Locale.Is("enUS") then return Words(rec, JOURNAL_WORDS) end
         local goods = rec.itemGUID and Text.IndefiniteItem(name) or Quantity(rec, name)
         local place = CraftPlace(rec, "at")
@@ -347,6 +356,31 @@ local function FishingActivity(rec)
     return words, Text.Narrative.Claim("fishing.activity", "recorded-fishing", rec.t, words, {
         { record = rec, fields = { "kind", "t", "mapID", "zone", "subZone" } },
     })
+end
+
+local function CraftProfession(rec)
+    return rec.skillLine or rec.profession or "craft"
+end
+
+local function CraftLeads(e, linked)
+    local leads = {}
+    if e.kind ~= "day" then return leads end
+    for _, rec in ipairs(e.workmanship or {}) do
+        if rec.kind == "craft" and not rec.first and rec.explicitBatch and (rec.quantity or 0) > 0
+            and rec.t >= e.from and rec.t < e.to and not (rec.inserted or rec.custom or rec.customOf or linked[rec])
+            and Work.Title(rec, true) then
+            local profession = CraftProfession(rec)
+            local prior = leads[profession]
+            if not prior or (rec.crafts or 1) > (prior.crafts or 1) then leads[profession] = rec end
+        end
+    end
+    return leads
+end
+
+local function BatchClaim(rec, words)
+    return Text.Narrative.Claim("work.made", "recorded-craft-at-place", rec.t, words, {
+        { record = rec, fields = { "kind", "t", "name", "link", "itemID", "quantity", "mapID", "subZone", "zone" } },
+    }, { item = rec.itemID })
 end
 
 local function GiftWearEpisode(e, j, rec)
@@ -429,6 +463,7 @@ local function WorkEpisodes(e, j, add)
         end
     end
     local fishing = e.kind == "day" and FishingLeads(e, featured)
+    local crafts = CraftLeads(e, linked)
     for _, rec in ipairs(e.workmanship or {}) do
         local eligible = rec.t >= e.from and rec.t < e.to and not (rec.inserted or rec.custom or rec.customOf or linked[rec])
         if eligible and rec.kind == "wornGift" then
@@ -447,7 +482,10 @@ local function WorkEpisodes(e, j, add)
         local highlight, fishingClaim
         if rec == featured then highlight, fishingClaim = FishingHighlight(rec, title) end
         local leadsFishing = eligible and fishing and rec.kind == "fish" and fishing[FishingPlaceKey(rec)] == rec
-        local text = highlight or (title and StandaloneStory(rec, title))
+        local batch = rec.kind == "craft" and crafts[CraftProfession(rec)] == rec
+        local repeatedBatch = batch and (rec.crafts or 1) > 1
+        local enchant = title and e.kind == "day" and rec.kind == "enchant" and rec.itemGUID
+        local text = highlight or (title and StandaloneStory(rec, title, batch)) or (enchant and Words(rec, JOURNAL_WORDS))
         local ordinaryFishing = leadsFishing and not text
         local fishingActivity
         if ordinaryFishing or (leadsFishing and not highlight and (rec.first or not rec.returned)) then
@@ -458,7 +496,8 @@ local function WorkEpisodes(e, j, add)
         local routine = not (text or learning) and title and (rec.kind == "craft" or Work.Important(rec))
         if routine then text = Words(rec, JOURNAL_WORDS) end
         if text then
-            local records, priority = { rec }, highlight and (rec.fishingContest and 65 or 55) or leadsFishing and 50 or 25
+            local records, priority = { rec }, highlight and (rec.fishingContest and 65 or 55)
+                or (leadsFishing or repeatedBatch) and 50 or (enchant or batch) and 36 or 25
             local learned = rec.kind == "craft" and rec.first and Work.Learned(j, rec.recipeID, rec.t, rec)
             if learned and not (learned.custom or learned.inserted or learned.customOf) then
                 records[#records + 1] = learned
@@ -475,14 +514,16 @@ local function WorkEpisodes(e, j, add)
                 end
             end
             local thread = rec.itemGUID and ("item:" .. rec.itemGUID) or rec.recipeID and ("recipe:" .. rec.recipeID)
+            local claim = fishingClaim or fishingActivity or (batch and BatchClaim(rec, text))
+                or (enchant and DetailClaim(rec, text))
             local beat = { text = text, at = rec.t, title = highlight and rec.fishingContest and L["Fishing contest"]
                     or ordinaryFishing and L["Fishing"] or title,
                 thread = thread, records = records,
-                claims = (fishingClaim or fishingActivity) and { fishingClaim or fishingActivity },
+                claims = claim and { claim },
                 priority = priority, detailsOnly = routine,
                 automatic = not routine and (leadsFishing or highlight ~= nil or rec.kind ~= "fish"
                     or rec.first == true or rec.returned == "moved" or (rec.quality or 0) >= 3) }
-            if ordinaryFishing or rec.first and (rec.kind ~= "craft" or e.kind ~= "day") and (rec.quantity or 0) > 1 then
+            if ordinaryFishing or (batch or rec.first and (rec.kind ~= "craft" or e.kind ~= "day")) and (rec.quantity or 0) > 1 then
                 local words = Words(rec, JOURNAL_WORDS)
                 beat.sources, beat.sourceClaims = { words }, { { DetailClaim(rec, words) } }
             end

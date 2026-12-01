@@ -70,6 +70,7 @@ local FILES = {
     "gathering_people",
     "gathering_ui",
     "workmanship",
+    "profession_outings",
     "fishing_log",
     "travel_stories",
     "travel_stories_ui",
