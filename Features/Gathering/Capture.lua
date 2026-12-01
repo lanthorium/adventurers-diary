@@ -358,6 +358,21 @@ local function ItemQuality(id, link, quality)
     if C_Item and C_Item.GetItemQualityByID then return ReadNumber(C_Item.GetItemQualityByID(id)) end
 end
 
+local function ReconcileHarvest(a, id, item)
+    local offer = a.offers[id]
+    if not offer then return end
+    local amount = math.min(offer.count, item.received) - item.total
+    if amount <= 0 then return end
+    item.total, item.count = item.total + amount, item.count + amount
+    item.quality = item.quality or offer.quality
+    if not a.verifiedSource then
+        a.verifiedSource = true
+        Attribute(a)
+        if a.record and a.killBy then G.Context(a.record, a) end
+    end
+    return true
+end
+
 local function Snapshot()
     local a = pending
     if not (a and a.sourceGUID and Live() == a.j and GetNumLootItems and GetLootSourceInfo and GetLootSlotLink) then return end
@@ -408,6 +423,11 @@ local function Snapshot()
     if not next(offered) then return end
     if not a.receipts then a.receipts, a.ready, a.lines = {}, now, {} end
     loot = a
+    local changed
+    for id, item in pairs(a.receipts) do
+        changed = ReconcileHarvest(a, id, item) or changed
+    end
+    if changed and a.record then FlushReceipts(a) end
 end
 
 -- Ordinary outdoor looting does not have a spellcast to anchor it. Take
@@ -544,24 +564,31 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, player, line)
     if a == worldLoot and not G.RareQuality(quality) then return end
     local item = a.receipts[id] or { total = 0, count = 0, link = link, name = link:match("|h%[(.-)%]|h") }
     item.quality = item.quality or quality
-    local amount = math.min(wanted.count - item.total, tonumber(parts[2]) or 1)
+    local quantity = tonumber(parts[2]) or 1
+    if quantity <= 0 or quantity == math.huge then return end
+    if a ~= worldLoot then
+        -- A self-loot line can arrive before OPENED completes the source
+        -- snapshot. Preserve its count but credit only the matched offer.
+        if line then
+            a.lines[line] = true
+        elseif item.total >= wanted.count then
+            -- An unidentifiable echo cannot reserve units from a later offer.
+            return
+        end
+        item.received = (item.received or 0) + quantity
+        a.receipts[id] = item
+        if ReconcileHarvest(a, id, item) and a.record then FlushReceipts(a) end
+        return
+    end
+    local amount = math.min(wanted.count - item.total, quantity)
     if amount <= 0 then return end
     if line then a.lines[line] = true end
     item.total, item.count = item.total + amount, item.count + amount
     a.receipts[id] = item
-    if a == worldLoot then
-        local source = wanted.source or false
-        local record = a.records[source] or G.Loot(j, a, wanted.name)
-        a.records[source] = record
-        G.Yield(j, record, id, item.name, item.link, amount, item.quality)
-    else
-        if not a.verifiedSource then
-            a.verifiedSource = true
-            Attribute(a)
-            if a.record and a.killBy then G.Context(a.record, a) end
-        end
-        if a.record then FlushReceipts(a) end
-    end
+    local source = wanted.source or false
+    local record = a.records[source] or G.Loot(j, a, wanted.name)
+    a.records[source] = record
+    G.Yield(j, record, id, item.name, item.link, amount, item.quality)
 end)
 
 ns.On("PARTY_KILL", function(_, attacker, victim)

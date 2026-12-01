@@ -287,18 +287,18 @@ end
 local function Lines(entry)
     local records = entry.gathering or {}
     local lead, special = entry.gatheringStory or G.Lead(records), nil
-    local counts, seen, gathered = {}, {}, 0
+    local counts, seen = {}, {}
     for _, rec in ipairs(records) do
         if not special and G.HasNotableYield(rec) then special = rec end
         local stop = rec.site and (rec.site .. ":" .. (rec.visit or 1)) or rec
         if rec.skill and rec.outcome == "gathered" then
-            gathered = gathered + 1
             if not seen[stop] then
                 seen[stop] = true
                 counts[rec.skill] = (counts[rec.skill] or 0) + 1
             end
         end
     end
+    local summary, coveredSkill
     if lead then
         local words = Summary(lead, false, lead == entry.gatheringStory and entry.gatheringLink or nil, nil, true)
         if special and not G.HasNotableYield(lead) then
@@ -310,18 +310,24 @@ local function Lines(entry)
                 words = words .. " " .. Fmt(L["I also found %s while gathering."], finds)
             end
         end
-        return IncludeOtherStops(words, lead, records)
+        summary = IncludeOtherStops(words, lead, records)
+        if lead.outcome == "gathered" or type(summary) == "table" then coveredSkill = lead.skill end
     end
-    if gathered == 0 then return nil end
     local lines = {}
     local function Stops(skill, words)
         local n = counts[skill]
-        if n then lines[#lines + 1] = ns.Plural(n, words, Text.NUMBER[n] or tostring(n)) end
+        if n and skill ~= coveredSkill then lines[#lines + 1] = ns.Plural(n, words, Text.NUMBER[n] or tostring(n)) end
     end
     Stops("mining", L["I did some mining.|I mined at %s stops.##plural"])
     Stops("herbalism", L["I gathered herbs.|I gathered herbs at %s stops.##plural"])
     Stops("skinning", L["I did some skinning.|I skinned beasts at %s stops.##plural"])
-    return #lines > 0 and table.concat(lines, " ") or nil
+    if #lines == 0 then return summary end
+    local otherSkills = table.concat(lines, " ")
+    if type(summary) == "table" then
+        summary[#summary + 1] = { key = "other-skills", text = otherSkills }
+        return summary
+    end
+    return summary and (summary .. " " .. otherSkills) or otherSkills
 end
 
 local function BeforeReturn(lead, records)

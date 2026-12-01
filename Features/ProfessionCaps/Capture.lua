@@ -36,19 +36,20 @@ local function Level()
     return type(level) == "number" and level or nil
 end
 
--- Every profession the character has, by its id; nil where the client
--- has no such API.
+-- Each readable profession, by its id; nil where the client has no such API.
 local function Professions()
     if not (GetProfessions and GetProfessionInfo) then return nil end
     local list = {}
     -- pairs: an empty slot (no second profession, no fishing) is a nil.
     for _, index in pairs({ GetProfessions() }) do
         index = ns.Plain(index)
-        if type(index) ~= "number" or index <= 0 then return nil end
-        local name, _, rank, max, _, _, line = GetProfessionInfo(index)
-        name, rank, max, line = ns.Plain(name), ns.Plain(rank), ns.Plain(max), ns.Plain(line)
-        if type(line) ~= "number" or type(rank) ~= "number" or type(max) ~= "number" then return nil end
-        list[line] = { rank = rank, max = max, name = type(name) == "string" and name ~= "" and name or nil }
+        if type(index) == "number" and index > 0 then
+            local name, _, rank, max, _, _, line = GetProfessionInfo(index)
+            name, rank, max, line = ns.Plain(name), ns.Plain(rank), ns.Plain(max), ns.Plain(line)
+            if type(line) == "number" and line > 0 and type(rank) == "number" and type(max) == "number" then
+                list[line] = { rank = rank, max = max, name = type(name) == "string" and name ~= "" and name or nil }
+            end
+        end
     end
     return list
 end
@@ -75,6 +76,7 @@ local function ReadSkills()
             end
         end
     end
+    -- An unreadable profession loses its own baseline for the next scan.
     skills = now
 end
 

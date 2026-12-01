@@ -362,16 +362,20 @@ local function CraftProfession(rec)
     return rec.skillLine or rec.profession or "craft"
 end
 
+local function BatchCompletions(rec)
+    return rec.explicitBatch and (rec.crafts or 1) or 0
+end
+
 local function CraftLeads(e, linked)
     local leads = {}
     if e.kind ~= "day" then return leads end
     for _, rec in ipairs(e.workmanship or {}) do
-        if rec.kind == "craft" and not rec.first and rec.explicitBatch and (rec.quantity or 0) > 0
+        if rec.kind == "craft" and not rec.first and (rec.explicitBatch or rec.observed) and (rec.quantity or 0) > 0
             and rec.t >= e.from and rec.t < e.to and not (rec.inserted or rec.custom or rec.customOf or linked[rec])
             and Work.Title(rec, true) then
             local profession = CraftProfession(rec)
             local prior = leads[profession]
-            if not prior or (rec.crafts or 1) > (prior.crafts or 1) then leads[profession] = rec end
+            if not prior or BatchCompletions(rec) > BatchCompletions(prior) then leads[profession] = rec end
         end
     end
     return leads
@@ -483,7 +487,7 @@ local function WorkEpisodes(e, j, add)
         if rec == featured then highlight, fishingClaim = FishingHighlight(rec, title) end
         local leadsFishing = eligible and fishing and rec.kind == "fish" and fishing[FishingPlaceKey(rec)] == rec
         local batch = rec.kind == "craft" and crafts[CraftProfession(rec)] == rec
-        local repeatedBatch = batch and (rec.crafts or 1) > 1
+        local repeatedBatch = batch and BatchCompletions(rec) > 1
         local enchant = title and e.kind == "day" and rec.kind == "enchant" and rec.itemGUID
         local text = highlight or (title and StandaloneStory(rec, title, batch)) or (enchant and Words(rec, JOURNAL_WORDS))
         local ordinaryFishing = leadsFishing and not text
@@ -545,7 +549,7 @@ local function BriefWork(records, summary)
     for i, rec in ipairs(records) do
         if Work.Important(rec) then
             indices[#indices + 1], used[i] = i, true
-            if #indices >= 3 then return indices, used end
+            if #indices >= 3 then return indices end
         end
     end
     for i, rec in ipairs(records) do
@@ -554,7 +558,7 @@ local function BriefWork(records, summary)
             if #indices >= 3 then break end
         end
     end
-    return indices, used
+    return indices
 end
 
 local function StackProduct(rec)
@@ -565,10 +569,10 @@ local function StackProduct(rec)
     if name then return rec.itemID .. ":" .. tostring(rec.quality) .. ":" .. name, name end
 end
 
-local function DatedWork(records, brief)
+local function DatedWork(records)
     local rows, products = {}, {}
     for i, rec in ipairs(records) do
-        if rec.kind == "craft" or brief[i] then
+        if rec.kind ~= "wornGift" then
             local product, name = StackProduct(rec)
             local row = product and products[product]
             if row then
@@ -600,8 +604,8 @@ end
 
 Text.RegisterLines("workmanship", { at = 67, outing = false, episodes = WorkEpisodes, lines = function(e, _, _, summary)
     local records = e.workmanship or {}
-    local indices, brief = BriefWork(records, summary)
-    if e.kind == "day" and not summary then return DatedWork(records, brief) end
+    if e.kind == "day" and not summary then return DatedWork(records) end
+    local indices = BriefWork(records, summary)
     local understood, claims = {}, {}
     for i, index in ipairs(indices) do
         local rec = records[index]

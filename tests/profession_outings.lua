@@ -4,6 +4,7 @@ local ns = T.Boot()
 local J, G, W = ns.Journey, ns.Gathering, ns.Workmanship
 local start = ns.DayStart(mock.now) + 36000
 local gatheringDay, craftDay, enchantDay, quietDay = start, start + T.DAY, start + 2 * T.DAY, start + 3 * T.DAY
+local mixedDay, chatDay = start + 4 * T.DAY, start + 5 * T.DAY
 local map, zone, place = 1412, "Mulgore", "Red Rocks"
 mock.mapID, mock.zone, mock.subZone = map, zone, place
 mock.now = start - 60
@@ -84,6 +85,10 @@ mock.fire("LOOT_OPENED", true, false)
 Receipt(ore, 452)
 mock.fire("LOOT_CLOSED")
 Eq(#closed.yield, 0, "a new window cannot give its receipt to an unlooted vein")
+for i, skill in ipairs(skills) do
+    mock.now = mixedDay + 60 + i * 5
+    StartGather(skill, 60 + i)
+end
 mock.SetUnit("softinteract", nil)
 UnitIsDeadOrGhost = isDead
 
@@ -147,28 +152,51 @@ mock.fire("TRADE_SKILL_CLOSE")
 Eq(#W.List(journey), before, "a recipe selected and abandoned creates no work")
 
 Section("an exact enchant is distinct from a craft or ordinary loot")
-local blade, guid = Link(2501, "Training Blade", 33), "Item-1-0-12"
-C_Item.GetItemLinkByGUID = function(id) return id == guid and blade or nil end
-mock.now = enchantDay + 60
-mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT", { itemID = 2501, hyperlink = blade,
-    itemGUID = guid, isEnchant = true, operationID = 501 })
+local enchanted = {}
+C_Item.GetItemLinkByGUID = function(id) return enchanted[id] end
+local function Enchant(at, serial, name)
+    local link, guid = Link(2501, name, 33), "Item-1-0-" .. serial
+    mock.now, enchanted[guid] = at, link
+    mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT", { itemID = 2501, hyperlink = link,
+        itemGUID = guid, isEnchant = true, operationID = serial })
+end
+Enchant(enchantDay + 60, 501, "Training Blade")
 local work = W.List(journey)
 Eq(work[#work].kind, "enchant", "a verified changed item is retained as an enchant")
 Eq(work[#work].quantity, nil, "an enchant creates no additional item")
+local otherEnchants = { "Alder Staff", "Birch Staff", "Cedar Staff", "Dogwood Staff" }
+for i, name in ipairs(otherEnchants) do Enchant(enchantDay + 60 + i, 501 + i, name) end
+Enchant(mixedDay + 25, 506, "Practice Blade")
 mock.now = quietDay + 60
 mock.fire("TRADE_SKILL_CRAFT_BEGIN", recipes[1][1])
 Make(recipes[1], 600)
 
+Section("self-created loot can prove a repeat craft without recipe context")
+local created = "You create: " .. Link(118, "Minor Healing Potion") .. "."
+mock.now = quietDay + 330
+mock.fire("TRADE_SKILL_CLOSE")
+mock.fire("CHAT_MSG_LOOT", created)
+mock.now = mock.now + 3
+mock.RunTimers()
+mock.now = chatDay + 60
+mock.fire("CHAT_MSG_LOOT", created)
+mock.now = mock.now + 3
+mock.RunTimers()
+local chatCraft = work[#work]
+Check(chatCraft and chatCraft.name == "Minor Healing Potion" and chatCraft.quantity == 1 and not chatCraft.first,
+    "the repeat craft was confirmed by a self-created receipt")
+Check(not chatCraft.explicitBatch and not chatCraft.recipeID, "the receipt has no recipe or batch metadata")
+
 Section("dated main Copy keeps the completed profession activities")
 local sittings = {}
 journey.segments = {}
-for _, day in ipairs({ gatheringDay, craftDay, enchantDay, quietDay }) do
+for _, day in ipairs({ gatheringDay, craftDay, enchantDay, quietDay, mixedDay, chatDay }) do
     journey.segments[#journey.segments + 1] = { kind = "stop", from = day, to = day + 300, seconds = 300,
         mapID = map, subZone = place, x = 0.4, y = 0.6, r = 20, levelFrom = 10, levelTo = 10 }
     sittings[#sittings + 1] = { from = day, to = day + 300, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
 end
 journey.sittings = ns.Sittings.Lines(sittings)
-mock.now = quietDay + 300
+mock.now = chatDay + 300
 J.Touch()
 local diary, show = ns.UI.YourDiary, StaticPopup_Show
 StaticPopup_Show = function(...)
@@ -207,4 +235,18 @@ Check(not details:find(unfinished[3], 1, true), "an abandoned recipe never becom
 Check(Copy(enchantDay + 60):find("I enchanted Training Blade.", 1, true), "a quiet chapter names the exact enchant")
 Check(Copy(quietDay + 60):find("I made a Minor Healing Potion at Red Rocks.", 1, true),
     "a single completed recipe can carry a quiet chapter")
+Check(Copy(chatDay + 60):find("I made a Minor Healing Potion at Red Rocks.", 1, true),
+    "a repeat craft confirmed by chat alone can carry a quiet chapter")
+
+Section("expanded Copy retains profession work outside the lead story")
+local mixedMain = Copy(mixedDay + 25)
+Check(mixedMain:find("I enchanted Practice Blade.", 1, true), "the enchant leads the mixed outing: " .. mixedMain)
+local mixedDetails = Copy(mixedDay + 25, true)
+for _, words in ipairs({ "I skinned Plainstrider.", "I did some mining.", "I gathered herbs." }) do
+    Check(mixedDetails:find(words, 1, true), "expanded Copy retains " .. words .. " | " .. mixedDetails)
+end
+local enchantDetails = Copy(enchantDay + 60, true)
+for _, name in ipairs(otherEnchants) do
+    Check(enchantDetails:find("I enchanted " .. name .. ".", 1, true), "expanded Copy retains " .. name .. " | " .. enchantDetails)
+end
 StaticPopup_Show = show

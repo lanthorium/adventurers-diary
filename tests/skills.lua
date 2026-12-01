@@ -101,11 +101,8 @@ Eq(#j.skillCaps, 2, "the second cap was not kept")
 Eq(j.skillCaps[2].rank, 150, "the second cap's rank")
 
 -- A secret reading is no reading.
-local saved = _G.issecretvalue
-_G.issecretvalue = function(v) return v == 150 end
-Skill(1, "Mining", 150, 150, MINING)
+Skill(1, "Mining", mock.secret(150), 150, MINING)
 Changed()
-_G.issecretvalue = saved
 Eq(#j.skillCaps, 2, "a secret skill was read")
 
 --------------------------------------------------------------------------
@@ -131,6 +128,34 @@ do
     Skill(5, "First Aid", 150, 225, FIRST_AID)
     Changed()
     Eq(#j.skillTraining, before, "an unavailable baseline cannot establish a limit change")
+end
+
+Section("an unreadable profession leaves readable professions observable")
+do
+    Skill(1, "Mining", 224, 225, MINING)
+    Skill(5, "First Aid", 224, 225, FIRST_AID)
+    Changed()
+    local caps = #j.skillCaps
+    Skill(1, "Mining", 225, 225, MINING)
+    Skill(5, "First Aid", mock.secret(225), 225, FIRST_AID)
+    Changed()
+    Eq(#j.skillCaps, caps + 1, "Mining reaches its cap while First Aid's rank is unreadable")
+    Eq(j.skillCaps[caps + 1].skillLine, MINING, "the milestone belongs to the readable profession")
+    Skill(5, "First Aid", 225, 225, FIRST_AID)
+    Changed()
+    Eq(#j.skillCaps, caps + 1, "First Aid resumes with a fresh baseline after the unreadable rank")
+
+    Skill(5, "First Aid", 299, 300, FIRST_AID)
+    Changed()
+    local limits = #j.skillTraining
+    Skill(1, "Mining", 225, 300, MINING)
+    Skill(5, "First Aid", 300, 300, mock.secret(FIRST_AID))
+    Changed()
+    Eq(#j.skillTraining, limits + 1, "Mining's higher limit survives another profession's unreadable identity")
+    Eq(j.skillTraining[limits + 1].skillLine, MINING, "the higher limit belongs to Mining")
+    Skill(5, "First Aid", 300, 300, FIRST_AID)
+    Changed()
+    Eq(#j.skillCaps, caps + 1, "restoring First Aid's identity does not backdate a cap")
 end
 
 -- Kept to T.skillCaps, the oldest going.

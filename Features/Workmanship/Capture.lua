@@ -337,10 +337,16 @@ local function FishingLoot(_, _, isFromItem)
     if not next(slots) then return end
     fishLoot = fishLoot or { slots = {}, seen = {}, t = now, cast = fish.cast, where = fish.where, taken = {}, pending = {} }
     fishLoot.source = source
-    -- OPENED can expose slots missing from READY. A slot already seen may
-    -- have cleared between the two notifications and must not be rearmed.
+    -- OPENED can expose slots or units missing from READY. Update an
+    -- uncleared slot in place and never rearm a slot that has cleared.
     for slot, item in pairs(slots) do
-        if not fishLoot.seen[slot] then fishLoot.slots[slot], fishLoot.seen[slot] = item, true end
+        local previous = fishLoot.slots[slot]
+        if previous then
+            if previous.itemID ~= item.itemID then fishLoot = nil; return end
+            previous.count = math.max(previous.count, item.count)
+        elseif not fishLoot.seen[slot] then
+            fishLoot.slots[slot], fishLoot.seen[slot] = item, true
+        end
     end
 end
 ns.On("LOOT_READY", FishingLoot)
@@ -397,6 +403,17 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, _, line)
         if item.itemID == itemID then possible = possible + item.count end
     end
     if quantity > possible then return end
+    local now = ns.Now()
+    line = Positive(line)
+    if line then
+        if Seen("fishing-receipt:" .. line, now) then return end
+    else
+        -- Anonymous receipts can claim only the capacity already visible.
+        for _, receipt in ipairs(fishLoot.pending) do
+            if receipt.itemID == itemID and now - receipt.t <= ECHO_WINDOW then possible = possible - receipt.quantity end
+        end
+        if quantity > possible then return end
+    end
     local rec = Capture(link, itemID, quantity)
     rec.where = fishLoot.where
     fishLoot.pending[#fishLoot.pending + 1] = rec

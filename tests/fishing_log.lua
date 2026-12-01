@@ -12,7 +12,7 @@ local bobber = "GameObject-0-1-1412-9-35591-000000001"
 local serial = 0
 mock.subZone = "Stonewater Pier"
 
-local function Cast(log, source, count)
+local function Cast(log, source, count, openedCount)
     serial = serial + 1
     local id = "Cast-fishing-" .. serial
     mock.fire("UNIT_SPELLCAST_CHANNEL_START", "player", id, 7620)
@@ -20,13 +20,19 @@ local function Cast(log, source, count)
     mock.fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", id, 7620)
     mock.loot = { { link = fish, sources = { source or bobber, count or 1 } } }
     mock.fire("LOOT_READY", true)
+    if openedCount then mock.loot[1].sources[2] = openedCount end
     mock.fire("LOOT_OPENED", true, false)
+end
+
+local function LootLine(count, line)
+    local text = "You receive loot: " .. fish .. (count and ("x" .. count) or "") .. "."
+    mock.fire("CHAT_MSG_LOOT", text, "", nil, nil, nil, nil, nil, nil, nil, nil, line)
 end
 
 local function Loot(count)
     mock.fire("LOOT_SLOT_CLEARED", 1)
     mock.fire("LOOT_CLOSED")
-    mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. fish .. (count and ("x" .. count) or "") .. ".")
+    LootLine(count)
 end
 
 local function Step(seconds)
@@ -327,6 +333,43 @@ mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. unopened .. ".")
 Eq(#list, before + 3, "a taken slot first visible at LOOT_OPENED supplies its own catch")
 Eq(list[#list].itemID, 6291, "the catch names the taken slot rather than the earlier partial view")
 _G.IsFishingLoot, _G.GetLootSlotInfo = nil, nil
+
+Section("the same fishing slot can report its full quantity when the window opens")
+Step(10)
+mock.subZone = "Rushes"
+local caught = #list
+Cast(nil, bobber, 1, 2)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_OPENED", true, false)
+Loot(2)
+Eq(#list, caught + 1, "an expanded slot and its own receipt supply a catch")
+Eq(list[#list].quantity, 2, "the final slot quantity replaces the provisional count without rearming a cleared slot")
+mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. fish .. "x2.")
+Eq(list[#list].quantity, 2, "replayed chat does not reuse cleared loot")
+
+Step(10)
+Cast()
+mock.loot[1].link = unopened
+mock.fire("LOOT_OPENED", true, false)
+Loot()
+Eq(#list, caught + 1, "a slot that changes item cannot credit a receipt for its old contents")
+Eq(list[#list].quantity, 2, "a changed slot cannot change the prior catch by merging into it")
+
+Section("a larger slot cannot fund a replayed fishing receipt")
+for i, line in ipairs({ 601, mock.secret(602) }) do
+    Step(10)
+    mock.subZone = "Reed Pool " .. i
+    Cast()
+    LootLine(nil, line)
+    LootLine(nil, line)
+    mock.loot[1].sources[2] = 2
+    mock.fire("LOOT_OPENED", true, false)
+    mock.fire("LOOT_SLOT_CLEARED", 1)
+    Eq(list[#list].quantity, 1, "a replay before the slot grew cannot spend its newly observed unit")
+    LootLine(nil, 610 + i)
+    mock.fire("LOOT_CLOSED")
+    Eq(list[#list].quantity, 2, "a separately observed receipt can use the second unit")
+end
 
 Section("ordinary confirmed fishing belongs in the chapter with its waters")
 local at = mock.now
