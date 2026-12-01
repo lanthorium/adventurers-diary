@@ -539,6 +539,15 @@ Features/TravelStories/LandmarkReturns.lua
 Features/TravelStories/Card.lua
 Features/TravelStories/Mark.lua
 Features/TravelStories/Capture.lua
+Features/MountMilestones/Kind.lua
+Features/MountMilestones/Text.lua
+Features/MountMilestones/Capture.lua
+Features/TravelMilestones/Kind.lua
+Features/TravelMilestones/Text.lua
+Features/TravelMilestones/Capture.lua
+Features/ProgressionMilestones/Kind.lua
+Features/ProgressionMilestones/Text.lua
+Features/ProgressionMilestones/Capture.lua
 Features/QuestFinales/Kind.lua
 Features/QuestFinales/Data.lua
 Features/QuestFinales/Text.lua

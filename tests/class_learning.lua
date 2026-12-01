@@ -1,17 +1,25 @@
 local T = ...
 local mock, F, Section, Check, Eq = T.mock, T.F, T.Section, T.Check, T.Eq
-local SPELL = 5697
+local SPELL, AQUATIC, TELEPORT = 5697, 1066, 3561
 local known, submerged, aura = true, false, nil
+local otherKnown = {}
+local spellNames = { [SPELL] = "Unending Breath", [AQUATIC] = "Aquatic Form",
+    [TELEPORT] = "Teleport: Stormwind" }
+
+local function Known(spell)
+    if spell == SPELL then return known end
+    return otherKnown[spell] == true
+end
 
 _G.C_SpellBook = {
-    IsSpellKnown = function(spell) return spell == SPELL and known end,
+    IsSpellKnown = Known,
     IsSpellInSpellBook = function(spell, _, overrides)
-        return spell == SPELL and known and overrides == false
+        return Known(spell) and overrides == false
     end,
 }
-_G.C_Spell = { GetSpellName = function(spell) return spell == SPELL and "Unending Breath" or nil end }
+_G.C_Spell = { GetSpellName = function(spell) return spellNames[spell] end }
 _G.C_UnitAuras = {
-    GetPlayerAuraBySpellID = function(spell) return spell == SPELL and aura or nil end,
+    GetPlayerAuraBySpellID = function(spell) return aura and aura.spellId == spell and aura or nil end,
 }
 _G.IsSubmerged = function() return submerged end
 
@@ -55,9 +63,10 @@ local function Applied(instance, caster)
     mock.fire("UNIT_AURA", "player", { addedAuras = { aura } })
 end
 
-local function Dive()
+local function Dive(distance)
     submerged = true
     mock.now = mock.now + 5
+    mock.world.x = mock.world.x + (distance or 0)
     ns._test.JourneyTick()
     submerged, aura = false, nil
 end
@@ -152,3 +161,74 @@ Applied(7, "player")
 Dive()
 ns.JourneyCapture.SetEnabled(true)
 Eq(#Records(), 2, "recording while disabled produces no story")
+
+Section("a druid learns a form and has to swim in it")
+mock.fire("PLAYER_LEAVING_WORLD")
+mock.SetUnit("player", F.Like(F.SELF, { level = 17, class = { "Druid", "DRUID", 11 } }))
+Enter()
+otherKnown[AQUATIC] = true
+mock.fire("LEARNED_SPELL_IN_SKILL_LINE", AQUATIC, 2, false)
+Eq(#Records(), 3, "the permanent form is recorded once")
+Check(Words(start):find("I learned Aquatic Form.", 1, true), "the form lesson appears in the outing")
+
+local function Aquatic(cast, instance)
+    mock.fire("UNIT_SPELLCAST_SENT", "player", "", cast, AQUATIC)
+    mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", cast, AQUATIC)
+    aura = { spellId = AQUATIC, auraInstanceID = instance, isHelpful = true, sourceUnit = "player" }
+    mock.fire("UNIT_AURA", "player", { addedAuras = { aura } })
+end
+
+Aquatic("lose-form", 11)
+aura = nil
+Dive()
+Eq(#Records(), 3, "a lost form cannot explain how the druid swam")
+
+submerged = true
+Aquatic("swim-in-form", 12)
+mock.now = mock.now + 5
+ns._test.JourneyTick()
+Eq(#Records(), 3, "a stationary underwater sample does not establish a swim")
+mock.now = mock.now + 5
+mock.world.x = mock.world.x + 100
+ns._test.JourneyTick()
+Eq(#Records(), 3, "a position jump does not establish a swim")
+Dive(35)
+Eq(#Records(), 4, "changing to the form underwater records its first evidenced use")
+Check(Words(start):find("I swam underwater in Aquatic Form.", 1, true), "the form use appears in the outing")
+
+Section("a mage's teleport needs a matched cast and the expected arrival")
+mock.fire("PLAYER_LEAVING_WORLD")
+mock.SetUnit("player", F.Like(F.SELF, { level = 20, class = { "Mage", "MAGE", 8 } }))
+mock.mapNames[1429], mock.mapNames[1453], mock.mapNames[1455] = "Elwynn Forest", "Stormwind City", "Ironforge"
+mock.mapID, mock.zone = 1429, "Elwynn Forest"
+Enter()
+otherKnown[TELEPORT] = true
+mock.fire("LEARNED_SPELL_IN_SKILL_LINE", TELEPORT, 2, false)
+Eq(#Records(), 5, "the permanent teleport spell is recorded")
+
+local function Attempt(cast, completed, destination, zone, isLogin, isReload)
+    mock.mapID, mock.zone = 1429, "Elwynn Forest"
+    mock.fire("UNIT_SPELLCAST_SENT", "player", "", cast, TELEPORT)
+    mock.now = mock.now + 10
+    if completed then mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", cast, TELEPORT) end
+    mock.fire("PLAYER_LEAVING_WORLD")
+    mock.mapID, mock.zone = destination, zone
+    mock.now = mock.now + 2
+    mock.fire("PLAYER_ENTERING_WORLD", isLogin, isReload)
+    mock.RunTimers()
+end
+
+Attempt("no-cast-receipt", false, 1453, "Stormwind City", false, false)
+Attempt("wrong-city", true, 1455, "Ironforge", false, false)
+Attempt("reloaded", true, 1453, "Stormwind City", false, true)
+Eq(#Records(), 5, "a missing cast, wrong city or reload does not supply a teleport story")
+
+Attempt("confirmed-town", true, 1453, "Stormwind City", false, false)
+Eq(#Records(), 6, "the matching cast and changed destination supply one use")
+local travel = Records()[6]
+Eq(travel.mapID, 1453, "the use is set where the mage arrived")
+Eq(travel.destinationMapID, 1453, "the destination evidence stays on the arrival")
+Eq(travel.lessonID, Records()[5].diaryRecordID, "the arrival links the earlier observed lesson")
+Check(Words(start):find("I teleported myself to Stormwind City.", 1, true), "the verified arrival appears in the outing")
+Attempt("routine-teleport", true, 1453, "Stormwind City", false, false)
+Eq(#Records(), 6, "return journeys do not accumulate first-use stories")

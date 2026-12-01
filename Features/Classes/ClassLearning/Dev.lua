@@ -11,17 +11,20 @@ local function Note(label, spell)
         label, spell, tostring(Learning.Known(spell)))
 end
 
+local function Snapshot(label)
+    for spell in pairs(Learning.Abilities()) do Note(label, spell) end
+end
+
 frame:SetScript("OnEvent", function(_, event, spellID, line, guild)
-    local spell = Learning.TrackedSpell()
-    if not spell then return end
+    local spell = ns.Plain(spellID)
     if event == "SPELLS_CHANGED" then
-        Note(event, spell)
-    elseif ns.Plain(spellID) == spell then
+        Snapshot(event)
+    elseif Learning.Abilities()[spell] then
         local label = ("%s line=%s guild=%s"):format(event, tostring(ns.Plain(line)), tostring(ns.Plain(guild)))
         Note(label, spell)
         local probe = lines
         ns.After(1, function()
-            if lines == probe and Learning.TrackedSpell() == spell then Note("after learning event", spell) end
+            if lines == probe and Learning.Abilities()[spell] then Note("after learning event", spell) end
         end)
     end
 end)
@@ -33,8 +36,7 @@ ns.Slash.Register("spelllearnprobe", function(rest)
             local ok = pcall(frame.RegisterEvent, frame, event)
             if not ok then ns.Print("%s unavailable", event) end
         end
-        local spell = Learning.TrackedSpell()
-        if spell then Note("baseline", spell) end
+        Snapshot("baseline")
     elseif rest == "off" then
         frame:UnregisterAllEvents()
         for _, line in ipairs(lines or {}) do ns.Print("%s", line) end

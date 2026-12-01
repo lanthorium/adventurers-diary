@@ -21,6 +21,9 @@ Journey.RegisterList(HISTORY, { cap = 384, retain = true, prune = function(j)
 end })
 Journey.RegisterList(OBSERVATIONS, { cap = 384, retain = true })
 Journey.RegisterList("questBriefs")
+Journey.RegisterList("questRetryPending", { prune = function(j)
+    if type(j.questRetryPending) ~= "table" then j.questRetryPending = nil end
+end })
 
 local function BriefKey(id)
     return (GetLocale and GetLocale() or "enUS") .. ":" .. id
@@ -91,7 +94,7 @@ end
 
 local function Record(j, questID, cycle, state, at, where, objective, outcome)
     local record = { questID = questID, cycle = cycle.id, state = state, t = at,
-        title = cycle.title, acceptedAt = cycle.acceptedAt, objective = objective }
+        title = cycle.title, acceptedAt = cycle.acceptedAt, objective = objective, retryCount = cycle.retryCount }
     if outcome then
         record.curated, record.xpReward, record.moneyReward = outcome.curated, outcome.xp, outcome.money
         local build = GetBuildInfo and select(2, GetBuildInfo())
@@ -186,11 +189,18 @@ end
 
 function Quests.Accept(j, questID, at, title, snapshot)
     local old = Open(j, questID)
-    if old and old.acceptedAt and not old.removedAt and at >= old.acceptedAt and at - old.acceptedAt <= DUPLICATE_WAIT then return end
+    if old and old.acceptedAt and not (old.removedAt or old.failedAt)
+        and at >= old.acceptedAt and at - old.acceptedAt <= DUPLICATE_WAIT then return end
     local removedAt = old and old.removedAt
     if removedAt then RememberRemoval(j, questID, old) end
 
     local cycle = NewCycle(j, questID, at, title)
+    local pending = j.questRetryPending and j.questRetryPending[questID]
+    if type(pending) == "number" and pending >= 0 then
+        -- The failed attempt's objectives can outlast the new acceptance.
+        cycle.retryCount, cycle.needsRetryBaseline = pending + 1, true
+        j.questRetryPending[questID], snapshot = nil, nil
+    end
     cycle.acceptedAt, cycle.snapshot = at, snapshot
     if removedAt and at < removedAt + Quests.REMOVAL_WAIT then
         -- A quick reacquisition before the event pair settles leaves a
@@ -210,6 +220,10 @@ end
 function Quests.Remove(j, questID, at)
     local cycle = Open(j, questID)
     if not cycle or cycle.removedAt then return end
+    if cycle.failedAt or cycle.needsRetryBaseline then
+        Unlink(j, questID)
+        return
+    end
     cycle.removedAt, cycle.removedWhere = at, Journey.Spot()
     return cycle
 end
@@ -224,8 +238,32 @@ local function SupplyTitle(j, questID, cycle, title)
     end
 end
 
+-- IsFailed is only evidence after a healthy reading of this same attempt.
+-- In particular, a stale failed flag can outlast an immediate reacceptance.
+function Quests.ObserveFailure(j, questID, at, title, failed)
+    local cycle = Open(j, questID)
+    if failed == false then
+        if not cycle or cycle.failedAt then
+            -- A healthy entry after failure without a captured acceptance
+            -- starts a baseline and ends the verified retry sequence.
+            if j.questRetryPending then j.questRetryPending[questID] = nil end
+            cycle = NewCycle(j, questID, at, title)
+        end
+        if not cycle.removedAt then
+            cycle.failureReady, cycle.needsRetryBaseline = true, nil
+        end
+    elseif failed == true and cycle and cycle.failureReady and not cycle.failedAt then
+        SupplyTitle(j, questID, cycle, title)
+        cycle.failedAt, cycle.snapshot, cycle.removedAt, cycle.removedWhere = at, nil, nil, nil
+        j.questRetryPending = j.questRetryPending or {}
+        j.questRetryPending[questID] = cycle.retryCount or 0
+        return Record(j, questID, cycle, "failed", at)
+    end
+end
+
 function Quests.TurnIn(j, questID, at, title, xpReward, moneyReward, npc)
     local cycle = Open(j, questID)
+    if cycle and (cycle.failedAt or cycle.needsRetryBaseline) then cycle, npc = nil, nil end
     if cycle and cycle.removedAt and at >= cycle.removedAt + Quests.REMOVAL_WAIT then
         Quests.CloseUnknown(j, questID, cycle, at)
         cycle, npc = nil, nil
@@ -243,6 +281,7 @@ function Quests.TurnIn(j, questID, at, title, xpReward, moneyReward, npc)
     SupplyTitle(j, questID, cycle, title)
     cycle.title = title or cycle.title
     Unlink(j, questID)
+    if j.questRetryPending then j.questRetryPending[questID] = nil end
     -- The curated entry owns prose for its special ending; keep the
     -- lifecycle fact so deduplication and saved acceptance stay available.
     local curated
@@ -286,7 +325,7 @@ end
 
 function Quests.Observe(j, questID, at, title, snapshot)
     local cycle = Open(j, questID) or NewCycle(j, questID, at, title)
-    if cycle.removedAt then return end
+    if cycle.removedAt or cycle.failedAt or cycle.needsRetryBaseline then return end
     local from = cycle.seen
     local ready, improved, changes, lastObjective
     if from <= at then ready, improved, changes, lastObjective = Compare(cycle.snapshot, snapshot) end
@@ -319,11 +358,19 @@ end
 
 -- No provider cycle key spans a reload, logout or lost world coverage.
 -- A recorded removal keeps its own observed time and older cycle.
-function Quests.BreakContinuity(j)
+-- Reopen a captured retry only after a healthy reading of its log entry.
+function Quests.BreakContinuity(j, discardRetries)
+    local retryCycles = {}
     for id, cycle in pairs(j.openQuests or {}) do
-        if cycle.removedAt then RememberRemoval(j, id, cycle) end
+        if cycle.removedAt then
+            RememberRemoval(j, id, cycle)
+        elseif not discardRetries and (cycle.retryCount or cycle.failedAt) then
+            cycle.failureReady, cycle.snapshot, cycle.needsRetryBaseline = nil, nil, true
+            retryCycles[id] = cycle
+        end
     end
-    j.openQuests = nil
+    j.openQuests = next(retryCycles) and retryCycles or nil
+    if discardRetries then j.questRetryPending = nil end
 end
 
 -- A settled readable log can break continuity if a tracked quest is no

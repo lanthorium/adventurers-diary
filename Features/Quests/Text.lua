@@ -10,11 +10,12 @@ local WORDS = {
     progress = L["I made progress on “%s”."],
     objectivesMet = L["I finished the objectives for “%s”."],
     turnedIn = L["I turned in “%s”."],
+    failed = L["I failed “%s”."],
     unknown = L["“%s” was no longer in my quest log."],
 }
 
 local PREDICATES = { accepted = "quest.accepted", progress = "quest.progressed", objectivesMet = "quest.objectives-met",
-    turnedIn = "quest.turned-in", unknown = "quest.left-log" }
+    turnedIn = "quest.turned-in", failed = "quest.failed", unknown = "quest.left-log" }
 
 local function QuestClaim(record, words, form, place, unit, recipient)
     local fields = { "questID", "cycle", "state", "title", "t" }
@@ -24,10 +25,29 @@ local function QuestClaim(record, words, form, place, unit, recipient)
         fields[#fields + 1] = "handInNpcID"
         fields[#fields + 1] = "handInNpcName"
     end
+    if record.retryCount then fields[#fields + 1] = "retryCount" end
     return Text.Narrative.Claim(PREDICATES[record.state], form, record.t, words, { { record = record, fields = fields } },
         { quest = record.questID, cycle = record.cycle, map = (place or objective) and record.mapID,
             subzone = place and not objective and record.subZone or nil,
             npc = recipient and record.handInNpcID or nil }, unit)
+end
+
+local function RetryDetail(record, title)
+    if not (record.retryCount and title) or record.custom or record.customOf or record.inserted then return end
+    local words = ns.Plural(record.retryCount, L["%1$s, %2$d retry|%1$s, %2$d retries##plural"],
+        Fmt(L["“%s”"], title), record.retryCount)
+    return words, Text.Narrative.Claim("quest.retry-count", "recorded-quest-retries", record.t, words,
+        { { record = record, fields = { "questID", "cycle", "state", "title", "retryCount", "t" } } },
+        { quest = record.questID, cycle = record.cycle, count = record.retryCount })
+end
+
+local function RetryEnding(title, place, recipient)
+    if recipient then
+        return place and Text.Capital(Fmt(L["%1$s, I came back to “%2$s” and handed it in to %3$s.##zone"], place, title, recipient))
+            or Fmt(L["I came back to “%1$s” and handed it in to %2$s."], title, recipient)
+    end
+    return place and Text.Capital(Fmt(L["%1$s, I came back to “%2$s” and turned it in.##zone"], place, title))
+        or Fmt(L["I came back to “%s” and turned it in."], title)
 end
 
 local function Recipient(record)
@@ -91,6 +111,8 @@ local function Sentence(episode, handInPlace)
         template = L["I took on “%s” and turned it in."]
     elseif record.state == "unknown" and episode.start then
         template = L["I took on “%s”. Later it was gone from my quest log."]
+    elseif record.state == "accepted" and record.retryCount and not (record.custom or record.customOf or record.inserted) then
+        template = L["I took on “%s” again."]
     end
     words = words or Fmt(template, title, handInPlace)
     local start = episode.start
@@ -741,9 +763,11 @@ local function Episodes(entry, journey, add)
         local place = Landmark(entry, record)
         local handInPlace = turnedIn and not finale and place
         local recipient = Recipient(record)
-        local batchable = not (finale or start or finishedChain) and (handInPlace or recipient and record.mapID)
+        local retry = record.retryCount and not (record.custom or record.customOf or record.inserted)
+        local batchable = not (finale or start or finishedChain or retry) and (handInPlace or recipient and record.mapID)
         local objectivePlace = episode.metObjectives and Landmark(entry, episode.metObjectives)
         local standout = recipient or shared or later or earlierStep or finishedChain or record.state == "objectivesMet"
+            or record.state == "failed" or retry and (turnedIn or record.state == "accepted")
             or turnedIn and (start or episode.metObjectives)
         local line, beat, statedStart, statedCompanion, sourceLines, finaleClaims, namedLine
         if title then
@@ -865,7 +889,7 @@ local function Episodes(entry, journey, add)
                 automatic = not not (standout or finale or turnedIn and witnessNames), detailsOnly = not standout and not turnedIn,
                 priority = finale and 61 or start and 57 or standout and 52 or witnessNames and 50 or 46,
                 quest = beat, join = CanJoin, compose = Compose,
-                routineTurnIn = turnedIn and not (recipient or finale or shared or earlierStep or finishedChain),
+                routineTurnIn = turnedIn and not (recipient or finale or shared or earlierStep or finishedChain or retry),
                 supporting = turnedIn and not standout and not finale
                     and (beat.singleWitness and companionFact ~= nil or arc and arc.chapterID ~= nil),
                 relatedAt = chapterFrom or later and later.t,
@@ -990,6 +1014,20 @@ local function Episodes(entry, journey, add)
                 and candidate.text == Fmt(L["I turned in %1$s %2$s.##zone"], quoted, handInPlace) then
                 beat.stopLead = Text.Capital(Fmt(L["%1$s, I turned in “%2$s”.##zone"], handInPlace, title))
                 beat.withoutPlace = Fmt(WORDS.turnedIn, title)
+            end
+            if retry and turnedIn and candidate.text == line and not (finale or candidate.people or candidate.follow
+                or statedCompanion or witnessNames or previousStep or finishedChain) then
+                local words = RetryEnding(title, handInPlace, recipient)
+                candidate.text = words
+                candidate.claims = { QuestClaim(record, words, "hand-in-after-recorded-retry", handInPlace, nil, recipient) }
+                candidate.join, candidate.compose = nil, nil
+                beat.namedHandIn, beat.stopLead, beat.withoutPlace = nil, nil, nil
+            end
+            local retries, retryClaim = RetryDetail(record, title)
+            if retries then
+                candidate.sources, candidate.sourceClaims = candidate.sources or {}, candidate.sourceClaims or {}
+                candidate.sources[#candidate.sources + 1] = retries
+                candidate.sourceClaims[#candidate.sources] = { retryClaim }
             end
             add(Text.Story(candidate))
             if syncedEarlier then

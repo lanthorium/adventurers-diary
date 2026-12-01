@@ -1,6 +1,6 @@
--- Acceptance and turn-in are the road's existing direct signals. The
--- readable own log can support progress, but it cannot explain a missing
--- quest or tell how an objective was advanced.
+-- Acceptance and turn-in are direct signals. The readable own log can
+-- support progress and a failed-state transition. It cannot explain a
+-- missing quest or tell how an objective was advanced.
 local _, ns = ...
 local Journey, Quests = ns.Journey, ns.Quests
 local LOG_LIMIT, OBJECTIVE_LIMIT = 128, 8
@@ -92,6 +92,12 @@ end
 
 local function Observed(record)
     if record then ns.Fire("SD_QUEST_EPISODE_OBSERVED", record) end
+end
+
+local function ObserveFailure(j, id, now, title)
+    local Q = C_QuestLog
+    local state = Q and Read(Q.IsFailed, id)
+    Observed(Quests.ObserveFailure(j, id, now, title, state))
 end
 
 local function EnsureActive(j)
@@ -191,6 +197,7 @@ local function Scan(j, fight)
         present[entry.id] = true
         local cycle = j.openQuests and j.openQuests[entry.id]
         local prior = readings[entry.id]
+        ObserveFailure(j, entry.id, now, entry.title)
         local snapshot = Objectives(entry.id)
         Quests.RememberBrief(j, entry.id, nil, nil, snapshot)
         local record, detail = Quests.Observe(j, entry.id, now, entry.title, snapshot)
@@ -229,7 +236,10 @@ ns.On("SD_QUEST_ACCEPTED", function(_, id)
         if rewardDialog and rewardDialog.quest == id then ClearReward() end
         local snapshot = worldReady and Objectives(id) or nil
         Quests.RememberBrief(j, id, nil, nil, snapshot)
-        Observed(Quests.Accept(j, id, ns.Now(), Name(id), snapshot))
+        local now, title = ns.Now(), Name(id)
+        local accepted = Quests.Accept(j, id, now, title, snapshot)
+        Observed(accepted)
+        if accepted and worldReady then ObserveFailure(j, id, now, title) end
     end
 end)
 
@@ -249,7 +259,15 @@ end)
 ns.On("QUEST_REMOVED", function(_, id)
     local j = EnsureActive(Journey.Kept())
     id = QuestID(id)
-    local cycle = j and id and Quests.Remove(j, id, ns.Now())
+    if not (j and id) then return end
+    local now = ns.Now()
+    -- Check before the quest drops out of the next settled log snapshot.
+    -- A false value here cannot establish a healthy baseline.
+    local Q = C_QuestLog
+    if worldReady and Q and Read(Q.IsFailed, id) == true then
+        Observed(Quests.ObserveFailure(j, id, now, Name(id), true))
+    end
+    local cycle = Quests.Remove(j, id, now)
     if not cycle then return end
     ns.After(Quests.REMOVAL_WAIT, function()
         if Journey.Kept() == j then Quests.CloseUnknown(j, id, cycle, ns.Now()) end
@@ -309,6 +327,6 @@ ns.On("SD_SETTING_CHANGED", function(_, key)
     ClearReward()
     queued, readings = nil, {}
     local j = Journey.Mine()
-    if j then Quests.BreakContinuity(j) end
+    if j then Quests.BreakContinuity(j, true) end
     activeJourney = nil
 end)

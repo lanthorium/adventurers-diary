@@ -98,6 +98,20 @@ function Campfire.List(j)
     return Journey.List(j, "campfires")
 end
 
+local SITE_MOMENTS = "campsiteMoments"
+Journey.RegisterList(SITE_MOMENTS, { retain = true })
+
+function Campfire.RecordSiteMoment(j, kind, spellID, name, where)
+    local record = Journey.Append(j, SITE_MOMENTS, {
+        kind = kind, spellID = spellID, name = name, zone = where.zone, subZone = where.subZone,
+    }, where)
+    if record then ns.Sittings.Note(j, record.t) end
+    return record
+end
+
+ns.JourneyRecap.RegisterMoment("campsite", { order = 71, list = SITE_MOMENTS, readingOnly = true,
+    outingActivity = true, searchTerms = function(record, add) add(record.name) end })
+
 --------------------------------------------------------------------------
 -- The recap's moment
 --------------------------------------------------------------------------

@@ -202,6 +202,9 @@ ns.Locale.Add("enUS", {
     -- Features/Campfire/Text.lua
     ["sat by a campfire"] = "sat by a campfire",
     ["I rested by a campfire %s.##zone"] = "I rested by a campfire %s.",
+    ["I set up a campfire."] = "I set up a campfire.",
+    ["I set out my %s at the campsite."] = "I set out my %s at the campsite.",
+    ["I gained %s by the campfire."] = "I gained %s by the campfire.",
     ["Sat by a campfire %s##times"] = "Sat by a campfire %s",
     ["a campfire"] = "a campfire",
     ["campfires"] = "campfires",
@@ -234,6 +237,8 @@ ns.Locale.Add("enUS", {
     ["Said in party"] = "Said in party",
     -- Features/Classes/ClassLearning/Text.lua
     ["I cast %s on myself before diving."] = "I cast %s on myself before diving.",
+    ["I swam underwater in %s."] = "I swam underwater in %s.",
+    ["I teleported myself to %s."] = "I teleported myself to %s.",
     -- Features/Classes/Hunter/Kind.lua
     ["Tamed Pet"] = "Tamed Pet",
     ["A pet tamed"] = "A pet tamed",
@@ -845,6 +850,8 @@ ns.Locale.Add("enUS", {
     ["What you did, in a line"] = "What you did, in a line",
     -- Features/Met/Text.lua
     ["%1$s; %2$s##list"] = "%1$s; %2$s",
+    -- Features/MountMilestones/Text.lua
+    ["I rode %s."] = "I rode %s.",
     -- Features/OutingAtmosphere/Text.lua
     ["I spent some time underwater."] = "I spent some time underwater.",
     ["I was out in a downpour."] = "I was out in a downpour.",
@@ -866,6 +873,10 @@ ns.Locale.Add("enUS", {
     ["Read when you reached the old limit"] = "Read when you reached the old limit",
     ["%s profession at its cap|%s professions at their cap##plural"] = "%s profession at its cap|%s professions at their cap",
     ["%1$s, then %2$s"] = "%1$s, then %2$s",
+    -- Features/ProgressionMilestones/Text.lua
+    ["PvP rank %d"] = "PvP rank %d",
+    ["I reached PvP rank %d."] = "I reached PvP rank %d.",
+    ["I completed the Legacy challenge “%s”."] = "I completed the Legacy challenge “%s”.",
     -- Features/QuestFinales/Text.lua
     ["a quest"] = "a quest",
     ["a day|%s days##plural"] = "a day|%s days",
@@ -996,7 +1007,13 @@ ns.Locale.Add("enUS", {
     ["I brought Tarindrella the Gnarlpine totems she’d asked for. She hoped their carvings would tell her what had become of the furbolgs."] = "I brought Tarindrella the Gnarlpine totems she’d asked for. She hoped their carvings would tell her what had become of the furbolgs.",
     -- Features/Quests/Text.lua
     ["I made progress on “%s”."] = "I made progress on “%s”.",
+    ["I failed “%s”."] = "I failed “%s”.",
     ["“%s” was no longer in my quest log."] = "“%s” was no longer in my quest log.",
+    ["%1$s, %2$d retry|%1$s, %2$d retries##plural"] = "%1$s, %2$d retry|%1$s, %2$d retries",
+    ["%1$s, I came back to “%2$s” and handed it in to %3$s.##zone"] = "%1$s, I came back to “%2$s” and handed it in to %3$s.",
+    ["I came back to “%1$s” and handed it in to %2$s."] = "I came back to “%1$s” and handed it in to %2$s.",
+    ["%1$s, I came back to “%2$s” and turned it in.##zone"] = "%1$s, I came back to “%2$s” and turned it in.",
+    ["I came back to “%s” and turned it in."] = "I came back to “%s” and turned it in.",
     ["I handed in %1$s to %2$s %3$s.##zone"] = "I handed in %1$s to %2$s %3$s.",
     ["I handed in %1$s to %2$s."] = "I handed in %1$s to %2$s.",
     ["I took on “%1$s” and handed it in to %2$s %3$s.##zone"] = "I took on “%1$s” and handed it in to %2$s %3$s.",
@@ -1005,6 +1022,7 @@ ns.Locale.Add("enUS", {
     ["I turned in “%1$s” %2$s.##zone"] = "I turned in “%1$s” %2$s.",
     ["I took on “%s” and turned it in."] = "I took on “%s” and turned it in.",
     ["I took on “%s”. Later it was gone from my quest log."] = "I took on “%s”. Later it was gone from my quest log.",
+    ["I took on “%s” again."] = "I took on “%s” again.",
     ["%1$s, my objectives for “%2$s” were complete.##zone"] = "%1$s, my objectives for “%2$s” were complete.",
     ["I collected the last %1$s I needed for “%2$s” %3$s.##zone"] = "I collected the last %1$s I needed for “%2$s” %3$s.",
     ["I collected %1$s for “%2$s” %3$s.##zone"] = "I collected %1$s for “%2$s” %3$s.",
@@ -1170,6 +1188,10 @@ ns.Locale.Add("enUS", {
     ["I received %s in a trade."] = "I received %s in a trade.",
     ["I gave away %s."] = "I gave away %s.",
     ["A trade"] = "A trade",
+    -- Features/TravelMilestones/Text.lua
+    ["I discovered the flight path at %s."] = "I discovered the flight path at %s.",
+    ["I set my Hearthstone to %s."] = "I set my Hearthstone to %s.",
+    ["I used my Hearthstone to return to %s."] = "I used my Hearthstone to return to %s.",
     -- Features/TravelStories/Card.lua
     ["Earlier approach"] = "Earlier approach",
     ["This approach"] = "This approach",

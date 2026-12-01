@@ -15,6 +15,15 @@ Text.RegisterLines("class-learning", { at = 62, lines = function() end,
         elseif record.kind == "dive" then
             words = Fmt(L["I cast %s on myself before diving."], name)
             predicate, fields = "ability.cast-before-diving", { "t", "castAt", "spellID", "name", "kind" }
+        elseif record.kind == "swim-in-form" then
+            words = Fmt(L["I swam underwater in %s."], name)
+            predicate, fields = "ability.swam-in-form", { "t", "castAt", "spellID", "name", "kind" }
+        elseif record.kind == "teleport" then
+            local destination = Text.Written(record.destination)
+            if destination == "" then return end
+            words = Fmt(L["I teleported myself to %s."], destination)
+            predicate, fields = "ability.teleported",
+                { "t", "castAt", "spellID", "originMapID", "destinationMapID", "destination", "kind" }
         else
             return
         end
@@ -23,7 +32,7 @@ Text.RegisterLines("class-learning", { at = 62, lines = function() end,
             Text.Narrative.Claim(predicate, record.kind, record.t, words, { { record = record, fields = fields } },
                 { spellID = record.spellID }),
         } }
-        if record.kind == "dive" then
+        if record.kind ~= "learn" then
             local lesson = Learning.Records(journey, record.spellID)
             if lesson and lesson.diaryRecordID == record.lessonID and not lesson.custom
                 and lesson.t < entry.from then

@@ -43,6 +43,29 @@ end, episodes = Text.RecordEpisodes("campfires", 12, function(fire, entry)
         automatic = entry.kind == "day", interlude = true, claims = { RestClaim(fire, words) } }
 end) })
 
+local function SiteMoment(record)
+    local name = Text.Written(record.name)
+    if name == "" then return end
+    local words
+    if record.kind == "built" then
+        words = L["I set up a campfire."]
+    elseif record.kind == "contributed" then
+        words = Fmt(L["I set out my %s at the campsite."], name)
+    elseif record.kind == "benefited" then
+        words = Fmt(L["I gained %s by the campfire."], name)
+    else
+        return
+    end
+    return { text = words, title = (record.kind == "built" and L["A campfire"] or name), claims = {
+        Text.Narrative.Claim("campsite." .. record.kind, record.kind, record.t, words, {
+            { record = record, fields = { "t", "kind", "spellID", "name", "mapID" } },
+        }),
+    } }
+end
+
+Text.RegisterLines("campsite", { at = 81.5, lines = function() end,
+    episodes = Text.RecordEpisodes("campsiteMoments", 57, SiteMoment) })
+
 -- The subzone a plate's campfires (records { t, subZone, ... }) all share,
 -- or nil where they differ, where one has none, or where it is only the
 -- zone's own name (`zone`).

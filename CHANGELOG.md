@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Shiny new Things
+
+- _Your Diary_ remembers riding lessons and your first recorded ride.
+- _Your Diary_ tells when you put new class abilities to use.
+- _Your Diary_ remembers failed quests and counts your retries.
+- _Your Diary_ remembers new flight paths and Hearthstone homes.
+- _Your Diary_ remembers what you set out and gained at camp.
+- _Your Diary_ remembers new PvP ranks and Legacy challenges.
+
 ## [1.0.0]
 
 Adventurers Diary begins its own release series. _Your Diary_ now records more of the work you do when you go out to gather or craft.
