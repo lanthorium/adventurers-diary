@@ -157,6 +157,12 @@ screenshots to your pull request or issue.
 
 ## Releases
 
+The Adventurers Diary release series starts at `v1.0.0`. Follow
+[Semantic Versioning](https://semver.org/) from that baseline. Bump patch for
+compatible fixes, minor for compatible features, and major for breaking
+changes to the documented addon behaviour, commands, or saved-data support.
+Use the preceding release on `main` for the next bump.
+
 From the Adventurers Diary checkout, update `## Version` in `social_diary.toc`
 and the changelog together. Push the release commit to `main`, tag that commit
 with the matching `v<version>`, and push the tag to the same repository.

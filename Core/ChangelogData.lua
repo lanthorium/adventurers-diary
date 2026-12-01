@@ -7,6 +7,18 @@ local addonName, ns = ...
 
 ns.Changelog = {
     {
+        version = "1.0.0",
+        summary = "Adventurers Diary begins its own release series. _Your Diary_ now records more of the work you do when you go out to gather or craft.",
+        groups = {
+            { heading = "Shiny new Things", entries = {
+                { text = "_Your Diary_ tells more of your gathering trips and crafting work" },
+            } },
+            { heading = "Changes", entries = {
+                { text = "The addon is now called Adventurers Diary" },
+            } },
+        },
+    },
+    {
         version = "4.3.0",
         summary = "This Update gives _Your Diary_ a page for Arathi Basin matches and more room for your own notes. Each day's outings tell a clearer story of where you went and who was there.",
         groups = {
@@ -100,15 +112,6 @@ ns.Changelog = {
             } },
             { heading = "Fixes", entries = {
                 { text = "Quest drops are now only judged on looted items. Items that come from trading and mails are ignored for lucky / unlucky cards." },
-            } },
-        },
-    },
-    {
-        version = "4.2.1",
-        summary = "A small Update: people who ride a zeppelin or boat with you, or walk beside you into a new zone, no longer count as seen twice.",
-        groups = {
-            { heading = "Fixes", entries = {
-                { text = "Crossing a zone border no longer counts nearby people as seen twice", thanks = "OscillatorZ" },
             } },
         },
     },

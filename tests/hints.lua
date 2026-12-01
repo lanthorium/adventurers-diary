@@ -267,6 +267,16 @@ Eq(Hints.Update(), nil, "with the switch off, a major update is not kept to tell
 ns.SetSetting("showUpdateHint", true)
 ns.SetSetting("showHints", true)
 
+S.version = "3.9.9"
+Hints.Installed("4.3.0")
+Eq(Hints.Update(), "4.3.0", "the earlier series can have a notice queued")
+Hints.Installed("1.0.0")
+Eq(S.version, "1.0.0", "the new series is recorded")
+Eq(Hints.Update(), nil, "the earlier series' queued notice is cleared")
+Hints.Installed("2.0.0")
+Eq(Hints.Update(), "2.0.0", "the next major release in the new series is announced")
+Hints.UpdateRead()
+
 Settled()
 Hints.Reset()
 Eq(Hints.Again("major-update"), false, "Show hints again does not ask the notice again")

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.0.0]
+
+Adventurers Diary begins its own release series. _Your Diary_ now records more of the work you do when you go out to gather or craft.
+
+### Shiny new Things
+
+- _Your Diary_ tells more of your gathering trips and crafting work
+
 ### Changes
 
 - The addon is now called Adventurers Diary
@@ -445,7 +453,7 @@ This Update lets you add your own events to _Your Diary_ and makes getting start
 
 - An error in one event handler no longer breaks the others
 
-## [1.0.0]
+## Social Diary 1.0.0 (upstream)
 
 First packaged build, for WoW Classic Beta (Interface 16001).
 

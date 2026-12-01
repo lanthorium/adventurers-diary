@@ -1,6 +1,6 @@
 ---
 name: release-version
-description: Cut a Adventurers Diary release — bump the TOC version, close the changelog's Unreleased section, prune the in-game changelog to the last five releases, commit, tag, and (after confirmation) push the tag that makes GitHub Actions package and publish the release.
+description: Cut an Adventurers Diary release — bump the TOC version, close the changelog's Unreleased section, prune the in-game changelog to the last five releases, commit, tag, and (after confirmation) push the tag that makes GitHub Actions package and publish the release.
 argument-hint: "[patch|minor|major|X.Y.Z]"
 disable-model-invocation: true
 ---
@@ -19,12 +19,18 @@ else carries the version number.
 
 ## 1. Pick the version
 
-Read the current `## Version:` from the TOC and the latest tag (`git tag`).
+The Adventurers Diary series starts at `v1.0.0`. Read `## Version:` from the
+TOC. Find the previous release tag on `main` with
+`git describe --first-parent --tags --abbrev=0 --match 'v[0-9]*'` and verify
+that it belongs to the series that starts at `v1.0.0`. The earlier `v4.3.0`
+tag belongs to the historical numbering.
 
-- Argument `X.Y.Z`: use it.
-- Argument `patch` / `minor` / `major`: bump that part.
-- No argument: **minor** if `## [Unreleased]` has a `### Shiny new Things`
-  section, otherwise **patch**. Never pick **major** yourself.
+- **Patch** is for compatible fixes.
+- **Minor** is for new backwards-compatible features. Reset patch to zero.
+- **Major** is for changes that break the published compatibility contract.
+  Reset minor and patch to zero. Pick this only with explicit instruction.
+- An explicit `X.Y.Z` must follow the same rules. Without an argument, use
+  the changes since the previous release to choose between patch and minor.
 
 Stop if the tag already exists.
 
@@ -92,6 +98,7 @@ git push origin main
 git push origin vX.Y.Z
 gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId -q '.[0].databaseId')"
 gh release view vX.Y.Z
+gh api 'repos/{owner}/{repo}/releases/latest' --jq '.tag_name'
 ```
 
 Report the release URL. If the workflow fails, show the failing step's log

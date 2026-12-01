@@ -285,6 +285,7 @@ end
 -- major number (2.x to 3.0) is an update to tell of, with its switch on
 -- (showUpdateHint). The first login with this record (a new install, or
 -- the update that brought it) knows no version before, so tells nothing.
+-- When the release series restarts, clear any notice from the old series.
 function Hints.Installed(version)
     local s = State()
     if not s then return end
@@ -292,6 +293,8 @@ function Hints.Installed(version)
     local was, now = Hints.Major(s.version), Hints.Major(version)
     if was and now and now > was and ns.Setting("showUpdateHint") ~= false then
         s.update = version
+    elseif was and now and now < was then
+        s.update = nil
     end
     s.version = version
 end

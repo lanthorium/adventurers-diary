@@ -24,8 +24,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Tag matches the TOC version
+      - name: Validate release version and tag
         run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Stable release tags must use vMAJOR.MINOR.PATCH with no leading zeroes."
+            exit 1
+          fi
           toc=$(sed -n 's/^## Version: *//p' social_diary.toc | tr -d '\r')
           if [ "v$toc" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match ## Version: $toc in social_diary.toc"
