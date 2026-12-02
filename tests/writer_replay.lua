@@ -124,6 +124,11 @@ end
 local flightConnection = Fixtures.ActivityScene(root, T.mock, "travel", "flightConnection")
 Check(Contains(flightConnection.main, "I flew to The Barrens, then on to Stranglethorn Vale."),
     "two compatible flight legs need only one verb")
+local ferryCompany = Fixtures.ActivityScene(root, T.mock, "travel", "ferryCompany")
+CopyMatchesReading(ferryCompany.main, ferryCompany.readings[1], "the ferry copy follows the dated reading")
+Check(Contains(ferryCompany.main, "I flew to The Barrens.\n\n"
+    .. "I took the ferry to Stranglethorn Vale, with Mira Reed alongside me for part of the crossing."),
+    "company belongs to the ferry leg, even after an earlier flight: " .. ferryCompany.main)
 local interleaved = Fixtures.ActivityScene(root, T.mock, "gathering", "interleaved")
 Check(Contains(interleaved.main, "I picked Peacebloom at Red Rocks.\n\nI reached level 13.\n\nI picked Silverleaf at Red Rocks."),
     "a milestone between harvests keeps the diary in order: " .. interleaved.main)
@@ -172,6 +177,16 @@ Check(Contains(profession.main, "I’d reached the limit of 150 in First Aid and
 local independent = Fixtures.ActivityScene(root, T.mock, "profession", "independent")
 Check(Contains(independent.main, "My skill limit in First Aid rose from 150 to 225.") and not Contains(independent.main, "I’d reached"),
     "a limit change alone gives no credit for reaching a rank: " .. independent.main)
+local rare = Fixtures.ActivityScene(root, T.mock, "rare")
+CopyMatchesReading(rare.main, rare.readings[1], "the rare encounter copy follows the dated reading")
+Check(Contains(rare.main, "I brought down Ashfang at Red Rocks."),
+    "the rare encounter carries its own recorded place: " .. rare.main)
+local zoneRare = Fixtures.ActivityScene(root, T.mock, "rare", "zoneOnly")
+Check(Contains(zoneRare.main, "I brought down Ashfang in Mulgore."),
+    "an older record with only a map uses the zone: " .. zoneRare.main)
+local unplacedRare = Fixtures.ActivityScene(root, T.mock, "rare", "unknownPlace")
+Check(Contains(unplacedRare.main, "I brought down Ashfang."),
+    "an unplaced encounter does not borrow the nearest stop: " .. unplacedRare.main)
 
 T.Section("Partial quest progress is linked only when read during combat")
 local linked, late = Fixtures.PartialProgress(root, T.mock)

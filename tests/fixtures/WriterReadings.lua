@@ -143,6 +143,11 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                     mapID1 = separated and 1437 or 1413, mapID2 = 1434,
                     x1 = 0.5, y1 = 0.5, x2 = 0.5, y2 = 0.5, diaryRecordID = ns.NewJourneyID() },
             }
+            if variant == "ferryCompany" then
+                local traveller = "Player-4707-00000708"
+                ns.Characters.Observe(traveller, { first = "Mira", surname = "Reed", fullName = true })
+                ns.SharedTravel.Save(j, "boat", start + 120, { [traveller] = { firstAt = start + 84, lastAt = start + 105 } })
+            end
         else
             j.segments = separated and { Stop(0, 60), Stop(70, 145) } or { Stop(0, 145) }
             if activity == "gathering" then
@@ -189,6 +194,11 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                 end
                 ns.ProfessionCaps.RecordLimit(j, line, { name = name, rank = 150, max = 150 },
                     { name = name, rank = 150, max = 225 }, start + 80)
+            elseif activity == "rare" then
+                local recordedPlace = where
+                if variant == "unknownPlace" then recordedPlace = {}
+                elseif variant == "zoneOnly" then recordedPlace = { mapID = where.mapID } end
+                ns.Rares.Add(j, "Ashfang", 97801, "rare", start + 80, recordedPlace)
             elseif variant == "routine" then
                 j.segments[1].act = { combat = 45 }
             else
@@ -253,7 +263,7 @@ if here then
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
-    for _, activity in ipairs({ "travel", "gathering", "combat", "miningReturn", "craft", "fish", "wearTrade", "profession" }) do
+    for _, activity in ipairs({ "travel", "gathering", "combat", "miningReturn", "craft", "fish", "wearTrade", "profession", "rare" }) do
         results[#results + 1] = Fixtures.ActivityScene(root, mock, activity, nil, arg[1])
     end
     io.write("# Dated diary readings\n\n")

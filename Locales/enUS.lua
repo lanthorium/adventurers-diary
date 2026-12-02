@@ -3613,6 +3613,8 @@ ns.Locale.Add("enUS", {
     ["Recorded on %s."] = "Recorded on %s.",
     -- Features/Reputation/Text.lua
     ["My standing with %3$s rose from %1$s to %2$s."] = "My standing with %3$s rose from %1$s to %2$s.",
+    -- Features/Rares/Text.lua
+    ["I brought down %1$s %2$s.##zone"] = "I brought down %1$s %2$s.",
     ["My standing with %3$s fell from %1$s to %2$s."] = "My standing with %3$s fell from %1$s to %2$s.",
     ["I was now %1$s with %2$s."] = "I was now %1$s with %2$s.",
     ["My standing with %s changed."] = "My standing with %s changed.",
@@ -3712,10 +3714,14 @@ ns.Locale.Add("enUS", {
     ["For part of the flight, I had %s for company."] = "For part of the flight, I had %s for company.",
     ["I saw %s during the flight."] = "I saw %s during the flight.",
     ["{You} flew alongside %s"] = "{You} flew alongside %s",
+    ["I flew %1$s, with %2$s alongside me for part of the way.##zone"] = "I flew %1$s, with %2$s alongside me for part of the way.",
+    ["On the flight %1$s, I saw %2$s.##zone"] = "On the flight %1$s, I saw %2$s.",
     ["Company on the crossing"] = "Company on the crossing",
     ["I shared part of the ferry crossing with %s."] = "I shared part of the ferry crossing with %s.",
     ["I saw %s during the ferry crossing."] = "I saw %s during the ferry crossing.",
     ["{You} had %s for company on the crossing"] = "{You} had %s for company on the crossing",
+    ["I took the ferry %1$s, with %2$s alongside me for part of the crossing.##zone"] = "I took the ferry %1$s, with %2$s alongside me for part of the crossing.",
+    ["On the ferry %1$s, I saw %2$s.##zone"] = "On the ferry %1$s, I saw %2$s.",
     ["I followed %s for a stretch."] = "I followed %s for a stretch.",
     ["On the road together"] = "On the road together",
     ["{You} followed %s for a stretch"] = "{You} followed %s for a stretch",

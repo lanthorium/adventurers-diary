@@ -4,8 +4,12 @@ local L, Fmt = ns.L, ns.Fmt
 
 local WORDS = {
     flight = { title = L["Company on the flight"], prose = L["For part of the flight, I had %s for company."],
+        onTrip = L["I flew %1$s, with %2$s alongside me for part of the way.##zone"],
+        onTripSightings = L["On the flight %1$s, I saw %2$s.##zone"],
         sightings = L["I saw %s during the flight."], ledger = L["{You} flew alongside %s"] },
     boat = { title = L["Company on the crossing"], prose = L["I shared part of the ferry crossing with %s."],
+        onTrip = L["I took the ferry %1$s, with %2$s alongside me for part of the crossing.##zone"],
+        onTripSightings = L["On the ferry %1$s, I saw %2$s.##zone"],
         sightings = L["I saw %s during the ferry crossing."], ledger = L["{You} had %s for company on the crossing"] },
     follow = { title = L["On the road together"], prose = L["I followed %s for a stretch."],
         ledger = L["{You} followed %s for a stretch"], scope = "observed-autofollow" },
@@ -23,15 +27,50 @@ local function CommonStretch(records)
     return from < to
 end
 
-local function Passage(kind, names, records, at)
+local function Passage(kind, names, records, at, destination)
     local copy = WORDS[kind]
-    local template = copy.sightings and #records > 1 and not CommonStretch(records) and copy.sightings or copy.prose
-    local words = Fmt(template, Text.List(names))
+    local sightings = copy.sightings and #records > 1 and not CommonStretch(records)
+    local people = Text.List(names)
+    local words = destination and Fmt(sightings and copy.onTripSightings or copy.onTrip, destination, people)
+        or Fmt(sightings and copy.sightings or copy.prose, people)
     local sources = {}
     for _, record in ipairs(records) do sources[#sources + 1] = { record = record, fields = FIELDS } end
     local claim = Text.Narrative.Claim("social.travelled-together", copy.scope or "observed-travel-overlap", at, words, sources,
         { activity = kind })
     return words, claim
+end
+
+local function FitsTrip(group, trip)
+    if trip.kind ~= group.kind or trip.to ~= group.at or type(trip.from) ~= "number" then return false end
+    for _, record in ipairs(group.records) do
+        if record.kind ~= group.kind or record.t ~= group.at or type(record.seenFrom) ~= "number"
+            or type(record.seenTo) ~= "number" or record.seenFrom < trip.from
+            or record.seenFrom >= record.seenTo or record.seenTo > trip.to then return false end
+    end
+    return true
+end
+
+local function JoinTrip(entry, group, story)
+    local trips = group.kind == "flight" and entry.flights or group.kind == "boat" and entry.boats
+    local match
+    for _, trip in ipairs(trips or {}) do
+        if FitsTrip(group, trip) then
+            if match then return end
+            match = trip
+        end
+    end
+    if not match then return end
+
+    story.followsTransport = match
+    story.follow = function(previous)
+        local trip = previous.transport
+        if not (trip and trip.record == match and trip.destination) or story.manuallyChosen or previous.manuallyChosen then return end
+        local words, company = Passage(group.kind, group.names, group.records, group.at, trip.destination)
+        local route, unit = previous.claims[1], {}
+        company.unit = unit
+        local travel = Text.Narrative.Claim(route.predicate, route.form, route.at, words, route.sources, route.arguments, unit)
+        return words, "", nil, nil, { travel, company }
+    end
 end
 
 local function Groups(entry)
@@ -95,9 +134,11 @@ Text.RegisterLines(Travel.row, { at = 71.6,
     episodes = function(entry, _, add)
         for _, group in ipairs(Groups(entry)) do
             local line, claim = Passage(group.kind, group.names, group.records, group.at)
-            add(Text.Story({ id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
+            local story = { id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
                 at = group.at, priority = 76, records = group.records,
-                person = #group.people == 1 and group.people[1] or nil, people = group.people, actors = group.actors }))
+                person = #group.people == 1 and group.people[1] or nil, people = group.people, actors = group.actors }
+            JoinTrip(entry, group, story)
+            add(Text.Story(story))
         end
     end,
 })

@@ -803,10 +803,15 @@ function Narrative.Compose(beats, owner, context, journey)
             end
         end
         if #group == 1 and not opening and line == beat.text then
-            local continuation, evidence = ContinueActivity(beat, beats[i], owner, journey)
+            -- Let a leg carry its own company before it is folded into a transfer.
+            local after = beats[i + 1]
+            local company = next and next.transport and after and after.followsTransport == next.transport.record
+                and not Protected(after, owner)
+            local continuation, evidence
+            if not company then continuation, evidence = ContinueActivity(beat, next, owner, journey) end
             if continuation then
                 line, claims = continuation, evidence
-                group[2], i = beats[i], i + 1
+                group[2], i = next, i + 1
             end
         end
         if #group < MAX_GROUP then

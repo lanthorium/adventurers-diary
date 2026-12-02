@@ -30,7 +30,8 @@ local Journey = ns.Journey
 Journey.RegisterList("ownRares", { cap = 200 })
 
 function Rares.Add(j, name, npcID, kind, at, where)
-    return Journey.Append(j, "ownRares", { name = name, npcID = npcID, kind = kind, t = at }, where)
+    return Journey.Append(j, "ownRares", { name = name, npcID = npcID, kind = kind, t = at,
+        subZone = where and where.subZone, zone = where and where.zone }, where)
 end
 
 ns.JourneyRecap.RegisterMoment("own-rare", { order = 73, list = "ownRares", readingOnly = true,

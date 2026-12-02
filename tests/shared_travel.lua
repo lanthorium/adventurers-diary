@@ -140,15 +140,27 @@ do
     local page = ns.UI.JourneyPage()
     assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
     local words = mock.popups[#mock.popups].EditBox.text
-    Check(words:find("For part of the flight, I had Alda Reed for company.", 1, true), "Copy records the company without guessing its duration")
+    Check(words:find("I flew to Wetlands, with Alda Reed alongside me for part of the way.", 1, true),
+        "Copy records the company without guessing its duration: " .. words)
 end
 Check(Diary.OpenOutingAt(first.t), "open the dated flight with several companions")
 local page = ns.UI.JourneyPage()
 assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
 local words = mock.popups[#mock.popups].EditBox.text
-local shared = "For part of the flight, I had Alda Reed and Mira Walker for company."
+local shared = "I flew to Wetlands, with Alda Reed and Mira Walker alongside me for part of the way."
 local _, lineEnd = words:find(shared, 1, true)
-Check(lineEnd and not words:find(shared, lineEnd + 1, true), "Copy tells the shared flight once")
+Check(lineEnd and not words:find(shared, lineEnd + 1, true), "Copy tells the shared flight once: " .. words)
+local flightNote = { ref = "shared_travel:" .. first.diaryRecordID, at = first.t }
+Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, flightNote, "I was glad of the company."),
+    "an authored note can anchor to the company on that flight")
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(first.t), "open the annotated flight")
+page = ns.UI.JourneyPage()
+assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+words = mock.popups[#mock.popups].EditBox.text
+Check(words:find("For part of the flight, I had Alda Reed and Mira Walker for company.\n\nYour note\nI was glad of the company.", 1, true)
+    and not words:find(shared, 1, true), "the company stays separately readable with its note: " .. words)
+ns.JournalMemories.SetEncounterNote(ns.ownGUID, flightNote, "")
 
 Section("turning off route capture drops uncommitted companionship")
 At(1444, .310, .395, 0)
@@ -252,5 +264,18 @@ Check(Diary.OpenOutingAt(early.t), "the separate sightings have a dated outing")
 page = ns.UI.JourneyPage()
 assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
 words = mock.popups[#mock.popups].EditBox.text
-Check(words:find("I saw Alda Reed and Mira Walker during the flight.", 1, true),
+Check(words:find("On the flight to Wetlands, I saw Alda Reed and Mira Walker.", 1, true),
     "Copy records both sightings without putting the companions together: " .. words)
+
+local outside = early.seenFrom < late.seenFrom and early or late
+local seenFrom = outside.seenFrom
+outside.seenFrom = flight.seenFrom
+Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(early.t), "open the flight whose company lacks a matching interval")
+page = ns.UI.JourneyPage()
+assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+words = mock.popups[#mock.popups].EditBox.text
+Check(words:find("I flew to Wetlands.\n\nI saw Alda Reed and Mira Walker during the flight.", 1, true),
+    "an observation outside that flight cannot borrow its destination: " .. words)
+outside.seenFrom = seenFrom

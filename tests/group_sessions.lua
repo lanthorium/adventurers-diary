@@ -73,15 +73,18 @@ mock.fire("PARTY_KILL", GUID, ownRare)
 mock.fire("PARTY_KILL", SELF.guid, otherRare)
 mock.fire("PARTY_KILL", SELF.guid, mock.secret(ownRare))
 Eq(#ns.Journey.List(j, "ownRares"), 0, "unknown credit, a recycled token and a restricted victim are insufficient")
+local formerSubZone = mock.subZone
+mock.subZone = "Red Rocks"
 mock.fire("PARTY_KILL", SELF.guid, ownRare)
 mock.fire("PARTY_KILL", SELF.guid, ownRare)
+mock.subZone = formerSubZone
 local ownRares = ns.Journey.List(j, "ownRares")
 Eq(#ownRares, 1, "a duplicate event does not create another kill")
 Eq(ownRares[1].name, "Mazzranache", "the matched corpse gives the named rare")
 local context = ns.JourneyRecap.Context(SELF.guid, mock.now + 1)
 local entry = ns.JourneyRecap.Gather(j, mock.now, mock.now + 1, context)
-Check(table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " "):find("I brought down Mazzranache.", 1, true),
-    "the exact kill is readable in Your Diary")
+Check(table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " "):find("I brought down Mazzranache at Red Rocks.", 1, true),
+    "the exact kill and its captured place are readable in Your Diary")
 mock.SetUnit("target", nil)
 
 --------------------------------------------------------------------------
