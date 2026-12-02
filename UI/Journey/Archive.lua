@@ -213,10 +213,17 @@ local function BuildCell(archive)
     local selection = CreateFrame("Frame", nil, cell)
     selection:SetPoint("TOPLEFT", 2, -2)
     selection:SetPoint("BOTTOMRIGHT", -2, 2)
-    Style.Hairline(selection, "BORDER", nil, 0.66)
-    cell.date = Label(cell, DAY_FONT); cell.date:SetPoint("TOPLEFT", 7, -5)
-    cell.todayMark = InkLine(cell, "ARTWORK", RUBRIC, 0.88)
-    cell.todayMark:SetSize(2, 13)
+    Style.Hairline(selection, "BORDER", nil, 0.95)
+    for _, edge in ipairs({ "TOP", "BOTTOM" }) do
+        local trim = InkLine(selection, "ARTWORK", IVORY, 0.93)
+        local inset = edge == "TOP" and -1 or 1
+        trim:SetPoint(edge .. "LEFT", 1, inset)
+        trim:SetPoint(edge .. "RIGHT", -1, inset)
+        trim:SetHeight(1)
+    end
+    cell.date = Label(cell, DAY_FONT); cell.date:SetPoint("TOPLEFT", 9, -5)
+    cell.todayMark = InkLine(cell, "ARTWORK", RUBRIC, 1)
+    cell.todayMark:SetSize(3, 15)
     cell.todayMark:SetPoint("TOPLEFT", 4, -7)
     cell.count = Label(cell, FONT.small, "RIGHT"); cell.count:SetPoint("TOPRIGHT", -7, -8)
     cell.place = Label(cell, PLACE_FONT, "CENTER"); cell.place:SetPoint("BOTTOM", 0, 6)
@@ -242,10 +249,10 @@ local function BuildCell(archive)
     end)
     function cell:Paint()
         local available = self.archiveKey ~= nil
-        self.date:SetTextColor(unpack(available and INK or FADED))
+        self.date:SetTextColor(unpack(self.isToday and RUBRIC or available and INK or FADED))
         self.count:SetTextColor(unpack(self.current and RUBRIC or BRASS_EDGE))
         self.place:SetTextColor(unpack(INK))
-        local alpha = self.current and 0.26 or available and (self.over and 0.18 or 0.07) or 0
+        local alpha = self.current and 0.53 or available and (self.over and 0.18 or 0.07) or 0
         self.tint:SetColorTexture(BRASS[1], BRASS[2], BRASS[3], alpha)
         selection:SetShown(self.current == true)
     end
