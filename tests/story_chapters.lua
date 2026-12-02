@@ -369,6 +369,28 @@ Check(previous.day == individual.day and previous.estimateLow == 4 and previous.
     "the preceding calculated level has its own stage on the same later date")
 local label = estimatedPage.items[estimatedPage.rubrics[estimatedPage.open]].title
 Check(label:lower():find("estimated level 5", 1, true), "the single-level rubric still says estimated")
+
+T.Section("a full Level ledger leaves space for the chapter turns")
+for level = 13, 36 do
+    ns.Journey.Level(journey, level, later + (level - 12) * 60, { mapID = 1412 })
+end
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(start + 60), "the estimated chapter remains reachable after more recorded levels")
+if estimatedPage.daily then Diary.ToggleOrder() end
+Check(not estimatedPage.daily and estimatedPage.turnRule:IsShown(), "the Level ledger has a visible chapter footer")
+local ledger = estimatedPage.entries
+local function TopInset(frame)
+    local args = frame.recorded.points[1].args
+    return -(args[4] or args[2])
+end
+ledger:Reveal(#estimatedPage.items)
+Check(ledger.bar:IsShown() and not ledger.smooth, "the fixture fills a row-scrolled ledger")
+local ruleTop = TopInset(estimatedPage.turnRule)
+Check(TopInset(ledger) + ledger:GetHeight() < ruleTop, "the ledger viewport clears the footer rule")
+local lastRow = ledger:RowOf(#estimatedPage.items)
+Check(lastRow and TopInset(ledger) + TopInset(lastRow) + lastRow:GetHeight() < ruleTop,
+    "the final level stays fully visible above the footer when scrolled into view")
+
 ns.WipeData()
 Check(not Diary.OutingAt(start + 60), "a full diary reset does not bring in erased history again")
 Check(not ns.db.chronicleArchive and not Diary.OutingAt(early), "a full diary reset also removes the archive")

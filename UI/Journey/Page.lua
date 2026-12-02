@@ -563,7 +563,6 @@ local function LayoutHeader(page)
     end
     page.entriesHeight = BOOK_H - listTop - HEAD.bottom
     page.entries:SetPoint("TOPLEFT", LEFT_X, -listTop)
-    page.entries:SetNumRows(math.floor(page.entriesHeight / ENTRY.unit))
     return true
 end
 
@@ -668,6 +667,7 @@ local function SyncReadingControls(page, items)
         button:SetPoint("TOPLEFT", page.parent, "TOPLEFT", x, -top)
     end
     local viewport = page.entriesHeight - extra
+    page.entries:SetNumRows(math.floor(viewport / ENTRY.unit))
     local smooth = daily and viewport or nil
     if not smooth then
         local rowRoom = page.entries.numRows * ENTRY.unit
@@ -878,7 +878,6 @@ local function BuildPage(parent, panel)
     page.entriesHeight = listH
     page.entries = ns.UI.Journal.List(parent, ENTRY.unit, ENTRY.rows, BuildEntryRow, UpdateEntryRow,
         LEFT_W, "TOPLEFT", LEFT_X, -HEAD.list)
-    page.entries:SetNumRows(math.floor(listH / ENTRY.unit))
 
     -- A short ink rule separates the page turns from the scrolling story.
     local ink = Style.RUBRIC
