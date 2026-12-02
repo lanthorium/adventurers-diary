@@ -61,6 +61,16 @@ Check(tip[1] == "Killed 37" .. NB .. "Defias Rogue Wizards"
 _, tip = ns.Hunts.CardTip(HORNS, now, 2.2)
 for _, line in ipairs(tip) do Check(not line:find("^Usually"), "the rates' card says the usual") end
 
+Section("one counted creature does not identify the exact source of a lucky find")
+do
+    local find = { kills = 1, need = 1, expected = 10, name = "Sharptalon", item = "Sharptalon's Claw", t = now }
+    local outing = { kind = "day", at = now, from = now, to = now + 1, fortunes = { find },
+        stops = {}, people = {}, fights = {} }
+    local story = ns.UI.JourneyText.OutingStory(outing, now)
+    Eq(story.lines[1], "I collected Sharptalon's Claw. My tally showed one Sharptalon had fallen.",
+        "the story preserves the find and the observed tally")
+end
+
 Section("mixed hunts lead with the find and keep the tally in Details")
 do
     local outing = { kind = "day", at = HORNS.t, from = HORNS.t, to = HORNS.t + 1, hunts = { HORNS },

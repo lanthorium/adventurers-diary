@@ -241,11 +241,11 @@ do
     Eq(arrived.lines[1], "I flew to Stormwind City.", "the travel sentence establishes the destination")
     Eq(#resumed.lines, 0, "a later generic stop, unknown rest area and roster sample don't reintroduce the scene")
     local details = table.concat(resumed.details, " ")
-    Check(details:find("I logged in at a rest area.", 1, true), "the rest observation remains in Details")
+    Check(details:find("I started again somewhere I could rest.", 1, true), "the rest observation remains in Details")
     Check(details:find("I was in a group with Bram Redfen.", 1, true), "the roster sample remains in Details")
     late.restedLogins[1].zone = "The Barrens"
     _, resumed = ReadPhase()
-    Check(table.concat(resumed.lines, " "):find("The Barrens when I logged in", 1, true),
+    Check(table.concat(resumed.lines, " "):find("I started again in The Barrens.", 1, true),
         "a recorded login elsewhere tells its own location")
     late.restedLogins[1].zone = nil
     join.row.context.observed = true

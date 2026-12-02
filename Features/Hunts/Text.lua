@@ -432,7 +432,8 @@ local function JournalHunt(hunt, lucky)
     end
     if not title and lucky and hunt.kills == 1 and hunt.need == 1
         and hunt.name and hunt.name ~= "" and not mixed then
-        return Fmt(L["I got %1$s from the first %2$s."], hunt.item or L["a drop"], hunt.name)
+        local item = hunt.item and hunt.item ~= "" and Text.Written(hunt.item) or L["a drop"]
+        return Fmt(L["I collected %1$s. My tally showed one %2$s had fallen."], item, Text.Written(hunt.name))
     end
     local result = title and Fmt(L["I collected %1$s for %2$s."], items, Quoted(title))
         or Fmt(L["I collected %s."], items)

@@ -686,13 +686,18 @@ local function PassagePlace(mapID, name, role)
     return zone and ns.ZoneIn(mapID, zone, role == "at" and "in" or role)
 end
 
-local function RestedLogin(record)
-    local zone = record.zone or MapName(record.mapID)
+local function RestedLogin(record, entry, journey)
+    local sitting = journey and ns.Sittings.At(journey, record.t)
+    local origin = sitting and sitting.from or entry.outingFrom or entry.from
+    local opening = record.t == origin
+    local zone = record.zone and record.zone ~= "" and record.zone or MapName(record.mapID)
     local name = record.subZone
-    local where = name and name ~= "" and name ~= zone and ns.ZoneIn(nil, Text.Written(name), "in")
-        or zone and ns.ZoneIn(record.mapID, Text.Written(zone))
-    local line = where and Fmt(L["I was %s when I logged in.##zone"], where)
-        or L["I logged in at a rest area."]
+    local words = opening and L["I began %s.##zone"] or L["I started again %s.##zone"]
+    local english = words == "I began %s." or words == "I started again %s."
+    local where = name and name ~= "" and name ~= zone and ns.ZoneIn(nil, Text.Written(name), "in", english)
+        or zone and ns.ZoneIn(record.mapID, Text.Written(zone), "in", english)
+    local line = where and Fmt(words, where) or (opening and L["I began somewhere I could rest."]
+        or L["I started again somewhere I could rest."])
     local claim = Narrative.Claim("route.rested-login", "recorded-resting-at-login", record.t, line,
         { { record = record, fields = { "t", "mapID", "zone", "subZone" } } })
     return line, { claim }
@@ -736,7 +741,7 @@ function Text.DayPassage(e, now, index)
             end
         end
         local login = e.restedLogins and e.restedLogins[1]
-        if login then return (RestedLogin(login)) end
+        if login then return (RestedLogin(login, e, ns.Journey.For(e.me or ns.ownGUID))) end
         if not passage.mapID then return People(e) or Fights(e, index) end
     end
     local place = passage.name and Text.Written(passage.name) or MapName(passage.mapID)
@@ -1603,7 +1608,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     if not hiddenAccount then
         local landing = transportArrival or priorArrival
         for _, login in ipairs(rest.restedLogins or {}) do
-            local line, claims = RestedLogin(login)
+            local line, claims = RestedLogin(login, e, journey)
             if landing and landing.transport and login.t >= landing.t and UninterruptedArrival(rest, landing, login.t)
                 and (not login.mapID or login.mapID == landing.mapID)
                 and (not login.zone or login.zone == "" or login.zone == landing.name)

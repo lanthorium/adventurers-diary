@@ -664,7 +664,7 @@ ns.JourneyCapture.SetEnabled(false)
 mock.resting = true
 mock.fire("PLAYER_ENTERING_WORLD", true, false)
 Eq(#ns.Journey.List(trip, "restedLogins"), 1, "route capture respects the off setting")
-Eq(CopyBody(login), "I was in Darkshire when I logged in.",
+Eq(CopyBody(login), "I began in Darkshire.",
     "logging in and leaving before the first route tick can still be read")
 
 local arrived = login + 150
@@ -683,12 +683,20 @@ local handIn = ns.Journey.Append(trip, "questEpisodes", { t = arrived + 25, ques
 mock.now = login + 420
 ns.Journey.Touch()
 local account = CopyBody(login)
-Check(account:find("I was in Darkshire when I logged in.", 1, true),
+Check(account:find("I began in Darkshire.", 1, true),
     "the rested place appears in native Copy: " .. account)
 Check(account:find("I reached Westfall. I handed in “Supplies for the Watch” to Captain Reed at Sentinel Hill.", 1, true),
     "the main reading joins the arrival to the recorded activity: " .. account)
 Check(not account:find("Elwynn Forest", 1, true),
     "an intervening crossing stays out of the main reading: " .. account)
+ns.Journey.Append(trip, "restedLogins", { t = arrived + 60, zone = "Westfall", subZone = "Moonbrook" }, westfall)
+local resumed = CopyBody(login)
+local openingAt = resumed:find("I began in Darkshire.", 1, true)
+local handInAt = resumed:find("I handed in “Supplies for the Watch”", 1, true)
+local resumeAt = resumed:find("I started again in Moonbrook.", 1, true)
+Check(openingAt and handInAt and resumeAt and openingAt < handInAt and handInAt < resumeAt,
+    "a restart after the hand-in reads as a later moment, even in the same outing: " .. resumed)
+table.remove(trip.restedLogins)
 handIn.subZone = "Moonbrook"
 ns.Journey.Touch()
 account = CopyBody(login)
