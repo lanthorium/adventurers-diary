@@ -11,6 +11,7 @@ local Capital, List, MapName = Text.Capital, Text.List, Text.MapName
 local L, Fmt = ns.L, ns.Fmt
 local BENEFIT_REPEAT_WINDOW = 3 * 60
 local SITE_KEY = "campsite"
+local SITE_SETUP_WINDOW = 90
 
 -- The margin's slip for a campfire on a plate (Slip.lua): the user's own
 -- words (14 Oct), exactly, lower case and all, however many fires the
@@ -45,6 +46,12 @@ end, episodes = Text.RecordEpisodes("campfires", 12, function(fire, entry)
         automatic = entry.kind == "day", interlude = true, claims = { RestClaim(fire, words) } }
 end) })
 
+local function SiteClaim(record, words, unit)
+    return Text.Narrative.Claim("campsite." .. record.kind, record.kind, record.t, words, {
+        { record = record, fields = { "t", "kind", "spellID", "name", "mapID", "subZone", "zone" } },
+    }, nil, unit)
+end
+
 local function SiteMoment(record)
     local name = Text.Written(record.name)
     if name == "" then return end
@@ -52,17 +59,14 @@ local function SiteMoment(record)
     if record.kind == "built" then
         words = L["I set up a campfire."]
     elseif record.kind == "contributed" then
-        words = Fmt(L["I set out my %s at camp."], name)
+        local place = Text.Narrative.Place(record)
+        words = place and Fmt(L["I set out my %1$s %2$s.##zone"], name, place) or Fmt(L["I set out my %s."], name)
     elseif record.kind == "benefited" then
         words = Fmt(L["I gained %s at camp."], name)
     else
         return
     end
-    return { text = words, title = (record.kind == "built" and L["A campfire"] or name), claims = {
-        Text.Narrative.Claim("campsite." .. record.kind, record.kind, record.t, words, {
-            { record = record, fields = { "t", "kind", "spellID", "name", "mapID" } },
-        }),
-    } }
+    return { text = words, title = (record.kind == "built" and L["A campfire"] or name), claims = { SiteClaim(record, words) } }
 end
 
 local function SiteEpisodes(entry, journey, add)
@@ -72,6 +76,19 @@ local function SiteEpisodes(entry, journey, add)
         if not beat then return end
         if record.kind == "built" then
             featured = {}
+        elseif record.kind == "contributed" then
+            beat.follow = function(previous)
+                local built = previous.kind == SITE_KEY and previous.records[1]
+                if not built or built.kind ~= "built" or built.t >= record.t or record.t - built.t > SITE_SETUP_WINDOW
+                    or previous.manuallyChosen or beat.manuallyChosen
+                    or not Text.Narrative.RecordedStop(journey, built, built.t, record, record.t)
+                    or #ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, built.t, record.t + 1) > 0 then return end
+                local place = Text.Narrative.Place(record)
+                if not place then return end
+                local words = Capital(Fmt(L["%1$s, I set up a campfire and brought out my %2$s.##zone"], place, beat.title))
+                local unit = {}
+                return words, "", nil, nil, { SiteClaim(built, words, unit), SiteClaim(record, words, unit) }
+            end
         elseif record.kind == "benefited" and record.spellID and record.mapID and record.x and record.y then
             local earlier = featured[record.spellID]
             -- Keep the exact repeat available in Details. A new fire, a

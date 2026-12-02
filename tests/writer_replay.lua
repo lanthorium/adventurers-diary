@@ -199,6 +199,26 @@ local unplacedRare = Fixtures.ActivityScene(root, T.mock, "rare", "unknownPlace"
 Check(Contains(unplacedRare.main, "I brought down Ashfang."),
     "an unplaced encounter does not borrow the nearest stop: " .. unplacedRare.main)
 
+T.Section("Camp setup and small favours stay with their recorded stop")
+local campsite = Fixtures.ActivityScene(root, T.mock, "campsite")
+CopyMatchesReading(campsite.main, campsite.readings[1], "campsite Copy follows the dated reading")
+Check(Contains(campsite.main, "At Red Rocks, I set up a campfire and brought out my Camp Chair."),
+    "setup and contribution read as one campsite scene: " .. campsite.main)
+local interruptedCamp = Fixtures.ActivityScene(root, T.mock, "campsite", "interleaved")
+Check(Contains(interruptedCamp.main, "I set up a campfire.\n\nI reached level 13.\n\nI set out my Camp Chair at Red Rocks."),
+    "the intervening milestone keeps the two campsite actions in order: " .. interruptedCamp.main)
+
+local favors = Fixtures.ActivityScene(root, T.mock, "favor")
+CopyMatchesReading(favors.main, favors.readings[1], "small favours Copy follows the dated reading")
+Check(Contains(favors.main, "I gave Mira Reed and Alder Moss Unending Breath."),
+    "one sentence names both confirmed recipients: " .. favors.main)
+local separateFavors = Fixtures.ActivityScene(root, T.mock, "favor", "separate")
+Check(Contains(separateFavors.main, "I gave Mira Reed Unending Breath.\n\nI gave Alder Moss Unending Breath."),
+    "a break in the recorded stop keeps the two casts distinct: " .. separateFavors.main)
+local notedFavors = Fixtures.ActivityScene(root, T.mock, "favor", "note")
+Check(Contains(notedFavors.main, "I gave Mira Reed Unending Breath.\n\nYour note\nI stopped to fix my boot.\n\nI gave Alder Moss Unending Breath."),
+    "a note between the casts keeps its place: " .. notedFavors.main)
+
 T.Section("Partial quest progress is linked only when read during combat")
 local linked, late = Fixtures.PartialProgress(root, T.mock)
 for _, result in ipairs({ linked, late }) do

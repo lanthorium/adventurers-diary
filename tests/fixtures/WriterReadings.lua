@@ -203,6 +203,21 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                 if variant == "unknownPlace" then recordedPlace = {}
                 elseif variant == "zoneOnly" then recordedPlace = { mapID = where.mapID } end
                 ns.Rares.Add(j, "Ashfang", 97801, "rare", start + 80, recordedPlace)
+            elseif activity == "campsite" then
+                mock.now = start + 40
+                ns.Campfire.RecordSiteMoment(j, "built", 1307227, "Basic Campfire", where)
+                mock.now = start + 80
+                ns.Campfire.RecordSiteMoment(j, "contributed", 1307229, "Camp Chair", where)
+            elseif activity == "favor" then
+                local people = {
+                    { guid = "Player-4707-00000708", first = "Mira", surname = "Reed" },
+                    { guid = "Player-4707-00000709", first = "Alder", surname = "Moss" },
+                }
+                for i, person in ipairs(people) do
+                    ns.Characters.Observe(person.guid, person)
+                    mock.now = start + i * 40
+                    ns.SmallFavors.Save(j, person.guid, 5697, "Unending Breath", where)
+                end
             elseif variant == "routine" then
                 j.segments[1].act = { combat = 45 }
             else
@@ -267,7 +282,9 @@ if here then
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
-    for _, activity in ipairs({ "travel", "gathering", "combat", "miningReturn", "craft", "fish", "wearTrade", "profession", "rare" }) do
+    local activities = { "travel", "gathering", "combat", "miningReturn", "craft", "fish", "wearTrade", "profession",
+        "rare", "campsite", "favor" }
+    for _, activity in ipairs(activities) do
         results[#results + 1] = Fixtures.ActivityScene(root, mock, activity, nil, arg[1])
     end
     io.write("# Dated diary readings\n\n")

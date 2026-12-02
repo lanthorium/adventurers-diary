@@ -115,7 +115,7 @@ local outing = ns.JourneyRecap.Gather(j, start, mock.now + 1, ns.JourneyRecap.Co
 local result = Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, j))
 local words = table.concat(result.lines, " ")
 Check(words:find("I set up a campfire", 1, true), "the successful fire reaches the outing story")
-Check(words:find("I set out my Camp Chair at camp.", 1, true), "the successful contribution reaches the outing story")
+Check(words:find("I set out my Camp Chair at Bloodhoof Village.", 1, true), "the successful contribution names its recorded place")
 local gain = "I gained Boosted Intellect at camp%."
 Eq(select(2, words:gsub(gain, "")), 1, "the main account mentions a repeated benefit at the same stop once")
 local repeated = false
