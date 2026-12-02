@@ -153,8 +153,8 @@ Check(lines[3]:find(", level 6$"), "the tally's when: " .. tostring(lines[3]))
 -- (the two kinds' `run`, "combat"); past two, counted.
 Eq(Close.Lines({ closeCalls = { STRIDER } }), "A close call with a Plainstrider at 6%" .. NB .. "health.",
     "the close calls' prose")
-Eq(ns.Hunts.Lines({ hunts = { MEAT } }), "I collected 7" .. NB .. "Plainstrider Meat for “Break Sharptusk!”. It took 31"
-    .. NB .. "Plainstriders.", "the hunt's prose names the goal")
+Eq(ns.Hunts.Lines({ hunts = { MEAT } }), "I collected 7" .. NB .. "Plainstrider Meat for “Break Sharptusk!”. By then, 31"
+    .. NB .. "Plainstriders had fallen.", "the hunt's prose names the goal and keeps collective kills unattributed")
 Eq(Close.Lines({ closeCalls = { STRIDER, STRIDER, STRIDER, STRIDER } }):match("And .-%.$"),
     "And two more close calls.", "close calls past two are counted")
 Check(Close.Lines({ closeCalls = {} }) == nil and ns.Hunts.Lines({ hunts = {} }) == nil,
@@ -276,7 +276,7 @@ end
 Check(Any(said, "I survived the fight against a Plainstrider%."),
     "the prose leads with surviving the fight: " .. table.concat(said, " / "))
 Check(not Any(said, "6%%"), "the health reading belongs in Details and on the card")
-Check(Any(said, "I collected 7" .. NB .. "Plainstrider Meat for") and Any(said, "It took 31" .. NB .. "Plainstriders%."),
+Check(Any(said, "I collected 7" .. NB .. "Plainstrider Meat for") and Any(said, "By then, 31" .. NB .. "Plainstriders had fallen%."),
     "the prose has no hunt with its goal: " .. table.concat(said, " / "))
 
 -- No killer here: the creature that nearly got you has the card, cut in

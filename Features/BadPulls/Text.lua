@@ -137,26 +137,18 @@ local function ConditionLines(rec)
     return lines, detail
 end
 
-local function PursuitWords(pursuit, conditions, escaped)
-    local name = Text.KillerName(pursuit)
-    local seconds = pursuit.seconds
-    local duration
+local function PursuitDuration(seconds)
     if seconds >= 60 then
         local minutes = math.floor(seconds / 60 + 0.5)
-        duration = ns.Plural(minutes, L["about a minute|about %s minutes##plural"], Text.RunSaid(minutes))
-    else
-        duration = ns.Plural(seconds, L["%s second|%s seconds##plural"], Text.RunSaid(seconds))
+        return ns.Plural(minutes, L["about a minute|about %s minutes##plural"], Text.RunSaid(minutes))
     end
-    local line
-    if name then
-        local words = pursuit.interrupted and L["I was on the move for %1$s with %2$s after me."]
-            or L["I kept moving for %1$s with %2$s after me."]
-        line = Fmt(words, duration, Text.Written(name))
-    else
-        local words = pursuit.interrupted and L["I was on the move for %s with a creature after me."]
-            or L["I kept moving for %s with a creature after me."]
-        line = Fmt(words, duration)
-    end
+    return ns.Plural(seconds, L["%s second|%s seconds##plural"], Text.RunSaid(seconds))
+end
+
+local function PursuitWords(pursuit, conditions, escaped)
+    local name = Text.KillerName(pursuit)
+    local line = name and Text.Capital(Fmt(L["%s was after me."], Text.Written(name)))
+        or L["A creature was after me."]
     if pursuit.foes >= 3 then
         line = line .. " " .. ns.Plural(pursuit.foes,
             L["At one point, %s creature was after me.|At one point, %s creatures were after me.##plural"],
@@ -207,6 +199,9 @@ function BadPulls.Parts(rec, entry, exactDeath)
     sources = sources or {}
     local pursuit = rec.pursuit
     local chase = pursuit and rec.outcome == "died" and PursuitWords(pursuit, conditions)
+    if pursuit and (chase or rec.outcome == "escaped") then
+        sources[#sources + 1] = Fmt(L["I was on the move for %s."], PursuitDuration(pursuit.seconds))
+    end
     local callPct = rec.outcome == "escaped" and related and ns.CloseCalls.HealthPct(related)
     if pursuit and pursuit.pct and callPct ~= pursuit.pct then
         sources[#sources + 1] = Fmt(L["I was down to %s while I was still moving."], Text.Health(pursuit))

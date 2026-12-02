@@ -150,6 +150,11 @@ local newRecipe = Fixtures.ActivityScene(root, T.mock, "craft")
 CopyMatchesReading(newRecipe.main, newRecipe.readings[1], "the first craft copy follows the dated reading")
 Check(Contains(newRecipe.main, "I made 3 × Linen Bandage from my new recipe."),
     "the diary leads with what was made and keeps the amount: " .. newRecipe.main)
+local firstCatch = Fixtures.ActivityScene(root, T.mock, "fish")
+CopyMatchesReading(firstCatch.main, firstCatch.readings[1], "the fishing copy follows the dated reading")
+Check(Contains(firstCatch.main, "I caught my first recorded Raw Longjaw Mud Snapper at Red Rocks."),
+    "the catch locates the fishing without repeating the visit: " .. firstCatch.main)
+Check(not Contains(firstCatch.main, "I fished at Red Rocks."), "the later catch at the same stop needs no second lead")
 
 T.Section("Partial quest progress is linked only when read during combat")
 local linked, late = Fixtures.PartialProgress(root, T.mock)

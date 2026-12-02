@@ -161,6 +161,12 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                     skill = "mining", outcome = "gathered", site = 1, subject = "Copper Vein", subZone = where.subZone,
                     recovery = { started = start + 20, t = start + 30, sameVein = true, returned = true, retreat = true },
                     yield = { { itemID = 2770, name = "Copper Ore", count = 1 } } }, where)
+            elseif activity == "fish" then
+                for i = 1, 2 do
+                    ns.Journey.Append(j, "workmanship", { t = start + i * 40, kind = "fish", first = i == 1 or nil,
+                        name = "Raw Longjaw Mud Snapper", itemID = 6289, quantity = 1, quality = 1,
+                        subZone = where.subZone }, where)
+                end
             elseif activity == "craft" then
                 ns.Journey.Append(j, "workmanship", { t = start + 20, kind = "learn", recipeID = 3275,
                     recipeName = "Linen Bandage", subZone = where.subZone }, where)
@@ -230,7 +236,7 @@ if here then
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
-    for _, activity in ipairs({ "travel", "gathering", "combat", "miningReturn", "craft" }) do
+    for _, activity in ipairs({ "travel", "gathering", "combat", "miningReturn", "craft", "fish" }) do
         results[#results + 1] = Fixtures.ActivityScene(root, mock, activity, nil, arg[1])
     end
     io.write("# Dated diary readings\n\n")

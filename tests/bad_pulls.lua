@@ -394,12 +394,18 @@ local function PursuitStart(pack)
     return Start()
 end
 
-local function OpenPursuit(journey, started)
+local function OpenPursuit(journey, started, expanded)
     journey.sittings = ns.Sittings.Lines({ { from = started, to = mock.now + 1 } })
     ns.Campfire.Add(journey, started + 1, Journey.Spot())
     ns.UI.ShowJournal(nil, "journey")
     Check(ns.UI.YourDiary.OpenOutingAt(started), "the pursuit is visible in the normal outing page")
     local page = ns.UI.JourneyPage()
+    if expanded and not page.outingDetails then
+        for _, row in ipairs(page.items) do
+            if row.chapterKey == "outing-details" then row.action(); break end
+        end
+        Check(page.outingDetails ~= nil, "the pursuit exposes Details")
+    end
     local popup = StaticPopup_Show
     StaticPopup_Show = function(...)
         local dialog = popup(...)
@@ -438,13 +444,17 @@ local where = Journey.Spot()
 Journey.Append(j, "travels", { t = chase.t, encounter = chase.encounter, fought = true, retreated = true,
     leftCombat = true, arrival = { mapID = where.mapID, name = "Stonebrook Ford" }, subZone = "Stonebrook Ford" }, where)
 local page, copied = OpenPursuit(j, from)
-local sentence = "I kept moving for 22 seconds with a Field Gnoll 1 after me. I got clear."
+local sentence = "A Field Gnoll 1 was after me. I got clear."
 local visible = false
 for _, row in ipairs(page.items) do
     if row.text and ns.UI.YourDiary.PlainOutingText(row.text):find(sentence, 1, true) then visible = true end
 end
 Check(visible, "the full passage is printed on the outing page")
 Check(copied:find(sentence, 1, true), "native Copy includes the same pursuit passage")
+Check(not copied:find("22 seconds", 1, true), "the movement time stays out of the main reading")
+local _, expanded = OpenPursuit(j, from, true)
+Check(expanded:find(sentence, 1, true) and expanded:find("I was on the move for 22 seconds.", 1, true),
+    "expanded Copy retains the recorded time alongside the pursuit passage")
 Check(not copied:find("I backed away from the fight", 1, true), "the same retreat is not also told as a road story")
 
 Section("a shorter retreat under heavy pressure is worth keeping")
@@ -470,7 +480,8 @@ from = PursuitStart(1)
 RunYards(68, 6)
 Stop()
 local long = Entry(j, from).badPulls[1]
-Check(Pulls.Sentence(long):find("about a minute", 1, true), "the account does not overstate a little over a minute of movement")
+Check(table.concat(Pulls.Parts(long).sources, " "):find("I was on the move for about a minute.", 1, true),
+    "Details describes a little over a minute of movement without overstating it")
 
 Section("a long pursuit can end in death")
 from = PursuitStart(1)
@@ -578,9 +589,11 @@ Eq(conditions[3].source, "ally", "the party member was the observed caster on th
 local conditionStory = ns.UI.JourneyText.PlanOuting(conditionsEntry, j).episodes[conditionsEntry]
 Check(conditionStory and conditionStory.text:find("Boulder Stun", 1, true)
     and conditionStory.text:find("An ally used Frost Nova", 1, true)
-    and conditionStory.text:find("I was on the move for 29 seconds", 1, true)
+    and conditionStory.text:find("was after me.", 1, true)
     and conditionStory.text:find("I got clear.", 1, true), "the journal credits both sides before the outcome")
 Check(table.concat(conditionStory.sources, " "):find("Wing Clip", 1, true), "Details keeps the readable slow")
+Check(table.concat(conditionStory.sources, " "):find("I was on the move for 29 seconds.", 1, true),
+    "Details keeps the measured movement time without crowding the chase")
 local _, conditionCopy = OpenPursuit(j, from)
 Check(conditionCopy:find("A foe used Boulder Stun on me.", 1, true)
     and conditionCopy:find("An ally used Frost Nova", 1, true), "Copy preserves the same effects and casters")

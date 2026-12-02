@@ -389,7 +389,7 @@ Fishing(bobber, true, true)
 Check(Last().kind == "fish" and Last().first, "a confirmed first catch is saved")
 local firstCatch = Last()
 local discovery = OutingEpisode(firstCatch.t, firstCatch.t + 1, { firstCatch })
-Check(discovery and discovery.text:find("I caught my first recorded Raw Longjaw Mud Snapper.", 1, true),
+Check(discovery and discovery.text:find("I caught my first recorded Raw Longjaw Mud Snapper", 1, true),
     "the first catch is told as a recorded discovery")
 Step(930)
 Fishing(bobber, true, false)

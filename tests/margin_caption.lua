@@ -78,7 +78,7 @@ do
     -- starts the paragraph in its place.
     local NB = "\194\160"
     local FIGHT = "A close call with a Plainstrider at 6%" .. NB .. "health."
-    local HUNT = "I collected 7" .. NB .. "Plainstrider Meat. It took 31" .. NB .. "Plainstriders."
+    local HUNT = "I collected 7" .. NB .. "Plainstrider Meat. By then, 31" .. NB .. "Plainstriders had fallen."
     local function Has(lines, text)
         for _, line in ipairs(lines) do if line == text then return true end end
         return false

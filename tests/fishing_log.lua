@@ -575,8 +575,10 @@ Eq(select(2, reading:gsub("I fished at Stonewater Pier", "")), 1, "a run of catc
 Lacks(Read({}, at, at + 1), "I fished", "travel without fishing evidence never supplies fishing prose")
 quiet[2].first = true
 reading = Read(quiet, at - 5, at + 145)
-Has(reading, "I fished at Stonewater Pier. I caught my first recorded Raw Longjaw Mud Snapper.",
+Has(reading, "I caught my first recorded Raw Longjaw Mud Snapper at Stonewater Pier.",
     "a first catch adds to the visit without displacing its place and activity")
+Lacks(reading, "I fished at Stonewater Pier.", "the catch already establishes fishing at that pier")
+Has(reading, "I fished at Salt Quay.", "the later stop still has its own story")
 
 Section("a verified fishing window can receive loot before it exposes the item or count")
 _G.IsFishingLoot = function() return true end

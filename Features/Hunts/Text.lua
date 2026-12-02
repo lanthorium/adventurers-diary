@@ -437,7 +437,12 @@ local function JournalHunt(hunt, lucky)
     local result = title and Fmt(L["I collected %1$s for %2$s."], items, Quoted(title))
         or Fmt(L["I collected %s."], items)
     if mixed then return result end
-    local effort = Fmt(lucky and L["It took only %s."] or L["It took %s."], kills)
+    local effort
+    if hunt.name and hunt.name ~= "" and (hunt.kills or 0) > 0 then
+        effort = Fmt(lucky and L["Only %s had fallen by then."] or L["By then, %s had fallen."], kills)
+    else
+        effort = Fmt(lucky and L["It took only %s."] or L["It took %s."], kills)
+    end
     return result .. " " .. effort
 end
 

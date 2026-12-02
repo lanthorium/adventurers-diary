@@ -608,7 +608,7 @@ j.hunts[#j.hunts + 1] = { t = mock.now, mapID = mock.mapID, x = 0.5, y = 0.5, ki
 e = R.Gather(j, 0, mock.now + 1, {})
 -- With the 4 for 7 from above, a seventh of its 28 expected: good luck since the half (13 Nov).
 Eq(#e.fortunes, 2, "the good luck in the entry")
-Check(ns.Hunts.Lines(e):find("It took only 2", 1, true), "the good luck in the prose")
+Check(ns.Hunts.Lines(e):find("Only 2" .. NB .. "Plainstriders had fallen by then.", 1, true), "the good luck in the prose")
 Check(table.concat(Text.Lines(e, mock.now), " "):find("a chain of eight", 1, true), "the finale in the prose")
 
 Away()

@@ -282,8 +282,7 @@ local function StandaloneStory(rec, name, batch)
         local place = CraftPlace(rec, "at")
         return place and Fmt(L["I made %1$s %2$s.##zone"], goods, place) or Fmt(JOURNAL_WORDS.made, goods)
     end
-    if rec.kind == "fish" and (rec.first or rec.returned or (rec.quality or 0) >= 3) then
-        if rec.first then return Fmt(L["I caught my first recorded %s."], name) end
+    if rec.kind == "fish" and (rec.returned or (rec.quality or 0) >= 3) then
         local place = rec.returned and CraftPlace(rec, "at")
         if place then
             local words = rec.returned == "moved" and L["I came back to fish %2$s and caught %1$s.##zone"]
@@ -292,6 +291,15 @@ local function StandaloneStory(rec, name, batch)
         end
         return Words(rec, JOURNAL_WORDS)
     end
+end
+
+local function FirstCatch(rec, name)
+    local where = CraftPlace(rec, "at")
+    local words = where and Fmt(L["I caught my first recorded %1$s %2$s.##zone"], name, where)
+        or Fmt(L["I caught my first recorded %s."], name)
+    return words, Text.Narrative.Claim("fishing.catch", "first-recorded-catch", rec.t, words, {
+        { record = rec, fields = { "kind", "t", "first", "itemID", "name", "link", "mapID", "zone", "subZone" } },
+    }, { item = rec.itemID })
 end
 
 local function RecipePlace(rec)
@@ -491,10 +499,12 @@ local function WorkEpisodes(e, j, add)
         local batch = rec.kind == "craft" and crafts[CraftProfession(rec)] == rec
         local repeatedBatch = batch and BatchCompletions(rec) > 1
         local enchant = title and e.kind == "day" and rec.kind == "enchant" and rec.itemGUID
-        local text = highlight or (title and StandaloneStory(rec, title, batch)) or (enchant and Words(rec, JOURNAL_WORDS))
+        local text, firstCatchClaim
+        if not highlight and title and rec.kind == "fish" and rec.first then text, firstCatchClaim = FirstCatch(rec, title) end
+        text = text or highlight or (title and StandaloneStory(rec, title, batch)) or (enchant and Words(rec, JOURNAL_WORDS))
         local ordinaryFishing = leadsFishing and not text
         local fishingActivity
-        if ordinaryFishing or (leadsFishing and not highlight and (rec.first or not rec.returned)) then
+        if ordinaryFishing or (leadsFishing and not (highlight or firstCatchClaim or rec.returned)) then
             local words
             words, fishingActivity = FishingActivity(rec)
             text = text and (words .. " " .. text) or words
@@ -523,7 +533,7 @@ local function WorkEpisodes(e, j, add)
                 claims = { LearnedClaim(learned, text, nil, unit), BatchClaim(rec, text, unit) }
             end
             local thread = rec.itemGUID and ("item:" .. rec.itemGUID) or rec.recipeID and ("recipe:" .. rec.recipeID)
-            local claim = fishingClaim or fishingActivity or (batch and BatchClaim(rec, text))
+            local claim = fishingClaim or firstCatchClaim or fishingActivity or (batch and BatchClaim(rec, text))
                 or (enchant and DetailClaim(rec, text))
             local beat = { text = text, at = rec.t, title = highlight and rec.fishingContest and L["Fishing contest"]
                     or ordinaryFishing and L["Fishing"] or title,
