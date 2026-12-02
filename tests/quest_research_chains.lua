@@ -158,6 +158,26 @@ local chains = {
         { 1534, "Call of Water", 5899, "Brine", "the blue waterskin filled at the fountain in the Ruins of Stardust" },
         { 220, "Call of Water", 5901, "Islen Waterseer", "I brought the Vial of Purest Water to Islen Waterseer" },
     } },
+    { name = "Nuara’s unstable motes", map = 1412, steps = {
+        { 98477, "Unstable Magic", 272633, "Nuara Tremorhoof", "the motes from the Elemental Attractor" },
+        { 98476, "More Unstable Magic", 272633, "Nuara Tremorhoof", "more motes of unstable magic for the Earthen Ring’s study" },
+    } },
+    { name = "Dogran’s pendant", map = 1413, steps = {
+        { 1509, "News of Dogran", 3464, "Gazrog", "I went to Gazrog at the Crossroads for news of Dogran" },
+        { 1510, "News of Dogran", 4197, "Ken'zigla", "I found Ken’zigla at Malaka’jin" },
+        { 1511, "Ken'zigla's Draught", 5911, "Grunt Logmar", "I brought Ken’zigla’s draught to Grunt Logmar" },
+        { 1515, "Dogran's Captivity", 5908, "Grunt Dogran", "I got Ken’zigla’s draught to Dogran in the quilboar camp" },
+        { 1512, "Love's Gift", 5875, "Gan'rul Bloodeye", "I brought Dogran’s dirt-caked pendant back to Gan’rul" },
+        { 1513, "The Binding", 5875, "Gan'rul Bloodeye", "I returned Dogran’s pendant to Gan’rul after the summoning trial" },
+    } },
+    { name = "Daphne and Jordan", map = 1436, steps = {
+        { 1650, "The Tome of Valor", 6182, "Daphne Stilwell", "I found Daphne Stilwell at her house overlooking the Westfall shore" },
+        { 1651, "The Tome of Valor", 6182, "Daphne Stilwell", "We’d both come through the fighting alive" },
+        { 1652, "The Tome of Valor", 6171, "Duthorian Rall", "I took word to Duthorian in Stormwind that Daphne was safe" },
+        { 1653, "The Test of Righteousness", 6181, "Jordan Stilwell", "I carried word of Daphne’s safety to Jordan Stilwell" },
+        { 1654, "The Test of Righteousness", 6181, "Jordan Stilwell", "the refined ore, his smithing hammer and a Kor Gem" },
+        { 1806, "The Test of Righteousness", 6181, "Jordan Stilwell", "I waited at the forge while Jordan finished Verigan’s Fist" },
+    } },
 }
 
 local show = StaticPopup_Show

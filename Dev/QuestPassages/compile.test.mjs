@@ -10,6 +10,31 @@ const compiler = fileURLToPath(new URL("./compile.mjs", import.meta.url));
 const fixture = new URL("../../tests/fixtures/QuestPassages.jsonl", import.meta.url);
 const expected = new URL("../../tests/fixtures/QuestPassages.lua", import.meta.url);
 
+test("an approved ownership decision preserves the competing research claims", t => {
+    const { rows, output } = setup(t);
+    const inventory = join(output, "..", "inventory.jsonl");
+    const approved = join(output, "..", "approved.jsonl");
+    const conflict = { record_type: "ownership_conflict", subject_id: 990001, status: "unresolved",
+        competing_partitions: ["EK", "SPECIAL"] };
+    const collected = rows.filter(row => row.quest_id).map(row => ({ ...row, record_type: "quest" }));
+    writeFileSync(inventory, [...collected, conflict].map(row => JSON.stringify(row)).join("\n"));
+    const review = { record_type: "ownership_resolution", subject_id: 990001, review_status: "approved",
+        owner_partition: "EK", reason: "Both manuscripts refer to the same ferry hand-in.", source_refs: ["fixture:invented"] };
+    function audit(input) {
+        writeFileSync(approved, input.map(row => JSON.stringify(row)).join("\n"));
+        return spawnSync(process.execPath, [compiler, "--coverage", "69893", output, inventory, approved], { encoding: "utf8" });
+    }
+    assert.match(audit(rows).stderr, /unresolved ownership conflict/);
+    assert.match(audit([...rows, { ...review, owner_partition: "SPECIAL" }]).stderr, /ownership decision differs/);
+    const result = audit([...rows, review]);
+    assert.equal(result.status, 0, result.stderr);
+    const [, quest] = readFileSync(output, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    assert.equal(quest.status, "enabled");
+    assert.equal(quest.owner_partition, "EK");
+    assert.deepEqual(quest.competing_partitions, ["EK", "SPECIAL"]);
+    assert.equal(quest.ownership_resolution.reason, review.reason);
+});
+
 test("coverage accounts for every collected quest without counting drafts or arc-only prose as hand-ins", t => {
     const { rows, output } = setup(t);
     const inventory = join(output, "..", "inventory.jsonl");

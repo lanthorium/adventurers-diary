@@ -309,18 +309,29 @@ function researchLiteral(value) {
     throw new Error("Unrepresentable research value");
 }
 
-function renderCoverage(research, catalog, build) {
+function renderCoverage(research, approved, catalog, build) {
     const inventory = index(research.filter(row => row.data.record_type === "quest"), "quest_id", id);
     if (!inventory.size) throw new Error("Coverage requires a collected quest inventory");
     const conflicts = index(research.filter(row => row.data.record_type === "ownership_conflict"
         && row.data.status === "unresolved"), "subject_id", id);
+    const decisions = index(approved.filter(row => row.data.record_type === "ownership_resolution"
+        && row.data.review_status === "approved"), "subject_id", id);
+    for (const [questId, row] of decisions) {
+        const conflict = conflicts.get(questId)?.data;
+        const { owner_partition, reason } = row.data;
+        requireValue(conflict, row, "ownership decision has no corresponding inventory conflict");
+        requireValue(inventory.get(questId)?.data.owner_partition === owner_partition
+            && conflict.competing_partitions?.includes(owner_partition), row, "ownership decision differs from the canonical inventory owner");
+        requireValue(plainText(reason), row, "ownership decision requires a reason");
+        sources(row);
+    }
     const drafts = new Set(research.filter(({ data }) => data.record_type === "passage" && data.subject_type === "quest"
         && data.passage_type === "completion" && plainText(data.prose)).map(row => row.data.subject_id));
     for (const [anchor, passages] of catalog.passages) {
         if (!passages.some(row => row.subjectType === "quest")) continue;
         const row = inventory.get(anchor);
         if (!row) throw new Error("Approved quest " + anchor + " is missing from the collected inventory");
-        requireValue(!conflicts.has(anchor), row, "approved quest has an unresolved ownership conflict");
+        requireValue(!conflicts.has(anchor) || decisions.has(anchor), row, "approved quest has an unresolved ownership conflict");
         requireValue(catalog.quests.get(anchor).owner === row.data.owner_partition, row, "approved owner partition differs from the inventory");
         requireValue(row.data.availability_status !== "confirmed_unavailable", row,
             "approved quest conflicts with a confirmed unavailability in the inventory");
@@ -332,16 +343,19 @@ function renderCoverage(research, catalog, build) {
         requireValue(PARTITIONS.has(owner_partition), row, "invalid coverage owner_partition");
         const variants = (catalog.passages.get(questId) ?? []).filter(passage => passage.subjectType === "quest");
         const conflict = conflicts.get(questId)?.data;
+        const decision = decisions.get(questId)?.data;
         let status = "needs_hand_in_prose";
         if (variants.length) status = "enabled";
-        else if (conflict) status = "ownership_conflict";
+        else if (conflict && !decision) status = "ownership_conflict";
         else if (availability_status === "confirmed_unavailable") status = "confirmed_unavailable";
         else if (drafts.has(questId)) status = "draft_pending_review";
         const counts = partitions[owner_partition];
         counts[status] = (counts[status] ?? 0) + 1;
         quests.push({ quest_id: questId, title, owner_partition, status, inventory_availability_status: availability_status,
             ...(variants.length && { variants: variants.map(passage => passage.id + "/" + passage.variant) }),
-            ...(conflict && { competing_partitions: conflict.competing_partitions }) });
+            ...(conflict && { competing_partitions: conflict.competing_partitions }),
+            ...(decision && { ownership_resolution: { owner_partition: decision.owner_partition,
+                reason: decision.reason, source_refs: decision.source_refs } }) });
     }
     return [{ game_build: Number(build), total: inventory.size, partitions }, ...quests]
         .map(row => JSON.stringify(row)).join("\n") + "\n";
@@ -384,7 +398,7 @@ try {
     const inventory = coverage ? readRows([files.shift()]) : undefined;
     const rows = readRows(files);
     if (coverage) {
-        writeFileSync(destination, renderCoverage(inventory, compile(rows, build), build), "utf8");
+        writeFileSync(destination, renderCoverage(inventory, rows, compile(rows, build), build), "utf8");
     } else if (research) {
         writeFileSync(destination, renderResearch(compileResearch(rows)), "utf8");
         console.log("Compiled " + rows.filter(row => Object.hasOwn(row.data, "passage_id")).length + " passages for research lookup.");

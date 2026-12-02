@@ -72,3 +72,9 @@ node Dev/QuestPassages/compile.mjs --coverage 71139 Dev/QuestPassages/Coverage-7
 ```
 
 The first row counts quests by collection and publication status. Each subsequent row identifies a quest ID, its inventory availability label and whether the compiler found an approved standalone passage. The report also identifies unpublished drafts, quests that still need prose, unresolved ownership and documented unavailability.
+
+When two collections contain the same quest ID, record an approved `ownership_resolution` with the quest's `subject_id`, canonical `owner_partition`, review reason and `source_refs`. The original claims stay in the research inventory and the coverage report shows the decision beside them. Nuara's first and follow-up commissions use this record.
+
+Recorded reward dialogue can establish that a quest was seen in play. Record it as evidence of availability and check the objective and recipient independently. The diary selects the prose when it records the character's own compatible hand-in. [QuestieTrace reward dialogue observer](https://github.com/Questie/QuestieTrace/blob/master/tools/corrections-extractor/src/extract/observers/quest/questXp.ts) · [Polestar recording guide](https://github.com/fitzforge/polestar/blob/9f6f5ab94e25c63b6c56bb8f43113adb90d962ca/docs/RECORDING.md)
+
+The collected Encrypted Twilight Texts quest (`8319`) remains disabled. Blizzard confirmed the quest is intentionally unavailable while the Encrypted Twilight Text item can still drop. [December 1 Forever hotfixes](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-1-2026)
