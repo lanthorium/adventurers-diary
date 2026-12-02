@@ -239,6 +239,30 @@ for _, instanceID in ipairs({ 229, false }) do
 end
 mock.inInstance, mock.instanceName, mock.instanceID = nil, nil, nil
 
+T.Section("current receivers take precedence over inherited quest records")
+for _, example in ipairs({
+    { id = 5635, title = "Desperate Prayer", words = "High Priest Rohan taught me Desperate Prayer",
+        current = { id = 11406, name = "High Priest Rohan" }, previous = { id = 376, name = "High Priestess Laurena" } },
+    { id = 1794, title = "The Tome of Valor", words = "Tiza",
+        current = { id = 6179, name = "Tiza Battleforge" }, previous = { id = 5149, name = "Brandur Ironhammer" } },
+}) do
+    local verified = Plan(HandIn(example, "71139", example.current))
+    Check(verified and verified.researchPassage and verified.text:find(example.words, 1, true),
+        "the recorded current recipient gives the tailored story for quest " .. example.id)
+    local inherited = Plan(HandIn(example, "71139", example.previous))
+    Check(inherited and not inherited.researchPassage,
+        "a recipient from the inherited definition cannot give the tailored story for quest " .. example.id)
+end
+
+T.Section("Alterac Valley supplies can use the battlefield receipt")
+local supplies = { id = 5892, title = "Irondeep Supplies" }
+mock.inInstance, mock.instanceType, mock.instanceName, mock.instanceID = true, "pvp", "Alterac Valley", 30
+local receipt = HandIn(supplies, "71139")
+local supplyStory = Plan(receipt)
+Check(supplyStory and supplyStory.researchPassage and supplyStory.text:find("Irondeep’s supplies", 1, true),
+    "a matching battlefield hand-in supplies the mine story when the recipient is hidden")
+mock.inInstance, mock.instanceType, mock.instanceName, mock.instanceID = nil, "party", nil, nil
+
 T.Section("quest Copy attributes matching kills and keeps uncertain progress neutral")
 local function CombatOuting(actors, credited, creature, split, scenario)
     scenario = scenario or kobolds

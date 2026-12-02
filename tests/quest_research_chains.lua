@@ -196,6 +196,21 @@ local chains = {
         { 1821, "Agamand Heirlooms", 1500, "Coleman Farthing", "I brought Coleman the Agamands’ axe, sword, mace and dagger" },
         { 1822, "Heirloom Weapon", 1500, "Coleman Farthing", "He let me choose one to carry" },
     } },
+    { name = "Getting Rinling’s stall ready", map = 1429, steps = {
+        { 7897, "Mechanical Repair Kits", 14841, "Rinling", "mechanical repair kits he needed to put his booth in order" },
+        { 7896, "Green Fireworks", 14841, "Rinling", "the green fireworks for the opening of his booth" },
+    } },
+    { name = "Calling a dreadsteed from Xoroth", map = 1428, steps = {
+        { 7562, "Mor'zul Bloodbringer", 14436, "Mor'zul Bloodbringer", "I found Mor’zul Bloodbringer at the Altar of Storms" },
+        { 7563, "Rage of Blood", 14436, "Mor'zul Bloodbringer", "the blood from the owlbeasts of Winterspring" },
+        { 7564, "Wildeyes", 14437, "Gorzeeki Wildeyes", "He could turn the blood into ink for the summoning glyphs" },
+        { 7623, "Lord Banehollow", 9516, "Lord Banehollow", "Gorzeeki’s potion got me through Jaedenar" },
+        { 7624, "Ulathek the Traitor", 9516, "Lord Banehollow", "I laid Ulathek’s heart before Lord Banehollow" },
+        { 7625, "Xorothian Stardust", 14437, "Gorzeeki Wildeyes", "I bought Xorothian Stardust from Ur’dan" },
+        { 7629, "Imp Delivery", 14437, "Gorzeeki Wildeyes", "I took the imp in its jar to the Scholomance laboratory" },
+        { 7630, "Arcanite", 14437, "Gorzeeki Wildeyes", "I brought Gorzeeki the arcanite for a black lodestone" },
+        { 7631, "Dreadsteed of Xoroth", nil, nil, "I bound the Dreadsteed’s spirit", 429 },
+    } },
 }
 
 local show = StaticPopup_Show
