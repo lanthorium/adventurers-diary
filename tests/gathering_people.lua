@@ -195,7 +195,7 @@ local function Copy()
     return mock.popups[#mock.popups].EditBox.text
 end
 local main = Copy()
-Check(main:find("I saw Alder Moss working a vein I’d come to mine.", 1, true), "the witnessed event leads the mining account: " .. main)
+Check(main:find("I tried to mine a vein while Alder Moss was working it.", 1, true), "the witnessed event leads the mining account: " .. main)
 Check(not main:find("I mined Tin Vein", 1, true), "the main passage cannot use a different place to close the first event")
 for _, row in ipairs(page.items) do
     if row.chapterKey == "outing-details" then row.action(); break end

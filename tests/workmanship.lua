@@ -416,6 +416,52 @@ Fishing(bobber, true, false)
 Check(Last() ~= catch and Last().kind == "fish", "a settled trade separates matching catches without changing the ordinary fish story")
 Eq(catch.quantity, 1, "the earlier catch keeps its own amount before the trade")
 Eq(Last().quantity, 1, "the later catch keeps its distinct amount")
+Step(10)
+mock.subZone = "Glasswater Bank"
+Fishing(bobber, true, false)
+Step(10)
+mock.subZone = "Stonewater Pier"
+Fishing(bobber, true, false)
+local revisited = Last()
+Eq(revisited.returned, "moved", "a catch elsewhere separates visits to the original waters")
+local returnStory = OutingEpisode(revisited.t, revisited.t + 1, { revisited })
+Eq(returnStory and returnStory.text, "I returned to the same waters and caught Raw Longjaw Mud Snapper at Stonewater Pier.",
+    "the diary tells the recorded return and catch")
+Eq(Work.Words(revisited), "You caught Raw Longjaw Mud Snapper on a return visit.",
+    "the ledger names the catch and the return")
+local savedSubZone, savedZone = revisited.subZone, revisited.zone
+revisited.subZone = nil
+local zoneReturn = OutingEpisode(revisited.t, revisited.t + 1, { revisited })
+Eq(zoneReturn and zoneReturn.text, "I returned to the same waters and caught Raw Longjaw Mud Snapper in Mulgore.",
+    "a recorded zone can name the place when the subzone is missing")
+revisited.zone = nil
+local unnamedReturn = OutingEpisode(revisited.t, revisited.t + 1, { revisited })
+Eq(unnamedReturn and unnamedReturn.text, "I caught Raw Longjaw Mud Snapper on a return visit.",
+    "older records without a place name still describe the catch and return")
+revisited.subZone, revisited.zone = savedSubZone, savedZone
+local originalFishingPosition = mock.position
+mock.position = { x = originalFishingPosition.x + 0.12, y = originalFishingPosition.y }
+Step(10)
+Fishing(bobber, true, false)
+mock.position = originalFishingPosition
+Step(10)
+Fishing(bobber, true, false)
+local sameLandmarkReturn = Last()
+Eq(sameLandmarkReturn.returned, "moved", "moving between fishing spots can stay within one landmark")
+local localReturn = OutingEpisode(sameLandmarkReturn.t, sameLandmarkReturn.t + 1, { sameLandmarkReturn })
+Eq(localReturn and localReturn.text, returnStory.text, "the return belongs to the waters even within one landmark")
+local placePhrases = ns.Locale.grammar.SUBZONES
+ns.Locale.grammar.SUBZONES = { ["Stonewater Pier"] = { at = "am Steinwassersteg" } }
+local fallbackReturn = OutingEpisode(revisited.t, revisited.t + 1, { revisited })
+Eq(fallbackReturn and fallbackReturn.text, returnStory.text, "the English fallback keeps its English place phrase")
+local returnKey = "I returned to the same waters and caught %1$s %2$s.##zone"
+local originalReturnWords = rawget(ns.L, returnKey)
+ns.L[returnKey] = "%2$s fing ich %1$s, als ich wieder dort angelte."
+local translatedReturn = OutingEpisode(revisited.t, revisited.t + 1, { revisited })
+Eq(translatedReturn and translatedReturn.text,
+    "am Steinwassersteg fing ich Raw Longjaw Mud Snapper, als ich wieder dort angelte.",
+    "a translated return uses the locale's place grammar and argument order")
+ns.L[returnKey], ns.Locale.grammar.SUBZONES = originalReturnWords, placePhrases
 mock.subZone = previousSubZone
 Step(1)
 mock.SetUnit("target", F.STRANGER)

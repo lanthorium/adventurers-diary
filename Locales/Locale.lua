@@ -385,8 +385,10 @@ end
 
 -- `name` is what the caller shows (the client's map name, or the zone
 -- kept on a row); `mapID` may be nil for rows that have none.
-function ns.ZoneIn(mapID, name, role)
+-- `english` keeps the place phrase in English when its sentence falls back.
+function ns.ZoneIn(mapID, name, role, english)
     name = name or (mapID and ns.MapName and ns.MapName(mapID))
+    if english then return ns.Fmt(ENGLISH_PLACE[role] or ENGLISH_PLACE["in"], name or "") end
     if not mapID then return Phrase(Locale.grammar.SUBZONES, name, name, role) end
     return Phrase(Locale.grammar.ZONES, mapID, name, role)
 end

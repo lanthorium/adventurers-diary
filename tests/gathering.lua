@@ -735,9 +735,16 @@ local observedVein = "GameObject-0-10-0-22-1731-98"
 Node("Copper Vein", observedVein, 400)
 local attributed = Block("Copper Vein", "companion-working", MINE, 1, ERR_CHEST_IN_USE)
 Check(G.SetContestPlayer(attributed, observedVein, F.STRANGER.guid), "the manual vein attribution can be recorded")
-Check(Competition(miningStart)[1].text:find("Bram Redfen working a vein", 1, true),
+Check(Competition(miningStart)[1].text:find("I tried to mine a vein while Bram Redfen was working it.", 1, true),
     "the summary obscured the encounter at the vein")
 Eq(CompanionStories(miningStart)[1].text, miningWords, "the manual attribution changed the observed cast count")
+local namedHerb = "GameObject-0-10-0-22-1622-99"
+local herbStart = mock.now + 1
+Node("Briarthorn", namedHerb, 1)
+local attributedHerb = Block("Briarthorn", "companion-picked", HERBALISM, 2, ERR_LOOT_GONE)
+Check(G.SetContestPlayer(attributedHerb, namedHerb, F.STRANGER.guid), "the depleted herb can be attributed")
+Eq(Competition(herbStart)[1].text, "I tried to pick a herb Bram Redfen had already gathered.",
+    "the account puts the other player's harvest before the recorded attempt")
 mock.SetUnit("target", nil)
 
 Section("a different zone, skill or later burst cannot fill the missing observation")

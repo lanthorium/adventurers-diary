@@ -18,7 +18,7 @@ local LEDGER_WORDS = {
     enchant = L["You enchanted %s."], enchantUnknown = L["You enchanted a piece of gear."],
     bandage = L["You bandaged %s."], bandageUnknown = L["You used a bandage."],
     caught = L["You caught %s."], catchUnknown = L["You caught something here."],
-    returned = L["You came back to fish here and caught %s."], stayed = L["You fished here again and caught %s."],
+    returned = L["You caught %s on a return visit."], stayed = L["You fished here again and caught %s."],
     made = L["You made %s."], makeUnknown = L["You made something here."],
 }
 local JOURNAL_WORDS = {
@@ -26,7 +26,7 @@ local JOURNAL_WORDS = {
     enchant = L["I enchanted %s."], enchantUnknown = L["I enchanted a piece of gear."],
     bandage = L["I bandaged %s."], bandageUnknown = L["I used a bandage."],
     caught = L["I caught %s."], catchUnknown = L["I caught something here."],
-    returned = L["I came back to fish here and caught %s."], stayed = L["I fished here again and caught %s."],
+    returned = L["I caught %s on a return visit."], stayed = L["I fished here again and caught %s."],
     made = L["I made %s."], makeUnknown = L["I made something here."],
 }
 
@@ -138,12 +138,12 @@ Text.RegisterCaption("workmanship", {
     end },
 })
 
-local function CraftPlace(rec, subzoneRole)
+local function CraftPlace(rec, subzoneRole, english)
     local place = rec.subZone and rec.subZone ~= "" and rec.subZone or rec.zone
     if place and place ~= "" then
         local mapID
         if place == rec.zone then mapID = rec.mapID end
-        return ns.ZoneIn(mapID, Text.Written(place), place ~= rec.zone and subzoneRole or nil)
+        return ns.ZoneIn(mapID, Text.Written(place), place ~= rec.zone and subzoneRole or nil, english)
     end
 end
 
@@ -283,11 +283,15 @@ local function StandaloneStory(rec, name, batch)
         return place and Fmt(L["I made %1$s %2$s.##zone"], goods, place) or Fmt(JOURNAL_WORDS.made, goods)
     end
     if rec.kind == "fish" and (rec.returned or (rec.quality or 0) >= 3) then
-        local place = rec.returned and CraftPlace(rec, "at")
-        if place then
-            local words = rec.returned == "moved" and L["I came back to fish %2$s and caught %1$s.##zone"]
-                or L["I fished %2$s again and caught %1$s.##zone"]
-            return Fmt(words, Quantity(rec, name), place)
+        local goods = Quantity(rec, name)
+        if rec.returned == "moved" then
+            local words = L["I returned to the same waters and caught %1$s %2$s.##zone"]
+            local english = words == "I returned to the same waters and caught %1$s %2$s."
+            local place = CraftPlace(rec, "at", english)
+            if place then return Fmt(words, goods, place) end
+        elseif rec.returned then
+            local place = CraftPlace(rec, "at")
+            if place then return Fmt(L["I fished %2$s again and caught %1$s.##zone"], goods, place) end
         end
         return Words(rec, JOURNAL_WORDS)
     end
