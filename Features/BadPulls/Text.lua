@@ -157,7 +157,7 @@ local function PursuitWords(pursuit, conditions, escaped)
         line = line .. " " .. L["My health was low on the way."]
     end
     if #conditions > 0 then line = line .. " " .. table.concat(conditions, " ") end
-    if pursuit.recovered then line = line .. " " .. L["I recovered some health while I was still moving."] end
+    if pursuit.recovered then line = line .. " " .. L["I recovered some health."] end
     if escaped then line = line .. " " .. L["I got clear."] end
     return line
 end
@@ -182,7 +182,7 @@ local function Outcome(rec, entry, exactDeath, conditions)
             return line, call, details
         end
         if rec.pct then
-            return L["I made it through the fight."], call, { Fmt(L["My health fell to %s."], Text.Health(rec)) }
+            return L["I made it through the fight."], call, { Fmt(L["I was at %s during the fight."], Text.Health(rec)) }
         end
         if rec.confirmed then return L["I marked this fight as a close call."], call end
     end
@@ -204,7 +204,7 @@ function BadPulls.Parts(rec, entry, exactDeath)
     end
     local callPct = rec.outcome == "escaped" and related and ns.CloseCalls.HealthPct(related)
     if pursuit and pursuit.pct and callPct ~= pursuit.pct then
-        sources[#sources + 1] = Fmt(L["I was down to %s while I was still moving."], Text.Health(pursuit))
+        sources[#sources + 1] = Fmt(L["I was at %s during the pursuit."], Text.Health(pursuit))
     end
     if opening and (fear or not waves) then sources[#sources + 1] = opening end
     for _, detail in ipairs(details) do sources[#sources + 1] = detail end

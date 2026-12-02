@@ -50,9 +50,10 @@ local function AidWords(fact, owner)
 end
 
 local JOURNAL_DEEDS = {
-    heal = { L["I healed %s."], L["%1$s healed %2$s."] },
-    absorb = { L["I shielded %s."], L["%1$s shielded %2$s."] },
-    dispel = { L["I removed a harmful effect from %s."], L["%1$s removed a harmful effect from %2$s."] },
+    heal = { L["I healed %s."], L["%1$s healed %2$s."], returned = L["I went back and healed %s."] },
+    absorb = { L["I shielded %s."], L["%1$s shielded %2$s."], returned = L["I went back and shielded %s."] },
+    dispel = { L["I removed a harmful effect from %s."], L["%1$s removed a harmful effect from %2$s."],
+        returned = L["I went back and removed a harmful effect from %s."] },
 }
 
 local LOCAL_AID = {
@@ -96,7 +97,7 @@ local function LocalDeed(fight, fact)
         predicate = fact.action == "kill" and "combat.killed" or "combat.aided" }
 end
 
-local function JournalAid(fact)
+local function JournalAid(fact, returning)
     local target, actor = Name(fact.recipient), Name(fact.actor)
     if not target or (fact.actor and not actor) then return end
     if fact.action == "kill" then
@@ -113,7 +114,7 @@ local function JournalAid(fact)
     local spell = SpellName(fact)
     local detail = spell and (actor and Fmt(L["%1$s used %2$s on %3$s."], actor, spell, target)
         or Fmt(L["I used %1$s on %2$s."], spell, target))
-    return actor and Fmt(deed[2], actor, target) or Fmt(deed[1], target), detail
+    return actor and Fmt(deed[2], actor, target) or Fmt(returning and deed.returned or deed[1], target), detail
 end
 
 ns.Rows.Register("combat_aid_given", {
@@ -324,14 +325,17 @@ local function Composition(group, scope, journey)
     end
     local directed = {}
     for _, fact in ipairs(fight.aids or {}) do
-        local line, detail = JournalAid(fact)
+        local returning = fact.returned and not fact.actor
+        local line, detail = JournalAid(fact, returning)
         if line then
             local joined = not fact.actor and not fact.grouped and Joined(fact.recipient, owner, group.at)
             local standout = fact.returned or fact.recipientFell or fact.substantial or joined
                 or fact.action == "kill" and (not fact.grouped or #group.quests > 0)
             if standout then
                 local target = Name(fact.recipient)
-                if fact.returned then Add(Fmt(L["I doubled back and found %s again."], target), nil, fact.at) end
+                if returning and fact.action == "kill" then
+                    Add(Fmt(L["I went back and found %s again."], target), nil, fact.at)
+                end
                 local event = Add(line, nil, fact.at)
                 event.groupedKill = RoutinePartyKill(fact)
                 event.routineKill = ordinary and not fact.actor and not fact.substantial and event.groupedKill and "owner"
@@ -362,8 +366,7 @@ local function Composition(group, scope, journey)
     end
     local bandage = group.bandage
     if bandage and bandage.returnedToPatient and not Mentioned(group, bandage.patient) then
-        Add(Fmt(L["I doubled back and found %s again."], Name(bandage.patient)), nil, bandage.t)
-        Add(Fmt(L["I put a bandage on %s."], Name(bandage.patient)), bandage, bandage.t)
+        Add(Fmt(L["I went back and put a bandage on %s."], Name(bandage.patient)), bandage, bandage.t)
         Person(bandage.patient)
     end
     local objective

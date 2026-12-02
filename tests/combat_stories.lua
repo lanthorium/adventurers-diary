@@ -283,8 +283,20 @@ Stories.Bandage(bandage)
 ns.Workmanship.Add(route, bandage, ns.Where())
 stories = Read(route, from)
 Eq(#stories, 1, "the observed return makes an out-of-combat bandage memorable")
-Check(stories[1].text:find("doubled back", 1, true))
-Check(stories[1].text:find("put a bandage", 1, true), "a bandage application is not promoted to a completed heal")
+local friendName = ns.Characters.FullName(F.FRIEND.guid)
+local bandageWords = stories[1].text
+Eq(bandageWords, "I went back and put a bandage on " .. friendName .. ".",
+    "the verified return and bandage read as one deed")
+Road(from + 15, 42)
+Road(from + 20, 0)
+Start()
+mock.now = mock.now + 1
+Stories.Aid(Stories.Current(), { { action = "heal", recipient = F.FRIEND.guid, at = mock.now } })
+mock.now = mock.now + 1
+End()
+stories = Read(route, from + 15)
+local healWords = stories[1] and stories[1].text
+Eq(healWords, "I went back and healed " .. friendName .. ".", "the observed return and heal read as one deed")
 _G.UnitPosition = position
 
 Section("the dated reader puts a harvest and two witnessed hand-ins in order")

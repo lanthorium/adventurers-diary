@@ -161,7 +161,10 @@ Eq(close.outcome, "survived")
 local parts = Pulls.Parts(close)
 Eq(parts.outcome, "I made it through the fight.", "surviving leads in first person")
 local details = table.concat(parts.sources, " ")
-Check(details:find("went for my totem", 1, true) and details:find("9%%"), "Details keeps the target and observed health")
+local plainDetails = ns.UI.YourDiary.PlainOutingText(details):gsub("\194\160", " ")
+Check(plainDetails:find("went for my totem", 1, true)
+    and plainDetails:find("I was at 9% health during the fight.", 1, true),
+    "Details keeps the target and the low reading without assuming a fall: " .. plainDetails)
 local measured = Journey.Append(j, "closeCalls", { t = close.t, seconds = close.t - close.started,
     pct = close.pct, name = "Field Gnoll 2" }, Journey.Spot())
 Check(ns.Custom.Edit("close", measured, { description = "That was the last of my mana." }),
@@ -170,6 +173,19 @@ local measuredEntry = Entry(j, from)
 local measuredStory = ns.UI.JourneyText.PlanOuting(measuredEntry, j).episodes[measuredEntry]
 Eq(measuredStory.text, "That was the last of my mana.", "a note on a measured close call leads the matching fight")
 Check(table.concat(measuredStory.sources, " "):find("9%%"), "the measured health survives in Details")
+
+Section("a fight can begin with an already-low health reading")
+j = Fresh()
+mock.health = 7
+for i = 1, 3 do Creature(i, true) end
+from = Start()
+Step()
+Stop()
+local alreadyLow = Pulls.List(j)[1]
+Check(alreadyLow and alreadyLow.pct == 7 and alreadyLow.outcome == "survived", "the low sample is kept")
+local lowDetails = table.concat(Pulls.Parts(alreadyLow).sources, " "):gsub("\194\160", " ")
+Check(lowDetails:find("I was at 7% health during the fight.", 1, true),
+    "a low reading at the start supports no claim that health fell: " .. lowDetails)
 
 Section("same-name totem from another player")
 j = Fresh()
@@ -471,9 +487,26 @@ Check(rough and rough.pursuit and rough.outcome == "escaped", "several pursuers 
 Eq(rough.pursuit.foes, 3, "the pack was observed during the run")
 Eq(rough.pursuit.pct, 8, "the retreat retains readable health evidence")
 Check(Pulls.Sentence(rough):find("recovered some health", 1, true), "the rise in health is reported while leaving the cause open")
-local roughDetails = ns.UI.YourDiary.PlainOutingText(table.concat(Pulls.Parts(rough).sources, " "))
-Check(roughDetails:find("I was down to 8%", 1, true) and roughDetails:find("health while I was still moving", 1, true),
-    "Details reports the low reading during the pursuit")
+local roughDetails = ns.UI.YourDiary.PlainOutingText(table.concat(Pulls.Parts(rough).sources, " ")):gsub("\194\160", " ")
+Check(roughDetails:find("I was at 8% health during the pursuit.", 1, true),
+    "Details reports the low reading during the pursuit: " .. roughDetails)
+
+Section("a pursuit can begin with an already-low health reading")
+from = PursuitStart(3)
+mock.health = 8
+mock.fire("UNIT_HEALTH", "player")
+mock.health = 39
+RunYards(12, 7)
+Stop()
+local lowAtStart = Entry(j, from).badPulls[1]
+Check(lowAtStart and lowAtStart.pursuit and lowAtStart.pursuit.pct == 8,
+    "the pursuit can include the low sample at the beginning of its first movement interval")
+Check(lowAtStart and lowAtStart.pursuit and lowAtStart.pursuit.recovered
+    and Pulls.Sentence(lowAtStart):find("I recovered some health.", 1, true),
+    "the diary reports recovery without locating it within the movement interval")
+local startingDetails = table.concat(Pulls.Parts(lowAtStart).sources, " "):gsub("\194\160", " ")
+Check(startingDetails:find("I was at 8% health during the pursuit.", 1, true),
+    "the low sample is reported without assuming the player was moving at that instant: " .. startingDetails)
 
 Section("a minute-long pursuit keeps the sense of its length")
 from = PursuitStart(1)
