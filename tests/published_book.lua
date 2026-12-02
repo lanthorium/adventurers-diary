@@ -89,7 +89,7 @@ local sealed = Book.Get(owner, key)
 Check(sealed and #sealed.parts > 0, "settlement publishes without opening the diary")
 Eq(Book.Draft(owner, key), nil, "sealing replaces the matching draft")
 local before, page, entry = Copy(start)
-Check(Has(before, "Alder had beaten me in a duel."), "the actual copy includes settled prose: " .. before)
+Check(Has(before, "I lost a duel to Alder and won the rematch."), "the actual copy includes settled prose: " .. before)
 Check(Has(before, "Mira"), "the unrelated trade is present: " .. before)
 local tradeRef = assert(ns.History.RefFor(owner, trade), "the retained receipt has an exact source")
 local receiptSupport, printedDuelResults, tradeLineClaim = nil, {}, nil
@@ -127,12 +127,12 @@ end
 Eq(before:match("^.-\n\n(.*)$"), table.concat(read, "\n\n"), "the sealed dated reading and Copy share every displayed paragraph")
 
 T.Section("literal paragraph search uses the exact published block")
-local hits = Book.FindPassages(owner, "beaten me", Diary.PlainOutingText)
+local hits = Book.FindPassages(owner, "won the rematch", Diary.PlainOutingText)
 Eq(#hits, 1, "search finds literal phrasing absent from fact labels")
 Eq(hits[1].scope, key, "the hit keeps the exact published outing identity")
 page.dayHistory:Click()
 page.archive.tools:Click()
-page.memorySearch = { query = "beaten me", owner = owner, diary = ns.db }
+page.memorySearch = { query = "won the rematch", owner = owner, diary = ns.db }
 Diary.RefreshMemoryItems()
 local hit
 for _, row in ipairs(page.items) do
@@ -145,13 +145,13 @@ Check(target ~= nil, "the result opens the exact displayed paragraph")
 Check(Diary.ReturnToOuting(), "Back returns to the search position")
 
 T.Section("stable wording, explicit rewrites and later seals")
-local form = "%s had beaten me in a duel. I won when we duelled again."
+local form = "I lost a duel to %s and won the rematch."
 ns.L[form] = "%s won our first duel. I won the rematch."
 ns.Touch()
 Eq(Copy(start), before, "a change in wording does not rewrite a sealed reading")
 page, entry = Open(start)
 local proposal = assert(Diary.BookRewritePreview(page, entry))
-Check(Has(proposal.before, "Alder had beaten me") and Has(proposal.after, "Alder won our first duel"),
+Check(Has(proposal.before, "I lost a duel to Alder") and Has(proposal.after, "Alder won our first duel"),
     "the review compares the two literal wordings")
 Eq(Copy(start), before, "reviewing a rewrite does not publish it")
 journey.segments[3] = Stop(other)
@@ -235,7 +235,7 @@ Check(not Diary.BookRewriteAccept(stale), "a changed authored anchor requires a 
 earlier.last, earlier.lost, earlier.won = "won", nil, 1
 ns.Journey.Touch()
 local after = Copy(start)
-Check(not Has(after, "Alder had beaten me"), "correction withdraws the contradicted result")
+Check(not Has(after, "I lost a duel to Alder"), "correction withdraws the contradicted result")
 Check(Has(after, "Mira"), "correction preserves the unrelated named paragraph")
 Check(Has(after, "My corrected words | stay."), "the authored words are read verbatim from their owner")
 Check(not Has(after, "My words | stay."), "an old authored note is not copied into the manuscript")

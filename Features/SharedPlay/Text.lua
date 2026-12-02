@@ -4,18 +4,21 @@ local L, Fmt = ns.L, ns.Fmt
 local Narrative = Text.Narrative
 
 local WORDS = {
-    wave = { title = L["A wave returned"], prose = L["I exchanged waves with %s."],
-        again = L["I exchanged waves with %s again."], ledger = L["{You} exchanged waves with %s"], quiet = true },
-    bow = { title = L["A bow returned"], prose = L["I exchanged bows with %s."],
-        again = L["I exchanged bows with %s again."], ledger = L["{You} exchanged bows with %s"], quiet = true },
+    wave = { title = L["A wave returned"], prose = L["%s and I waved to each other."],
+        again = L["%s and I waved to each other again."], ledger = L["{You} exchanged waves with %s"], quiet = true,
+        offered = L["I waved to %s, who waved back."], answered = L["%s waved to me, and I waved back."] },
+    bow = { title = L["A bow returned"], prose = L["%s and I bowed to each other."],
+        again = L["%s and I bowed to each other again."], ledger = L["{You} exchanged bows with %s"], quiet = true,
+        offered = L["I bowed to %s, who bowed in return."], answered = L["%s bowed to me, and I bowed in return."] },
     dance = { title = L["A dance together"], prose = L["I danced with %s."],
         again = L["I danced with %s again."], ledger = L["{You} danced with %s"],
         afterDrink = L["I danced with %s after our drink."], againAfterDrink = L["I danced with %s again after our drink."] },
     cheer = { title = L["Cheers"], prose = L["I cheered with %s."],
         again = L["I cheered with %s again."], ledger = L["{You} cheered with %s"],
         afterDrink = L["I cheered with %s after our drink."], againAfterDrink = L["I cheered with %s again after our drink."] },
-    salute = { title = L["A salute returned"], prose = L["I exchanged salutes with %s."],
-        again = L["I exchanged salutes with %s again."], ledger = L["{You} exchanged salutes with %s"], quiet = true },
+    salute = { title = L["A salute returned"], prose = L["%s and I saluted each other."],
+        again = L["%s and I saluted each other again."], ledger = L["{You} exchanged salutes with %s"], quiet = true,
+        offered = L["I saluted %s, who saluted back."], answered = L["%s saluted me, and I saluted back."] },
     hug = { title = L["A hug"], prose = L["I shared a hug with %s."],
         again = L["I shared another hug with %s."], ledger = L["{You} shared a hug with %s"] },
     highfive = { title = L["High fives"], prose = L["I traded high fives with %s."],
@@ -31,6 +34,14 @@ local function Reference(id) return id and (Play.row .. ":" .. id) end
 local function Line(group, prior, drink)
     local words = WORDS[group.kind]
     local template = drink and (prior and words.againAfterDrink or words.afterDrink) or (prior and words.again or words.prose)
+    local record = group.records[1]
+    if not prior and words.offered and group.person and record.directed then
+        local yours, theirs = record.yourAt, record.theirAt
+        if type(yours) == "number" and type(theirs) == "number" then
+            if yours < theirs then template = words.offered end
+            if theirs < yours then template = words.answered end
+        end
+    end
     local line = Fmt(template, Text.List(group.names))
     local sources = {}
     for _, record in ipairs(group.records) do sources[#sources + 1] = { record = record, fields = FIELDS } end

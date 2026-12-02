@@ -272,7 +272,7 @@ Text.RegisterLines("duel", { at = 79, lines = function() end,
                 if entry.kind == "day" and ns.Locale.Is("enUS") and prior.t >= entry.from
                     and prior.ended and prior.ended >= prior.t and rec.ended and rec.ended >= rec.t
                     and SingleDecisive(prior) == "lost" and SingleDecisive(rec) == "won" then
-                    beat.text = Fmt(L["%s had beaten me in a duel. I won when we duelled again."], who)
+                    beat.text = Fmt(L["I lost a duel to %s and won the rematch."], who)
                     beat.outcome = "success"
                     reversal = true
                 end

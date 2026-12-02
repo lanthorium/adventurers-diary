@@ -98,7 +98,7 @@ local function Copy(at)
 end
 mock.now = start + 100
 local words = Copy(start + 30)
-local wave = words:find("I exchanged waves with Alda Reed.", 1, true)
+local wave = words:find("I waved to Alda Reed, who waved back.", 1, true)
 local dance = words:find("I danced with Alda Reed and Mira Walker.", 1, true)
 Check(wave and dance and wave < dance, "the greeting and group dance appear in the dated account")
 Check(not words:find("I danced", dance + 1, true), "the group dance appears once")
@@ -163,6 +163,9 @@ Emote(me, "You bow before Mira Walker.")
 Emote(mira.guid, "Mira Walker bows before you.")
 Eq(Records()[#Records()].mapID, 1412, "the district is projected onto its parent zone")
 Check(Records()[#Records()].x ~= nil, "the scene has a projected place")
+mock.now = mock.now + 60
+Check(Copy(start + 5 * T.DAY):find("Mira Walker and I bowed to each other.", 1, true),
+    "a tied timestamp does not say who bowed first")
 
 Section("friends can play together in a city without being grouped")
 mock.now = start + 6 * T.DAY
@@ -191,7 +194,10 @@ Emote(me, "You salute Mira Walker with respect.")
 Emote(mira.guid, "Mira Walker salutes Aster Pine with respect.")
 Emote(mira.guid, "Mira Walker salutes you with respect.", "CHAT_MSG_EMOTE")
 Eq(#Records(), old, "a third-person salute or typed lookalike is not a reply")
+mock.now = when + 121
 Emote(mira.guid, "Mira Walker salutes you with respect.")
+mock.now = mock.now + 4
+Emote(me, "You salute Mira Walker with respect.")
 Eq(#Records(), old + 1, "a returned salute is recorded")
 Eq(Records()[old + 1].kind, "salute", "the salute has its own activity")
 
@@ -209,9 +215,9 @@ Eq(#Records(), old + 3, "background and targeted laughter do not form a shared l
 Emote(mira.guid, "Mira Walker laughs.")
 Eq(Records()[old + 4].kind, "laugh", "a close friend who joins in shares the laugh")
 mock.now = mock.now + 60
-local new = Copy(when)
+local new = Copy(when + 125)
 for _, words in ipairs({
-    "I exchanged salutes with Mira Walker.", "I shared a hug with Mira Walker.",
+    "Mira Walker saluted me, and I saluted back.", "I shared a hug with Mira Walker.",
     "I traded high fives with Mira Walker.", "I laughed with Mira Walker.",
 }) do
     Check(new:find(words, 1, true), "Copy includes " .. words)

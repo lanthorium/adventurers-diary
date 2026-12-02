@@ -146,7 +146,7 @@ fire.subZone = westfall.zone
 ns.Journey.Touch()
 Eq(CopyBody(quiet), "I rested by a campfire in Westfall.", "a repeated zone label keeps zone grammar")
 local madeAndTraded = "I gave Mira Reed the Small Brown Pouch I’d made at Sentinel Hill."
-Eq(CopyBody(busy), "Alder had beaten me in a duel. I won when we duelled again.\n\n" .. madeAndTraded,
+Eq(CopyBody(busy), "I lost a duel to Alder and won the rematch.\n\n" .. madeAndTraded,
     "the automatic copy keeps the exact rematch and craft-to-trade as separate paragraphs")
 do
     local index
@@ -182,7 +182,7 @@ ns.Campfire.Add(outing, busy + 1289, { mapID = westfall.mapID, zone = westfall.z
 ns.Campfire.Add(outing, busy + 1350, westfall)
 ns.Campfire.Add(outing, busy + 1410, westfall)
 ns.Journey.Touch()
-Eq(CopyBody(busy), "Alder had beaten me in a duel. I won when we duelled again.\n\n"
+Eq(CopyBody(busy), "I lost a duel to Alder and won the rematch.\n\n"
     .. "I rested by a campfire at Sentinel Hill.\n\n" .. madeAndTraded,
     "only the first quiet rest between two distinct stories joins the account")
 prior.lost = 2
