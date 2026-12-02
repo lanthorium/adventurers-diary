@@ -1406,34 +1406,48 @@ DayIndex = function(page)
     return page.days
 end
 
-local function OpeningStages(page, day, spans, route)
-    if not spans or #spans < 2 then return end
+local function EstimatedStages(page, day, spans, route, finish, opening)
+    local singleLevels = true
+    for _, span in ipairs(spans) do
+        if span.low ~= span.high then singleLevels = false; break end
+    end
+    if not singleLevels and (not opening or #spans < 2) then return end
     table.sort(spans, function(a, b) return a.from < b.from end)
-    if spans[1].from > day.from or spans[#spans].to < day.to then return end
+    if spans[1].from > day.from or spans[#spans].to < finish then return end
+    for i = 2, #spans do
+        if spans[i - 1].to ~= spans[i].from then return end
+    end
     local stages = {}
-    for i, span in ipairs(spans) do
-        if i > 1 and spans[i - 1].to ~= span.from then return end
-        local stage = Days.EstimatedStage(DayIndex(page), day, span, route, page.ctx)
+    for _, span in ipairs(spans) do
+        local clipped = { from = span.from, to = math.min(span.to, finish), low = span.low, high = span.high }
+        local stage = Days.EstimatedStage(DayIndex(page), day, clipped, route, page.ctx)
         if stage then stages[#stages + 1] = stage end
     end
-    if #stages > 1 then return stages end
+    if #stages > 1 or (singleLevels and #stages == 1) then return stages end
 end
 
 LevelIndex = function(page)
     if page.levelOrder then return page.levelOrder end
     local levels, route = page.levelRecap, ns.Journey.Mine()
     local bridge, owner = ns.ChronicleBridge, page.ctx.me
-    if not bridge.EstimatedLevels(owner, 0, route and route.startedAt or page.now) then return levels end
+    local observed = route and route.startedAt or page.now
+    if not bridge.EstimatedLevels(owner, 0, observed) then return levels end
     local entries, estimatedDates = {}, {}
     for _, day in ipairs(DayIndex(page).entries) do
-        local low, high = bridge.EstimatedLevels(owner, day.from, day.to)
-        if low and #day.outings > 0 then
-            local stages = #entries == 0 and OpeningStages(page, day, bridge.EstimateSpans(owner, day.from, day.to), route)
-            local readings = stages or { setmetatable({ estimateLow = low, estimateHigh = high }, { __index = day }) }
-            estimatedDates[day.day] = readings
-            for _, entry in ipairs(readings) do
-                entry.index = #entries + 1
-                entries[entry.index] = entry
+        local finish = math.min(day.to, observed)
+        local spans = day.from < finish and #day.outings > 0 and bridge.EstimateSpans(owner, day.from, finish)
+        if spans and #spans > 0 then
+            local readings = EstimatedStages(page, day, spans, route, finish, #entries == 0)
+            if not readings and finish == day.to then
+                local low, high = bridge.EstimatedLevels(owner, day.from, finish)
+                readings = { setmetatable({ estimateLow = low, estimateHigh = high }, { __index = day }) }
+            end
+            if readings then
+                estimatedDates[day.day] = readings
+                for _, entry in ipairs(readings) do
+                    entry.index = #entries + 1
+                    entries[entry.index] = entry
+                end
             end
         end
     end
@@ -1444,7 +1458,7 @@ LevelIndex = function(page)
 end
 
 -- Locate the original dated chapter inside its Level projection. A shared
--- chapter can have a different position in each of the opening stages.
+-- chapter can have a different position in each estimated level.
 local function EstimatedReading(page, day, k, at, stageAt)
     local dates = LevelIndex(page).estimatedDates
     local source = day.outings[k]
@@ -1452,7 +1466,7 @@ local function EstimatedReading(page, day, k, at, stageAt)
     for _, entry in ipairs(dates and dates[day.day] or {}) do
         for i, outing in ipairs(entry.outings) do
             if not source or outing == source then
-                first, firstPiece = first or entry, firstPiece or i
+                if not first and (not entry.stageAt or not (at or stageAt)) then first, firstPiece = entry, i end
                 local span = Days.ChapterDate(entry, outing)
                 if (stageAt and entry.stageAt == stageAt) or (not stageAt and at and at >= span.from and at < span.to) then
                     return entry, i

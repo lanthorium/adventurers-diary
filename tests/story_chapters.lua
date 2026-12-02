@@ -350,6 +350,25 @@ Check(not Diary.OutingAt(early), "the Chronicle setting also controls archived h
 ns.SetSetting("useChronicle", true)
 Check(Diary.OpenOutingAt(early), "archived dates return when re-enabled")
 C_AddOns.IsAddOnLoaded = isLoaded
+
+T.Section("calculated individual levels can split a later archived day")
+ns.db.chronicleArchive[owner].levelEstimates = {
+    { from = early - 120, to = early + 120, low = 1, high = 1 },
+    { from = start - 300, to = start + 40, low = 4, high = 4 },
+    { from = start + 40, to = start + 4 * T.DAY, low = 5, high = 5 },
+}
+ns.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(start + 60), "later archived hand-in opens in Date")
+Diary.ToggleOrder()
+local individual = estimatedPage.recap.entries[estimatedPage.open]
+Check(not estimatedPage.daily and individual.stageAt == start + 40 and individual.estimateLow == 5
+    and individual.estimateHigh == 5, "Level opens the calculated stage for the later hand-in")
+local previous = estimatedPage.recap.entries[estimatedPage.open - 1]
+Check(previous.day == individual.day and previous.estimateLow == 4 and previous.estimateHigh == 4,
+    "the preceding calculated level has its own stage on the same later date")
+local label = estimatedPage.items[estimatedPage.rubrics[estimatedPage.open]].title
+Check(label:lower():find("estimated level 5", 1, true), "the single-level rubric still says estimated")
 ns.WipeData()
 Check(not Diary.OutingAt(start + 60), "a full diary reset does not bring in erased history again")
 Check(not ns.db.chronicleArchive and not Diary.OutingAt(early), "a full diary reset also removes the archive")
