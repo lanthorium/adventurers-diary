@@ -155,6 +155,23 @@ CopyMatchesReading(firstCatch.main, firstCatch.readings[1], "the fishing copy fo
 Check(Contains(firstCatch.main, "I caught my first recorded Raw Longjaw Mud Snapper at Red Rocks."),
     "the catch locates the fishing without repeating the visit: " .. firstCatch.main)
 Check(not Contains(firstCatch.main, "I fished at Red Rocks."), "the later catch at the same stop needs no second lead")
+local received = Fixtures.ActivityScene(root, T.mock, "wearTrade")
+CopyMatchesReading(received.main, received.readings[1], "the item copy follows the dated reading")
+Check(Contains(received.main, "I put on Given Blade, which I’d received from Mira Reed."),
+    "the wear leads and the transfer does not imply a gift: " .. received.main)
+local paid = Fixtures.ActivityScene(root, T.mock, "wearTrade", "exchange")
+Check(Contains(paid.main, "I traded with Mira Reed for Given Blade and put it on."),
+    "a payment keeps the exchange wording: " .. paid.main)
+local earlier = Fixtures.ActivityScene(root, T.mock, "wearTrade", "earlier")
+Check(Contains(earlier.main, "I put on Given Blade. I’d received it from Mira Reed on 24 November."),
+    "the earlier transfer retains its separate date: " .. earlier.main)
+local profession = Fixtures.ActivityScene(root, T.mock, "profession")
+CopyMatchesReading(profession.main, profession.readings[1], "the profession copy follows the dated reading")
+Check(Contains(profession.main, "I’d reached the limit of 150 in First Aid and could now work towards 225."),
+    "the known cap and the new limit read together: " .. profession.main)
+local independent = Fixtures.ActivityScene(root, T.mock, "profession", "independent")
+Check(Contains(independent.main, "My skill limit in First Aid rose from 150 to 225.") and not Contains(independent.main, "I’d reached"),
+    "a limit change alone gives no credit for reaching a rank: " .. independent.main)
 
 T.Section("Partial quest progress is linked only when read during combat")
 local linked, late = Fixtures.PartialProgress(root, T.mock)

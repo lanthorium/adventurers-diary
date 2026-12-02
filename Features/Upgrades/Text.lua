@@ -358,12 +358,12 @@ local function WearEpisodes(e, j, add)
         for _, rec in ipairs(list) do
             local name = Name(rec)
             if name and not (rec.custom or rec.customOf or rec.inserted) and rec.t >= e.from and rec.t < e.to then
-                local line, outline, person, priority, receipt, claims
+                local line, person, priority, receipt, claims
                 local automatic = true
-                local function Worn(words)
+                local function Worn(words, unit)
                     return Text.Narrative.Claim("item.worn", "recorded-wear-of-exact-copy", rec.t, words, {
                         { record = rec, fields = { "t", "itemGUID", "link" } },
-                    }, { item = rec.itemGUID })
+                    }, { item = rec.itemGUID }, unit)
                 end
                 if rec.from == "trade" and rec.tradeId and rec.itemGUID then
                     local story = Upgrades.TradeStory(j, rec)
@@ -377,21 +377,22 @@ local function WearEpisodes(e, j, add)
                         local earlier = trade.time < e.from
                         local context = trade.context
                         if not next(context.given or {}) and (context.moneyGiven or 0) == 0 then
-                            local function Gift()
-                                local words = earlier and Fmt(L["%1$s had given it to me on %2$s."], who,
-                                    ns.UI.Format.DayMonth(trade.time, rec.t)) or Fmt(L["%1$s gave me %2$s."], who, name)
-                                return words, { Text.Narrative.Claim("item.received", "recorded-gift-of-exact-copy", trade.time, words, {
+                            local function Received(words, unit)
+                                return Text.Narrative.Claim("item.received", "recorded-receipt-of-exact-copy", trade.time, words, {
                                     { record = rec, fields = { "itemGUID", "link", "from", "guid", "tradeId" } },
-                                    { record = trade, fields = { "time", "context.tradeId", "context.received",
-                                        "context.given", "context.moneyGiven" } },
-                                }, { item = rec.itemGUID, person = trader }) }
+                                    { record = trade, fields = { "time", "context.tradeId", "context.received" } },
+                                }, { item = rec.itemGUID, person = trader }, unit)
                             end
-                            local function Wear()
-                                local words = earlier and Fmt(L["I put on %s."], name) or L["I put it on."]
-                                return words, { Worn(words) }
+                            if earlier then
+                                local worn = Fmt(L["I put on %s."], name)
+                                local received = Fmt(L["I’d received it from %1$s on %2$s."], who,
+                                    ns.UI.Format.DayMonth(trade.time, rec.t))
+                                line, claims = worn .. " " .. received, { Worn(worn), Received(received) }
+                            else
+                                local unit = {}
+                                line = Fmt(L["I put on %1$s, which I’d received from %2$s."], name, who)
+                                claims = { Received(line, unit), Worn(line, unit) }
                             end
-                            local gift, wear = { write = Gift }, { write = Wear }
-                            outline = earlier and { wear, gift } or { gift, wear }
                         elseif earlier then
                             local worn = Fmt(L["I put on %s."], name)
                             line = worn .. " " .. Fmt(L["I’d traded for it with %1$s on %2$s."], who,
@@ -421,8 +422,8 @@ local function WearEpisodes(e, j, add)
                             }, { item = rec.itemGUID }) }
                     end
                 end
-                if line or outline then
-                    add(Text.Story({ text = line, outline = outline, at = rec.t, item = rec, person = person,
+                if line then
+                    add(Text.Story({ text = line, at = rec.t, item = rec, person = person,
                         itemAction = Upgrades.Story.Action, automatic = automatic,
                         records = { rec, receipt }, claims = claims, title = name,
                         thread = rec.itemGUID and ("item:" .. rec.itemGUID), priority = priority }))

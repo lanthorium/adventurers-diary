@@ -75,7 +75,12 @@ Text.RegisterLines("skill", { at = 60, lines = ProfessionCaps.Lines,
     end) })
 
 local function LimitSentence(rec)
-    return Fmt(L["I could now reach %3$d in %1$s, up from a limit of %2$d."], Text.Written(Trade(rec)), rec.before, rec.limit)
+    return Fmt(L["My skill limit in %1$s rose from %2$d to %3$d."], Text.Written(Trade(rec)), rec.before, rec.limit)
+end
+
+local function LimitClaim(record, words, unit)
+    return Text.Narrative.Claim("profession.limit-raised", "recorded-profession-limit-change", record.t, words,
+        { { record = record, fields = { "t", "skillLine", "name", "before", "limit" } } }, nil, unit)
 end
 
 Text.RegisterLines("skill-limit", { at = 61, lines = function(entry)
@@ -87,14 +92,21 @@ Text.RegisterLines("skill-limit", { at = 61, lines = function(entry)
 end, episodes = Text.RecordEpisodes("skillTraining", 34, function(rec, entry, journey)
     if not rec.before or not rec.limit then return end
     local beat = { text = LimitSentence(rec), title = Trade(rec), thread = SkillThread(rec) }
+    beat.claims = { LimitClaim(rec, beat.text) }
     local caps = ProfessionCaps.List(journey)
     for i = #caps, 1, -1 do
         local cap = caps[i]
         if rec.skillLine and cap.skillLine == rec.skillLine and cap.t and cap.t < rec.t and cap.rank == rec.before
             and not (cap.custom or cap.inserted or cap.customOf) then
-            beat.text = Fmt(L["I’d reached %1$d in %2$s. I could now work towards %3$d."],
+            beat.text = Fmt(L["I’d reached the limit of %1$d in %2$s and could now work towards %3$d."],
                 cap.rank, Text.Written(Trade(rec)), rec.limit)
             beat.records, beat.priority = { rec, cap }, 42
+            local unit = {}
+            beat.claims = {
+                Text.Narrative.Claim("profession.cap-reached", "recorded-profession-cap", cap.t, beat.text,
+                    { { record = cap, fields = { "t", "skillLine", "rank" } } }, nil, unit),
+                LimitClaim(rec, beat.text, unit),
+            }
             if cap.t < entry.from then
                 Text.LinkEarlier(beat, journey, "skillCaps", cap, rec.t, L["Read when you reached the old limit"])
             end

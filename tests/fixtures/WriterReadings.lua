@@ -172,6 +172,23 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                     recipeName = "Linen Bandage", subZone = where.subZone }, where)
                 ns.Journey.Append(j, "workmanship", { t = start + 80, kind = "craft", recipeID = 3275,
                     name = "Linen Bandage", itemID = 1251, quantity = 3, first = true, subZone = where.subZone }, where)
+            elseif activity == "wearTrade" then
+                local trader = "Player-4707-00000708"
+                local item, guid = "|Hitem:2501|h[Given Blade]|h", "Item-1-0-83"
+                ns.Characters.Observe(trader, { first = "Mira", surname = "Reed", fullName = true })
+                local receivedAt = start + 20 - (variant == "earlier" and ns.DAY or 0)
+                ns.Interactions.Add(trader, "trade", { time = receivedAt, where = where,
+                    context = { tradeId = 83, given = {}, moneyGiven = variant == "exchange" and 125 or nil,
+                        received = { { name = "Given Blade", link = item, count = 1, slot = 1, itemGUID = guid } } } })
+                ns.Journey.Append(j, "upgrades", { t = start + 80, level = 12, quality = 2, key = ns.Upgrades.Key(item),
+                    link = item, itemGUID = guid, from = "trade", guid = trader, tradeId = 83 }, where)
+            elseif activity == "profession" then
+                local name, line = "First Aid", 129
+                if variant ~= "independent" then
+                    ns.ProfessionCaps.Add(j, { t = start + 20, skillLine = line, name = name, rank = 150 }, where)
+                end
+                ns.ProfessionCaps.RecordLimit(j, line, { name = name, rank = 150, max = 150 },
+                    { name = name, rank = 150, max = 225 }, start + 80)
             elseif variant == "routine" then
                 j.segments[1].act = { combat = 45 }
             else
@@ -236,7 +253,7 @@ if here then
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
-    for _, activity in ipairs({ "travel", "gathering", "combat", "miningReturn", "craft", "fish" }) do
+    for _, activity in ipairs({ "travel", "gathering", "combat", "miningReturn", "craft", "fish", "wearTrade", "profession" }) do
         results[#results + 1] = Fixtures.ActivityScene(root, mock, activity, nil, arg[1])
     end
     io.write("# Dated diary readings\n\n")
