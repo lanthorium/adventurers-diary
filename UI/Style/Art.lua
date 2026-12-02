@@ -18,6 +18,12 @@ Style.JOURNAL_ART = {
     chapterTab = journalArt .. "tab-chapter.tga",
     levelTab = journalArt .. "tab-level.tga",
     mapTab = journalArt .. "tab-map.tga",
+    calendarStamps = {
+        location = journalArt .. "calendar-outing.tga",
+        capital = journalArt .. "calendar-capital.tga",
+        dungeon = journalArt .. "calendar-dungeon.tga",
+        memory = journalArt .. "calendar-memory.tga",
+    },
     closeButton = journalArt .. "journal-close.tga",
     parchment = journalArt .. "parchment.tga",
     paperEdges = journalArt .. "paper-edges.tga",

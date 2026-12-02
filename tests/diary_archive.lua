@@ -86,7 +86,15 @@ Eq(archive.chapterSummary and archive.chapterSummary:GetText(), "2 chapters — 
 Check(archive.placeArt:IsShown() and archive.placeArt:GetTexture():find("the-barrens", 1, true),
     "the Barrens has its own illustration")
 local nextPassageID = ns.db.meta.nextJourneyID
-Check(SelectCell(latest), "the monthly calendar exposes the next recorded date")
+local latestCell = SelectCell(latest)
+Check(latestCell, "the monthly calendar exposes the next recorded date")
+Eq(latestCell.place:GetText(), "", "month cells leave place names to the tooltip and facing page")
+Check(latestCell.icon:IsShown() and latestCell.icon:GetTexture():find("calendar-outing.tga", 1, true),
+    "an ordinary day uses a hand-drawn book")
+Check(latestCell.savedMark:IsShown() and latestCell.todayMark:IsShown(),
+    "saved memory, Today and the selected date can be shown at the same time")
+Eq(latestCell.tip[2][1], latestPlace, "the tooltip still gives the full place")
+Eq(latestCell.tip[3][1], "1 chapter", "the tooltip explains the count")
 Eq(ns.db.meta.nextJourneyID, nextPassageID, "previewing the date does not allocate saved passage IDs")
 Eq(archive.selected.day, ns.DayStart(latest), "selecting a date updates the left page")
 Eq(archive.date:GetText(), "19 November — Today", "the current date ribbon combines the date with Today")
@@ -100,15 +108,20 @@ Check(archive.details.chapters[1].title:find(latestPlace, 1, true), "the chapter
 T.Section("shared, alternate and saved map IDs resolve to the right illustration")
 Check(SelectCell(alterac) and archive.placeArt:GetTexture():find("alterac-mountains", 1, true),
     "a mountain pass uses Alterac artwork")
-Check(SelectCell(dalaran) and archive.placeArt:GetTexture():find("dalaran", 1, true),
+local cityCell = SelectCell(dalaran)
+Check(cityCell and archive.placeArt:GetTexture():find("dalaran", 1, true),
     "the Eventide uses outdoor Dalaran artwork on the same game map")
+Check(cityCell.icon:GetTexture():find("calendar-capital.tga", 1, true), "a capital uses the city sketch")
 Check(SelectCell(zephras) and archive.placeArt:GetTexture():find("zephras-isle", 1, true),
     "Zephras Isle has artwork on its regular map ID")
 local islandArt = archive.placeArt:GetTexture()
 Check(SelectCell(zephrasFlight), "the alternate island map has an entry")
 Eq(archive.placeArt:GetTexture(), islandArt, "both Zephras Isle map IDs share one illustration")
-Check(SelectCell(childMap) and archive.placeArt:GetTexture():find("mulgore", 1, true),
+local noteCell = SelectCell(childMap)
+Check(noteCell and archive.placeArt:GetTexture():find("mulgore", 1, true),
     "a saved child map inherits its parent zone's illustration")
+Check(noteCell.icon:GetTexture():find("calendar-memory.tga", 1, true) and not noteCell.savedMark:IsShown(),
+    "a date with only a saved note uses the sealed note sketch")
 Check(SelectCell(latest), "restore the last selected date for the filter tests")
 
 T.Section("Date and location search, saved memories and years use the same archive")
@@ -138,6 +151,11 @@ Eq(archive.list.data[1].day, ns.DayStart(latest), "the filtered result is the no
 archive.saved:Click()
 archive.modeButtons.year:Click()
 Check(not archive.monthGrid:IsShown(), "the month rules are put away in Year")
+local yearHasStamp
+for _, cell in ipairs(archive.grid) do
+    yearHasStamp = yearHasStamp or cell:IsShown() and (cell.icon:IsShown() or cell.savedMark:IsShown())
+end
+Check(not yearHasStamp, "Year never draws a reused month's stamps")
 archive.previous:Click()
 Eq(archive.state.year, 2025, "Year view can turn to an earlier recorded year")
 for _, cell in ipairs(archive.grid) do
@@ -363,3 +381,16 @@ Check(page.orderCurrent.current and not page.dateTab.current, "opening a calenda
 Check(Diary.ReturnToOuting(), "the chapter offers Back to entries")
 Check(page.dateTab.current and archive.selected.day == ns.DayStart(first),
     "Back to entries reselects Date and restores its calendar selection")
+
+T.Section("a recorded dungeon draws its own sketch")
+local dungeonDay = Date(2026, 11, 17)
+ns.Instances.New({ instanceID = 43, instanceType = "party", name = "Wailing Caverns",
+    startedAt = dungeonDay, endedAt = dungeonDay + 600, bossesKilled = { "Lady Anacondra" },
+    members = { { guid = me, joined = dungeonDay } } })
+ns.Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Search("Wailing Caverns")
+local dungeonCell = SelectCell(dungeonDay)
+Check(dungeonCell and dungeonCell.icon:GetTexture():find("calendar-dungeon.tga", 1, true),
+    "a recorded dungeon day uses the gate sketch")
+Eq(dungeonCell.tip[2][1], "Wailing Caverns", "the dungeon's name remains available")

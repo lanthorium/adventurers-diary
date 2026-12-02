@@ -106,7 +106,6 @@ function ArchiveData.Build(index, owner, now, previous)
             place = place, mapID = mapID, capital = capital, kind = dungeon and "dungeon" or capital and "capital" or "location",
             count = #entry.outings + #(entry.continuations or {}),
             saved = savedDays[day] == true,
-            shortPlace = zone and place and #zone < #place and zone or nil,
             continuation = entry.continuations and entry.continuations[1], note = encounterWords[day],
         }
         local labels = {}

@@ -6,6 +6,7 @@ local Data, Format = Diary.ArchiveData, ns.UI.Format
 local Style, L, Fmt = ns.Style, ns.L, ns.Fmt
 local CalendarTime = time or os.time
 local FONT, CONTENT = Style.FONT, Journal.CONTENT
+local STAMPS = Style.JOURNAL_ART.calendarStamps
 local Archive = {}
 Diary.Archive = Archive
 
@@ -18,7 +19,7 @@ local YEAR_GAP = 4
 local YEAR_W = math.floor((WIDTH - 2 * YEAR_GAP) / 3)
 local ROW_H = 38
 local DAY_FONT = Style.FontVariant(FONT.reading, 17)
-local PLACE_FONT = Style.FontVariant(FONT.reading, 12)
+local COUNT_FONT = Style.FontVariant(FONT.reading, 13)
 local ROW_TITLE_FONT = Style.FontVariant(FONT.reading, 15)
 local ARROW_FONT = Style.FontVariant(FONT.reading, 23)
 local EXCERPT_FONT = Style.FontVariant(FONT.reading, 17)
@@ -132,17 +133,23 @@ local function BuildMonthGrid(parent)
     local header = InkLine(grid, "BACKGROUND", BRASS, 0.13)
     header:SetPoint("BOTTOMLEFT", grid, "TOPLEFT")
     header:SetSize(7 * CELL_W, 23)
+    -- Let the ink wander a little while the date buttons stay aligned.
+    local width = 7 * CELL_W
     for i = 0, 6 do
-        local line = InkLine(grid, "BORDER", BRASS_EDGE, 0.30)
-        line:SetPoint("TOPLEFT", 0, -i * GRID_STEP)
-        line:SetSize(7 * CELL_W, 1)
-        grid.weeks[i + 1] = line
+        local y = i * GRID_STEP
+        local bend = i == 0 and 0.8 or (Style.Noise(i + 13) - 0.5) * 4.4
+        local middle = width * (0.36 + Style.Noise(i + 71) * 0.27)
+        grid.weeks[i + 1] = {
+            Style.Stroke(grid, "BORDER", 0, y, middle, y + bend, BRASS_EDGE, 0.32, 1.05),
+            Style.Stroke(grid, "BORDER", middle, y + bend, width, y, BRASS_EDGE, 0.28, 1.05),
+        }
     end
     for i = 0, 7 do
         local line = InkLine(grid, "BORDER", BRASS_EDGE, 0.22)
         -- Put the last rule inside the page's usable margin.
         line:SetPoint("TOPLEFT", math.min(i * CELL_W, 7 * CELL_W - 1), 0)
         line:SetWidth(1)
+        line:SetRotation((Style.Noise(i + 37) - 0.5) * 0.011)
         grid.columns[i + 1] = line
     end
     return grid
@@ -152,7 +159,9 @@ local function SizeMonthGrid(grid, weeks)
     local height = weeks * GRID_STEP + 1
     grid:SetSize(7 * CELL_W, height)
     for _, column in ipairs(grid.columns) do column:SetHeight(height) end
-    for i, line in ipairs(grid.weeks) do line:SetShown(i <= weeks + 1) end
+    for i, rule in ipairs(grid.weeks) do
+        for _, line in ipairs(rule) do line:SetShown(i <= weeks + 1) end
+    end
 end
 
 local function InkButton(parent, text, width, press, tip, font)
@@ -225,12 +234,12 @@ local function BuildCell(archive)
     cell.todayMark = InkLine(cell, "ARTWORK", RUBRIC, 1)
     cell.todayMark:SetSize(3, 15)
     cell.todayMark:SetPoint("TOPLEFT", 4, -7)
-    cell.count = Label(cell, FONT.small, "RIGHT"); cell.count:SetPoint("TOPRIGHT", -7, -8)
-    cell.place = Label(cell, PLACE_FONT, "CENTER"); cell.place:SetPoint("BOTTOM", 0, 6)
+    cell.count = Label(cell, COUNT_FONT, "RIGHT"); cell.count:SetPoint("TOPRIGHT", -7, -7)
+    cell.place = Label(cell, COUNT_FONT, "CENTER"); cell.place:SetPoint("BOTTOM", 0, 6)
     cell.icon = cell:CreateTexture(nil, "ARTWORK")
-    cell.icon:SetSize(13, 13); cell.icon:SetPoint("TOP", 1, -8)
-    cell.noteMark = Style.Lozenge(cell, "ARTWORK", 5, RUBRIC)
-    cell.noteMark:SetPoint("TOPRIGHT", -8, -11)
+    cell.icon:SetSize(29, 29); cell.icon:SetPoint("BOTTOM", 0, 3)
+    cell.savedMark = Style.Lozenge(cell, "ARTWORK", 5, RUBRIC)
+    cell.savedMark:SetPoint("BOTTOMRIGHT", -7, 8)
     cell.yearRule = InkLine(cell, "BORDER", BRASS_EDGE, 0.32)
     cell.yearRule:SetPoint("BOTTOMLEFT", 4, 0)
     cell.yearRule:SetPoint("BOTTOMRIGHT", -4, 0)
@@ -361,19 +370,16 @@ local function ChangePeriod(archive, step)
     end
 end
 
-local function CalendarPlace(label, row)
-    local place = row and row.place or ""
-    local width = CELL_W - 10
-    local lines = Style.WrapLines(label, place, width, true)
-    if #lines > 2 and row.shortPlace then lines = Style.WrapLines(label, row.shortPlace, width, true) end
-    local shown = math.min(#lines, 2)
-    for i = 1, shown do
-        label:SetText(lines[i])
-        if label:GetUnboundedStringWidth() > width or (i == shown and #lines > shown) then
-            lines[i] = Style.FitText(label, lines[i], width, "…")
-        end
+local function PaintStamp(cell, row)
+    if not row then
+        cell.icon:Hide()
+        cell.savedMark:Hide()
+        return
     end
-    label:SetText(table.concat(lines, "\n", 1, shown))
+    local kind = row.saved and row.count == 0 and "memory" or row.kind
+    cell.icon:SetShown(cell.icon:SetTexture(STAMPS[kind] or STAMPS.location) ~= false)
+    cell.icon:SetRotation((Style.Noise(math.floor(row.day / ns.DAY)) - 0.5) * 0.18)
+    cell.savedMark:SetShown(row.saved and kind ~= "memory")
 end
 
 local function MonthCells(archive)
@@ -401,10 +407,8 @@ local function MonthCells(archive)
             local current = key and archive.selectedKey == key
             cell.date:SetText(Format.Day(d))
             cell.count:SetText(row and row.count > 0 and tostring(row.count) or "")
-            CalendarPlace(cell.place, row)
-            local kind = row and (row.kind == "dungeon" and "dungeon" or row.kind == "capital" and "rest")
-            cell.icon:SetShown(kind and Style.MapIcon(cell.icon, kind) or false)
-            cell.noteMark:SetShown(row ~= nil and row.count == 0)
+            cell.place:SetText("")
+            PaintStamp(cell, row)
             if dayStamp then
                 local day = Format.DayMonth(dayStamp, archive.now)
                 if cell.isToday then day = Fmt(L["%1$s — %2$s##archive relative date"], day, L["Today"]) end
@@ -414,8 +418,7 @@ local function MonthCells(archive)
                 if row then
                     if place then cell.tip[#cell.tip + 1] = { place } end
                     if row.count > 0 then cell.tip[#cell.tip + 1] = { ChapterCount(row.count) } end
-                elseif cell.isToday then
-                    Fit(cell.place, L["Today"], CELL_W - 8)
+                    if row.saved then cell.tip[#cell.tip + 1] = { L["Saved memories"] } end
                 end
             end
             ShowCell(cell, (i - 1) % 7 * CELL_W, GRID_TOP + math.floor((i - 1) / 7) * GRID_STEP,
@@ -439,7 +442,7 @@ local function YearCells(archive)
             cell.archiveRow, cell.archiveMonth, cell.archiveLabel = nil, i, name
             cell.isToday = false
             cell.todayMark:Hide()
-            cell.noteMark:Hide()
+            cell.savedMark:Hide()
             cell.yearRule:Show()
             cell.tip = count and { { name }, { DayCount(count) } } or nil
             Fit(cell.date, name, YEAR_W - 10)
