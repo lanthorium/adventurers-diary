@@ -134,6 +134,8 @@ local chains = {
         { 5384, "Kirtonos the Herald", 11216, "Eva Sarkhoff", "so I could speak to the dead of Caer Darrow" },
     } },
     { name = "Daio’s crystal prison", map = 1419, steps = {
+        { 7581, "The Prison's Bindings", 14463, "Daio the Decrepit", "the satyr blood from Dire Maul’s Warpwood Quarter" },
+        { 7582, "The Prison's Casing", 14463, "Daio the Decrepit", "I gave Daio the Tears of the Hederine" },
         { 7583, "Suppression", 14463, "Daio the Decrepit", "the Doomguard Commander sealed in the crystal prison" },
     } },
     { name = "The Darkspear’s basic supplies", map = 1413, steps = {
@@ -142,7 +144,9 @@ local chains = {
     } },
     { name = "Lydros’s books in Dire Maul", map = 1444, steps = {
         { 7484, "Libram of Focus", 14368, "Lorekeeper Lydros", "I brought Lorekeeper Lydros the Libram of Focus", 429 },
+        { 7649, "Enchanted Thorium Platemail: Volume I", 14368, "Lorekeeper Lydros", "the plans for the Enchanted Thorium Breastplate", 429 },
         { 7650, "Enchanted Thorium Platemail: Volume II", nil, nil, "the second volume of Enchanted Thorium Platemail", 429 },
+        { 7651, "Enchanted Thorium Platemail: Volume III", 14368, "Lorekeeper Lydros", "He handed me the plans for the Enchanted Thorium Helm", 429 },
     } },
     { name = "The Dawn’s commission at Light’s Hope", map = 1423, steps = {
         { 5503, "Argent Dawn Commission", 11039, "Duke Nicholas Zverenhoff", "Duke Nicholas Zverenhoff gave me the Argent Dawn Commission" },
@@ -189,7 +193,10 @@ local chains = {
         { 7653, "Imperial Plate Belt", 14567, "Derotain Mudsipper", "twenty thorium bars for the Imperial Plate Belt plans" },
         { 7654, "Imperial Plate Boots", 14567, "Derotain Mudsipper", "forty thorium bars for the Imperial Plate Boots plans" },
         { 7655, "Imperial Plate Bracer", 14567, "Derotain Mudsipper", "twenty thorium bars for his Imperial Plate bracer plans" },
+        { 7656, "Imperial Plate Chest", 14567, "Derotain Mudsipper", "Imperial Plate chestpiece cost me sixty thorium bars" },
+        { 7657, "Imperial Plate Helm", 14567, "Derotain Mudsipper", "I traded fifty thorium bars for Derotain’s plans for the Imperial Plate Helm" },
         { 7658, "Imperial Plate Leggings", 14567, "Derotain Mudsipper", "sixty thorium bars for the Imperial Plate Leggings plans" },
+        { 7659, "Imperial Plate Shoulders", 14567, "Derotain Mudsipper", "Derotain parted with his Imperial Plate Shoulders plans for twenty thorium bars" },
     } },
     { name = "Unfired gauntlets from Blackrock Spire", map = 1452, steps = {
         { 5103, "Hot Fiery Death", 10637, "Malyfous Darkhammer", "I took the unfired gauntlets from Blackrock Spire to Malyfous Darkhammer in Everlook" },
@@ -205,6 +212,15 @@ local chains = {
     { name = "Xylem’s prismatic shell", map = 1447, steps = {
         { 9362, "Warlord Krellian", 8379, "Archmage Xylem", "I brought Archmage Xylem the prismatic shell from Warlord Krellian" },
         { 9364, "Fragmented Magic", 8379, "Archmage Xylem", "the essence of fifty clones, caught in the shell" },
+    } },
+    { name = "The search for Aeonas", map = 1453, steps = {
+        { 79945, "Orders from the Grand Crusader", 5492, "Katherine the Pure", "a lead on what had happened to Aeonas" },
+        { 79946, "A Brother In Need", 217996, "Aeonas", "He was still alive when I reached him", 189 },
+        { 79963, "By The Light's Grace", 217996, "Aeonas", "I called on the Light to heal him", 189 },
+        { 79970, "Aeonas the Vindicated", 218160, "Aeonas", "I met Aeonas at the Cathedral of Light in Stormwind" },
+    } },
+    { name = "The Frostwolf’s highest insignia", map = 1416, steps = {
+        { 7167, "The Eye of Command", 13840, "Warmaster Laggrond", "the Frostwolf’s highest mark of service" },
     } },
     { name = "Duthorian’s gift", map = 1453, steps = {
         { 1661, "The Tome of Nobility", 6171, "Duthorian Rall", "Duthorian Rall taught me to summon a warhorse" },
@@ -465,6 +481,13 @@ HandIn({ 8422, "Trolls of a Feather", 14469, "Niby the Almighty" }, 14469, wrong
 local otherRecipient = Copy(wrongRecipientAt)
 Check(otherRecipient:find("Trolls of a Feather", 1, true) and not otherRecipient:find("voodoo feathers", 1, true),
     "a hand-in to another recipient keeps the generic quest wording")
+
+T.Section("the Frostwolf insignia story stays with the verified hand-in")
+local stormpikeAt = Start(1416)
+HandIn({ 7172, "The Eye of Command", 13841, "Lieutenant Haggerdin" }, 13841, stormpikeAt + 40)
+local stormpike = Copy(stormpikeAt)
+Check(stormpike:find("The Eye of Command", 1, true) and not stormpike:find("highest", 1, true),
+    "the held Stormpike variant uses the recorded quest without either tailored passage")
 
 T.Section("the first Gordok suit uses its own hand-in")
 for _, example in ipairs({ { 5518, true }, { 5519, false } }) do
