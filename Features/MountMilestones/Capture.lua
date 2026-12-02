@@ -124,7 +124,9 @@ local function RoadSample(_, journey, sample, replayed)
     local distanceSquared = dx * dx + dy * dy
     if distanceSquared < MIN_RIDE_YARDS ^ 2 or distanceSquared >= timing.teleport ^ 2 then return end
 
-    Journey.Append(journey, Mounts.list, { t = sample.t, kind = "ride", mountID = mountID, name = name }, sample)
+    Journey.Append(journey, Mounts.list, {
+        t = sample.t, kind = "ride", mountID = mountID, name = name, subZone = sample.subZone,
+    }, sample)
     ResetRide()
 end
 

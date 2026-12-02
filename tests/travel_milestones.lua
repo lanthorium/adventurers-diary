@@ -132,6 +132,7 @@ local j = Journey.Mine()
 local outing = ns.JourneyRecap.Gather(j, start, mock.now + 1, ns.JourneyRecap.Context(ns.ownGUID), nil, true)
 local story = Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, j))
 local words = table.concat(story.lines, " ")
-Check(words:find("I learned a new flight path at Stonebrook Ford.", 1, true), "the travel diary names the confirmed flight path")
+Check(words:find("Stonebrook Ford was now on my flight map.", 1, true),
+    "the flight discovery names the new stop without claiming a trip: " .. words)
 Check(words:find("I bound my Hearthstone to Pinehall Inn.", 1, true), "the travel diary names the new binding")
 Check(words:find("I used my Hearthstone to return to Pinehall Inn.", 1, true), "the travel diary names the confirmed return")

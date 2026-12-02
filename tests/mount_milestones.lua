@@ -108,10 +108,23 @@ known[JOURNEYMAN] = true
 Learn(JOURNEYMAN, false)
 Eq(#Records(), 3, "the higher rank is recorded independently")
 local j = Journey.Mine()
-local outing = ns.JourneyRecap.Gather(j, start, mock.now + 1, ns.JourneyRecap.Context(ns.ownGUID), nil, true)
-local result = Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, j))
-local words = table.concat(result.lines, " ")
+local function Reading()
+    local outing = ns.JourneyRecap.Gather(j, start, mock.now + 1, ns.JourneyRecap.Context(ns.ownGUID), nil, true)
+    local result = Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, j))
+    return table.concat(result.lines, " ")
+end
+local words = Reading()
 Check(words:find("I learned Apprentice Riding.", 1, true), "the lesson reaches the collapsed diary")
-Check(words:find("I rode Chestnut Mare.", 1, true), "the recorded ride reaches the collapsed diary")
+Check(words:find("I rode Chestnut Mare at Stonebrook Ford.", 1, true),
+    "the first observed ride has the place from its own moving sample: " .. words)
 Check(words:find("I learned Journeyman Riding.", 1, true), "the later lesson reaches the collapsed diary")
 Check(not words:find("my first", 1, true), "the diary does not claim an unobserved lifetime first")
+
+Section("older rides use only the place on their original record")
+local ride = Records()[2]
+ride.subZone = nil
+Journey.Touch()
+Check(Reading():find("I rode Chestnut Mare in Mulgore.", 1, true), "a ride with only a recorded zone uses that zone")
+ride.mapID = nil
+Journey.Touch()
+Check(Reading():find("I rode Chestnut Mare.", 1, true), "a ride without a recorded place does not borrow one")

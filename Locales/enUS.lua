@@ -855,6 +855,8 @@ ns.Locale.Add("enUS", {
     -- Features/Met/Text.lua
     ["%1$s; %2$s##list"] = "%1$s; %2$s",
     -- Features/MountMilestones/Text.lua
+    ["I rode %1$s at %2$s."] = "I rode %1$s at %2$s.",
+    ["I rode %1$s in %2$s."] = "I rode %1$s in %2$s.",
     ["I rode %s."] = "I rode %s.",
     -- Features/OutingAtmosphere/Text.lua
     ["I was underwater at the time."] = "I was underwater at the time.",
@@ -3744,7 +3746,7 @@ ns.Locale.Add("enUS", {
     ["I gave away %s."] = "I gave away %s.",
     ["A trade"] = "A trade",
     -- Features/TravelMilestones/Text.lua
-    ["I learned a new flight path at %s."] = "I learned a new flight path at %s.",
+    ["%s was now on my flight map."] = "%s was now on my flight map.",
     ["I bound my Hearthstone to %s."] = "I bound my Hearthstone to %s.",
     ["I used my Hearthstone to return to %s."] = "I used my Hearthstone to return to %s.",
     -- Features/TravelStories/Card.lua
