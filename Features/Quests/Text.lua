@@ -726,7 +726,10 @@ local function DescribeCombat(candidate, entry, record)
     end
     if not (own[1] or party[1]) then return end
     local words
-    if own[1] and party[1] then
+    if own[1] and party[1] and #combat == 1 then
+        words = Fmt(L["I’d brought down %1$s for the quest. My party had brought down %2$s more."],
+            own[1], Number(combat[1].party))
+    elseif own[1] and party[1] then
         words = Fmt(L["I’d brought down %1$s for the quest. My party had brought down %2$s."],
             Text.List(own), Text.List(party))
     elseif own[1] then

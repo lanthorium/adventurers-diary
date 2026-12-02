@@ -50,9 +50,9 @@ local function SiteMoment(record)
     if record.kind == "built" then
         words = L["I set up a campfire."]
     elseif record.kind == "contributed" then
-        words = Fmt(L["I set out my %s at the campsite."], name)
+        words = Fmt(L["I set out my %s at camp."], name)
     elseif record.kind == "benefited" then
-        words = Fmt(L["I gained %s by the campfire."], name)
+        words = Fmt(L["I gained %s at camp."], name)
     else
         return
     end

@@ -115,5 +115,5 @@ local outing = ns.JourneyRecap.Gather(j, start, mock.now + 1, ns.JourneyRecap.Co
 local result = Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, j))
 local words = table.concat(result.lines, " ")
 Check(words:find("I set up a campfire", 1, true), "the successful fire reaches the outing story")
-Check(words:find("I set out my Camp Chair at the campsite", 1, true), "the successful contribution reaches the outing story")
-Check(words:find("I gained Boosted Intellect", 1, true), "the exact effect reaches the outing story")
+Check(words:find("I set out my Camp Chair at camp.", 1, true), "the successful contribution reaches the outing story")
+Check(words:find("I gained Boosted Intellect at camp.", 1, true), "the exact effect reaches the outing story")

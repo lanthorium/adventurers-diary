@@ -61,7 +61,7 @@ Eq(limit.skillLine, FIRST_AID, "the same profession is identified by skill line"
 Eq(limit.before, 75, "the previous known limit")
 Eq(limit.limit, 150, "the latest known limit")
 local limitEntry = R.Gather(j, limit.t, limit.t + 1, {})
-Check(table.concat(ns.UI.JourneyText.Lines(limitEntry, limit.t), " "):find("My training in First Aid could now go to 150, up from 75.", 1, true),
+Check(table.concat(ns.UI.JourneyText.Lines(limitEntry, limit.t), " "):find("I could now reach 150 in First Aid, up from a limit of 75.", 1, true),
     "the account describes the new limit without inferring a trainer")
 
 --------------------------------------------------------------------------
@@ -202,11 +202,14 @@ local raised = { t = d0 + DAY, skillLine = FIRST_AID, name = "First Aid", before
 r.skillTraining = { raised }
 local later = R.Gather(r, raised.t, raised.t + 1, {})
 local story = ns.UI.JourneyText.PlanOuting(later, r).episodes[later]
-Check(story and story.relatedAt == r.skillCaps[2].t and story.text:find("225", 1, true),
-    "the new limit links to reaching the cap even on another outing")
-raised.skillLine = MINING
+Check(story and story.relatedAt == r.skillCaps[2].t, "the new limit links to reaching the cap even on another outing")
+Eq(story.text, "I’d reached 150 in First Aid. I could now work towards 225.",
+    "the diary remembers the old achievement before looking ahead")
+raised.skillLine, raised.name = MINING, "Mining"
 local independent = ns.UI.JourneyText.PlanOuting(later, r).episodes[later]
 Check(independent and not independent.relatedAt, "an equal rank on a different profession supplies no earlier chapter")
+Eq(independent.text, "I could now reach 225 in Mining, up from a limit of 150.",
+    "the new limit alone gives no credit for reaching the old one")
 
 Section("a signaled cap is settled before leaving the world")
 mock.fire("PLAYER_ENTERING_WORLD")

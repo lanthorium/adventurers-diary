@@ -2,11 +2,11 @@ local _, ns = ...
 local Travel, Text, L, Fmt = ns.TravelMilestones, ns.UI.JourneyText, ns.L, ns.Fmt
 
 local stories = {
-    flight = { template = L["I discovered the flight path at %s."], source = "flight-path-unlocked",
+    flight = { template = L["I learned a new flight path at %s."], source = "flight-path-unlocked",
         fields = { "t", "kind", "name", "nodeID", "mapID" } },
-    bind = { template = L["I set my Hearthstone to %s."], source = "hearthstone-bound",
+    bind = { template = L["My Hearthstone would now take me back to %s."], source = "hearthstone-bound",
         fields = { "t", "kind", "name", "mapID" } },
-    ["return"] = { template = L["I used my Hearthstone to return to %s."], source = "hearthstone-arrival",
+    ["return"] = { template = L["I went back to %s with my Hearthstone."], source = "hearthstone-arrival",
         fields = { "t", "kind", "name", "bindID", "spellID", "mapID" } },
 }
 

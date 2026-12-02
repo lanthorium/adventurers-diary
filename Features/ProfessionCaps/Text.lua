@@ -75,7 +75,7 @@ Text.RegisterLines("skill", { at = 60, lines = ProfessionCaps.Lines,
     end) })
 
 local function LimitSentence(rec)
-    return Fmt(L["My training in %1$s could now go to %3$d, up from %2$d."], Text.Written(Trade(rec)), rec.before, rec.limit)
+    return Fmt(L["I could now reach %3$d in %1$s, up from a limit of %2$d."], Text.Written(Trade(rec)), rec.before, rec.limit)
 end
 
 Text.RegisterLines("skill-limit", { at = 61, lines = function(entry)
@@ -92,7 +92,7 @@ end, episodes = Text.RecordEpisodes("skillTraining", 34, function(rec, entry, jo
         local cap = caps[i]
         if rec.skillLine and cap.skillLine == rec.skillLine and cap.t and cap.t < rec.t and cap.rank == rec.before
             and not (cap.custom or cap.inserted or cap.customOf) then
-            beat.text = Fmt(L["I had reached %1$d in %2$s. Now I could go as far as %3$d."],
+            beat.text = Fmt(L["I’d reached %1$d in %2$s. I could now work towards %3$d."],
                 cap.rank, Text.Written(Trade(rec)), rec.limit)
             beat.records, beat.priority = { rec, cap }, 42
             if cap.t < entry.from then

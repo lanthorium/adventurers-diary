@@ -345,8 +345,8 @@ local wolves = { id = 990011, title = "A Wolf Hunt", target = "Forest Wolf" }
 local previousFormat = QUEST_MONSTERS_KILLED
 _G.QUEST_MONSTERS_KILLED = "%2$d/%3$d: %1$s"
 local wolfCopy, wolfAt = CombatOuting({ owner, owner, other }, 3, 80, false, wolves)
-Check(Has(wolfCopy, "I’d brought down two Forest Wolves") and Has(wolfCopy, "My party had brought down one Forest Wolf"),
-    "unlisted quest Copy tells who earned the exact progress: " .. wolfCopy)
+Check(Has(wolfCopy, "I’d brought down two Forest Wolves for the quest. My party had brought down one more."),
+    "quest Copy keeps the two roles clear without naming the same creature twice: " .. wolfCopy)
 Check(Has(wolfCopy, "A Wolf Hunt") and Has(wolfCopy, "Marshal McBride"),
     "the hand-in is still in the attributed account: " .. wolfCopy)
 local wolfProof = journey.questObjectiveObservations[#journey.questObjectiveObservations]
