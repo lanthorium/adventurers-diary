@@ -43,24 +43,37 @@ test("coverage accounts for every collected quest without counting drafts or arc
         title: "Quest " + quest, owner_partition: "SPECIAL", availability_status });
     const draft = { record_type: "passage", subject_type: "quest", subject_id: 990005, passage_type: "completion",
         prose: "Draft ending.", source_partition: "SPECIAL" };
+    const additionalDraft = { ...draft, subject_id: 990009, passage_id: "quest:harbour", variant_id: "draft",
+        review_status: "draft", source_refs: ["fixture:invented"], prose: "I brought the harbour master a lantern." };
+    const hold = { record_type: "verification_hold", subject_id: 990009,
+        reason: "The current recipient has no matching hand-in record.", source_refs: ["fixture:invented"] };
     const collected = rows.filter(row => row.quest_id).map(row => ({ ...row, record_type: "quest" }));
     const conflict = { record_type: "ownership_conflict", subject_id: 990007, status: "unresolved",
         competing_partitions: ["SPECIAL", "EK"] };
     writeFileSync(inventory, [...collected, extra(990005), extra(990006), extra(990007),
-        extra(990008, "confirmed_unavailable"), conflict, draft].map(row => JSON.stringify(row)).join("\n"));
-    writeFileSync(approved, rows.filter(row => row.passage_id !== "quest:clapper:base").map(row => JSON.stringify(row)).join("\n"));
+        extra(990008, "confirmed_unavailable"), extra(990009), conflict, draft].map(row => JSON.stringify(row)).join("\n"));
+    const runtimeRows = rows.filter(row => row.passage_id !== "quest:clapper:base");
+    writeFileSync(approved, [...runtimeRows, additionalDraft, hold].map(row => JSON.stringify(row)).join("\n"));
     const result = spawnSync(process.execPath, [compiler, "--coverage", "69893", output, inventory, approved], { encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     const [summary, ...quests] = readFileSync(output, "utf8").trim().split("\n").map(line => JSON.parse(line));
-    assert.equal(summary.total, collected.length + 4);
+    assert.equal(summary.total, collected.length + 5);
     const record = quest => quests.find(row => row.quest_id === quest);
     assert.equal(record(990001).status, "enabled");
     assert.equal(record(990005).status, "draft_pending_review");
+    assert.equal(record(990009).status, "draft_pending_review");
+    assert.equal(record(990009).variants, undefined);
+    assert.deepEqual(record(990009).verification_hold, { reason: hold.reason, source_refs: hold.source_refs });
     assert.equal(record(990006).status, "needs_hand_in_prose");
     assert.equal(record(990007).status, "ownership_conflict");
     assert.deepEqual(record(990007).competing_partitions, ["SPECIAL", "EK"]);
     assert.equal(record(990008).status, "confirmed_unavailable");
     assert.equal(record(990003).status, "needs_hand_in_prose");
+
+    writeFileSync(approved, [...runtimeRows, { ...hold, subject_id: 990001 }].map(row => JSON.stringify(row)).join("\n"));
+    const conflictingHold = spawnSync(process.execPath, [compiler, "--coverage", "69893", output, inventory, approved], { encoding: "utf8" });
+    assert.equal(conflictingHold.status, 1);
+    assert.match(conflictingHold.stderr, /approved quest still has a verification hold/);
 
     rows.find(row => row.quest_id === 990001).owner_partition = "SPECIAL";
     writeFileSync(approved, rows.map(row => JSON.stringify(row)).join("\n"));
@@ -90,6 +103,30 @@ test("the combined catalog is deterministic and matches the Lua replay fixture",
     const result = run(rows.slice(0, 4).reverse(), rows.slice(4).reverse());
     assert.equal(result.status, 0, result.stderr);
     assert.equal(readFileSync(output, "utf8"), readFileSync(expected, "utf8").replace(/\r\n/g, "\n"));
+});
+
+test("an instance fallback can guard its exact known recipient", t => {
+    const { rows, output, run } = setup(t);
+    const passage = rows.find(row => row.passage_id === "quest:bell" && row.variant_id === "keeper");
+    passage.required_facts = [{ fact: "hand_in_instance", value: 230, recipient: 41 }];
+    const result = run(rows);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(readFileSync(output, "utf8"), /fact = "hand_in_instance", value = 230, recipient = 41/);
+    passage.required_facts[0].recipient = 0;
+    assert.match(run(rows).stderr, /recipient requires a positive NPC ID/);
+});
+
+test("the runtime compiler refuses to publish a held quest or arc anchor", t => {
+    const { rows, run } = setup(t);
+    const hold = subject_id => ({ record_type: "verification_hold", subject_id,
+        reason: "The current recipient has no matching hand-in record.", source_refs: ["fixture:invented"] });
+    const direct = run(rows, [hold(990001)]);
+    assert.equal(direct.status, 1);
+    assert.match(direct.stderr, /approved quest still has a verification hold/);
+    const arcOnly = rows.filter(row => row.passage_id !== "quest:clapper:base");
+    const arc = run(arcOnly, [hold(990003)]);
+    assert.equal(arc.status, 1);
+    assert.match(arc.stderr, /approved quest still has a verification hold/);
 });
 
 test("invalid evidence leaves the previous catalog untouched", t => {

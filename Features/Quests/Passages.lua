@@ -5,7 +5,7 @@ local Passages = {}
 ns.QuestPassages = Passages
 
 local CURRENT_STATE = { quest_accepted = "accepted", objectives_met = "objectivesMet" }
-local CURRENT_FIELD = { hand_in_npc = "handInNpcID", hand_in_map = "mapID" }
+local CURRENT_FIELD = { hand_in_npc = "handInNpcID", hand_in_map = "mapID", hand_in_instance = "handInInstanceID" }
 
 local function Observed(owner, record)
     if not record.cycle or record.me and record.me ~= owner or record.custom or record.customOf or record.inserted then return end
@@ -36,8 +36,12 @@ local function Proof(condition, owner, anchor, catalog, cache)
     local field = CURRENT_FIELD[fact]
     if field then
         local value = anchor[field]
-        if type(value) == "number" and value > 0 then return value == condition.value, anchor, field end
-        return
+        if type(value) ~= "number" or value <= 0 then return end
+        local npc = anchor.handInNpcID
+        if condition.recipient and type(npc) == "number" and npc > 0 then
+            return value == condition.value and npc == condition.recipient, anchor, field, "handInNpcID"
+        end
+        return value == condition.value, anchor, field
     end
     local state = CURRENT_STATE[fact] or fact == "quest_turned_in" and "turnedIn"
     if not state then return end
@@ -65,10 +69,11 @@ end
 
 local function Match(conditions, expected, owner, anchor, catalog, cache, sources)
     for _, condition in ipairs(conditions or {}) do
-        local known, record, field = Proof(condition, owner, anchor, catalog, cache)
+        local known, record, field, recipientField = Proof(condition, owner, anchor, catalog, cache)
         -- A missing observation cannot prove either side of a condition.
         if known ~= expected then return false end
         AddSource(sources, record, field)
+        if recipientField then AddSource(sources, record, recipientField) end
     end
     return true
 end

@@ -221,6 +221,24 @@ for _, contrast in ipairs({
         "a build, recipient or required map without matching evidence uses generic wording")
 end
 
+T.Section("a verified dungeon hand-in can use its readable instance")
+local instanceQuest = { id = 3982, title = "What Is Going On?" }
+mock.inInstance, mock.instanceName, mock.instanceID = true, "Blackrock Depths", 230
+local inside = HandIn(instanceQuest, "71139")
+Eq(inside.handInInstanceID, 230, "a turn-in in a dungeon preserves its readable instance without a quest recipient")
+local instancePassage = Plan(inside)
+Check(instancePassage.researchPassage and instancePassage.text:find("Gor’shak", 1, true),
+    "the verified dungeon hand-in uses that quest’s researched story")
+local differentRecipient = Plan(HandIn(instanceQuest, "71139", deputy))
+Check(differentRecipient and not differentRecipient.researchPassage,
+    "a readable contradictory recipient blocks the location-only fallback")
+for _, instanceID in ipairs({ 229, false }) do
+    mock.instanceID = instanceID or nil
+    local unsupported = Plan(HandIn(instanceQuest, "71139"))
+    Check(unsupported and not unsupported.researchPassage, "a different or unreadable instance uses ordinary quest wording")
+end
+mock.inInstance, mock.instanceName, mock.instanceID = nil, nil, nil
+
 T.Section("quest Copy attributes matching kills and keeps uncertain progress neutral")
 local function CombatOuting(actors, credited, creature, split, scenario)
     scenario = scenario or kobolds

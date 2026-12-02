@@ -178,6 +178,24 @@ local chains = {
         { 1654, "The Test of Righteousness", 6181, "Jordan Stilwell", "the refined ore, his smithing hammer and a Kor Gem" },
         { 1806, "The Test of Righteousness", 6181, "Jordan Stilwell", "I waited at the forge while Jordan finished Verigan’s Fist" },
     } },
+    { name = "Moira’s answer to Thrall", map = 1447, steps = {
+        { 3981, "Commander Gor'shak", 9020, "Commander Gor'shak", "I found Commander Gor’shak in the prison beneath Blackrock Mountain" },
+        { 3982, "What Is Going On?", nil, nil, "I helped hold off the guards at Gor’shak’s cell", 230 },
+        { 4001, "What Is Going On?", 4949, "Thrall", "I carried Kharan Mighthammer’s account of Princess Moira" },
+        { 4002, "The Eastern Kingdom", 4949, "Thrall", "I heard out Thrall’s plan for getting Princess Moira" },
+        { 4003, "The Royal Rescue", nil, nil, "I spoke to Princess Moira after Emperor Dagran Thaurissan fell", 230 },
+        { 4004, "The Princess Saved?", 4949, "Thrall", "I carried Moira’s answer back to Thrall in Orgrimmar" },
+    } },
+    { name = "Danitha’s charger trial", map = 1420, steps = {
+        { 97182, "An Offering of Vengeance", nil, nil, "the spirit Tendris Warpwood had kept prisoner", 429 },
+        { 97183, "Blessed Arcanite Barding", 246378, "Danitha Morr", "I brought Danitha the arcanite barding" },
+        { 97184, "The Divination Scryer", 246378, "Danitha Morr", "the last things she needed for the Divination Scryer" },
+        { 97185, "Justice and Retribution", nil, nil, "I learnt to summon a Forsaken Charger", 289 },
+    } },
+    { name = "Coleman’s heirlooms", map = 1420, steps = {
+        { 1821, "Agamand Heirlooms", 1500, "Coleman Farthing", "I brought Coleman the Agamands’ axe, sword, mace and dagger" },
+        { 1822, "Heirloom Weapon", 1500, "Coleman Farthing", "He let me choose one to carry" },
+    } },
 }
 
 local show = StaticPopup_Show
@@ -239,7 +257,11 @@ end
 for _, chain in ipairs(chains) do
     T.Section(chain.name)
     local at = Start(chain.map)
-    for index, step in ipairs(chain.steps) do HandIn(step, step[3], at + index * 75) end
+    for index, step in ipairs(chain.steps) do
+        mock.inInstance, mock.instanceID = step[6] ~= nil, step[6]
+        HandIn(step, step[3], at + index * 75)
+    end
+    mock.inInstance, mock.instanceID = nil, nil
     local output = Copy(at)
     local previous = 0
     for _, step in ipairs(chain.steps) do
@@ -295,12 +317,15 @@ mock.mapNames[1429] = mock.zone
 for index, questID in ipairs(questIDs) do
     local data = ns.QuestPassageData.quests[questID]
     local passage = ns.QuestPassageData.passages[questID][1]
-    local npcID
+    local npcID, instanceID
     for _, fact in ipairs(passage.required or {}) do
         if fact.fact == "hand_in_npc" then npcID = fact.value end
+        if fact.fact == "hand_in_instance" then instanceID = fact.value end
     end
+    mock.inInstance, mock.instanceID = instanceID ~= nil, instanceID
     HandIn({ questID, data.title, npcID, "Recorded recipient" }, npcID, at + index)
     local observed = journey.questEpisodes[#journey.questEpisodes]
     local selected = ns.QuestPassages.Select(ns.ownGUID, observed)
     Eq(selected, passage, "matching recorded hand-in selects the published passage for quest " .. questID)
 end
+mock.inInstance, mock.instanceID = nil, nil

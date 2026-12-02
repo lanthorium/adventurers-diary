@@ -2,7 +2,7 @@
 
 Compile the approved runtime JSONL inputs together. The compiler uses canonical quest IDs across partitions, reports conflicting IDs with file and line information and emits one Lua catalog.
 
-The approved [four-collection catalog](Verified-71139.jsonl) adds source-checked passages for Eastern Kingdoms, Kalimdor, Endgame and Special Quests. Each passage uses the research manuscript’s quest ID and retains its source trail. The text is limited to what the quest and the recorded hand-in establish. The dwarf fire trial’s brazier hand-in has a fixed object and item outcome, so that passage relies on its recorded quest ID and build. The NPC hand-ins require the recorded recipient.
+The approved [four-collection catalog](Verified-71139.jsonl) adds source-checked passages for Eastern Kingdoms, Kalimdor, Endgame and Special Quests. Each passage uses the research manuscript’s quest ID and retains its source trail. The text is limited to what the quest and the recorded hand-in establish. A fixed object hand-in such as the dwarf fire trial’s brazier relies on its recorded quest ID and build. For a documented dungeon hand-in, the recorded instance can support the passage if the game withholds the recipient.
 
 The approved records cover the Eastern Kingdoms collection and part of the other three collections. Treat a database entry as definition evidence. The pinned Efficient Games export supplies build-specific quest text, recipient interactions and observed rewards. A reward dialog or a reported recipient in the QuestieTrace aggregate corroborates the quest interaction. The diary still requires the character’s own quest hand-in on the target build. Keep unreconciled and unverified manuscripts out of the approved inputs.
 
@@ -13,7 +13,7 @@ The shipped [Northshire catalog](Northshire-71139.jsonl) is a reviewed subset of
 Rebuild the shipped subset from the repository root.
 
 ```sh
-node Dev/QuestPassages/compile.mjs 71139 Features/Quests/PassageData.lua Dev/QuestPassages/Northshire-71139.jsonl Dev/QuestPassages/Verified-71139.jsonl
+node Dev/QuestPassages/compile.mjs 71139 Features/Quests/PassageData.lua Dev/QuestPassages/Northshire-71139.jsonl Dev/QuestPassages/Verified-71139.jsonl Dev/QuestPassages/Pending-71139.jsonl
 luajit Dev/Locale/extract.lua
 luajit tests/run.lua
 ```
@@ -42,6 +42,7 @@ Every fact is an object in `required_facts`, `excluded_facts` or `knowledge_requ
 | --- | --- |
 | `{"fact":"hand_in_npc","value":41}` | The anchor's observed recipient ID. A different observed ID can satisfy an exclusion. |
 | `{"fact":"hand_in_map","value":1436}` | The anchor's recorded map ID. A different recorded ID can satisfy an exclusion. |
+| `{"fact":"hand_in_instance","value":230,"recipient":9020}` | The anchor's readable instance ID. For a verified fixed hand-in, the optional `recipient` blocks the passage when the diary saw a different NPC. Historical rows without an instance observation supply no location proof. |
 | `{"fact":"quest_accepted"}` | An observed acceptance of the anchor quest in its own cycle, earlier than the hand-in. |
 | `{"fact":"objectives_met"}` | An observed objective completion of the anchor quest in its own cycle, earlier than the hand-in. |
 | `{"fact":"quest_turned_in","quest_id":990001}` | A compatible earlier hand-in recorded for this character. If the ID is the anchor itself, the earlier hand-in must belong to another cycle. |
@@ -68,10 +69,12 @@ research catalogues in the development checkout. The diary writer uses the appro
 Audit every collected quest against the runtime catalogue with the unified research inventory as a separate input.
 
 ```sh
-node Dev/QuestPassages/compile.mjs --coverage 71139 Dev/QuestPassages/Coverage-71139-Draft.jsonl PATH_TO_UNIFIED_RESEARCH.jsonl Dev/QuestPassages/Northshire-71139.jsonl Dev/QuestPassages/Verified-71139.jsonl
+node Dev/QuestPassages/compile.mjs --coverage 71139 Dev/QuestPassages/Coverage-71139-Draft.jsonl PATH_TO_UNIFIED_RESEARCH.jsonl Dev/QuestPassages/Northshire-71139.jsonl Dev/QuestPassages/Verified-71139.jsonl Dev/QuestPassages/Pending-71139.jsonl
 ```
 
 The first row counts quests by collection and publication status. Each subsequent row identifies a quest ID, its inventory availability label and whether the compiler found an approved standalone passage. The report also identifies unpublished drafts, quests that still need prose, unresolved ownership and documented unavailability.
+
+[Pending-71139.jsonl](Pending-71139.jsonl) holds new disabled manuscripts and records the evidence missing for each unpublished quest. A `verification_hold` names the quest's `subject_id`, `reason` and `source_refs`. The compiler rejects standalone and arc prose anchored to a quest with a remaining hold. A quest offer observed in play can establish availability when the same quest's objective and exact recipient are independently checked. A cache entry by itself establishes only the quest definition.
 
 When two collections contain the same quest ID, record an approved `ownership_resolution` with the quest's `subject_id`, canonical `owner_partition`, review reason and `source_refs`. The original claims stay in the research inventory and the coverage report shows the decision beside them. Nuara's first and follow-up commissions use this record.
 
