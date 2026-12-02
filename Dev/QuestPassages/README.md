@@ -4,7 +4,9 @@ Compile the approved runtime JSONL inputs together. The compiler uses canonical 
 
 The approved [four-collection catalog](Verified-71139.jsonl) adds source-checked passages for Eastern Kingdoms, Kalimdor, Endgame and Special Quests. Each passage uses the research manuscript’s quest ID and retains its source trail. The text is limited to what the quest and the recorded hand-in establish. The dwarf fire trial’s brazier hand-in has a fixed object and item outcome, so that passage relies on its recorded quest ID and build. The NPC hand-ins require the recorded recipient.
 
-The approved records cover a subset of the four research collections. Treat a database entry as definition evidence. Where the source only establishes a definition or a witnessed start, distinguish it from a player-observed finish. Keep unreconciled and unverified manuscripts out of the approved inputs. Published player reports can corroborate an interaction without giving the player’s build. The runtime catalog still requires the recorded target build.
+The approved records cover the Eastern Kingdoms collection and part of the other three collections. Treat a database entry as definition evidence. The pinned Efficient Games export supplies build-specific quest text, recipient interactions and observed rewards. A reward dialog or a reported recipient in the QuestieTrace aggregate corroborates the quest interaction. The diary still requires the character’s own quest hand-in on the target build. Keep unreconciled and unverified manuscripts out of the approved inputs.
+
+The catalog recasts checked quest facts in original diary prose. Source references identify the pinned build data, the relevant player observations, or the official quest sequence used for each passage. The Efficient Games source data is licensed under CC BY 4.0. [Efficient Games](https://efficient.games) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 The shipped [Northshire catalog](Northshire-71139.jsonl) is a reviewed subset of the Eastern Kingdoms research. The research inventory links the IDs and titles to the 30 November Forever snapshot for `1.60.1.71139`. The quest and recipient records linked in the JSONL include published player confirmations of availability and hand-ins. The diary requires a recorded hand-in on build `71139` to the verified recipient. The abbey passage also requires an Elwynn Forest map observation. The source notes distinguish catalog provenance from player observations, whose client builds are not stated.
 
@@ -62,3 +64,11 @@ The recorder compares readable objective snapshots within the same fight. Matchi
 
 Use the invented Ferry Bell fixture to verify the compiler. Keep draft manuscripts and generated
 research catalogues in the development checkout. The diary writer uses the approved runtime catalogue.
+
+Audit every collected quest against the runtime catalogue with the unified research inventory as a separate input.
+
+```sh
+node Dev/QuestPassages/compile.mjs --coverage 71139 Dev/QuestPassages/Coverage-71139-Draft.jsonl PATH_TO_UNIFIED_RESEARCH.jsonl Dev/QuestPassages/Northshire-71139.jsonl Dev/QuestPassages/Verified-71139.jsonl
+```
+
+The first row counts quests by collection and publication status. Each subsequent row identifies a quest ID, its inventory availability label and whether the compiler found an approved standalone passage. The report also identifies unpublished drafts, quests that still need prose, unresolved ownership and documented unavailability.

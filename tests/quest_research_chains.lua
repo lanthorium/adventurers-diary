@@ -79,6 +79,85 @@ local chains = {
         { 94467, "Call of Fire", nil, nil, "At the Brazier of the Dormant Flame, I offered the glowing ember" },
         { 94468, "Call of Fire", 257597, "Bruegs Kindleborn", "I brought Bruegs the Torch of the Eternal Flame" },
     } },
+    { name = "Echo Ridge", map = 1429, steps = {
+        { 15, "Investigate Echo Ridge", 197, "Marshal McBride", "after the fighting with the kobold workers" },
+        { 21, "Skirmish at Echo Ridge", 197, "Marshal McBride", "the kobold labourers underground" },
+    } },
+    { name = "The lost guards", map = 1429, steps = {
+        { 35, "Further Concerns", 261, "Guard Thomas", "Guard Thomas at the eastern bridge" },
+        { 37, "Find the Lost Guards", nil, nil, "I found a half-eaten body while looking for Rolf and Malakai" },
+        { 45, "Discover Rolf's Fate", nil, nil, "I found Rolf dead in the murloc camp" },
+        { 71, "Report to Thomas", 261, "Guard Thomas", "I brought Rolf and Malakai’s medallions back to the bridge" },
+        { 39, "Deliver Thomas' Report", 240, "Marshal Dughan", "I carried Thomas’s report back to Goldshire" },
+    } },
+    { name = "Crown of the Earth", map = 1438, steps = {
+        { 921, "Crown of the Earth", 3514, "Tenaron Stormgrip", "the moonwell north of Aldrassil" },
+        { 928, "Crown of the Earth", 3515, "Corithras Moonrage", "Tenaron’s partly filled vessel" },
+        { 929, "Crown of the Earth", 3515, "Corithras Moonrage", "the water from Starbreeze" },
+        { 933, "Crown of the Earth", 3515, "Corithras Moonrage", "water from the Pools of Arlithrien" },
+        { 7383, "Crown of the Earth", 3515, "Corithras Moonrage", "water from the Oracle Glade" },
+        { 935, "Crown of the Earth", 3516, "Arch Druid Fandral Staghelm", "the vessel of moonwell water to Fandral" },
+        { 98046, "Crown of the Earth", 4092, "Lariia", "the drained vessel from Fandral to Lariia" },
+        { 98065, "Crown of the Earth", 7999, "Tyrande Whisperwind", "the moonwell remnants to Tyrande" },
+    } },
+    { name = "An antidote for Rhinag", map = 1411, steps = {
+        { 813, "Finding the Antidote", 3189, "Kor'ghan", "the venomtail sacs he needed to make an antidote for Rhinag" },
+        { 812, "Need for a Cure", 3190, "Rhinag", "I got the antidote back to Rhinag" },
+    } },
+    { name = "The Field of Honor", map = 1411, steps = {
+        { 96912, "Field of Honor: Week 1", 267525, "Wizzik", "after winning ten duels" },
+        { 96913, "Field of Honor: Week 2", 267525, "Wizzik", "three Warsong Gulch battles" },
+        { 96914, "Field of Honor: Week 3", 267525, "Wizzik", "twenty-five enemy fighters in Warsong Gulch" },
+        { 96915, "Field of Honor: Week 4", 267525, "Wizzik", "three battles in Arathi Basin" },
+    } },
+    { name = "The rise of the machines", map = 1428, steps = {
+        { 4061, "The Rise of the Machines", 9079, "Hierophant Theodora Mulvadania", "fractured elemental shards" },
+        { 4062, "The Rise of the Machines", 2921, "Lotwil Veriatus", "Theodora’s shard sample to Lotwil" },
+        { 4063, "The Rise of the Machines", 2921, "Lotwil Veriatus", "the head of Golem Lord Argelmach" },
+    } },
+    { name = "Lumina’s escape", map = 1421, steps = {
+        { 91858, "Not So Secret Aid", 248840, "Trevan Rol", "the missing Earthen Ring travellers" },
+        { 91859, "Missing Envoy", 259611, "Deathguard Baldren", "who had passed through the Sepulcher" },
+        { 91860, "A Grim Fate", nil, nil, "charred remains on Fenris Isle" },
+        { 91861, "One Survivor", 248755, "Lumina Windsinger", "I found Lumina Windsinger alive in Fenris Keep" },
+        { 91862, "A Key to Freedom", 248755, "Lumina Windsinger", "I used the Fenris Isle key to free Lumina Windsinger" },
+        { 96204, "Escape from Fenris Keep", 259620, "Lumina Windsinger", "I saw Lumina Windsinger safely out" },
+    } },
+    { name = "The dwarf water rite", map = 1432, steps = {
+        { 94495, "Call of Water", 258203, "Hervdana Saegrund", "Hervdana Saegrund in the Wetlands" },
+        { 94497, "Call of Water", 258203, "Hervdana Saegrund", "the brown waterskin" },
+        { 94499, "Call of Water", 258203, "Hervdana Saegrund", "Hervdana’s red waterskin" },
+        { 94500, "Call of Water", 258203, "Hervdana Saegrund", "the blue waterskin filled at Astranaar" },
+        { 94501, "Call of Water", 258043, "Norric Lochthane", "the purest water to Norric" },
+        { 94502, "Call of Water", nil, nil, "the cleansing of Stendel’s Pond" },
+        { 94503, "Call of Water", 5895, "Minor Manifestation of Water", "the Minor Manifestation of Water in Westfall" },
+        { 94505, "Call of Water", 258043, "Norric Lochthane", "the Shard of Water back to Norric" },
+    } },
+    { name = "Thotar’s taming lessons", map = 1411, steps = {
+        { 6062, "Taming the Beast", 3171, "Thotar", "my lesson with a Dire Mottled Boar" },
+        { 6083, "Taming the Beast", 3171, "Thotar", "after practising with a Surf Crawler" },
+        { 6082, "Taming the Beast", 3171, "Thotar", "The Armored Scorpid was Thotar’s last lesson in taming" },
+        { 6081, "Training the Beast", 3352, "Ormak Grimshot", "I found Ormak Grimshot in Orgrimmar" },
+    } },
+    { name = "The plagued dragonflight", map = 1422, steps = {
+        { 5529, "Plagued Hatchlings", 11035, "Betina Bigglezink", "trying to breed its own dragonflight" },
+        { 5582, "Healthy Dragon Scale", 11035, "Betina Bigglezink", "an unmarred scale from a plagued hatchling" },
+    } },
+    { name = "The rites of the Earthmother", map = 1412, steps = {
+        { 752, "A Humble Task", 2991, "Greatmother Hawkwind", "I found Greatmother Hawkwind at the well" },
+        { 753, "A Humble Task", 2981, "Chief Hawkwind", "I brought Chief Hawkwind a pitcher from the well" },
+        { 755, "Rites of the Earthmother", 2982, "Seer Graytongue", "the first of the Earthmother’s three rites" },
+        { 757, "Rite of Strength", 2981, "Chief Hawkwind", "the Bristleback belts from Brambleblade Ravine" },
+        { 763, "Rites of the Earthmother", 2993, "Baine Bloodhoof", "I carried Hawkwind’s carved totem to Baine" },
+    } },
+    { name = "Brine’s waterskins", map = 1413, steps = {
+        { 1529, "Call of Water", 5901, "Islen Waterseer", "I found Islen Waterseer at her fishing hut" },
+        { 1530, "Call of Water", 5899, "Brine", "Islen sent me to Brine in the Southern Barrens" },
+        { 1535, "Call of Water", 5899, "Brine", "the brown waterskin filled at the pond" },
+        { 1536, "Call of Water", 5899, "Brine", "the red waterskin filled at the well in Tarren Mill" },
+        { 1534, "Call of Water", 5899, "Brine", "the blue waterskin filled at the fountain in the Ruins of Stardust" },
+        { 220, "Call of Water", 5901, "Islen Waterseer", "I brought the Vial of Purest Water to Islen Waterseer" },
+    } },
 }
 
 local show = StaticPopup_Show
@@ -130,7 +209,7 @@ local function Copy(at)
     Diary.BookText.Settle(mock.now)
     ns.UI.ShowJournal(nil, "journey")
     ns.UI.RefreshJourneyPage(false)
-    Check(Diary.OpenOutingAt(at), "the outing opens in the dated diary")
+    Check(Diary.OpenOutingAt(at + 899), "the outing opens in the dated diary after the hand-ins")
     local page = ns.UI.JourneyPage()
     local action = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
     action.action()
@@ -177,3 +256,31 @@ ns.ChapterEvidence.Append(journey, { kind = "partyQuestHandIn", me = ns.ownGUID,
 local joint = Copy(at)
 Check(joint:find(milly[5], 1, true) and joint:find("Bram Redfen and I handed in", 1, true),
     "the joint entry contains both the quest story and the other adventurer’s hand-in: " .. joint)
+
+T.Section("both observed herbalism trainers can anchor the same story")
+for _, trainer in ipairs({ 254345, 257021 }) do
+    at = Start(1438)
+    HandIn({ 97968, "Camping 101: Herbalism", trainer, "Herbalism trainer" }, trainer, at + 40)
+    local herbalism = Copy(at)
+    Check(herbalism:find("making an incense candle for camp", 1, true), "the alternate trainer keeps the quest-specific words")
+end
+
+T.Section("every published quest has a readable passage after a matching event")
+local questIDs = {}
+for questID in pairs(ns.QuestPassageData.passages) do questIDs[#questIDs + 1] = questID end
+table.sort(questIDs)
+at = Start(1429)
+mock.zone, mock.subZone = "Elwynn Forest", "Northshire Valley"
+mock.mapNames[1429] = mock.zone
+for index, questID in ipairs(questIDs) do
+    local data = ns.QuestPassageData.quests[questID]
+    local passage = ns.QuestPassageData.passages[questID][1]
+    local npcID
+    for _, fact in ipairs(passage.required or {}) do
+        if fact.fact == "hand_in_npc" then npcID = fact.value end
+    end
+    HandIn({ questID, data.title, npcID, "Recorded recipient" }, npcID, at + index)
+    local observed = journey.questEpisodes[#journey.questEpisodes]
+    local selected = ns.QuestPassages.Select(ns.ownGUID, observed)
+    Eq(selected, passage, "matching recorded hand-in selects the published passage for quest " .. questID)
+end

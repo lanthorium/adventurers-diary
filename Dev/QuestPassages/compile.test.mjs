@@ -10,6 +10,40 @@ const compiler = fileURLToPath(new URL("./compile.mjs", import.meta.url));
 const fixture = new URL("../../tests/fixtures/QuestPassages.jsonl", import.meta.url);
 const expected = new URL("../../tests/fixtures/QuestPassages.lua", import.meta.url);
 
+test("coverage accounts for every collected quest without counting drafts or arc-only prose as hand-ins", t => {
+    const { rows, output } = setup(t);
+    const inventory = join(output, "..", "inventory.jsonl");
+    const approved = join(output, "..", "approved.jsonl");
+    const extra = (quest, availability_status = "unverified") => ({ record_type: "quest", quest_id: quest,
+        title: "Quest " + quest, owner_partition: "SPECIAL", availability_status });
+    const draft = { record_type: "passage", subject_type: "quest", subject_id: 990005, passage_type: "completion",
+        prose: "Draft ending.", source_partition: "SPECIAL" };
+    const collected = rows.filter(row => row.quest_id).map(row => ({ ...row, record_type: "quest" }));
+    const conflict = { record_type: "ownership_conflict", subject_id: 990007, status: "unresolved",
+        competing_partitions: ["SPECIAL", "EK"] };
+    writeFileSync(inventory, [...collected, extra(990005), extra(990006), extra(990007),
+        extra(990008, "confirmed_unavailable"), conflict, draft].map(row => JSON.stringify(row)).join("\n"));
+    writeFileSync(approved, rows.filter(row => row.passage_id !== "quest:clapper:base").map(row => JSON.stringify(row)).join("\n"));
+    const result = spawnSync(process.execPath, [compiler, "--coverage", "69893", output, inventory, approved], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    const [summary, ...quests] = readFileSync(output, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    assert.equal(summary.total, collected.length + 4);
+    const record = quest => quests.find(row => row.quest_id === quest);
+    assert.equal(record(990001).status, "enabled");
+    assert.equal(record(990005).status, "draft_pending_review");
+    assert.equal(record(990006).status, "needs_hand_in_prose");
+    assert.equal(record(990007).status, "ownership_conflict");
+    assert.deepEqual(record(990007).competing_partitions, ["SPECIAL", "EK"]);
+    assert.equal(record(990008).status, "confirmed_unavailable");
+    assert.equal(record(990003).status, "needs_hand_in_prose");
+
+    rows.find(row => row.quest_id === 990001).owner_partition = "SPECIAL";
+    writeFileSync(approved, rows.map(row => JSON.stringify(row)).join("\n"));
+    const mismatch = spawnSync(process.execPath, [compiler, "--coverage", "69893", output, inventory, approved], { encoding: "utf8" });
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /approved owner partition differs/);
+});
+
 function setup(t) {
     const folder = mkdtempSync(join(tmpdir(), "social-diary-quests-"));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
