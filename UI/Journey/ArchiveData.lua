@@ -66,7 +66,7 @@ end
 function ArchiveData.Build(index, owner, now, previous)
     if previous and previous.index == index and previous.owner == owner
         and previous.dataVersion == ns.dataVersion and previous.locale == ns.Locale.id
-        and ns.DayStart(previous.now) == ns.DayStart(now) then return previous end
+        and date("%Y-%m-%d", previous.now) == date("%Y-%m-%d", now) then return previous end
     local data = { index = index, owner = owner, now = now, dataVersion = ns.dataVersion, locale = ns.Locale.id,
         rows = {}, byDay = {} }
     local mapNames = {}
@@ -233,7 +233,10 @@ function ArchiveData.Details(page, catalog, row, preferredChapter)
     if #entry.outings > 0 then
         local pieces = Days.Prepare(catalog.index, entry, journey, page.ctx).pieces
         for i, piece in ipairs(pieces) do
-            details.chapters[i] = { index = i, title = Title(piece), from = Days.ChapterDate(entry, entry.outings[i]).from }
+            local outing = entry.outings[i]
+            local from = Days.ChapterDate(entry, outing).from
+            details.chapters[i] = { index = i, title = Title(piece), from = from,
+                key = "chapter:" .. (Days.OutingRef(outing) or from) }
         end
         local i = preferred > 0 and preferred or #pieces
         details.excerpt = ChapterExcerpt(page, entry, pieces[i], i, journey)
@@ -243,7 +246,7 @@ function ArchiveData.Details(page, catalog, row, preferredChapter)
         local origin, i = Days.OutingAt(catalog.index, link.from)
         if origin and origin.day == link.day and (not link.ref or Days.OutingRef(origin.outings[i]) == link.ref) then
             local piece = Days.Prepare(catalog.index, origin, journey, page.ctx).pieces[i]
-            details.chapters[#details.chapters + 1] = { key = "continued:" .. link.from, title = Title(piece),
+            details.chapters[#details.chapters + 1] = { key = "continued:" .. (Days.OutingRef(origin.outings[i]) or link.from), title = Title(piece),
                 from = link.from, continuation = link }
             if not details.continuation then
                 details.continuation = link

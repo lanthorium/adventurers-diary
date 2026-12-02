@@ -278,6 +278,17 @@ end
 
 local function RestoreReading(page, position)
     if not ReadingScope(position) then return end
+    if position.history and position.history == page.readHistory and YourDiary.ArchiveOpen(page) then
+        local scope = ns.UI.Pad.Scope("yourdiary")
+        local focus = ns.UI.Pad.Input.Active() and scope and scope.focus
+        if focus then
+            if position.focusKey and focus:Focus(position.focusKey, position.focusGroup) then return end
+            local key = page.archive and page.archive.selectedKey
+            if key and focus:Focus(key, "archiveDates") then return end
+            if not focus:EnterGroup("archiveDates") then focus:EnterGroup("archiveControls") end
+        end
+        return
+    end
     local entry = page.recap.entries[page.open]
     local chapter = entry and entry.pieces and entry.pieces[page.piece]
     local ref = position.passageRef
@@ -1754,11 +1765,12 @@ function YourDiary.ReturnToOuting()
     repeat
         local from = table.remove(trail)
         page.outingTrail = #trail > 0 and trail or nil
-        if ReadingScope(from) and from.levelEntry then
-            if ReturnToLevel(page, from) then return true end
-            unavailable = true
-        elseif ReadingScope(from) and OwningIndex(index) then
-            local day, k = ResolveReading(index, from)
+        local inScope = ReadingScope(from)
+        if inScope and from.levelEntry and ReturnToLevel(page, from) then return true end
+        local fromArchive = from.history and from.history.archiveState
+        if inScope and OwningIndex(index) and (not from.levelEntry or fromArchive) then
+            local day, k
+            if not from.levelEntry then day, k = ResolveReading(index, from) end
             if day then
                 local estimate, piece
                 if from.levelOrder then estimate, piece = EstimatedReading(page, day, k, from.at, from.stageAt) end
@@ -1771,10 +1783,18 @@ function YourDiary.ReturnToOuting()
                 end
             else
                 unavailable = true
-                fallback = fallback or index.dates[from.day]
+                fallback = fallback or (from.day and index.dates[from.day])
             end
             if from.history then
-                page.readHistory = day and from.history or { offset = page.entries.offset, readerPosition = ReadingPosition(page) }
+                local history = from.history
+                if not day then
+                    if not fromArchive then history = {} end
+                    history.offset = page.entries.offset
+                    history.scroll = page.entries.smooth and page.entries.pos
+                    history.readerPosition = ReadingPosition(page)
+                    history.seedDay = history.readerPosition and history.readerPosition.day
+                end
+                page.readHistory = history
                 page.memorySearch = (from.query or from.marksOnly) and {
                     query = from.query, marksOnly = from.marksOnly, owner = ns.ownGUID, diary = ns.db,
                 } or nil
@@ -1788,6 +1808,8 @@ function YourDiary.ReturnToOuting()
                 if day and from.resume then from.resume() end
                 return true
             end
+        elseif inScope and from.levelEntry then
+            unavailable = true
         end
     until not page.outingTrail
     if fallback then OpenPiece(fallback.index, 0) end

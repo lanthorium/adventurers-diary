@@ -754,6 +754,12 @@ local function BuildArchive(f, page)
     f:Add("archiveControls", { key = "archive-search", frame = box.holder, search = box,
         press = function() if box:HasFocus() then box:ClearFocus() else box:SetFocus() end end })
     Add("archiveControls", "archive-clear", archive.clear)
+    f:Add("archiveControls", { key = "archive-today", frame = archive.todayButton, words = archive.todayButton.label,
+        prompt = { "PAD1", L["Today"], main = true },
+        press = function()
+            archive.todayButton:Click("LeftButton")
+            ArchiveDateFocus(f, archive)
+        end })
     Add("archiveControls", "archive-saved", archive.saved)
     Add("archiveControls", "archive-previous", archive.previous)
     Add("archiveControls", "archive-next", archive.next)
@@ -1349,7 +1355,7 @@ function scope.legend()
         if at.search and at.search:HasFocus() then
             return { { "PAD1", L["Done writing"], main = true }, { "PAD2", L["Stop writing"] } }
         end
-        return { at.search and { "PAD1", L["Write"], main = true } or PROMPT.open,
+        return { at.search and { "PAD1", L["Write"], main = true } or at.prompt or PROMPT.open,
             { "PAD2", L["Back to the diary"] } }
     end
     if at.group == "faces" then

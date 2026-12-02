@@ -12,6 +12,7 @@ Diary.Archive = Archive
 local WIDTH, HEIGHT = CONTENT.RIGHT_W, CONTENT.FOOT - CONTENT.TOP
 -- Six rows of dates leave a clear line above the tools at the foot.
 local GRID_TOP, GRID_STEP, GRID_GAP = 132, 55, 4
+local TODAY_W = 80
 local CELL_W = math.floor((WIDTH - 6 * GRID_GAP) / 7)
 local YEAR_W = math.floor((WIDTH - 2 * GRID_GAP) / 3)
 local ROW_H = 38
@@ -28,8 +29,37 @@ local INK, FADED = Style.INK_STRONG, Style.INK_FADED
 local MODES = { "month", "list", "year" }
 local MODE_WORDS = { month = L["Month"], list = L["List"], year = L["Year"] }
 
-local function Stamp(year, month, day)
-    return CalendarTime({ year = year, month = month, day = day or 1, hour = 12 })
+local function Stamp(year, month, day, hour)
+    return CalendarTime({ year = year, month = month, day = day or 1, hour = hour or 12 })
+end
+
+local function SameMonth(a, b)
+    return a.year == b.year and a.month == b.month
+end
+
+local function MonthNumber(when)
+    return when.year * 12 + when.month - 1
+end
+
+local function MonthBounds(archive)
+    local rows = archive.catalog.rows
+    local today = MonthNumber(archive.today)
+    return math.min(today, MonthNumber(rows[#rows] or archive.today)),
+        math.max(today, MonthNumber(rows[1] or archive.today))
+end
+
+local function UpdateToday(archive)
+    archive.now = ns.Now()
+    local clock = date("*t", archive.now)
+    local previous = archive.today
+    archive.today = { year = clock.year, month = clock.month, dayOfMonth = clock.day,
+        day = Stamp(clock.year, clock.month, clock.day, 0) }
+    return previous and previous.day ~= archive.today.day
+end
+
+local function TodayPicked(archive)
+    local state, today = archive.state, archive.today
+    return state.mode == "month" and state.today and state.day == today.day and SameMonth(state, today)
 end
 
 local function Label(parent, font, align)
@@ -117,6 +147,7 @@ end
 
 local function PickDay(archive, row)
     archive.state.day = row.day
+    archive.state.today = row == archive.today
     archive.state.year, archive.state.month = row.year, row.month
     archive:Render()
 end
@@ -139,12 +170,17 @@ local function BuildCell(archive)
     local cell = CreateFrame("Button", nil, archive.right)
     cell.tint = Fill(cell, "BACKGROUND")
     cell.date = Label(cell, DAY_FONT); cell.date:SetPoint("TOPLEFT", 5, -4)
+    cell.todayMark = cell:CreateTexture(nil, "ARTWORK")
+    cell.todayMark:SetSize(15, 2)
+    cell.todayMark:SetPoint("TOPLEFT", 5, -22)
+    cell.todayMark:SetColorTexture(BRASS[1], BRASS[2], BRASS[3], 1)
     cell.count = Label(cell, FONT.small, "RIGHT"); cell.count:SetPoint("TOPRIGHT", -5, -5)
     cell.place = Label(cell, FONT.small, "CENTER"); cell.place:SetPoint("BOTTOM", 0, 5)
     cell.icon = cell:CreateTexture(nil, "ARTWORK")
     cell.icon:SetSize(15, 15); cell.icon:SetPoint("TOP", 0, -6)
     cell:SetScript("OnClick", function(self)
-        if self.archiveRow then PickDay(archive, self.archiveRow)
+        if self.isToday then PickDay(archive, archive.today)
+        elseif self.archiveRow then PickDay(archive, self.archiveRow)
         elseif self.archiveMonth and self.archiveKey then
             archive.state.mode, archive.state.month = "month", self.archiveMonth
             archive:Render()
@@ -203,15 +239,32 @@ local function UpdateRow(row, item)
 end
 
 local function Picked(archive)
-    return archive.results.byDay[archive.state.day] or archive.results.rows[1]
+    local state, results = archive.state, archive.results
+    local row = results.byDay[state.day]
+    if state.mode == "list" then return row or results.rows[1] end
+    if state.mode ~= "month" then return end
+    if row and SameMonth(state, row) then return row end
+    if TodayPicked(archive) then return end
+    for _, candidate in ipairs(results.rows) do
+        if SameMonth(state, candidate) then return candidate end
+    end
+end
+
+local function RefreshCatalog(archive, index)
+    local catalog = Data.Build(index, ns.ownGUID, archive.now, archive.catalog)
+    if catalog ~= archive.catalog then archive.all = Data.Filter(catalog, "", false) end
+    archive.catalog = catalog
+    return catalog
 end
 
 local function RefreshFilter(archive, alignCalendar)
     local state = archive.state
     archive.results = Data.Filter(archive.catalog, state.query, state.saved)
     if alignCalendar then
-        local row = Picked(archive)
-        if row then state.year, state.month = row.year, row.month end
+        if not TodayPicked(archive) then
+            local row = archive.results.byDay[state.day] or archive.results.rows[1]
+            if row then state.year, state.month = row.year, row.month end
+        end
         archive.list:SetOffset(0)
     end
 end
@@ -228,15 +281,16 @@ local function ChangePeriod(archive, step)
     if state.mode == "year" then
         local nextYear
         for _, year in ipairs(archive.all.years) do
-            if step < 0 and year < state.year then return year end
+            if step < 0 and year < state.year then nextYear = year; break end
             if step > 0 and year > state.year then nextYear = year end
         end
+        local today = archive.today.year
+        if (today - state.year) * step > 0 and (not nextYear or (nextYear - today) * step > 0) then return today end
         return nextYear
     end
-    local rows = archive.catalog.rows
-    local first, last = rows[#rows], rows[1]
-    local month = state.year * 12 + state.month - 1 + step
-    if first and month >= first.year * 12 + first.month - 1 and month <= last.year * 12 + last.month - 1 then
+    local first, last = MonthBounds(archive)
+    local month = MonthNumber(state) + step
+    if month >= first and month <= last then
         return math.floor(month / 12), month % 12 + 1
     end
 end
@@ -252,6 +306,7 @@ end
 
 local function MonthCells(archive)
     local state = archive.state
+    local today = SameMonth(archive.today, state) and archive.today
     local first = Stamp(state.year, state.month)
     local offset = (date("*t", first).wday + 5) % 7
     local length = tonumber(date("%d", Stamp(state.year, state.month + 1, 0)))
@@ -263,21 +318,30 @@ local function MonthCells(archive)
         local d = i - offset
         local row = dates[d]
         cell.archiveRow, cell.archiveMonth, cell.tip = row, nil, nil
+        cell.isToday = today and today.dayOfMonth == d
+        cell.todayMark:SetShown(cell.isToday == true)
         if d < 1 or d > length then cell:Hide()
         else
-            local current = row and row == archive.selected
-            local key = row and "day:" .. row.day
+            local dayStamp = row and row.day or cell.isToday and today.day
+            local key = dayStamp and "day:" .. dayStamp
+            local current = key and archive.selectedKey == key
             cell.date:SetText(Format.Day(d))
             cell.count:SetText(row and row.count > 0 and tostring(row.count) or "")
             CalendarPlace(cell.place, row)
             cell.icon:SetShown(row ~= nil)
-            if row then
-                Icon(cell.icon, row.kind, current)
-                local day = Format.DayMonth(row.day, archive.now)
-                cell.archiveLabel = row.place and Fmt(L["%1$s, %2$s##archive date and place"], day, row.place) or day
+            if dayStamp then
+                local day = Format.DayMonth(dayStamp, archive.now)
+                if cell.isToday then day = Fmt(L["%1$s — %2$s##archive relative date"], day, L["Today"]) end
+                local place = row and row.place
+                cell.archiveLabel = place and Fmt(L["%1$s, %2$s##archive date and place"], day, place) or day
                 cell.tip = { { day } }
-                if row.place then cell.tip[#cell.tip + 1] = { row.place } end
-                if row.count > 0 then cell.tip[#cell.tip + 1] = { ChapterCount(row.count) } end
+                if row then
+                    Icon(cell.icon, row.kind, current)
+                    if place then cell.tip[#cell.tip + 1] = { place } end
+                    if row.count > 0 then cell.tip[#cell.tip + 1] = { ChapterCount(row.count) } end
+                elseif cell.isToday then
+                    Fit(cell.place, L["Today"], CELL_W - 8)
+                end
             end
             ShowCell(cell, (i - 1) % 7 * (CELL_W + GRID_GAP), GRID_TOP + math.floor((i - 1) / 7) * GRID_STEP,
                 CELL_W, GRID_STEP - 3, key, current)
@@ -286,25 +350,28 @@ local function MonthCells(archive)
 end
 
 local function YearCells(archive)
-    local year = archive.state.year
+    local state = archive.state
+    local year = state.year
     local months = archive.results.months[year] or {}
     for i, cell in ipairs(archive.grid) do
         if i > 12 then cell:Hide()
         else
             local count = months[i]
             local name = Format.Month(Stamp(year, i))
-            local key = count and ("month:" .. year .. ":" .. i)
+            local isTodayMonth = year == archive.today.year and i == archive.today.month
+            local key = (count or isTodayMonth) and ("month:" .. year .. ":" .. i)
+            local current = key and i == state.month
             cell.archiveRow, cell.archiveMonth, cell.archiveLabel = nil, i, name
+            cell.isToday = false
+            cell.todayMark:Hide()
             cell.tip = count and { { name }, { DayCount(count) } } or nil
             Fit(cell.date, name, YEAR_W - 10)
             cell.count:SetText("")
             cell.place:SetText(count and DayCount(count) or "")
             cell.icon:Hide()
-            if archive.selected and archive.selected.year == year and archive.selected.month == i then
-                archive.selectedKey = key
-            end
+            if current then archive.selectedKey = key end
             ShowCell(cell, (i - 1) % 3 * (YEAR_W + GRID_GAP), 121 + math.floor((i - 1) / 3) * 80,
-                YEAR_W, 74, key, archive.selected and archive.selected.year == year and archive.selected.month == i)
+                YEAR_W, 74, key, current)
         end
     end
 end
@@ -362,9 +429,11 @@ local function DrawPreview(archive, row, details, bookmarked)
 end
 
 local function Details(archive)
+    local state, today = archive.state, archive.today
     local row = Picked(archive)
     archive.selected = row
-    archive.selectedKey = row and archive.state.mode ~= "year" and "day:" .. row.day or nil
+    local todayPicked = TodayPicked(archive)
+    archive.selectedKey = row and "day:" .. row.day or todayPicked and "day:" .. today.day or nil
     local preferred = row and archive.callbacks.preferred and archive.callbacks.preferred(row.entry)
     local bookmarked = row and Diary.ChapterIndex(row.entry, archive.bookmarks[row.day])
     local details = row and Data.Details(archive.page, archive.catalog, row, preferred)
@@ -388,7 +457,7 @@ local function Details(archive)
     local items = {}
     for _, chapter in ipairs(details and details.chapters or {}) do
         local link = chapter.continuation
-        local key = chapter.key or "chapter:" .. chapter.index
+        local key = chapter.key
         local subtitle = link and Fmt(L["Continued from %s"], Format.DayMonth(link.day, archive.now))
             or Fmt(L["Chapter %d"], chapter.index)
         items[#items + 1] = { archiveKey = key .. ":" .. row.day, title = chapter.title,
@@ -401,7 +470,16 @@ local function Details(archive)
     archive.chapterDay = row and row.day
     archive.chapters:SetShown(#items > 0)
     archive.empty:SetShown(not row)
-    archive.empty:SetText(#archive.catalog.rows == 0 and L["Nothing has been written here yet."] or L["No entries match."])
+    if not row then
+        local month = archive.all.months[state.year]
+        local message
+        if todayPicked and not archive.catalog.byDay[today.day] then message = L["No entry today."]
+        elseif #archive.catalog.rows == 0 then message = L["Nothing has been written here yet."]
+        elseif state.mode == "year" then message = L["Choose a month."]
+        elseif state.mode == "month" and not (month and month[state.month]) then message = L["No entries this month."]
+        else message = L["No entries match."] end
+        archive.empty:SetText(message)
+    end
     archive.continue:SetShown(row ~= nil)
     archive.tools:SetShown(archive.callbacks.tools ~= nil)
 end
@@ -477,7 +555,7 @@ local function Build(page)
     archive.saved:SetPoint("TOPRIGHT", 0, -5)
     archive.saved:Show()
     Rule(right, -33)
-    archive.search = Style.PageSearch(right, 0, -41, WIDTH - 38, L["Search by place or date"],
+    archive.search = Style.PageSearch(right, 0, -41, WIDTH - 46 - TODAY_W, L["Search by place or date"],
         function(value) Search(archive, value) end)
     archive.search:SetMaxLetters(80)
     archive.search.holder:Show()
@@ -487,7 +565,16 @@ local function Build(page)
         archive.search:UpdateHint()
         Search(archive, "")
     end, L["Clear search"])
-    archive.clear:SetPoint("TOPRIGHT", 0, -39)
+    archive.clear:SetPoint("TOPRIGHT", -TODAY_W - 6, -39)
+    archive.todayButton = InkButton(right, L["Today"], TODAY_W, function()
+        if UpdateToday(archive) then
+            RefreshCatalog(archive, archive.catalog.index)
+            RefreshFilter(archive)
+        end
+        archive.state.mode = "month"
+        PickDay(archive, archive.today)
+    end)
+    archive.todayButton:SetPoint("TOPRIGHT", 0, -39)
     archive.period = Label(right, FONT.readingName, "CENTER")
     archive.period:SetPoint("TOP", 0, -76)
     archive.previous = InkButton(right, "‹", 38, function() archive:Turn(-1) end, L["Earlier"])
@@ -559,11 +646,10 @@ function Archive.Show(page, index, seedDay, callbacks)
         archive = Build(page)
         archive.Open, archive.Turn, archive.Render = Open, Turn, Render
     end
-    archive.callbacks, archive.now = callbacks, page.now or ns.Now()
+    archive.callbacks = callbacks
+    UpdateToday(archive)
     archive.bookmarks = Diary.DateBookmarks()
-    local catalog = Data.Build(index, ns.ownGUID, archive.now, archive.catalog)
-    if catalog ~= archive.catalog then archive.all = Data.Filter(catalog, "", false) end
-    archive.catalog = catalog
+    local catalog = RefreshCatalog(archive, index)
     local history = page.readHistory
     if not history.archiveState then
         local first = catalog.byDay[seedDay] or catalog.rows[1]
@@ -573,13 +659,12 @@ function Archive.Show(page, index, seedDay, callbacks)
     end
     local changed = archive.state ~= history.archiveState
     archive.state = history.archiveState
-    local newest, oldest = catalog.rows[1], catalog.rows[#catalog.rows]
-    if oldest then
-        local state = archive.state
-        local month = state.year * 12 + state.month
-        local boundary = month < oldest.year * 12 + oldest.month and oldest
-            or month > newest.year * 12 + newest.month and newest
-        if boundary then state.year, state.month = boundary.year, boundary.month end
+    local firstMonth, lastMonth = MonthBounds(archive)
+    local state = archive.state
+    local month = MonthNumber(state)
+    if month < firstMonth or month > lastMonth then
+        local boundary = math.min(lastMonth, math.max(firstMonth, month))
+        state.year, state.month = math.floor(boundary / 12), boundary % 12 + 1
     end
     if changed then
         archive.settingSearch = true

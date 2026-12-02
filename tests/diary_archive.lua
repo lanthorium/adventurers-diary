@@ -194,5 +194,126 @@ Press("PAD1")
 Check(not archive.right:IsShown() and ReadingDay() == ns.DayStart(first), "the controller opens the selected story")
 Press("PAD2")
 Check(archive.right:IsShown() and archive.selected.day == ns.DayStart(first), "Back restores the browsed calendar")
+Eq(focus:Current() and focus:Current().key, "archive-continue", "Back returns focus to the control that opened the reader")
 Press("PAD2")
 Check(not archive.right:IsShown() and ReadingDay() == ns.DayStart(second), "Back to the diary restores the original story")
+
+T.Section("Back to entries keeps the date and chapter that opened an overnight outing")
+page.dayHistory:Click()
+archive.modeButtons.list:Click()
+Search("snowy camp")
+local linkRow = archive.chapters.data[1]
+Check(focus:Focus(linkRow.archiveKey, "archiveLeft"), "focus the continuation on the selected date")
+Press("PAD1")
+Eq(ReadingDay(), ns.DayStart(first), "the controller opens the original date of the continuation")
+Press("PAD2")
+Eq(archive.state.mode, "list", "Back restores List")
+Eq(archive.search:GetText(), "snowy camp", "Back restores the search")
+Eq(archive.selected.day, ns.DayStart(winter), "Back restores the date the continuation was browsed from")
+Eq(focus:Current() and focus:Current().key, linkRow.archiveKey, "Back restores the exact continuation row")
+
+T.Section("Month preview stays within the calendar and Today works with an empty date")
+Search("")
+archive.modeButtons.month:Click()
+SelectCell(latest)
+archive.previous:Click()
+Eq(archive.state.month, 10, "the previous month is October")
+Check(not archive.hero:IsShown() and not archive.continue:IsShown(), "an empty month clears the previous month's preview and action")
+archive.next:Click()
+Eq(archive.selected and archive.selected.day, ns.DayStart(latest), "returning to November restores its selected date")
+
+Check(archive.todayButton and archive.todayButton:IsShown(), "Entries offers a Today button")
+if not archive.todayButton then return end
+Search("lone pine")
+archive.todayButton:Click()
+Eq(archive.state.month, 11, "Today jumps to the current month from a historical search match")
+Eq(archive.search:GetText(), "lone pine", "Today preserves the search")
+Check(not archive.continue:IsShown() and archive.empty:GetText() == "No entries match.",
+    "Today honours a search that hides today's entry")
+archive.clear:Click()
+Eq(archive.selected and archive.selected.day, ns.DayStart(latest), "clearing the search shows today's entry again")
+Check(archive.excerpt:IsShown() and archive.chapters:IsShown(), "a recorded date shows its excerpt and chapters on the facing page")
+
+local earlyMorning = Date(2026, 12, 1) + 13 * 3600
+mock.now = earlyMorning
+archive.modeButtons.list:Click()
+archive.saved:Click()
+Check(focus:Focus("archive-today", "archiveControls"), "the controller can reach Today")
+Press("PAD1")
+Eq(archive.state.mode, "month", "Today switches from List to Month")
+Eq(archive.state.month, 12, "Today reaches the current month beyond the last dated entry")
+Eq(archive.state.day, ns.DayStart(earlyMorning), "Today uses the civil date even before the diary day turns")
+Check(archive.state.saved and not archive.continue:IsShown(), "Today keeps Saved enabled and cannot open a different date")
+Eq(archive.empty:GetText(), "No entry today.", "the facing page explains that the date has no entry")
+Eq(focus:Current() and focus:Current().key, "day:" .. ns.DayStart(earlyMorning), "Today focuses the civil date on the grid")
+archive.saved:Click()
+Eq(archive.state.month, 12, "turning off Saved keeps the selected civil date in view")
+Eq(archive.empty:GetText(), "No entry today.", "changing filters keeps the empty date selected")
+archive.modeButtons.list:Click()
+Search("today")
+Eq(#archive.list.data, 0, "search does not call an earlier date Today after the clock changes")
+archive.clear:Click()
+archive.todayButton:Click()
+ns.UI.RefreshJourneyPage(false)
+Eq(archive.state.month, 12, "a refresh keeps the empty current month visible")
+archive.modeButtons.year:Click()
+local december
+for _, cell in ipairs(archive.grid) do
+    if cell:IsShown() and cell.archiveMonth == 12 then december = cell; break end
+end
+Check(december and december.archiveKey, "Year can open the current month without entries")
+if december and december.archiveKey then december:Click() end
+Eq(archive.state.mode, "month", "Year returns to the current month")
+Eq(ReadingDay(), ns.DayStart(second), "browsing Today does not move the underlying reader")
+
+T.Section("Back to entries keeps its context when the earlier reader position expires")
+archive.modeButtons.list:Click()
+Search("snowy camp")
+local continuation = archive.chapters.data[1]
+Check(focus:Focus(continuation.archiveKey, "archiveLeft"), "focus a continuation before the archive changes")
+Press("PAD1")
+Eq(ReadingDay(), ns.DayStart(first), "open the continuation while the reader's earlier date is still retained")
+local function ForgetSecondDay(rows)
+    for i = #rows, 1, -1 do
+        if ns.DayStart(rows[i].from) == ns.DayStart(second) then table.remove(rows, i) end
+    end
+end
+ForgetSecondDay(route.segments)
+local sittings = ns.Sittings.List(route)
+ForgetSecondDay(sittings)
+route.sittings = ns.Sittings.Lines(sittings)
+ns.Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(not page.days.dates[ns.DayStart(second)], "the prior reading date is gone from the rebuilt index")
+Press("PAD2")
+Check(archive.right:IsShown(), "Back still returns to Entries")
+Eq(archive.state.mode, "list", "Back keeps List when the prior reading date is unavailable")
+Eq(archive.search:GetText(), "snowy camp", "Back keeps the archive search")
+Eq(archive.selected.day, ns.DayStart(winter), "Back keeps the continuation's selected date")
+Eq(focus:Current() and focus:Current().key, continuation.archiveKey, "Back keeps the continuation's focused row")
+
+T.Section("Back to entries also survives an expired level-ordered origin")
+Press("PAD2")
+ns.Journey.Level(route, 13, latest + 3600, { mapID = 1412 })
+ns.UI.RefreshJourneyPage(false)
+Diary.ToggleOrder()
+local origin
+for i, entry in ipairs(page.recap.entries) do
+    if entry.kind == "level" and entry.level == 13 then origin = i; break end
+end
+Check(origin, "the reader can start on the level milestone")
+Diary.OpenPiece(origin)
+page.dayHistory:Click()
+archive.modeButtons.list:Click()
+Search("snowy camp")
+continuation = archive.chapters.data[1]
+Check(focus:Focus(continuation.archiveKey, "archiveLeft"), "focus a continuation from level-ordered reading")
+Press("PAD1")
+route.levels[13] = nil
+ns.Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Press("PAD2")
+Check(archive.right:IsShown(), "Back still returns to Entries from the level-ordered origin")
+Eq(archive.search:GetText(), "snowy camp", "Back preserves the search after losing the level milestone")
+Eq(archive.selected.day, ns.DayStart(winter), "Back preserves the continuation's archive date")
+Eq(focus:Current() and focus:Current().key, continuation.archiveKey, "Back restores the chapter focus")
