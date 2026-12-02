@@ -45,9 +45,9 @@ goblin shopkeeper humour on the envelope.
   Counts are fine where they *are* the story (“a chain of nine”, “killed you
   twice”).
 - **Past tense for events**, present for state (“They're level 14 now”).
-  Hindsight is allowed: “You'd meet again at level 15.”
-- **Short and plain.** One idea per sentence. Drop the subject where the
-  diary already does (“Reached on…”, “Flew to…”, “Bought your first…”).
+  Ledger retrospectives can use later knowledge. In diary prose, put later knowledge at the point it became known or in a clearly marked later note.
+- **Short and plain.** One idea per sentence. Ledger labels can omit the
+  subject (“Reached on…”, “Flew to…”, “Bought your first…”). Keep the actor clear in diary prose.
 - **Whole sentences, not slogans.** Taglines that clip the verb (“Every
   meeting, remembered”, “Your road, inked”, “Strangers, pencilled in”)
   sound like an advert, not a diary. Keep the verb and say it plainly:
@@ -167,10 +167,7 @@ Use the helpers; don't hand-format numbers or dates.
 
 ## 6. How to work
 
-For generated book prose, follow **Fix generated diary writing in the addon**
-in `AGENTS.md`. Draft examples for review if useful. Make the addon produce
-the accepted result from recorded evidence by fixing the relevant composition
-rule or localized form. Verify the result through the writer's normal path.
+For generated book prose, use the [Adventurer’s Diary writing skill](../../../.agents/skills/adventurers-diary-writing/SKILL.md) and follow **Fix generated diary writing in the addon** in `AGENTS.md`. Review the generated passage within its outing and alongside neighbouring entries. Use this skill for the register, house terms and localisation.
 
 **Writing new copy**
 
@@ -192,8 +189,7 @@ the rule, the proposed text. Group by severity: *breaks the voice*
 (internals, dev slang, OK/Dismiss), *inconsistent* (case, terms, number
 format), *polish*. Don't edit until the user picks what to apply.
 
-When the user settles a wording question these rules don't cover, add it
-here.
+When the user settles a question these rules don’t cover, add it to the relevant skill. Keep usage and house terms here. Keep narrative selection, evidence and continuity in the Adventurer’s Diary writing skill.
 
 ## 7. Translation
 

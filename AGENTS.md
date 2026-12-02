@@ -63,6 +63,8 @@ Releases go through /release-version (`.claude/skills/release-version/`).
 
 ## Fix generated diary writing in the addon
 
+Use the [Adventurer’s Diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md) when changing what the diary captures, selects, says or shows in the reading flow. It defines what belongs in a scene, how neighbouring entries read together and what to send for editorial review.
+
 Write all generated diary prose in first person. The player character is the
 default author. When the circumstances support it, another person may contribute
 an entry to the player character's diary. Clearly credit the guest author and
