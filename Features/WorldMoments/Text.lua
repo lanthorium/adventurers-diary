@@ -14,14 +14,14 @@ local function AnnouncementWords(rec)
         local label = Fmt(began and L["Opening announced for the %s"] or L["End announced for the %s"], title)
         local speaker = Text.Written(rec.name)
         if speaker ~= "" then
-            return Fmt(began and L["I was nearby when %1$s announced the start of the %2$s."]
-                or L["I was nearby when %1$s announced the end of the %2$s."], speaker, title), label
+            return Fmt(began and L["I heard %1$s announce that the %2$s had begun."]
+                or L["I heard %1$s announce that the %2$s had ended."], speaker, title), label
         end
-        return Fmt(began and L["I was nearby when the start of the %s was announced."]
-            or L["I was nearby when the end of the %s was announced."], title), label
+        return Fmt(began and L["I heard an announcement that the %s had begun."]
+            or L["I heard an announcement that the %s had ended."], title), label
     elseif rec.source == "realm" then
-        return Fmt(began and L["I heard a realm-wide announcement about the start of the %s."]
-            or L["I heard a realm-wide announcement about the end of the %s."], title),
+        return Fmt(began and L["I heard the realm-wide announcement that the %s had begun."]
+            or L["I heard the realm-wide announcement that the %s had ended."], title),
             Fmt(L["Realm-wide news of the %s"], title)
     elseif rec.source == "news" then
         return Fmt(began and L["Word reached me that the %s had begun."]
@@ -56,20 +56,28 @@ local function Words(rec, through)
     if rec.kind ~= "duel" and rec.kind ~= "duelFled" then return end
     local winner = rec.winnerGUID and ns.Characters.FullName(rec.winnerGUID)
     local loser = rec.loserGUID and ns.Characters.FullName(rec.loserGUID)
+    winner, loser = winner and Text.Written(winner), loser and Text.Written(loser)
+    local fled = rec.kind == "duelFled"
     if winner and loser then
-        winner, loser = Text.Written(winner), Text.Written(loser)
         local people = { rec.winnerGUID, rec.loserGUID }
-        if rec.kind == "duelFled" then
+        if fled then
             return Fmt(L["I was nearby when %1$s fled a duel with %2$s."], loser, winner),
                 Fmt(L["%1$s fled a duel with %2$s"], loser, winner), people
         end
         return Fmt(L["I was nearby when %1$s beat %2$s in a duel."], winner, loser),
             Fmt(L["%1$s beat %2$s in a duel"], winner, loser), people
     end
-    if rec.kind == "duelFled" then
-        return L["A duel nearby ended when one of the fighters fled."], L["A duel ended in retreat"]
+    if loser then
+        return Fmt(fled and L["I was nearby when %s fled a duel."] or L["I was nearby when %s lost a duel."], loser),
+            Fmt(fled and L["%s fled a duel"] or L["%s lost a duel"], loser), { rec.loserGUID }
     end
-    return L["A duel ended nearby."], L["A duel nearby"]
+    if winner then
+        return Fmt(fled and L["I was nearby when %s’s opponent fled a duel."]
+            or L["I was nearby when %s won a duel."], winner),
+            Fmt(fled and L["%s’s opponent fled a duel"] or L["%s won a duel"], winner), { rec.winnerGUID }
+    end
+    if fled then return L["I was nearby when one of the fighters fled a duel."], L["A duel ended in retreat"] end
+    return L["I was nearby when a duel ended."], L["A duel nearby"]
 end
 
 local function Claim(rec, form, words)

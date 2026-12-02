@@ -84,10 +84,10 @@ for _, item in ipairs(reading) do
 end
 local money = ns.UI.Format.Money
 local count = ns.Locale.Is("enUS") and "two" or "2"
-local premium = ("I sold %s%sLinen Cloth at auction for %s total, %s above the market estimate.")
+local premium = ("I sold %s%sLinen Cloth at auction for %s, %s above the market estimate.")
     :format(count, ns.Locale.nbsp, money(300), money(100))
 Eq(found, premium, "the sale is highlighted with the stack-adjusted premium")
-local routine = "I sold 2 × Linen Cloth at auction for 2s total."
+local routine = "I sold 2 × Linen Cloth at auction for 2s."
 local unpriced = "I sold Uncached Stone at auction for 3s."
 local copy = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
 copy.action()
@@ -102,7 +102,7 @@ copy.action()
 local expanded = mock.popups[#mock.popups].EditBox.text
 Check(expanded:find(routine, 1, true) and expanded:find(unpriced, 1, true),
     "opening Details includes ordinary facts in both the reader and Copy")
-local premiumDetail = "I sold 2 × Linen Cloth at auction for 3s total, 1s above the market estimate."
+local premiumDetail = "I sold 2 × Linen Cloth at auction for 3s, 1s above the market estimate."
 Check(expanded:find(premiumDetail, 1, true), "the second sale's detail gives the premium in one sentence")
 Check(not expanded:find("Auctionator", 1, true), "expanded Copy leaves price-source software out of the diary")
 
@@ -193,7 +193,7 @@ Check(Diary.OpenOutingAt(at), "open the outing with purchases and an ordinary sa
 reading = Diary.EntryItems(page.recap, page.now, page.fights)
 local paid = "I bought Copper Ore at auction for 6s 50c."
 local sold = "I sold Copper Ore at auction for 6s 50c."
-local extra = "I bought 3 × Silverleaf at auction for 7s total."
+local extra = "I bought 3 × Silverleaf at auction for 7s."
 local function HasPassage(words)
     for _, item in ipairs(reading) do
         if item.readBlock and not item.expandedDetail and item.text:find(words, 1, true) then return true end

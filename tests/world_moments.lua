@@ -91,16 +91,33 @@ mock.now = mock.now + 20
 mock.fire("CHAT_MSG_SYSTEM", other .. " has fled from Bram Redfen in a duel")
 Eq(Moments()[4] and Moments()[4].kind, "duelFled", "retreat respects the client's argument order")
 
-T.Section("forgetting a player leaves the duel without their identity")
+local duellist = ns.Characters.FullName(F.FRIEND.guid)
+local function DuelReading()
+    local Text = ns.UI.JourneyText
+    local entry = ns.JourneyRecap.Gather(j, Moments()[3].t, mock.now + 1, ns.JourneyRecap.Context(ns.ownGUID))
+    return table.concat(Text.Lines(entry, mock.now), " ")
+end
+
+T.Section("forgetting a player preserves the readable opponent and the duel outcome")
 Check(ns.Characters.Forget(F.STRANGER.guid), "forget the observed winner")
 Eq(#Moments(), 4, "the duel remains")
 Eq(Moments()[3].winnerGUID, nil, "the first duel drops the forgotten player")
 Eq(Moments()[4].winnerGUID, nil, "the retreat drops the forgotten player too")
+local partial = DuelReading()
+Check(partial:find("I was nearby when " .. duellist .. " lost a duel.", 1, true),
+    "the remaining name retains its observed role: " .. partial)
+Check(partial:find("I was nearby when " .. duellist .. " fled a duel.", 1, true),
+    "the diary distinguishes a retreat from an ordinary loss")
+Check(not partial:find("Bram Redfen", 1, true), "the forgotten opponent is absent from both passages")
 ns.SetSetting("bufferDays", 1)
 ns.Journey.Prune(mock.now + 2 * T.DAY)
 Eq(Moments()[3].loserGUID, nil, "a stranger's identity ages out of a retained duel")
 ns.Characters.Observe(F.FRIEND.guid, { first = "Numa" })
 Eq(Moments()[4].loserGUID, nil, "seeing the player again cannot restore their old identity")
+local anonymous = DuelReading()
+Check(anonymous:find("I was nearby when a duel ended.", 1, true)
+    and anonymous:find("I was nearby when one of the fighters fled a duel.", 1, true),
+    "two unnamed records leave only the distinct known outcomes: " .. anonymous)
 
 T.Section("the photo is optional and never owns the note")
 local screenshot, pictures = Screenshot, 0
@@ -177,6 +194,16 @@ mock.mapID = mapID
 Eq(Moments()[6].fallenAt, mock.now, "a later readable sample develops the same encounter after five minutes")
 Eq(Moments()[6].fallenWhere.mapID, nil, "a missing later position does not prevent identifying the spawn")
 Eq(#Moments(), 6, "the late development stays on the same record")
+
+T.Section("a surviving winner's name can still carry a duel")
+local recordsFrom = mock.now + 1
+ns.Journey.Append(j, "worldMoments", { kind = "duel", t = recordsFrom, winnerGUID = F.FRIEND.guid })
+ns.Journey.Append(j, "worldMoments", { kind = "duelFled", t = recordsFrom + 1, winnerGUID = F.FRIEND.guid })
+local remaining = ns.JourneyRecap.Gather(j, recordsFrom, recordsFrom + 2, ns.JourneyRecap.Context(ns.ownGUID))
+local winners = table.concat(ns.UI.JourneyText.Lines(remaining, recordsFrom + 2), " ")
+Check(winners:find("I was nearby when " .. duellist .. " won a duel.", 1, true)
+    and winners:find("I was nearby when " .. duellist .. "’s opponent fled a duel.", 1, true),
+    "a recorded win and an opponent's retreat keep their distinct outcomes: " .. winners)
 mock.position = { x = 0.44, y = 0.52 }
 
 DUEL_WINNER_KNOCKOUT, DUEL_WINNER_RETREAT = knockout, retreat

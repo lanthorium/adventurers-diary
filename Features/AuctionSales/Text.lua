@@ -12,24 +12,19 @@ local function Words(receipt, detail, purchase)
     local count = receipt.quantity
     local difference = not purchase and Premium(receipt)
     local gross = Money(receipt.gross)
-    local line
     if count and count > 1 then
         local spokenCount = not detail and ns.Locale.Is("enUS") and Text.WORDS[count]
         item = spokenCount and Text.Count(spokenCount, Text.ItemWord(count, item))
             or Fmt(L["%1$d × %2$s"], count, item)
-        if purchase then
-            line = Fmt(L["I bought %1$s at auction for %2$s total."], item, gross)
-        elseif difference then
-            line = Fmt(L["I sold %1$s at auction for %2$s total, %3$s above the market estimate."],
-                item, gross, Money(difference))
-        else
-            line = Fmt(L["I sold %1$s at auction for %2$s total."], item, gross)
-        end
-    elseif purchase then
+    end
+    local line
+    if purchase then
         line = Fmt(L["I bought %1$s at auction for %2$s."], item, gross)
+    elseif difference then
+        line = Fmt(L["I sold %1$s at auction for %2$s, %3$s above the market estimate."],
+            item, gross, Money(difference))
     else
-        line = difference and Fmt(L["I sold %1$s at auction for %2$s, %3$s above the market estimate."],
-            item, gross, Money(difference)) or Fmt(L["I sold %1$s at auction for %2$s."], item, gross)
+        line = Fmt(L["I sold %1$s at auction for %2$s."], item, gross)
     end
     local fields = { "t", "item", "gross", "quantity" }
     if difference then

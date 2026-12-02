@@ -23,7 +23,8 @@ local nearby = Keep(0, { title = "Lantern Festival", state = "began", source = "
     subZone = where.subZone }, where)
 local realm = Keep(1, { title = "Lantern Festival", state = "ended", source = "realm" })
 local news = Keep(2, { title = "River Procession", state = "began", source = "news" })
-mock.now = start + 2 * 86400 + 180
+local unnamed = Keep(3, { title = "Winter Vigil", state = "ended", source = "nearby", subZone = where.subZone }, where)
+mock.now = start + 3 * 86400 + 180
 journey.sittings = ns.Sittings.Lines(sittings)
 Journey.Touch()
 
@@ -59,7 +60,7 @@ local function SeeAndCopy(record, expected)
 end
 
 T.Section("a nearby herald appears in the outing, Copy, and the map")
-SeeAndCopy(nearby, "I was nearby when Valehorn announced the start of the Lantern Festival.")
+SeeAndCopy(nearby, "I heard Valehorn announce that the Lantern Festival had begun.")
 Check(Diary.ToggleRouteMap(), "open the outing map")
 local chosen
 for _, item in ipairs(page.items) do
@@ -74,7 +75,7 @@ Eq(chosen and chosen.x, where.x, "the map uses the character's observed position
 Check(Diary.ToggleRouteMap(), "return to reading before opening another outing")
 
 T.Section("realm-wide and unspecified news stay in the diary without a pin")
-SeeAndCopy(realm, "I heard a realm-wide announcement about the end of the Lantern Festival.")
+SeeAndCopy(realm, "I heard the realm-wide announcement that the Lantern Festival had ended.")
 SeeAndCopy(news, "Word reached me that the River Procession had begun.")
 local moments = ns.JourneyRecap.Moments(journey,
     { from = start, to = mock.now, worldMoments = { nearby, realm, news } }, {})
@@ -84,5 +85,6 @@ for _, moment in ipairs(moments) do
 end
 Eq(#mapped, 1, "only the nearby announcement is shown on the map")
 Eq(mapped[1], nearby, "the map keeps the nearby observation")
+SeeAndCopy(unnamed, "I heard an announcement that the Winter Vigil had ended.")
 
 StaticPopup_Show = showPopup
