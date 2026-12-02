@@ -434,9 +434,9 @@ local RUN = {
 }
 
 local NAMED_RUN = {
-    mining = { CONTEST.mining.elsewhere, L["I also mined %s."] },
-    herbalism = { CONTEST.herbalism.elsewhere, L["I also picked %s."] },
-    skinning = { L["I skinned %1$s %2$s.##zone"], L["I also skinned %s."] },
+    mining = CONTEST.mining.elsewhere,
+    herbalism = CONTEST.herbalism.elsewhere,
+    skinning = L["I skinned %1$s %2$s.##zone"],
 }
 
 local function NamedRun(entry, journey, first, second)
@@ -450,22 +450,21 @@ local function NamedRun(entry, journey, first, second)
     local place = stop and narrative.Place(first)
     if not place or #ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, from, to + 1) > 0 then return end
     local form = NAMED_RUN[first.skill]
-    local opening = Fmt(form[1], Text.Written(first.subject), place)
-    local ending = Fmt(form[2], Text.Written(second.subject))
+    local firstName, secondName = Text.Written(first.subject), Text.Written(second.subject)
+    local opening, standalone = Fmt(form, firstName, place), Fmt(form, secondName, place)
+    local words, unit = Fmt(form, Format.List({ firstName, secondName }), place), {}
     local fields = { "gatheredAt", "skill", "outcome", "subject", "mapID", "subZone" }
+    local firstSource, secondSource = { { record = first, fields = fields } }, { { record = second, fields = fields } }
     local claims = {
-        narrative.Claim("gathering.harvested", "recorded-harvest-at-stop", from, opening,
-            { { record = first, fields = fields } }),
-        narrative.Claim("gathering.harvested", "later-recorded-harvest-at-stop", to, ending,
-            { { record = second, fields = fields } }),
+        narrative.Claim("gathering.harvested", "recorded-harvest-at-stop", from, words, firstSource, nil, unit),
+        narrative.Claim("gathering.harvested", "recorded-harvest-at-stop", to, words, secondSource, nil, unit),
     }
     local series = "gathering-run:" .. first.diaryRecordID
-    local standalone = Fmt(form[1], Text.Written(second.subject), place)
     local follow = { at = to, series = series, text = standalone, record = second,
-        claims = { narrative.Claim("gathering.harvested", "recorded-harvest-at-stop", to, standalone, claims[2].sources) } }
-    local words = opening .. " " .. ending
+        claims = { narrative.Claim("gathering.harvested", "recorded-harvest-at-stop", to, standalone, secondSource) } }
     return words, claims, {
-        { at = from, series = series, text = opening, record = first, claims = { claims[1] },
+        { at = from, series = series, text = opening, record = first,
+            claims = { narrative.Claim("gathering.harvested", "recorded-harvest-at-stop", from, opening, firstSource) },
             pair = { next = follow, text = words, claims = claims } },
         follow,
     }

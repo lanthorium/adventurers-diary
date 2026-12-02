@@ -103,7 +103,7 @@ T.Section("Ordinary outing scenes use recorded connections")
 for _, example in ipairs({
     { activity = "travel", words = "I flew to The Barrens. I then took the boat to Stranglethorn Vale.",
         separate = "I flew to The Barrens.\n\nI took the boat to Stranglethorn Vale." },
-    { activity = "gathering", words = "I picked Peacebloom at Red Rocks. I also picked Silverleaf.",
+    { activity = "gathering", words = "I picked Peacebloom and Silverleaf at Red Rocks.",
         separate = "I gathered herbs at Red Rocks." },
     { activity = "combat", words = "I healed Mira Reed during a fight at Red Rocks. I shielded Mira Reed in another fight.",
         separate = "I healed Mira Reed.\n\nI shielded Mira Reed." },
