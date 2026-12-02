@@ -1,8 +1,15 @@
 -- Conditions belong to a deed at the same observed place and time. They
 -- never become a reason to create a scene or displace one in the outing.
 local _, ns = ...
-local Text, L = ns.UI.JourneyText, ns.L
+local Text, L, Fmt = ns.UI.JourneyText, ns.L, ns.Fmt
 local Narrative, Atmosphere = Text.Narrative, ns.OutingAtmosphere
+
+local LEVEL_CONDITIONS = {
+    rain = { placed = L["I reached level %1$d %2$s in a downpour.##zone"],
+        short = L["I reached level %d in a downpour."], later = L["A little later, I reached level %d in a downpour."] },
+    dive = { placed = L["I was underwater %2$s when I reached level %1$d.##zone"],
+        short = L["I reached level %d underwater."], later = L["A little later, I reached level %d underwater."] },
+}
 
 local function Anchor(story, record)
     if story.at < record.observedSince or story.at > record.t then return end
@@ -15,29 +22,44 @@ local function Anchor(story, record)
     end
 end
 
+local function ConditionClaim(story, record, anchor, clock, line, unit)
+    return Narrative.Claim("outing.atmosphere", "observed-" .. record.kind, story.at, line, {
+        { record = record, fields = { "kind", "observedSince", "t", "mapID", "subZone" } },
+        { record = anchor, fields = { clock, "mapID", "subZone" } },
+    }, nil, unit)
+end
+
 local function Context(story, record, anchor, clock)
-    local line
-    -- A single record can still describe several moments, as a rare
-    -- sighting does when the same creature is found dead later.
-    if story.kind == "level-milestone" then
+    local milestone, wording = story.levelMilestone, LEVEL_CONDITIONS[record.kind]
+    if milestone and wording then
+        local line, unit = Fmt(wording.placed, milestone.level, milestone.place), {}
+        local level = story.claims[1]
+        story.text = line
+        story.claims = { Narrative.Claim(level.predicate, level.form, level.at, line, level.sources, level.arguments, unit),
+            ConditionClaim(story, record, anchor, clock, line, unit) }
+        milestone.words, milestone.later = Fmt(wording.short, milestone.level), Fmt(wording.later, milestone.level)
+        return
+    end
+
+    local before, line = story.atmosphereBefore
+    if before then
+        line = record.kind == "dive" and L["I was underwater."] or L["It was pouring."]
+    elseif story.kind == "level-milestone" then
         line = record.kind == "dive" and L["I was underwater at the time."] or L["It was pouring at the time."]
     else
         line = record.kind == "dive" and L["I spent some time underwater."] or L["I was out in a downpour."]
     end
-    local claim = Narrative.Claim("outing.atmosphere", "observed-" .. record.kind, story.at, line, {
-        { record = record, fields = { "kind", "observedSince", "t", "mapID", "subZone" } },
-        { record = anchor, fields = { clock, "mapID", "subZone" } },
-    })
+    local claim = ConditionClaim(story, record, anchor, clock, line)
     if story.outline then
         local outline = {}
         for i, unit in ipairs(story.outline) do outline[i] = unit end
-        outline[#outline + 1] = { text = line, claims = { claim } }
+        table.insert(outline, before and 1 or #outline + 1, { text = line, claims = { claim } })
         story.outline = outline
     else
         local claims = {}
         for i, entry in ipairs(story.claims or {}) do claims[i] = entry end
-        claims[#claims + 1] = claim
-        story.text, story.claims = story.text .. " " .. line, claims
+        table.insert(claims, before and 1 or #claims + 1, claim)
+        story.text, story.claims = before and (line .. " " .. story.text) or (story.text .. " " .. line), claims
     end
 end
 

@@ -130,7 +130,10 @@ Text.RegisterLines("worldMoment", { at = 83,
         local line, title, people = Words(rec, entry.to)
         if line then
             outline = outline or { { text = line, claims = { Claim(rec, "recorded-world-moment", line) } } }
+            local laterRemains = rec.kind == "rare" and type(rec.fallenAt) == "number" and rec.fallenAt > rec.t
+                and (not entry.to or rec.fallenAt < entry.to)
             return { outline = outline, title = title, people = people, interlude = true,
+                atmosphereBefore = laterRemains,
                 priority = rec.kind == "announcement" and rec.source ~= "nearby" and 36 or nil,
                 titleClaims = { Claim(rec, "recorded-world-moment-title", title) } }
         end

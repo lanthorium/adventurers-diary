@@ -708,7 +708,7 @@ local function CloseQuestStop(group, next, line, claims, owner, journey)
         end
     end
     local words = located and (level.at > record.t and milestone.later or milestone.words) or level.text
-    joined[#joined + 1] = RewordClaim(level.claims[1], words)
+    for _, claim in ipairs(level.claims) do joined[#joined + 1] = RewordClaim(claim, words, claim.unit) end
     return line .. " " .. words, joined
 end
 

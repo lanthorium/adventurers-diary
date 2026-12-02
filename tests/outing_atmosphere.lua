@@ -68,9 +68,9 @@ end
 
 local copied = Copy(reached)
 Check(copied:find("I reached level 11", 1, true), "Copy retains the meaningful action")
-Check(copied:find("I reached level 11 at Reedwater Pool. It was pouring at the time.", 1, true),
-    "the weather describes the time of the deed")
-local _, mentions = copied:gsub("pouring", "")
+Check(copied:find("I reached level 11 at Reedwater Pool in a downpour.", 1, true),
+    "the weather belongs to the milestone sentence: " .. copied)
+local _, mentions = copied:gsub("downpour", "")
 Eq(mentions, 1, "Copy tells the old downpour once after the sky clears")
 
 T.Section("unknown gaps and ordinary swimming do not qualify")
@@ -130,8 +130,8 @@ Tick(5)
 Tick(5)
 local diveCopy = Copy(underwaterDeed)
 Check(diveCopy:find("I reached level 13", 1, true), "the underwater location still tells the milestone")
-Check(diveCopy:find("I reached level 13 at Farbank. I was underwater at the time.", 1, true),
-    "the dive describes the time of the deed")
+Check(diveCopy:find("I was underwater at Farbank when I reached level 13.", 1, true),
+    "the milestone belongs to the recorded moment underwater: " .. diveCopy)
 
 T.Section("weather from a sighting cannot be put at the time of a later discovery")
 mock.now = mock.now + 86400
@@ -149,9 +149,23 @@ entry.kind = "day"
 local Text = ns.UI.JourneyText
 local story = Text.OutingStory(entry, mock.now, {}, Text.PlanOuting(entry, journey))
 local sighting = table.concat(story.lines, " ")
-Check(sighting:find("I spotted Old Mudfin at Farbank. Later I found it dead at Reedwater Pool.", 1, true),
-    "the rare record contains two observations: " .. sighting)
-Check(sighting:find("I was out in a downpour.", 1, true) and not sighting:find("It was pouring at the time.", 1, true),
-    "the earlier rain is not described as weather at the discovery: " .. sighting)
+Check(sighting:find("It was pouring. I spotted Old Mudfin at Farbank. Later I found it dead at Reedwater Pool.", 1, true),
+    "the rain opens the first observation before the later discovery: " .. sighting)
 
 StaticPopup_Show = showPopup
+
+T.Section("the milestone keeps its weather when it closes a quest stop")
+local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+local Fixtures = dofile(root .. "/tests/fixtures/WriterReadings.lua")
+local recordedWeather
+local questInRain = Fixtures.Quest(root, mock, function(addon)
+    if recordedWeather then return end
+    local route = addon.Journey.Mine()
+    local level = route.levels[11]
+    addon.Journey.Append(route, "outingAtmosphere", { kind = "rain", observedSince = level.at, t = level.at + 1,
+        subZone = level.subZone }, { mapID = level.mapID, subZone = level.subZone })
+    recordedWeather = true
+    addon.UI.RefreshJourneyPage(false)
+end)
+Check(questInRain.main:find("At The Crossroads, I turned in “Surveying the Ridge”. A little later, I reached level 11 in a downpour.",
+    1, true), "the finish keeps only the weather at the milestone: " .. questInRain.main)
