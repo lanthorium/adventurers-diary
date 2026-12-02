@@ -124,9 +124,9 @@ ns.Locale.Add("enUS", {
     ["the city list; without an id, the map you are on"] = "the city list; without an id, the map you are on",
     ["city [add or remove] [mapID]"] = "city [add or remove] [mapID]",
     -- Features/AuctionSales/Text.lua
-    ["I bought %1$s at auction for %2$s."] = "I bought %1$s at auction for %2$s.",
-    ["I sold %1$s at auction for %2$s, %3$s above the market estimate."] = "I sold %1$s at auction for %2$s, %3$s above the market estimate.",
-    ["I sold %1$s at auction for %2$s."] = "I sold %1$s at auction for %2$s.",
+    ["My mail showed I’d bought %1$s at auction for %2$s."] = "My mail showed I’d bought %1$s at auction for %2$s.",
+    ["My mail showed I’d sold %1$s at auction for %2$s, %3$s above the market estimate I had that day."] = "My mail showed I’d sold %1$s at auction for %2$s, %3$s above the market estimate I had that day.",
+    ["My mail showed I’d sold %1$s at auction for %2$s."] = "My mail showed I’d sold %1$s at auction for %2$s.",
     ["Auction sale"] = "Auction sale",
     ["Auction purchase"] = "Auction purchase",
     -- Features/BadPulls/Text.lua

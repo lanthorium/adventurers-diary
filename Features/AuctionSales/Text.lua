@@ -18,13 +18,14 @@ local function Words(receipt, detail, purchase)
             or Fmt(L["%1$d × %2$s"], count, item)
     end
     local line
+    -- The outing dates the mailbox check; the invoice confirms an earlier transaction.
     if purchase then
-        line = Fmt(L["I bought %1$s at auction for %2$s."], item, gross)
+        line = Fmt(L["My mail showed I’d bought %1$s at auction for %2$s."], item, gross)
     elseif difference then
-        line = Fmt(L["I sold %1$s at auction for %2$s, %3$s above the market estimate."],
+        line = Fmt(L["My mail showed I’d sold %1$s at auction for %2$s, %3$s above the market estimate I had that day."],
             item, gross, Money(difference))
     else
-        line = Fmt(L["I sold %1$s at auction for %2$s."], item, gross)
+        line = Fmt(L["My mail showed I’d sold %1$s at auction for %2$s."], item, gross)
     end
     local fields = { "t", "item", "gross", "quantity" }
     if difference then

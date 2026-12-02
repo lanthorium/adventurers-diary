@@ -84,11 +84,11 @@ for _, item in ipairs(reading) do
 end
 local money = ns.UI.Format.Money
 local count = ns.Locale.Is("enUS") and "two" or "2"
-local premium = ("I sold %s%sLinen Cloth at auction for %s, %s above the market estimate.")
+local premium = ("My mail showed I’d sold %s%sLinen Cloth at auction for %s, %s above the market estimate I had that day.")
     :format(count, ns.Locale.nbsp, money(300), money(100))
 Eq(found, premium, "the sale is highlighted with the stack-adjusted premium")
-local routine = "I sold 2 × Linen Cloth at auction for 2s."
-local unpriced = "I sold Uncached Stone at auction for 3s."
+local routine = "My mail showed I’d sold 2 × Linen Cloth at auction for 2s."
+local unpriced = "My mail showed I’d sold Uncached Stone at auction for 3s."
 local copy = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
 copy.action()
 local collapsed = mock.popups[#mock.popups].EditBox.text
@@ -102,7 +102,7 @@ copy.action()
 local expanded = mock.popups[#mock.popups].EditBox.text
 Check(expanded:find(routine, 1, true) and expanded:find(unpriced, 1, true),
     "opening Details includes ordinary facts in both the reader and Copy")
-local premiumDetail = "I sold 2 × Linen Cloth at auction for 3s, 1s above the market estimate."
+local premiumDetail = "My mail showed I’d sold 2 × Linen Cloth at auction for 3s, 1s above the market estimate I had that day."
 Check(expanded:find(premiumDetail, 1, true), "the second sale's detail gives the premium in one sentence")
 Check(not expanded:find("Auctionator", 1, true), "expanded Copy leaves price-source software out of the diary")
 
@@ -151,7 +151,8 @@ local function CheckSingleSale(daysLater, difference)
     mock.now = at + 15
     ns.UI.RefreshJourneyPage(false)
     Check(Diary.OpenOutingAt(at), "open the outing with one item sold")
-    local expected = ("I sold Linen Cloth at auction for %s, %s above the market estimate."):format(money(300), money(difference))
+    local expected = ("My mail showed I’d sold Linen Cloth at auction for %s, %s above the market estimate I had that day.")
+        :format(money(300), money(difference))
     local actual
     for _, item in ipairs(Diary.EntryItems(page.recap, page.now, page.fights)) do
         if item.readBlock and item.text:find("Linen Cloth", 1, true) then actual = item.text; break end
@@ -191,9 +192,9 @@ Eq(#Purchases(), 3, "reopening a reordered inbox does not duplicate purchases")
 ns.UI.RefreshJourneyPage(false)
 Check(Diary.OpenOutingAt(at), "open the outing with purchases and an ordinary sale")
 reading = Diary.EntryItems(page.recap, page.now, page.fights)
-local paid = "I bought Copper Ore at auction for 6s 50c."
-local sold = "I sold Copper Ore at auction for 6s 50c."
-local extra = "I bought 3 × Silverleaf at auction for 7s."
+local paid = "My mail showed I’d bought Copper Ore at auction for 6s 50c."
+local sold = "My mail showed I’d sold Copper Ore at auction for 6s 50c."
+local extra = "My mail showed I’d bought 3 × Silverleaf at auction for 7s."
 local function HasPassage(words)
     for _, item in ipairs(reading) do
         if item.readBlock and not item.expandedDetail and item.text:find(words, 1, true) then return true end
