@@ -775,10 +775,15 @@ do
     local second = Stop(200, MULGORE, "Palemane Rock", 0)
     local returned = Stop(400, MULGORE, "Red Cloud Mesa", 0)
     Eq(Read({ first, second, returned }),
-        "I stopped at Red Cloud Mesa and at Palemane Rock, then at Red Cloud Mesa. I fought briefly along the way.",
+        "I stopped at Red Cloud Mesa, went on to Palemane Rock, then came back. I fought briefly along the way.",
         "the condensed route keeps a real return and mentions observed combat once")
-    Eq(Read({ first, second, returned }, 30), "I stopped at Red Cloud Mesa and at Palemane Rock, then at Red Cloud Mesa.",
+    Eq(Read({ first, second, returned }, 30), "I stopped at Red Cloud Mesa, went on to Palemane Rock, then came back.",
         "a clipped stop cannot lend its whole combat counter to the passage")
+    local unlocatedFirst = Stop(0, nil, "Red Cloud Mesa", 0)
+    local unlocatedLast = Stop(400, nil, "Red Cloud Mesa", 0)
+    Eq(Read({ unlocatedFirst, second, unlocatedLast }),
+        "I stopped at Red Cloud Mesa and at Palemane Rock, then at Red Cloud Mesa.",
+        "a repeated label without known maps does not establish a return")
     local same = Stop(200, MULGORE, "Red Cloud Mesa", 30)
     same.act.questsOut = 2
     Eq(Read({ first, same, Stop(400, MULGORE, "Palemane Rock", 0) }),

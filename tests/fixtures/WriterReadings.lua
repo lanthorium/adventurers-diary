@@ -139,7 +139,8 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
             j.segments = {
                 { kind = "flight", from = start, to = start + 50, mapID1 = 1412, mapID2 = 1413,
                     x1 = 0.5, y1 = 0.5, x2 = 0.5, y2 = 0.5, diaryRecordID = ns.NewJourneyID() },
-                { kind = "boat", from = start + 70, to = start + 120, mapID1 = separated and 1437 or 1413, mapID2 = 1434,
+                { kind = variant == "flightConnection" and "flight" or "boat", from = start + 70, to = start + 120,
+                    mapID1 = separated and 1437 or 1413, mapID2 = 1434,
                     x1 = 0.5, y1 = 0.5, x2 = 0.5, y2 = 0.5, diaryRecordID = ns.NewJourneyID() },
             }
         else

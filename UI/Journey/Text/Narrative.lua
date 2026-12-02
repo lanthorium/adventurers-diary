@@ -589,16 +589,27 @@ end
 
 -- A nearby level-up can close a quest stop. Keep story choices, authored
 -- passages and notes intact, and use both records to locate the scene.
-local function RewordClaim(claim, words)
-    return Narrative.Claim(claim.predicate, claim.form, claim.at, words, claim.sources, claim.arguments)
+local function RewordClaim(claim, words, unit)
+    return Narrative.Claim(claim.predicate, claim.form, claim.at, words, claim.sources, claim.arguments, unit)
 end
+
+local TRIP_SCENE = {
+    flight = {
+        flight = L["I flew %1$s, then on %2$s.##zone"],
+        boat = L["I flew %1$s, then took the boat %2$s.##zone"],
+    },
+    boat = {
+        flight = L["I took the boat %1$s, then flew %2$s.##zone"],
+        boat = L["I went by boat %1$s and on %2$s.##zone"],
+    },
+}
 
 -- Transport records can share a paragraph at a recorded transfer. For combat,
 -- each deed still belongs to its own encounter even when both share one stop.
 local function ContinueActivity(first, next, owner, journey)
     if not (owner and journey and next) then return end
     local a, b = first.transport, next.transport
-    local transport = a and b and a.arrival and b.continuation and a.record.mapID2 == b.record.mapID1
+    local transport = a and b and a.destination and b.destination and a.record.mapID2 == b.record.mapID1
         and type(a.record.to) == "number" and type(b.record.from) == "number" and b.record.from < next.at
         and b.record.from >= a.record.to and b.record.from - a.record.to <= STOP_SCENE_WINDOW
     local one, two = first.localDeed, next.localDeed
@@ -608,7 +619,9 @@ local function ContinueActivity(first, next, owner, journey)
     if not (transport or combat) or Protected(first, owner) or Protected(next, owner)
         or #ns.JournalMemories.EncounterNotes(owner, first.at, next.at + 1) > 0 then return end
     if transport then
-        return first.text .. " " .. b.continuation, { first.claims[1], RewordClaim(next.claims[1], b.continuation) }
+        local words = ns.Fmt(TRIP_SCENE[a.record.kind][b.record.kind], a.destination, b.destination)
+        local unit = {}
+        return words, { RewordClaim(first.claims[1], words, unit), RewordClaim(next.claims[1], words, unit) }
     end
     return one.lead .. " " .. two.follow, {
         Narrative.Claim(one.predicate, "local-fight-deed", one.record.ended, one.lead, { one.source }),
@@ -665,7 +678,7 @@ local function CloseQuestStop(group, next, line, claims, owner, journey)
             end
         end
     end
-    local words = located and milestone.words or level.text
+    local words = located and (level.at > record.t and milestone.later or milestone.words) or level.text
     joined[#joined + 1] = RewordClaim(level.claims[1], words)
     return line .. " " .. words, joined
 end

@@ -109,13 +109,13 @@ Text.Opening = Opening
 
 -- The stop's duration covers everything there. Activity counters only
 -- describe the part of a stop that the record can place in this entry.
-local function StopPlace(seg)
+local function StopPlace(seg, preposition)
     if seg.subZone and seg.subZone ~= "" then
         local capital, name = ns.CapitalMap(seg.mapID, seg.subZone)
-        return ns.ZoneIn(nil, name or seg.subZone, capital and "in" or "at")
+        return ns.ZoneIn(nil, name or seg.subZone, preposition or (capital and "in" or "at"))
     end
     local name = MapName(seg.mapID)
-    return name and ns.ZoneIn(seg.mapID, name)
+    return name and ns.ZoneIn(seg.mapID, name, preposition)
 end
 
 local function StopActivity(stop, entry)
@@ -182,7 +182,7 @@ end
 -- The destination belongs to the time of arrival.
 local function Trips(e)
     local list = {}
-    local function Add(trips, words, unknown, continuation)
+    local function Add(trips, words, unknown)
         for _, trip in ipairs(trips or {}) do
             local at = trip.to or e.from or 0
             if (not e.from or at >= e.from) and (not e.to or at < e.to) then
@@ -191,12 +191,12 @@ local function Trips(e)
                 local destination = name and ns.ZoneIn(trip.mapID2, name, "to")
                 local line = destination and Fmt(words, destination) or unknown
                 list[#list + 1] = { text = line, at = at, arrival = arrival, order = #list + 1, record = trip,
-                    continuation = destination and Fmt(continuation, destination) }
+                    destination = destination }
             end
         end
     end
-    Add(e.flights, L["I flew %s.##zone"], L["I took a flight."], L["I then flew %s.##zone"])
-    Add(e.boats, L["I took the boat %s.##zone"], L["I took a boat."], L["I then took the boat %s.##zone"])
+    Add(e.flights, L["I flew %s.##zone"], L["I took a flight."])
+    Add(e.boats, L["I took the boat %s.##zone"], L["I took a boat."])
     table.sort(list, Narrative.Earlier)
     return list
 end
@@ -236,10 +236,20 @@ local function RouteLines(e, told, mainStop)
                 durationSources[#durationSources + 1] = { record = seg, fields = durationFields }
             end
             local words, evidence
+            local ordered = true
+            for i = 2, #stops do
+                if not stops[i - 1].to or not stops[i].from or stops[i - 1].to > stops[i].from then
+                    ordered = false
+                    break
+                end
+            end
             if #places == 1 and exact then
                 words = Fmt(L["I spent %1$s %2$s.##zone"], Spoken(elapsed), places[1])
                 evidence = { Narrative.Claim("route.stayed", "recorded-stop-detail", routine[1].at, words, durationSources,
                     { map = previous.mapID, subzone = previous.subZone, seconds = elapsed }) }
+            elseif ordered and #stops == 3 and stops[1].mapID and stops[1].mapID == stops[3].mapID
+                and stops[1].subZone == stops[3].subZone then
+                words = Fmt(L["I stopped %1$s, went on %2$s, then came back.##zone"], places[1], StopPlace(stops[2], "to"))
             elseif #places > 1 then
                 local last = table.remove(places)
                 words = Fmt(L["I stopped %1$s, then %2$s.##zone"], List(places), last)
@@ -247,14 +257,8 @@ local function RouteLines(e, told, mainStop)
                 words = Fmt(L["I stopped %s.##zone"], places[1])
             end
             if not evidence then
-                local unit, ordered = {}, true
+                local unit = {}
                 evidence = {}
-                for i = 2, #stops do
-                    if not stops[i - 1].to or not stops[i].from or stops[i - 1].to > stops[i].from then
-                        ordered = false
-                        break
-                    end
-                end
                 if ordered then
                     for _, seg in ipairs(stops) do
                         evidence[#evidence + 1] = StopClaim(seg, "route.stopped", words, stopFields, nil, unit)

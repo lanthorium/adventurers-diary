@@ -56,10 +56,10 @@ local JOURNAL_DEEDS = {
 }
 
 local LOCAL_AID = {
-    heal = { L["I healed %1$s during a fight %2$s.##zone"], L["I healed %s in another fight."] },
-    absorb = { L["I shielded %1$s during a fight %2$s.##zone"], L["I shielded %s in another fight."] },
+    heal = { L["I healed %1$s during a fight %2$s.##zone"], L["In another fight, I healed %s."] },
+    absorb = { L["I shielded %1$s during a fight %2$s.##zone"], L["In another fight, I shielded %s."] },
     dispel = { L["I removed a harmful effect from %1$s during a fight %2$s.##zone"],
-        L["I removed a harmful effect from %s in another fight."] },
+        L["In another fight, I removed a harmful effect from %s."] },
 }
 local LOCAL_KILL = {
     L["I killed %1$s that had gone for %2$s during a fight %3$s.##zone"],
@@ -74,16 +74,18 @@ local function LocalDeed(fight, fact)
     if fact.actor or not fact.at or fact.at < fight.started or fact.at > fight.ended then return end
     local place, target = Text.Narrative.Place(fight), Name(fact.recipient)
     if not (place and target) then return end
+    local short = ns.Characters.Name(fact.recipient)
+    local followTarget = short and Text.Written(short) or target
     local forms = LOCAL_AID[fact.action]
     local lead, follow
     if forms then
-        lead, follow = Fmt(forms[1], target, place), Fmt(forms[2], target)
+        lead, follow = Fmt(forms[1], target, place), Fmt(forms[2], followTarget)
     elseif fact.action == "kill" then
         local enemy = Text.KillerName(fact)
         if not enemy then return end
         forms = fact.grouped and LOCAL_PARTY_KILL or LOCAL_KILL
         local foe = Text.Written(enemy)
-        lead, follow = Fmt(forms[1], foe, target, place), Fmt(forms[2], foe, target)
+        lead, follow = Fmt(forms[1], foe, target, place), Fmt(forms[2], foe, followTarget)
     else
         return
     end

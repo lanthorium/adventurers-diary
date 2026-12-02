@@ -30,7 +30,7 @@ for _, result in ipairs(readings) do
     Eq(Contains(result.main, "turned in"), result.turnedIn, "only a retained turn-in appears in the main Copy")
     Eq(Contains(result.expanded, "turned in"), result.turnedIn, "only a retained turn-in appears in expanded Copy")
     if result.key == "quest" then
-        Check(Contains(result.main, "At The Crossroads, I turned in “Surveying the Ridge”. I reached level 11."),
+        Check(Contains(result.main, "At The Crossroads, I turned in “Surveying the Ridge”. A little later, I reached level 11."),
             "the hand-in and following level-up close the recorded stop together")
         Eq(result.quests[2].encounter, nil, "partial progress observed before combat stays separate")
         Check(Contains(result.main, "Then I died there."), "the observed death belongs to the established fight location")
@@ -94,18 +94,18 @@ for _, result in ipairs({ named, handIns }) do
     CopyMatchesReading(result.main, result.readings[1], "main Copy follows the dated reading")
     CopyMatchesReading(result.expanded, result.readings[2], "expanded Copy follows the dated reading")
 end
-Check(Contains(named.main, "I handed in “Surveying the Ridge” to Sella Marsh at The Crossroads. I reached level 11."),
+Check(Contains(named.main, "I handed in “Surveying the Ridge” to Sella Marsh at The Crossroads. A little later, I reached level 11."),
     "the recipient and location survive as the level closes the scene")
 Check(Contains(handIns.main, "I handed in “The Watch Reports” and “Supplies for the Watch” to Sella Marsh at The Crossroads."),
     "two visits to the same recipient within the stop read as one paragraph: " .. handIns.main)
 
 T.Section("Ordinary outing scenes use recorded connections")
 for _, example in ipairs({
-    { activity = "travel", words = "I flew to The Barrens. I then took the boat to Stranglethorn Vale.",
+    { activity = "travel", words = "I flew to The Barrens, then took the boat to Stranglethorn Vale.",
         separate = "I flew to The Barrens.\n\nI took the boat to Stranglethorn Vale." },
     { activity = "gathering", words = "I picked Peacebloom and Silverleaf at Red Rocks.",
         separate = "I gathered herbs at Red Rocks." },
-    { activity = "combat", words = "I healed Mira Reed during a fight at Red Rocks. I shielded Mira Reed in another fight.",
+    { activity = "combat", words = "I healed Mira Reed during a fight at Red Rocks. In another fight, I shielded Mira.",
         separate = "I healed Mira Reed.\n\nI shielded Mira Reed." },
 }) do
     local joined = Fixtures.ActivityScene(root, T.mock, example.activity)
@@ -121,6 +121,9 @@ for _, example in ipairs({
     Check(Contains(noted.main, "I stopped to fix my boot.") and not Contains(noted.main, example.words),
         "a note between the events breaks the " .. example.activity .. " scene")
 end
+local flightConnection = Fixtures.ActivityScene(root, T.mock, "travel", "flightConnection")
+Check(Contains(flightConnection.main, "I flew to The Barrens, then on to Stranglethorn Vale."),
+    "two compatible flight legs need only one verb")
 local interleaved = Fixtures.ActivityScene(root, T.mock, "gathering", "interleaved")
 Check(Contains(interleaved.main, "I picked Peacebloom at Red Rocks.\n\nI reached level 13.\n\nI picked Silverleaf at Red Rocks."),
     "a milestone between harvests keeps the diary in order: " .. interleaved.main)
@@ -132,7 +135,7 @@ Check(Contains(routineFight.main, "I fought briefly at Red Rocks."),
     "a recorded combat stop can lead even without a retained deed: " .. routineFight.main)
 local settledFight = Fixtures.ActivityScene(root, T.mock, "combat", "settled")
 Check(Contains(settledFight.main, "I healed Mira Reed during a fight at Red Rocks.\n\nYour note\n"
-    .. "I used my last bandage after that.\n\nI shielded Mira Reed in another fight."),
+    .. "I used my last bandage after that.\n\nIn another fight, I shielded Mira."),
     "a note added after settlement follows its own fight: " .. settledFight.main)
 
 T.Section("Partial quest progress is linked only when read during combat")
@@ -199,7 +202,7 @@ local settled = Fixtures.Quest(root, T.mock, function(ns)
         for _, part in ipairs(edition.parts) do
             for _, block in ipairs(part.blocks) do
                 if block.key == "event:" .. ref then found = block.text end
-                if Contains(block.text, "I turned in “Surveying the Ridge”. I reached level 11.") then closing = block end
+                if Contains(block.text, "I turned in “Surveying the Ridge”. A little later, I reached level 11.") then closing = block end
             end
         end
     end
@@ -216,6 +219,6 @@ for i, mode in ipairs({ "main", "expanded" }) do
     CopyMatchesReading(settled[mode], settled.readings[i], mode .. " Copy follows the sealed reading")
     Check(settled[mode]:find("\n\nI died at Thorn Hill.\n\nYour note\n" .. note, 1, true),
         "the sealed event and exact note stay together in " .. mode .. " Copy")
-    Check(Contains(settled[mode], "At The Crossroads, I turned in “Surveying the Ridge”.\n\nYour note\nI kept the rope offcuts.\n\nI reached level 11."),
+    Check(Contains(settled[mode], "At The Crossroads, I turned in “Surveying the Ridge”.\n\nYour note\nI kept the rope offcuts.\n\nA little later, I reached level 11."),
         "a later note can sit between the two recorded actions in the sealed paragraph: " .. settled[mode])
 end
