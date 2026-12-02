@@ -502,6 +502,14 @@ function Text.LinkQuestOutcome(beat, journey, scope, record)
         end
         return false
     end
+    return destination
+end
+
+local function ObservedQuestStep(owner, record)
+    if not ns.JourneyID(record.cycle) or record.me and record.me ~= owner
+        or record.custom or record.customOf or record.inserted then return end
+    local ref = ns.History.Ref(record, "questEpisodes")
+    return ref and not ns.History.IsErased(owner, ref)
 end
 
 local function CanJoin(first, next)
@@ -988,7 +996,10 @@ local function Episodes(entry, journey, add)
                 end
                 candidate.chainMilestone = not (resumedCompletion or itemCompletion or record.encounter or companionFact or witnessNames)
             end
-            if turnedIn or record.state == "objectivesMet" then Text.LinkQuestOutcome(candidate, journey, entry, record) end
+            local relatedOutcome
+            if turnedIn or record.state == "objectivesMet" then
+                relatedOutcome = Text.LinkQuestOutcome(candidate, journey, entry, record)
+            end
             if turnedIn then
                 local accepted = statedStart and Fmt(WORDS.accepted, title)
                 local acceptance = accepted and statedStart.title == record.title
@@ -1079,6 +1090,24 @@ local function Episodes(entry, journey, add)
                 candidate.sourceClaims[#candidate.sources] = { retryClaim }
             end
             if not passageCombat then DescribeCombat(candidate, entry, record) end
+            if entry.kind == "day" and turnedIn and relatedOutcome and candidate.text == line
+                and (not objectives or objectives.t == relatedOutcome.t)
+                and not (finale or passage or retry or statedCompanion or witnessNames or guests
+                    or previousStep or finishedChain or candidate.follow or candidate.people)
+                and relatedOutcome.title == record.title and ns.DayStart(relatedOutcome.t) < ns.DayStart(record.t) then
+                local owner = entry.me or ns.ownGUID
+                if ObservedQuestStep(owner, relatedOutcome) and ObservedQuestStep(owner, record) then
+                    local reminder = Fmt(L["I’d finished the work for “%1$s” on %2$s."], title,
+                        ns.UI.Format.DayMonth(relatedOutcome.t, record.t))
+                    local words = reminder .. " " .. HandInContinuation(handInPlace, recipient)
+                    local unit = {}
+                    candidate.text = words
+                    candidate.claims = { QuestClaim(relatedOutcome, words, "earlier-recorded-objectives", nil, unit),
+                        QuestClaim(record, words, "recorded-quest-milestone", handInPlace, unit, recipient) }
+                    candidate.join, candidate.compose, candidate.routineTurnIn = nil, nil, nil
+                    beat.handIn, beat.namedHandIn, beat.stopLead, beat.withoutPlace = nil, nil, nil, nil
+                end
+            end
             add(Text.Story(candidate))
             if syncedEarlier then
                 local completion = { id = objectivesID, at = earlierObjectives.t, title = title,

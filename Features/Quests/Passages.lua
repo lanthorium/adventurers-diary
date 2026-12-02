@@ -188,3 +188,25 @@ function Passages.Select(owner, anchor, from)
         end
     end
 end
+
+-- Reviewed Forever quest content for dated hand-ins with no native attempt,
+-- recipient or build fields. Quest identity supplies the canonical errand;
+-- the reader still requires dated observations of the stated steps.
+local L = ns.L
+local archived = {
+    [92742] = {
+        text = L["I brought Alba Fairmoon water samples from the wells at the Jansen Stead and the Molsen Farm."],
+    },
+    [92745] = {
+        earlier = 92742,
+        text = L["The well samples had turned up toxic metals. I reported back on the Defias mines Alba Fairmoon had sent me to investigate."],
+    },
+    [92747] = {
+        earlier = 92745,
+        text = L["The search for what had poisoned Westfall’s wells took me on to Moonbrook. I reported back on signs of mining there."],
+    },
+}
+
+function Passages.Archived(questID)
+    return archived[questID]
+end

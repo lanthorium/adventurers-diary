@@ -3591,6 +3591,10 @@ ns.Locale.Add("enUS", {
     ["I looked over the armoured kodos to choose a mount."] = "I looked over the armoured kodos to choose a mount.",
     ["I looked over the armoured raptors to choose a mount."] = "I looked over the armoured raptors to choose a mount.",
     ["I returned to Ahab after feeding Kyle some tender strider meat. The puppy had been running about Bloodhoof Village hungry."] = "I returned to Ahab after feeding Kyle some tender strider meat. The puppy had been running about Bloodhoof Village hungry.",
+    -- Features/Quests/Passages.lua
+    ["I brought Alba Fairmoon water samples from the wells at the Jansen Stead and the Molsen Farm."] = "I brought Alba Fairmoon water samples from the wells at the Jansen Stead and the Molsen Farm.",
+    ["The well samples had turned up toxic metals. I reported back on the Defias mines Alba Fairmoon had sent me to investigate."] = "The well samples had turned up toxic metals. I reported back on the Defias mines Alba Fairmoon had sent me to investigate.",
+    ["The search for what had poisoned Westfall’s wells took me on to Moonbrook. I reported back on signs of mining there."] = "The search for what had poisoned Westfall’s wells took me on to Moonbrook. I reported back on signs of mining there.",
     -- Features/Quests/Rewards.lua
     ["For %1$s, I received %2$s."] = "For %1$s, I received %2$s.",
     ["My reward was %s."] = "My reward was %s.",
@@ -3663,6 +3667,7 @@ ns.Locale.Add("enUS", {
     ["%1$s, %2$s was nearby for the hand-in of %3$s.|%1$s, %2$s were nearby for the hand-in of %3$s.##plural"] = "%1$s, %2$s was nearby for the hand-in of %3$s.|%1$s, %2$s were nearby for the hand-in of %3$s.",
     ["I took on “%s” earlier that day."] = "I took on “%s” earlier that day.",
     ["%1$s, I turned in “%2$s”.##zone"] = "%1$s, I turned in “%2$s”.",
+    ["I’d finished the work for “%1$s” on %2$s."] = "I’d finished the work for “%1$s” on %2$s.",
     ["I still needed %1$s more for the “%2$s” objective in “%3$s”."] = "I still needed %1$s more for the “%2$s” objective in “%3$s”.",
     ["I still had to finish the “%2$s” objective for “%1$s”."] = "I still had to finish the “%2$s” objective for “%1$s”.",
     -- Features/Rares/Memorable.lua
@@ -5039,9 +5044,9 @@ ns.Locale.Add("enUS", {
     ["I’d handed in the previous part %s."] = "I’d handed in the previous part %s.",
     ["I’d handed in another quest called “%1$s” %2$s."] = "I’d handed in another quest called “%1$s” %2$s.",
     ["I’d handed in another quest by that name %s."] = "I’d handed in another quest by that name %s.",
-    ["I finished “%s”, but I have no date for it."] = "I finished “%s”, but I have no date for it.",
     ["Read the earlier chapter"] = "Read the earlier chapter",
     ["Read the later hand-in"] = "Read the later hand-in",
+    ["I finished “%s”, but I have no date for it."] = "I finished “%s”, but I have no date for it.",
     ["I died during a failed attempt against %s. I made it back inside. A later attempt ended in victory."] = "I died during a failed attempt against %s. I made it back inside. A later attempt ended in victory.",
     ["I died during a failed attempt against %s. A later attempt ended in victory."] = "I died during a failed attempt against %s. A later attempt ended in victory.",
     ["Read the earlier attempt"] = "Read the earlier attempt",

@@ -446,3 +446,50 @@ local knownKobolds = T.F.Like(kobolds, { target = "Kobold Vermin" })
 local impostor = CombatOuting({ owner }, 1, 80, false, knownKobolds)
 Check(Has(impostor, kobolds.words) and not Has(impostor, "brought down"),
     "a generic same-name match cannot override a verified catalogue creature: " .. impostor)
+
+T.Section("the dated diary recalls finished work from the same native quest attempt")
+local firstDay = ns.DayStart(mock.now) + T.DAY + 10 * 3600
+local returnDay = firstDay + T.DAY
+local ranges = ns.Sittings.List(journey)
+for _, at in ipairs({ firstDay, returnDay }) do
+    journey.segments[#journey.segments + 1] = Stop(at)
+    ranges[#ranges + 1] = { from = at, to = at + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+end
+journey.sittings = ns.Sittings.Lines(ranges)
+mock.now, mock.mapID, mock.zone, mock.subZone = firstDay, spot.mapID, spot.zone, spot.subZone
+selectedQuest = { id = 990090, title = "The Mill Ledger" }
+local millQuest = selectedQuest
+local objective = { text = "Mill Ledger: 0/1", type = "item", numFulfilled = 0, numRequired = 1, finished = false }
+mock.quests = { { questID = millQuest.id, title = millQuest.title, objectives = { objective } } }
+ns.Fire("SD_WORLD_SETTLED")
+mock.now = firstDay + 2
+mock.fire("QUEST_ACCEPTED", 1, millQuest.id)
+mock.now = firstDay + 12
+objective.text, objective.numFulfilled, objective.finished = "Mill Ledger: 1/1", 1, true
+mock.fire("QUEST_LOG_UPDATE")
+mock.RunTimers()
+local finished = journey.questEpisodes[#journey.questEpisodes]
+Eq(finished.state, "objectivesMet", "native capture records finished objectives")
+local firstReading = assert(Copy(firstDay + 12):match(".*\n\n([^\n]+)$"))
+Check(Has(firstReading, "I collected Mill Ledger for “The Mill Ledger” at Sentinel Hill."),
+    "first date shows the observed objective work: " .. firstReading)
+Check(not Has(firstReading, report.name), "first date cannot know the hand-in recipient")
+
+mock.now = returnDay
+HandIn(millQuest, "71139", report)
+local handIn = journey.questEpisodes[#journey.questEpisodes]
+Eq(handIn.cycle, finished.cycle, "native capture links the two dates to the same attempt")
+local returnReading = assert(Copy(handIn.t):match(".*\n\n([^\n]+)$"))
+local when = ns.UI.Format.DayMonth(finished.t, handIn.t)
+Eq(returnReading, "I’d finished the work for “The Mill Ledger” on " .. when .. ". I handed it in to Marshal McBride at Sentinel Hill.",
+    "return date recalls finished work and advances to the recorded recipient")
+local cycle = finished.cycle
+finished.cycle, handIn.cycle = 0, 0
+local unlinked = assert(Plan(handIn)).text
+Check(Has(unlinked, "I handed in “The Mill Ledger”") and not Has(unlinked, "finished the work"),
+    "records without a valid attempt ID cannot establish the continued work")
+finished.cycle, handIn.cycle = cycle, cycle
+Check(ns.History.EraseRevision(owner, ns.History.Ref(finished, "questEpisodes")), "the earlier objective record is erased")
+local repaired = assert(Plan(handIn)).text
+Check(Has(repaired, "I handed in “The Mill Ledger” to Marshal McBride") and not Has(repaired, "finished the work"),
+    "when the source is removed, an ordinary hand-in still reads on its own: " .. repaired)

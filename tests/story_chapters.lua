@@ -432,3 +432,55 @@ account = text.PlanOuting(run)
 Eq(#account.stories[run], 1, "the two attempts produce one story")
 Eq(account.episodes[run].text, "My whole group was dead when the fight with The Gatekeeper ended. The encounter ended in victory on a later attempt.",
     "the episode preserves both the group's wipe and the verified victory")
+
+T.Section("archived hand-ins can continue the search for Westfall’s poison")
+local function WestfallFact(id, at, title)
+    return { kind = "quest", state = "turnedIn", questID = id, t = at, title = title, zone = "Westfall",
+        id = "chronicle:quest:" .. id .. ":" .. at }
+end
+local wells = WestfallFact(92742, start, "Testing the Wells")
+local mines = WestfallFact(92745, start + 60, "The State of the Mines")
+local moonbrook = WestfallFact(92747, start + T.DAY, "Moonbrook Espionage")
+local parallel = WestfallFact(92746, moonbrook.t - 30, "The State of the Mines")
+local function ReadWestfall(current, dated, me, forEdition)
+    local entry = { from = current.t - 15, to = current.t + 15, kind = "day", me = me or owner,
+        chronicle = { current }, chronicleHistory = { dated = dated, undated = {} }, forEdition = forEdition }
+    local plan = text.PlanOuting(entry)
+    return plan.episodes[entry], plan.options[entry]
+end
+local testing = ReadWestfall(wells, { wells })
+Eq(testing.text, "I brought Alba Fairmoon water samples from the wells at the Jansen Stead and the Molsen Farm.",
+    "the recorded samples lead the first scene without looking forward")
+local investigation = ReadWestfall(mines, { wells, mines })
+Eq(investigation.text, "The well samples had turned up toxic metals. I reported back on the Defias mines Alba Fairmoon had sent me to investigate.",
+    "the mines advance the investigation that began at the wells")
+local follow = ReadWestfall(moonbrook, { wells, mines, parallel, moonbrook })
+Eq(follow.text, "The search for what had poisoned Westfall’s wells took me on to Moonbrook. I reported back on signs of mining there.",
+    "the next entry advances the verified thread without retelling the mines")
+Eq(follow.evidence[1], mines, "the callback binds the dated mine hand-in rather than the nearest title")
+Eq(follow.relatedAt, mines.t, "the earlier hand-in stays reachable")
+local fallback = "I turned in “Moonbrook Espionage”."
+Eq(ReadWestfall(moonbrook, { wells, parallel, moonbrook }).text, fallback,
+    "matching titles cannot establish an absent link")
+Eq(ReadWestfall(moonbrook, { wells, moonbrook, WestfallFact(92745, moonbrook.t + 1, mines.title) }).text, fallback,
+    "a later hand-in cannot explain what was known at Moonbrook")
+Eq(ReadWestfall(moonbrook, { wells, WestfallFact(92745, moonbrook.t, mines.title), moonbrook }).text, fallback,
+    "an equal timestamp cannot establish which step came first")
+Eq(ReadWestfall(moonbrook, { wells, mines, WestfallFact(92745, mines.t + 1, mines.title), moonbrook }).text, fallback,
+    "ambiguous prior records cannot select a continuation")
+Eq(ReadWestfall(moonbrook, { wells, mines, moonbrook }, witness).text, fallback,
+    "the pilot cannot attribute another owner’s imported records")
+Eq(ReadWestfall(moonbrook, { wells, mines, moonbrook }, owner, true).text, fallback,
+    "the imported passage stays in live readings while its proof cannot be sealed")
+
+local questContext = ns.ChronicleBridge.Quest
+local chapterSteps = { [92742] = 1, [92745] = 2, [92747] = 3 }
+ns.ChronicleBridge.Quest = function(_, id)
+    return { chapterID = "Westfall", chapterTitle = "Westfall", step = chapterSteps[id] }
+end
+local continued, choices = ReadWestfall(moonbrook, { wells, mines, moonbrook })
+ns.ChronicleBridge.Quest = questContext
+Eq(continued.id, "chain:" .. moonbrook.id, "an existing chain choice or note retains the same story ID")
+local generic
+for _, choice in ipairs(choices) do if choice.id == moonbrook.id then generic = choice end end
+Check(generic and generic.text == fallback, "the generic hand-in remains an available story choice")

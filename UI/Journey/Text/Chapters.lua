@@ -43,10 +43,10 @@ local function Repeat(fact, scope, journey)
     return match
 end
 
-local function AddChronicle(scope, journey, add)
+local function AddChronicle(scope, journey, add, retold)
     local places = {}
     for _, fact in ipairs(scope.chronicle or {}) do
-        local line = not Repeat(fact, scope, journey) and ChronicleLine(fact)
+        local line = not retold[fact] and not Repeat(fact, scope, journey) and ChronicleLine(fact)
         if line then
             if fact.kind == "place" then places[#places + 1] = fact end
             local details = { Source(fact) }
@@ -174,15 +174,43 @@ function Chapters.EarlierHandIn(previous, record, nameCurrent)
     return Fmt(L["I’d handed in another quest by that name %s."], when)
 end
 
-local function ChronicleChains(scope, journey, add)
+local function ArchivedReading(scope, fact, handIns)
+    if scope.forEdition or scope.me ~= ns.ownGUID or fact.state ~= "turnedIn" then return end
+    local passage = ns.QuestPassages and ns.QuestPassages.Archived(fact.questID)
+    local current = handIns[fact.questID]
+    if not (passage and current and #current == 1 and current[1] == fact) then return end
+    if not passage.earlier then return passage.text end
+    local candidates = handIns[passage.earlier]
+    local prior = candidates and #candidates == 1 and candidates[1]
+    if prior and prior.state == "turnedIn" and prior.t < fact.t then return passage.text, prior end
+end
+
+local function ChronicleChains(scope, journey, add, retold)
     local history = scope.chronicleHistory
     if not history then return end
-    local links = ChronicleLinks(history)
+    local links, handIns = ChronicleLinks(history)
     for _, fact in ipairs(scope.chronicle or {}) do
         if fact.kind == "quest" and not Repeat(fact, scope, journey) then
             local arc, link = QuestContext(history, fact.questID), links[fact]
             local before, after = EarlierHandInFact(history, fact, scope.from), link and link.after
-            if before and before.title and fact.title then
+            local words, prior = ArchivedReading(scope, fact, handIns)
+            local earlierChapter = before and before.title and fact.title
+            local laterChapter = after and after.t >= scope.to
+            if words then
+                -- A saved story choice or note can refer to either existing option.
+                local chain = earlierChapter or laterChapter
+                if not chain then retold[fact] = true end
+                local previousAt = prior and prior.t < scope.from and prior.t or nil
+                add("chronicle-chain", Text.Story({ id = chain and ("chain:" .. fact.id) or fact.id,
+                    at = fact.t, priority = 56, automatic = true,
+                    text = words, title = Text.Written(earlierChapter and arc.chapterTitle or fact.title),
+                    records = { fact },
+                    evidence = prior and { Repeat(prior, scope, journey) or prior } or nil,
+                    sources = prior and { Source(prior), Source(fact) } or { Source(fact) },
+                    relatedAt = previousAt or (laterChapter and after.t or nil),
+                    relatedLabel = previousAt and L["Read the earlier chapter"]
+                        or laterChapter and L["Read the later hand-in"] or nil }))
+            elseif earlierChapter then
                 local details = { Source(before), Source(fact) }
                 for _, other in ipairs(history.undated) do
                     local linked = other.kind == "quest" and QuestContext(history, other.questID)
@@ -196,7 +224,7 @@ local function ChronicleChains(scope, journey, add)
                     title = Text.Written(arc.chapterTitle or fact.title), records = { fact },
                     evidence = { Repeat(before, scope, journey) or before }, sources = details, chapterFrom = before.t, chapterTo = fact.t,
                     relatedAt = before.t, relatedLabel = L["Read the earlier chapter"] }))
-            elseif after and after.t >= scope.to then
+            elseif laterChapter then
                 add("chronicle-chain", Text.Story({ id = "chain:" .. fact.id, at = fact.t, priority = 45,
                     text = QuestLine(fact), title = Text.Written(fact.title), records = { fact },
                     sources = { Source(fact) }, relatedAt = after.t, relatedLabel = L["Read the later hand-in"] }))
@@ -413,8 +441,9 @@ local function InvitedMeeting(scope, journey, add)
 end
 
 function Chapters.AddCandidates(scope, journey, add)
-    AddChronicle(scope, journey, add)
-    ChronicleChains(scope, journey, add)
+    local retold = {}
+    ChronicleChains(scope, journey, add, retold)
+    AddChronicle(scope, journey, add, retold)
     if scope.kind == "day" then
         Meeting(scope, journey, add)
         InvitedMeeting(scope, journey, add)
