@@ -401,6 +401,65 @@ local function BatchClaim(rec, words, unit)
     }, { item = rec.itemID }, unit)
 end
 
+local function PluralCraftProduct(name)
+    local head, rest = name:match("^(.-)( of .+)$")
+    return head and Text.ItemWord(2, head) .. rest or Text.ItemWord(2, name)
+end
+
+local function CraftedTogether(group)
+    local products, byItem, claims, unit = {}, {}, {}, {}
+    for _, beat in ipairs(group) do
+        local rec = beat.records[1]
+        local product = byItem[rec.itemID]
+        if not product then
+            product = { name = beat.title, plural = PluralCraftProduct(beat.title), quantity = 0 }
+            products[#products + 1], byItem[rec.itemID] = product, product
+        end
+        product.quantity = product.quantity + rec.quantity
+    end
+    local spoken = true
+    for _, product in ipairs(products) do
+        if product.quantity > 10 or product.quantity > 1 and product.plural == product.name then
+            spoken = false
+            break
+        end
+    end
+    local goods = {}
+    for i, product in ipairs(products) do
+        local n = product.quantity
+        if product.plural == product.name then
+            goods[i] = n > 1 and Fmt(L["%1$d × %2$s"], n, product.name) or product.name
+        else
+            local count = spoken and (n == 1 and L["one"] or Text.WORDS[n]) or n
+            goods[i] = Text.Count(count, n == 1 and product.name or product.plural)
+        end
+    end
+    local words = Fmt(L["I made %1$s %2$s.##zone"], Format.List(goods), group[1].craftPlace)
+    for _, beat in ipairs(group) do
+        local claim = BatchClaim(beat.records[1], words, unit)
+        local fields = claim.sources[1].fields
+        fields[#fields + 1] = "endedAt"
+        claims[#claims + 1] = claim
+    end
+    return words, claims
+end
+
+local function AddCraftScene(beat, entry, journey, rec)
+    local place = CraftPlace(rec, "at")
+    if not place then return end
+    beat.craftPlace, beat.supporting, beat.compose = place, true, CraftedTogether
+    beat.join = function(previous, following)
+        local first, nextCraft = previous.records[1], following.records[1]
+        local firstEnd, lastEnd = first.endedAt or previous.at, nextCraft.endedAt or following.at
+        return previous.craftPlace == following.craftPlace and first.skillLine == nextCraft.skillLine
+            and first.itemID ~= nextCraft.itemID and previous.title ~= following.title
+            and firstEnd < following.at and following.at - firstEnd <= 120
+            and not (previous.manuallyChosen or following.manuallyChosen)
+            and Text.Narrative.RecordedStop(journey, first, previous.at, nextCraft, lastEnd)
+            and #ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, previous.at, lastEnd + 1) == 0
+    end
+end
+
 local function GiftWearEpisode(e, j, rec)
     local owner = e.me or ns.ownGUID
     local craft, _, legRef = Work.GiftWearProof(j, rec, owner)
@@ -546,6 +605,10 @@ local function WorkEpisodes(e, j, add)
                 priority = priority, detailsOnly = routine,
                 automatic = not routine and (leadsFishing or highlight ~= nil or rec.kind ~= "fish"
                     or rec.first == true or rec.returned == "moved" or (rec.quality or 0) >= 3) }
+            if e.kind == "day" and rec.kind == "craft" and rec.first and rec.skillLine and rec.itemID
+                and (rec.quantity or 0) > 0 and not (rec.itemGUID or learned) and ns.Locale.Is("enUS") then
+                AddCraftScene(beat, e, j, rec)
+            end
             if ordinaryFishing or (batch or rec.first and (rec.kind ~= "craft" or e.kind ~= "day")) and (rec.quantity or 0) > 1 then
                 local words = Words(rec, JOURNAL_WORDS)
                 beat.sources, beat.sourceClaims = { words }, { { DetailClaim(rec, words) } }

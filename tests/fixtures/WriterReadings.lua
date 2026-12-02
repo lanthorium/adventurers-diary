@@ -177,6 +177,21 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                     recipeName = "Linen Bandage", subZone = where.subZone }, where)
                 ns.Journey.Append(j, "workmanship", { t = start + 80, kind = "craft", recipeID = 3275,
                     name = "Linen Bandage", itemID = 1251, quantity = 3, first = true, subZone = where.subZone }, where)
+            elseif activity == "craftPair" then
+                local tailoring = variant == "tailoring"
+                local products = tailoring and { { 2963, 2996, "Bolt of Linen Cloth", 3 }, { 3755, 4238, "Linen Bag", 2 } }
+                    or { { 3275, 1251, "Linen Bandage", variant == "largeBatch" and 11 or 3 }, { 3276, 2581, "Heavy Linen Bandage", 2 } }
+                for i, craft in ipairs(products) do
+                    ns.Journey.Append(j, "workmanship", { t = start + i * 40, kind = "craft", skillLine = tailoring and 197 or 129,
+                        endedAt = variant == "lateBatch" and i == 2 and start + 149 or nil,
+                        recipeID = craft[1], itemID = craft[2], name = craft[3], quantity = craft[4],
+                        first = true, subZone = where.subZone }, where)
+                end
+            elseif activity == "hearth" then
+                local bind = ns.Journey.Append(j, "travelMilestones", { t = start + 40, kind = "bind",
+                    name = "Pinehall Inn" }, where)
+                ns.Journey.Append(j, "travelMilestones", { t = start + 80, kind = "return", name = "Pinehall Inn",
+                    bindID = variant == "unlinked" and ns.NewJourneyID() or bind.diaryRecordID, spellID = 8690 }, where)
             elseif activity == "firstFind" then
                 ns.Firsts.Held(j, {})
                 ns.Firsts.Found(j, "bag", { t = start + 40, level = 12, from = "loot",

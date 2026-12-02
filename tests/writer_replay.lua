@@ -155,6 +155,39 @@ local newRecipe = Fixtures.ActivityScene(root, T.mock, "craft")
 CopyMatchesReading(newRecipe.main, newRecipe.readings[1], "the first craft copy follows the dated reading")
 Check(Contains(newRecipe.main, "I made 3 × Linen Bandage from my new recipe."),
     "the diary leads with what was made and keeps the amount: " .. newRecipe.main)
+local craftPair = Fixtures.ActivityScene(root, T.mock, "craftPair")
+CopyMatchesReading(craftPair.main, craftPair.readings[1], "same-stop craft Copy follows the dated reading")
+Check(Contains(craftPair.main:gsub("\194\160", " "), "I made three Linen Bandages and two Heavy Linen Bandages at Red Rocks."),
+    "distinct first crafts at the same stop share one action and keep their quantities: " .. craftPair.main)
+local tailoring = Fixtures.ActivityScene(root, T.mock, "craftPair", "tailoring")
+Check(Contains(tailoring.main:gsub("\194\160", " "), "I made three Bolts of Linen Cloth and two Linen Bags at Red Rocks."),
+    "tailoring counts the bolts rather than their cloth: " .. tailoring.main)
+local largeBatch = Fixtures.ActivityScene(root, T.mock, "craftPair", "largeBatch")
+Check(Contains(largeBatch.main:gsub("\194\160", " "), "I made 11 Linen Bandages and 2 Heavy Linen Bandages at Red Rocks."),
+    "a larger batch keeps both quantities in figures: " .. largeBatch.main)
+local differentStops = Fixtures.ActivityScene(root, T.mock, "craftPair", "separate")
+Check(Contains(differentStops.main, "I made 3 × Linen Bandage at Red Rocks.")
+    and not Contains(differentStops.main, "Heavy Linen Bandage")
+    and Contains(differentStops.expanded, "I made 2 × Heavy Linen Bandage."),
+    "two visits to the same named place keep the second craft in Details: " .. differentStops.expanded)
+local lateBatch = Fixtures.ActivityScene(root, T.mock, "craftPair", "lateBatch")
+Check(not Contains(lateBatch.main, "Heavy Linen Bandage") and Contains(lateBatch.expanded, "I made 2 × Heavy Linen Bandage."),
+    "a batch that finishes beyond the recorded stop stays in Details: " .. lateBatch.expanded)
+local hearth = Fixtures.ActivityScene(root, T.mock, "hearth")
+CopyMatchesReading(hearth.main, hearth.readings[1], "Hearthstone Copy follows the dated reading")
+Check(Contains(hearth.main, "I bound my Hearthstone to Pinehall Inn. Later, I used it to get back there."),
+    "the recorded return to the exact binding continues its story: " .. hearth.main)
+local otherBinding = Fixtures.ActivityScene(root, T.mock, "hearth", "unlinked")
+Check(Contains(otherBinding.main,
+    "I bound my Hearthstone to Pinehall Inn.\n\nI used my Hearthstone to return to Pinehall Inn."),
+    "the same inn name does not link a return to a different binding: " .. otherBinding.main)
+local interruptedHearth = Fixtures.ActivityScene(root, T.mock, "hearth", "interleaved")
+Check(Contains(interruptedHearth.main, "I reached level 13.\n\nI used my Hearthstone to return to Pinehall Inn."),
+    "a recorded milestone keeps the later arrival separate: " .. interruptedHearth.main)
+local notedHearth = Fixtures.ActivityScene(root, T.mock, "hearth", "note")
+Check(Contains(notedHearth.main, "I stopped to fix my boot.")
+    and Contains(notedHearth.main, "I used my Hearthstone to return to Pinehall Inn."),
+    "a note between the binding and return keeps both accounts readable: " .. notedHearth.main)
 local firstCatch = Fixtures.ActivityScene(root, T.mock, "fish")
 CopyMatchesReading(firstCatch.main, firstCatch.readings[1], "the fishing copy follows the dated reading")
 Check(Contains(firstCatch.main, "I caught my first recorded Raw Longjaw Mud Snapper at Red Rocks."),

@@ -10,14 +10,29 @@ local stories = {
         fields = { "t", "kind", "name", "bindID", "spellID", "mapID" } },
 }
 
-Text.RegisterLines("travel-milestones", { at = 64, lines = function() end,
-    episodes = Text.RecordEpisodes(Travel.list, 57, function(record)
+local KEY = "travel-milestones"
+
+Text.RegisterLines(KEY, { at = 64, lines = function() end,
+    episodes = Text.RecordEpisodes(Travel.list, 57, function(record, entry)
         local spec, name = stories[record.kind], Text.Written(record.name)
         if not spec or name == "" then return end
         local words = Fmt(spec.template, name)
-        return { text = words, title = name, claims = {
+        local beat = { text = words, title = name, claims = {
             Text.Narrative.Claim("travel." .. spec.source, spec.source, record.t, words,
                 { { record = record, fields = spec.fields } }),
         } }
+        if entry.kind == "day" and record.kind == "return" and ns.JourneyID(record.bindID) then
+            beat.follow = function(previous)
+                local bind = previous.kind == KEY and previous.records[1]
+                if not bind or bind.kind ~= "bind" or bind.diaryRecordID ~= record.bindID or bind.name ~= record.name
+                    or bind.t >= record.t or previous.manuallyChosen or beat.manuallyChosen
+                    or #ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, bind.t, record.t + 1) > 0 then return end
+                local continuation = L["Later, I used it to get back there."]
+                local claim = Text.Narrative.Claim("travel." .. spec.source, "return-to-recorded-binding", record.t, continuation,
+                    { { record = record, fields = spec.fields }, { record = bind, fields = stories.bind.fields } })
+                return continuation, nil, nil, nil, { claim }
+            end
+        end
+        return beat
     end),
 })
