@@ -236,5 +236,39 @@ mock.fire("UNIT_FLAGS", "target")
 local foundWords = ReadingFrom(nearby.t)
 Eq(foundWords, "I saw Silver Hart alive and later found it dead.", "the later discovery does not borrow the earlier place either")
 
+T.Section("a living sighting and a nearby corpse have separate evidence")
+mock.now = mock.now + 10
+local deer = Creature(22347, "Ridge Hart", "rare")
+mock.subZone = "Red Rocks"
+mock.SetUnit("target", deer)
+mock.fire("PLAYER_TARGET_CHANGED")
+local began = mock.now
+mock.SetUnit("nameplate1", deer)
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+mock.SetUnit("target", nil)
+mock.fire("PLAYER_TARGET_CHANGED")
+mock.now = mock.now + 5
+deer.dead = true
+mock.fire("UNIT_FLAGS", "nameplate1")
+Eq(ReadingFrom(began), "I saw Ridge Hart alive. Later I was near its remains.",
+    "seeing the creature alive does not turn a later proximity sample into a discovery")
+mock.now = mock.now + 5
+mock.subZone = "Bloodhoof Village"
+mock.SetUnit("target", deer)
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(ReadingFrom(began, mock.now), "I saw Ridge Hart alive. Later I was near its remains.",
+    "an earlier reading cannot use the later deliberate discovery")
+Eq(ReadingFrom(began), "I spotted Ridge Hart at Red Rocks. Later I found it dead at Bloodhoof Village.",
+    "the deliberate discovery uses its own place")
+
+T.Section("background target updates do not extend a manual mark's recent context")
+mock.now = mock.now + 20
+mock.fire("UNIT_FLAGS", "target")
+mock.SetUnit("target", nil)
+mock.fire("PLAYER_TARGET_CHANGED")
+Check(ns.JournalMemories.MarkMoment(), "mark after clearing the long-held target")
+local lateMark = ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1)[1]
+Check(lateMark and not lateMark.subject, "the mark does not pick up a target last selected twenty seconds ago")
+
 DUEL_WINNER_KNOCKOUT, DUEL_WINNER_RETREAT = knockout, retreat
 UnitIsDeadOrGhost = dead

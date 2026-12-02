@@ -75,7 +75,7 @@ Eq(chosen and chosen.x, where.x, "the map uses the character's observed position
 Check(Diary.ToggleRouteMap(), "return to reading before opening another outing")
 
 T.Section("realm-wide and unspecified news stay in the diary without a pin")
-SeeAndCopy(realm, "I heard the realm-wide announcement that the Lantern Festival had ended.")
+SeeAndCopy(realm, "I heard the public announcement that the Lantern Festival had ended.")
 SeeAndCopy(news, "Word reached me that the River Procession had begun.")
 local moments = ns.JourneyRecap.Moments(journey,
     { from = start, to = mock.now, worldMoments = { nearby, realm, news } }, {})

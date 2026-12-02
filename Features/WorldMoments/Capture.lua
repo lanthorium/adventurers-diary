@@ -75,6 +75,11 @@ local function RememberRare(j, active, id, name, dead, deliberate, now, where)
             spawnGUID = active.guid, direct = deliberate == true, directAtStart = deliberate == true }, where)
     elseif dead and not wasDead then
         record.fallenAt, record.fallenWhere = now, where
+        if deliberate then record.fallenDirectAt = now end
+        ns.Journey.Revise(j, "worldMoments", record)
+        ns.Sittings.Note(j, now)
+    elseif dead and deliberate and record.kind == "rare" and not record.fallenDirectAt then
+        record.fallenDirectAt, record.fallenDirectWhere = now, where
         ns.Journey.Revise(j, "worldMoments", record)
         ns.Sittings.Note(j, now)
     elseif deliberate and record.direct == false and (not dead or record.kind == "rareFallen") then
@@ -106,7 +111,9 @@ local function Observe(unit, deliberate, expectedGUID)
         if not deliberate then return end
     end
     local where, now = Where(), ns.Now()
-    if deliberate and where.mapID then recentSubject = { j = j, mapID = where.mapID, t = now, name = name } end
+    if deliberate and not expectedGUID and where.mapID then
+        recentSubject = { j = j, mapID = where.mapID, t = now, name = name }
+    end
     if not rare then return end
     local active = TrackRare(unit, guid)
     local dead = UnitIsDeadOrGhost and ns.Plain(UnitIsDeadOrGhost(unit))
@@ -125,7 +132,7 @@ end)
 ns.On("UNIT_FLAGS", function(_, unit)
     unit = ns.Plain(unit)
     local active = type(unit) == "string" and rareUnits[unit]
-    if active then Observe(unit, false, active.guid) end
+    if active then Observe(unit, unit == "target" or unit == "mouseover", active.guid) end
 end)
 ns.On("PLAYER_TARGET_CHANGED", function() Observe("target", true) end)
 ns.On("PLAYER_FOCUS_CHANGED", function() Observe("focus") end)

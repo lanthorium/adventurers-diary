@@ -92,15 +92,15 @@ function Narrative.Location(beat)
     end
 end
 
-function Narrative.Place(record)
+function Narrative.Place(record, english)
     if not record then return end
     local zone = Text.MapName(record.mapID) or record.zone
     local landmark = record.subZone
     if landmark and landmark ~= "" and landmark ~= zone then
         local capital, name = ns.CapitalMap(record.mapID, landmark, zone)
-        return ns.ZoneIn(nil, Text.Written(name or landmark), capital and "in" or "at")
+        return ns.ZoneIn(nil, Text.Written(name or landmark), capital and "in" or "at", english)
     end
-    if zone and zone ~= "" then return ns.ZoneIn(record.mapID, Text.Written(zone)) end
+    if zone and zone ~= "" then return ns.ZoneIn(record.mapID, Text.Written(zone), "in", english) end
 end
 
 local function SameArrival(beat, arrival)

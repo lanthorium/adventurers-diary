@@ -157,6 +157,8 @@ for _, item in ipairs(Diary.EntryItems(page.recap, page.now, page.fights)) do
 end
 Eq(timesTold, 1, "the reader tells the developing encounter once: " .. table.concat(paragraphs, " / "))
 Check(Diary.ToggleRouteMap(), "show the developed encounter on the map")
-local original = OpenPin("Found Greyhorn dead after seeing it alive")
+local original = OpenPin("Spotted Greyhorn")
 Eq(original and original.x, 0.48, "the map still shows the original observation")
 Eq(page.plates[1].counts.worldMoments, 1, "the later sample does not produce a second pin")
+tip = PinTip("Spotted Greyhorn")
+Eq(tip and tip[1][1], "At Red Rocks", "the pin names the living sighting at its original place")

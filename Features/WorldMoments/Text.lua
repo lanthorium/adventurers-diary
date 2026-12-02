@@ -20,8 +20,8 @@ local function AnnouncementWords(rec)
         return Fmt(began and L["I heard an announcement that the %s had begun."]
             or L["I heard an announcement that the %s had ended."], title), label
     elseif rec.source == "realm" then
-        return Fmt(began and L["I heard the realm-wide announcement that the %s had begun."]
-            or L["I heard the realm-wide announcement that the %s had ended."], title),
+        return Fmt(began and L["I heard the public announcement that the %s had begun."]
+            or L["I heard the public announcement that the %s had ended."], title),
             Fmt(L["Realm-wide news of the %s"], title)
     elseif rec.source == "news" then
         return Fmt(began and L["Word reached me that the %s had begun."]
@@ -29,12 +29,23 @@ local function AnnouncementWords(rec)
     end
 end
 
-local function Words(rec, through)
+-- The first nearby sample and a later deliberate discovery can have different places.
+local function FallenObservation(rec, through)
+    local nearby, found = rec.fallenAt, rec.fallenDirectAt
+    if type(nearby) ~= "number" or through and nearby >= through then return end
+    if type(found) == "number" and found >= nearby and (not through or found < through) then
+        return found, rec.fallenDirectWhere or rec.fallenWhere, true
+    end
+    return nearby, rec.fallenWhere, false
+end
+
+local function Words(rec, through, atFirstObservation)
     if rec.kind == "announcement" then return AnnouncementWords(rec) end
     if rec.kind == "rare" or rec.kind == "rareFallen" then
         if type(rec.name) ~= "string" or rec.name == "" then return end
         local name = Text.Written(rec.name)
         local direct = rec.direct ~= false and not (through and type(rec.directAt) == "number" and rec.directAt >= through)
+        if atFirstObservation and rec.directAtStart == false then direct = false end
         local place = rec.directAtStart and Text.Narrative.Place(rec)
         if rec.kind == "rareFallen" then
             if not direct then
@@ -45,13 +56,21 @@ local function Words(rec, through)
             end
             return Fmt(L["I found %s dead."], name), Fmt(L["Found %s dead"], name)
         end
-        if type(rec.fallenAt) == "number" and (not through or rec.fallenAt < through) then
-            if not direct then
-                return Fmt(L["I was near %s while it was alive and again after it died."], name),
-                    Fmt(L["Near %s before and after its death"], name)
+        local fallen, _, found
+        if not atFirstObservation then fallen, _, found = FallenObservation(rec, through) end
+        if fallen then
+            if found and direct then
+                return Fmt(L["I saw %s alive and later found it dead."], name),
+                    Fmt(L["Found %s dead after seeing it alive"], name)
+            elseif found then
+                return Fmt(L["I was near %s while it was alive. Later I found it dead."], name),
+                    Fmt(L["Found %s dead"], name)
+            elseif direct then
+                return Fmt(L["I saw %s alive. Later I was near its remains."], name),
+                    Fmt(L["Saw %s alive and was near its remains"], name)
             end
-            return Fmt(L["I saw %s alive and later found it dead."], name),
-                Fmt(L["Found %s dead after seeing it alive"], name)
+            return Fmt(L["I was near %s while it was alive and later near its remains."], name),
+                Fmt(L["Near %s before and after its death"], name)
         end
         if not direct then
             return Fmt(L["I was near %s."], name), Fmt(L["Near %s"], name)
@@ -91,7 +110,8 @@ local function Claim(rec, form, words)
     if rec.kind == "announcement" then
         fields = { "kind", "t", "title", "state", "source", "name" }
     elseif rec.kind == "rare" or rec.kind == "rareFallen" then
-        fields = { "kind", "t", "name", "npcID", "direct", "directAt", "directAtStart", "fallenAt", "mapID", "zone", "subZone" }
+        fields = { "kind", "t", "name", "npcID", "direct", "directAt", "directAtStart", "fallenAt", "fallenDirectAt",
+            "mapID", "zone", "subZone" }
     else
         fields = { "kind", "t", "winnerGUID", "loserGUID" }
     end
@@ -99,26 +119,37 @@ local function Claim(rec, form, words)
 end
 
 local function RareObservations(rec, through)
-    if rec.kind ~= "rare" or type(rec.t) ~= "number" or type(rec.fallenAt) ~= "number" or rec.fallenAt <= rec.t
-        or (through and rec.fallenAt >= through) or rec.direct == false or rec.directAtStart == false then return end
-    local place, later = Text.Narrative.Place(rec), Text.Narrative.Place(rec.fallenWhere)
-    if not (place and later and place ~= later) then return end
+    if rec.kind ~= "rare" or type(rec.t) ~= "number" or rec.direct == false or rec.directAtStart == false then return end
+    local fallen, where, found = FallenObservation(rec, through)
+    if not fallen or fallen <= rec.t then return end
+    local origin, destination = Text.Narrative.Place(rec, true), Text.Narrative.Place(where, true)
+    if not (origin and destination and origin ~= destination) then return end
     local name = Text.Written(rec.name)
     if not name or name == "" then return end
     local function Spotted()
-        local words = Fmt(L["I spotted %1$s %2$s.##zone"], name, place)
+        local words = L["I spotted %1$s %2$s.##zone"]
+        words = Fmt(words, name, words == "I spotted %1$s %2$s." and origin or Text.Narrative.Place(rec))
         return words, { Text.Narrative.Claim("world.rare-sighting", "recorded-rare-location", rec.t, words, {
             { record = rec, fields = { "kind", "t", "name", "npcID", "spawnGUID", "direct", "directAtStart", "mapID", "subZone", "zone" } },
         }) }
     end
-    local function Found()
-        local words = Fmt(L["Later I found it dead %s.##zone"], later)
-        return words, { Text.Narrative.Claim("world.rare-remains", "recorded-rare-location", rec.fallenAt, words, {
-            { record = rec, fields = { "kind", "name", "npcID", "spawnGUID", "fallenAt", "fallenWhere.mapID",
-                "fallenWhere.subZone", "fallenWhere.zone" } },
+    local function Remains()
+        local words = found and L["Later I found it dead %s.##zone"] or L["Later, %s, I was near its remains.##zone"]
+        local english = words == "Later I found it dead %s." or words == "Later, %s, I was near its remains."
+        words = Fmt(words, english and destination or Text.Narrative.Place(where))
+        local fields = { "kind", "name", "npcID", "spawnGUID", "fallenAt", "fallenWhere.mapID",
+            "fallenWhere.subZone", "fallenWhere.zone" }
+        if found then
+            fields[#fields + 1] = "fallenDirectAt"
+            fields[#fields + 1] = "fallenDirectWhere.mapID"
+            fields[#fields + 1] = "fallenDirectWhere.subZone"
+            fields[#fields + 1] = "fallenDirectWhere.zone"
+        end
+        return words, { Text.Narrative.Claim("world.rare-remains", "recorded-rare-location", fallen, words, {
+            { record = rec, fields = fields },
         }) }
     end
-    return { { write = Spotted }, { write = Found } }
+    return { { write = Spotted }, { write = Remains } }
 end
 
 -- A world moment may carry a quiet outing. Busier passages can keep
@@ -156,7 +187,7 @@ Text.RegisterLines("worldMoment", { at = 83,
 
 function WorldMoments.Tip(rec, now)
     if rec.kind == "announcement" and rec.source ~= "nearby" then return end
-    local _, title = Words(rec)
+    local _, title = Words(rec, nil, true)
     local name = rec.kind == "marked" and rec.rec and rec.rec.placeName
     if rec.kind == "marked" then title = name and Text.Written(name) or L["A moment you marked"] end
     if not title then return end

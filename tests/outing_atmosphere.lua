@@ -142,7 +142,7 @@ Journey.Append(journey, "outingAtmosphere", { kind = "rain", observedSince = see
     subZone = firstSpot.subZone }, firstSpot)
 local laterSpot = { mapID = 1412, zone = "Mulgore", subZone = "Reedwater Pool" }
 ns.WorldMoments.Add(journey, { kind = "rare", direct = true, name = "Old Mudfin", t = seenAt,
-    subZone = firstSpot.subZone, fallenAt = seenAt + 10, fallenWhere = laterSpot }, firstSpot)
+    subZone = firstSpot.subZone, fallenAt = seenAt + 10, fallenDirectAt = seenAt + 10, fallenWhere = laterSpot }, firstSpot)
 mock.now = seenAt + 60
 local entry = ns.JourneyRecap.Gather(journey, seenAt, mock.now, ns.JourneyRecap.Context(ns.ownGUID), nil, true)
 entry.kind = "day"
