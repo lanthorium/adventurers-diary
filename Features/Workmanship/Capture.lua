@@ -4,7 +4,7 @@
 local _, ns = ...
 local Work, Journey = ns.Workmanship, ns.Journey
 local CRAFT_WINDOW, ECHO_WINDOW = 45, 2
-local begun, fish, fishLoot, equippedReady
+local begun, fish, fishLoot, equippedReady, loadingWorld
 local receipts, echo = {}, {}
 local seenSignals, learning, enchants, bandages = {}, {}, {}, {}
 
@@ -145,6 +145,7 @@ local function KeepEnchant(j, rec, guid)
     enchants[guid] = rec
     local function Check(tries)
         if Live() ~= j or enchants[guid] ~= rec then return end
+        if loadingWorld then rec.resume = Check; return end
         local existing = Word(C_Item.GetItemLinkByGUID(guid))
         if Work.ItemID(existing) == rec.itemID and EnchantID(existing) == enchant then
             enchants[guid] = nil
@@ -277,6 +278,7 @@ local function Learned(id, confirmed)
     learning[id] = ticket
     local function Check(tries)
         if Live() ~= j or learning[id] ~= ticket then return end
+        if loadingWorld then ticket.resume = Check; return end
         local recipe = Recipe(id)
         local known = recipe and recipe.name and recipe.learned and (ticket.confirmed or recipe.skillLine)
         if known or (ticket.confirmed and tries >= 2) then
@@ -386,13 +388,12 @@ local function FishingLoot(event, _, isFromItem)
             local unreadableSource = ns.IsSecret(other)
             if object == BOBBER and not unreadableSource then verified = true end
             source = guid or source
-            -- A partial READY can expose the item and quantity before the
-            -- source. Keep readable offers while waiting for verification.
+            -- An identified slot can still be waiting for its quantity.
+            local knownSource = itemID and guid and not unreadableSource
             if itemID and count and (verified or not unreadableSource) then
                 slots[slot] = { itemID = itemID, count = count }
                 hasOffer = true
-            elseif not opened then
-                local knownSource = itemID and guid and not unreadableSource
+            elseif not opened or knownSource then
                 slots[slot] = { itemID = itemID, knownSource = knownSource }
                 incomplete = true
                 hasPartialOffer = hasPartialOffer or knownSource
@@ -400,8 +401,8 @@ local function FishingLoot(event, _, isFromItem)
         end
     end
     verified = verified or fishLoot and fishLoot.verified
-    local provisional = not opened and (verified and incomplete or hasPartialOffer)
-    if not (fishLoot or provisional or hasOffer) then return end
+    local provisional = not opened and verified and incomplete
+    if not (fishLoot or provisional or hasOffer or hasPartialOffer) then return end
     fishLoot = fishLoot or { slots = {}, t = now, cast = fish.cast, where = fish.where, taken = {}, pending = {}, matched = {} }
     fishLoot.source, fishLoot.verified, fishLoot.provisional, fishLoot.opened = source, verified, provisional, opened
     -- OPENED can complete a provisional snapshot even after a slot cleared.
@@ -484,11 +485,12 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, _, line)
     for _, item in pairs(fishLoot.slots) do
         if item.count then
             if item.itemID == itemID and not item.cleared then possible = possible + item.count end
-        elseif fishLoot.provisional and (fishLoot.verified or item.knownSource) and (not item.itemID or item.itemID == itemID) then
+        elseif not fishLoot.closed and (item.knownSource or fishLoot.provisional and fishLoot.verified)
+            and (not item.itemID or item.itemID == itemID) then
             missing = true
         end
     end
-    -- An incomplete READY with a known source can supply quantity after
+    -- An incomplete slot with a known source can supply quantity after
     -- the receipt. Fishing verification and a cleared slot still gate writing.
     local provisional = possible <= 0 and missing
     if possible <= 0 and not provisional then return end
@@ -602,6 +604,7 @@ ns.On("PLAYER_LOGIN", function()
 end)
 
 ns.On("PLAYER_LEAVING_WORLD", function()
+    loadingWorld = true
     local j = Live()
     if j then Work.SeparateFishing(j) end
 end)
@@ -610,16 +613,27 @@ local function Loading(keepResults)
     equippedReady = false
     Reset(keepResults)
 end
+local function ResumeChecks(pending)
+    for _, observation in pairs(pending) do
+        local resume = observation.resume
+        observation.resume = nil
+        if resume then resume(0) end
+    end
+end
 ns.On("PLAYER_ENTERING_WORLD", function()
     -- Finished work still awaiting a receipt or exact item check belongs to
     -- the original route across loading. Other transient actions reset.
+    loadingWorld = false
     Loading(Live() ~= nil)
+    ResumeChecks(learning)
+    ResumeChecks(enchants)
 end)
 ns.On("PLAYER_LOGOUT", function()
     local j = Live()
     if j then
         for _, rec in ipairs(receipts) do WriteCraftReceipt(j, rec) end
     end
+    loadingWorld = false
     Loading()
 end)
 ns.On("SD_WORLD_SETTLED", function() equippedReady = true end)

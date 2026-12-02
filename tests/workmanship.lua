@@ -853,6 +853,36 @@ mock.fire("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-interrupted-bandage", 74
 mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-interrupted-bandage", 746)
 Eq(Count(), beforeQueuedAid + 1, "an interrupted cast cannot be confirmed later")
 
+Section("recipe and enchant retries wait for world loading to finish")
+Step(60)
+local beforeLongLoad, learnedDuringLoad = Count(), mock.now
+mock.fire("NEW_RECIPE_LEARNED", 77756)
+local loadingBlade = "Item-1-0-189"
+local loadingEnchant = Link(2501, "Loading Blade", 74)
+mock.equipped[17] = { itemGUID = loadingBlade, link = Link(2501, "Loading Blade") }
+Craft(2501, loadingEnchant, 1, loadingBlade, { isEnchant = true, operationID = 889 })
+mock.fire("PLAYER_LEAVING_WORLD")
+Step(0.5)
+Step(0.5)
+Eq(Count(), beforeLongLoad, "retry timers cannot settle incomplete evidence during loading")
+mock.fire("PLAYER_ENTERING_WORLD")
+recipes[77756] = { itemID = 90078, name = "Alder Elixir", skill = "Alchemy", id = 171 }
+mock.equipped[17].link = loadingEnchant
+Step(0.5)
+local learnedAfterLoad, enchantedAfterLoad
+for i = beforeLongLoad + 1, Count() do
+    local record = Work.List(j)[i]
+    if record.kind == "learn" then learnedAfterLoad = record end
+    if record.kind == "enchant" then enchantedAfterLoad = record end
+end
+Eq(Count(), beforeLongLoad + 2, "world entry retries once for each confirmed observation")
+Eq(learnedAfterLoad and learnedAfterLoad.recipeName, "Alder Elixir", "learning includes its later-readable name")
+Eq(learnedAfterLoad.profession, "Alchemy", "learning includes its later-readable profession")
+Eq(learnedAfterLoad.t, learnedDuringLoad, "learning retains its original observation time")
+Eq(enchantedAfterLoad and enchantedAfterLoad.itemGUID, loadingBlade, "the enchant still requires the exact piece")
+Step(1)
+Eq(Count(), beforeLongLoad + 2, "initial timers cannot duplicate the settled observations")
+
 Section("logout saves confirmed craft receipts still waiting for a matching result")
 Step(60)
 local beforeLogout = Count()

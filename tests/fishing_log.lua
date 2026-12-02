@@ -809,3 +809,37 @@ mock.fire("LOOT_CLOSED")
 Eq(#ns.Gathering.List(journey), beforeChangedChest + 1, "an unchanged chest still receives its verified outdoor loot")
 _G.IsFishingLoot = nil
 mock.SetUnit("softinteract", nil)
+
+Section("an opened bobber can hold a receipt while its quantity is unreadable")
+Step(10)
+mock.subZone = "Hazel Inlet"
+local beforeOpenQuantity = #list
+CastReady(nil, bobber, mock.secret(1))
+mock.fire("LOOT_OPENED", true, false)
+LootLine(nil, 669)
+Eq(#list, beforeOpenQuantity, "a receipt cannot set its own offered quantity")
+mock.loot[1].sources[2] = 1
+mock.fire("LOOT_SLOT_CHANGED", 1)
+Eq(#list, beforeOpenQuantity, "the restored quantity still needs a cleared slot")
+mock.fire("LOOT_SLOT_CLEARED", 1)
+mock.fire("LOOT_CLOSED")
+Eq(#list, beforeOpenQuantity + 1, "the open window records the early receipt after the slot clears")
+Eq(list[#list].quantity, 1, "the restored slot supplies one catch")
+
+Section("a slot update can verify a common pool catch")
+Step(10)
+mock.subZone = "Pine Inlet"
+local beforeSlotFlag, beforePoolLoot = #list, #ns.Gathering.List(journey)
+local lateFlag = mock.secret(true)
+_G.IsFishingLoot = function() return lateFlag end
+CastReady(nil, pool, 1)
+mock.fire("LOOT_OPENED", true, false)
+LootLine(nil, 670)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Eq(#list, beforeSlotFlag, "a common pool catch still needs native verification")
+lateFlag = true
+mock.fire("LOOT_SLOT_CHANGED", 1)
+mock.fire("LOOT_CLOSED")
+_G.IsFishingLoot = nil
+Eq(#list, beforeSlotFlag + 1, "the flag on a slot change verifies the matching pool catch")
+Eq(#ns.Gathering.List(journey), beforePoolLoot, "the common pool needed no outdoor offer")

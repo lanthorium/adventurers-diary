@@ -1046,3 +1046,29 @@ mock.fire("LOOT_SLOT_CHANGED", 1)
 mock.fire("LOOT_CLOSED")
 local recovered = Material(brieflyHidden, 2770)
 Eq(recovered and recovered.count, 1, "a briefly unreadable slot can still verify its pending receipt")
+
+Section("opening an outdoor window rechecks the source of its rare offer")
+mock.now = mock.now + 30
+local beforeOutdoor = #G.List(j)
+local oldChest, newChest = "GameObject-0-10-0-22-1732-71", "GameObject-0-10-0-22-1732-72"
+for i, early in ipairs({ false, true }) do
+    mock.SetUnit("softinteract", { name = { "Sealed Chest" }, guid = oldChest })
+    Offer({ { link = keepsake, sources = { oldChest, 1 } } })
+    if early then
+        Receive(keepsake, nil, 319 + i)
+        Eq(#G.List(j), beforeOutdoor, "an early receipt waits for the opening source check")
+    end
+    mock.SetUnit("softinteract", { name = { "Weathered Chest" }, guid = newChest })
+    Offer({ { link = keepsake, sources = { newChest, 1 } } }, "LOOT_OPENED")
+    if not early then Receive(keepsake, nil, 319 + i) end
+    mock.fire("LOOT_CLOSED")
+    Eq(#G.List(j), beforeOutdoor, "the conflicting window cannot attribute the receipt to the old chest")
+end
+
+mock.SetUnit("softinteract", { name = { "Sealed Chest" }, guid = oldChest })
+Offer({ { link = keepsake, sources = { oldChest, 1 } } })
+Receive(keepsake, nil, 322)
+Offer({ { link = keepsake, sources = { oldChest, 1 } } }, "LOOT_OPENED")
+Eq(#G.List(j), beforeOutdoor + 1, "a compatible opening settles the early receipt")
+mock.fire("LOOT_CLOSED")
+Check(G.Summary(Last()):find("Sealed Chest", 1, true), "a compatible source still names its chest in the diary")
