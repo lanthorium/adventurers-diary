@@ -6,7 +6,7 @@ local Data, Format = Diary.ArchiveData, ns.UI.Format
 local Style, L, Fmt = ns.Style, ns.L, ns.Fmt
 local CalendarTime = time or os.time
 local FONT, CONTENT = Style.FONT, Journal.CONTENT
-local STAMPS = Style.JOURNAL_ART.calendarStamps
+local STAMPS = Style.JOURNAL_ART.calendarStamps or {}
 local Archive = {}
 Diary.Archive = Archive
 
@@ -238,8 +238,8 @@ local function BuildCell(archive)
     cell.place = Label(cell, COUNT_FONT, "CENTER"); cell.place:SetPoint("BOTTOM", 0, 6)
     cell.icon = cell:CreateTexture(nil, "ARTWORK")
     cell.icon:SetSize(29, 29); cell.icon:SetPoint("BOTTOM", 0, 3)
+    if cell.icon.SetBlockingLoadsRequested then cell.icon:SetBlockingLoadsRequested(true) end
     cell.savedMark = Style.Lozenge(cell, "ARTWORK", 5, RUBRIC)
-    cell.savedMark:SetPoint("BOTTOMRIGHT", -7, 8)
     cell.yearRule = InkLine(cell, "BORDER", BRASS_EDGE, 0.32)
     cell.yearRule:SetPoint("BOTTOMLEFT", 4, 0)
     cell.yearRule:SetPoint("BOTTOMRIGHT", -4, 0)
@@ -370,6 +370,19 @@ local function ChangePeriod(archive, step)
     end
 end
 
+local function FitPlace(label, text)
+    local width = CELL_W - 10
+    local lines = Style.WrapLines(label, text, width, true)
+    local shown = math.min(#lines, 2)
+    for i = 1, shown do
+        label:SetText(lines[i])
+        if label:GetUnboundedStringWidth() > width or (i == shown and #lines > shown) then
+            lines[i] = Style.FitText(label, lines[i], width, "…")
+        end
+    end
+    label:SetText(table.concat(lines, "\n", 1, shown))
+end
+
 local function PaintStamp(cell, row)
     if not row then
         cell.icon:Hide()
@@ -377,9 +390,23 @@ local function PaintStamp(cell, row)
         return
     end
     local kind = row.saved and row.count == 0 and "memory" or row.kind
-    cell.icon:SetShown(cell.icon:SetTexture(STAMPS[kind] or STAMPS.location) ~= false)
-    cell.icon:SetRotation((Style.Noise(math.floor(row.day / ns.DAY)) - 0.5) * 0.18)
-    cell.savedMark:SetShown(row.saved and kind ~= "memory")
+    local stamp, icon = STAMPS[kind], cell.icon
+    local shown = stamp ~= nil and icon:SetTexture(stamp) ~= false
+        and (not icon.IsObjectLoaded or icon:IsObjectLoaded())
+    icon:SetShown(shown)
+    if shown then
+        icon:SetRotation((Style.Noise(math.floor(row.day / ns.DAY)) - 0.5) * 0.18)
+    else
+        FitPlace(cell.place, row.place or (row.saved and L["Saved memories"] or L["Entries"]))
+    end
+    local mark = cell.savedMark
+    local marked = row.saved and (not shown or kind ~= "memory")
+    if marked then
+        mark:ClearAllPoints()
+        if shown then mark:SetPoint("BOTTOMRIGHT", -7, 8)
+        else mark:SetPoint("TOP", 0, -9) end
+    end
+    mark:SetShown(marked)
 end
 
 local function MonthCells(archive)

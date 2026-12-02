@@ -112,6 +112,35 @@ local cityCell = SelectCell(dalaran)
 Check(cityCell and archive.placeArt:GetTexture():find("dalaran", 1, true),
     "the Eventide uses outdoor Dalaran artwork on the same game map")
 Check(cityCell.icon:GetTexture():find("calendar-capital.tga", 1, true), "a capital uses the city sketch")
+T.Section("calendar text covers missing or failed stamps")
+local stamps = ns.Style.JOURNAL_ART.calendarStamps
+local cityStamp = stamps.capital
+stamps.capital = nil
+SelectCell(dalaran)
+Check(not cityCell.icon:IsShown(), "a missing city sketch does not substitute the ordinary book")
+Check(cityCell.place:GetText():find("Eventide", 1, true), "an uncovered day shows its place in the cell")
+stamps.capital = cityStamp
+SelectCell(dalaran)
+Check(cityCell.icon:IsShown() and cityCell.place:GetText() == "", "restoring the sketch clears its fallback text")
+
+local SetTexture = latestCell.icon.SetTexture
+latestCell.icon.SetTexture = function() return false end
+SelectCell(latest)
+Check(not latestCell.icon:IsShown() and latestCell.place:GetText():find("Old", 1, true),
+    "a texture load failure exposes the place instead")
+Check(latestCell.savedMark:IsShown() and latestCell.todayMark:IsShown(), "the fallback retains Saved and Today")
+Eq(latestCell.tip[2][1], latestPlace, "the fallback keeps the full name in the tooltip")
+latestCell.icon.SetTexture = SetTexture
+local IsObjectLoaded = latestCell.icon.IsObjectLoaded
+latestCell.icon.IsObjectLoaded = function() return false end
+SelectCell(latest)
+Check(not latestCell.icon:IsShown() and latestCell.place:GetText():find("Old", 1, true),
+    "an accepted but unloaded texture also exposes the place")
+latestCell.icon.IsObjectLoaded = IsObjectLoaded
+SelectCell(latest)
+Check(latestCell.icon:IsShown() and latestCell.place:GetText() == "", "the fallback clears when the sketch loads again")
+
+T.Section("alternate and saved map IDs")
 Check(SelectCell(zephras) and archive.placeArt:GetTexture():find("zephras-isle", 1, true),
     "Zephras Isle has artwork on its regular map ID")
 local islandArt = archive.placeArt:GetTexture()
@@ -122,6 +151,12 @@ Check(noteCell and archive.placeArt:GetTexture():find("mulgore", 1, true),
     "a saved child map inherits its parent zone's illustration")
 Check(noteCell.icon:GetTexture():find("calendar-memory.tga", 1, true) and not noteCell.savedMark:IsShown(),
     "a date with only a saved note uses the sealed note sketch")
+local memoryStamp = stamps.memory
+stamps.memory = nil
+SelectCell(childMap)
+Check(not noteCell.icon:IsShown() and noteCell.savedMark:IsShown() and noteCell.place:GetText() ~= "",
+    "a saved-note day remains recognisable when its icon is missing")
+stamps.memory = memoryStamp
 Check(SelectCell(latest), "restore the last selected date for the filter tests")
 
 T.Section("Date and location search, saved memories and years use the same archive")

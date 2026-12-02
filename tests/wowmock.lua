@@ -219,6 +219,7 @@ local function NewWidget(frameType, name, parent, template)
         return texture and texture[1]
     end
     function w:SetBlockingLoadsRequested(blocking) self.blockingTextureLoads = blocking end
+    function w:IsObjectLoaded() return true end
     function w:AddMaskTexture(mask)
         RECORDERS.AddMaskTexture(self, mask)
         rec.masks = rec.masks or {}
