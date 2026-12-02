@@ -68,7 +68,9 @@ end
 
 local copied = Copy(reached)
 Check(copied:find("I reached level 11", 1, true), "Copy retains the meaningful action")
-local _, mentions = copied:gsub("downpour", "")
+Check(copied:find("I reached level 11 at Reedwater Pool. It was pouring at the time.", 1, true),
+    "the weather describes the time of the deed")
+local _, mentions = copied:gsub("pouring", "")
 Eq(mentions, 1, "Copy tells the old downpour once after the sky clears")
 
 T.Section("unknown gaps and ordinary swimming do not qualify")
@@ -128,6 +130,28 @@ Tick(5)
 Tick(5)
 local diveCopy = Copy(underwaterDeed)
 Check(diveCopy:find("I reached level 13", 1, true), "the underwater location still tells the milestone")
-Check(diveCopy:find("I spent some time underwater.", 1, true), "Copy includes the observed dive")
+Check(diveCopy:find("I reached level 13 at Farbank. I was underwater at the time.", 1, true),
+    "the dive describes the time of the deed")
+
+T.Section("weather from a sighting cannot be put at the time of a later discovery")
+mock.now = mock.now + 86400
+local journey = Journey.Mine()
+local seenAt = mock.now
+local firstSpot = { mapID = 1412, zone = "Mulgore", subZone = "Farbank", x = 0.6, y = 0.7 }
+Journey.Append(journey, "outingAtmosphere", { kind = "rain", observedSince = seenAt - 1, t = seenAt + 5,
+    subZone = firstSpot.subZone }, firstSpot)
+local laterSpot = { mapID = 1412, zone = "Mulgore", subZone = "Reedwater Pool" }
+ns.WorldMoments.Add(journey, { kind = "rare", direct = true, name = "Old Mudfin", t = seenAt,
+    subZone = firstSpot.subZone, fallenAt = seenAt + 10, fallenWhere = laterSpot }, firstSpot)
+mock.now = seenAt + 60
+local entry = ns.JourneyRecap.Gather(journey, seenAt, mock.now, ns.JourneyRecap.Context(ns.ownGUID), nil, true)
+entry.kind = "day"
+local Text = ns.UI.JourneyText
+local story = Text.OutingStory(entry, mock.now, {}, Text.PlanOuting(entry, journey))
+local sighting = table.concat(story.lines, " ")
+Check(sighting:find("I spotted Old Mudfin at Farbank. Later I found it dead at Reedwater Pool.", 1, true),
+    "the rare record contains two observations: " .. sighting)
+Check(sighting:find("I was out in a downpour.", 1, true) and not sighting:find("It was pouring at the time.", 1, true),
+    "the earlier rain is not described as weather at the discovery: " .. sighting)
 
 StaticPopup_Show = showPopup

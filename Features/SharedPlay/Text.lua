@@ -12,10 +12,12 @@ local WORDS = {
         offered = L["I bowed to %s, who bowed in return."], answered = L["%s bowed to me, and I bowed in return."] },
     dance = { title = L["A dance together"], prose = L["I danced with %s."],
         again = L["I danced with %s again."], ledger = L["{You} danced with %s"],
-        afterDrink = L["I danced with %s after our drink."], againAfterDrink = L["I danced with %s again after our drink."] },
+        afterDrink = L["I danced with %s after our drink."], againAfterDrink = L["I danced with %s again after our drink."],
+        continuation = L["We danced afterwards."], againContinuation = L["We danced again afterwards."] },
     cheer = { title = L["Cheers"], prose = L["I cheered with %s."],
         again = L["I cheered with %s again."], ledger = L["{You} cheered with %s"],
-        afterDrink = L["I cheered with %s after our drink."], againAfterDrink = L["I cheered with %s again after our drink."] },
+        afterDrink = L["I cheered with %s after our drink."], againAfterDrink = L["I cheered with %s again after our drink."],
+        continuation = L["We cheered afterwards."], againContinuation = L["We cheered again afterwards."] },
     salute = { title = L["A salute returned"], prose = L["%s and I saluted each other."],
         again = L["%s and I saluted each other again."], ledger = L["{You} exchanged salutes with %s"], quiet = true,
         offered = L["I saluted %s, who saluted back."], answered = L["%s saluted me, and I saluted back."] },
@@ -31,7 +33,7 @@ local DRINK_FIELDS = { "guid", "t", "confirmedAt", "gathering", "mapID", "subZon
 
 local function Reference(id) return id and (Play.row .. ":" .. id) end
 
-local function Line(group, prior, drink)
+local function Line(group, prior, drink, continuing)
     local words = WORDS[group.kind]
     local template = drink and (prior and words.againAfterDrink or words.afterDrink) or (prior and words.again or words.prose)
     local record = group.records[1]
@@ -42,7 +44,8 @@ local function Line(group, prior, drink)
             if theirs < yours then template = words.answered end
         end
     end
-    local line = Fmt(template, Text.List(group.names))
+    local line = continuing and (prior and words.againContinuation or words.continuation)
+        or Fmt(template, Text.List(group.names))
     local sources = {}
     for _, record in ipairs(group.records) do sources[#sources + 1] = { record = record, fields = FIELDS } end
     if prior then sources[#sources + 1] = { record = prior, fields = FIELDS } end
@@ -147,11 +150,27 @@ Text.RegisterLines(Play.row, { at = 71.5,
     end,
     episodes = function(entry, journey, add)
         for _, group in ipairs(Groups(entry)) do
-            local earlier = Earlier(group, journey)
-            local line, claim = Line(group, earlier, RecentDrink(group, entry, journey))
+            local earlier, drink = Earlier(group, journey), RecentDrink(group, entry, journey)
+            local line, claim = Line(group, earlier, drink)
             local beat = { id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
                 at = group.at, priority = WORDS[group.kind].quiet and 53 or 78,
                 records = group.records, person = group.person, people = group.people, actors = group.actors }
+            if drink then
+                beat.follow = function(previous)
+                    local opening = previous.claims and previous.claims[1]
+                    if beat.manuallyChosen or previous.manuallyChosen or previous.kind ~= ns.SharedDrinks.row
+                        or #previous.records ~= 1 or previous.records[1] ~= drink
+                        or not opening or opening.words ~= previous.text then return end
+
+                    local words, evidence = Line(group, earlier, drink, true)
+                    local scene, unit = previous.text .. " " .. words, {}
+                    -- Keep the pronoun with its antecedent in published text.
+                    local introduction = Narrative.Claim(opening.predicate, opening.form, opening.at,
+                        scene, opening.sources, opening.arguments, unit)
+                    evidence.words, evidence.unit = scene, unit
+                    return scene, "", nil, nil, { introduction, evidence }
+                end
+            end
             if earlier then
                 local owner, ref = entry.me or ns.ownGUID, ns.History.Ref(earlier)
                 Text.LinkEarlier(beat, journey, Play.list, earlier, group.at, L["Read the earlier gathering"])

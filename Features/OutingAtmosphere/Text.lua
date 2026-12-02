@@ -16,7 +16,14 @@ local function Anchor(story, record)
 end
 
 local function Context(story, record, anchor, clock)
-    local line = record.kind == "dive" and L["I spent some time underwater."] or L["I was out in a downpour."]
+    local line
+    -- A single record can still describe several moments, as a rare
+    -- sighting does when the same creature is found dead later.
+    if story.kind == "level-milestone" then
+        line = record.kind == "dive" and L["I was underwater at the time."] or L["It was pouring at the time."]
+    else
+        line = record.kind == "dive" and L["I spent some time underwater."] or L["I was out in a downpour."]
+    end
     local claim = Narrative.Claim("outing.atmosphere", "observed-" .. record.kind, story.at, line, {
         { record = record, fields = { "kind", "observedSince", "t", "mapID", "subZone" } },
         { record = anchor, fields = { clock, "mapID", "subZone" } },

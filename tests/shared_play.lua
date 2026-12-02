@@ -129,8 +129,38 @@ Emote(me, "You dance with Mira Walker.")
 Emote(mira.guid, "Mira Walker dances with you.")
 mock.now = mock.now + 100
 local afterDrink = Copy(start + 2 * T.DAY + 30)
-Check(afterDrink:find("I danced with Mira Walker again after our drink.", 1, true),
-    "the earlier dance and the nearby drink both reach the story")
+Check(afterDrink:find("I had a drink with Mira Walker in Bloodhoof Village. We danced again afterwards.", 1, true),
+    "one paragraph carries the drink and the linked dance without repeating the companion: " .. afterDrink)
+local drink = ns.Journey.List(j, "sharedDrinks")[1]
+Check(ns.Diary.Add(mira.guid, { quiet = true, tags = { "friend" } }), "retain the companion for publication")
+local sceneEntry = ns.JourneyRecap.Gather(j, drink.t, mock.now + 1, ns.JourneyRecap.Context(me), nil, true)
+local Text = ns.UI.JourneyText
+local scene = Text.OutingStory(sceneEntry, mock.now, {}, Text.PlanOuting(sceneEntry, j))
+local joined
+for _, paragraph in ipairs(scene.lineEvidence) do
+    if paragraph.text:find("We danced again afterwards.", 1, true) then joined = paragraph; break end
+end
+Check(joined and #joined.group == 2, "one readable scene keeps both earlier actions")
+local refs = { History.Ref(drink), History.Ref(Records()[3]), History.Ref(Records()[5]) }
+local support = ns.PublishedBook.Dependencies(me, refs)
+local proof, complete = ns.PublishedBook.Claims(me, joined.text, joined.claims, support, History.Ref)
+Check(complete and #proof == 2 and proof[1].sources[1].ref == History.Ref(drink)
+    and proof[2].sources[3].ref == History.Ref(drink)
+    and proof[1].first == proof[2].first and proof[1].last == proof[2].last,
+    "the drink and the dance share a span while keeping their own evidence")
+
+local note = { ref = "shared_drink:" .. drink.diaryRecordID, at = drink.t, mapID = drink.mapID }
+local Memories = ns.JournalMemories
+Check(Memories.SetEncounterNote(me, note, "The inn was quiet."), "attach words to the drink")
+local withNote = Copy(start + 2 * T.DAY + 30)
+Check(withNote:find("Your note\nThe inn was quiet.\n\nI danced with Mira Walker again after our drink.", 1, true),
+    "a note stays with the drink and the separate dance still names its companion: " .. withNote)
+Check(Memories.SetEncounterNote(me, note, ""), "remove the fixture note before the later comparisons")
+Journey.Append(j, "outingAtmosphere", { kind = "rain", t = drink.t + 5, observedSince = drink.t,
+    subZone = drink.subZone }, Where())
+local inRain = Copy(start + 2 * T.DAY + 30)
+Check(inRain:find("I was out in a downpour.\n\nI danced with Mira Walker again after our drink.", 1, true),
+    "a dance after the drink does not read as a dance after the rain: " .. inRain)
 local drinkHistory = Diary.SubjectHistory.Reading(me, { kind = "activity", id = "sharedDrinks" })
 Check(drinkHistory and drinkHistory.name == "Shared drinks" and #drinkHistory.rows > 0,
     "both forms of shared play are readable as source facts in Histories")
@@ -174,7 +204,7 @@ mock.SetUnit("party1", nil)
 mock.SetUnit("party2", nil)
 mock.SetUnit("target", mira)
 mock.fire("ZONE_CHANGED_NEW_AREA")
-Check(ns.Diary.Add(mira.guid, { quiet = true, tags = { "friend" } }), "keep this companion as a friend")
+Check(ns.Diary.HasTag(mira.guid, "friend"), "the companion is already kept as a friend")
 Emote(me, "You cheer!")
 Emote(mira.guid, "Mira Walker cheers!")
 Eq(Records()[#Records()].kind, "cheer", "a shared cheer in the city belongs to the outing")
@@ -222,3 +252,26 @@ for _, words in ipairs({
 }) do
     Check(new:find(words, 1, true), "Copy includes " .. words)
 end
+
+Section("a note added after settlement keeps the speakable scene together")
+mock.now = start + 8 * T.DAY
+ns.SharedDrinks.Save(j, mira.guid, {}, Where())
+local receipts = Journey.List(j, "sharedDrinks")
+local settledDrink = receipts[#receipts]
+local at = mock.now + 30
+mock.now = at
+Emote(me, "You dance with Mira Walker.")
+Emote(mira.guid, "Mira Walker dances with you.")
+j.sittings = ns.Sittings.Lines({ { from = settledDrink.t, to = at + 60, id = ns.NewJourneyID() } })
+Journey.Touch()
+mock.now = at + 60 + ns.Sittings.GAP + 160
+Diary.BookText.Settle(mock.now)
+local danceWords = "We danced again afterwards."
+Check(Copy(at):find(danceWords, 1, true), "the joined scene reached the settled diary")
+local ref = { ref = "shared_drink:" .. settledDrink.diaryRecordID, at = settledDrink.t,
+    mapID = settledDrink.mapID }
+Check(Memories.SetEncounterNote(me, ref, "Rain on the roof."), "attach words to the archived drink")
+local reread = Copy(at)
+Check(reread:find("I had a drink with Mira Walker in Valley of Strength. " .. danceWords, 1, true)
+    and reread:find("Your note\nRain on the roof.", 1, true),
+    "a later note remains alongside the complete scene in Copy: " .. reread)

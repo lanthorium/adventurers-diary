@@ -849,6 +849,8 @@ ns.Locale.Add("enUS", {
     -- Features/MountMilestones/Text.lua
     ["I rode %s."] = "I rode %s.",
     -- Features/OutingAtmosphere/Text.lua
+    ["I was underwater at the time."] = "I was underwater at the time.",
+    ["It was pouring at the time."] = "It was pouring at the time.",
     ["I spent some time underwater."] = "I spent some time underwater.",
     ["I was out in a downpour."] = "I was out in a downpour.",
     -- Features/ProfessionCaps/Memorable.lua
@@ -3561,12 +3563,16 @@ ns.Locale.Add("enUS", {
     ["{You} danced with %s"] = "{You} danced with %s",
     ["I danced with %s after our drink."] = "I danced with %s after our drink.",
     ["I danced with %s again after our drink."] = "I danced with %s again after our drink.",
+    ["We danced afterwards."] = "We danced afterwards.",
+    ["We danced again afterwards."] = "We danced again afterwards.",
     ["Cheers"] = "Cheers",
     ["I cheered with %s."] = "I cheered with %s.",
     ["I cheered with %s again."] = "I cheered with %s again.",
     ["{You} cheered with %s"] = "{You} cheered with %s",
     ["I cheered with %s after our drink."] = "I cheered with %s after our drink.",
     ["I cheered with %s again after our drink."] = "I cheered with %s again after our drink.",
+    ["We cheered afterwards."] = "We cheered afterwards.",
+    ["We cheered again afterwards."] = "We cheered again afterwards.",
     ["%s and I saluted each other."] = "%s and I saluted each other.",
     ["A salute returned"] = "A salute returned",
     ["%s and I saluted each other again."] = "%s and I saluted each other again.",

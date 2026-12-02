@@ -1,6 +1,7 @@
 local _, ns = ...
 local Drinks, Text = ns.SharedDrinks, ns.UI.JourneyText
 local L, Fmt = ns.L, ns.Fmt
+local FIELDS = { "guid", "t", "confirmedAt", "gathering", "mapID", "zone", "subZone" }
 
 local function Place(record)
     if record.subZone and record.subZone ~= record.zone then return ns.ZoneIn(nil, record.subZone) end
@@ -24,7 +25,7 @@ Drinks.history.historyWords = function(record, row)
     if not name then return end
     local words = Story(Text.Written(name), record)
     local claim = Text.Narrative.Claim("social.drank-together", "recorded-shared-drink", row.at, words,
-        { { ref = row.ref, fields = { "guid", "t", "confirmedAt", "mapID", "zone", "subZone" } } },
+        { { ref = row.ref, fields = FIELDS } },
         { counterpart = record.guid })
     return words, record.guid, { claim }
 end
@@ -65,20 +66,29 @@ local function Gather(entry)
     return ordered
 end
 
+local function Passage(group)
+    local words = Story(Text.List(group.names), group.records[1])
+    local sources = {}
+    for _, record in ipairs(group.records) do sources[#sources + 1] = { record = record, fields = FIELDS } end
+    return words, Text.Narrative.Claim("social.drank-together", "recorded-shared-drink", group.at, words, sources)
+end
+
 local TITLE = L["A drink together"]
 Text.RegisterLines(Drinks.row, {
     at = 71,
     lines = function(entry)
-        local lines = {}
+        local lines, claims = {}, {}
         for _, group in ipairs(Gather(entry)) do
-            lines[#lines + 1] = Story(Text.List(group.names), group.records[1])
+            local line, claim = Passage(group)
+            lines[#lines + 1], claims[#claims + 1] = line, claim
         end
-        return #lines > 0 and table.concat(lines, " ") or nil
+        return #lines > 0 and table.concat(lines, " ") or nil, nil, claims
     end,
     episodes = function(entry, _, add)
         for _, group in ipairs(Gather(entry)) do
-            add(Text.Story({ text = Story(Text.List(group.names), group.records[1]), title = TITLE,
-                at = group.at, priority = 86, actors = group.actors, records = group.records, id = group.id }))
+            local line, claim = Passage(group)
+            add(Text.Story({ text = line, claims = { claim }, title = TITLE, at = group.at, priority = 86,
+                actors = group.actors, records = group.records, id = group.id }))
         end
     end,
 })
