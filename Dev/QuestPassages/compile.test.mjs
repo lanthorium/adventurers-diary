@@ -47,17 +47,19 @@ test("coverage accounts for every collected quest without counting drafts or arc
         review_status: "draft", source_refs: ["fixture:invented"], prose: "I brought the harbour master a lantern." };
     const hold = { record_type: "verification_hold", subject_id: 990009,
         reason: "The current recipient has no matching hand-in record.", source_refs: ["fixture:invented"] };
+    const unavailable = { ...hold, subject_id: 990010, unavailable_in_build: 69893 };
+    const otherBuild = { ...unavailable, subject_id: 990011, unavailable_in_build: 71139 };
     const collected = rows.filter(row => row.quest_id).map(row => ({ ...row, record_type: "quest" }));
     const conflict = { record_type: "ownership_conflict", subject_id: 990007, status: "unresolved",
         competing_partitions: ["SPECIAL", "EK"] };
     writeFileSync(inventory, [...collected, extra(990005), extra(990006), extra(990007),
-        extra(990008, "confirmed_unavailable"), extra(990009), conflict, draft].map(row => JSON.stringify(row)).join("\n"));
+        extra(990008, "confirmed_unavailable"), extra(990009), extra(990010), extra(990011), conflict, draft].map(row => JSON.stringify(row)).join("\n"));
     const runtimeRows = rows.filter(row => row.passage_id !== "quest:clapper:base");
-    writeFileSync(approved, [...runtimeRows, additionalDraft, hold].map(row => JSON.stringify(row)).join("\n"));
+    writeFileSync(approved, [...runtimeRows, additionalDraft, hold, unavailable, otherBuild].map(row => JSON.stringify(row)).join("\n"));
     const result = spawnSync(process.execPath, [compiler, "--coverage", "69893", output, inventory, approved], { encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     const [summary, ...quests] = readFileSync(output, "utf8").trim().split("\n").map(line => JSON.parse(line));
-    assert.equal(summary.total, collected.length + 5);
+    assert.equal(summary.total, collected.length + 7);
     const record = quest => quests.find(row => row.quest_id === quest);
     assert.equal(record(990001).status, "enabled");
     assert.equal(record(990005).status, "draft_pending_review");
@@ -69,6 +71,17 @@ test("coverage accounts for every collected quest without counting drafts or arc
     assert.deepEqual(record(990007).competing_partitions, ["SPECIAL", "EK"]);
     assert.equal(record(990008).status, "confirmed_unavailable");
     assert.equal(record(990003).status, "needs_hand_in_prose");
+    assert.equal(record(990010).status, "confirmed_unavailable");
+    assert.equal(record(990010).inventory_availability_status, "unverified");
+    assert.deepEqual(record(990010).verification_hold, {
+        reason: hold.reason, source_refs: hold.source_refs, unavailable_in_build: 69893,
+    });
+    assert.equal(record(990011).status, "needs_hand_in_prose");
+
+    writeFileSync(approved, [...runtimeRows, { ...unavailable, unavailable_in_build: "69893" }].map(row => JSON.stringify(row)).join("\n"));
+    const invalidBuild = spawnSync(process.execPath, [compiler, "--coverage", "69893", output, inventory, approved], { encoding: "utf8" });
+    assert.equal(invalidBuild.status, 1);
+    assert.match(invalidBuild.stderr, /unavailable_in_build requires a positive integer/);
 
     writeFileSync(approved, [...runtimeRows, { ...hold, subject_id: 990001 }].map(row => JSON.stringify(row)).join("\n"));
     const conflictingHold = spawnSync(process.execPath, [compiler, "--coverage", "69893", output, inventory, approved], { encoding: "utf8" });

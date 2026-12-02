@@ -101,6 +101,8 @@ function compile(rows, build) {
     const holds = index(rows.filter(row => row.data.record_type === "verification_hold"), "subject_id", id);
     for (const row of holds.values()) {
         requireValue(plainText(row.data.reason), row, "verification hold requires a reason");
+        requireValue(row.data.unavailable_in_build === undefined || id(row.data.unavailable_in_build), row,
+            "unavailable_in_build requires a positive integer");
         sources(row);
     }
     const authored = rows.filter(row => Object.hasOwn(row.data, "passage_id"));
@@ -362,14 +364,17 @@ function renderCoverage(research, approved, catalog, build) {
         let status = "needs_hand_in_prose";
         if (variants.length) status = "enabled";
         else if (conflict && !decision) status = "ownership_conflict";
-        else if (availability_status === "confirmed_unavailable") status = "confirmed_unavailable";
+        else if (availability_status === "confirmed_unavailable" || hold?.unavailable_in_build === Number(build)) {
+            status = "confirmed_unavailable";
+        }
         else if (drafts.has(questId)) status = "draft_pending_review";
         const counts = partitions[owner_partition];
         counts[status] = (counts[status] ?? 0) + 1;
         quests.push({ quest_id: questId, title, owner_partition, status, inventory_availability_status: availability_status,
             ...(variants.length && { variants: variants.map(passage => passage.id + "/" + passage.variant) }),
             ...(conflict && { competing_partitions: conflict.competing_partitions }),
-            ...(hold && { verification_hold: { reason: hold.reason, source_refs: hold.source_refs } }),
+            ...(hold && { verification_hold: { reason: hold.reason, source_refs: hold.source_refs,
+                unavailable_in_build: hold.unavailable_in_build } }),
             ...(decision && { ownership_resolution: { owner_partition: decision.owner_partition,
                 reason: decision.reason, source_refs: decision.source_refs } }) });
     }

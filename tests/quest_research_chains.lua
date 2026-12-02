@@ -152,8 +152,24 @@ local chains = {
         { 7141, "The Battle of Alterac", 13816, "Prospector Stonehewer", "I brought Prospector Stonehewer word that Drek’thar had fallen" },
         { 8271, "Hero of the Stormpike", 13816, "Prospector Stonehewer", "let me choose a weapon from the spoils of Alterac Valley" },
     } },
+    { name = "The Frostwolf’s victory", map = 1416, steps = {
+        { 7142, "The Battle for Alterac", 13817, "Voggah Deathgrip", "word that Vanndar Stormpike had fallen in Alterac Valley" },
+        { 8272, "Hero of the Frostwolf", 13817, "Voggah Deathgrip", "For my part in the Frostwolf victory" },
+    } },
+    { name = "The signet from Twilight’s Run", map = 1451, steps = {
+        { 8321, "Vyral the Vile", 15270, "Huum Wildmane", "I brought Vyral’s signet ring to Huum Wildmane in Cenarion Hold" },
+    } },
     { name = "Duthorian’s gift", map = 1453, steps = {
         { 1661, "The Tome of Nobility", 6171, "Duthorian Rall", "Duthorian Rall taught me to summon a warhorse" },
+    } },
+    { name = "Betina’s gambit", map = 1423, steps = {
+        { 5531, "Betina Bigglezink", 11035, "Betina Bigglezink", "I put the frozen dragon eggs in Betina Bigglezink’s care" },
+        { 4771, "Dawn's Gambit", 11035, "Betina Bigglezink", "I set Dawn’s Gambit in Scholomance’s Viewing Room" },
+    } },
+    { name = "Goretooth’s orders for Blackrock Depths", map = 1418, steps = {
+        { 4081, "KILL ON SIGHT: Dark Iron Dwarves", 9077, "Warlord Goretooth", "the first line of General Angerforge’s forces" },
+        { 4082, "KILL ON SIGHT: High Ranking Dark Iron Officials", 9077, "Warlord Goretooth", "the Anvilrage medics, soldiers and officers named in his order" },
+        { 4132, "Operation: Death to Angerforge", 9077, "Warlord Goretooth", "news that General Angerforge had fallen" },
     } },
     { name = "The Darkspear’s advanced supplies", map = 1413, steps = {
         { 98894, "Conflict at Darkspear Islands", 15350, "Horde Warbringer", "I left my Darkspear Islands Marks of Honor with a Horde Warbringer" },
