@@ -51,7 +51,7 @@ local function ConfirmLesson(snapshot, spellID, tries)
     if Known(spellID) == true and type(name) == "string" and name ~= "" then
         if not Mounts.Record(snapshot.journey, "learn", spellID) then
             Journey.Append(snapshot.journey, Mounts.list, {
-                t = ticket.t, kind = "learn", spellID = spellID, name = name,
+                t = ticket.t, kind = "learn", spellID = spellID, name = name, subZone = ticket.where.subZone,
             }, ticket.where)
         end
         snapshot.known[spellID], snapshot.pending[spellID] = true, nil

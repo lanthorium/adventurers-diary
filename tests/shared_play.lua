@@ -275,3 +275,39 @@ local reread = Copy(at)
 Check(reread:find("I had a drink with Mira Walker in Valley of Strength. " .. danceWords, 1, true)
     and reread:find("Your note\nRain on the roof.", 1, true),
     "a later note remains alongside the complete scene in Copy: " .. reread)
+
+Section("two returned gestures can read as one exchange")
+local tamsin = F.Like(F.STRANGER, { guid = "Player-4600-00000020", name = { "Tamsin", "Vale" } })
+local greetingAt = start + 9 * T.DAY
+mock.now = greetingAt
+mock.SetUnit("target", tamsin)
+Emote(me, "You wave at Tamsin Vale.")
+mock.now = greetingAt + 2
+Emote(tamsin.guid, "Tamsin Vale waves at you.")
+local greeting = Records()[#Records()]
+mock.now = greetingAt + 8
+Emote(me, "You bow before Tamsin Vale.")
+mock.now = greetingAt + 10
+Emote(tamsin.guid, "Tamsin Vale bows before you.")
+local bow = Records()[#Records()]
+mock.now = greetingAt + 70
+local exchanged = "I waved to Tamsin Vale, who waved back. Then we bowed to each other."
+local greetingCopy = Copy(greetingAt + 2)
+Check(greetingCopy:find(exchanged, 1, true), "the two confirmed returns name the same person once: " .. greetingCopy)
+
+local bowAt = bow.yourAt
+bow.yourAt = greeting.t - 1
+Journey.Touch()
+local overlapping = Copy(greetingAt + 2)
+Check(overlapping:find("I bowed to Tamsin Vale, who bowed in return.", 1, true)
+    and not overlapping:find("Then we bowed", 1, true),
+    "an overlapping cue cannot be described as starting afterwards: " .. overlapping)
+bow.yourAt = bowAt
+Journey.Touch()
+
+Check(Memories.SetEncounterNote(me, { ref = "shared_play:" .. greeting.diaryRecordID, at = greeting.t, mapID = greeting.mapID },
+    "My gloves were still damp."), "a note can be placed with the first return")
+local notedGreeting = Copy(greetingAt + 2)
+Check(notedGreeting:find("Your note\nMy gloves were still damp.\n\nI bowed to Tamsin Vale, who bowed in return.", 1, true),
+    "the note keeps the two gestures readable on their own: " .. notedGreeting)
+Check(bow.directed and bow.t > greeting.t, "the fixture records both returns in order")

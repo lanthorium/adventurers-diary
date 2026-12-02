@@ -6,10 +6,12 @@ local Narrative = Text.Narrative
 local WORDS = {
     wave = { title = L["A wave returned"], prose = L["%s and I waved to each other."],
         again = L["%s and I waved to each other again."], ledger = L["{You} exchanged waves with %s"], quiet = true,
-        offered = L["I waved to %s, who waved back."], answered = L["%s waved to me, and I waved back."] },
+        offered = L["I waved to %s, who waved back."], answered = L["%s waved to me, and I waved back."],
+        continuation = L["Then we waved to each other."] },
     bow = { title = L["A bow returned"], prose = L["%s and I bowed to each other."],
         again = L["%s and I bowed to each other again."], ledger = L["{You} exchanged bows with %s"], quiet = true,
-        offered = L["I bowed to %s, who bowed in return."], answered = L["%s bowed to me, and I bowed in return."] },
+        offered = L["I bowed to %s, who bowed in return."], answered = L["%s bowed to me, and I bowed in return."],
+        continuation = L["Then we bowed to each other."] },
     dance = { title = L["A dance together"], prose = L["I danced with %s."],
         again = L["I danced with %s again."], ledger = L["{You} danced with %s"],
         afterDrink = L["I danced with %s after our drink."], againAfterDrink = L["I danced with %s again after our drink."],
@@ -20,7 +22,8 @@ local WORDS = {
         continuation = L["We cheered afterwards."], againContinuation = L["We cheered again afterwards."] },
     salute = { title = L["A salute returned"], prose = L["%s and I saluted each other."],
         again = L["%s and I saluted each other again."], ledger = L["{You} exchanged salutes with %s"], quiet = true,
-        offered = L["I saluted %s, who saluted back."], answered = L["%s saluted me, and I saluted back."] },
+        offered = L["I saluted %s, who saluted back."], answered = L["%s saluted me, and I saluted back."],
+        continuation = L["Then we saluted each other."] },
     hug = { title = L["A hug"], prose = L["I shared a hug with %s."],
         again = L["I shared another hug with %s."], ledger = L["{You} shared a hug with %s"] },
     highfive = { title = L["High fives"], prose = L["I traded high fives with %s."],
@@ -80,6 +83,43 @@ local function Groups(entry)
         if #group.people == 1 then group.person = group.people[1] end
     end
     return ordered
+end
+
+local function SpokenTogether(opening, words, evidence)
+    local scene, unit = opening.words .. " " .. words, {}
+    -- Keep the pronoun with its antecedent in published text.
+    local introduction = Narrative.Claim(opening.predicate, opening.form, opening.at,
+        scene, opening.sources, opening.arguments, unit)
+    evidence.words, evidence.unit = scene, unit
+    return scene, "", nil, nil, { introduction, evidence }
+end
+
+local function JoinGreetings(scope, _, phases, plan)
+    if scope.kind ~= "day" or #(scope[Play.list] or {}) < 2 then return end
+    for _, phase in ipairs(phases) do
+        local ordered = {}
+        for _, story in ipairs(plan.stories[phase]) do
+            if not (plan.background and plan.background.skip[story]) then ordered[#ordered + 1] = story end
+        end
+        table.sort(ordered, Narrative.Earlier)
+        for i = 2, #ordered do
+            local previous, following = ordered[i - 1], ordered[i]
+            local first, second = previous.greeting, following.greeting
+            if first and second and first.kind ~= second.kind and first.person == second.person
+                and not (previous.follow or previous.manuallyChosen or following.manuallyChosen) then
+                local a, b = first.records[1], second.records[1]
+                if a.t < math.min(b.yourAt, b.theirAt) and b.t - a.t <= 30 and Play.SamePlace(a, b)
+                    and #ns.JournalMemories.EncounterNotes(scope.me or ns.ownGUID, a.t, b.t + 1) == 0 then
+                    following.follow = function(before)
+                        local opening = before.records and before.records[1] == a and before.claims and before.claims[1]
+                        if not opening or opening.words ~= before.text then return end
+                        local words, evidence = Line(second, nil, nil, true)
+                        return SpokenTogether(opening, words, evidence)
+                    end
+                end
+            end
+        end
+    end
 end
 
 local function Visible(record)
@@ -155,6 +195,11 @@ Text.RegisterLines(Play.row, { at = 71.5,
             local beat = { id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
                 at = group.at, priority = WORDS[group.kind].quiet and 53 or 78,
                 records = group.records, person = group.person, people = group.people, actors = group.actors }
+            local record = group.records[1]
+            if not earlier and WORDS[group.kind].quiet and group.person and record.directed and not record.instanceID
+                and record.x and record.y and type(record.yourAt) == "number" and type(record.theirAt) == "number" then
+                beat.greeting = group
+            end
             if drink then
                 beat.follow = function(previous)
                     local opening = previous.claims and previous.claims[1]
@@ -163,12 +208,7 @@ Text.RegisterLines(Play.row, { at = 71.5,
                         or not opening or opening.words ~= previous.text then return end
 
                     local words, evidence = Line(group, earlier, drink, true)
-                    local scene, unit = previous.text .. " " .. words, {}
-                    -- Keep the pronoun with its antecedent in published text.
-                    local introduction = Narrative.Claim(opening.predicate, opening.form, opening.at,
-                        scene, opening.sources, opening.arguments, unit)
-                    evidence.words, evidence.unit = scene, unit
-                    return scene, "", nil, nil, { introduction, evidence }
+                    return SpokenTogether(opening, words, evidence)
                 end
             end
             if earlier then
@@ -184,6 +224,7 @@ Text.RegisterLines(Play.row, { at = 71.5,
             add(Text.Story(beat))
         end
     end,
+    refinePlan = JoinGreetings,
 })
 
 ns.SharedStories.Register(function(item, guid, owner, add)

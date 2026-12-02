@@ -61,7 +61,9 @@ Learn(APPRENTICE, mock.secret(false))
 Learn(APPRENTICE, false)
 Eq(#Records(), 0, "an event without a confirmed known spell does not record a lesson")
 known[APPRENTICE] = true
+mock.subZone = "Another Stop"
 mock.RunTimers()
+mock.subZone = "Stonebrook Ford"
 Learn(APPRENTICE, false)
 Eq(#Records(), 1, "the confirmed rank is recorded exactly once")
 Eq(Records()[1].spellID, APPRENTICE, "the lesson identifies the observed rank")
@@ -114,10 +116,8 @@ local function Reading()
     return table.concat(result.lines, " ")
 end
 local words = Reading()
-Check(words:find("I learned Apprentice Riding.", 1, true), "the lesson reaches the collapsed diary")
-Check(words:find("I rode Chestnut Mare at Stonebrook Ford.", 1, true),
-    "the first observed ride has the place from its own moving sample: " .. words)
-Check(words:find("I learned Journeyman Riding.", 1, true), "the later lesson reaches the collapsed diary")
+Check(words:find("At Stonebrook Ford, I learned Apprentice Riding, rode Chestnut Mare and learned Journeyman Riding.", 1, true),
+    "the lesson uses the location of the learn event, and nearby actions share the place: " .. words)
 Check(not words:find("my first", 1, true), "the diary does not claim an unobserved lifetime first")
 
 Section("older rides use only the place on their original record")
@@ -125,6 +125,25 @@ local ride = Records()[2]
 ride.subZone = nil
 Journey.Touch()
 Check(Reading():find("I rode Chestnut Mare in Mulgore.", 1, true), "a ride with only a recorded zone uses that zone")
+Check(Reading():find("I learned Apprentice Riding at Stonebrook Ford.", 1, true),
+    "the lesson keeps its own location when the ride has different place evidence")
 ride.mapID = nil
 Journey.Touch()
 Check(Reading():find("I rode Chestnut Mare.", 1, true), "a ride without a recorded place does not borrow one")
+
+Section("older lessons use only their retained place")
+local lesson = Records()[1]
+lesson.subZone = nil
+Journey.Touch()
+Check(Reading():find("I learned Apprentice Riding in Mulgore.", 1, true), "an older lesson can have just a recorded zone")
+lesson.mapID = nil
+Journey.Touch()
+Check(Reading():find("I learned Apprentice Riding.", 1, true), "an older lesson without a place stays readable")
+
+Section("an older pair of rides keeps both original deeds")
+ride.mapID, ride.subZone = 1412, "Stonebrook Ford"
+local otherRide = Records()[3]
+otherRide.kind, otherRide.name, otherRide.mountID = "ride", "Swift White Steed", 18
+Journey.Touch()
+Check(Reading():find("I rode Chestnut Mare at Stonebrook Ford. I rode Swift White Steed at Stonebrook Ford.", 1, true),
+    "an unrecognised sequence keeps every recorded ride readable")
