@@ -332,6 +332,7 @@ do
         quests[1655] = { build = 71139, title = L["Bailor's Ore Shipment"] }
         quests[1656] = { build = 71139, title = L["A Task Unfinished"] }
         quests[1657] = { build = 71139, title = L["Stinking Up Southshore"] }
+        quests[1661] = { build = 71139, title = L["The Tome of Nobility"] }
         quests[1665] = { build = 71139, title = L["Bartleby's Mug"] }
         quests[1666] = { build = 71139, title = L["Marshal Haggard"] }
         quests[1667] = { build = 71139, title = L["Dead-tooth Jack"] }
@@ -397,12 +398,12 @@ do
         quests[1802] = { build = 71139, title = L["Tome of the Cabal"] }
         quests[1803] = { build = 71139, title = L["Tome of the Cabal"] }
         quests[1804] = { build = 71139, title = L["Tome of the Cabal"] }
-        quests[1805] = { build = 71139, title = L["Tome of the Cabal"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[1805] = { build = 71139, title = L["Tome of the Cabal"] }
         quests[1806] = { build = 71139, title = L["The Test of Righteousness"] }
         quests[1818] = { build = 71139, title = L["Speak with Dillinger"] }
         quests[1819] = { build = 71139, title = L["Ulag the Cleaver"] }
@@ -530,12 +531,12 @@ do
         quests[2764] = { build = 71139, title = L["Galvan's Finest Pupil"] }
         quests[2765] = { build = 71139, title = L["Expert Blacksmith!"] }
         quests[2771] = { build = 71139, title = L["A Good Head On Your Shoulders"] }
-        quests[2772] = { build = 71139, title = L["The World At Your Feet"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[2772] = { build = 71139, title = L["The World At Your Feet"] }
         quests[2773] = { build = 71139, title = L["The Mithril Kid"] }
         quests[2847] = { build = 71139, title = L["Wild Leather Armor"] }
         quests[2848] = { build = 71139, title = L["Wild Leather Shoulders"] }
@@ -663,12 +664,12 @@ do
         quests[4136] = { build = 71139, title = L["Ribbly Screwspigot"] }
         quests[4161] = { build = 71139, title = L["Recipe of the Kaldorei"] }
         quests[4181] = { build = 71139, title = L["Goblin Engineering"] }
-        quests[4182] = { build = 71139, title = L["Dragonkin Menace"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[4182] = { build = 71139, title = L["Dragonkin Menace"] }
         quests[4183] = { build = 71139, title = L["The True Masters"] }
         quests[4184] = { build = 71139, title = L["The True Masters"] }
         quests[4185] = { build = 71139, title = L["The True Masters"] }
@@ -796,12 +797,12 @@ do
         quests[5264] = { build = 71139, title = L["Lord Maxwell Tyrosus"] }
         quests[5265] = { build = 71139, title = L["The Argent Hold"] }
         quests[5281] = { build = 71139, title = L["The Restless Souls"] }
-        quests[5282] = { build = 71139, title = L["The Restless Souls"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[5282] = { build = 71139, title = L["The Restless Souls"] }
         quests[5283] = { build = 71139, title = L["The Art of the Armorsmith"] }
         quests[5284] = { build = 71139, title = L["The Way of the Weaponsmith"] }
         quests[5301] = { build = 71139, title = L["The Art of the Armorsmith"] }
@@ -826,6 +827,7 @@ do
         quests[5462] = { build = 71139, title = L["The Dying, Ras Frostwhisper"] }
         quests[5464] = { build = 71139, title = L["Menethil's Gift"] }
         quests[5466] = { build = 71139, title = L["The Lich, Ras Frostwhisper"] }
+        quests[5503] = { build = 71139, title = L["Argent Dawn Commission"] }
         quests[5505] = { build = 71139, title = L["The Key to Scholomance"] }
         quests[5508] = { build = 71139, title = L["Corruptor's Scourgestones"] }
         quests[5509] = { build = 71139, title = L["Invader's Scourgestones"] }
@@ -928,13 +930,13 @@ do
         quests[6071] = { build = 71139, title = L["The Hunter's Path"] }
         quests[6072] = { build = 71139, title = L["The Hunter's Path"] }
         quests[6073] = { build = 71139, title = L["The Hunter's Path"] }
-        quests[6074] = { build = 71139, title = L["The Hunter's Path"] }
-        quests[6075] = { build = 71139, title = L["The Hunter's Path"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[6074] = { build = 71139, title = L["The Hunter's Path"] }
+        quests[6075] = { build = 71139, title = L["The Hunter's Path"] }
         quests[6076] = { build = 71139, title = L["The Hunter's Path"] }
         quests[6081] = { build = 71139, title = L["Training the Beast"] }
         quests[6082] = { build = 71139, title = L["Taming the Beast"] }
@@ -1061,13 +1063,13 @@ do
         quests[7623] = { build = 71139, title = L["Lord Banehollow"] }
         quests[7624] = { build = 71139, title = L["Ulathek the Traitor"] }
         quests[7625] = { build = 71139, title = L["Xorothian Stardust"] }
-        quests[7626] = { build = 71139, title = L["Bell of Dethmoora"] }
-        quests[7627] = { build = 71139, title = L["Wheel of the Black March"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[7626] = { build = 71139, title = L["Bell of Dethmoora"] }
+        quests[7627] = { build = 71139, title = L["Wheel of the Black March"] }
         quests[7628] = { build = 71139, title = L["Doomsday Candle"] }
         quests[7629] = { build = 71139, title = L["Imp Delivery"] }
         quests[7630] = { build = 71139, title = L["Arcanite"] }
@@ -1084,6 +1086,7 @@ do
         quests[7646] = { build = 71139, title = L["The Divination Scryer"] }
         quests[7647] = { build = 71139, title = L["Judgment and Redemption"] }
         quests[7648] = { build = 71139, title = L["Grimand's Finest Work"] }
+        quests[7650] = { build = 71139, title = L["Enchanted Thorium Platemail: Volume II"] }
         quests[7667] = { build = 71139, title = L["Material Assistance"] }
         quests[7668] = { build = 71139, title = L["The Darkreaver Menace"] }
         quests[7669] = { build = 71139, title = L["Again Into the Great Ossuary"] }
@@ -1132,6 +1135,7 @@ do
         quests[8256] = { build = 71139, title = L["The Ichor of Undeath"] }
         quests[8257] = { build = 71139, title = L["Blood of Morphaz"] }
         quests[8258] = { build = 71139, title = L["The Darkreaver Menace"] }
+        quests[8271] = { build = 71139, title = L["Hero of the Stormpike"] }
         quests[8279] = { build = 71139, title = L["The Twilight Lexicon"] }
         quests[8284] = { build = 71139, title = L["The Twilight Mystery"] }
         quests[8285] = { build = 71139, title = L["The Deserter"] }
@@ -1192,15 +1196,15 @@ do
         quests[78089] = { build = 71139, title = L["Advice From Stormwind"] }
         quests[78090] = { build = 71139, title = L["A Second Opinion"] }
         quests[78091] = { build = 71139, title = L["Earning Your Salt"] }
-        quests[78092] = { build = 71139, title = L["It Must Be Destroyed"] }
-        quests[78093] = { build = 71139, title = L["Return to Delgren"] }
-        quests[78261] = { build = 71139, title = L["The Horn of Xelthos"] }
-        quests[78270] = { build = 71139, title = L["Goblin Lockpicks"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[78092] = { build = 71139, title = L["It Must Be Destroyed"] }
+        quests[78093] = { build = 71139, title = L["Return to Delgren"] }
+        quests[78261] = { build = 71139, title = L["The Horn of Xelthos"] }
+        quests[78270] = { build = 71139, title = L["Goblin Lockpicks"] }
         quests[78307] = { build = 71139, title = L["The Horn of Xelthos"] }
         quests[78676] = { build = 71139, title = L["The Eye of Bhossca"] }
         quests[78699] = { build = 71139, title = L["The Eye of Bhossca"] }
@@ -1325,15 +1329,15 @@ do
         quests[94792] = { build = 71139, title = L["Taming the Beast"] }
         quests[94793] = { build = 71139, title = L["Training the Beast"] }
         quests[94817] = { build = 71139, title = L["Confounding Flash"] }
-        quests[94818] = { build = 71139, title = L["Contingency Plan"] }
-        quests[94819] = { build = 71139, title = L["Contingency Plan"] }
-        quests[94820] = { build = 71139, title = L["Contingency Plan"] }
-        quests[94821] = { build = 71139, title = L["Confounding Flash"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[94818] = { build = 71139, title = L["Contingency Plan"] }
+        quests[94819] = { build = 71139, title = L["Contingency Plan"] }
+        quests[94820] = { build = 71139, title = L["Contingency Plan"] }
+        quests[94821] = { build = 71139, title = L["Confounding Flash"] }
         quests[94822] = { build = 71139, title = L["Confounding Flash"] }
         quests[94823] = { build = 71139, title = L["Confounding Flash"] }
         quests[94824] = { build = 71139, title = L["Confounding Flash"] }
@@ -1458,15 +1462,15 @@ do
         quests[97245] = { build = 71139, title = L["Call of Fire"] }
         quests[97257] = { build = 71139, title = L["Call of Fire"] }
         quests[97270] = { build = 71139, title = L["Brawl at the Maul"] }
-        quests[97271] = { build = 71139, title = L["Maul or Nothing!"] }
-        quests[97279] = { build = 71139, title = L["Wayward Weapons"] }
-        quests[97281] = { build = 71139, title = L["A Simmering Storm"] }
-        quests[97282] = { build = 71139, title = L["Stormy Potential"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[97271] = { build = 71139, title = L["Maul or Nothing!"] }
+        quests[97279] = { build = 71139, title = L["Wayward Weapons"] }
+        quests[97281] = { build = 71139, title = L["A Simmering Storm"] }
+        quests[97282] = { build = 71139, title = L["Stormy Potential"] }
         quests[97286] = { build = 71139, title = L["Research Access"] }
         quests[97327] = { build = 71139, title = L["Blackmaw Pouches"] }
         quests[97883] = { build = 71139, title = L["End of the Dark Horde"] }
@@ -1591,19 +1595,21 @@ do
         quests[98899] = { build = 71139, title = L["Darkspear Islands Clash"] }
         quests[98900] = { build = 71139, title = L["Darkspear Islands Clash"] }
         quests[98901] = { build = 71139, title = L["Darkspear Islands Clash"] }
-        quests[98902] = { build = 71139, title = L["Darkspear Islands Clash"] }
-        quests[98903] = { build = 71139, title = L["The Battle for Darkspear Islands!"] }
-        quests[98904] = { build = 71139, title = L["The Battle for Darkspear Islands!"] }
-        quests[98905] = { build = 71139, title = L["The Battle for Darkspear Islands!"] }
     end
     loadBatch()
 end
 do
     local function loadBatch()
+        quests[98902] = { build = 71139, title = L["Darkspear Islands Clash"] }
+        quests[98903] = { build = 71139, title = L["The Battle for Darkspear Islands!"] }
+        quests[98904] = { build = 71139, title = L["The Battle for Darkspear Islands!"] }
+        quests[98905] = { build = 71139, title = L["The Battle for Darkspear Islands!"] }
         quests[98906] = { build = 71139, title = L["The Battle for Darkspear Islands!"] }
         quests[98907] = { build = 71139, title = L["The Battle for Darkspear Islands!"] }
         quests[98908] = { build = 71139, title = L["The Battle for Darkspear Islands!"] }
+        quests[98910] = { build = 71139, title = L["Darkspear's Basic Care Package"] }
         quests[98911] = { build = 71139, title = L["Darkspear's Standard Care Package"] }
+        quests[98912] = { build = 71139, title = L["Darkspear's Advanced Care Package"] }
         quests[98919] = { build = 71139, title = L["Conquering the Island"] }
         quests[99046] = { build = 71139, title = L["The Lost Runner"] }
         quests[99047] = { build = 71139, title = L["Not Dead Yet"] }
@@ -1722,17 +1728,17 @@ do
         passages[83][1] = { id = "quest:83:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 278 } }, prose = L["I brought Sara Timberlain the red linen bandanas worn by the Defias in Elwynn. She could turn the cloth into something useful."] }
         passages[84] = {}
         passages[84][1] = { id = "quest:84:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 247 } }, prose = L["I brought the pork belly pie to Billy at the Maclure vineyards. It was what he’d asked for in exchange for his story."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[85] = {}
         passages[85][1] = { id = "quest:85:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 247 } }, prose = L["I found Billy Maclure at the vineyards to ask about the widow’s missing necklace."] }
         passages[86] = {}
         passages[86][1] = { id = "quest:86:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 246 } }, prose = L["I brought Bernice Stonefield boar meat for the pie Billy wanted before he’d talk about her missing necklace."] }
         passages[87] = {}
         passages[87][1] = { id = "quest:87:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 246 } }, prose = L["I returned Bernice’s necklace at the Stonefield farm. Billy had pointed me towards a gold-toothed kobold at Fargodeep Mine."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[88] = {}
         passages[88][1] = { id = "quest:88:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 244 } }, prose = L["I brought Ma Stonefield the brass collar from Princess. The Brackwells’ prize pig had been eating her vegetables."] }
         passages[96] = {}
@@ -1855,17 +1861,17 @@ do
         passages[759][1] = { id = "quest:759:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2948 } }, prose = L["I brought Mull the teeth of the prairie wolf alphas. He needed them for the totem for Wildmane, the last of the poisoned wells."] }
         passages[760] = {}
         passages[760][1] = { id = "quest:760:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2948 } }, prose = L["I brought Mull word that the cleansing at Wildmane was done. It was the last of the wells he’d sent me to after the goblins poisoned them."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[761] = {}
         passages[761][1] = { id = "quest:761:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2947 } }, prose = L["I gave Harken the swoop quills at Bloodhoof. He’d said it took a sharp eye and quick feet to hunt the birds on the open plains."] }
         passages[763] = {}
         passages[763][1] = { id = "quest:763:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2993 } }, prose = L["I carried Hawkwind’s carved totem to Baine at Bloodhoof Village. Hawkwind had sent me there to begin the two rites still ahead of me."] }
         passages[764] = {}
         passages[764][1] = { id = "quest:764:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2988 } }, prose = L["I reported back to Morin after the clash with the workers and supervisors at the Venture Co. mine. He wanted the company to know it couldn’t keep digging in Mulgore."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[765] = {}
         passages[765][1] = { id = "quest:765:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2988 } }, prose = L["I brought Morin Supervisor Fizsprocket’s clipboard. The caravan papers had led him to the supervisor, and now the man’s own notes were in his hands."] }
         passages[766] = {}
@@ -1988,17 +1994,17 @@ do
         passages[919][1] = { id = "quest:919:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2080 } }, prose = L["I brought Denalan the young timberling sprouts from the shore. He thought they were already beyond saving and wanted them gone before they grew."] }
         passages[920] = {}
         passages[920][1] = { id = "quest:920:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3514 } }, prose = L["I answered Tenaron’s summons in the highest room of Aldrassil."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[921] = {}
         passages[921][1] = { id = "quest:921:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3514 } }, prose = L["I brought Tenaron water from the moonwell north of Aldrassil. He spoke of what the victory at Hyjal had cost Nordrassil."] }
         passages[922] = {}
         passages[922][1] = { id = "quest:922:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3517 } }, prose = L["I took one of Denalan’s timberling seeds to Rellian in Darnassus. He’d wanted a sample to try out his own ideas about the timberlings."] }
         passages[923] = {}
         passages[923][1] = { id = "quest:923:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3517 } }, prose = L["I brought Rellian the mossy growths from timberlings around Wellspring Lake. He wanted them burnt while he looked for the source of the blight."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[924] = {}
         passages[924][1] = { id = "quest:924:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3521 } }, prose = L["I returned to Ak’Zeloth after the Demon Seed had been destroyed. The power stone had done the work he’d sent me to do."] }
         passages[926] = {}
@@ -2121,17 +2127,17 @@ do
         passages[1138][1] = { id = "quest:1138:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10216 } }, prose = L["I brought Gubber Blump the fine crab meat he’d asked for in Auberdine."] }
         passages[1140] = {}
         passages[1140][1] = { id = "quest:1140:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3663 } }, prose = L["I returned to Delgren after the Highborne souls were freed at Night Run and Satyrnaar. Ilkrud’s writing had pointed him to the two soul gems the satyrs were holding."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[1141] = {}
         passages[1141][1] = { id = "quest:1141:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10216 } }, prose = L["I brought Gubber Blump the Darkshore grouper. He said the boats had stopped going out after the murlocs moved in."] }
         passages[1143] = {}
         passages[1143][1] = { id = "quest:1143:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3661 } }, prose = L["I brought Balthule the head of Athrikus Narassin. He’d warned me that the warlocks around Athrikus were more dangerous than the ones I’d met below."] }
         passages[1167] = {}
         passages[1167][1] = { id = "quest:1167:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3661 } }, prose = L["I found Balthule still watching the Tower of Althalaxx. Delgren had sent me to consult him before facing Athrikus."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[1193] = {}
         passages[1193][1] = { id = "quest:1193:completion", variant = "reviewed-instance", promote = true, required = { { fact = "hand_in_instance", value = 429 } }, prose = L["I repaired the broken trap in Dire Maul with a Thorium Widget and Frost Oil. It was ready if Guard Slip’kik came that way."] }
         passages[1198] = {}
@@ -2254,17 +2260,17 @@ do
         passages[1579][1] = { id = "quest:1579:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3666 } }, prose = L["I brought Wizbang the gaffer jacks in Auberdine. He’d come there from Ironforge for the quiet to work on his inventions."] }
         passages[1580] = {}
         passages[1580][1] = { id = "quest:1580:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3666 } }, prose = L["I brought Wizbang the electropellers. He’d been looking for somewhere in Darkshore to test a duck decoy that propelled itself and exploded."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[1581] = {}
         passages[1581][1] = { id = "quest:1581:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2083 } }, prose = L["I brought Syral Bladeleaf the strength and defence elixirs she’d asked for. Buying them ready-made would give her husband a little time away from the workbench."] }
         passages[1582] = {}
         passages[1582][1] = { id = "quest:1582:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6034 } }, prose = L["I took Lotherias the embossed glove, boots and cloaks for the young adventurers of Darnassus. He’d offered to teach me an advanced leatherworking pattern for helping with his orders."] }
         passages[1598] = {}
         passages[1598][1] = { id = "quest:1598:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 459 } }, prose = L["I brought Drusilla the stolen book on the powers of the Void. Recovering it was part of my training as a warlock."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[1599] = {}
         passages[1599][1] = { id = "quest:1599:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 460 } }, prose = L["I gave Alamar Grimm the feather charms he wanted in Anvilmar. He’d agreed to take time from his research to train me."] }
         passages[1618] = {}
@@ -2309,6 +2315,8 @@ do
         passages[1656][1] = { id = "quest:1656:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6747 } }, prose = L["I carried the bundle of furs to Innkeeper Kauth. The one meant to bring them had the Rite of Strength to finish back on the mesa."] }
         passages[1657] = {}
         passages[1657][1] = { id = "quest:1657:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 15197 } }, prose = L["I reported back to Darkcaller Yanka at the Wickerman Festival after the stink bombs went off in Southshore. It was the Forsaken’s way of marking their freedom at Hallow’s End."] }
+        passages[1661] = {}
+        passages[1661][1] = { id = "quest:1661:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6171 } }, prose = L["Duthorian Rall taught me to summon a warhorse at the Cathedral of Light in Stormwind."] }
         passages[1665] = {}
         passages[1665][1] = { id = "quest:1665:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6089 } }, prose = L["I brought Bartleby’s mug back to Harry. Bartleby had made sure to finish what was in it first."] }
         passages[1666] = {}
@@ -2385,6 +2393,11 @@ do
         passages[1719][1] = { id = "quest:1719:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6236 } }, prose = L["I went back to Klannoc Macleod after Big Will went down. He’d set the Affray as the test for learning from him."] }
         passages[1738] = {}
         passages[1738][1] = { id = "quest:1738:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6122 } }, prose = L["I brought Gakin the heartswood from Ashenvale. He’d traced it back to two lovers who fell together in the War of the Ancients."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[1739] = {}
         passages[1739][1] = { id = "quest:1739:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6122 } }, prose = L["I returned the heartswood core to Gakin at the Slaughtered Lamb. It had opened a way for the succubus to cross into the summoning circle."] }
         passages[1740] = {}
@@ -2393,11 +2406,6 @@ do
         passages[1758][1] = { id = "quest:1758:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6294 } }, prose = L["I sought Krom Stoutarm in Ironforge. Strahad needed the lost Tome of the Cabal to summon a felhunter, and Krom knew old books."] }
         passages[1778] = {}
         passages[1778][1] = { id = "quest:1778:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6179 } }, prose = L["I reported back to Tiza after helping John Turner. He was making plans to go home to Stephanie in Stormwind."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[1779] = {}
         passages[1779][1] = { id = "quest:1779:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6178 } }, prose = L["I carried Tiza’s Symbol of Life to Muiredon Battleforge. She’d sent me to him to put the Light to a different test."] }
         passages[1780] = {}
@@ -2518,6 +2526,11 @@ do
         passages[1919][1] = { id = "quest:1919:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5497 } }, prose = L["I reported to Jennea Cannon in the Wizard’s Sanctum. I’d been called back to Stormwind for the lessons the mages kept to themselves."] }
         passages[1920] = {}
         passages[1920][1] = { id = "quest:1920:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5497 } }, prose = L["I brought Jennea the filled containment coffers from the Blue Recluse. Strange creatures had been slipping unseen through the tavern."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[1921] = {}
         passages[1921][1] = { id = "quest:1921:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 1309 } }, prose = L["I brought Wynne Larson linen and charged rift gems. She needed both to make my wizard’s robe."] }
         passages[1938] = {}
@@ -2526,11 +2539,6 @@ do
         passages[1939][1] = { id = "quest:1939:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5694 } }, prose = L["I climbed the mage tower in Stormwind to see High Sorcerer Andromath. The old mage had sent for me, and he asked if I had time to hear him out."] }
         passages[1940] = {}
         passages[1940][1] = { id = "quest:1940:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 1309 } }, prose = L["I brought Wynne the pristine spider silk for the robe my teachers thought I was ready to wear."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[1941] = {}
         passages[1941][1] = { id = "quest:1941:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 1309 } }, prose = L["I collected my Manaweave Robe from Wynne Larson in Stormwind. She counted it among the best pieces she’d made."] }
         passages[1942] = {}
@@ -2651,6 +2659,11 @@ do
         passages[2458][1] = { id = "quest:2458:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7233 } }, prose = L["I made contact with Fizzule at the Venture Co. tower. The flares and the Shattered Salute were how he knew whom to let near."] }
         passages[2459] = {}
         passages[2459][1] = { id = "quest:2459:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3567 } }, prose = L["I brought Tallonkai the emerald missing from his dreamcatcher. He had what he needed to mend it."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[2460] = {}
         passages[2460][1] = { id = "quest:2460:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3401 } }, prose = L["I gave Shenthul the Shattered Salute. He’d taught it to me as a way to recognise another member of the Hand."] }
         passages[2478] = {}
@@ -2659,11 +2672,6 @@ do
         passages[2479][1] = { id = "quest:2479:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2391 } }, prose = L["I took a sample of Zanzil’s mixture to Serge Hinott in Tarren Mill. Shenthul thought he might be able to cure me."] }
         passages[2480] = {}
         passages[2480][1] = { id = "quest:2480:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2391 } }, prose = L["I waited with Hinott while he finished the cure for Zanzil’s poison."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[2498] = {}
         passages[2498][1] = { id = "quest:2498:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2080 } }, prose = L["I found Denalan again at Lake Al’Ameth. Rellian had heard he might have found what was causing the growths on the timberlings."] }
         passages[2499] = {}
@@ -2784,6 +2792,11 @@ do
         passages[3090][1] = { id = "quest:3090:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3156 } }, prose = L["I went inside the Den to find Nartok. The tainted parchment came from the warlock who was to be my new trainer."] }
         passages[3091] = {}
         passages[3091][1] = { id = "quest:3091:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3059 } }, prose = L["I went to Harutt Thunderhorn in Narache. A messenger had come looking for me with a note from the camp’s warrior trainer."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[3092] = {}
         passages[3092][1] = { id = "quest:3092:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3061 } }, prose = L["I took the Etched Note to Red Cloud Mesa. It was my introduction to Lanka Farshot, the hunter trainer."] }
         passages[3093] = {}
@@ -2792,11 +2805,6 @@ do
         passages[3094][1] = { id = "quest:3094:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3060 } }, prose = L["I found Gart Mistrunner in Narache after the messenger left me his verdant note. He was the druid I’d been sent to speak with."] }
         passages[3095] = {}
         passages[3095][1] = { id = "quest:3095:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2119 } }, prose = L["I went to Dannal Stern in Deathknell. The scroll bearing his seal had come while I was out dealing with the Scourge."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[3096] = {}
         passages[3096][1] = { id = "quest:3096:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2122 } }, prose = L["I found David Trias back in Deathknell. His seal was on the encrypted scroll that had come for me while I was out among the Scourge."] }
         passages[3097] = {}
@@ -2917,6 +2925,11 @@ do
         passages[3903][1] = { id = "quest:3903:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9296 } }, prose = L["Willem sent me to Milly Osworth by the abbey stables. She needed a hand."] }
         passages[3904] = {}
         passages[3904][1] = { id = "quest:3904:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9296 } }, prose = L["I brought Milly her crates of grapes from the vineyard the Defias had overrun."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[3905] = {}
         passages[3905][1] = { id = "quest:3905:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 952 } }, prose = L["I delivered Milly’s grape manifest to Brother Neals. The abbey would have grapes for wine after all."] }
         passages[3906] = {}
@@ -2925,11 +2938,6 @@ do
         passages[3907][1] = { id = "quest:3907:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9084 } }, prose = L["I brought Thunderheart the Tablet of Kurniya recovered from Lord Incendius in Blackrock Depths."] }
         passages[3981] = {}
         passages[3981][1] = { id = "quest:3981:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9020 } }, prose = L["I found Commander Gor’shak in the prison beneath Blackrock Mountain."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[3982] = {}
         passages[3982][1] = { id = "quest:3982:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9020 } }, prose = L["I helped hold off the guards at Gor’shak’s cell. He’d let the Dark Irons take him so he could find out what was happening inside Blackrock."] }
         passages[3982][2] = { id = "quest:3982:completion", variant = "reviewed-instance", promote = true, required = { { fact = "hand_in_instance", value = 230, recipient = 9020 } }, prose = L["I helped hold off the guards at Gor’shak’s cell. He’d let the Dark Irons take him so he could find out what was happening inside Blackrock."] }
@@ -3050,6 +3058,11 @@ do
         passages[4701][1] = { id = "quest:4701:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9562 } }, prose = L["I brought Helendis Riverhorn word that Halycon, the source of the Blackrock worg menace, had fallen."] }
         passages[4722] = {}
         passages[4722][1] = { id = "quest:4722:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10219 } }, prose = L["I brought Gwennyth remains from the beached turtle that the murlocs had picked over."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[4723] = {}
         passages[4723][1] = { id = "quest:4723:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10219 } }, prose = L["I gave Gwennyth bones from the giant thresher on the Mist’s Edge. It was bigger than the threshers usually seen in Darkshore."] }
         passages[4724] = {}
@@ -3058,11 +3071,6 @@ do
         passages[4725][1] = { id = "quest:4725:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10219 } }, prose = L["I brought Gwennyth a marked box from the carriage on the turtle’s shell. She recognised the markings as naga."] }
         passages[4726] = {}
         passages[4726][1] = { id = "quest:4726:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10267 } }, prose = L["I brought Tinkee Steamboil the broodling essence and returned her sampling device."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[4727] = {}
         passages[4727][1] = { id = "quest:4727:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10219 } }, prose = L["I gave Gwennyth the remains from the northern beach. She was puzzled that the murlocs had stayed away from that turtle."] }
         passages[4728] = {}
@@ -3183,6 +3191,11 @@ do
         passages[5001][1] = { id = "quest:5001:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10257 } }, prose = L["I returned Bijou’s missing belongings to her in Blackrock Spire. She’d promised information about the Blackrock threat in exchange."] }
         passages[5001][2] = { id = "quest:5001:completion", variant = "reviewed-instance", promote = true, required = { { fact = "hand_in_instance", value = 229, recipient = 10257 } }, prose = L["I returned Bijou’s missing belongings to her in Blackrock Spire. She’d promised information about the Blackrock threat in exchange."] }
         passages[5002] = {}
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[5002][1] = { id = "quest:5002:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9560 } }, prose = L["I carried Bijou’s information about the Blackrock orcs to Marshal Maxwell in the Burning Steppes."] }
         passages[5061] = {}
         passages[5061][1] = { id = "quest:5061:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 4217 } }, prose = L["I showed Mathrengyl the sea lion pendant in Darnassus. I’d finished the trials to learn Aquatic Form."] }
@@ -3191,11 +3204,6 @@ do
         passages[5089] = {}
         passages[5089][1] = { id = "quest:5089:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9560 } }, prose = L["I brought Marshal Maxwell General Drakkisath’s written orders from Blackrock Spire."] }
         passages[5102] = {}
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[5102][1] = { id = "quest:5102:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9560 } }, prose = L["I reported to Marshal Maxwell that General Drakkisath had fallen in Blackrock Spire."] }
         passages[5122] = {}
         passages[5122][1] = { id = "quest:5122:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10917 } }, prose = L["I gave Aurius the Medallion of Faith in Stratholme. It would help protect him from the corruption outside the chapel."] }
@@ -3298,6 +3306,8 @@ do
         passages[5464][1] = { id = "quest:5464:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11036 } }, prose = L["I carried the keepsake, now bound to the soul of Ras Frostwhisper, back to Leonid Barthalomew."] }
         passages[5466] = {}
         passages[5466][1] = { id = "quest:5466:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11286 } }, prose = L["The Soulbound Keepsake made Ras Frostwhisper mortal again. I took his human head from Scholomance back to Magistrate Marduke."] }
+        passages[5503] = {}
+        passages[5503][1] = { id = "quest:5503:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11039 } }, prose = L["At Light’s Hope Chapel, Duke Nicholas Zverenhoff gave me the Argent Dawn Commission. Wearing it would let me collect Scourgestones for the Dawn."] }
         passages[5505] = {}
         passages[5505][1] = { id = "quest:5505:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11056 } }, prose = L["I collected the Skeleton Key from Alchemist Arbington at Chillwind Camp. I could open Scholomance’s door now."] }
         passages[5508] = {}
@@ -3314,6 +3324,11 @@ do
         passages[5518][1] = { id = "quest:5518:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 14338 } }, prose = L["I took cloth, leather, thread and ogre tannin to Knot Thimblejack in the Gordok wing of Dire Maul. He made me an ogre suit to fool Captain Kromcrush."] }
         passages[5518][2] = { id = "quest:5518:completion", variant = "reviewed-instance", promote = true, required = { { fact = "hand_in_instance", value = 429, recipient = 14338 } }, prose = L["I took cloth, leather, thread and ogre tannin to Knot Thimblejack in the Gordok wing of Dire Maul. He made me an ogre suit to fool Captain Kromcrush."] }
         passages[5526] = {}
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[5526][1] = { id = "quest:5526:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11801 } }, prose = L["I brought Rabine Saturna a shard of the Felvine, sealed inside the Reliquary of Purity. The fruit that grew near Alzzin in Dire Maul had been changed by his corruption."] }
         passages[5527] = {}
         passages[5527][1] = { id = "quest:5527:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11801 } }, prose = L["I found the Reliquary of Purity in the ruins of Southwind Village and carried it back to Rabine Saturna in Nighthaven. He needed a vessel that could hold something corrupting."] }
@@ -3324,11 +3339,6 @@ do
         passages[5533] = {}
         passages[5533][1] = { id = "quest:5533:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11056 } }, prose = L["I sought Alchemist Arbington at Chillwind Point to learn what it would take to open Scholomance."] }
         passages[5537] = {}
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[5537][1] = { id = "quest:5537:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11056 } }, prose = L["I brought Arbington the skeletal fragments he needed to make a key to Scholomance."] }
         passages[5538] = {}
         passages[5538][1] = { id = "quest:5538:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5411 } }, prose = L["I carried the imbued fragments to Krinkle Goodsteel in Gadgetzan and paid him to make a mould for the key."] }
@@ -3447,6 +3457,11 @@ do
         passages[5892] = {}
         passages[5892][1] = { id = "quest:5892:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 12096 } }, prose = L["I brought Irondeep’s supplies up to Dun Baldar. The Stormpike Quartermaster had been waiting for a load from the mine."] }
         passages[5892][2] = { id = "quest:5892:completion", variant = "reviewed-instance", promote = true, required = { { fact = "hand_in_instance", value = 30, recipient = 12096 } }, prose = L["I brought Irondeep’s supplies up to Dun Baldar. The Stormpike Quartermaster had been waiting for a load from the mine."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[5893] = {}
         passages[5893][1] = { id = "quest:5893:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 12097 } }, prose = L["I took a load from Coldtooth Mine to the Frostwolf Quartermaster at the Keep."] }
         passages[5893][2] = { id = "quest:5893:completion", variant = "reviewed-instance", promote = true, required = { { fact = "hand_in_instance", value = 30, recipient = 12097 } }, prose = L["I took a load from Coldtooth Mine to the Frostwolf Quartermaster at the Keep."] }
@@ -3457,11 +3472,6 @@ do
         passages[5923] = {}
         passages[5923][1] = { id = "quest:5923:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 4217 } }, prose = L["I answered Mathrengyl Bearwalker’s call in the Cenarion Enclave. The Arch Druid’s assistant wanted to take the next part of my training himself."] }
         passages[5924] = {}
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[5924][1] = { id = "quest:5924:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 4217 } }, prose = L["I found Mathrengyl Bearwalker upstairs in Fandral’s tree. He’d called me to Darnassus to guide the next part of my training as a druid."] }
         passages[5925] = {}
         passages[5925][1] = { id = "quest:5925:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 4217 } }, prose = L["I answered Mathrengyl Bearwalker’s summons at the Cenarion Enclave in Darnassus. He was to take on my druid training himself."] }
@@ -3580,6 +3590,11 @@ do
         passages[6402] = {}
         passages[6402][1] = { id = "quest:6402:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 12580 } }, prose = L["I met Windsor at Stormwind’s gates after contacting Squire Rowe."] }
         passages[6403] = {}
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[6403][1] = { id = "quest:6403:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 1748 } }, prose = L["I escorted Windsor through Stormwind and reported to Bolvar."] }
         passages[6501] = {}
         passages[6501][1] = { id = "quest:6501:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10929 } }, prose = L["I brought the fragment of the Dragon’s Eye to Haleh, who could restore its power."] }
@@ -3590,11 +3605,6 @@ do
         passages[6562] = {}
         passages[6562][1] = { id = "quest:6562:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 12736 } }, prose = L["I found Je’neu at the Zoram’gar Outpost. I’d been told he needed help there, on the coast of Ashenvale."] }
         passages[6563] = {}
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[6563][1] = { id = "quest:6563:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 12736 } }, prose = L["I brought Je’neu the sapphires from the tunnels of Blackfathom Deeps. The naga had been gathering them, too, and he wanted to know what they meant to do with their power."] }
         passages[6564] = {}
         passages[6564][1] = { id = "quest:6564:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 12736 } }, prose = L["I handed Je’neu the damp note. Its author wanted the priestesses to gather crystals for the aquamancers and use that power to appease Aku’Mai."] }
@@ -3713,6 +3723,11 @@ do
         passages[7141] = {}
         passages[7141][1] = { id = "quest:7141:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13816 } }, prose = L["I brought Prospector Stonehewer word that Drek’thar had fallen in Alterac Valley. The Frostwolf were standing in the way of the Explorers’ League’s search there."] }
         passages[7142] = {}
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[7142][1] = { id = "quest:7142:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13817 } }, prose = L["I returned to Voggah Deathgrip with word that Vanndar Stormpike had fallen in Alterac Valley."] }
         passages[7161] = {}
         passages[7161][1] = { id = "quest:7161:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13840 } }, prose = L["I found the Frostwolf banner in Wildpaw Cavern and carried it back to Warmaster Laggrond."] }
@@ -3723,11 +3738,6 @@ do
         passages[7223] = {}
         passages[7223][1] = { id = "quest:7223:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13257 } }, prose = L["I brought Murgot Deepforge scraps of armour from the fighting in Alterac Valley. He needed them to equip the troops at Dun Baldar."] }
         passages[7224] = {}
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[7224][1] = { id = "quest:7224:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13176 } }, prose = L["I carried battlefield armour scraps to Smith Regzar in Frostwolf Village so he could turn them into armour for our troops."] }
         passages[7241] = {}
         passages[7241][1] = { id = "quest:7241:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13840 } }, prose = L["I reported to Warmaster Laggrond outside the Alterac Valley tunnel to offer my help to Frostwolf."] }
@@ -3838,11 +3848,19 @@ do
         passages[7647][2] = { id = "quest:7647:completion", variant = "reviewed-instance", promote = true, required = { { fact = "hand_in_instance", value = 289, recipient = 14568 } }, prose = L["I returned the charger’s redeemed soul and set the blessed barding on its back in Scholomance. The spirit was free of Darkreaver and I could call it as my steed."] }
         passages[7648] = {}
         passages[7648][1] = { id = "quest:7648:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 928 } }, prose = L["I brought Grimand’s finished barding to Lord Grayson for inspection. He held on to it while he arranged for it to be blessed."] }
+        passages[7650] = {}
+        passages[7650][1] = { id = "quest:7650:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 14368 } }, prose = L["I returned the second volume of Enchanted Thorium Platemail to Lorekeeper Lydros in Dire Maul. He gave me the plans for the leggings."] }
+        passages[7650][2] = { id = "quest:7650:completion", variant = "reviewed-instance", promote = true, required = { { fact = "hand_in_instance", value = 429, recipient = 14368 } }, prose = L["I returned the second volume of Enchanted Thorium Platemail to Lorekeeper Lydros in Dire Maul. He gave me the plans for the leggings."] }
         passages[7667] = {}
         passages[7667][1] = { id = "quest:7667:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13417 } }, prose = L["I took Sagorne Creststrider an Azerothian Diamond and a Pristine Black Diamond. He needed them to finish a device to pierce the shadows of Scholomance’s Great Ossuary."] }
         passages[7668] = {}
         passages[7668][1] = { id = "quest:7668:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13417 } }, prose = L["I brought Darkreaver’s head to Sagorne in Orgrimmar. He thought the ties that held the spirit realm together could mend now that the death knight was gone."] }
         passages[7669] = {}
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[7669][1] = { id = "quest:7669:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13417 } }, prose = L["I collected a Divination Scryer from Sagorne in Orgrimmar, in case I needed to call forth the spirits in the Great Ossuary again."] }
         passages[7722] = {}
         passages[7722][1] = { id = "quest:7722:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 14624 } }, prose = L["I recovered the stolen plans for fiery flux from the Slag Pit and brought them back to Master Smith Burninate."] }
@@ -3856,11 +3874,6 @@ do
         passages[7883][1] = { id = "quest:7883:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 14833 } }, prose = L["I took the barbaric harnesses to Chronos for Yebb’s show. Yebb was still looking for a gnome big enough to wear one."] }
         passages[7884] = {}
         passages[7884][1] = { id = "quest:7884:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 14833 } }, prose = L["I took the Turtle Scale Leggings to Chronos. The Faire hands needed something watertight for setting up Yebb’s new swamp exhibits."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[7889] = {}
         passages[7889][1] = { id = "quest:7889:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 14832 } }, prose = L["I traded coarse weightstones to Kerri Hicks for a Faire ticket. She wanted the stones for her strength training."] }
         passages[7890] = {}
@@ -3939,6 +3952,8 @@ do
         passages[8257][1] = { id = "quest:8257:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10922 } }, prose = L["I took Morphaz’s blood to Greta Mosshoof in Felwood. It was the last ingredient she needed for the second cure."] }
         passages[8258] = {}
         passages[8258][1] = { id = "quest:8258:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13417 } }, prose = L["I brought Darkreaver’s Head to Sagorne Creststrider. The scryer he’d made had drawn out the death knight’s spirits in the Great Ossuary."] }
+        passages[8271] = {}
+        passages[8271][1] = { id = "quest:8271:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13816 } }, prose = L["Prospector Stonehewer counted me among the Stormpike’s heroes and let me choose a weapon from the spoils of Alterac Valley."] }
         passages[8279] = {}
         passages[8279][1] = { id = "quest:8279:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 15194 } }, prose = L["I brought Hermit Ortell the three chapters of the Twilight Lexicon."] }
         passages[8284] = {}
@@ -3974,6 +3989,11 @@ do
         passages[8318] = {}
         passages[8318][1] = { id = "passage:quest:8318:completion:canonical", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 15306 } }, prose = L["I delivered the Twilight’s coded pages to Bor Wildmane. He wanted to break up the cult’s communications."] }
         passages[8323] = {}
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[8323][1] = { id = "passage:quest:8323:completion:canonical", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 15194 } }, prose = L["I brought Hermit Ortell the encrypted texts he wanted to decipher."] }
         passages[8324] = {}
         passages[8324][1] = { id = "passage:quest:8324:completion:canonical", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 15194 } }, prose = L["I left the Twilight’s coded pages with Ortell. There was still work for him in what the cult had written."] }
@@ -3989,11 +4009,6 @@ do
         passages[8375][1] = { id = "quest:8375:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 15351 } }, prose = L["I handed an Alliance Brigadier General my Alterac Valley Marks of Honor."] }
         passages[8383] = {}
         passages[8383][1] = { id = "quest:8383:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 15351 } }, prose = L["I took my Alterac Valley marks to the Alliance Brigadier General. They were my share of the valley’s fighting."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[8387] = {}
         passages[8387][1] = { id = "quest:8387:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 15350 } }, prose = L["I exchanged a set of Alterac Valley Marks of Honor with a Horde Warbringer."] }
         passages[8410] = {}
@@ -4107,6 +4122,11 @@ do
         passages[79970] = {}
         passages[79970][1] = { id = "quest:79970:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 218160 } }, prose = L["I met Aeonas at the Cathedral of Light in Stormwind, where he was looking for allies."] }
         passages[79974] = {}
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[79974][1] = { id = "quest:79974:completion", variant = "reviewed-hand-in", promote = true, prose = L["I followed the parchment to a carved figurine at Stonewrought Dam."] }
         passages[79975] = {}
         passages[79975][1] = { id = "quest:79975:completion", variant = "reviewed-hand-in", promote = true, prose = L["I found a messenger bag hanging at Thoradin’s Wall."] }
@@ -4122,11 +4142,6 @@ do
         passages[80454][1] = { id = "quest:80454:completion", variant = "reviewed-hand-in", promote = true, prose = L["I put the altered talisman in Caius’s dead drop near Pyrewood Village. It was the bait for the trap."] }
         passages[80455] = {}
         passages[80455][1] = { id = "quest:80455:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6707 } }, prose = L["I went from the dead drop back to Fahrad at Ravenholdt. It was time to tell him the work was done."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[80526] = {}
         passages[80526][1] = { id = "quest:80526:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6707 } }, prose = L["I went to Fahrad to hear his plan for stopping Caius Blackwood from getting any further with the artifacts he had been collecting."] }
         passages[81762] = {}
@@ -4240,6 +4255,11 @@ do
         passages[93791][1] = { id = "quest:93791:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 256507 } }, prose = L["I met Belann Windwood in Valanaar to continue my training."] }
         passages[93797] = {}
         passages[93797][1] = { id = "quest:93797:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 256507 } }, prose = L["I brought Belann the wind-infused bough she’d asked for as part of my training."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[94003] = {}
         passages[94003][1] = { id = "quest:94003:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 252377 } }, prose = L["I brought Seena Skybreaker her family’s shield from the Shrine of Akir, where Zaal Stormshield had held it."] }
         passages[94006] = {}
@@ -4255,11 +4275,6 @@ do
         passages[94374] = {}
         passages[94374][1] = { id = "quest:94374:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5891 } }, prose = L["I met the Minor Manifestation of Earth at the Spirit Stone, where Teo had sent me with Earth Sapta."] }
         passages[94375] = {}
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[94375][1] = { id = "quest:94375:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 257446 } }, prose = L["I returned to Teo in Anvilmar with the rough quartz from the earth spirit."] }
         passages[94427] = {}
         passages[94427][1] = { id = "quest:94427:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 257648 } }, prose = L["Danitha sent me to Tanis Alderwood in the Undercity for my first lesson in divinity."] }
@@ -4373,6 +4388,11 @@ do
         passages[95042][1] = { id = "quest:95042:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 259649 } }, prose = L["I brought Ulric Frostveil a Kor Gem in Ashenvale for the work on the blade."] }
         passages[95111] = {}
         passages[95111][1] = { id = "quest:95111:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3539 } }, prose = L["I asked Ott to forge the blade."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[95125] = {}
         passages[95125][1] = { id = "quest:95125:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3539 } }, prose = L["I watched Ott turn the materials into a blade."] }
         passages[95126] = {}
@@ -4388,11 +4408,6 @@ do
         passages[95805] = {}
         passages[95805][1] = { id = "quest:95805:completion", variant = "reviewed-hand-in", promote = true, prose = L["I brought the smouldering incense to the shrine of An’she and Mu’sha before it burned to ash."] }
         passages[95924] = {}
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[95924][1] = { id = "passage:quest:95924:completion:canonical", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 8256 } }, prose = L["I reported to Thorius that the ravasaurs and Venomridge had been dealt with."] }
         passages[95925] = {}
         passages[95925][1] = { id = "passage:quest:95925:completion:canonical", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 8256 } }, prose = L["I brought Thorius the map with the landmarks marked at Shaper’s Terrace."] }
@@ -4506,6 +4521,11 @@ do
         passages[96661][1] = { id = "quest:96661:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3067 } }, prose = L["At Bloodhoof Village I asked Pyall Silentstride to teach me how to cook and get a campfire going."] }
         passages[96779] = {}
         passages[96779][1] = { id = "quest:96779:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13085 } }, prose = L["I brought Myrokos Silentform word that the Syndicate had lost Lord Tomas at Durnholde Keep."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[96781] = {}
         passages[96781][1] = { id = "quest:96781:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 13085 } }, prose = L["I lifted Barton’s scouting report from his pocket and carried it back to Myrokos at Ravenholdt."] }
         passages[96782] = {}
@@ -4521,11 +4541,6 @@ do
         passages[96821] = {}
         passages[96821][1] = { id = "quest:96821:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3139 } }, prose = L["I brought Gar’Thok word that the ridgeshade spiders on the southern road had been dealt with."] }
         passages[96822] = {}
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[96822][1] = { id = "quest:96822:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 266940 } }, prose = L["I brought Turroc a battleaxe, bow and shield from outside Tiragarde Keep. He wanted to honor the raiders who had fallen there."] }
         passages[96825] = {}
         passages[96825][1] = { id = "quest:96825:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3191 } }, prose = L["I brought Torka the prickly pears he wanted for a sweet treat for the troops."] }
@@ -4639,6 +4654,11 @@ do
         passages[97915][1] = { id = "quest:97915:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 1215 } }, prose = L["I sought Alchemist Mallory in Elwynn Forest to learn how to make a Mana Well for camp."] }
         passages[97916] = {}
         passages[97916][1] = { id = "quest:97916:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 514 } }, prose = L["I visited Smith Argus in Goldshire about making a Sharpening Wheel to keep blades keen at camp."] }
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[97917] = {}
         passages[97917][1] = { id = "quest:97917:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11068 } }, prose = L["I found Betty Quin in Stormwind and asked how to make an Enchanted Lute for camp."] }
         passages[97918] = {}
@@ -4654,11 +4674,6 @@ do
         passages[97923] = {}
         passages[97923][1] = { id = "quest:97923:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5513 } }, prose = L["I went to Gelman Stonehand in Stormwind to learn what a miner could make for camp. His trade could furnish it with a Lodestone."] }
         passages[97924] = {}
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[97924][1] = { id = "quest:97924:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6306 } }, prose = L["I spoke with Helene Peltskinner in Goldshire about using my skinner’s trade to make a camp chair."] }
         passages[97925] = {}
         passages[97925][1] = { id = "quest:97925:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 1103 } }, prose = L["At the Eastvale Logging Camp I asked Eldrin how to sew a Faction Banner for my own camp."] }
@@ -4772,6 +4787,11 @@ do
         passages[98285] = {}
         passages[98285][1] = { id = "quest:98285:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 251684 } }, prose = L["I went to the Strange Hermit in Shadowgale Forest to learn how a bit of machinery could help around camp."] }
         passages[98286] = {}
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[98286][1] = { id = "quest:98286:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 257020 } }, prose = L["I went to Nasalanna Windsinger in Shen’dar Village to learn what I could make for camp with enchanting."] }
         passages[98325] = {}
         passages[98325][1] = { id = "quest:98325:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 9077 } }, prose = L["I reported to Warlord Goretooth to serve with the Kargath Expeditionary Force."] }
@@ -4787,11 +4807,6 @@ do
         passages[98392][1] = { id = "quest:98392:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3519 } }, prose = L["I gave Arynia the three amulets from the leaders of the harpies. She wanted to see if they bore the same taint she’d found in the Bloodfeather belts."] }
         passages[98393] = {}
         passages[98393][1] = { id = "quest:98393:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11802 } }, prose = L["I answered Dendrite Starblaze’s summons in Nighthaven. The Great Cat Spirit was next in my druid training."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[98394] = {}
         passages[98394][1] = { id = "quest:98394:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 11957 } }, prose = L["I found the Great Cat Spirit on a hill in southern Moonglade and heard what it had to teach me about the cat."] }
         passages[98396] = {}
@@ -4880,8 +4895,12 @@ do
         passages[98907][1] = { id = "quest:98907:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 275276 } }, prose = L["At the Merchant Coast, I brought Nizook Boof word of the Darkspear Islands victory."] }
         passages[98908] = {}
         passages[98908][1] = { id = "quest:98908:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 275276 } }, prose = L["At the Merchant Coast, I brought Nizook Boof word of the Darkspear Islands victory."] }
+        passages[98910] = {}
+        passages[98910][1] = { id = "quest:98910:completion", variant = "reviewed-fixed-reward", promote = true, prose = L["The Darkspear Raiders counted me among their friends by the time I claimed their basic care package."] }
         passages[98911] = {}
         passages[98911][1] = { id = "quest:98911:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 263570 } }, prose = L["I picked up a Darkspear Standard Care Package from Creeg Bothunk."] }
+        passages[98912] = {}
+        passages[98912][1] = { id = "quest:98912:completion", variant = "reviewed-fixed-reward", promote = true, prose = L["I claimed an advanced care package from the Darkspear Raiders. By then they counted me among their friends."] }
         passages[98919] = {}
         passages[98919][1] = { id = "quest:98919:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 275276 } }, prose = L["I told Nizook Boof at the Merchant Coast about the Darkspear Islands victory, won while our side held three bases at once."] }
         passages[99046] = {}
@@ -4901,6 +4920,11 @@ do
         passages[99053] = {}
         passages[99053][1] = { id = "quest:99053:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2081 } }, prose = L["I told Kyra that Lynessa had made it out of the Barrow Den. The Oracle Tree’s messenger had found furbolgs where she expected to find sleeping druids."] }
         passages[99073] = {}
+    end
+    loadBatch()
+end
+do
+    local function loadBatch()
         passages[99073][1] = { id = "quest:99073:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 275683 } }, prose = L["I brought Byancie’s salve to Eralya on the road to the Oracle Tree. Byancie had hoped it would ease her suffering, even if it couldn’t cure the rot."] }
         passages[99079] = {}
         passages[99079][1] = { id = "quest:99079:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 275789 } }, prose = L["I found Longwalker Malah near Mulgore’s eastern border. She’d been scouting there for Baine and hadn’t returned when she was expected."] }
@@ -4920,11 +4944,6 @@ do
         passages[99187][1] = { id = "quest:99187:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 276110 } }, prose = L["I brought the Reliquary of Tyr from Blackmaw Hold back to the Knight of Mourning in Tirisfal Glades. It was the relic he had sworn to return."] }
         passages[99196] = {}
         passages[99196][1] = { id = "quest:99196:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 276171 } }, prose = L["I brought Oura Stormspinner wool cloth at Camp Gev’rek. The Windshapers were taking donations there."] }
-    end
-    loadBatch()
-end
-do
-    local function loadBatch()
         passages[99197] = {}
         passages[99197][1] = { id = "quest:99197:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 276171 } }, prose = L["I brought silk to Oura Stormspinner for the Windshapers’ cloth supplies."] }
         passages[99198] = {}

@@ -136,6 +136,29 @@ local chains = {
     { name = "Daio’s crystal prison", map = 1419, steps = {
         { 7583, "Suppression", 14463, "Daio the Decrepit", "the Doomguard Commander sealed in the crystal prison" },
     } },
+    { name = "The Darkspear’s basic supplies", map = 1413, steps = {
+        { 98906, "The Battle for Darkspear Islands!", 275276, "Nizook Boof", "I brought Nizook Boof word of the Darkspear Islands victory" },
+        { 98910, "Darkspear's Basic Care Package", nil, nil, "I claimed their basic care package" },
+    } },
+    { name = "Lydros’s books in Dire Maul", map = 1444, steps = {
+        { 7484, "Libram of Focus", 14368, "Lorekeeper Lydros", "I brought Lorekeeper Lydros the Libram of Focus", 429 },
+        { 7650, "Enchanted Thorium Platemail: Volume II", nil, nil, "the second volume of Enchanted Thorium Platemail", 429 },
+    } },
+    { name = "The Dawn’s commission at Light’s Hope", map = 1423, steps = {
+        { 5503, "Argent Dawn Commission", 11039, "Duke Nicholas Zverenhoff", "Duke Nicholas Zverenhoff gave me the Argent Dawn Commission" },
+        { 5508, "Corruptor’s Scourgestones", 11039, "Duke Nicholas Zverenhoff", "the insignia of one Scourge leader was worth a valor token" },
+    } },
+    { name = "The Stormpike’s recovered weapons", map = 1416, steps = {
+        { 7141, "The Battle of Alterac", 13816, "Prospector Stonehewer", "I brought Prospector Stonehewer word that Drek’thar had fallen" },
+        { 8271, "Hero of the Stormpike", 13816, "Prospector Stonehewer", "let me choose a weapon from the spoils of Alterac Valley" },
+    } },
+    { name = "Duthorian’s gift", map = 1453, steps = {
+        { 1661, "The Tome of Nobility", 6171, "Duthorian Rall", "Duthorian Rall taught me to summon a warhorse" },
+    } },
+    { name = "The Darkspear’s advanced supplies", map = 1413, steps = {
+        { 98894, "Conflict at Darkspear Islands", 15350, "Horde Warbringer", "I left my Darkspear Islands Marks of Honor with a Horde Warbringer" },
+        { 98912, "Darkspear's Advanced Care Package", nil, nil, "I claimed an advanced care package from the Darkspear Raiders" },
+    } },
     { name = "The dormant flame", map = 1432, steps = {
         { 94449, "Call of Fire", 257597, "Bruegs Kindleborn", "I found Bruegs Kindleborn in Dun Morogh" },
         { 94465, "Call of Fire", 257808, "Braldir Ashmantle", "I brought the Torch of the Dormant Flame to Braldir Ashmantle" },
@@ -361,6 +384,16 @@ for _, observed in ipairs({ { "71140", milly[3] }, { "71139", 197 } }) do
     Check(not output:find(milly[5], 1, true) and output:find(milly[2], 1, true),
         "a build or recipient mismatch uses the recorded quest without the tailored passage")
 end
+
+T.Section("the care package reward window cannot write a hand-in")
+local previewAt = Start(1413)
+current, mock.now = { 98910, "Darkspear's Basic Care Package" }, previewAt + 40
+mock.SetUnit("questnpc", nil)
+local questRecordCount = #journey.questEpisodes
+mock.fire("QUEST_COMPLETE")
+Eq(#journey.questEpisodes, questRecordCount, "a reward preview adds no recorded hand-in")
+Check(not Copy(previewAt):find("I claimed their basic care package", 1, true),
+    "the diary waits for the server’s successful hand-in event")
 
 T.Section("another recipient cannot stand in for Impsy")
 local wrongRecipientAt = Start(1448)
