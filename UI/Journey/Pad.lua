@@ -701,6 +701,23 @@ local function ArchiveDateFocus(f, archive)
     if not f:EnterGroup("archiveDates") then f:EnterGroup("archiveControls") end
 end
 
+local function AddReadingTab(f, page, group, key, tab)
+    if not tab:IsShown() then return end
+    f:Add(group, { key = key, frame = tab, words = tab.label, prompt = PROMPT.open, data = { reading = true },
+        press = function()
+            local wasArchive = YourDiary.ArchiveOpen(page)
+            tab:Click("LeftButton")
+            if not wasArchive and YourDiary.ArchiveOpen(page) then
+                local origin = page.readHistory.readerPosition
+                if origin then origin.focusKey, origin.focusGroup = key, group end
+                ArchiveDateFocus(f, page.archive)
+            elseif wasArchive and not YourDiary.ArchiveOpen(page) then
+                if page.routeMap and f:Focus("route-map", "left") then return end
+                if not f:Focus("rubric", "left") then f:EnterGroup("left") end
+            end
+        end })
+end
+
 local function BuildArchive(f, page)
     local archive = page.archive
     local dayList = archive.list and archive.list:IsShown()
@@ -710,7 +727,8 @@ local function BuildArchive(f, page)
             return #model.groups.archiveDates.items > 0 and "archiveDates" or other
         end
     end
-    f:Group("archiveLeft", { mode = "list", right = "archiveControls", reveal = RevealArchiveRow })
+    f:Group("archiveTabs", { mode = "list", right = "archiveLeft" })
+    f:Group("archiveLeft", { mode = "list", left = "archiveTabs", right = "archiveControls", reveal = RevealArchiveRow })
     f:Group("archiveControls", { mode = "spatial", left = "archiveLeft", down = DatesOr(tools), right = tools })
     f:Group("archiveDates", { mode = dayList and "list" or "spatial", left = "archiveLeft",
         up = "archiveControls", right = tools, down = tools, reveal = RevealArchiveRow })
@@ -747,6 +765,10 @@ local function BuildArchive(f, page)
     Add("archiveLeft", "archive-back", archive.back)
     Add("archiveLeft", "archive-continue", archive.continue, true)
     AddRows("archiveLeft", archive.chapters, true)
+    if page.daily then AddReadingTab(f, page, "archiveTabs", "reading-current", page.orderCurrent) end
+    AddReadingTab(f, page, "archiveTabs", "reading-order", page.order)
+    if not page.daily then AddReadingTab(f, page, "archiveTabs", "reading-current", page.orderCurrent) end
+    AddReadingTab(f, page, "archiveTabs", "route-map", page.routeLink)
     Add("archiveFooter", "archive-tools", archive.tools)
     for _, mode in ipairs({ "month", "list", "year" }) do
         Add("archiveControls", "archive-mode:" .. mode, archive.modeButtons[mode])
@@ -877,14 +899,10 @@ function scope.build(f)
                 if not f:Current() then f:Focus("rubric", "left") end
             end })
     end
-    local function AddReadingTab(key, tab)
-        if not tab:IsShown() then return end
-        f:Add("left", { key = key, frame = tab, words = tab.label, prompt = PROMPT.open,
-            data = { reading = true } })
-    end
-    if route and page.daily then AddReadingTab("reading-current", page.orderCurrent) end
-    AddReadingTab("reading-order", page.order)
-    if route and not page.daily then AddReadingTab("reading-current", page.orderCurrent) end
+    AddReadingTab(f, page, "left", "reading-date", page.dateTab)
+    if route and page.daily then AddReadingTab(f, page, "left", "reading-current", page.orderCurrent) end
+    AddReadingTab(f, page, "left", "reading-order", page.order)
+    if route and not page.daily then AddReadingTab(f, page, "left", "reading-current", page.orderCurrent) end
     if page.order:IsShown() and not f.remembered.left then f:Remember("left", "rubric") end
     if page.routeLink:IsShown() then
         f:Add("left", { key = "route-map", frame = page.routeLink, words = page.routeLink.label,
@@ -1107,7 +1125,7 @@ function scope.back()
         if managing and page.readHistory and page.readHistory.manage == managing then return true end
         if managing and f:Focus("memory:manage-page", "left") then return true end
         if YourDiary.ArchiveOpen(page) then f:Focus("archive-tools", "archiveFooter")
-        else f:Focus("day-history", "left") end
+        elseif not (archive and f:Current() and f:Current().group == "left") then f:Focus("day-history", "left") end
         return true
     end
     if page.routeMap then
@@ -1223,7 +1241,7 @@ local function Level(delta, key)
         local at = f and f:Current()
         -- From the page furniture, right crosses the spread. From the
         -- prose, the same directions still turn chapters and levels.
-        if at and delta > 0 and (at.key == "day-history" or at.key == "reading-order" or at.key == "route-map") then
+        if at and delta > 0 and (at.key == "day-history" or at.key == "reading-date" or at.key == "reading-order" or at.key == "route-map") then
             local facing = page.mode == "plates" and "page" or page.mode == "matches" and "match" or page.mode
             f:EnterGroup(facing)
             return true

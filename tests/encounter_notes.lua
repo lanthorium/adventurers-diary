@@ -240,9 +240,9 @@ local bookmarkedDay = Diary.OutingAt(anotherDay + 60)
 Check(bookmarkedDay and bookmarkedDay.day ~= ns.DayStart(laterDeath.t), "the bookmark targets another existing date")
 local book = ns.DayReading().books[ns.diaryShared and "shared" or "separate"]
 book.day = bookmarkedDay.day
-Eq(page.order:GetText(), "Date", "the Date edge tab is available on the level reader")
+Eq(page.order:GetText(), "Chapter", "the Chapter edge tab is available on the level reader")
 page.order:Click()
-Check(page.daily, "the Date edge tab returns to the dated reader")
+Check(page.daily, "the Chapter edge tab returns to the chronological reader")
 Eq(page.recap.entries[page.open].day, ns.DayStart(laterDeath.t), "an unrelated bookmark cannot win over the chosen encounter")
 local returnedAction = NoteAction(laterRef)
 Check(returnedAction and returnedAction.action, "the dated page still exposes the same encounter's note")

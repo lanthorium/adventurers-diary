@@ -61,16 +61,23 @@ local function Top(frame)
 end
 local book = ns.UI.Journal.BOOK
 local function CheckHeader(wide)
-    local entries, dateLink, level, map = page.dayHistory, page.order, page.orderCurrent, page.routeLink
-    for _, button in ipairs({entries, dateLink, level, map}) do
+    local entries, dateLink, chapter, level, map = page.dayHistory, page.dateTab, page.order, page.orderCurrent, page.routeLink
+    for _, button in ipairs({entries, dateLink, chapter, level, map}) do
         Check(button:IsShown(), "all reader controls are visible")
+    end
+    local icons = {}
+    for _, tab in ipairs({ dateLink, chapter, level, map }) do
+        local texture = tab.icon:GetTexture()
+        Check(texture and not icons[texture], "each diary tab has its own icon")
+        icons[texture] = true
     end
     local dateX, dateY = Anchor(dateLink)
     local levelX, levelY = Anchor(level)
     Check(dateX >= -16 and levelX >= -16 and dateX < 0 and levelX < 0, "both tabs begin on the exposed cover")
     Check(dateX + dateLink:GetWidth() >= 0 and levelX + level:GetWidth() <= book.LEFT_X,
         "the tabs join the leaf and leave rubric marks and scroll hit areas clear")
-    Check(dateY + dateLink:GetHeight() < levelY, "Date sits above Level with separate hit areas")
+    Check(dateY + dateLink:GetHeight() < Top(chapter) and Top(chapter) + chapter:GetHeight() < levelY,
+        "Date and Chapter sit above Level with separate hit areas")
     local entriesX, _, entriesPoint = Anchor(entries)
     local mapX, mapY, mapPoint = Anchor(map)
     Check(entriesPoint == "TOPRIGHT" and entriesX <= book.LEFT_X + book.LEFT_W, "Entries is on the left leaf")
@@ -87,6 +94,7 @@ local function CheckHeader(wide)
     Check(left >= 42 and left + page.entries:GetWidth() <= 348, "the story list clears the trim and binding")
     Eq(entries:GetText(), "Entries", "the archive is named plainly")
     Eq(dateLink:GetText(), "Date", "Date keeps its place on the index")
+    Eq(chapter:GetText(), "Chapter", "the chapter reader label fits its own thumb tab")
     Eq(level:GetText(), "Level", "Level keeps its place on the index")
     Eq(map:GetText(), "Map", "the short tab label fits beside Date and Level")
     Check(not map.current, "the map action is distinct from the selected reading mode")
@@ -122,7 +130,7 @@ do
     page.name.GetStringHeight = function() return 56 end
     ns.UI.RefreshJourneyPage(false)
     Check(Top(page.entries) >= Top(page.name) + 56 + 6, "the story clears the wrapped name")
-    Eq(Top(page.routeLink), Diary.THUMB_TABS.top + 2 * (Diary.THUMB_TABS.height + Diary.THUMB_TABS.gap),
+    Eq(Top(page.routeLink), Diary.THUMB_TABS.top + 3 * (Diary.THUMB_TABS.height + Diary.THUMB_TABS.gap),
         "the map bookmark stays in its slot when the heading grows")
     Check(page.entries:GetHeight() + Top(page.entries) <= book.BOOK_H - Diary.HEAD.bottom,
         "the resized list keeps its footer clearance")
@@ -207,10 +215,11 @@ end
 
 Section("named turns cross dates while the story and chapter contents follow the reader")
 page.order:Click()
-Check(page.daily, "the Date tab opens the chapter reader")
-Eq(page.orderCurrent:GetText(), "Date", "Date remains visible as the selected mode")
+Check(page.daily, "the Chapter tab opens the chronological reader")
+Eq(page.orderCurrent:GetText(), "Chapter", "Chapter remains visible as the selected mode")
 Eq(page.order:GetText(), "Level", "Level stays discoverable as the other mode")
-Check(Top(page.orderCurrent) < Top(page.order), "Date and Level keep their places after switching")
+Check(Top(page.dateTab) < Top(page.orderCurrent) and Top(page.orderCurrent) < Top(page.order),
+    "Date, Chapter and Level keep their places after switching")
 Eq(Day().day, ns.DayStart(day), "switching follows the open sitting instead of the related date visited earlier")
 Check(Diary.OpenOutingAt(otherDay), "open the date with a single outing")
 Eq(page.piece, 1, "a single outing opens directly")
@@ -400,7 +409,8 @@ Check(page.archive.list.data[2].current, "the date list marks the selected date"
 Eq(page.archive.details.preferred, 2, "the archive shows the chapter where reading left off")
 Check(page.archive.details.chapters[1].title:find("Red Rocks", 1, true), "the chapter index names a recorded place")
 ns.UI.RefreshJourneyPage(false)
-Check(not page.order:IsShown(), "an unchanged refresh leaves the reading order hidden in History")
+Check(page.dateTab.current and page.order:IsShown() and page.orderCurrent:IsShown(),
+    "an unchanged refresh keeps Date selected and the reading tabs available")
 Check(SelectArchiveDay(latestKey), "the newest date is selectable")
 page.archive.continue:Click()
 Check(not Find("chapter-contents"), "a new date starts with its own contents")
@@ -416,15 +426,17 @@ Eq("day:" .. Day().day, earlierKey, "the saved day is used when the book opens a
 
 Section("the Day map shows every route on the date while preserving the chapter")
 Eq(page.routeLink:GetText(), "Map", "the map is available from the unmapped chapter")
-local _, dateSlot = Anchor(page.orderCurrent)
+local _, dateSlot = Anchor(page.dateTab)
+local _, chapterSlot = Anchor(page.orderCurrent)
 local _, levelSlot = Anchor(page.order)
 local _, mapSlot = Anchor(page.routeLink)
 local readerOffset = page.entries.offset
 page.routeLink:Click()
-for _, tab in ipairs({ page.orderCurrent, page.order, page.routeLink }) do
-    Check(tab:IsShown(), "the map keeps all three diary bookmarks visible")
+for _, tab in ipairs({ page.dateTab, page.orderCurrent, page.order, page.routeLink }) do
+    Check(tab:IsShown(), "the map keeps all four diary bookmarks visible")
 end
-Eq(select(2, Anchor(page.orderCurrent)), dateSlot, "Date stays in the same slot")
+Eq(select(2, Anchor(page.dateTab)), dateSlot, "Date stays in the same slot")
+Eq(select(2, Anchor(page.orderCurrent)), chapterSlot, "Chapter stays in the same slot")
 Eq(select(2, Anchor(page.order)), levelSlot, "Level stays in the same slot")
 Eq(select(2, Anchor(page.routeLink)), mapSlot, "Map stays in the same slot")
 Check(page.routeLink.current and page.routeLink.selection:IsShown(), "Map is marked as selected")
@@ -447,9 +459,9 @@ Check(unmappedRow.current and unmappedRow.text:find("No route recorded", 1, true
     "the gap does not give the initiating chapter invented coordinates")
 Check(not page.routeScope:IsShown(), "only supported chapter scopes can be selected")
 page.orderCurrent:Click()
-Check(page.daily and not page.routeMap, "Date resumes reading directly from the map")
-Eq(page.piece, 2, "Date preserves the chapter")
-Eq(page.entries.offset, readerOffset, "Date restores the reader's scroll position")
+Check(page.daily and not page.routeMap, "Chapter resumes reading directly from the map")
+Eq(page.piece, 2, "Chapter preserves the chapter")
+Eq(page.entries.offset, readerOffset, "Chapter restores the reader's scroll position")
 page.routeLink:Click()
 page.routeLink:Click()
 Check(not page.routeMap and page.orderCurrent.current, "the selected Map bookmark returns to the reader")
@@ -505,30 +517,34 @@ local function Press(key)
 end
 Check(focus:Focus("day-history", "left"), "Entries is controller-reachable")
 Press("PADDDOWN")
+Eq(focus:Current().key, "reading-date", "the controller can reach the Date tab")
+Press("PADDDOWN")
 Eq(focus:Current().key, "reading-order", "the controller moves next to the other reading mode")
 Press("PADDDOWN")
 Eq(focus:Current().key, "route-map", "down from the reading bookmark reaches Map")
 Eq(focus:Current().group, "left", "Map belongs to the left bookmarks")
 Eq(Pad.Scope("yourdiary").legend()[1][2], "Open map", "the controller advertises opening the map")
-Check(focus:Focus("day-history", "left"), "Entries stays available")
+Check(focus:Focus("reading-date", "left"), "Date stays available")
 Press("PAD1")
 Eq(focus:Current().key, latestKey, "opening history focuses the current date")
 Press("PAD2")
-Eq(focus:Current().key, "day-history", "Back restores the History link")
+Eq(focus:Current().key, "reading-date", "Back restores the Date tab")
 Press("PADDLEFT")
 Eq(page.piece, 4, "D-pad left turns to the preceding chapter")
 Check(focus:Focus("route-map", "left"), "the chapter's Day map is controller-reachable")
 Press("PAD1")
 Check(page.routeMap, "A opens the Day map")
-Check(focus:Focus("reading-current", "left"), "Date stays controller-reachable on the map")
+Check(focus:Focus("reading-date", "left"), "Date stays controller-reachable on the map")
 Press("PADDDOWN")
-Eq(focus:Current().key, "reading-order", "down from Date reaches Level on the map")
+Eq(focus:Current().key, "reading-current", "down from Date reaches Chapter on the map")
+Press("PADDDOWN")
+Eq(focus:Current().key, "reading-order", "down from Chapter reaches Level on the map")
 Press("PADDDOWN")
 Eq(focus:Current().frame, page.routeLink, "down from Level reaches the visible Map bookmark")
 Press("PADDUP")
 Press("PADDUP")
 Press("PAD1")
-Check(page.daily and not page.routeMap, "the Date bookmark resumes the chapter with the controller")
+Check(page.daily and not page.routeMap, "the Chapter bookmark resumes the chapter with the controller")
 Eq(page.piece, 4, "the controller bookmark preserves the chapter")
 Check(focus:Focus("route-map", "left"), "Map is still reachable from the chapter")
 Press("PAD1")
@@ -550,7 +566,7 @@ Press("PAD1")
 Check(not page.daily and not page.routeMap, "the Level bookmark opens level reading from the map")
 page.routeLink:Click()
 page.order:Click()
-Check(page.daily and not page.routeMap, "Date switches from the level map to date reading")
+Check(page.daily and not page.routeMap, "Chapter switches from the level map to chronological reading")
 
 Section("an overnight account opens from either date with maps limited to the chosen passage")
 mock.pad.ui = false

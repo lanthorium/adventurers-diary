@@ -347,7 +347,7 @@ local function RestoreReading(page, position)
 end
 
 local READ_FOCUS = {
-    rubric = true, ["day-history"] = true, ["reading-order"] = true, ["chapter-contents"] = true,
+    rubric = true, ["day-history"] = true, ["reading-date"] = true, ["reading-order"] = true, ["chapter-contents"] = true,
     ["next-chapter"] = true, ["previous-chapter"] = true, ["route-map"] = true, ["chapter-route"] = true,
     ["outing-details"] = true,
 }
@@ -497,8 +497,12 @@ local function ThumbTab(parent, onClick, hint)
     tab.textPadding = THUMB_TABS.padding
     tab:SetHeight(THUMB_TABS.height)
     tab.label:ClearAllPoints()
-    tab.label:SetPoint("CENTER")
+    tab.label:SetPoint("CENTER", 0, -10)
     tab.label:SetJustifyH("CENTER")
+
+    tab.icon = tab:CreateTexture(nil, "ARTWORK")
+    tab.icon:SetSize(23, 23)
+    tab.icon:SetPoint("CENTER", 0, 9)
 
     local stock = tab:CreateTexture(nil, "BACKGROUND")
     stock:SetAllPoints()
@@ -532,20 +536,35 @@ local function ThumbTab(parent, onClick, hint)
     return tab
 end
 
-local function PlaceThumbTab(page, tab, label, slot, selected, actionable)
+local function PlaceThumbTab(page, tab, label, art, slot, selected, actionable)
     tab:SetSelected(selected, actionable)
+    tab.icon:SetTexture(art)
     local width = THUMB_TABS.width - (selected and 0 or THUMB_TABS.overlap)
     FitLink(tab, label, width, FONT.strong)
     if tab.shortened then
         FitLink(tab, label, width, Style.FontVariant(FONT.strong, 12))
     end
     if tab.shortened then
-        FitLink(tab, label, width, Style.FontVariant(FONT.strong, 11))
+        FitLink(tab, label, width, Style.FontVariant(FONT.reading, 11))
     end
     tab:SetWidth(width)
     tab:ClearAllPoints()
     local top = THUMB_TABS.top + slot * (THUMB_TABS.height + THUMB_TABS.gap)
     tab:SetPoint("TOPLEFT", page.parent, "TOPLEFT", THUMB_TABS.left, -top)
+end
+
+local function PlaceReadingTabs(page, show, reading, route, archive)
+    local alternate = show and (#LevelIndex(page).entries > 0 or not page.daily)
+    for _, tab in ipairs({ page.dateTab, page.orderCurrent, page.routeLink }) do tab:SetShown(show) end
+    page.order:SetShown(alternate)
+    if not show then return end
+    local art = Style.JOURNAL_ART
+    PlaceThumbTab(page, page.dateTab, L["Date"], art.dateTab, 0, archive, not archive)
+    local chapter = page.daily and page.orderCurrent or page.order
+    local level = page.daily and page.order or page.orderCurrent
+    PlaceThumbTab(page, chapter, L["Chapter"], art.chapterTab, 1, reading and page.daily, chapter == page.order or not reading)
+    PlaceThumbTab(page, level, L["Level"], art.levelTab, 2, reading and not page.daily, level == page.order or not reading)
+    PlaceThumbTab(page, page.routeLink, L["Map"], art.mapTab, 3, route ~= nil, true)
 end
 
 local function LayoutHeader(page)
@@ -583,26 +602,17 @@ local function SyncReadingControls(page, items)
 
     local reading = e ~= nil and not history and not route
     local showTabs = reading or route ~= nil
-    local showOrder = showTabs and #LevelIndex(page).entries > 0
     local back = daily and L["Back to chapter"] or L["Back to the diary"]
     local historyLabel = history and (history.manage and L["Entries"] or back) or L["Entries"]
 
     FitLink(page.dayHistory, historyLabel, reading and ENTRIES_WIDTH or TURN_WIDTH, FONT.strong)
     page.dayHistory:SetShown(reading or history ~= nil)
-    page.routeLink:SetShown(showTabs)
     page.routeBack:SetShown(route ~= nil)
-    page.order:SetShown(showOrder)
-    page.orderCurrent:SetShown(showTabs)
     page.historySearch:SetShown(daily and history ~= nil and not history.manage)
     page.routeScope:SetShown(route ~= nil and route.canScope == true)
     page.rule:SetShown(not (reading or history or route))
     page.right:SetShown(not history)
-    if showTabs then
-        PlaceThumbTab(page, page.order, page.daily and L["Level"] or L["Date"], page.daily and 1 or 0, false, true)
-        PlaceThumbTab(page, page.orderCurrent, page.daily and L["Date"] or L["Level"], page.daily and 0 or 1,
-            reading, route ~= nil)
-        PlaceThumbTab(page, page.routeLink, L["Map"], 2, route ~= nil, true)
-    end
+    PlaceReadingTabs(page, showTabs, reading, route, false)
     if reading then
         page.dayHistory:ClearAllPoints()
         page.dayHistory:SetPoint("TOPRIGHT", page.parent, "TOPLEFT", LEFT_X + HEADER_WIDTH, -HEAD.name)
@@ -826,9 +836,23 @@ local function BuildPage(parent, panel)
     page.rule:SetSize(HEAD.ruleW, 1)
     page.rule:SetPoint("TOPLEFT", LEFT_X, -HEAD.navigation)
     Style.Shade(page.rule, "HORIZONTAL", INK[1], INK[2], INK[3], Style.HAIRLINE, 0)
-    page.order = ThumbTab(parent, function() ToggleOrder() end)
-    page.orderCurrent = ThumbTab(parent, function() if page.routeMap then ToggleRouteMap() end end)
-    page.routeLink = ThumbTab(parent, function() ToggleRouteMap() end,
+    page.dateTab = ThumbTab(parent, function()
+        if YourDiary.ArchiveOpen(page) then return end
+        if page.routeMap then ToggleRouteMap() end
+        ToggleHistory()
+    end)
+    page.order = ThumbTab(parent, function()
+        if YourDiary.ArchiveOpen(page) then ToggleHistory() end
+        ToggleOrder()
+    end)
+    page.orderCurrent = ThumbTab(parent, function()
+        if YourDiary.ArchiveOpen(page) then ToggleHistory()
+        elseif page.routeMap then ToggleRouteMap() end
+    end)
+    page.routeLink = ThumbTab(parent, function()
+        if YourDiary.ArchiveOpen(page) then ToggleHistory() end
+        ToggleRouteMap()
+    end,
         function() return page.routeMap and page.routeBack:GetText() or L["Open map"] end)
     page.routeBack = ReaderLink(parent, function() ToggleRouteMap() end)
     page.routeScope = Style.Link(parent, FONT.small, function() ToggleRouteScope() end)
@@ -1020,6 +1044,7 @@ local function ShowRoad(shown)
     if not shown then
         if page.archive then YourDiary.Archive.Hide(page) end
         page.name:Show()
+        page.dateTab:Hide()
         page.order:Hide()
         page.orderCurrent:Hide()
         page.turnRule:Hide()
@@ -1129,11 +1154,12 @@ local datedArchiveCallbacks = {
 
 local function ShowArchive(page)
     for _, control in ipairs({ page.name, page.entries, page.right, page.rule, page.turnRule,
-        page.dayHistory, page.historySearch, page.order, page.orderCurrent, page.routeLink, page.routeBack,
+        page.dayHistory, page.historySearch, page.routeBack,
         page.routeScope, page.refreshLink }) do
         control:Hide()
     end
     for _, turn in pairs(page.chapterTurns) do turn:Hide(); turn.targetText:Hide() end
+    PlaceReadingTabs(page, true, false, nil, true)
     YourDiary.Archive.Show(page, DayIndex(page), page.readHistory.seedDay,
         page.daily and datedArchiveCallbacks or archiveCallbacks)
 end

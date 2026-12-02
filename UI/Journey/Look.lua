@@ -77,7 +77,7 @@ local HEAD = { name = CONTENT.TOP, navigation = 58, ruleW = 60, list = 68, botto
 -- The story's scrollbar sits outside the ink column, beside the binding.
 local READER = { x = CONTENT.LEFT_X - 2, width = CONTENT.LEFT_W + 20 }
 -- The exposed cover accommodates the thumb index without enlarging the book.
-local THUMB_TABS = { left = -14, top = 117, width = 40, overlap = 3, height = 44, gap = 7, padding = 4 }
+local THUMB_TABS = { left = -16, top = 117, width = 42, overlap = 2, height = 44, gap = 7, padding = 2 }
 -- An entry: the rubric's paraph hangs in the margin and text lines up with
 -- the rubric's words (`indent`); `leading` between lines, `para` under a
 -- paragraph, `later` under a line written in hindsight, `title` the open

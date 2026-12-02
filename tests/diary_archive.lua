@@ -42,9 +42,11 @@ Check(Diary.OpenOutingAt(second), "start reading the middle date")
 local page = ns.UI.JourneyPage()
 
 T.Section("Entries browses dates without moving the reading bookmark")
-page.dayHistory:Click()
+Check(page.dateTab and page.dateTab:IsShown(), "the Date thumb tab is visible from a chapter")
+page.dateTab:Click()
 local archive = page.archive
 Check(archive and archive.left:IsShown() and archive.right:IsShown(), "Entries opens both archive leaves")
+Check(page.dateTab:IsShown() and page.dateTab.current, "Date stays visible and selected on the calendar")
 do
     local left, right = archive.left.recorded.points[1].args, archive.right.recorded.points[1].args
     Check(left[1] >= 44 and right[1] + archive.right:GetWidth() <= 852, "both archive leaves clear the outer trim")
@@ -317,3 +319,35 @@ Check(archive.right:IsShown(), "Back still returns to Entries from the level-ord
 Eq(archive.search:GetText(), "snowy camp", "Back preserves the search after losing the level milestone")
 Eq(archive.selected.day, ns.DayStart(winter), "Back preserves the continuation's archive date")
 Eq(focus:Current() and focus:Current().key, continuation.archiveKey, "Back restores the chapter focus")
+
+T.Section("Date is the calendar tab alongside Chapter, Level and Map")
+Check(page.daily and page.dateTab.current, "the calendar remains selected after returning from a chapter")
+Check(focus:Focus("archive-back", "archiveLeft"), "focus a control on the facing page")
+Press("PADDLEFT")
+Eq(focus:Current().key, "reading-current", "the controller can reach Chapter from the facing page")
+Press("PAD1")
+Check(page.daily and page.orderCurrent.current and not Diary.ArchiveOpen(page),
+    "Chapter resumes the reader and takes its selected tab")
+Check(focus:Focus("route-map", "left"), "Map is reachable from Chapter")
+Press("PAD1")
+Check(page.routeMap, "Map opens from the chapter reader")
+Check(focus:Focus("reading-date", "left"), "Date is reachable from Map")
+Press("PAD1")
+Check(not page.routeMap and Diary.ArchiveOpen(page) and page.dateTab.current,
+    "Date opens the calendar directly from Map")
+Press("PAD2")
+Eq(focus:Current().key, "reading-date", "the controller returns to the Date tab")
+page.order:Click()
+Check(not page.daily and page.orderCurrent.current, "Level switches to level reading")
+page.dateTab:Click()
+Check(Diary.ArchiveOpen(page) and page.dateTab.current, "Date opens the same calendar from Level")
+page.order:Click()
+Check(page.daily and page.orderCurrent.current and not Diary.ArchiveOpen(page),
+    "Chapter is selectable from the calendar even when it opened from Level")
+page.dateTab:Click()
+SelectCell(first)
+archive.continue:Click()
+Check(page.orderCurrent.current and not page.dateTab.current, "opening a calendar chapter selects Chapter")
+Check(Diary.ReturnToOuting(), "the chapter offers Back to entries")
+Check(page.dateTab.current and archive.selected.day == ns.DayStart(first),
+    "Back to entries reselects Date and restores its calendar selection")

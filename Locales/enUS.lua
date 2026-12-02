@@ -4846,10 +4846,11 @@ ns.Locale.Add("enUS", {
     ["Stop writing"] = "Stop writing",
     ["Back to passage"] = "Back to passage",
     -- UI/Journey/Page.lua
-    ["Entries"] = "Entries",
     ["Date"] = "Date",
+    ["Chapter"] = "Chapter",
     ["Level"] = "Level",
     ["Map"] = "Map",
+    ["Entries"] = "Entries",
     ["Next level"] = "Next level",
     ["Previous chapter"] = "Previous chapter",
     ["Previous day"] = "Previous day",
