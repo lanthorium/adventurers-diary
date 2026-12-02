@@ -157,12 +157,60 @@ local chains = {
         { 8272, "Hero of the Frostwolf", 13817, "Voggah Deathgrip", "For my part in the Frostwolf victory" },
     } },
     { name = "The signet from Twilight’s Run", map = 1451, steps = {
+        { 8320, "Twilight Geolords", 15270, "Huum Wildmane", "ten Twilight Geolords had fallen in the camps to the west" },
         { 8321, "Vyral the Vile", 15270, "Huum Wildmane", "I brought Vyral’s signet ring to Huum Wildmane in Cenarion Hold" },
+    } },
+    { name = "Mayara’s search for the clasp", map = 1428, steps = {
+        { 4766, "Mayara Brightwing", 9565, "Mayara Brightwing", "she had been looking for relics in the ruins of Thaurissan" },
+        { 4764, "Doomrigger's Clasp", 9565, "Mayara Brightwing", "the gem-studded clasp I’d found in Blackrock Spire" },
+        { 4765, "Delivery to Ridgewell", 2285, "Count Remington Ridgewell", "I carried Doomrigger’s Clasp in a crate" },
+    } },
+    { name = "Awbee’s account", map = 1452, steps = {
+        { 5160, "The Matron Protectorate", 10929, "Haleh", "I gave Haleh one of Awbee’s scales" },
+        { 5161, "Wrath of the Blue Flight", 10929, "Haleh", "accepted the Blue Dragonflight’s help" },
+    } },
+    { name = "The truth about Stratholme", map = 1423, steps = {
+        { 5262, "The Truth Comes Crashing Down", 11039, "Duke Nicholas Zverenhoff", "the Scarlet Grand Crusader had been a dreadlord" },
+        { 5263, "Above and Beyond", 11039, "Duke Nicholas Zverenhoff", "the head of Baron Rivendare from Stratholme" },
+    } },
+    { name = "The keepsake that made a lich mortal", map = 1423, steps = {
+        { 5462, "The Keepsake of Remembrance", 11036, "Leonid Barthalomew", "told him what I’d learned of Ras Frostwhisper" },
+        { 5463, "Menethil's Gift", nil, nil, "laid the Keepsake of Remembrance on the ground where Ras Frostwhisper became a lich", 329 },
+        { 5464, "Menethil's Gift", 11036, "Leonid Barthalomew", "now bound to the soul of Ras Frostwhisper" },
+        { 5465, "Soulbound Keepsake", 11286, "Magistrate Marduke", "showed the Soulbound Keepsake to Magistrate Marduke" },
+        { 5466, "The Lich, Ras Frostwhisper", 11286, "Magistrate Marduke", "The Soulbound Keepsake made Ras Frostwhisper mortal again" },
+    } },
+    { name = "Scholomance’s key", map = 1420, steps = {
+        { 5514, "Mold Rhymes With...", 5411, "Krinkle Goodsteel", "could make the mould for Scholomance’s key" },
+        { 5511, "The Key to Scholomance", 10837, "Apothecary Dithers", "Apothecary Dithers gave me the Skeleton Key" },
+    } },
+    { name = "Imperial Plate plans", map = 1446, steps = {
+        { 7652, "A Blue Light Bargain", 14567, "Derotain Mudsipper", "made a deal with Derotain Mudsipper in Gadgetzan" },
+        { 7653, "Imperial Plate Belt", 14567, "Derotain Mudsipper", "twenty thorium bars for the Imperial Plate Belt plans" },
+        { 7654, "Imperial Plate Boots", 14567, "Derotain Mudsipper", "forty thorium bars for the Imperial Plate Boots plans" },
+        { 7655, "Imperial Plate Bracer", 14567, "Derotain Mudsipper", "twenty thorium bars for his Imperial Plate bracer plans" },
+        { 7658, "Imperial Plate Leggings", 14567, "Derotain Mudsipper", "sixty thorium bars for the Imperial Plate Leggings plans" },
+    } },
+    { name = "Unfired gauntlets from Blackrock Spire", map = 1452, steps = {
+        { 5103, "Hot Fiery Death", 10637, "Malyfous Darkhammer", "I took the unfired gauntlets from Blackrock Spire to Malyfous Darkhammer in Everlook" },
+    } },
+    { name = "Aurel’s next move against the cult", map = 1451, steps = {
+        { 8331, "Aurel Goldleaf", 15282, "Aurel Goldleaf", "the Abyssal Council was using the wind stones" },
+    } },
+    { name = "Knot and the Gordok king", map = 1444, steps = {
+        { 5525, "Free Knot!", 14338, "Knot Thimblejack", "used a Gordok Shackle Key to free Knot Thimblejack", 429 },
+        { 5528, "The Gordok Taste Test", 14322, "Stomper Kreeg", "gave me samples of his green grog and stout", 429 },
+        { 7703, "Unfinished Gordok Business", 14325, "Captain Kromcrush", "I brought the Gauntlet of Gordok Might back to Captain Kromcrush", 429 },
+    } },
+    { name = "Xylem’s prismatic shell", map = 1447, steps = {
+        { 9362, "Warlord Krellian", 8379, "Archmage Xylem", "I brought Archmage Xylem the prismatic shell from Warlord Krellian" },
+        { 9364, "Fragmented Magic", 8379, "Archmage Xylem", "the essence of fifty clones, caught in the shell" },
     } },
     { name = "Duthorian’s gift", map = 1453, steps = {
         { 1661, "The Tome of Nobility", 6171, "Duthorian Rall", "Duthorian Rall taught me to summon a warhorse" },
     } },
     { name = "Betina’s gambit", map = 1423, steps = {
+        { 5522, "Leonid Barthalomew", 11036, "Leonid Barthalomew", "took the frozen dragon eggs from Tinkee to Leonid" },
         { 5531, "Betina Bigglezink", 11035, "Betina Bigglezink", "I put the frozen dragon eggs in Betina Bigglezink’s care" },
         { 4771, "Dawn's Gambit", 11035, "Betina Bigglezink", "I set Dawn’s Gambit in Scholomance’s Viewing Room" },
     } },
