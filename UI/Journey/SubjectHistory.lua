@@ -257,7 +257,7 @@ local function SubjectWords(row, subject, cutoff, priorForm)
             local claims = { Evidence(sentence, "companion.tamed", "recorded-taming",
                 { "t", "npcID", "beast", "family" }, { species = record.npcID }) }
             if name then
-                local words = Fmt(L["I came to know this pet as %s."], written(name))
+                local words = Fmt(L["I came to know it as %s."], written(name))
                 claims[#claims + 1] = Evidence(words, "companion.named", "recorded-pet-name", { "t", "name" })
                 sentence = sentence .. " " .. words
             end

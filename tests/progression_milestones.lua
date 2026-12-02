@@ -99,7 +99,7 @@ local journey = Journey.Mine()
 local outing = ns.JourneyRecap.Gather(journey, start, mock.now + 1, ns.JourneyRecap.Context(ns.ownGUID), nil, true)
 local story = Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, journey))
 local words = table.concat(story.lines, " ")
-Check(words:find("I reached PvP rank 3.", 1, true), "the promoted rank reaches the outing story")
+Check(words:find("I was promoted to PvP rank 3.", 1, true), "the promoted rank reaches the outing story")
 Check(words:find("I completed the Legacy challenge “A Road of My Own”.", 1, true), "the confirmed challenge reaches the outing story")
 Check(not words:find("Someone Else's Road", 1, true), "another character's accomplishment stays out of the story")
 
@@ -112,3 +112,11 @@ mock.RunTimers()
 Eq(#Records(), 5, "the final read confirms the contiguous promotion chain")
 Eq(Records()[5].before, 5, "the chain retains the rank before it began")
 Eq(Records()[5].rank, 7, "only the confirmed final rank is recorded")
+
+Section("a saved rank without its previous value reads as a milestone")
+mock.now = mock.now + 60
+Journey.Append(journey, ns.ProgressionMilestones.list, { kind = "rank", rank = 9 }, {})
+local legacy = ns.JourneyRecap.Gather(journey, mock.now, mock.now + 1, ns.JourneyRecap.Context(ns.ownGUID), nil, true)
+local legacyStory = Text.OutingStory(legacy, mock.now, {}, Text.PlanOuting(legacy, journey))
+Check(table.concat(legacyStory.lines, " "):find("I reached PvP rank 9.", 1, true),
+    "a record with no previous rank keeps the wording neutral")

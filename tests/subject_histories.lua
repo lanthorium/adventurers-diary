@@ -183,7 +183,7 @@ local firstTame = ns.Journey.Append(journey, "tames", { t = start + 130, npcID =
 local secondTame = ns.Journey.Append(journey, "tames", { t = start + 160, npcID = 1512, beast = "a wolf" }, where)
 local tame = assert(Subject.Reading(owner, { kind = "companion", id = "tame:" .. firstTame.diaryRecordID }))
 Eq(#tame.rows, 1, "two tames of the same species remain individual companion histories")
-Eq(tame.rows[1].words, "I tamed a wolf. I came to know this pet as Blue.", "the companion history remembers the verified name")
+Eq(tame.rows[1].words, "I tamed a wolf. I came to know it as Blue.", "the companion history remembers the verified name")
 local unnamed = assert(Subject.Reading(owner, { kind = "companion", id = "tame:" .. secondTame.diaryRecordID }))
 Eq(unnamed.rows[1].words, "I tamed a wolf.", "a second wolf does not borrow the first wolf's name")
 local beast = { key = 1512, npcID = 1512, name = "A wolf", rank = "rare" }

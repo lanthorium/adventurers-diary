@@ -67,7 +67,7 @@ Text.RegisterLines("tame", { at = 82, lines = function() end,
         if not beast and not name then return end
         -- The name was read at a summon. Its naming time is unknown.
         local sentence = beast and Fmt(L["I tamed %s."], beast) or L["I tamed a new pet."]
-        if name then sentence = sentence .. " " .. Fmt(L["I came to know this pet as %s."], name) end
+        if name then sentence = sentence .. " " .. Fmt(L["I came to know it as %s."], name) end
         local title = name or Text.Written(tame.beast)
         local claim = Text.Narrative.Claim("companion.named-tame", "recorded-tame-caption", tame.t, title,
             { { record = tame, fields = { "$domain", "t", name and "name" or "beast" } } },

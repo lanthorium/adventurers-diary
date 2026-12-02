@@ -7,7 +7,8 @@ Text.RegisterLines("progression-milestones", { at = 64.5, lines = function() end
         local words, title, predicate, fields
         if record.kind == "rank" and type(record.rank) == "number" then
             title = Fmt(L["PvP rank %d"], record.rank)
-            words = Fmt(L["I reached PvP rank %d."], record.rank)
+            local promoted = type(record.before) == "number" and record.before < record.rank
+            words = Fmt(promoted and L["I was promoted to PvP rank %d."] or L["I reached PvP rank %d."], record.rank)
             predicate, fields = "progression.pvp-promotion", { "t", "kind", "factionID", "before", "rank" }
         elseif record.kind == "legacy" then
             title = Text.Written(record.name)

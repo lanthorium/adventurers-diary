@@ -820,7 +820,7 @@ ns.Locale.Add("enUS", {
     -- Features/InstanceFinales/Memorable.lua
     ["A first victory in %1$s"] = "A first victory in %1$s",
     -- Features/InstanceFinales/Text.lua
-    ["I was there when the encounter with %s ended in victory."] = "I was there when the encounter with %s ended in victory.",
+    ["I was there when the fight with %s ended in victory."] = "I was there when the fight with %s ended in victory.",
     ["Read the earlier attempt on %s"] = "Read the earlier attempt on %s",
     -- Features/LevelUps/Kind.lua
     ["I was nearby when they reached level %d."] = "I was nearby when they reached level %d.",
@@ -880,6 +880,7 @@ ns.Locale.Add("enUS", {
     -- Features/ProgressionMilestones/Text.lua
     ["PvP rank %d"] = "PvP rank %d",
     ["I reached PvP rank %d."] = "I reached PvP rank %d.",
+    ["I was promoted to PvP rank %d."] = "I was promoted to PvP rank %d.",
     ["I completed the Legacy challenge “%s”."] = "I completed the Legacy challenge “%s”.",
     -- Features/QuestFinales/Text.lua
     ["a quest"] = "a quest",
@@ -4804,7 +4805,7 @@ ns.Locale.Add("enUS", {
     ["I reached my %1$s limit of %2$d."] = "I reached my %1$s limit of %2$d.",
     ["I tamed %s."] = "I tamed %s.",
     ["I tamed a new pet."] = "I tamed a new pet.",
-    ["I came to know this pet as %s."] = "I came to know this pet as %s.",
+    ["I came to know it as %s."] = "I came to know it as %s.",
     ["I flew to %s."] = "I flew to %s.",
     ["I took a boat to %s."] = "I took a boat to %s.",
     ["I was in %2$s while %1$s was in my group."] = "I was in %2$s while %1$s was in my group.",

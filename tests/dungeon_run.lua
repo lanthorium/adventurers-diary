@@ -790,6 +790,13 @@ do
     local entry = { runs = { current }, from = 5300, to = 5380 }
     local plan = ns.UI.JourneyText.PlanOuting(entry, ns.Journey.Mine())
     Eq(plan.episodes[entry].relatedAt, occurrence, "the reader's story links to the exact earlier observation")
+    Eq(plan.episodes[entry].text, "I was there when the fight with Faldrim Anvilmar ended in victory.",
+        "the return records the result and the adventurer's presence")
+    result.name = "The Four Horsemen"
+    plan = ns.UI.JourneyText.PlanOuting(entry, ns.Journey.Mine())
+    Eq(plan.episodes[entry].text, "I was there when the fight with The Four Horsemen ended in victory.",
+        "an encounter named for a group reads naturally too")
+    result.name = "Faldrim Anvilmar"
     Instances.Remove(failed.id)
     Eq(Instances.EarlierUnresolved(current, 5300, 5380), old, "unresolved matching history can still supply a link")
     Instances.Remove(old.id)
