@@ -40,10 +40,15 @@ local function Records()
     return Journey.List(Journey.Mine(), "classAbilities")
 end
 
-local function Words(from)
+local function Reading(from)
     local j = Journey.Mine()
     local outing = ns.JourneyRecap.Gather(j, from, mock.now + 1, ns.JourneyRecap.Context(me), nil, true)
-    return table.concat(Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, j)).lines, " ")
+    outing.kind = "day"
+    return Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, j))
+end
+
+local function Words(from)
+    return table.concat(Reading(from).lines, " ")
 end
 
 local function Learn(guildPerk)
@@ -143,8 +148,32 @@ Eq(#Records(), 1, "a successful cast on dry land is not yet a dive story")
 Dive()
 Eq(#Records(), 2, "confirmed self-cast and observed submersion form one use")
 local words = Words(start)
-Check(words:find("I learned Unending Breath.", 1, true), "the lesson remains in the account")
-Check(words:find("I cast Unending Breath on myself before diving.", 1, true), "the account recalls the evidenced use")
+Check(words:find("I learned Unending Breath. I cast it on myself, and it was still active underwater.", 1, true),
+    "one paragraph recalls the lesson and the observed effect underwater: " .. words)
+local useOnly = Words(Records()[2].t)
+Check(useOnly:find("I cast Unending Breath on myself. It was still active underwater.", 1, true),
+    "a passage with only the use still names the spell: " .. useOnly)
+
+local lesson, use = Records()[1], Records()[2]
+local History, Book = ns.History, ns.PublishedBook
+local support = Book.Dependencies(me, { History.Ref(lesson), History.Ref(use) })
+local scene
+for _, paragraph in ipairs(Reading(start).lineEvidence) do
+    if paragraph.text:find("I cast it on myself", 1, true) then scene = paragraph; break end
+end
+Check(scene, "the connected paragraph has its own reading evidence")
+local claims, complete = Book.Claims(me, scene.text, scene.claims, support, History.Ref)
+Check(complete and #claims == 2 and claims[1].first == claims[2].first and claims[1].last == claims[2].last
+    and claims[2].sources[2].ref == History.Ref(lesson),
+    "the published use stays with the lesson it refers to")
+
+local note = { ref = "class-learning:" .. lesson.diaryRecordID, at = lesson.t, mapID = lesson.mapID }
+local Memories = ns.JournalMemories
+Check(Memories.SetEncounterNote(me, note, "The lesson was brief."), "attach words to the lesson")
+local separate = Words(start)
+Check(separate:find("I cast Unending Breath on myself. It was still active underwater.", 1, true),
+    "a noted lesson leaves the use self-contained")
+Check(Memories.SetEncounterNote(me, note, ""), "remove the fixture note before the later comparisons")
 
 Sent("repeat")
 Done("repeat")
@@ -194,7 +223,7 @@ ns._test.JourneyTick()
 Eq(#Records(), 3, "a position jump does not establish a swim")
 Dive(35)
 Eq(#Records(), 4, "changing to the form underwater records its first evidenced use")
-Check(Words(start):find("I swam underwater in Aquatic Form.", 1, true), "the form use appears in the outing")
+Check(Words(Records()[4].t):find("I took Aquatic Form and swam underwater.", 1, true), "the form and verified swim appear together")
 
 Section("a mage's teleport needs a matched cast and the expected arrival")
 mock.fire("PLAYER_LEAVING_WORLD")
@@ -229,6 +258,6 @@ local travel = Records()[6]
 Eq(travel.mapID, 1453, "the use is set where the mage arrived")
 Eq(travel.destinationMapID, 1453, "the destination evidence stays on the arrival")
 Eq(travel.lessonID, Records()[5].diaryRecordID, "the arrival links the earlier observed lesson")
-Check(Words(start):find("I teleported myself to Stormwind City.", 1, true), "the verified arrival appears in the outing")
+Check(Words(travel.t):find("I teleported to Stormwind City.", 1, true), "the verified arrival appears in the outing")
 Attempt("routine-teleport", true, 1453, "Stormwind City", false, false)
 Eq(#Records(), 6, "return journeys do not accumulate first-use stories")

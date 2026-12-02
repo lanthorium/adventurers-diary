@@ -232,9 +232,12 @@ ns.Locale.Add("enUS", {
     ["Yelled"] = "Yelled",
     ["Said in party"] = "Said in party",
     -- Features/Classes/ClassLearning/Text.lua
-    ["I cast %s on myself before diving."] = "I cast %s on myself before diving.",
-    ["I swam underwater in %s."] = "I swam underwater in %s.",
-    ["I teleported myself to %s."] = "I teleported myself to %s.",
+    ["I cast %s on myself. It was still active underwater."] = "I cast %s on myself. It was still active underwater.",
+    ["I cast it on myself, and it was still active underwater."] = "I cast it on myself, and it was still active underwater.",
+    ["I took %s and swam underwater."] = "I took %s and swam underwater.",
+    ["I took that form and swam underwater."] = "I took that form and swam underwater.",
+    ["I teleported to %s."] = "I teleported to %s.",
+    ["I used it to reach %s."] = "I used it to reach %s.",
     -- Features/Classes/Hunter/Kind.lua
     ["Tamed Pet"] = "Tamed Pet",
     ["A pet tamed"] = "A pet tamed",
@@ -3614,7 +3617,7 @@ ns.Locale.Add("enUS", {
     ["travelled together"] = "travelled together",
     ["{You} travelled with them"] = "{You} travelled with them",
     -- Features/SmallFavors/Text.lua
-    ["I cast %1$s on %2$s."] = "I cast %1$s on %2$s.",
+    ["I gave %2$s %1$s."] = "I gave %2$s %1$s.",
     -- Features/Trade/Kind.lua
     ["Gave you %s"] = "Gave you %s",
     ["You gave them %s"] = "You gave them %s",
