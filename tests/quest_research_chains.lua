@@ -72,6 +72,70 @@ local chains = {
         { 1688, "Surena Caledon", 6122, "Gakin the Darkbinder", "I brought Surena’s Choker to Gakin the Darkbinder" },
         { 1689, "The Binding", 6122, "Gakin the Darkbinder", "I returned the Bloodstone Choker to Gakin after the binding trial" },
     } },
+    { name = "Impsy’s pet", map = 1448, steps = {
+        { 8420, "Hot and Itchy", 14470, "Impsy", "the felcloth he wanted for a pet of his own" },
+        { 8421, "The Wrong Stuff", 14470, "Impsy", "carve wooden eyes for his new pet" },
+        { 8422, "Trolls of a Feather", 14470, "Impsy", "Back from the Sunken Temple, I gave Impsy the trolls’ voodoo feathers. He finally had the stuffing for his pet." },
+    } },
+    { name = "Ogtinc’s lessons for hunters", map = 1447, steps = {
+        { 8151, "The Hunter's Charm", 8405, "Ogtinc", "I found Ogtinc on the cliffs in Azshara" },
+        { 8153, "Courser Antlers", 8405, "Ogtinc", "a pair of Perfect Courser Antlers" },
+        { 8231, "Wavethrashing", 8405, "Ogtinc", "Wavethrasher Scales from the coast of Azshara" },
+        { 8232, "The Green Drake", 8405, "Ogtinc", "Morphaz’s tooth" },
+    } },
+    { name = "Lord Jorach’s bag and key", map = 1416, steps = {
+        { 8233, "A Simple Request", 6768, "Lord Jorach Ravenholdt", "business my trainer couldn’t talk about" },
+        { 8234, "Sealed Azure Bag", 8379, "Archmage Xylem", "A Timbermaw shaman had bought it as a holy relic" },
+        { 8235, "Encoded Fragments", 8379, "Archmage Xylem", "undo the enchantment on Lord Ravenholdt’s bag" },
+        { 8236, "The Azure Key", 6768, "Lord Jorach Ravenholdt", "the Azure Key from Morphaz’s lair" },
+    } },
+    { name = "Reading the Tome of Divinity", map = 1453, steps = {
+        { 1641, "The Tome of Divinity", 6171, "Duthorian Rall", "gave me the Tome of Divinity in Stormwind" },
+        { 1642, "The Tome of Divinity", 6171, "Duthorian Rall", "a paladin had to live by what the Light stood for" },
+        { 1643, "The Tome of Divinity", 6174, "Stephanie Turner", "I found Stephanie Turner in the Trade District" },
+    } },
+    { name = "Duthorian’s test of courage", map = 1453, steps = {
+        { 1793, "The Tome of Valor", 6171, "Duthorian Rall", "I took the Tome of Valor from Duthorian" },
+        { 1649, "The Tome of Valor", 6171, "Duthorian Rall", "he meant to put my courage to the test" },
+        { 1650, "The Tome of Valor", 6182, "Daphne Stilwell", "I found Daphne Stilwell at her house overlooking the Westfall shore" },
+    } },
+    { name = "Ravenholdt’s trial and the Syndicate", map = 1416, steps = {
+        { 6681, "The Manor, Ravenholdt", 6707, "Fahrad", "I carried the seal to Fahrad at Ravenholdt Manor" },
+        { 6701, "Syndicate Emblems", 6766, "Ravenholdt Guard", "I passed a Syndicate emblem to the guard at Ravenholdt" },
+    } },
+    { name = "Lethtendris’s web", map = 1444, steps = {
+        { 7494, "Feathermoon Stronghold", 7877, "Latronicus Moonspear", "Lethtendris had fled to Dire Maul with something dangerous" },
+        { 7488, "Lethtendris's Web", 7877, "Latronicus Moonspear", "the magic it had trapped flow back into the wilds" },
+    } },
+    { name = "Ula’elek’s gauntlets", map = 1411, steps = {
+        { 1842, "Satyr Hooves", 6408, "Ula'elek", "Uncloven Satyr Hooves from Ashenvale" },
+        { 1843, "Brutal Gauntlets", 6408, "Ula'elek", "wearing them would honour his ancestors" },
+    } },
+    { name = "Orm’s helm", map = 1456, steps = {
+        { 1844, "Chimaeric Horn", 6410, "Orm Stonehoof", "the Galvanized Horn to Orm Stonehoof" },
+        { 1845, "Brutal Helm", 6410, "Orm Stonehoof", "greater deeds ahead, if the Earth Mother willed it" },
+    } },
+    { name = "Velora’s legguards", map = 1458, steps = {
+        { 1846, "Dragonmaw Shinbones", 6411, "Velora Nitely", "Sturdy Dragonmaw Shinbones from the Wetlands" },
+        { 1847, "Brutal Legguards", 6411, "Velora Nitely", "if the fit was wrong" },
+    } },
+    { name = "Mathiel’s armour", map = 1457, steps = {
+        { 1710, "Sunscorched Shells", 6142, "Mathiel", "the Sunscorched Shells from the Highperch wyverns" },
+        { 1711, "Mathiel's Armor", 6142, "Mathiel", "Fire Hardened Leggings Mathiel had made" },
+    } },
+    { name = "The keepsake of Ras Frostwhisper", map = 1422, steps = {
+        { 5462, "The Dying, Ras Frostwhisper", 11036, "Leonid Barthalomew", "I showed the Keepsake of Remembrance to Leonid" },
+        { 5464, "Menethil's Gift", 11036, "Leonid Barthalomew", "now bound to the soul of Ras Frostwhisper" },
+        { 5466, "The Lich, Ras Frostwhisper", 11286, "Magistrate Marduke", "I took his human head from Scholomance back to Magistrate Marduke" },
+    } },
+    { name = "Eva Sarkhoff’s work at Caer Darrow", map = 1422, steps = {
+        { 5382, "Doctor Theolen Krastinov, the Butcher", 11216, "Eva Sarkhoff", "Her remains and Lucien’s had been put to the torch" },
+        { 5515, "Krastinov's Bag of Horrors", 11216, "Eva Sarkhoff", "The bag recovered from Jandice Barov might give Eva a way to summon Kirtonos" },
+        { 5384, "Kirtonos the Herald", 11216, "Eva Sarkhoff", "so I could speak to the dead of Caer Darrow" },
+    } },
+    { name = "Daio’s crystal prison", map = 1419, steps = {
+        { 7583, "Suppression", 14463, "Daio the Decrepit", "the Doomguard Commander sealed in the crystal prison" },
+    } },
     { name = "The dormant flame", map = 1432, steps = {
         { 94449, "Call of Fire", 257597, "Bruegs Kindleborn", "I found Bruegs Kindleborn in Dun Morogh" },
         { 94465, "Call of Fire", 257808, "Braldir Ashmantle", "I brought the Torch of the Dormant Flame to Braldir Ashmantle" },
@@ -298,6 +362,30 @@ for _, observed in ipairs({ { "71140", milly[3] }, { "71139", 197 } }) do
         "a build or recipient mismatch uses the recorded quest without the tailored passage")
 end
 
+T.Section("another recipient cannot stand in for Impsy")
+local wrongRecipientAt = Start(1448)
+HandIn({ 8422, "Trolls of a Feather", 14469, "Niby the Almighty" }, 14469, wrongRecipientAt + 40)
+local otherRecipient = Copy(wrongRecipientAt)
+Check(otherRecipient:find("Trolls of a Feather", 1, true) and not otherRecipient:find("voodoo feathers", 1, true),
+    "a hand-in to another recipient keeps the generic quest wording")
+
+T.Section("the first Gordok suit uses its own hand-in")
+for _, example in ipairs({ { 5518, true }, { 5519, false } }) do
+    local suitAt = Start(1444)
+    mock.inInstance, mock.instanceID = true, 429
+    HandIn({ example[1], "The Gordok Ogre Suit" }, nil, suitAt + 40)
+    mock.inInstance, mock.instanceID = nil, nil
+    local output = Copy(suitAt)
+    if example[2] then
+        Check(output:find("an ogre suit to fool Captain Kromcrush", 1, true),
+            "the exact quest ID and recorded dungeon identify the first suit: " .. output)
+    else
+        Eq(ns.QuestPassages.Select(ns.ownGUID, journey.questEpisodes[#journey.questEpisodes]), nil,
+            "the same-titled repeat has no approved passage")
+        Check(not output:find("Kromcrush", 1, true),
+            "the first suit’s passage cannot stand in for the repeat: " .. output)
+    end
+end
 
 T.Section("a joint hand-in keeps the tailored passage and credits the other adventurer")
 local at = Start(1429)
