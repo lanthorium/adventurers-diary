@@ -138,6 +138,19 @@ Check(Contains(settledFight.main, "I healed Mira Reed during a fight at Red Rock
     .. "I used my last bandage after that.\n\nIn another fight, I shielded Mira."),
     "a note added after settlement follows its own fight: " .. settledFight.main)
 
+T.Section("Feature language in the dated diary and Copy")
+local backToMine = Fixtures.ActivityScene(root, T.mock, "miningReturn")
+CopyMatchesReading(backToMine.main, backToMine.readings[1], "the mining copy follows the dated reading")
+Check(Contains(backToMine.main, "After the fight, I went back to the same vein and came away with Copper Ore."),
+    "the return scene ends with the ore: " .. backToMine.main)
+local miningBetween = Fixtures.ActivityScene(root, T.mock, "miningReturn", "interleaved")
+Check(Contains(miningBetween.main, "I went back to the same vein after the fight.\n\nI reached level 13.\n\nI came away with Copper Ore."),
+    "an intervening event stays between the return and the harvest: " .. miningBetween.main)
+local newRecipe = Fixtures.ActivityScene(root, T.mock, "craft")
+CopyMatchesReading(newRecipe.main, newRecipe.readings[1], "the first craft copy follows the dated reading")
+Check(Contains(newRecipe.main, "I made 3 × Linen Bandage from my new recipe."),
+    "the diary leads with what was made and keeps the amount: " .. newRecipe.main)
+
 T.Section("Partial quest progress is linked only when read during combat")
 local linked, late = Fixtures.PartialProgress(root, T.mock)
 for _, result in ipairs({ linked, late }) do

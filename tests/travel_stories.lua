@@ -185,6 +185,11 @@ Eq(danger.foes.count, 2, "only the two verified nearby creatures belong to the w
 Eq(danger.foes.level, 24, "unknown and out-of-range creatures have no level claim")
 Eq(danger.foes.guid, nil, "transient unit identifiers must not become saved travel facts")
 Check(Travel.Summary(danger):find("without entering combat", 1, true), "an uninterrupted observed crossing can say it was quiet")
+local quietReading = ns.JourneyRecap.Gather(j, danger.from or danger.t, mock.now + 1, {})
+quietReading.travels, quietReading.travelEarlier = { danger }, nil
+local quietWords = table.concat(ns.UI.JourneyText.Lines(quietReading, mock.now, {}, true), " ")
+Check(quietWords:find("I reached Stonebrook Ford without a fight. I saw two hostile creatures along the way.", 1, true),
+    "the diary tells a quiet arrival and the observed company on the road in first person: " .. quietWords)
 
 Section("a fight interrupted the walk")
 At(60, 1000, 1000, camp)

@@ -156,6 +156,16 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                         harvest.harvestFight = fight.diaryRecordID
                     end
                 end
+            elseif activity == "miningReturn" then
+                ns.Journey.Append(j, "gathering", { t = start + 40, last = start + 40, gatheredAt = start + 80,
+                    skill = "mining", outcome = "gathered", site = 1, subject = "Copper Vein", subZone = where.subZone,
+                    recovery = { started = start + 20, t = start + 30, sameVein = true, returned = true, retreat = true },
+                    yield = { { itemID = 2770, name = "Copper Ore", count = 1 } } }, where)
+            elseif activity == "craft" then
+                ns.Journey.Append(j, "workmanship", { t = start + 20, kind = "learn", recipeID = 3275,
+                    recipeName = "Linen Bandage", subZone = where.subZone }, where)
+                ns.Journey.Append(j, "workmanship", { t = start + 80, kind = "craft", recipeID = 3275,
+                    name = "Linen Bandage", itemID = 1251, quantity = 3, first = true, subZone = where.subZone }, where)
             elseif variant == "routine" then
                 j.segments[1].act = { combat = 45 }
             else
@@ -220,7 +230,7 @@ if here then
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
-    for _, activity in ipairs({ "travel", "gathering", "combat" }) do
+    for _, activity in ipairs({ "travel", "gathering", "combat", "miningReturn", "craft" }) do
         results[#results + 1] = Fixtures.ActivityScene(root, mock, activity, nil, arg[1])
     end
     io.write("# Dated diary readings\n\n")

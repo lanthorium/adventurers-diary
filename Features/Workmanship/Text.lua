@@ -381,10 +381,12 @@ local function CraftLeads(e, linked)
     return leads
 end
 
-local function BatchClaim(rec, words)
+local function BatchClaim(rec, words, unit)
+    local fields = { "kind", "t", "name", "link", "itemID", "quantity", "mapID", "subZone", "zone" }
+    if unit then fields[#fields + 1] = "recipeID" end
     return Text.Narrative.Claim("work.made", "recorded-craft-at-place", rec.t, words, {
-        { record = rec, fields = { "kind", "t", "name", "link", "itemID", "quantity", "mapID", "subZone", "zone" } },
-    }, { item = rec.itemID })
+        { record = rec, fields = fields },
+    }, { item = rec.itemID }, unit)
 end
 
 local function GiftWearEpisode(e, j, rec)
@@ -396,7 +398,7 @@ local function GiftWearEpisode(e, j, rec)
     if not (person and item) then return end
     local exact = rec.certainty == "exact"
     local words = Fmt(exact and L["I saw %1$s wearing the %2$s I’d made."]
-        or L["I saw %1$s wearing gear like the %2$s I’d made and handed them."], Text.Written(person), item)
+        or L["I saw %1$s wearing something like the %2$s I’d made and given them."], Text.Written(person), item)
     local rule = exact and "observed-wear-of-transferred-craft" or "observed-wear-of-matching-gear"
     local claim = Text.Narrative.Claim("item.recipientWore", rule, rec.t, words, {
         { record = rec, fields = { "kind", "t", "recipient", "itemGUID", "craftGUID", "certainty", "itemID", "link" } },
@@ -502,20 +504,23 @@ local function WorkEpisodes(e, j, add)
         if text then
             local records, priority = { rec }, highlight and (rec.fishingContest and 65 or 55)
                 or (leadsFishing or repeatedBatch) and 50 or (enchant or batch) and 36 or 25
+            local claims
             local learned = rec.kind == "craft" and rec.first and Work.Learned(j, rec.recipeID, rec.t, rec)
             if learned and not (learned.custom or learned.inserted or learned.customOf) then
                 records[#records + 1] = learned
                 local goods = Quantity(rec, title)
                 if learned.t < e.from then
                     priority = 39
-                    text = Fmt(L["I put the recipe I learned on %1$s to use and made %2$s."],
-                        Format.DayMonth(learned.t, rec.t), goods)
+                    text = Fmt(L["I made %1$s from the recipe I learned on %2$s."],
+                        goods, Format.DayMonth(learned.t, rec.t))
                 else
                     -- Tell the first use and its learning together before
                     -- a standalone learning can claim the same record.
                     priority = 51
-                    text = Fmt(L["I learned the recipe, then made %s."], goods)
+                    text = Fmt(L["I made %s from my new recipe."], goods)
                 end
+                local unit = {}
+                claims = { LearnedClaim(learned, text, nil, unit), BatchClaim(rec, text, unit) }
             end
             local thread = rec.itemGUID and ("item:" .. rec.itemGUID) or rec.recipeID and ("recipe:" .. rec.recipeID)
             local claim = fishingClaim or fishingActivity or (batch and BatchClaim(rec, text))
@@ -523,7 +528,7 @@ local function WorkEpisodes(e, j, add)
             local beat = { text = text, at = rec.t, title = highlight and rec.fishingContest and L["Fishing contest"]
                     or ordinaryFishing and L["Fishing"] or title,
                 thread = thread, records = records,
-                claims = claim and { claim },
+                claims = claims or claim and { claim },
                 priority = priority, detailsOnly = routine,
                 automatic = not routine and (leadsFishing or highlight ~= nil or rec.kind ~= "fish"
                     or rec.first == true or rec.returned == "moved" or (rec.quality or 0) >= 3) }

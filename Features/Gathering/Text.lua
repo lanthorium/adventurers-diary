@@ -345,7 +345,7 @@ local function BeforeReturn(lead, records)
     return earlier
 end
 
-local function ReturnStory(lead, earlier)
+local function ReturnStory(lead, earlier, owner)
     local ordinary, notable, first = Harvest(lead)
     local finds, lines, events = {}, {}, {}
     if ordinary then finds[#finds + 1] = ordinary end
@@ -354,7 +354,9 @@ local function ReturnStory(lead, earlier)
     local function Tell(words, record, at)
         if not words then return end
         lines[#lines + 1] = words
-        events[#events + 1] = { at = at, text = words, record = record, series = lead }
+        local event = { at = at, text = words, record = record, series = lead }
+        events[#events + 1] = event
+        return event
     end
     local returnWords = Recovery(lead.recovery, true)
     if earlier then
@@ -370,9 +372,24 @@ local function ReturnStory(lead, earlier)
             returnWords = lead.recovery.sameVein and L["I went back to the same vein."] or L["I went back to the spot."]
         end
     end
-    Tell(returnWords, lead, lead.last or lead.t)
+    local returnedAt = lead.last or lead.t
+    local gatheredAt = lead.gatheredAt or lead.t
+    local arrival = Tell(returnWords, lead, returnedAt)
     local what = Format.List(finds)
-    Tell(what and Fmt(L["This time I gathered %s."], what) or Result(lead, true), lead, lead.gatheredAt or lead.t)
+    local harvest = Tell(what and Fmt(L["I came away with %s."], what) or Result(lead, true), lead, gatheredAt)
+    local recovery = lead.recovery
+    if arrival and harvest and what and recovery.sameVein and not recovery.death and returnedAt <= gatheredAt
+        and #ns.JournalMemories.EncounterNotes(owner, returnedAt, gatheredAt + 1) == 0 then
+        local words = Fmt(L["After the fight, I went back to the same vein and came away with %s."], what)
+        local narrative, unit = Text.Narrative, {}
+        arrival.pair = { next = harvest, text = words, claims = {
+            narrative.Claim("gathering.returned", "recorded-return-to-vein", returnedAt, words,
+                { { record = lead, fields = { "t", "last", "recovery" } } }, nil, unit),
+            narrative.Claim("gathering.harvested", "recorded-harvest-on-return", gatheredAt, words,
+                { { record = lead, fields = { "t", "gatheredAt", "outcome", "yield" } } }, nil, unit),
+        } }
+        lines[#lines - 1], lines[#lines] = words, nil
+    end
     return table.concat(lines, " "), events
 end
 
@@ -510,7 +527,7 @@ local function Episode(e, lead, fights, add, run, journey)
             if link.call then sources[#sources + 1] = ns.CloseCalls.StoryNote(link.call) end
             if link.aid then sources[#sources + 1] = ns.Witnesses.OutcomeAid(link.aid) end
         end
-        words, events = ReturnStory(lead, earlier)
+        words, events = ReturnStory(lead, earlier, e.me or ns.ownGUID)
     else
         encounter = afterHarvest or HarvestEncounter(lead, fights)
         if afterHarvest then

@@ -68,7 +68,7 @@ local function JournalRoute(rec, earlier)
     if not to then return end
     if not from then return Fmt(L["I reached %s."], to) end
     if rec.leftCombat then return Fmt(L["I reached %s after the fight."], to) end
-    if rec.covered and rec.foes then return Fmt(L["I made it to %s without entering combat."], to) end
+    if rec.covered and rec.foes then return Fmt(L["I reached %s without a fight."], to) end
     if from == to then
         return SameNamedRoad(rec, earlier and L["I took a different way into %1$s at %2$s."]
             or L["I crossed into %1$s at %2$s."], earlier and L["I took a different way around %s."] or L["I moved around %s."])
@@ -112,9 +112,11 @@ function Travel.AlongTheWay(rec, firstPerson)
     if foes.count == 1 and foes.name and foes.level then
         return Fmt(L["A level %1$d %2$s was nearby along the way."], foes.level, foes.name)
     end
-    local words = firstPerson and L["I saw %d hostile creature nearby along the way.|I saw %d hostile creatures nearby along the way.##plural"]
-        or L["You saw %d hostile creature nearby along the way.|You saw %d hostile creatures nearby along the way.##plural"]
-    return ns.Plural(foes.count, words)
+    if firstPerson then
+        return ns.Plural(foes.count, L["I saw %s hostile creature along the way.|I saw %s hostile creatures along the way.##plural"],
+            Text.NUMBER[foes.count] or tostring(foes.count))
+    end
+    return ns.Plural(foes.count, L["You saw %d hostile creature nearby along the way.|You saw %d hostile creatures nearby along the way.##plural"])
 end
 
 function Travel.Label(rec)

@@ -201,7 +201,7 @@ local remembered = ns.UI.JourneyText.PlanOuting(repeatOuting, j, nil, { selected
 Eq(remembered.episodes[repeatOuting].id, oldKey, "the reader can still see a batch story they deliberately chose before")
 local firstCraft = OutingEpisode(batch.t, batch.t + 1, { batch })
 Check(firstCraft, "the learned recipe has its first craft story")
-Eq(firstCraft.text, "I learned the recipe, then made 3 × Linen Bandage.",
+Eq(firstCraft.text, "I made 3 × Linen Bandage from my new recipe.",
     "the earlier recipe and the first batch read in order")
 
 local firstDated = { kind = "day", from = batch.t, to = batch.t + 1, workmanship = { batch } }
@@ -759,7 +759,7 @@ Check(matchingWear.kind == "wornGift" and matchingWear.itemGUID == nil and match
     "the normalized link records the hand-off relationship without inventing the worn copy ID")
 Eq(matchingWear.certainty, "matching", "the stored evidence distinguishes a matching variant")
 local matchingStory = OutingEpisode(matchingWear.t, matchingWear.t + 1, { matchingWear })
-Check(matchingStory and matchingStory.text:find("wearing gear like the Linen Pants I’d made and handed them", 1, true),
+Check(matchingStory and matchingStory.text:find("wearing something like the Linen Pants I’d made and given them", 1, true),
     "the diary distinguishes a matching variant from the crafted copy")
 local giftTrade = ns._test.LatestInteraction(recipient.guid, "trade")
 ns.History.EraseRevision(ns.ownGUID, ns.History.TradeLineRef(giftTrade, "given", 1))

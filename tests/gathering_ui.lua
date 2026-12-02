@@ -237,7 +237,7 @@ local separate = close.Lines(together)
 Check(separate and separate:find("A separate fight.", 1, true) and not separate:find("The ogre turned back.", 1, true),
     "a linked call was repeated or confused with another fight ending in the same second")
 local pageStory = ns.UI.JourneyText.PlanOuting(together, j).episodes[together]
-Eq(pageStory.text, "An ogre came after me. I was interrupted while mining. I went back to the same vein after the fight. This time I gathered 3 × Tin Ore.",
+Eq(pageStory.text, "An ogre came after me. I was interrupted while mining. After the fight, I went back to the same vein and came away with 3 × Tin Ore.",
     "the attempted work, the recorded encounter and the yield read in order")
 Check(table.concat(pageStory.sources or {}, " "):find("8%%"), "the marked health remains available in Details")
 local linkedStory = ns.UI.JourneyText.PlanOuting(together, j).claimed

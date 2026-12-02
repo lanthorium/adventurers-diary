@@ -816,7 +816,7 @@ local returned = Read({
         yield = { { name = "Copper Ore", count = 1 } } } },
 })[1]
 local mine = Text.OutingStory(returned, mock.now, {})
-Eq(mine.lines[1], "I went back to the same vein after the fight. This time I gathered Copper Ore.",
+Eq(mine.lines[1], "After the fight, I went back to the same vein and came away with Copper Ore.",
     "verified return and result are told together")
 Check(not table.concat(mine.details, " "):find("Copper Ore", 1, true),
     "the same harvest is used once")
