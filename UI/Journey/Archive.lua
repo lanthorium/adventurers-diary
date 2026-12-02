@@ -11,12 +11,16 @@ Diary.Archive = Archive
 
 local WIDTH, HEIGHT = CONTENT.RIGHT_W, CONTENT.FOOT - CONTENT.TOP
 -- Six rows of dates leave a clear line above the tools at the foot.
-local GRID_TOP, GRID_STEP, GRID_GAP = 132, 55, 4
+local GRID_TOP, GRID_STEP = 132, 55
 local TODAY_W = 80
-local CELL_W = math.floor((WIDTH - 6 * GRID_GAP) / 7)
-local YEAR_W = math.floor((WIDTH - 2 * GRID_GAP) / 3)
+local CELL_W = math.floor(WIDTH / 7)
+local YEAR_GAP = 4
+local YEAR_W = math.floor((WIDTH - 2 * YEAR_GAP) / 3)
 local ROW_H = 38
-local DAY_FONT = Style.FontVariant(FONT.strong, 15)
+local DAY_FONT = Style.FontVariant(FONT.reading, 17)
+local PLACE_FONT = Style.FontVariant(FONT.reading, 12)
+local ROW_TITLE_FONT = Style.FontVariant(FONT.reading, 15)
+local ARROW_FONT = Style.FontVariant(FONT.reading, 23)
 local EXCERPT_FONT = Style.FontVariant(FONT.reading, 17)
 local TITLE_FONT = Style.FontVariant(FONT.readingName, 32)
 local RIBBON_FONT = Style.FontVariant(FONT.readingName, 17)
@@ -25,7 +29,7 @@ local PREVIEW_TOP, PREVIEW_W = 36, CONTENT.LEFT_W
 local RIBBON_W, ART_H = 212, math.floor(PREVIEW_W * 206 / 512 + 0.5)
 local NAVY, IVORY = { 0.13, 0.23, 0.36 }, { 1, 0.94, 0.81 }
 local BRASS, BRASS_EDGE = { 0.76, 0.55, 0.27 }, { 0.31, 0.20, 0.11 }
-local INK, FADED = Style.INK_STRONG, Style.INK_FADED
+local INK, FADED, RUBRIC = Style.INK_STRONG, Style.INK_FADED, Style.RUBRIC
 local MODES = { "month", "list", "year" }
 local MODE_WORDS = { month = L["Month"], list = L["List"], year = L["Year"] }
 
@@ -113,14 +117,56 @@ local function Fill(button, layer)
     return texture
 end
 
-local function InkButton(parent, text, width, press, tip)
+local function InkLine(parent, layer, colour, alpha)
+    local line = parent:CreateTexture(nil, layer)
+    if line.SetRoundLayoutToNearestPixel then line:SetRoundLayoutToNearestPixel(true) end
+    line:SetColorTexture(colour[1], colour[2], colour[3], alpha)
+    return line
+end
+
+local function BuildMonthGrid(parent)
+    local grid = CreateFrame("Frame", nil, parent)
+    grid:SetFrameLevel(parent:GetFrameLevel())
+    grid:SetPoint("TOPLEFT", 0, -GRID_TOP)
+    grid.weeks, grid.columns = {}, {}
+    local header = InkLine(grid, "BACKGROUND", BRASS, 0.13)
+    header:SetPoint("BOTTOMLEFT", grid, "TOPLEFT")
+    header:SetSize(7 * CELL_W, 23)
+    for i = 0, 6 do
+        local line = InkLine(grid, "BORDER", BRASS_EDGE, 0.30)
+        line:SetPoint("TOPLEFT", 0, -i * GRID_STEP)
+        line:SetSize(7 * CELL_W, 1)
+        grid.weeks[i + 1] = line
+    end
+    for i = 0, 7 do
+        local line = InkLine(grid, "BORDER", BRASS_EDGE, 0.22)
+        -- Put the last rule inside the page's usable margin.
+        line:SetPoint("TOPLEFT", math.min(i * CELL_W, 7 * CELL_W - 1), 0)
+        line:SetWidth(1)
+        grid.columns[i + 1] = line
+    end
+    return grid
+end
+
+local function SizeMonthGrid(grid, weeks)
+    local height = weeks * GRID_STEP + 1
+    grid:SetSize(7 * CELL_W, height)
+    for _, column in ipairs(grid.columns) do column:SetHeight(height) end
+    for i, line in ipairs(grid.weeks) do line:SetShown(i <= weeks + 1) end
+end
+
+local function InkButton(parent, text, width, press, tip, font)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width, 28)
-    button.label = Label(button, FONT.strong, "CENTER")
+    button.label = Label(button, font or FONT.strong, "CENTER")
     button.label:SetPoint("CENTER")
     Fit(button.label, text, width - 10)
     button.archiveLabel = tip or text
     button.tint = Fill(button, "BACKGROUND")
+    local underline = InkLine(button, "ARTWORK", RUBRIC, 0.88)
+    underline:SetPoint("BOTTOMLEFT", 7, 2)
+    underline:SetPoint("BOTTOMRIGHT", -7, 2)
+    underline:SetHeight(2)
     button:SetScript("OnClick", press)
     Style.Tooltip(button, tip or function(self)
         if self.label:GetText() ~= text then return text end
@@ -129,10 +175,11 @@ local function InkButton(parent, text, width, press, tip)
         self:Paint()
     end)
     function button:Paint()
-        local color = self.current and IVORY or self.unavailable and FADED or INK
+        local hot = self.over and not self.unavailable
+        local color = self.current and RUBRIC or self.unavailable and FADED or INK
         self.label:SetTextColor(unpack(color))
-        local r, g, b = unpack(self.current and NAVY or Style.INK)
-        self.tint:SetColorTexture(r, g, b, self.current and 1 or self.over and not self.unavailable and 0.18 or 0.08)
+        self.tint:SetColorTexture(BRASS[1], BRASS[2], BRASS[3], self.current and 0.16 or hot and 0.16 or 0.055)
+        underline:SetShown(self.current == true)
     end
     button:Paint()
     button:Show()
@@ -152,12 +199,6 @@ local function PickDay(archive, row)
     archive:Render()
 end
 
-local function Icon(texture, kind, selected)
-    if kind == "dungeon" and Style.MapIcon(texture, "dungeon") then return end
-    if kind == "capital" and Style.MapIcon(texture, "rest") then return end
-    Style.MapPin(texture, selected)
-end
-
 local function ChapterCount(n)
     return ns.Plural(n, L["%d chapter|%d chapters##plural"])
 end
@@ -169,15 +210,24 @@ end
 local function BuildCell(archive)
     local cell = CreateFrame("Button", nil, archive.right)
     cell.tint = Fill(cell, "BACKGROUND")
-    cell.date = Label(cell, DAY_FONT); cell.date:SetPoint("TOPLEFT", 5, -4)
-    cell.todayMark = cell:CreateTexture(nil, "ARTWORK")
-    cell.todayMark:SetSize(15, 2)
-    cell.todayMark:SetPoint("TOPLEFT", 5, -22)
-    cell.todayMark:SetColorTexture(BRASS[1], BRASS[2], BRASS[3], 1)
-    cell.count = Label(cell, FONT.small, "RIGHT"); cell.count:SetPoint("TOPRIGHT", -5, -5)
-    cell.place = Label(cell, FONT.small, "CENTER"); cell.place:SetPoint("BOTTOM", 0, 5)
+    local selection = CreateFrame("Frame", nil, cell)
+    selection:SetPoint("TOPLEFT", 2, -2)
+    selection:SetPoint("BOTTOMRIGHT", -2, 2)
+    Style.Hairline(selection, "BORDER", nil, 0.66)
+    cell.date = Label(cell, DAY_FONT); cell.date:SetPoint("TOPLEFT", 7, -5)
+    cell.todayMark = InkLine(cell, "ARTWORK", RUBRIC, 0.88)
+    cell.todayMark:SetSize(2, 13)
+    cell.todayMark:SetPoint("TOPLEFT", 4, -7)
+    cell.count = Label(cell, FONT.small, "RIGHT"); cell.count:SetPoint("TOPRIGHT", -7, -8)
+    cell.place = Label(cell, PLACE_FONT, "CENTER"); cell.place:SetPoint("BOTTOM", 0, 6)
     cell.icon = cell:CreateTexture(nil, "ARTWORK")
-    cell.icon:SetSize(15, 15); cell.icon:SetPoint("TOP", 0, -6)
+    cell.icon:SetSize(13, 13); cell.icon:SetPoint("TOP", 1, -8)
+    cell.noteMark = Style.Lozenge(cell, "ARTWORK", 5, RUBRIC)
+    cell.noteMark:SetPoint("TOPRIGHT", -8, -11)
+    cell.yearRule = InkLine(cell, "BORDER", BRASS_EDGE, 0.32)
+    cell.yearRule:SetPoint("BOTTOMLEFT", 4, 0)
+    cell.yearRule:SetPoint("BOTTOMRIGHT", -4, 0)
+    cell.yearRule:SetHeight(1)
     cell:SetScript("OnClick", function(self)
         if self.isToday then PickDay(archive, archive.today)
         elseif self.archiveRow then PickDay(archive, self.archiveRow)
@@ -191,12 +241,13 @@ local function BuildCell(archive)
         self:Paint()
     end)
     function cell:Paint()
-        local hasEntry = self.archiveKey ~= nil
-        local colors = self.current and IVORY or hasEntry and INK or FADED
-        for _, label in ipairs({ self.date, self.count, self.place }) do label:SetTextColor(unpack(colors)) end
-        local r, g, b = unpack(self.current and NAVY or Style.INK)
-        local alpha = self.current and 1 or hasEntry and (self.over and 0.21 or 0.12) or 0.045
-        self.tint:SetColorTexture(r, g, b, alpha)
+        local available = self.archiveKey ~= nil
+        self.date:SetTextColor(unpack(available and INK or FADED))
+        self.count:SetTextColor(unpack(self.current and RUBRIC or BRASS_EDGE))
+        self.place:SetTextColor(unpack(INK))
+        local alpha = self.current and 0.26 or available and (self.over and 0.18 or 0.07) or 0
+        self.tint:SetColorTexture(BRASS[1], BRASS[2], BRASS[3], alpha)
+        selection:SetShown(self.current == true)
     end
     return cell
 end
@@ -214,8 +265,15 @@ end
 local function BuildRow(list)
     local row = CreateFrame("Button", nil, list)
     row.tint = Fill(row, "BACKGROUND")
-    row.title = Label(row, FONT.strong); row.title:SetPoint("TOPLEFT", 8, -5)
+    row.title = Label(row, ROW_TITLE_FONT); row.title:SetPoint("TOPLEFT", 8, -5)
     row.subtitle = Label(row, FONT.small); row.subtitle:SetPoint("TOPLEFT", 8, -22)
+    local rule = InkLine(row, "BORDER", BRASS_EDGE, 0.24)
+    rule:SetPoint("BOTTOMLEFT", 7, 0)
+    rule:SetPoint("BOTTOMRIGHT", -2, 0)
+    rule:SetHeight(1)
+    local bookmark = InkLine(row, "ARTWORK", RUBRIC, 0.9)
+    bookmark:SetSize(2, 17)
+    bookmark:SetPoint("LEFT", 0, 0)
     row:SetScript("OnClick", function(self) if self.item then self.item.press() end end)
     Style.Tooltip(row, function(self) return self.archiveLabel end, "ANCHOR_RIGHT", function(self, over)
         self.over = over
@@ -223,10 +281,11 @@ local function BuildRow(list)
     end)
     function row:Paint()
         local current = self.item and self.item.current
-        local r, g, b = unpack(current and NAVY or Style.INK)
-        self.tint:SetColorTexture(r, g, b, current and 1 or self.over and 0.18 or 0.055)
-        self.title:SetTextColor(unpack(current and IVORY or INK))
-        self.subtitle:SetTextColor(unpack(current and IVORY or FADED))
+        local r, g, b = unpack(current and RUBRIC or Style.INK)
+        self.tint:SetColorTexture(r, g, b, current and 0.075 or self.over and 0.07 or 0)
+        self.title:SetTextColor(unpack(current and RUBRIC or INK))
+        self.subtitle:SetTextColor(unpack(FADED))
+        bookmark:SetShown(current == true)
     end
     return row
 end
@@ -297,11 +356,17 @@ end
 
 local function CalendarPlace(label, row)
     local place = row and row.place or ""
-    local width = CELL_W - 8
-    local lines = Style.WrapLines(label, place, width)
-    if #lines > 2 and row.shortPlace then lines = Style.WrapLines(label, row.shortPlace, width) end
-    if #lines > 2 then lines[2] = Style.FitText(label, lines[2], width, "…") end
-    label:SetText(table.concat(lines, "\n", 1, math.min(#lines, 2)))
+    local width = CELL_W - 10
+    local lines = Style.WrapLines(label, place, width, true)
+    if #lines > 2 and row.shortPlace then lines = Style.WrapLines(label, row.shortPlace, width, true) end
+    local shown = math.min(#lines, 2)
+    for i = 1, shown do
+        label:SetText(lines[i])
+        if label:GetUnboundedStringWidth() > width or (i == shown and #lines > shown) then
+            lines[i] = Style.FitText(label, lines[i], width, "…")
+        end
+    end
+    label:SetText(table.concat(lines, "\n", 1, shown))
 end
 
 local function MonthCells(archive)
@@ -310,6 +375,7 @@ local function MonthCells(archive)
     local first = Stamp(state.year, state.month)
     local offset = (date("*t", first).wday + 5) % 7
     local length = tonumber(date("%d", Stamp(state.year, state.month + 1, 0)))
+    SizeMonthGrid(archive.monthGrid, math.ceil((offset + length) / 7))
     local dates = {}
     for _, row in ipairs(archive.results.rows) do
         if row.year == state.year and row.month == state.month then dates[row.dayOfMonth] = row end
@@ -320,6 +386,7 @@ local function MonthCells(archive)
         cell.archiveRow, cell.archiveMonth, cell.tip = row, nil, nil
         cell.isToday = today and today.dayOfMonth == d
         cell.todayMark:SetShown(cell.isToday == true)
+        cell.yearRule:Hide()
         if d < 1 or d > length then cell:Hide()
         else
             local dayStamp = row and row.day or cell.isToday and today.day
@@ -328,7 +395,9 @@ local function MonthCells(archive)
             cell.date:SetText(Format.Day(d))
             cell.count:SetText(row and row.count > 0 and tostring(row.count) or "")
             CalendarPlace(cell.place, row)
-            cell.icon:SetShown(row ~= nil)
+            local kind = row and (row.kind == "dungeon" and "dungeon" or row.kind == "capital" and "rest")
+            cell.icon:SetShown(kind and Style.MapIcon(cell.icon, kind) or false)
+            cell.noteMark:SetShown(row ~= nil and row.count == 0)
             if dayStamp then
                 local day = Format.DayMonth(dayStamp, archive.now)
                 if cell.isToday then day = Fmt(L["%1$s — %2$s##archive relative date"], day, L["Today"]) end
@@ -336,15 +405,14 @@ local function MonthCells(archive)
                 cell.archiveLabel = place and Fmt(L["%1$s, %2$s##archive date and place"], day, place) or day
                 cell.tip = { { day } }
                 if row then
-                    Icon(cell.icon, row.kind, current)
                     if place then cell.tip[#cell.tip + 1] = { place } end
                     if row.count > 0 then cell.tip[#cell.tip + 1] = { ChapterCount(row.count) } end
                 elseif cell.isToday then
                     Fit(cell.place, L["Today"], CELL_W - 8)
                 end
             end
-            ShowCell(cell, (i - 1) % 7 * (CELL_W + GRID_GAP), GRID_TOP + math.floor((i - 1) / 7) * GRID_STEP,
-                CELL_W, GRID_STEP - 3, key, current)
+            ShowCell(cell, (i - 1) % 7 * CELL_W, GRID_TOP + math.floor((i - 1) / 7) * GRID_STEP,
+                CELL_W, GRID_STEP, key, current)
         end
     end
 end
@@ -364,13 +432,15 @@ local function YearCells(archive)
             cell.archiveRow, cell.archiveMonth, cell.archiveLabel = nil, i, name
             cell.isToday = false
             cell.todayMark:Hide()
+            cell.noteMark:Hide()
+            cell.yearRule:Show()
             cell.tip = count and { { name }, { DayCount(count) } } or nil
             Fit(cell.date, name, YEAR_W - 10)
             cell.count:SetText("")
             cell.place:SetText(count and DayCount(count) or "")
             cell.icon:Hide()
             if current then archive.selectedKey = key end
-            ShowCell(cell, (i - 1) % 3 * (YEAR_W + GRID_GAP), 121 + math.floor((i - 1) / 3) * 80,
+            ShowCell(cell, (i - 1) % 3 * (YEAR_W + YEAR_GAP), 121 + math.floor((i - 1) / 3) * 80,
                 YEAR_W, 74, key, current)
         end
     end
@@ -577,14 +647,15 @@ local function Build(page)
     archive.todayButton:SetPoint("TOPRIGHT", 0, -39)
     archive.period = Label(right, FONT.readingName, "CENTER")
     archive.period:SetPoint("TOP", 0, -76)
-    archive.previous = InkButton(right, "‹", 38, function() archive:Turn(-1) end, L["Earlier"])
+    archive.previous = InkButton(right, "‹", 38, function() archive:Turn(-1) end, L["Earlier"], ARROW_FONT)
     archive.previous:SetPoint("TOPLEFT", 0, -77)
-    archive.next = InkButton(right, "›", 38, function() archive:Turn(1) end, L["Later"])
+    archive.next = InkButton(right, "›", 38, function() archive:Turn(1) end, L["Later"], ARROW_FONT)
     archive.next:SetPoint("TOPRIGHT", 0, -77)
+    archive.monthGrid = BuildMonthGrid(right)
     for i = 1, 7 do
-        local label = Label(right, FONT.strong, "CENTER")
+        local label = Label(right, SUMMARY_FONT, "CENTER")
         label:SetWidth(CELL_W)
-        label:SetPoint("TOPLEFT", (i - 1) * (CELL_W + GRID_GAP), -112)
+        label:SetPoint("TOPLEFT", (i - 1) * CELL_W, -113)
         label:SetText((Style.TextPrefix(Format.Weekday(Stamp(2024, 1, i)), 3)))
         archive.weekdays[i] = label
     end
@@ -621,6 +692,7 @@ local function Render(archive)
     archive.saved:Refresh()
     archive.clear:SetShown(state.query ~= "")
     local list, month = state.mode == "list", state.mode == "month"
+    archive.monthGrid:SetShown(month)
     for _, label in ipairs(archive.weekdays) do label:SetShown(month) end
     archive.period:SetShown(not list)
     archive.previous:SetShown(not list)

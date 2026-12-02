@@ -59,6 +59,14 @@ do
     end
     Check(archive.grid[36]:IsShown() and calendarFoot + 6 <= toolsTop,
         "a six-week month keeps its last dates clear of Diary tools")
+    local monday, tuesday = archive.grid[8], archive.grid[9]
+    local x = monday.recorded.points[1].args[1]
+    Eq(x + monday:GetWidth(), tuesday.recorded.points[1].args[1],
+        "consecutive dates share an edge on the ruled month")
+    local gridTop = -archive.monthGrid.recorded.points[1].args[2]
+    Check(archive.monthGrid:IsShown() and gridTop + archive.monthGrid:GetHeight() == calendarFoot + 1,
+        "the ink rules span the six displayed weeks")
+    Check(not archive.grid[1]:IsShown(), "padding before the first day has no date button")
 end
 local function ReadingDay()
     return page.recap.entries[page.open].day
@@ -109,6 +117,7 @@ local function Search(text)
     archive.search:GetScript("OnTextChanged")(archive.search, true)
 end
 archive.modeButtons.list:Click()
+Check(not archive.monthGrid:IsShown(), "the month rules are put away in List")
 Search("lone pine")
 Check(archive.list:IsShown() and #archive.list.data == 1, "location search narrows the chronological list")
 Eq(archive.list.data[1].day, ns.DayStart(first), "place search matches case-insensitively")
@@ -128,6 +137,7 @@ Eq(#archive.list.data, 2, "saved memories filter uses the stored notes")
 Eq(archive.list.data[1].day, ns.DayStart(latest), "the filtered result is the noted day")
 archive.saved:Click()
 archive.modeButtons.year:Click()
+Check(not archive.monthGrid:IsShown(), "the month rules are put away in Year")
 archive.previous:Click()
 Eq(archive.state.year, 2025, "Year view can turn to an earlier recorded year")
 for _, cell in ipairs(archive.grid) do
@@ -218,8 +228,10 @@ T.Section("Month preview stays within the calendar and Today works with an empty
 Search("")
 archive.modeButtons.month:Click()
 SelectCell(latest)
+local sixWeeks = archive.monthGrid:GetHeight()
 archive.previous:Click()
 Eq(archive.state.month, 10, "the previous month is October")
+Check(archive.monthGrid:GetHeight() < sixWeeks, "a shorter month stops the rules at its own last week")
 Check(not archive.hero:IsShown() and not archive.continue:IsShown(), "an empty month clears the previous month's preview and action")
 archive.next:Click()
 Eq(archive.selected and archive.selected.day, ns.DayStart(latest), "returning to November restores its selected date")
