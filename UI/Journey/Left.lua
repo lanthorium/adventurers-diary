@@ -538,14 +538,8 @@ local function DeathWords(death, details)
     local namedPlayer = death.killerGUID and ns.Characters.FullName(death.killerGUID)
     local who = namedPlayer
     if not who and not death.probable then who = Text.KillerName(death) end
-    local cause = death.environment and death.environment:upper()
-    local causes = {
-        FALLING = L["I died in a fall."], DROWNING = L["I drowned."],
-        FATIGUE = L["I died of exhaustion."], FIRE = L["I died in a fire."],
-        LAVA = L["I died in lava."], SLIME = L["I died in slime."],
-    }
-    local line = causes[cause]
-    local predicate, fields = line and "death.environment", { "id", "t", "environment" }
+    local line = Text.EnvironmentalDeathWords(death)
+    local predicate, fields = line and "death.environment", { "id", "t", "environment", "probable" }
     if not line and who then
         line = details and death.spell and Fmt(L["%1$s killed me with %2$s."], Text.Written(who), Text.Written(death.spell))
             or Fmt(L["I was killed by %s."], Text.Written(who))

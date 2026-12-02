@@ -58,6 +58,24 @@ local RANK = { elite = L["Elite"], rare = L["Rare"], rareelite = L["Rare elite"]
 local WORLD = { FALLING = L["A fall"], DROWNING = L["Drowned"], FATIGUE = L["Exhaustion"], FIRE = L["Fire"],
     LAVA = L["Lava"], SLIME = L["Slime"] }
 
+local ENVIRONMENT = {
+    FALLING = { plain = L["I died in a fall."], located = L["I died in a fall %s.##zone"], english = "I died in a fall %s." },
+    DROWNING = { plain = L["I drowned."], located = L["I drowned %s.##zone"], english = "I drowned %s." },
+    FATIGUE = { plain = L["I died of exhaustion."], located = L["I died of exhaustion %s.##zone"],
+        english = "I died of exhaustion %s." },
+    FIRE = { plain = L["Fire killed me."], located = L["Fire killed me %s.##zone"], english = "Fire killed me %s." },
+    LAVA = { plain = L["Lava killed me."], located = L["Lava killed me %s.##zone"], english = "Lava killed me %s." },
+    SLIME = { plain = L["Slime killed me."], located = L["Slime killed me %s.##zone"], english = "Slime killed me %s." },
+}
+
+function Text.EnvironmentalDeathWords(death, includePlace)
+    local cause = death and not death.probable and type(death.environment) == "string" and death.environment:upper()
+    local templates = cause and ENVIRONMENT[cause]
+    if not templates then return end
+    local place = includePlace and Text.Narrative.Place(death, templates.located == templates.english)
+    return place and Fmt(templates.located, place) or templates.plain, place
+end
+
 Text.RegisterLines("death-event", { at = 68, lines = function() end,
     episodes = Text.RecordEpisodes("observedDeaths", 44, function(rec)
         local foe = not rec.probable and not rec.environment and Text.KillerName(rec)

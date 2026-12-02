@@ -195,6 +195,8 @@ local function Mentioned(group, guid)
 end
 
 function Stories.DeathWords(death)
+    local environment = Text.EnvironmentalDeathWords(death)
+    if environment then return environment end
     local killer = death and not (death.probable or death.environment) and
         (death.killerGUID and Name(death.killerGUID) or Text.KillerName(death))
     local line = L["I died in the fight."]
@@ -250,7 +252,17 @@ local function Composition(group, scope, journey)
         if outcome and death and death.id then
             outcome.noteAnchor = { ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true }
         end
-        if outcome and scope.kind == "day" and line == L["I died in the fight."] then
+        local environment, environmentalPlace = Text.EnvironmentalDeathWords(death, scope.kind == "day" and #events == 1)
+        if outcome and environment then
+            outcome.text, words[#words] = environment, environment
+            local fields = { "id", "t", "environment", "probable", "encounterID" }
+            if environmentalPlace then
+                fields[#fields + 1], fields[#fields + 2], fields[#fields + 3] = "mapID", "zone", "subZone"
+                outcome.placeMention = death
+            end
+            outcome.claims = { Text.Narrative.Claim("death.environment", "recorded-fatal-fight", death.t, environment,
+                { { record = death, fields = fields } }, { death = death.id }) }
+        elseif outcome and scope.kind == "day" and line == L["I died in the fight."] then
             local place = Text.Narrative.Place(death or record)
             local opening = place and Fmt(L["I died %s.##zone"], place) or L["I died."]
             local killer = #events == 1 and death and not (death.probable or death.environment or death.killerGUID)
@@ -468,7 +480,7 @@ local function Composition(group, scope, journey)
             local outcome = AddDeath(line, death)
             local quest = #group.quests == 1 and group.quests[1]
             local deathAt = death and death.t or group.at
-            if quest and not objective.claims and ns.Locale.Is("enUS") and fight.result == "died"
+            if quest and not (objective.claims or outcome.claims) and ns.Locale.Is("enUS") and fight.result == "died"
                 and not (death and death.periodicAfterKill)
                 and fightRange.started and quest.t >= fightRange.started and quest.t < deathAt then
                 local title = Text.Written(quest.title)

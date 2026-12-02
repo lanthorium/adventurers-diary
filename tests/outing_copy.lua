@@ -857,3 +857,62 @@ do
         and account:find("My reward was 2s 35c and Small Brown Pouch.", 1, true)
         and account:find(note, 1, true), "the writer keeps a hand-in with a personal note separate: " .. account)
 end
+
+T.Section("the fatal outcome names the environmental cause the recap confirmed")
+do
+    ns.WipeData()
+    local coast = { mapID = westfall.mapID, zone = westfall.zone, subZone = "Longshore" }
+    local shoreDay = start + 25 * T.DAY
+    local unknownDay, fireDay, quietDay = shoreDay + T.DAY, shoreDay + 2 * T.DAY, shoreDay + 3 * T.DAY
+    mock.now = shoreDay
+    local journey = ns.Journey.Begin(ns.ownGUID, shoreDay, 20, coast.mapID)
+    ns.SetSetting("keepRoute", true)
+    local outings = {}
+    for _, at in ipairs({ shoreDay, unknownDay, fireDay, quietDay }) do
+        outings[#outings + 1] = { from = at, to = at + 300 }
+        journey.segments[#journey.segments + 1] = { kind = "stop", from = at, to = at + 300,
+            mapID = coast.mapID, subZone = coast.subZone, seconds = 300 }
+    end
+    journey.sittings = ns.Sittings.Lines(outings)
+    local function Record(at, cause, fight, quest)
+        mock.now = at + 30
+        local encounter = fight and ns.Journey.Append(journey, "combatEncounters", {
+            t = at + 30, started = at + 30, ended = at + 75, result = "died",
+        }, coast)
+        if quest then
+            mock.now = at + 55
+            ns.Journey.Append(journey, "questEpisodes", { t = mock.now, questID = 99751, cycle = 1,
+                state = "objectivesMet", title = quest, encounter = encounter.diaryRecordID }, coast)
+        end
+        mock.now = at + 75
+        local death = assert(ns.Deaths.RecordOwn(mock.now, coast, "world", nil, nil, encounter and encounter.diaryRecordID))
+        if cause then ns.Deaths.Confirm(death, { source = "recap", environment = cause }) end
+    end
+    Record(shoreDay, "Drowning", true, "Signals from the Shore")
+    Record(unknownDay, nil, true)
+    mock.now = unknownDay + 76
+    local unlinked = assert(ns.Deaths.RecordOwn(mock.now, coast, "world"))
+    ns.Deaths.Confirm(unlinked, { source = "recap", environment = "Drowning" })
+    Record(fireDay, "Fire", true)
+    Record(quietDay, "Falling", false)
+    mock.now = quietDay + 330
+    ns.Journey.Touch()
+
+    local account = CopyBody(shoreDay)
+    Check(account:find("“Signals from the Shore”", 1, true) and account:find("I drowned.", 1, true)
+        and not account:find("didn’t survive", 1, true), "the recorded cause survives the quest and fight passage: " .. account)
+    local unknown = CopyBody(unknownDay)
+    Check(unknown:find("I died at Longshore.", 1, true) and not unknown:find("drowned", 1, true),
+        "an unresolved death does not borrow a cause from a nearby, unlinked death: " .. unknown)
+    local fire = CopyBody(fireDay)
+    Check(fire:find("Fire killed me at Longshore.", 1, true),
+        "a standalone fatal passage gives the cause and place without describing a blaze: " .. fire)
+    local quiet = CopyBody(quietDay)
+    Check(not quiet:find("I died in a fall.", 1, true), "an unrelated death does not lead a quiet outing: " .. quiet)
+    Expand()
+    local detail
+    for _, row in ipairs(Diary.EntryItems(page.recap, page.now, page.fights)) do
+        if row.expandedDetail and row.encounter and row.encounter.death then detail = row.text; break end
+    end
+    Eq(detail, ns.UI.Format.Clock(quietDay + 75) .. ", I died in a fall.", "Details keeps the fall and its time")
+end
