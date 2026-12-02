@@ -198,6 +198,12 @@ local chains = {
         { 7658, "Imperial Plate Leggings", 14567, "Derotain Mudsipper", "sixty thorium bars for the Imperial Plate Leggings plans" },
         { 7659, "Imperial Plate Shoulders", 14567, "Derotain Mudsipper", "Derotain parted with his Imperial Plate Shoulders plans for twenty thorium bars" },
     } },
+    { name = "Kilram’s axe plans", map = 1447, steps = {
+        { 5306, "Snakestone of the Shadow Huntress", 11192, "Kilram", "He gave me the plans for Dawn’s Edge" },
+    } },
+    { name = "Seril’s sword plans", map = 1447, steps = {
+        { 5307, "Corruption", 11193, "Seril Scourgebane", "He gave me the plans for a Blazing Rapier" },
+    } },
     { name = "Unfired gauntlets from Blackrock Spire", map = 1452, steps = {
         { 5103, "Hot Fiery Death", 10637, "Malyfous Darkhammer", "I took the unfired gauntlets from Blackrock Spire to Malyfous Darkhammer in Everlook" },
     } },
@@ -488,6 +494,15 @@ HandIn({ 7172, "The Eye of Command", 13841, "Lieutenant Haggerdin" }, 13841, sto
 local stormpike = Copy(stormpikeAt)
 Check(stormpike:find("The Eye of Command", 1, true) and not stormpike:find("highest", 1, true),
     "the held Stormpike variant uses the recorded quest without either tailored passage")
+
+T.Section("a shared hammer recipe does not identify a hand-in")
+for _, id in ipairs({ 5305, 8869 }) do
+    local at = Start(1447)
+    HandIn({ id, "Sweet Serenity", 11191, "Lilith the Lithe" }, 11191, at + 40)
+    local output = Copy(at)
+    Check(output:find("Sweet Serenity", 1, true) and not output:find("Hammersmith", 1, true),
+        "the exact unverified hammer quest keeps the recorded quest without any tailored prose")
+end
 
 T.Section("the first Gordok suit uses its own hand-in")
 for _, example in ipairs({ { 5518, true }, { 5519, false } }) do
