@@ -3650,6 +3650,7 @@ ns.Locale.Add("enUS", {
     ["My standing with %3$s fell from %1$s to %2$s."] = "My standing with %3$s fell from %1$s to %2$s.",
     ["I was now %1$s with %2$s."] = "I was now %1$s with %2$s.",
     ["My standing with %s changed."] = "My standing with %s changed.",
+    ["Later I was %s.##faction standing"] = "Later I was %s.",
     ["I gained %1$d reputation with %2$s."] = "I gained %1$d reputation with %2$s.",
     ["I lost %1$d reputation with %2$s."] = "I lost %1$d reputation with %2$s.",
     -- Features/Resurrections/Text.lua

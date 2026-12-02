@@ -54,6 +54,12 @@ local AID2 = { t = AID.t + 600, skillLine = FIRST_AID, name = "First Aid", rank 
 Eq(P.Lines({ skillCaps = { AID } }), "I reached the skill limit of 75 in First Aid.", "one cap")
 Eq(P.Lines({ skillCaps = { AID, ORE } }), "I reached the skill limit of 75 in First Aid. I reached the skill limit of 150 in Mining.", "two professions")
 Eq(P.Lines({ skillCaps = { AID, AID2 } }), "I reached the skill limit of 75 in First Aid. I later reached the new limit of 150.", "one profession twice")
+Eq(P.Lines({ skillCaps = { AID2, { t = AID2.t + 600, skillLine = FIRST_AID, name = "First Aid", rank = 75 } } }),
+    "I reached the skill limit of 150 in First Aid. I reached the skill limit of 75 in First Aid.",
+    "a lower cap does not imply progress to a new limit")
+Eq(P.Lines({ skillCaps = { { t = AID.t, skillLine = FIRST_AID, rank = 75 }, AID2 } }),
+    "I reached a profession skill limit of 75. I reached the skill limit of 150 in First Aid.",
+    "the second sentence names the profession if the first sentence could not")
 Eq(P.Lines({ skillCaps = { { rank = 75 }, { rank = 150 } } }), "I reached a profession skill limit of 75. I reached a profession skill limit of 150.", "two caps with no names")
 Check(P.Lines({ skillCaps = {} }) == nil and P.Lines({}) == nil, "no caps says something")
 

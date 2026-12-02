@@ -243,6 +243,7 @@ for _, row in ipairs(reading.rows) do
     if row.at == receiptsFrom and row.words == loss then sawLoss = true; break end
 end
 Check(sawLoss, "the named faction history includes the recorded loss")
+toggle.action()
 
 ns.SetSetting("keepRoute", false)
 Receipt("Reputation with The River Wardens increased by 20.", 177)
@@ -255,6 +256,61 @@ Receipt("Reputation with The River Wardens increased by 20.", 178)
 Eq(#Points(), 6, "an explicit receipt can arrive before the standing baseline settles")
 Eq(Points()[6].factionID, nil, "an early receipt waits for no faction pane data")
 FACTION_STANDING_INCREASED, FACTION_STANDING_DECREASED = oldIncreased, oldDecreased
+
+T.Section("read linked and interrupted standing changes in the dated diary")
+local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+local rankDay = ns.DayStart(mock.now) + ns.DAY + 12 * 3600
+local function StandingOuting(at, lastTier, interrupted, expanded, repeated)
+    local title = "The River Wardens"
+    local function Change(offset, before, after)
+        ns.Reputation.Record(j, { reaction = before, at = at + offset - 10 },
+            { id = 81, title = title, reaction = after, at = at + offset })
+    end
+    Change(20, 4, 5)
+    if repeated then
+        Change(35, 5, 4)
+        Change(55, 4, 5)
+    end
+    Change(80, 5, lastTier)
+    if repeated then
+        ns.Journey.Append(j, ns.Reputation.points, { t = at + 105, title = title, factionID = 81, delta = 20 })
+    end
+    if interrupted then j.levels[11] = { at = at + 50 } end
+    j.segments[#j.segments + 1] = { kind = "stop", from = at, to = at + 120, seconds = 120, mapID = map,
+        subZone = "Red Rocks", x = 0.44, y = 0.54, r = 30, levelFrom = 10, levelTo = interrupted and 11 or 10 }
+    j.sittings = ns.Sittings.Lines({ { from = at, to = at + 120 } })
+    mock.now = at + 120
+    ns.Journey.Touch()
+    local words, current = Copy(ns, at, expanded == true)
+    if expanded then
+        for _, item in ipairs(current.items) do
+            if item.chapterKey == "outing-details" then item.action(); break end
+        end
+    end
+    return words
+end
+local adjacent = StandingOuting(rankDay, 6)
+Check(adjacent:find("My standing with The River Wardens rose from Neutral to Friendly. Later I was Honoured.", 1, true),
+    "successive rises in the same standing read together: " .. adjacent)
+local reversed = StandingOuting(rankDay + ns.DAY, 3, false, true)
+local fall = "My standing with The River Wardens fell from Friendly to Unfriendly."
+local reversalAt, reversalEnd = reversed:find(fall, 1, true)
+Check(reversed:find("My standing with The River Wardens rose from Neutral to Friendly.", 1, true)
+    and reversalAt and not reversed:find(fall, reversalEnd + 1, true),
+    "a reversal keeps its own wording once in the expanded diary: " .. reversed)
+local interrupted = StandingOuting(rankDay + 2 * ns.DAY, 6, true)
+Check(interrupted:find("Friendly.\n\nI reached level 11.\n\nMy standing with The River Wardens rose from Friendly to Honoured.", 1, true),
+    "an intervening milestone keeps the two changes separate: " .. interrupted)
+local repeated = StandingOuting(rankDay + 3 * ns.DAY, 6, false, true, true)
+local lostStanding = repeated:find("My standing with The River Wardens fell from Friendly to Neutral.", 1, true)
+local regainedStanding = repeated:find("My standing with The River Wardens rose from Friendly to Honoured.", 1, true)
+local points = repeated:find("I gained 20 reputation with The River Wardens.", 1, true)
+Check(not repeated:find("Later I was Honoured.", 1, true) and lostStanding and regainedStanding
+    and lostStanding < regainedStanding,
+    "a skipped reversal and recovery cannot make distant changes look adjacent: " .. repeated)
+Check(regainedStanding and points and regainedStanding < points,
+    "standing changes and point receipts retain their order in Details: " .. repeated)
 
 C_Reputation, C_GossipInfo = oldReputation, oldGossip
 FACTION_STANDING_LABEL3 = oldUnfriendly

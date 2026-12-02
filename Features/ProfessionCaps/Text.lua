@@ -33,15 +33,17 @@ end
 -- A training milestone in the adventurer's account. When a second cap
 -- follows immediately, the skill remains clear from the first sentence.
 function ProfessionCaps.Sentence(cap, before)
-    local again = before and (before.skillLine or before.name) == (cap.skillLine or cap.name)
-        and (cap.skillLine or cap.name) ~= nil
     local name = cap.name and Text.Written(cap.name)
     if not name or name == "" then
         return cap.rank and Fmt(L["I reached a profession skill limit of %d."], cap.rank)
             or L["I reached a profession skill limit."]
     end
     if not cap.rank then return Fmt(L["I reached the limit of my training in %s."], name) end
-    if again then return Fmt(L["I later reached the new limit of %d."], cap.rank) end
+    if before and before.name == cap.name and (before.skillLine or before.name) == (cap.skillLine or cap.name)
+        and type(before.t) == "number" and type(cap.t) == "number" and before.t < cap.t
+        and type(before.rank) == "number" and type(cap.rank) == "number" and before.rank < cap.rank then
+        return Fmt(L["I later reached the new limit of %d."], cap.rank)
+    end
     return Fmt(L["I reached the skill limit of %2$d in %1$s."], name, cap.rank)
 end
 

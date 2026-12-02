@@ -15,6 +15,8 @@ local function Label(reaction, owner)
     if type(label) == "string" and label ~= "" and label ~= key then return Text.Written(label) end
 end
 
+local STANDING_FIELDS = { "t", "title", "factionID", "before", "after", "observedSince" }
+
 local function Standing(rec, owner)
     if not rec or not rec.title then return end
     local title = Text.Written(rec.title)
@@ -23,10 +25,30 @@ local function Standing(rec, owner)
     if before and after and previous ~= current then
         local words = current > previous and L["My standing with %3$s rose from %1$s to %2$s."]
             or L["My standing with %3$s fell from %1$s to %2$s."]
-        return Fmt(words, before, after, title)
+        return Fmt(words, before, after, title), before, after
     end
     if after then return Fmt(L["I was now %1$s with %2$s."], after, title) end
     return Fmt(L["My standing with %s changed."], title)
+end
+
+local function ContinuesStanding(previous, next)
+    local first, later = previous.standing, next.standing
+    return first and later and not (previous.manuallyChosen or next.manuallyChosen)
+        and next.previousStanding == first and first.title == later.title
+        and first.after == later.before and previous.at < next.at and later.observedSince >= previous.at
+        and (first.after > first.before) == (later.after > later.before)
+end
+
+local function StandingPassage(group)
+    local last = group[#group]
+    local sources, sentences = {}, { group[1].text }
+    for i, episode in ipairs(group) do
+        sources[i] = { record = episode.standing, fields = STANDING_FIELDS }
+        if i > 1 then sentences[i] = Fmt(L["Later I was %s.##faction standing"], episode.afterStanding) end
+    end
+    local words = table.concat(sentences, " ")
+    return words, { Text.Narrative.Claim("reputation.standing-continued", "successive-recorded-standing-changes",
+        last.at, words, sources, { faction = last.standing.factionID }) }
 end
 
 local function PointWords(rec)
@@ -47,12 +69,47 @@ ns.Reputation.pointHistory.historyWords = function(rec, row)
     if words then return words, nil, { PointClaim(rec, words, { ref = row.ref }) } end
 end
 
-Text.RegisterLines("reputation", { at = 59, lines = function(entry)
-    local changes = entry.reputationChanges
-    return Standing(changes and changes[#changes], entry.me)
-end, episodes = Text.RecordEpisodes("reputationChanges", 35, function(rec, entry)
-    return { text = Standing(rec, entry.me), title = rec.title and Text.Written(rec.title), thread = rec.factionID and ("faction:" .. rec.factionID) }
-end) })
+local function StandingEpisodes(entry, journey, add)
+    local previous, latest = {}, {}
+    if entry.kind == "day" then
+        for _, record in ipairs(entry.reputationChanges or {}) do
+            local faction = record.factionID
+            if type(faction) == "number" then previous[record], latest[faction] = latest[faction], record end
+        end
+    end
+    local write = Text.RecordEpisodes("reputationChanges", 35, function(rec)
+        local words, before, after = Standing(rec, entry.me)
+        if not words then return end
+        local beat = { text = words, title = Text.Written(rec.title),
+            thread = rec.factionID and ("faction:" .. rec.factionID) }
+        if entry.kind == "day" and before and after and type(rec.factionID) == "number"
+            and type(rec.observedSince) == "number" and rec.observedSince < rec.t
+            and type(rec.before) == "number" and type(rec.after) == "number" then
+            beat.standing, beat.afterStanding, beat.previousStanding = rec, after, previous[rec]
+            beat.join, beat.compose, beat.supporting = ContinuesStanding, StandingPassage, true
+        end
+        return beat
+    end)
+    write(entry, journey, add)
+end
+
+Text.RegisterLines("reputation", { at = 59, episodes = StandingEpisodes, lines = function(entry)
+    local changes = entry.reputationChanges or {}
+    if entry.kind ~= "day" then
+        local words = Standing(changes[#changes], entry.me)
+        return words
+    end
+    local lines = {}
+    for i, record in ipairs(changes) do
+        local words = Standing(record, entry.me)
+        if words then
+            local claim = Text.Narrative.Claim("reputation.standing-changed", "recorded-standing-change",
+                record.t, words, { { record = record, fields = STANDING_FIELDS } }, { faction = record.factionID })
+            lines[#lines + 1] = { text = words, key = record.diaryRecordID or ("legacy:" .. i), claims = { claim } }
+        end
+    end
+    if #lines > 0 then return lines end
+end })
 
 Text.RegisterLines("reputation-points", { at = 59.1, onlyInDetails = true, lines = function(entry)
     local lines = {}
