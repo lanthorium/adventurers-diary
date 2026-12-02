@@ -82,14 +82,15 @@ ns.JourneyRecap.RegisterMoment("resurrection", { order = 26, list = Resurrection
     excerpt = function(record) return "resurrection", Resurrections.RecipientName(record) end,
 })
 
-function Resurrections.Save(j, guid, given, recipientName)
+function Resurrections.Save(j, guid, given, recipientName, spellID)
     local where = ns.Where()
     local record = Journey.Append(j, Resurrections.list, { t = ns.Now(), guid = guid, given = given,
-        recipientName = recipientName, me = recipientName and ns.ownGUID or nil }, where)
+        recipientName = recipientName, me = recipientName and ns.ownGUID or nil, spellID = given and spellID or nil }, where)
     local row
     if record and guid then
         row = ns.Interactions.Add(guid, Resurrections.row, {
-            time = record.t, where = where, session = false, context = { id = record.diaryRecordID, given = given },
+            time = record.t, where = where, session = false,
+            context = { id = record.diaryRecordID, given = given, spellID = record.spellID },
         })
     end
     return record, row

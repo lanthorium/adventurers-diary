@@ -95,7 +95,7 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, castID, spellID)
     cast = nil
     if finished.journey == Live() and finished.spell == ns.Plain(spellID)
         and Clock() - finished.at <= 30 then
-        Resurrections.Save(finished.journey, finished.guid, true, finished.recipient)
+        Resurrections.Save(finished.journey, finished.guid, true, finished.recipient, finished.spell)
     end
 end)
 

@@ -33,6 +33,8 @@ local function Done(id, spell)
 end
 
 Section("a completed resurrection cast for a stranger belongs to the outing")
+local originalSpellAPI = C_Spell
+_G.C_Spell = { GetSpellName = function(id) if id == 2006 then return "Resurrection" end end }
 mock.SetUnit("target", target)
 Sent("cast-1", 2006)
 Done("different-cast", 2006)
@@ -42,13 +44,15 @@ Done("cast-1", 2006)
 Done("cast-1", 2006)
 Eq(#Records(), 1, "the matching completion is recorded once")
 Eq(Records()[1].guid, target.guid, "completion keeps the recipient observed when the cast was sent")
-Check(Words():find("I cast a resurrection spell for Alda Reed.", 1, true), "the completed cast leads the reader")
+Check(Words():find("I cast Resurrection on Alda Reed.", 1, true), "the completed cast names the spell and its recipient: " .. Words())
 Check(not Words():find("back to life", 1, true), "a recipient's recovery was not observed")
 Check(not ns.Diary.IsDiary(target.guid), "the deed does not add a stranger to the diary")
 Check(ns.Diary.Add(target.guid, { quiet = true }), "the stranger can be added later")
 local episode = ns.Timeline.For(target.guid)[1]
 local account = ns.UI.StoryText.For(episode, target.guid)
-Check(account and account.passage:find("Alda Reed", 1, true), "the same deed can be read in Together Diary")
+Eq(account and account.passage, "I cast Resurrection on Alda Reed.", "Together Diary names the same spell and recipient")
+_G.C_Spell = originalSpellAPI
+Check(Words():find("I cast a resurrection spell for Alda Reed.", 1, true), "an unreadable spell name keeps the recorded cast")
 local days = ns.JourneyDays.Build(j, ns.JourneyRecap.Context(me), {})
 Check(ns.JourneyDays.OutingAt(days, start), "the cast supplies a dated outing even without a recorded route")
 

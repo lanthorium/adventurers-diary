@@ -34,23 +34,29 @@ local function Words(rec, through)
     if rec.kind == "rare" or rec.kind == "rareFallen" then
         if type(rec.name) ~= "string" or rec.name == "" then return end
         local name = Text.Written(rec.name)
+        local direct = rec.direct ~= false and not (through and type(rec.directAt) == "number" and rec.directAt >= through)
+        local place = rec.directAtStart and Text.Narrative.Place(rec)
         if rec.kind == "rareFallen" then
-            if rec.direct == false then
+            if not direct then
                 return Fmt(L["I was near %s’s remains."], name), Fmt(L["Near the remains of %s"], name)
+            end
+            if place then
+                return Text.Capital(Fmt(L["%1$s, I found %2$s dead.##zone"], place, name)), Fmt(L["Found %s dead"], name)
             end
             return Fmt(L["I found %s dead."], name), Fmt(L["Found %s dead"], name)
         end
         if type(rec.fallenAt) == "number" and (not through or rec.fallenAt < through) then
-            if rec.direct == false then
+            if not direct then
                 return Fmt(L["I was near %s while it was alive and again after it died."], name),
                     Fmt(L["Near %s before and after its death"], name)
             end
             return Fmt(L["I saw %s alive and later found it dead."], name),
                 Fmt(L["Found %s dead after seeing it alive"], name)
         end
-        if rec.direct == false then
+        if not direct then
             return Fmt(L["I was near %s."], name), Fmt(L["Near %s"], name)
         end
+        if place then return Text.Capital(Fmt(L["%1$s, I spotted %2$s.##zone"], place, name)), Fmt(L["Spotted %s"], name) end
         return Fmt(L["I spotted %s."], name), Fmt(L["Spotted %s"], name)
     end
     if rec.kind ~= "duel" and rec.kind ~= "duelFled" then return end
@@ -85,7 +91,7 @@ local function Claim(rec, form, words)
     if rec.kind == "announcement" then
         fields = { "kind", "t", "title", "state", "source", "name" }
     elseif rec.kind == "rare" or rec.kind == "rareFallen" then
-        fields = { "kind", "t", "name", "npcID", "direct", "fallenAt" }
+        fields = { "kind", "t", "name", "npcID", "direct", "directAt", "directAtStart", "fallenAt", "mapID", "zone", "subZone" }
     else
         fields = { "kind", "t", "winnerGUID", "loserGUID" }
     end
@@ -94,7 +100,7 @@ end
 
 local function RareObservations(rec, through)
     if rec.kind ~= "rare" or type(rec.t) ~= "number" or type(rec.fallenAt) ~= "number" or rec.fallenAt <= rec.t
-        or (through and rec.fallenAt >= through) or rec.direct == false then return end
+        or (through and rec.fallenAt >= through) or rec.direct == false or rec.directAtStart == false then return end
     local place, later = Text.Narrative.Place(rec), Text.Narrative.Place(rec.fallenWhere)
     if not (place and later and place ~= later) then return end
     local name = Text.Written(rec.name)
@@ -102,7 +108,7 @@ local function RareObservations(rec, through)
     local function Spotted()
         local words = Fmt(L["I spotted %1$s %2$s.##zone"], name, place)
         return words, { Text.Narrative.Claim("world.rare-sighting", "recorded-rare-location", rec.t, words, {
-            { record = rec, fields = { "kind", "t", "name", "npcID", "spawnGUID", "direct", "mapID", "subZone", "zone" } },
+            { record = rec, fields = { "kind", "t", "name", "npcID", "spawnGUID", "direct", "directAtStart", "mapID", "subZone", "zone" } },
         }) }
     end
     local function Found()

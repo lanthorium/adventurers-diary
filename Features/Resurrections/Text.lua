@@ -7,12 +7,27 @@ local function Name(record, guid)
     return name and Text.Written(name)
 end
 
+local function Spell(record)
+    local query = C_Spell and C_Spell.GetSpellName
+    if not (query and type(record.spellID) == "number") then return end
+    local ok, value = pcall(query, record.spellID)
+    local name = ok and ns.Plain(value)
+    if type(name) ~= "string" then return end
+    name = Text.Written(name)
+    return name ~= "" and name or nil
+end
+
 local function Sentence(record, guid, owner)
     local name = Name(record, guid)
     local function Own(words)
         return ns.UI.Format.You(owner, words)
     end
     if record.given then
+        local spell = Spell(record)
+        if spell then
+            return name and Fmt(Own(L["{You} cast %1$s on %2$s."]), spell, name)
+                or Fmt(Own(L["{You} cast %s."]), spell)
+        end
         return name and Fmt(Own(L["{You} cast a resurrection spell for %s."]), name)
             or Own(L["{You} cast a resurrection spell."])
     end
@@ -27,6 +42,8 @@ end
 local function JournalStory(record, guid)
     local name = Name(record, guid)
     if record.given then
+        local spell = Spell(record)
+        if spell then return name and Fmt(L["I cast %1$s on %2$s."], spell, name) or Fmt(L["I cast %s."], spell) end
         return name and Fmt(L["I cast a resurrection spell for %s."], name) or L["I cast a resurrection spell."]
     end
     if record.recovered then

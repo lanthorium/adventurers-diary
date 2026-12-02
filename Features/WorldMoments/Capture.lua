@@ -72,13 +72,13 @@ local function RememberRare(j, active, id, name, dead, deliberate, now, where)
     if not record or (wasDead and not dead) then
         if not where.mapID then return end
         record = WorldMoments.Add(j, { kind = dead and "rareFallen" or "rare", npcID = id, name = name, t = now,
-            spawnGUID = active.guid, direct = deliberate == true }, where)
+            spawnGUID = active.guid, direct = deliberate == true, directAtStart = deliberate == true }, where)
     elseif dead and not wasDead then
         record.fallenAt, record.fallenWhere = now, where
         ns.Journey.Revise(j, "worldMoments", record)
         ns.Sittings.Note(j, now)
     elseif deliberate and record.direct == false and (not dead or record.kind == "rareFallen") then
-        record.direct = true
+        record.direct, record.directAt, record.directAtStart = true, now, false
         ns.Journey.Revise(j, "worldMoments", record)
     end
     active.record = record

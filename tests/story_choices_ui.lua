@@ -248,7 +248,8 @@ castRoute.segments[#castRoute.segments + 1] = { kind = "stop", from = resurrecti
 castRoute.segments[#castRoute.segments + 1] = { kind = "stop", from = resurrectionAt + 330, to = castEnd,
     mapID = 1413, subZone = "The Crossroads", x = spot.x, y = spot.y, seconds = 330, levelFrom = 12, levelTo = 12 }
 ns.Characters.Observe(guid, { first = "Alda", surname = "Reed" })
-local cast = ns.Resurrections.Save(castRoute, guid, true)
+_G.C_Spell = { GetSpellName = function(id) if id == 2006 then return "Resurrection" end end }
+local cast = ns.Resurrections.Save(castRoute, guid, true, nil, 2006)
 mock.now = resurrectionAt + 8
 ns.Resurrections.Save(castRoute, nil, true)
 mock.now = resurrectionAt + 14
@@ -281,9 +282,9 @@ local replacement = ns.PublishedBook.Draft(ns.ownGUID, castKey)
 Check(replacement and replacement ~= draft, "the fresh pass finishes and replaces the previous draft")
 Eq(ns.PublishedBook.Signature(replacement), ns.PublishedBook.Signature(draft), "slicing preserves the complete draft and its evidence")
 draft = replacement
-local observed = "I cast a resurrection spell for Alda Reed."
+local observed = "I cast Resurrection on Alda Reed."
 local confirmed = "I resurrected Alda Reed."
-Check(Tells(observed), "a completed cast initially uses the recorded wording")
+Check(Tells(observed) and Copy():find(observed, 1, true), "the reader and Copy name the observed spell")
 Manage()
 Click("Edit this passage")
 local confirmation = date("%H:%M:%S", cast.t) .. ", Confirm I resurrected Alda Reed"

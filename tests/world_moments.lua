@@ -16,6 +16,10 @@ mock.position = { x = 0.44, y = 0.52 }
 mock.fire("PLAYER_ENTERING_WORLD")
 local j = ns.Journey.Kept()
 local function Moments() return ns.Journey.List(j, "worldMoments") end
+local function ReadingFrom(from, to)
+    local entry = ns.JourneyRecap.Gather(j, from, to or mock.now + 1, ns.JourneyRecap.Context(ns.ownGUID))
+    return table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
+end
 local function Creature(id, name, classification, fallen)
     return { guid = "Creature-0-1-1-1-" .. id .. "-0000000001", isPlayer = false,
         name = { name }, classification = classification, dead = fallen }
@@ -42,8 +46,13 @@ mock.SetUnit("mouseover", first)
 mock.fire("UPDATE_MOUSEOVER_UNIT")
 Eq(#Moments(), 1, "target and mouseover of the same rare do not repeat it")
 mock.SetUnit("target", fallen)
+local formerSubZone = mock.subZone
+mock.subZone = "Red Rocks"
 mock.fire("PLAYER_TARGET_CHANGED")
+mock.subZone = formerSubZone
 Eq(Moments()[2] and Moments()[2].kind, "rareFallen", "finding a corpse records a discovery")
+local remains = ReadingFrom(Moments()[2].t)
+Check(remains:find("At Red Rocks, I found The White Hart dead.", 1, true), "a direct discovery carries the player's observed place")
 mock.SetUnit("target", common)
 mock.fire("PLAYER_TARGET_CHANGED")
 Eq(#Moments(), 2, "ordinary beasts are not auto-saved")
@@ -205,6 +214,27 @@ Check(winners:find("I was nearby when " .. duellist .. " won a duel.", 1, true)
     and winners:find("I was nearby when " .. duellist .. "’s opponent fled a duel.", 1, true),
     "a recorded win and an opponent's retreat keep their distinct outcomes: " .. winners)
 mock.position = { x = 0.44, y = 0.52 }
+
+T.Section("a deliberate sighting does not turn an earlier proximity sample into the sighting's place")
+mock.now = recordsFrom + 50
+local hart = Creature(22346, "Silver Hart", "rare")
+mock.subZone = "Red Rocks"
+mock.SetUnit("nameplate1", hart)
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+local nearby = Moments()[#Moments()]
+mock.now = mock.now + 3
+mock.subZone = "Bloodhoof Village"
+mock.SetUnit("target", hart)
+mock.fire("PLAYER_TARGET_CHANGED")
+Eq(Moments()[#Moments()], nearby, "the deliberate sighting develops the proximity record")
+Eq(ReadingFrom(nearby.t, mock.now), "I was near Silver Hart.", "an earlier reading knows only the proximity sample")
+local sightingWords = ReadingFrom(nearby.t)
+Eq(sightingWords, "I spotted Silver Hart.", "the first proximity location does not become the sighting's location")
+mock.now = mock.now + 3
+hart.dead = true
+mock.fire("UNIT_FLAGS", "target")
+local foundWords = ReadingFrom(nearby.t)
+Eq(foundWords, "I saw Silver Hart alive and later found it dead.", "the later discovery does not borrow the earlier place either")
 
 DUEL_WINNER_KNOCKOUT, DUEL_WINNER_RETREAT = knockout, retreat
 UnitIsDeadOrGhost = dead

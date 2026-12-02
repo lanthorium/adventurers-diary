@@ -25,22 +25,16 @@ for _, item in ipairs(reading) do
 end
 Eq(count, 1, "the reader tells the sighting once")
 
-local showPopup = StaticPopup_Show
-StaticPopup_Show = function(...)
-    local dialog = showPopup(...)
-    dialog.EditBox = {
-        SetMultiLine = function() end,
-        SetText = function(self, value) self.text = value end,
-        SetFocus = function() end,
-        HighlightText = function() end,
-    }
-    return dialog
+local function Copy()
+    local show = StaticPopup_Show
+    local box = { SetMultiLine = function() end, SetFocus = function() end, HighlightText = function() end,
+        SetText = function(self, words) self.words = words end }
+    StaticPopup_Show = function() return { EditBox = box } end
+    assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+    StaticPopup_Show = show
+    return box.words
 end
-local copy = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
-copy.action()
-local popup = mock.popups[#mock.popups]
-Eq(popup.EditBox.text:match("^.-\n\n(.*)$"), line, "native Copy uses the same account")
-StaticPopup_Show = showPopup
+Eq(Copy():match("^.-\n\n(.*)$"), line, "native Copy uses the same account")
 
 T.Section("the itinerary retains the observed point and opens the matching pin")
 local function OpenPin(label)
@@ -141,7 +135,10 @@ local early
 for _, item in ipairs(Diary.EntryItems(page.recap, page.now, page.fights)) do
     if item.readBlock and item.text:find("Greyhorn", 1, true) then early = item.text end
 end
-Eq(early, "I spotted Greyhorn.", "a later sample cannot lend its outcome to an earlier reading range")
+Eq(early, "At Red Rocks, I spotted Greyhorn.", "the earlier reading names the player's place without borrowing a later outcome")
+local sightingCopy = Copy()
+Check(sightingCopy:find(early, 1, true) and not sightingCopy:find("found it dead", 1, true),
+    "Copy keeps the sighting at the observed place and time: " .. sightingCopy)
 journey.segments[#journey.segments + 1] = {
     kind = "stop", from = nextDay + 150, to = nextDay + 181, seconds = 31, mapID = where.mapID,
     subZone = mock.subZone, x = mock.position.x, y = mock.position.y, levelFrom = 10, levelTo = 10,
