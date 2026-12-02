@@ -185,11 +185,11 @@ for _, entry in ipairs(ns.Timeline.For(guid)) do
     if entry.session == levels then levelItem = entry; break end
 end
 local levelStory = Story(levelItem)
-Eq(levelStory.passage, "I reached level 32 in Willow's Farm with Mira Reed.",
+Eq(levelStory.passage, "I reached level 32 in Willow's Farm while Mira Reed and I were grouped.",
     "a join recorded before the companion was added to the diary still counts")
 Eq(levelStory.details[1], "I reached level 33 with Mira Reed nearby.",
     "an observed former party member remains nearby company after leaving")
-Eq(levelStory.details[2], "I reached level 34 with Mira Reed.",
+Eq(levelStory.details[2], "I reached level 34 while Mira Reed and I were grouped.",
     "a rejoin restores the companion wording even without a known place")
 
 Section("a former adventurer narrates their own account")
@@ -212,7 +212,7 @@ local function VisibleAccount(fragment)
 end
 
 Check(VisibleAccount("Mira Reed defeated me"), "the open page shows the recorded outcome")
-Check(VisibleAccount("I reached level 32 in Willow's Farm with Mira Reed."),
+Check(VisibleAccount("I reached level 32 in Willow's Farm while Mira Reed and I were grouped."),
     "the open Together Diary shows the grouped level-up wording")
 defeated.context.probable = true
 ns.Touch()

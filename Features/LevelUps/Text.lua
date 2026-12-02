@@ -67,8 +67,8 @@ end
 local function OwnLevel(fact, name)
     local where = Story.Place(fact.source)
     if fact.grouped then
-        return where and Fmt(L["I reached level %1$d %3$s with %2$s.##zone"], fact.object, name, where)
-            or Fmt(L["I reached level %1$d with %2$s."], fact.object, name)
+        return where and Fmt(L["I reached level %1$d %3$s while %2$s and I were grouped.##zone"], fact.object, name, where)
+            or Fmt(L["I reached level %1$d while %2$s and I were grouped."], fact.object, name)
     end
     return where and Fmt(L["I reached level %1$d %3$s with %2$s nearby.##zone"], fact.object, name, where)
         or Fmt(L["I reached level %1$d with %2$s nearby."], fact.object, name)

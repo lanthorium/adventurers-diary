@@ -167,28 +167,30 @@ local function TradedSide(items, money)
     return ns.UI.Format.List(parts)
 end
 
+function Trade.ReceiptStory(given, received, partner)
+    if given and received then
+        return partner and Fmt(L["I gave %1$s %2$s for %3$s."], partner, given, received)
+            or Fmt(L["I traded %1$s for %2$s."], given, received)
+    elseif received then
+        return partner and Fmt(L["I received %1$s from %2$s."], received, partner)
+            or Fmt(L["I received %s in a trade."], received)
+    elseif given then
+        return partner and Fmt(L["I gave %1$s to %2$s."], given, partner) or Fmt(L["I gave %s in a trade."], given)
+    end
+end
+
 local function TradeStory(trade, standalone)
     local c = trade.row.context
     local given, received = TradedSide(c.given, c.moneyGiven), TradedSide(c.received, c.moneyReceived)
     local name = ns.Characters.FullName(trade.guid)
     local partner = name and ns.UI.JourneyText.Written(name)
-    if given and received then
-        return partner and Fmt(L["I received %1$s from %2$s in exchange for %3$s."], received, partner, given)
-            or Fmt(L["I traded %1$s for %2$s."], given, received)
+    if given and not received and standalone and ns.Locale.Is("enUS") then
+        local id = tonumber(c.given[1].link:match("|Hitem:(%d+)"))
+        local max = id and C_Item and C_Item.GetItemMaxStackSizeByID
+            and ns.Plain(C_Item.GetItemMaxStackSizeByID(id))
+        if max == 1 then given = ns.UI.JourneyText.IndefiniteItem(given) end
     end
-    if received then
-        return partner and Fmt(L["I received %1$s from %2$s."], received, partner)
-            or Fmt(L["I received %s in a trade."], received)
-    end
-    if given then
-        if standalone and ns.Locale.Is("enUS") then
-            local id = tonumber(c.given[1].link:match("|Hitem:(%d+)"))
-            local max = id and C_Item and C_Item.GetItemMaxStackSizeByID
-                and ns.Plain(C_Item.GetItemMaxStackSizeByID(id))
-            if max == 1 then given = ns.UI.JourneyText.IndefiniteItem(given) end
-        end
-        return partner and Fmt(L["I gave %1$s to %2$s."], given, partner) or Fmt(L["I gave away %s."], given)
-    end
+    return Trade.ReceiptStory(given, received, partner)
 end
 
 ns.UI.JourneyText.RegisterLines("local-trade", { at = 48, outing = false,

@@ -832,8 +832,8 @@ ns.Locale.Add("enUS", {
     ["Now level %s"] = "Now level %s",
     -- Features/LevelUps/Text.lua
     ["A little later, I reached level %d."] = "A little later, I reached level %d.",
-    ["I reached level %1$d %3$s with %2$s.##zone"] = "I reached level %1$d %3$s with %2$s.",
-    ["I reached level %1$d with %2$s."] = "I reached level %1$d with %2$s.",
+    ["I reached level %1$d %3$s while %2$s and I were grouped.##zone"] = "I reached level %1$d %3$s while %2$s and I were grouped.",
+    ["I reached level %1$d while %2$s and I were grouped."] = "I reached level %1$d while %2$s and I were grouped.",
     ["I reached level %1$d %3$s with %2$s nearby.##zone"] = "I reached level %1$d %3$s with %2$s nearby.",
     ["I reached level %1$d with %2$s nearby."] = "I reached level %1$d with %2$s nearby.",
     ["I##subject of a level-up"] = "I",
@@ -3785,10 +3785,10 @@ ns.Locale.Add("enUS", {
     ["{You} gave %s"] = "{You} gave %s",
     ["{You} received %s"] = "{You} received %s",
     ["Traded: %s"] = "Traded: %s",
-    ["I received %1$s from %2$s in exchange for %3$s."] = "I received %1$s from %2$s in exchange for %3$s.",
+    ["I gave %1$s %2$s for %3$s."] = "I gave %1$s %2$s for %3$s.",
     ["I traded %1$s for %2$s."] = "I traded %1$s for %2$s.",
     ["I received %s in a trade."] = "I received %s in a trade.",
-    ["I gave away %s."] = "I gave away %s.",
+    ["I gave %s in a trade."] = "I gave %s in a trade.",
     ["A trade"] = "A trade",
     -- Features/TravelMilestones/Text.lua
     ["%s was now on my flight map."] = "%s was now on my flight map.",
@@ -3847,8 +3847,6 @@ ns.Locale.Add("enUS", {
     ["{You} wore %s from the trade"] = "{You} wore %s from the trade",
     ["{You} wore an item from the trade"] = "{You} wore an item from the trade",
     -- Features/Upgrades/LifeHistoryDev.lua
-    ["I gave %1$s to %2$s in exchange for %3$s."] = "I gave %1$s to %2$s in exchange for %3$s.",
-    ["I gave %1$s and received %2$s in a trade."] = "I gave %1$s and received %2$s in a trade.",
     ["I completed a trade with %s."] = "I completed a trade with %s.",
     ["I completed a trade."] = "I completed a trade.",
     ["I put on %s from the trade."] = "I put on %s from the trade.",

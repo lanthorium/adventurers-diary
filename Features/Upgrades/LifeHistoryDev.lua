@@ -64,17 +64,8 @@ History.RegisterKind("transfer", function(fact)
     local given = SideWords(data.given, data.moneyGiven)
     local received = SideWords(data.received, data.moneyReceived)
     local partner = data.partner
-    if given and received then
-        return partner and Fmt(L["I gave %1$s to %2$s in exchange for %3$s."], given, partner, received)
-            or Fmt(L["I gave %1$s and received %2$s in a trade."], given, received)
-    elseif received then
-        return partner and Fmt(L["I received %1$s from %2$s."], received, partner)
-            or Fmt(L["I received %s in a trade."], received)
-    elseif given then
-        return partner and Fmt(L["I gave %1$s to %2$s."], given, partner)
-            or Fmt(L["I gave away %s."], given)
-    end
-    return partner and Fmt(L["I completed a trade with %s."], partner) or L["I completed a trade."]
+    return ns.Trade.ReceiptStory(given, received, partner)
+        or (partner and Fmt(L["I completed a trade with %s."], partner) or L["I completed a trade."])
 end)
 
 History.RegisterKind("equipment", function(fact)

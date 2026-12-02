@@ -128,7 +128,7 @@ local function Read(ctx)
     return table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
 end
 local partner = ns.Characters.FullName(GUID)
-Check(Read(context):find("I received Trail Staff from " .. partner .. " in exchange for 2 × Tin Bar.", 1, true),
+Check(Read(context):find("I gave " .. partner .. " 2 × Tin Bar for Trail Staff.", 1, true),
     "both sides of the confirmed exchange and its partner are named")
 Check(not Read(recap.Context("Player-1-ALT", mock.now + 1)):find("Trail Staff", 1, true),
     "another character's outing cannot inherit the exchange")

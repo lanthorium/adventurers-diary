@@ -191,6 +191,17 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                         received = { { name = "Given Blade", link = item, count = 1, slot = 1, itemGUID = guid } } } })
                 ns.Journey.Append(j, "upgrades", { t = start + 80, level = 12, quality = 2, key = ns.Upgrades.Key(item),
                     link = item, itemGUID = guid, from = "trade", guid = trader, tradeId = 83 }, where)
+            elseif activity == "trade" then
+                local trader = "Player-4707-00000708"
+                local anonymous = variant == "anonymous"
+                if not anonymous then
+                    ns.Characters.Observe(trader, { first = "Mira", surname = "Reed", fullName = true })
+                end
+                local given = anonymous and { link = "|cff0070dd|Hitem:90016|h[Starfire Wand]|h|r", count = 1 }
+                    or { link = "|Hitem:3576|h[Tin Bar]|h", count = 2 }
+                local received = not anonymous and { { link = "|cff0070dd|Hitem:90015|h[Trail Staff]|h|r", count = 1 } }
+                ns.Interactions.Add(trader, "trade", { time = start + 40, where = where,
+                    context = { tradeId = 84, given = { given }, received = received or nil } })
             elseif activity == "profession" then
                 local name, line = "First Aid", 129
                 if variant ~= "independent" then

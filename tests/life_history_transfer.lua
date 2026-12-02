@@ -44,9 +44,7 @@ local book = History.Build(owner)
 local account = Adventure(book, "trade", row.context.tradeId)
 Check(account and #account.blocks == 2, "trade plus exact wear must stay in a single experience")
 local partner = ns.Characters.FullName(guid)
-Check(account.blocks[1].text:find("2 × Spring Grain", 1, true)
-    and account.blocks[1].text:find("12s 50c", 1, true)
-    and account.blocks[1].text:find(partner .. " in exchange for Trail Staff.", 1, true),
+Eq(account.blocks[1].text, "I gave " .. partner .. " 2 × Spring Grain and 12s 50c for Trail Staff.",
     "the confirmed transfer preserves observed consideration, the partner and the acquisition")
 Eq(account.blocks[2].text, "I put on Trail Staff from the trade.", "same-second wear follows the acquisition")
 Check(account.coverage["equipment:" .. wear.diaryRecordID], "the wear has its own coverage obligation")

@@ -181,6 +181,14 @@ Check(Contains(paid.main, "I traded with Mira Reed for Given Blade and put it on
 local earlier = Fixtures.ActivityScene(root, T.mock, "wearTrade", "earlier")
 Check(Contains(earlier.main, "I put on Given Blade. I’d received it from Mira Reed on 24 November."),
     "the earlier transfer retains its separate date: " .. earlier.main)
+local barter = Fixtures.ActivityScene(root, T.mock, "trade")
+CopyMatchesReading(barter.main, barter.readings[1], "trade Copy follows the dated reading")
+Check(Contains(barter.main, "I gave Mira Reed 2 × Tin Bar for Trail Staff."),
+    "the exchange names both sides and the partner in one sentence: " .. barter.main)
+local outgoing = Fixtures.ActivityScene(root, T.mock, "trade", "anonymous")
+CopyMatchesReading(outgoing.main, outgoing.readings[1], "anonymous trade Copy follows the dated reading")
+Check(Contains(outgoing.main, "I gave Starfire Wand in a trade."),
+    "an outgoing receipt with no known partner or return does not imply a giveaway: " .. outgoing.main)
 local profession = Fixtures.ActivityScene(root, T.mock, "profession")
 CopyMatchesReading(profession.main, profession.readings[1], "the profession copy follows the dated reading")
 Check(Contains(profession.main, "I’d reached the limit of 150 in First Aid and could now work towards 225."),
