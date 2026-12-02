@@ -21,10 +21,13 @@ local SKILLS = {
 
 local JOURNAL_SKILLS = {
     mining = { success = L["I mined here."], named = L["I mined %s."],
+        beforeFight = L["I mined %s just before the fight began."],
         interrupted = L["I was interrupted while mining."], started = L["I tried to mine here."] },
     herbalism = { success = L["I gathered herbs here."], named = L["I picked %s."],
+        beforeFight = L["I picked %s just before the fight began."],
         interrupted = L["I was interrupted while picking herbs."], started = L["I tried to gather herbs here."] },
     skinning = { success = L["I skinned a beast here."], named = L["I skinned %s."],
+        beforeFight = L["I skinned %s just before the fight began."],
         interrupted = L["I was interrupted while skinning."], started = L["I tried to skin a beast here."] },
 }
 
@@ -520,6 +523,7 @@ local function Episode(e, lead, fights, add, run, journey)
         if link.aid then used[#used + 1] = link.aid.row or link.aid end
     end
     local words, encounter, events, claims
+    local subject = type(lead.subject) == "string" and lead.subject ~= "" and Text.Written(lead.subject)
     if returned then
         local earlier = BeforeReturn(lead, e.gathering)
         if earlier then records[#records + 1] = earlier end
@@ -534,10 +538,17 @@ local function Episode(e, lead, fights, add, run, journey)
             local harvest = Summary(lead, false, nil, true, true)
             local onset = L["The fight began just after I finished gathering."]
             words = harvest .. " " .. onset
-            events = {
-                { at = lead.gatheredAt, text = harvest, record = lead, encounter = afterHarvest },
-                { at = afterHarvest.started, text = onset, record = lead, encounter = afterHarvest, fightContext = true },
-            }
+            local picked = { at = lead.gatheredAt, text = harvest, record = lead, encounter = afterHarvest }
+            local started = { at = afterHarvest.started, text = onset, record = lead, encounter = afterHarvest, fightContext = true }
+            picked.endsScene = #ns.JournalMemories.EncounterNotes(e.me or ns.ownGUID, picked.at, started.at) > 0
+            events = { picked, started }
+            local skill = JOURNAL_SKILLS[lead.skill]
+            if not picked.endsScene and skill and subject and (lead.taps or 1) == 1 and harvest == Result(lead, true) then
+                local line = Fmt(skill.beforeFight, subject)
+                local claim = Text.Narrative.Claim("gathering.harvested-before-combat", "recorded-fight-after-harvest",
+                    started.at, line, { { record = lead, fields = { "gatheredAt", "skill", "outcome", "subject", "encounter" } } })
+                picked.pair = { next = started, text = line, claims = { claim } }
+            end
         elseif encounter then
             records, evidence = { lead }, {}
             words = FightHarvest(lead)
@@ -565,7 +576,6 @@ local function Episode(e, lead, fights, add, run, journey)
             sources = details or sources
         end
     end
-    local subject = type(lead.subject) == "string" and lead.subject ~= "" and Text.Written(lead.subject)
     local at = lead.gatheredAt or lead.t
     if encounter then priority = math.max(55, priority) end
     local condensed = not (returned or afterHarvest) and lead.outcome == "gathered"

@@ -690,6 +690,17 @@ Eq(joined.lines[1], "At Palemane Rock, my objectives for “A Basket of Apples�
     .. "I finished the objectives for “Bread for the Road”. " .. closing,
     "the paragraph keeps the two completions in order and ends with their shared hand-in stop")
 Eq(#joined.lineGroups[1], 4, "all underlying actions keep separate story controls")
+local apple, bread = batched.questEpisodes[1], batched.questEpisodes[2]
+apple.subZone, bread.subZone = stop, stop
+local sameStop = ReadBatch()
+Eq(sameStop.lines[1], "At Red Rocks, my objectives for “A Basket of Apples” and “Bread for the Road” were complete. I turned both in.",
+    "same-stop completions name both quests once, in the order they were finished")
+Eq(#sameStop.lineGroups[1], 4, "the shorter passage still carries all four actions")
+local proofs = sameStop.lineEvidence[1].claims
+Eq(#proofs, 4, "each completion and each hand-in supports the passage")
+Check(proofs[1].unit and proofs[1].unit == proofs[4].unit and proofs[1].words == sameStop.lines[1]
+    and proofs[4].words == sameStop.lines[1], "the four claims are bound to the same passage")
+apple.subZone, bread.subZone = "Palemane Rock", nil
 local hidden = table.concat(ReadBatch({ hidden = { ["quest:91032:2"] = true } }).lines, " ")
 Check(not hidden:find("Bread for the Road", 1, true) and hidden:find("A Basket of Apples", 1, true),
     "a hidden quest cannot return through a grouped hand-in")

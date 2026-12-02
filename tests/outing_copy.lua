@@ -537,7 +537,7 @@ local function FatalFight(began, ended, name, spell)
     return encounter
 end
 FatalFight(fieldDay + 45, fieldDay + 55)
-local picked, began, ended = fieldDay + 85, fieldDay + 86, fieldDay + 96
+local picked, began, ended = fieldDay + 85, fieldDay + 88, fieldDay + 96
 FatalFight(began, ended)
 ns.Journey.Append(outing, "travels", { t = ended, died = true, subZone = westfall.subZone,
     combatStarted = began, combatEnded = ended, combatMapID = westfall.mapID, returned = ended + 10 }, westfall)
@@ -548,11 +548,11 @@ local herb = ns.Journey.Append(outing, "gathering", {
 }, westfall)
 ns.Journey.Touch()
 local field = CopyBody(fieldDay)
-local harvest = field:find("I picked Briarthorn.", 1, true)
+local harvest = field:find("I picked Briarthorn just before the fight began.", 1, true)
 local firstDeath = field:find("Ridge Gnoll killed me at Sentinel Hill.", 1, true)
 local laterDeath = firstDeath and field:find("Ridge Gnoll killed me at Sentinel Hill.", firstDeath + 1, true)
 Check(firstDeath and harvest and firstDeath < harvest and laterDeath and harvest < laterDeath,
-    "two distinct deaths bracket the successful herb pick")
+    "two distinct deaths bracket the herb pick, which leads directly into the fight: " .. field)
 local _, tells = field:gsub("killed me", "")
 Eq(tells, 2, "the two accounts of the same later death give it one consequence")
 Check(not field:find("I took a flight.", 1, true), "unlocated travel does not interrupt the substantial scenes")
@@ -562,6 +562,16 @@ local expandedField = CopyBody(fieldDay)
 Check(expandedField:find("I took a flight.", 1, true), "the unlocated flight remains in Details")
 Check(expandedField:find("I went back to the area later.", 1, true), "the separately observed return remains in Details")
 Check(not expandedField:find("I died at Sentinel Hill.", 1, true), "route Details do not retell the fight's fatal outcome")
+local harvestNote = { ref = "harvest-before-fight-note", at = picked + 1, mapID = westfall.mapID }
+Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, harvestNote, "I put the Briarthorn away."),
+    "a note can sit between the harvest and the fight")
+local notedHarvest = CopyBody(fieldDay)
+local pickedAt = notedHarvest:find("I picked Briarthorn.", 1, true)
+local noteAt = notedHarvest:find("I put the Briarthorn away.", 1, true)
+local onsetAt = notedHarvest:find("The fight began just after I finished gathering.", 1, true)
+Check(pickedAt and noteAt and onsetAt and pickedAt < noteAt and noteAt < onsetAt,
+    "the note keeps the two actions in their original order: " .. notedHarvest)
+ns.JournalMemories.SetEncounterNote(ns.ownGUID, harvestNote, "")
 herb.encounter.started = herb.encounter.started + 1
 herb.encounter.attacker = "A Ridge Scout"
 ns.Journey.Touch()
@@ -728,6 +738,8 @@ end
 mock.now = questDay + 600
 ns.Journey.Touch()
 local questCopy = CopyBody(questDay)
+local questScene = "At Sentinel Hill, my objectives for “A Basket of Apples” and ““Little” Pears” were complete. I turned both in."
+Check(questCopy:find(questScene, 1, true), "one passage keeps the two completed quests and their hand-ins: " .. questCopy)
 Check(questCopy:find("A Basket of Apples", 1, true) and questCopy:find("“Little” Pears", 1, true),
     "Copy keeps both titles, including a name with inner quotes")
 local key

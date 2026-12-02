@@ -199,6 +199,34 @@ local function SameQuest(a, b)
     return a and b and a.id == b.id and a.cycle == b.cycle
 end
 
+local function PlainCompletion(beat)
+    local record, claims = beat.objectiveCompletion, beat.claims
+    return record and claims and #claims == 1 and claims[1].form == "recorded-objective-state"
+        and claims[1].words == beat.text and record
+end
+
+local function FinishAndHandIn(group, outcomes, claims, owner, journey)
+    if not owner or #group ~= 2 or #outcomes ~= 2 or #claims ~= 4 then return end
+    local first, second = PlainCompletion(group[1]), PlainCompletion(group[2])
+    local handIn, last = outcomes[1].quest, outcomes[2].quest
+    if not (first and second and second.t < handIn.handIn.t) or handIn.recipient
+        or handIn.earlierStep or last.earlierStep
+        or first.mapID ~= second.mapID or first.subZone ~= second.subZone
+        or not Narrative.RecordedStop(journey, first, first.t, last.handIn, last.handIn.t)
+        or #ns.JournalMemories.EncounterNotes(owner, first.t, last.handIn.t + 1) > 0 then return end
+    local place = Narrative.Place(first)
+    if not place then return end
+    local firstTitle, secondTitle = handIn.quoted, last.quoted
+    if not SameQuest(group[1].questProgress, handIn) then firstTitle, secondTitle = secondTitle, firstTitle end
+    local titles = ns.UI.Format.List({ firstTitle, secondTitle })
+    local words = Text.Capital(ns.Fmt(L["%2$s, my objectives for %1$s were complete. I turned both in.##zone"], titles, place))
+    local joined, unit = {}, {}
+    for i, claim in ipairs(claims) do
+        joined[i] = Narrative.Claim(claim.predicate, claim.form, claim.at, words, claim.sources, claim.arguments, unit)
+    end
+    return words, joined
+end
+
 -- Keep the chronological lead-in when its story beats all belong to the
 -- same hand-in stop. An independent incident still gets its own paragraph.
 local function HandInStory(beats, index, owner, journey)
@@ -224,10 +252,11 @@ local function HandInStory(beats, index, owner, journey)
         group[#group + 1], lines[#lines + 1] = beat, beat.text
         AddClaims(claims, beat.claims)
     end
+    AddClaims(claims, closingClaims)
+    local words, joined = FinishAndHandIn(group, outcomes, claims, owner, journey)
     for _, outcome in ipairs(outcomes) do group[#group + 1] = outcome end
     lines[#lines + 1] = closing
-    AddClaims(claims, closingClaims)
-    return group, table.concat(lines, " "), claims
+    return group, words or table.concat(lines, " "), joined or claims
 end
 
 -- Two different recipients at one recorded place make one sentence. Each
@@ -512,14 +541,14 @@ local function Scenes(beats, details, detailClaims, owner)
                 elseif words == fact.text then
                     AddClaims(claims, fact.claims)
                 end
-                mentionedFight = mentionedFight or fact.fightContext
+                mentionedFight = mentionedFight or fact.fightContext or joined and following.fact.fightContext
                 lines[#lines + 1] = words
                 afterSetup[#afterSetup + 1] = (joined and pair.afterSetup) or fact.afterSetup or words
                 progress = fact.progress or progress
                 last, i = event, i + 1
                 if joined then last, i = following, i + 1 end
             until not (first.scene and events[i] and events[i].scene == first.scene
-                and not (first.noteAnchor or events[i].noteAnchor)
+                and not (last.fact.endsScene or first.noteAnchor or events[i].noteAnchor)
                 and (events[i].beat == last.beat
                     or not (HasNote(last.beat, owner) or HasNote(events[i].beat, owner))))
             local scene = {}
