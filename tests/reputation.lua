@@ -71,8 +71,17 @@ Eq(result.clue, first.title, "the public faction title is searchable")
 Eq(result.at, first.t, "the title points to the observation")
 local entry = ns.JourneyRecap.Gather(j, start, mock.now + 1, ctx)
 local text = table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
-Check(text:find("I went from Neutral to Friendly with The River Wardens.", 1, true),
+Check(text:find("My standing with The River Wardens rose from Neutral to Friendly.", 1, true),
     "the diary describes both known tiers")
+FACTION_STANDING_LABEL4 = nil
+local partial = table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
+Check(partial:find("I was now Friendly with The River Wardens.", 1, true),
+    "a readable new standing can be named even when the old label is unavailable")
+FACTION_STANDING_LABEL5 = nil
+local unnamed = table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
+Check(unnamed:find("My standing with The River Wardens changed.", 1, true),
+    "the diary stays neutral when the new standing cannot be named")
+FACTION_STANDING_LABEL4, FACTION_STANDING_LABEL5 = "Neutral", "Friendly"
 Check(not text:find("first time", 1, true), "the wording never asserts a personal first")
 
 T.Section("missing, unreadable and special rows")
@@ -102,7 +111,7 @@ Eq(History()[2].after, 3, "an ordinary decrease is also a recorded change")
 local decline = History()[2]
 local afterDecline = ns.JourneyRecap.Gather(j, decline.t, decline.t + 1, ctx)
 local reading = table.concat(ns.UI.JourneyText.Lines(afterDecline, mock.now), " ")
-Check(reading:find("I went from Friendly to Unfriendly with The River Wardens.", 1, true),
+Check(reading:find("My standing with The River Wardens fell from Friendly to Unfriendly.", 1, true),
     "a loss of standing reads in its recorded direction")
 rows = {}
 Refresh()

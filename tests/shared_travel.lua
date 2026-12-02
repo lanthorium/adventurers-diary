@@ -104,8 +104,8 @@ for _, item in ipairs(ns.Timeline.For(alda.guid)) do
     local story = ns.UI.StoryText.For(item, alda.guid)
     if story then passages[story.passage] = true end
 end
-Check(passages["I flew alongside Alda Reed."], "Together Diary records the company without guessing its duration")
-Check(passages["I had Alda Reed for company on the crossing."], "Together Diary reads the ferry")
+Check(passages["For part of the flight, I had Alda Reed for company."], "Together Diary records the company without guessing its duration")
+Check(passages["I shared part of the ferry crossing with Alda Reed."], "Together Diary reads the ferry")
 
 Section("one flight with several companions is told once through Outing Copy")
 mock.now = ns.DayStart(mock.now) + T.DAY + 3600
@@ -140,14 +140,15 @@ do
     local page = ns.UI.JourneyPage()
     assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
     local words = mock.popups[#mock.popups].EditBox.text
-    Check(words:find("I flew alongside Alda Reed.", 1, true), "Copy records the company without guessing its duration")
+    Check(words:find("For part of the flight, I had Alda Reed for company.", 1, true), "Copy records the company without guessing its duration")
 end
 Check(Diary.OpenOutingAt(first.t), "open the dated flight with several companions")
 local page = ns.UI.JourneyPage()
 assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
 local words = mock.popups[#mock.popups].EditBox.text
-local _, lineEnd = words:find("I had Alda Reed and Mira Walker for company on the flight.", 1, true)
-Check(lineEnd and not words:find("for company on the flight", lineEnd + 1, true), "Copy tells the shared flight once")
+local shared = "For part of the flight, I had Alda Reed and Mira Walker for company."
+local _, lineEnd = words:find(shared, 1, true)
+Check(lineEnd and not words:find(shared, lineEnd + 1, true), "Copy tells the shared flight once")
 
 Section("turning off route capture drops uncommitted companionship")
 At(1444, .310, .395, 0)
@@ -231,3 +232,25 @@ page = ns.UI.JourneyPage()
 assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
 words = mock.popups[#mock.popups].EditBox.text
 Check(words:find("I followed Alda Reed for a stretch.", 1, true), "Copy credits the followed player")
+
+Section("different stretches of a flight keep both names without implying shared company")
+mock.now = ns.DayStart(mock.now) + T.DAY + 3600
+At(1444, .310, .395, 0)
+mock.onTaxi = true
+onTaxi = { party1 = true, party2 = true }
+close = { party1 = 900, party2 = 10000 }
+for _ = 1, 3 do At(nil) end
+close = { party1 = 10000, party2 = 900 }
+for _ = 1, 3 do At(nil) end
+Land()
+Eq(#Records(), 7, "the travellers are recorded on the same flight")
+local early, late = Records()[6], Records()[7]
+Check(early.seenTo < late.seenFrom or late.seenTo < early.seenFrom, "their observed flight windows do not overlap")
+mock.now = mock.now + 60
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(early.t), "the separate sightings have a dated outing")
+page = ns.UI.JourneyPage()
+assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+words = mock.popups[#mock.popups].EditBox.text
+Check(words:find("I saw Alda Reed and Mira Walker during the flight.", 1, true),
+    "Copy records both sightings without putting the companions together: " .. words)

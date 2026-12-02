@@ -30,7 +30,7 @@ local function JournalStory(record, guid)
         return name and Fmt(L["I cast a resurrection spell for %s."], name) or L["I cast a resurrection spell."]
     end
     if record.recovered then
-        return name and Fmt(L["I came back to life with %s’s help."], name) or L["I was brought back to life."]
+        return name and Fmt(L["%s brought me back to life."], name) or L["I was brought back to life."]
     end
     return name and Fmt(L["%s offered to bring me back to life."], name) or L["I received a resurrection offer."]
 end

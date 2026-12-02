@@ -88,7 +88,7 @@ mock.fire("PLAYER_ALIVE")
 mock.fire("PLAYER_UNGHOST")
 Eq(#Records(), 3, "recovery updates the offer instead of writing a duplicate")
 Eq(Records()[3].recovered, true, "acceptance and the living sample confirm the return")
-Check(Words(death):find("I came back to life with Mira Walker’s help.", 1, true), "the reader tells the confirmed recovery")
+Check(Words(death):find("Mira Walker brought me back to life.", 1, true), "the reader tells the confirmed recovery")
 Eq(ns.Recent.Get("resurrect"), other.guid, "the recent entry names the verified resurrector")
 
 mock.now = mock.now + 60
@@ -121,7 +121,7 @@ local before = ns.JourneyRecap.Gather(j, nextDay - 10, nextDay, ns.JourneyRecap.
 local after = ns.JourneyRecap.Gather(j, nextDay, nextDay + 10, ns.JourneyRecap.Context(me))
 Eq(#before.resurrections, 0, "the confirmed recovery is not placed before it happened")
 Eq(after.resurrections[1], deferred, "the original evidence reaches the new day's account")
-Check(Words(nextDay):find("I came back to life with Alda Reed’s help.", 1, true), "the new date tells the confirmed outcome")
+Check(Words(nextDay):find("Alda Reed brought me back to life.", 1, true), "the new date tells the confirmed outcome")
 days = ns.JourneyDays.Build(j, ns.JourneyRecap.Context(me), {})
 Check(ns.JourneyDays.OutingAt(days, nextDay + 1), "the confirmed result gives the later day an outing")
 

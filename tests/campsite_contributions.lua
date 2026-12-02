@@ -116,4 +116,32 @@ local result = Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, j)
 local words = table.concat(result.lines, " ")
 Check(words:find("I set up a campfire", 1, true), "the successful fire reaches the outing story")
 Check(words:find("I set out my Camp Chair at camp.", 1, true), "the successful contribution reaches the outing story")
-Check(words:find("I gained Boosted Intellect at camp.", 1, true), "the exact effect reaches the outing story")
+local gain = "I gained Boosted Intellect at camp%."
+Eq(select(2, words:gsub(gain, "")), 1, "the main account mentions a repeated benefit at the same stop once")
+local repeated = false
+for i, line in ipairs(result.details) do
+    if line:find(gain) and result.detailTimes[i] == Records()[4].t then repeated = true end
+end
+Check(repeated, "the second receipt keeps its time in Details")
+
+local receipt = Records()[4]
+local note = { ref = "campsite:" .. receipt.diaryRecordID, at = receipt.t, mapID = receipt.mapID }
+local Memories = ns.JournalMemories
+Check(Memories.SetEncounterNote(ns.ownGUID, note, "I sat a while longer."), "attach my words to the second receipt")
+local noted = Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, j))
+local moments = {}
+for i, line in ipairs(noted.lines) do
+    if line:find(gain) then moments[#moments + 1] = noted.lineStories[i] end
+end
+Check(#moments == 2 and moments[2].id == note.ref and moments[2].at == receipt.t,
+    "the noted repeat gets its own paragraph in the account")
+Check(Memories.SetEncounterNote(ns.ownGUID, note, ""), "remove the fixture note before comparing places")
+
+ns.Journey.Append(j, "campsiteMoments",
+    { t = Records()[4].t + 1, kind = "benefited", spellID = intellect, name = "Boosted Intellect",
+        zone = "Mulgore", subZone = "Red Cloud Mesa" },
+    { mapID = 1412, x = 0.45, y = 0.68 })
+local later = ns.JourneyRecap.Gather(j, start, mock.now + 1, ns.JourneyRecap.Context(ns.ownGUID), nil, true)
+local second = Text.OutingStory(later, mock.now, {}, Text.PlanOuting(later, j))
+Eq(select(2, table.concat(second.lines, " "):gsub(gain, "")), 2,
+    "the same benefit at a different stop remains a distinct moment in the account")

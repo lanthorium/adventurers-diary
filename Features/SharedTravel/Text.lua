@@ -3,11 +3,10 @@ local Travel, Text = ns.SharedTravel, ns.UI.JourneyText
 local L, Fmt = ns.L, ns.Fmt
 
 local WORDS = {
-    flight = { title = L["Company on the flight"], prose = L["I flew alongside %s."],
-        company = L["I had %s for company on the flight."],
-        ledger = L["{You} flew alongside %s"] },
-    boat = { title = L["Company on the crossing"], prose = L["I had %s for company on the crossing."],
-        ledger = L["{You} had %s for company on the crossing"] },
+    flight = { title = L["Company on the flight"], prose = L["For part of the flight, I had %s for company."],
+        sightings = L["I saw %s during the flight."], ledger = L["{You} flew alongside %s"] },
+    boat = { title = L["Company on the crossing"], prose = L["I shared part of the ferry crossing with %s."],
+        sightings = L["I saw %s during the ferry crossing."], ledger = L["{You} had %s for company on the crossing"] },
     follow = { title = L["On the road together"], prose = L["I followed %s for a stretch."],
         ledger = L["{You} followed %s for a stretch"], scope = "observed-autofollow" },
 }
@@ -15,9 +14,19 @@ local FIELDS = { "guid", "kind", "t", "seenFrom", "seenTo", "gathering" }
 
 local function Reference(id) return id and (Travel.row .. ":" .. id) end
 
+local function CommonStretch(records)
+    local from, to = -math.huge, math.huge
+    for _, record in ipairs(records) do
+        if type(record.seenFrom) ~= "number" or type(record.seenTo) ~= "number" then return false end
+        from, to = math.max(from, record.seenFrom), math.min(to, record.seenTo)
+    end
+    return from < to
+end
+
 local function Passage(kind, names, records, at)
     local copy = WORDS[kind]
-    local words = Fmt(#names > 1 and copy.company or copy.prose, Text.List(names))
+    local template = copy.sightings and #records > 1 and not CommonStretch(records) and copy.sightings or copy.prose
+    local words = Fmt(template, Text.List(names))
     local sources = {}
     for _, record in ipairs(records) do sources[#sources + 1] = { record = record, fields = FIELDS } end
     local claim = Text.Narrative.Claim("social.travelled-together", copy.scope or "observed-travel-overlap", at, words, sources,

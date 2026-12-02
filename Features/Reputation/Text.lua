@@ -18,10 +18,14 @@ end
 local function Standing(rec, owner)
     if not rec or not rec.title then return end
     local title = Text.Written(rec.title)
-    local before, after = Label(rec.before, owner), Label(rec.after, owner)
-    if before and after then
-        return Fmt(L["I went from %1$s to %2$s with %3$s."], before, after, title)
+    local previous, current = tonumber(rec.before), tonumber(rec.after)
+    local before, after = Label(previous, owner), Label(current, owner)
+    if before and after and previous ~= current then
+        local words = current > previous and L["My standing with %3$s rose from %1$s to %2$s."]
+            or L["My standing with %3$s fell from %1$s to %2$s."]
+        return Fmt(words, before, after, title)
     end
+    if after then return Fmt(L["I was now %1$s with %2$s."], after, title) end
     return Fmt(L["My standing with %s changed."], title)
 end
 

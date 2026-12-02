@@ -9,6 +9,8 @@ local Campfire = ns.Campfire
 local Text = ns.UI.JourneyText
 local Capital, List, MapName = Text.Capital, Text.List, Text.MapName
 local L, Fmt = ns.L, ns.Fmt
+local BENEFIT_REPEAT_WINDOW = 3 * 60
+local SITE_KEY = "campsite"
 
 -- The margin's slip for a campfire on a plate (Slip.lua): the user's own
 -- words (14 Oct), exactly, lower case and all, however many fires the
@@ -63,8 +65,35 @@ local function SiteMoment(record)
     } }
 end
 
-Text.RegisterLines("campsite", { at = 81.5, lines = function() end,
-    episodes = Text.RecordEpisodes("campsiteMoments", 57, SiteMoment) })
+local function SiteEpisodes(entry, journey, add)
+    local featured = {}
+    local episodes = Text.RecordEpisodes("campsiteMoments", 57, function(record)
+        local beat = SiteMoment(record)
+        if not beat then return end
+        if record.kind == "built" then
+            featured = {}
+        elseif record.kind == "benefited" and record.spellID and record.mapID and record.x and record.y then
+            local earlier = featured[record.spellID]
+            -- Keep the exact repeat available in Details. A new fire, a
+            -- different place, or a later visit can lead its own passage.
+            if earlier and record.t > earlier.t and record.t - earlier.t <= BENEFIT_REPEAT_WINDOW
+                and record.mapID == earlier.mapID and record.x == earlier.x and record.y == earlier.y
+                and record.subZone == earlier.subZone and record.name == earlier.name then
+                local id = ns.JourneyID(record.diaryRecordID)
+                local note = id and ns.JournalMemories.GetEncounterNote(entry.me or ns.ownGUID, SITE_KEY .. ":" .. id)
+                if not note then
+                    beat.automatic, beat.detail = false, true
+                    return beat
+                end
+            end
+            featured[record.spellID] = record
+        end
+        return beat
+    end)
+    episodes(entry, journey, add)
+end
+
+Text.RegisterLines(SITE_KEY, { at = 81.5, lines = function() end, episodes = SiteEpisodes })
 
 -- The subzone a plate's campfires (records { t, subZone, ... }) all share,
 -- or nil where they differ, where one has none, or where it is only the
