@@ -150,7 +150,29 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
             end
         else
             j.segments = separated and { Stop(0, 60), Stop(70, 145) } or { Stop(0, 145) }
-            if activity == "gathering" then
+            if activity == "quietRoad" then
+                local origin = { t = start + 55, mapID = 1412, place = "Red Rocks", x = 0.5, y = 0.5, level = 12 }
+                local arrival = { t = start + 115, mapID = 1412, place = "Stonebrook Ford", x = 0.59, y = 0.5, level = 12 }
+                j.segments = { Stop(0, 55), { kind = "road", from = origin.t, to = arrival.t, mapID = 1412,
+                    pts = { origin.x, origin.y, arrival.x, arrival.y }, levelFrom = 12, levelTo = 12,
+                    diaryRecordID = ns.NewJourneyID() } }
+                local covered = variant ~= "gap"
+                ns.TravelStories.Add(j, origin, arrival, { mode = "foot", covered = covered, continuous = covered,
+                    firstArrival = true, foes = { count = 2 } })
+            elseif activity == "dungeonReturn" then
+                local function Visit(at, outcome)
+                    local defeated = outcome == "success"
+                    ns.Instances.New({ name = "The Hall of Thanes", instanceID = 3065, instanceType = "party", difficultyID = 1,
+                        startedAt = at, endedAt = at + 65, spans = { { from = at, to = at + 65 } },
+                        bossesKilled = defeated and { "Faldrim Anvilmar" } or {},
+                        pulls = { { id = 3493, name = "Faldrim Anvilmar",
+                            start = at + 10, stop = at + 60, outcome = outcome, killed = defeated or nil,
+                            confirmedAt = defeated and at + 60 or nil, startObserved = defeated or nil,
+                            confirmation = defeated and "ENCOUNTER_END" or nil } } })
+                end
+                Visit(start - ns.DAY, "unknown")
+                Visit(start + 35, "success")
+            elseif activity == "gathering" then
                 for i, subject in ipairs({ "Peacebloom", "Silverleaf" }) do
                     local at = start + i * 40
                     local harvest = ns.Journey.Append(j, "gathering", { t = at, gatheredAt = at, skill = "herbalism",
@@ -272,10 +294,11 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                 "I used my last bandage after that.")
         end
         ns.Journey.Touch()
-        local main, page = Copy(ns, start, false)
+        local anchor = activity == "dungeonReturn" and start + 95 or start
+        local main, page = Copy(ns, anchor, false)
         local expanded
         for _, item in ipairs(page.items) do
-            if item.chapterKey == "outing-details" then expanded = Copy(ns, start, true); break end
+            if item.chapterKey == "outing-details" then expanded = Copy(ns, anchor, true); break end
         end
         return { label = activity, main = main, expanded = expanded }
     end)

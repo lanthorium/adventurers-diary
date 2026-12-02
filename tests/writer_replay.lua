@@ -129,6 +129,14 @@ CopyMatchesReading(ferryCompany.main, ferryCompany.readings[1], "the ferry copy 
 Check(Contains(ferryCompany.main, "I flew to The Barrens.\n\n"
     .. "I took the ferry to Stranglethorn Vale, with Mira Reed alongside me for part of the crossing."),
     "company belongs to the ferry leg, even after an earlier flight: " .. ferryCompany.main)
+local quietRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "covered")
+CopyMatchesReading(quietRoad.expanded, quietRoad.readings[2], "road Details Copy follows the dated reading")
+Check(Contains(quietRoad.expanded, "I reached Stonebrook Ford without a fight, passing near two hostile creatures along the way."),
+    "a covered road tells the arrival and nearby creatures in one sentence: " .. quietRoad.expanded)
+local roadGap = Fixtures.ActivityScene(root, T.mock, "quietRoad", "gap")
+Check(Contains(roadGap.expanded, "I passed near two hostile creatures on the way.")
+    and not Contains(roadGap.expanded, "without a fight"),
+    "nearby creatures still belong to the road when combat coverage is incomplete: " .. roadGap.expanded)
 local interleaved = Fixtures.ActivityScene(root, T.mock, "gathering", "interleaved")
 Check(Contains(interleaved.main, "I picked Peacebloom at Red Rocks.\n\nI reached level 13.\n\nI picked Silverleaf at Red Rocks."),
     "a milestone between harvests keeps the diary in order: " .. interleaved.main)
@@ -144,6 +152,13 @@ Check(Contains(settledFight.main, "I healed Mira Reed during a fight at Red Rock
     "a note added after settlement follows its own fight: " .. settledFight.main)
 
 T.Section("Feature language in the dated diary and Copy")
+local dungeonReturn = Fixtures.ActivityScene(root, T.mock, "dungeonReturn")
+CopyMatchesReading(dungeonReturn.main, dungeonReturn.readings[1], "dungeon return Copy follows the dated reading")
+CopyMatchesReading(dungeonReturn.expanded, dungeonReturn.readings[2], "dungeon return Details Copy follows the dated reading")
+local victory = "I returned to The Hall of Thanes and was there for the victory over Faldrim Anvilmar."
+local _, ending = dungeonReturn.expanded:find(victory, 1, true)
+Check(Contains(dungeonReturn.main, victory) and ending and not dungeonReturn.expanded:find(victory, ending + 1, true),
+    "the later victory supplies one diary account even with Details open: " .. dungeonReturn.expanded)
 local backToMine = Fixtures.ActivityScene(root, T.mock, "miningReturn")
 CopyMatchesReading(backToMine.main, backToMine.readings[1], "the mining copy follows the dated reading")
 Check(Contains(backToMine.main, "After the fight, I went back to the same vein and came away with Copper Ore."),

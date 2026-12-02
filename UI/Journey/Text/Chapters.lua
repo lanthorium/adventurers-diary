@@ -309,8 +309,9 @@ local function SpecialistStories(scope, journey, add)
         end
         if older and pull and pull.name and not related then
             local name = Text.Written(pull.name)
+            local words, claims = Text.InstanceRetryVictory(visit, pull, older, at)
             add("retry", Text.Story({ id = ("retry:%d:%d"):format(visit.id, pull.id), title = name,
-                text = Fmt(L["I’d faced %s on an earlier visit. This time, they fell."], name),
+                text = words, claims = claims,
                 records = { pull }, priority = 78, at = pull.confirmedAt, chapterFrom = at, chapterTo = pull.confirmedAt,
                 relatedAt = at, relatedLabel = L["Read the earlier attempt"] }))
         end

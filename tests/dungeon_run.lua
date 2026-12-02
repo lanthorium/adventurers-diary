@@ -777,6 +777,7 @@ do
     local inferred = Visit(5100, me, 1, "unknown")
     inferred.bossesKilled = { "Faldrim Anvilmar" }
     local current = Visit(5300, me, 1, "success")
+    current.name = "The Hall of Thanes"
     local result = current.pulls[1]
     Eq(Instances.EarlierUnresolved(current, 5300, 5380), nil, "a legacy success without confirmation gives no link")
     result.startObserved, result.confirmation, result.confirmedAt = true, "ENCOUNTER_END", 5360
@@ -790,12 +791,16 @@ do
     local entry = { runs = { current }, from = 5300, to = 5380 }
     local plan = ns.UI.JourneyText.PlanOuting(entry, ns.Journey.Mine())
     Eq(plan.episodes[entry].relatedAt, occurrence, "the reader's story links to the exact earlier observation")
-    Eq(plan.episodes[entry].text, "I was there when the fight with Faldrim Anvilmar ended in victory.",
+    Eq(plan.episodes[entry].text, "I returned to The Hall of Thanes and was there for the victory over Faldrim Anvilmar.",
         "the return records the result and the adventurer's presence")
     result.name = "The Four Horsemen"
     plan = ns.UI.JourneyText.PlanOuting(entry, ns.Journey.Mine())
-    Eq(plan.episodes[entry].text, "I was there when the fight with The Four Horsemen ended in victory.",
+    Eq(plan.episodes[entry].text, "I returned to The Hall of Thanes and was there for the victory over The Four Horsemen.",
         "an encounter named for a group reads naturally too")
+    current.name = nil
+    plan = ns.UI.JourneyText.PlanOuting(entry, ns.Journey.Mine())
+    Eq(plan.episodes[entry].text, "I was there for the victory over The Four Horsemen.",
+        "an unnamed old visit does not invent a place")
     result.name = "Faldrim Anvilmar"
     Instances.Remove(failed.id)
     Eq(Instances.EarlierUnresolved(current, 5300, 5380), old, "unresolved matching history can still supply a link")

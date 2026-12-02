@@ -188,8 +188,11 @@ Check(Travel.Summary(danger):find("without entering combat", 1, true), "an unint
 local quietReading = ns.JourneyRecap.Gather(j, danger.from or danger.t, mock.now + 1, {})
 quietReading.travels, quietReading.travelEarlier = { danger }, nil
 local quietWords = table.concat(ns.UI.JourneyText.Lines(quietReading, mock.now, {}, true), " ")
-Check(quietWords:find("I reached Stonebrook Ford without a fight. I saw two hostile creatures along the way.", 1, true),
-    "the diary tells a quiet arrival and the observed company on the road in first person: " .. quietWords)
+Check(quietWords:find("I reached Stonebrook Ford without a fight, passing near two hostile creatures along the way.", 1, true),
+    "the diary links the quiet arrival to the nearby creatures on the same road: " .. quietWords)
+Eq(Travel.AlongTheWay(danger), "2 hostile creatures nearby along the way", "the road's details describe proximity")
+Eq(Travel.AlongTheWay({ foes = { count = 6 } }, true), "I passed near six hostile creatures on the way.",
+    "road prose spells out a nearby count within the diary's word range")
 
 Section("a fight interrupted the walk")
 At(60, 1000, 1000, camp)

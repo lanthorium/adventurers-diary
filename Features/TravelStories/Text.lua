@@ -57,7 +57,7 @@ function Travel.CombatStory(rec, grew)
     end
 end
 
-local function JournalRoute(rec, earlier)
+local function JournalRoute(rec, earlier, nearby)
     local from = rec.origin and Text.Written(rec.origin.name)
     local to = rec.subZone and Text.Written(rec.subZone)
     if earlier and from and to and from ~= to then
@@ -68,7 +68,10 @@ local function JournalRoute(rec, earlier)
     if not to then return end
     if not from then return Fmt(L["I reached %s."], to) end
     if rec.leftCombat then return Fmt(L["I reached %s after the fight."], to) end
-    if rec.covered and rec.foes then return Fmt(L["I reached %s without a fight."], to) end
+    if rec.covered and rec.foes and not rec.fought then
+        return nearby and Fmt(L["I reached %1$s without a fight, passing near %2$s along the way."], to, nearby)
+            or Fmt(L["I reached %s without a fight."], to)
+    end
     if from == to then
         return SameNamedRoad(rec, earlier and L["I took a different way into %1$s at %2$s."]
             or L["I crossed into %1$s at %2$s."], earlier and L["I took a different way around %s."] or L["I moved around %s."])
@@ -106,17 +109,23 @@ local function ActivityOpening(rec, entry, beat)
     end
 end
 
+local function NearbyFoes(foes)
+    if foes.count == 1 and foes.name and foes.level then
+        return Fmt(L["a level %1$d %2$s"], foes.level, Text.Written(foes.name))
+    end
+    local count = foes.count
+    local said = Text.NUMBER[count] or (count <= 10 and Text.WORDS[count]) or tostring(count)
+    return ns.Plural(count, L["%s hostile creature|%s hostile creatures##plural"], said)
+end
+
 function Travel.AlongTheWay(rec, firstPerson)
     local foes = rec.foes
     if not foes then return nil end
+    if firstPerson then return Fmt(L["I passed near %s on the way."], NearbyFoes(foes)) end
     if foes.count == 1 and foes.name and foes.level then
-        return Fmt(L["A level %1$d %2$s was nearby along the way."], foes.level, foes.name)
+        return Fmt(L["A level %1$d %2$s was nearby along the way."], foes.level, Text.Written(foes.name))
     end
-    if firstPerson then
-        return ns.Plural(foes.count, L["I saw %s hostile creature along the way.|I saw %s hostile creatures along the way.##plural"],
-            Text.NUMBER[foes.count] or tostring(foes.count))
-    end
-    return ns.Plural(foes.count, L["You saw %d hostile creature nearby along the way.|You saw %d hostile creatures nearby along the way.##plural"])
+    return ns.Plural(foes.count, L["%d hostile creature nearby along the way|%d hostile creatures nearby along the way##plural"])
 end
 
 function Travel.Label(rec)
@@ -143,7 +152,19 @@ end
 local function RoadStory(e)
     local rec = e.travels and e.travels[1]
     if not rec or rec.died or Travel.IsCombatContext(rec) or not (rec.retreated or rec.subZone) then return end
-    local outline, sources = { { write = function() return Travel.CombatStory(rec) or JournalRoute(rec, e.travelEarlier) end } }, {}
+    local nearby = rec.foes and rec.origin and rec.arrival and rec.covered and not e.travelEarlier
+        and not (rec.fought or rec.leftCombat or rec.retreated) and NearbyFoes(rec.foes)
+    local outline, sources = { { write = function()
+        local words = Travel.CombatStory(rec) or JournalRoute(rec, e.travelEarlier, nearby)
+        if nearby then
+            local claim = Text.Narrative.Claim("route.quiet-approach", "recorded-arrival-and-proximity", rec.t, words, {
+                { record = rec, fields = { "from", "t", "origin", "arrival", "subZone", "covered", "fought",
+                    "leftCombat", "retreated", "foes" } },
+            })
+            return words, { claim }
+        end
+        return words
+    end } }, {}
     if e.travelCloseCall then
         local note
         note, sources = ns.CloseCalls.JournalStory(e.travelCloseCall)
@@ -157,7 +178,7 @@ local function RoadStory(e)
     end
     if rec.retreated then
         sources[#sources + 1] = Travel.AlongTheWay(rec, true)
-    else
+    elseif not nearby then
         outline[#outline + 1] = { write = function() return Travel.AlongTheWay(rec, true) end }
     end
     return outline, sources

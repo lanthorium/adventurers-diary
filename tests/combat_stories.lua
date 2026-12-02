@@ -525,7 +525,7 @@ do
     } }
     local road = text.PlanOuting(standalone, route).episodes[standalone]
     Eq(road.text, "I backed away from the fight.", "the unlinked retreat still leads in first person")
-    Eq(road.sources[1], "I saw three hostile creatures along the way.", "routine sightings belong in Details")
+    Eq(road.sources[1], "I passed near three hostile creatures on the way.", "routine proximity belongs in Details")
 end
 
 Section("raw combat observations stay in their encounters in Details and Copy")
