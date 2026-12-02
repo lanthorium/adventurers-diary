@@ -160,10 +160,21 @@ CopyMatchesReading(firstCatch.main, firstCatch.readings[1], "the fishing copy fo
 Check(Contains(firstCatch.main, "I caught my first recorded Raw Longjaw Mud Snapper at Red Rocks."),
     "the catch locates the fishing without repeating the visit: " .. firstCatch.main)
 Check(not Contains(firstCatch.main, "I fished at Red Rocks."), "the later catch at the same stop needs no second lead")
+local looted = Fixtures.ActivityScene(root, T.mock, "firstFind")
+CopyMatchesReading(looted.main, looted.readings[1], "the first item copy follows the dated reading")
+Check(Contains(looted.main, "I looted Woven Pouch. That was my first recorded bag."),
+    "the first bag names the looting action when the diary has its receipt: " .. looted.main)
+local bagOnly = Fixtures.ActivityScene(root, T.mock, "firstFind", "window")
+Check(Contains(bagOnly.main, "I had Woven Pouch in Mulgore. That was my first recorded bag."),
+    "a nearby loot window establishes only that I had the bag: " .. bagOnly.main)
 local received = Fixtures.ActivityScene(root, T.mock, "wearTrade")
 CopyMatchesReading(received.main, received.readings[1], "the item copy follows the dated reading")
-Check(Contains(received.main, "I put on Given Blade, which I’d received from Mira Reed."),
-    "the wear leads and the transfer does not imply a gift: " .. received.main)
+Check(Contains(received.main, "I put on Given Blade. I’d received it from Mira Reed."),
+    "wear has its own sentence, with the receipt as earlier context: " .. received.main)
+local interruptedWear = Fixtures.ActivityScene(root, T.mock, "wearTrade", "interleaved")
+Check(Contains(interruptedWear.main,
+    "I reached level 13.\n\nI put on Given Blade. I’d received it from Mira Reed."),
+    "the later wear does not move the receipt after an intervening level: " .. interruptedWear.main)
 local paid = Fixtures.ActivityScene(root, T.mock, "wearTrade", "exchange")
 Check(Contains(paid.main, "I traded with Mira Reed for Given Blade and put it on."),
     "a payment keeps the exchange wording: " .. paid.main)

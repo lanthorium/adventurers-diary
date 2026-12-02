@@ -415,10 +415,10 @@ Eq(lines[1], "Found", "bare: how, the name left to the link")
 lines = Text.Lines({ kind = "level", level = 5, from = d0, to = d0 + 600, seconds = 600, places = {},
     stops = {}, flights = {}, people = {}, fights = {}, notes = {}, deaths = {}, dungeons = {},
     finds = { { kind = "uncommon", rec = loot } } }, d0 + DAY)
-Eq(lines[#lines], "I found Wolfskin Bracers in Mulgore. That was my first recorded green item.", "the prose's firsts")
+Eq(lines[#lines], "I looted Wolfskin Bracers. That was my first recorded green item.", "the prose names the receipt without borrowing the bag scan’s location")
 Eq(Firsts.Lines({ finds = { { kind = "bag", rec = greenBag }, { kind = "rare", rec = blueLater } } }),
-    "I found Green Leather Bag in Mulgore. That was my first recorded bag. "
-        .. "I found Pathfinder Footpads in Mulgore. That was my first recorded blue item.",
+    "I had Green Leather Bag in Mulgore. That was my first recorded bag. "
+        .. "I had Pathfinder Footpads in Mulgore. That was my first recorded blue item.",
     "the diary names the finds without turning nearby windows into purchases or rewards")
 
 --------------------------------------------------------------------------

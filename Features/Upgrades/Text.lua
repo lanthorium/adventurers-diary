@@ -390,7 +390,7 @@ local function WearEpisodes(e, j, add)
                                 line, claims = worn .. " " .. received, { Worn(worn), Received(received) }
                             else
                                 local unit = {}
-                                line = Fmt(L["I put on %1$s, which I’d received from %2$s."], name, who)
+                                line = Fmt(L["I put on %1$s. I’d received it from %2$s."], name, who)
                                 claims = { Received(line, unit), Worn(line, unit) }
                             end
                         elseif earlier then

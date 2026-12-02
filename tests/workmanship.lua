@@ -516,7 +516,7 @@ local givenUpgrade = ns.Journey.Append(j, "upgrades", { t = mock.now, level = 18
 local receiptOuting = { from = mock.now, to = mock.now + 1, wornPieces = { givenUpgrade } }
 local receipt = ns.UI.JourneyText.PlanOuting(receiptOuting, j).episodes[receiptOuting]
 Check(receipt and receipt.person == F.STRANGER.guid and receipt.item == givenUpgrade
-    and receipt.text == "I put on Given Blade, which I’d received from " .. ns.Characters.FullName(F.STRANGER.guid) .. ".",
+    and receipt.text == "I put on Given Blade. I’d received it from " .. ns.Characters.FullName(F.STRANGER.guid) .. ".",
     "the wear sentence names where that exact copy came from")
 Eq(receipt.claims[1].predicate, "item.received", "the transfer has its own receipt claim")
 Eq(receipt.claims[2].predicate, "item.worn", "the later wear keeps its separate evidence")

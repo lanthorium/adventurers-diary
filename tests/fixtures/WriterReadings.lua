@@ -177,6 +177,10 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                     recipeName = "Linen Bandage", subZone = where.subZone }, where)
                 ns.Journey.Append(j, "workmanship", { t = start + 80, kind = "craft", recipeID = 3275,
                     name = "Linen Bandage", itemID = 1251, quantity = 3, first = true, subZone = where.subZone }, where)
+            elseif activity == "firstFind" then
+                ns.Firsts.Held(j, {})
+                ns.Firsts.Found(j, "bag", { t = start + 40, level = 12, from = "loot",
+                    link = "|Hitem:2502|h[Woven Pouch]|h", lootReceipt = variant ~= "window" }, where)
             elseif activity == "wearTrade" then
                 local trader = "Player-4707-00000708"
                 local item, guid = "|Hitem:2501|h[Given Blade]|h", "Item-1-0-83"

@@ -88,13 +88,18 @@ end
 Section("a detected first edited")
 
 do
+    rec.lootReceipt = true
     Check(Custom.Edit("find", rec, { name = "Old Tom's Boots", what = "epic" }), "the edit")
     local f = Finds()[1]
     Eq(f.kind, "epic", "which first is read from the edit")
     Eq(f.rec.name, "Old Tom's Boots", "the name is read")
     Eq(f.rec.customOf, rec, "the copy knows its record")
     Eq(f.rec.link, nil, "a typed name lets the link go, on the copy")
-    Eq(f.rec.from, "loot", "how it came stays")
+    Eq(f.rec.from, "loot", "the original source hint stays")
+    Check(Firsts.Lines({ finds = { f } }):find("I had Old Tom's Boots", 1, true),
+        "a different typed item does not inherit the original item’s loot receipt")
+    local _, detail = Firsts.Tip({ what = f.kind, find = f.rec }, now)
+    Check(not detail:find("looted", 1, true), "the renamed item’s tooltip also keeps the source neutral")
     Eq(rec.link, LINK, "the detected link stays")
     Eq(rec.name, nil, "the detected record is not written on")
     Eq(j.firsts.epic, nil, "the first of its new kind is still to be found: capture is untouched")
@@ -102,6 +107,9 @@ do
     Custom.Reset(f.rec)
     Eq(rec.custom, nil, "Reset takes the changes off")
     Eq(Finds()[1].rec, rec, "exactly the detected card")
+    Check(Firsts.Lines({ finds = Finds() }):find("I looted Mossy Wrappings", 1, true),
+        "reset brings back the original item and its receipt")
+    rec.lootReceipt = nil
 
     Custom.Edit("find", rec, { what = "rare" })
     Eq(Finds()[1].rec.link, LINK, "only which first changed: the item is still the item")

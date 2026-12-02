@@ -130,8 +130,12 @@ local function JournalFind(kind, rec)
         line = zone and Fmt(L["I made %1$s %2$s.##zone"], item, zone) or Fmt(L["I made %s."], item)
     elseif rec.from == "mail" then
         line = Fmt(L["I received %s by mail."], item)
-    else
+    elseif rec.from == "loot" and rec.lootReceipt then
+        line = Fmt(L["I looted %s."], item)
+    elseif rec.inserted then
         line = zone and Fmt(L["I found %1$s %2$s.##zone"], item, zone) or Fmt(L["I found %s."], item)
+    else
+        line = zone and Fmt(L["I had %1$s %2$s.##zone"], item, zone) or Fmt(L["I had %s."], item)
     end
     return name and Fmt(L["%1$s That was %2$s."], line, first) or line
 end

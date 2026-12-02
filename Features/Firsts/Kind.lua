@@ -189,11 +189,12 @@ Journey.RegisterList("firsts", {
 -- word and mark of this feature already falls back on.
 
 -- A record read with the player's changes, as an entry. A typed name is another
--- item as far as anyone can tell, so the copy lets go of the link: otherwise its
--- tooltip and picture would go on showing the thing the player renamed away from.
--- The saved record keeps it, so Reset gives back the real item.
+-- item as far as anyone can tell. The copy drops the native item's link and
+-- item-specific loot receipt. Reset still gives back the original record.
 local function Changed(f, read)
-    if read.name and read.name ~= Firsts.ItemName(read.link) then read.link = nil end
+    if read.name and read.name ~= Firsts.ItemName(read.link) then
+        read.link, read.lootReceipt = nil, nil
+    end
     return { kind = read.what or f.kind, rec = read }
 end
 
