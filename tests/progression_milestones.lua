@@ -104,6 +104,8 @@ Check(words:find("I completed the Legacy challenge “A Road of My Own”.", 1, 
 Check(not words:find("Someone Else's Road", 1, true), "another character's accomplishment stays out of the story")
 
 Section("contiguous promotions can arrive before the rank read updates")
+mock.now = start + T.DAY
+local chainAt = mock.now
 Renown(PVP_FACTION, 6, 5)
 Renown(PVP_FACTION, 7, 6)
 Eq(#Records(), 4, "the chain remains pending until client state confirms it")
@@ -112,6 +114,11 @@ mock.RunTimers()
 Eq(#Records(), 5, "the final read confirms the contiguous promotion chain")
 Eq(Records()[5].before, 5, "the chain retains the rank before it began")
 Eq(Records()[5].rank, 7, "only the confirmed final rank is recorded")
+local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+local chain = Copy(ns, chainAt, false)
+Check(chain:find("My PvP rank rose from 5 to 7.", 1, true) and not chain:find("rank 6", 1, true),
+    "Copy describes the confirmed endpoints without adding an intermediate promotion: " .. chain)
 
 Section("a saved rank without its previous value reads as a milestone")
 mock.now = mock.now + 60
@@ -120,3 +127,9 @@ local legacy = ns.JourneyRecap.Gather(journey, mock.now, mock.now + 1, ns.Journe
 local legacyStory = Text.OutingStory(legacy, mock.now, {}, Text.PlanOuting(legacy, journey))
 Check(table.concat(legacyStory.lines, " "):find("I reached PvP rank 9.", 1, true),
     "a record with no previous rank keeps the wording neutral")
+
+mock.now = mock.now + T.DAY
+Journey.Append(journey, ns.ProgressionMilestones.list, { kind = "rank", before = 4.5, rank = 7 }, {})
+local malformed = Copy(ns, mock.now, false)
+Check(malformed:find("I reached PvP rank 7.", 1, true) and not malformed:find("from 4 to 7", 1, true),
+    "a fractional starting rank does not describe a promotion: " .. malformed)

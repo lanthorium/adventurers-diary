@@ -916,6 +916,7 @@ ns.Locale.Add("enUS", {
     ["%1$s, then %2$s"] = "%1$s, then %2$s",
     -- Features/ProgressionMilestones/Text.lua
     ["PvP rank %d"] = "PvP rank %d",
+    ["My PvP rank rose from %1$d to %2$d."] = "My PvP rank rose from %1$d to %2$d.",
     ["I reached PvP rank %d."] = "I reached PvP rank %d.",
     ["I was promoted to PvP rank %d."] = "I was promoted to PvP rank %d.",
     ["I completed the Legacy challenge “%s”."] = "I completed the Legacy challenge “%s”.",
@@ -3765,6 +3766,10 @@ ns.Locale.Add("enUS", {
     -- Features/Reputation/Text.lua
     ["My standing with %3$s rose from %1$s to %2$s."] = "My standing with %3$s rose from %1$s to %2$s.",
     ["My standing with %3$s fell from %1$s to %2$s."] = "My standing with %3$s fell from %1$s to %2$s.",
+    ["My standing with %1$s rose to %2$s."] = "My standing with %1$s rose to %2$s.",
+    ["My standing with %1$s fell to %2$s."] = "My standing with %1$s fell to %2$s.",
+    ["My standing with %1$s rose above %2$s."] = "My standing with %1$s rose above %2$s.",
+    ["My standing with %1$s fell below %2$s."] = "My standing with %1$s fell below %2$s.",
     ["I was now %1$s with %2$s."] = "I was now %1$s with %2$s.",
     ["My standing with %s changed."] = "My standing with %s changed.",
     ["Later I was %s.##faction standing"] = "Later I was %s.",

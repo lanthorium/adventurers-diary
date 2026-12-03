@@ -17,15 +17,31 @@ end
 
 local STANDING_FIELDS = { "t", "title", "factionID", "before", "after", "observedSince" }
 
+local function Tier(value)
+    local reaction = tonumber(value)
+    -- The capture records standard reputation, whose reaction tiers run from 1 to 8.
+    if reaction and reaction >= 1 and reaction <= 8 and reaction % 1 == 0 then return reaction end
+end
+
 local function Standing(rec, owner)
     if not rec or not rec.title then return end
     local title = Text.Written(rec.title)
-    local previous, current = tonumber(rec.before), tonumber(rec.after)
+    local previous, current = Tier(rec.before), Tier(rec.after)
     local before, after = Label(previous, owner), Label(current, owner)
-    if before and after and previous ~= current then
-        local words = current > previous and L["My standing with %3$s rose from %1$s to %2$s."]
-            or L["My standing with %3$s fell from %1$s to %2$s."]
-        return Fmt(words, before, after, title), before, after
+    if previous and current and previous ~= current then
+        local rose = current > previous
+        if before and after then
+            local words = rose and L["My standing with %3$s rose from %1$s to %2$s."]
+                or L["My standing with %3$s fell from %1$s to %2$s."]
+            return Fmt(words, before, after, title), before, after
+        elseif after then
+            return Fmt(rose and L["My standing with %1$s rose to %2$s."]
+                or L["My standing with %1$s fell to %2$s."], title, after)
+        elseif before then
+            return Fmt(rose and L["My standing with %1$s rose above %2$s."]
+                or L["My standing with %1$s fell below %2$s."], title, before)
+        end
+        return Fmt(rose and L["My standing with %s improved."] or L["My standing with %s fell."], title)
     end
     if after then return Fmt(L["I was now %1$s with %2$s."], after, title) end
     return Fmt(L["My standing with %s changed."], title)

@@ -75,13 +75,22 @@ Check(text:find("My standing with The River Wardens rose from Neutral to Friendl
     "the diary describes both known tiers")
 FACTION_STANDING_LABEL4 = nil
 local partial = table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
-Check(partial:find("I was now Friendly with The River Wardens.", 1, true),
-    "a readable new standing can be named even when the old label is unavailable")
+Check(partial:find("My standing with The River Wardens rose to Friendly.", 1, true),
+    "a readable new standing keeps the observed direction when the old label is unavailable")
 FACTION_STANDING_LABEL5 = nil
 local unnamed = table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
-Check(unnamed:find("My standing with The River Wardens changed.", 1, true),
-    "the diary stays neutral when the new standing cannot be named")
+Check(unnamed:find("My standing with The River Wardens improved.", 1, true),
+    "both unreadable labels leave the observed direction available")
+FACTION_STANDING_LABEL4 = "Neutral"
+local oldOnly = table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
+Check(oldOnly:find("My standing with The River Wardens rose above Neutral.", 1, true),
+    "the former standing can place the rise when the new label is unavailable")
 FACTION_STANDING_LABEL4, FACTION_STANDING_LABEL5 = "Neutral", "Friendly"
+first.before = 99
+local invalidTier = table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " ")
+Check(invalidTier:find("I was now Friendly with The River Wardens.", 1, true),
+    "an invalid saved starting tier cannot establish a decrease: " .. invalidTier)
+first.before = 4
 Check(not text:find("first time", 1, true), "the wording never asserts a personal first")
 
 T.Section("missing, unreadable and special rows")
@@ -113,6 +122,19 @@ local afterDecline = ns.JourneyRecap.Gather(j, decline.t, decline.t + 1, ctx)
 local reading = table.concat(ns.UI.JourneyText.Lines(afterDecline, mock.now), " ")
 Check(reading:find("My standing with The River Wardens fell from Friendly to Unfriendly.", 1, true),
     "a loss of standing reads in its recorded direction")
+FACTION_STANDING_LABEL5 = nil
+local knownLoss = table.concat(ns.UI.JourneyText.Lines(afterDecline, mock.now), " ")
+Check(knownLoss:find("My standing with The River Wardens fell to Unfriendly.", 1, true),
+    "a decrease can name the known destination when the old label is unavailable")
+FACTION_STANDING_LABEL3 = nil
+local unnamedLoss = table.concat(ns.UI.JourneyText.Lines(afterDecline, mock.now), " ")
+Check(unnamedLoss:find("My standing with The River Wardens fell.", 1, true),
+    "a loss stays clear with neither label available")
+FACTION_STANDING_LABEL5 = "Friendly"
+local oldOnlyLoss = table.concat(ns.UI.JourneyText.Lines(afterDecline, mock.now), " ")
+Check(oldOnlyLoss:find("My standing with The River Wardens fell below Friendly.", 1, true),
+    "a decrease can name the known starting tier when the destination label is unavailable")
+FACTION_STANDING_LABEL3, FACTION_STANDING_LABEL5 = "Unfriendly", "Friendly"
 rows = {}
 Refresh()
 rows = { 81, 92 }
@@ -272,7 +294,7 @@ local function StandingOuting(at, lastTier, interrupted, expanded, repeated)
         Change(35, 5, 4)
         Change(55, 4, 5)
     end
-    Change(80, 5, lastTier)
+    if lastTier then Change(80, 5, lastTier) end
     if repeated then
         ns.Journey.Append(j, ns.Reputation.points, { t = at + 105, title = title, factionID = 81, delta = 20 })
     end
@@ -311,6 +333,10 @@ Check(not repeated:find("Later I was Honoured.", 1, true) and lostStanding and r
     "a skipped reversal and recovery cannot make distant changes look adjacent: " .. repeated)
 Check(regainedStanding and points and regainedStanding < points,
     "standing changes and point receipts retain their order in Details: " .. repeated)
+FACTION_STANDING_LABEL4 = nil
+local partialCopy = StandingOuting(rankDay + 4 * ns.DAY, nil, false, true)
+Check(partialCopy:find("My standing with The River Wardens rose to Friendly.", 1, true),
+    "expanded Copy names the available tier and keeps the direction: " .. partialCopy)
 
 C_Reputation, C_GossipInfo = oldReputation, oldGossip
 FACTION_STANDING_LABEL3 = oldUnfriendly
