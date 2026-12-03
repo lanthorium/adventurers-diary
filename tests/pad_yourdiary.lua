@@ -13,7 +13,7 @@ local Pad = ns.UI.Pad
 local J = ns.UI.Journal
 local YourDiary = ns.UI.YourDiary
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")

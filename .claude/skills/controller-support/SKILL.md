@@ -65,7 +65,7 @@ Background, if you need more than this file:
      the mouse. On `PLAYER_REGEN_ENABLED` the pad comes back to it
      (`Pad.Combat()`).
    - The Escape stand-in (`GamePadEmulateEsc`) is taken too; on its
-     release `Pad.CloseOurs()` hides our `SocialDiary*` windows in
+     release `Pad.CloseOurs()` hides our `AdventurersDiary*` windows in
      `UISpecialFrames`, as the game's Escape would.
    - The mock enforces it: `mock.PadPress` / `PadStick` error on a handler
      that returns `true`, and return whether nothing was done with the

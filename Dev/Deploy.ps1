@@ -3,11 +3,11 @@
 Installs a locally numbered build of Adventurers Diary.
 
 .DESCRIPTION
-Installs social_diary and its load-on-demand archive companion as siblings
+Installs AdventurersDiary and its load-on-demand archive companion as siblings
 using the .pkgmeta exclusions. Their installed TOCs use a version such as
 4.2.4-local.1. The local counter is tracked per upstream version in the
 installation's backup directory. Each successful deployment saves a ZIP of
-both installed addon folders in .social-diary-install-backups/<version>/
+both installed addon folders in .adventurers-diary-install-backups/<version>/
 as adventurers-diary-<version>.zip. Extract it into AddOns to reinstall that build.
 
 Private Cartography artwork in Art/Cartography is included in the local
@@ -15,14 +15,14 @@ add-on folder and its ZIP. Upgrades can carry forward installed pages or
 import the pages from the earlier Cartography artwork add-on.
 
 .PARAMETER Target
-The social_diary directory in WoW's AddOns. The default is the existing
+The AdventurersDiary directory in WoW's AddOns. The default is the existing
 sibling installation when the checkout itself is in AddOns.
 
 .PARAMETER WithDev
 Keep development tooling and the TOC block that loads it.
 
 .EXAMPLE
-.\Dev\Deploy.ps1 -Target 'D:\Games\World of Warcraft\_forever_\Interface\AddOns\social_diary'
+.\Dev\Deploy.ps1 -Target 'D:\Games\World of Warcraft\_forever_\Interface\AddOns\AdventurersDiary'
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -32,8 +32,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$tocName = 'social_diary.toc'
-$archiveName = 'social_diary_archive'
+$tocName = 'AdventurersDiary.toc'
+$archiveName = 'AdventurersDiary_Archive'
 $archiveToc = "$archiveName.toc"
 $title = 'Adventurers Diary'
 $legacyTitles = @("Adventurer$([char]0x2019)s Diary", 'Social Diary')
@@ -109,20 +109,26 @@ function Copy-OutingArtwork($Source, $Destination, $Manifest) {
 
 if (-not $Target) {
     $checkoutParent = Split-Path $repo -Parent
-    $Target = Join-Path $checkoutParent 'social_diary'
+    $Target = Join-Path $checkoutParent 'AdventurersDiary'
     if ((Split-Path $checkoutParent -Leaf) -ne 'AddOns' -or
         -not (Test-Path -LiteralPath (Join-Path $Target $tocName) -PathType Leaf)) {
-        throw 'Pass -Target with the path to your WoW AddOns\social_diary directory.'
+        throw 'Pass -Target with the path to your WoW AddOns\AdventurersDiary directory.'
     }
 }
 $Target = [IO.Path]::GetFullPath($Target).TrimEnd('\', '/')
-if ((Split-Path $Target -Leaf) -ne 'social_diary' -or $Target -ieq $repo) {
-    throw "Target must be an addon directory named social_diary: $Target"
+if ((Split-Path $Target -Leaf) -ne 'AdventurersDiary' -or $Target -ieq $repo) {
+    throw "Target must be an addon directory named AdventurersDiary: $Target"
 }
 $parent = (Resolve-Path -LiteralPath (Split-Path $Target -Parent)).Path
-$Target = Join-Path $parent 'social_diary'
+$Target = Join-Path $parent 'AdventurersDiary'
 $archiveTarget = Join-Path $parent $archiveName
-$backups = Join-Path $parent '.social-diary-install-backups'
+$backups = Join-Path $parent '.adventurers-diary-install-backups'
+$legacyBackups = Join-Path $parent '.social-diary-install-backups'
+foreach ($legacyAddon in 'social_diary', 'social_diary_archive') {
+    if (Test-Path -LiteralPath (Join-Path $parent $legacyAddon)) {
+        throw 'Follow the upgrade instructions in README.md to copy your saves and move the old addon folders out of AddOns before installing.'
+    }
+}
 if (-not $PSCmdlet.ShouldProcess($parent, "Install and archive the next locally numbered $title build")) {
     return
 }
@@ -153,6 +159,9 @@ try {
     $localPattern = '^' + [regex]::Escape($upstream) + '-local\.([0-9]+)$'
     $last = 0L
     $knownBuilds = @(Get-ChildItem -LiteralPath $backups -Directory | Select-Object -ExpandProperty Name)
+    if (Test-Path -LiteralPath $legacyBackups -PathType Container) {
+        $knownBuilds += @(Get-ChildItem -LiteralPath $legacyBackups -Directory | Select-Object -ExpandProperty Name)
+    }
     if ($oldLines.Count) { $knownBuilds += Get-Version $oldLines }
     if ($oldArchiveLines.Count) { $knownBuilds += Get-Version $oldArchiveLines }
     foreach ($known in $knownBuilds) {
@@ -281,6 +290,12 @@ try {
         }
     } finally {
         $release.Dispose()
+    }
+
+    # Player portraits belong in the local install only, outside the release ZIP.
+    $portraits = Join-Path $Target 'Portraits'
+    if (Test-Path -LiteralPath $portraits -PathType Container) {
+        Copy-Item -LiteralPath $portraits -Destination (Join-Path $stage 'Portraits') -Recurse
     }
 
     try {

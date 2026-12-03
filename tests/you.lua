@@ -105,7 +105,7 @@ end
 -- The test entry and the features' strangers, written by the character
 -- playing; then another character plays, and all of it is the alt's.
 T.BlankDiary()
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.CloseJournal()
 local playing = ns.ownGUID
 ns.ownGUID = ALT
@@ -126,7 +126,7 @@ end
 T.Check(people > 1, "/sd testdata wrote nobody's rows")
 
 ns.ownGUID = playing
-SlashCmdList.SOCIALDIARY("testdata remove")
+SlashCmdList.ADVENTURERSDIARY("testdata remove")
 ns.UI.CloseJournal()
 
 ns.diaryShared = false

@@ -3,9 +3,9 @@
 -- DAT-1: each character keeps a diary of its own, unless the user shares one
 -- between all of them (the Memory settings). Two files hold it:
 --
---   SocialDiaryDB      account-wide: the account settings, the user's own
+--   AdventurersDiaryDB      account-wide: the account settings, the user's own
 --                      characters, and the shared diary once there is one.
---   SocialDiaryCharDB  per character: that character's settings, and its own
+--   AdventurersDiaryCharDB  per character: that character's settings, and its own
 --                      diary while the diary is not shared.
 --
 -- The settings themselves are per character, all but ACCOUNT_SETTINGS below.
@@ -29,9 +29,9 @@ local ARCHIVE_SCHEMA = 18
 local SCHEMA_VERSION = ARCHIVE_SCHEMA -- a diary
 local HISTORY_SCHEMA = 12 -- first diary with an explicit lineage marker
 local REVISION_SCHEMA = 14 -- first diary with a required revision store
-local HISTORY_FORMAT = "social-diary.forever-history.v1"
-local ACCOUNT_SCHEMA = 2     -- SocialDiaryDB, apart from the shared diary
-local CHARACTER_SCHEMA = 2   -- SocialDiaryCharDB, apart from its own diary
+local HISTORY_FORMAT = "social-diary.forever-history.v1"  -- Existing saves use this format marker.
+local ACCOUNT_SCHEMA = 2     -- AdventurersDiaryDB, apart from the shared diary
+local CHARACTER_SCHEMA = 2   -- AdventurersDiaryCharDB, apart from its own diary
 
 -- One diary: everything recorded about other players, and the roads of the
 -- characters who write into it. Each record notes which of the user's
@@ -141,7 +141,7 @@ local ACCOUNT_SETTINGS = {
     debug = false,
 }
 
--- SocialDiaryDB.hints: when the hints on the pages may come and which have
+-- AdventurersDiaryDB.hints: when the hints on the pages may come and which have
 -- (Core/Hints.lua's header says each field). Account-wide, beside the
 -- settings rather than among them: a record, not a choice (HNT-9).
 local HINTS = {
@@ -629,15 +629,15 @@ end
 -- exactly like a first run. Core/Events.lua reports it with debug on.
 function ns.InitDB()
     local function Saved(t) return type(t) == "table" and next(t) ~= nil end
-    local restored = Saved(SocialDiaryDB) or Saved(SocialDiaryCharDB)
+    local restored = Saved(AdventurersDiaryDB) or Saved(AdventurersDiaryCharDB)
     local function InvalidTable(value) return value ~= nil and type(value) ~= "table" end
-    local sourceAccount = type(SocialDiaryDB) == "table" and SocialDiaryDB or {}
-    local sourceCharacter = type(SocialDiaryCharDB) == "table" and SocialDiaryCharDB or {}
+    local sourceAccount = type(AdventurersDiaryDB) == "table" and AdventurersDiaryDB or {}
+    local sourceCharacter = type(AdventurersDiaryCharDB) == "table" and AdventurersDiaryCharDB or {}
     local legacy = LegacyAccount(sourceAccount)
     local sharing = not legacy and type(sourceAccount.settings) == "table" and sourceAccount.settings.shareDiary == true
     local selected = (sharing and sourceAccount or sourceCharacter)[sharing and "shared" or "data"]
     ns.dbPackedReadFailed = false
-    ns.dbMigrationFailed = InvalidTable(SocialDiaryDB) or InvalidTable(SocialDiaryCharDB) or InvalidTable(selected)
+    ns.dbMigrationFailed = InvalidTable(AdventurersDiaryDB) or InvalidTable(AdventurersDiaryCharDB) or InvalidTable(selected)
     ns.dbReadOnly = (not legacy and UnsupportedSchema(sourceAccount, ACCOUNT_SCHEMA))
         or UnsupportedSchema(sourceCharacter, CHARACTER_SCHEMA) or UnsupportedDiary(selected) or ns.dbMigrationFailed
     local stagedAccount, stagedCharacter, stagedDiary
@@ -659,7 +659,7 @@ function ns.InitDB()
         account = CommitProfile(sourceAccount, stagedAccount)
         character = CommitProfile(sourceCharacter, stagedCharacter)
         diary = stagedDiary
-        SocialDiaryDB, SocialDiaryCharDB = account, character
+        AdventurersDiaryDB, AdventurersDiaryCharDB = account, character
     end
     -- Read once: the diary in use stays the same until the next load.
     ns.diaryShared = not ns.dbReadOnly and sharing

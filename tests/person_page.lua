@@ -16,10 +16,10 @@ local function Near(a, b, d) return math.abs(a - b) <= (d or 0.01) end
 local function Width(text) return ns.UI.Surface.Width(text) end
 
 mock.now = 1795000000
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local G = ns.TestData.GUID
 local J = ns.UI.Journal
-local P = _G.SocialDiaryJournalFrame.profile
+local P = _G.AdventurersDiaryJournalFrame.profile
 local H = ns.UI.PersonHeader
 local SHEET = H.SHEET
 local h = P.header
@@ -379,7 +379,7 @@ session.zones = zones
 ns.db.journey = road
 
 Section("a named gathering encounter appears on the person's page and links back")
-SlashCmdList.SOCIALDIARY("testdata remove")
+SlashCmdList.ADVENTURERSDIARY("testdata remove")
 local gathered = T.F.STRANGER.guid
 local otherPerson = T.F.PUG.guid
 ns.Characters.Observe(gathered, { first = "Nera", surname = "Test" })

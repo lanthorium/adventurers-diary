@@ -1,6 +1,6 @@
 -- The standalone recorder uses the client's standard popup and edit box.
 local _, ns = ...
-local COPY = "SOCIAL_DIARY_RECORDER_COPY_ANNOUNCEMENTS"
+local COPY = "ADVENTURERS_DIARY_RECORDER_COPY_ANNOUNCEMENTS"
 
 local function EditBox(dialog)
     return dialog and (dialog.EditBox or dialog.editBox)

@@ -584,7 +584,7 @@ end)
 local HEADERS = { SDR1 = true, SDR2 = true, SDR3 = true, SDR4 = true }
 
 local function Archive()
-    local stored = SocialDiaryRecorderTrace
+    local stored = AdventurersDiaryRecorderTrace
     if stored == nil then return {}, 0, 0 end
     if type(stored) ~= "table" then return end
     local size = #stored
@@ -620,7 +620,7 @@ local function Start(automatic)
     AddQuestLog(session, initial, 0)
     AddGroup(session, initial, 0)
     if not Append(session, initial) then return end
-    active, SocialDiaryRecorderTrace = session, rows
+    active, AdventurersDiaryRecorderTrace = session, rows
     local unavailable = {}
     for _, event in ipairs(EVENTS) do
         local ok, registered = pcall(frame.RegisterEvent, frame, event)
@@ -650,8 +650,8 @@ startup:SetScript("OnEvent", function(self)
     if not active then Start(true) end
 end)
 
-SLASH_SOCIALDIARYRECORDER1 = "/sdrecord"
-SlashCmdList.SOCIALDIARYRECORDER = function(message)
+SLASH_ADVENTURERSDIARYRECORDER1 = "/sdrecord"
+SlashCmdList.ADVENTURERSDIARYRECORDER = function(message)
     local command = message:match("^%s*(.-)%s*$")
     local announcementCommand = command:match("^announcements%s+(.+)$")
     if recorder and recorder.AnnouncementCommand and (announcementCommand or command == "announcements") then
@@ -670,10 +670,10 @@ SlashCmdList.SOCIALDIARYRECORDER = function(message)
                 return
             end
         end
-        SocialDiaryRecorderTrace = nil
+        AdventurersDiaryRecorderTrace = nil
         Print("Recordings cleared. Reload to save the change.")
     elseif command == "status" or command == "" then
-        local rows = SocialDiaryRecorderTrace
+        local rows = AdventurersDiaryRecorderTrace
         Print(("%s. %d rows kept."):format(active and "Recording" or "Idle", type(rows) == "table" and #rows or 0))
     else
         Print("Use /sdrecord start, stop, status, clear all, or announcements.")

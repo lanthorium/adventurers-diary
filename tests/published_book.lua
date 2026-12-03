@@ -78,7 +78,7 @@ Check(Book.Draft(owner, key), "normal work prepares the open draft before logout
 local beforeLogout = Book.Draft(owner, key)
 mock.fire("PLAYER_LOGOUT")
 Eq(Book.Draft(owner, key), beforeLogout, "logging out keeps the prepared draft without rendering it again")
-Check(SocialDiaryCharDB.data.publishedBook.owners[owner].draft, "the open draft travels through SavedVariables")
+Check(AdventurersDiaryCharDB.data.publishedBook.owners[owner].draft, "the open draft travels through SavedVariables")
 Eq(Book.Get(owner, key), nil, "logout only saves the draft")
 mock.now = sitting.to + ns.Sittings.GAP + 119
 Diary.BookText.Settle(mock.now)
@@ -259,7 +259,7 @@ ns.Journey.Touch()
 Copy(start)
 Eq(Book.Get(owner, key).titleClaims, stableTitleClaims, "changing a stop's radius does not rewrite its heading")
 local hidden, hide = false, StaticPopup_Hide
-StaticPopup_Hide = function(which) if which == "SOCIAL_DIARY_COPY_OUTING" then hidden = true end end
+StaticPopup_Hide = function(which) if which == "ADVENTURERS_DIARY_COPY_OUTING" then hidden = true end end
 first.subZone = "Three Paths"
 ns.Journey.Touch()
 local fixedHeading = Copy(start)

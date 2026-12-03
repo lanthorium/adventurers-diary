@@ -274,7 +274,7 @@ end
 --------------------------------------------------------------------------
 Section("/sd testdata: the pages")
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")

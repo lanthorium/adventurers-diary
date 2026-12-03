@@ -28,7 +28,7 @@ function Wetlands.Copy(ns, start, expanded)
         SetText = function(self, copied) self.text = copied end,
     }
     StaticPopup_Show = function(which, ...)
-        if which ~= "SOCIAL_DIARY_COPY_OUTING" then return previous(which, ...) end
+        if which ~= "ADVENTURERS_DIARY_COPY_OUTING" then return previous(which, ...) end
         return { EditBox = box }
     end
     local ok, err = pcall(function()

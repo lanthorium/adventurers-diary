@@ -53,13 +53,13 @@ local function Lines(text, width, font, most)
 end
 
 local function Build()
-    host = CreateFrame("Frame", "SocialDiarySuggestFrame", UIParent)
+    host = CreateFrame("Frame", "AdventurersDiarySuggestFrame", UIParent)
     host:SetSize(HOST.w, HOST.h)
     host:SetPoint("CENTER")
     host:SetFrameStrata("DIALOG")
     host:SetToplevel(true)
     host:Hide()
-    UISpecialFrames[#UISpecialFrames + 1] = "SocialDiarySuggestFrame"
+    UISpecialFrames[#UISpecialFrames + 1] = "AdventurersDiarySuggestFrame"
     ns.UI.Scale.Register(host, HOST.w, HOST.h)
 
     view, K = ns.UI.LooseSheet(host, SHEET.w, 400, { crease = CREASE, straight = true })

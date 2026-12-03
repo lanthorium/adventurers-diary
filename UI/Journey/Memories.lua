@@ -9,7 +9,7 @@ local function Refresh()
     ns.UI.RefreshJourneyPage(false)
 end
 
-local NOTE = "SOCIAL_DIARY_JOURNEY_NOTE"
+local NOTE = "ADVENTURERS_DIARY_JOURNEY_NOTE"
 local function EditBox(dialog) return dialog.EditBox or dialog.editBox end
 
 local function Save(dialog, context)

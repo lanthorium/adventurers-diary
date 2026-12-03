@@ -132,10 +132,10 @@ mock.bags[bank] = nil
 mock.fire("BANKFRAME_CLOSED")
 Bags()
 mock.fire("PLAYER_LOGOUT")
-Eq(SocialDiaryCharDB.inventoryOrigins[found.guid].source.name, "Ashfield Scout", "the saved character profile keeps the receipt")
-local savedAccount, savedCharacter = SocialDiaryDB, SocialDiaryCharDB
+Eq(AdventurersDiaryCharDB.inventoryOrigins[found.guid].source.name, "Ashfield Scout", "the saved character profile keeps the receipt")
+local savedAccount, savedCharacter = AdventurersDiaryDB, AdventurersDiaryCharDB
 mock.Reset()
-_G.SocialDiaryDB, _G.SocialDiaryCharDB = savedAccount, savedCharacter
+_G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = savedAccount, savedCharacter
 bags = mock.bags[0]
 mock.bags[bank] = { size = 10, found }
 Boot()
@@ -147,7 +147,7 @@ mock.fire("BANKFRAME_CLOSED")
 Eq(Read(0, 7, found), source, "a banked receipt survives logout and withdrawal")
 bags[7] = nil
 Bags()
-Eq(SocialDiaryCharDB.inventoryOrigins[found.guid], nil, "a departed item no longer occupies the profile")
+Eq(AdventurersDiaryCharDB.inventoryOrigins[found.guid], nil, "a departed item no longer occupies the profile")
 bags[7] = found
 Bags()
 Settle()
@@ -194,4 +194,4 @@ Eq(vendorWords and vendorWords:match("You bought it from Ashfield Trader"),
     "You bought it from Ashfield Trader", "the merchant receipt names the seller")
 Eq(auctionWords and auctionWords:match("You bought it at auction"),
     "You bought it at auction", "the buyer invoice identifies the auction purchase")
-Eq(SocialDiaryCharDB.inventoryOrigins[shortLived.guid], nil, "an item already gone does not create a receipt")
+Eq(AdventurersDiaryCharDB.inventoryOrigins[shortLived.guid], nil, "an item already gone does not create a receipt")

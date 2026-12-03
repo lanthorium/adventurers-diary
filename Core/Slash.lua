@@ -1,4 +1,4 @@
--- Slash commands: /sd and /socialdiary.
+-- Slash commands for the diary.
 --
 -- One dispatcher, and one ordered list per command level that both it and
 -- /sd help read, so a command cannot be listed without being reachable or
@@ -392,10 +392,11 @@ Sub("of", SightingsOf, L["one character's sightings, or your target's"], { usage
 -- No "add|remove": |r is the client's colour reset and would eat the r.
 Sub("city", SightingCity, L["the city list; without an id, the map you are on"],
     { usage = L["city [add or remove] [mapID]"] })
-SLASH_SOCIALDIARY1 = "/sd"
-SLASH_SOCIALDIARY2 = "/socialdiary"
+SLASH_ADVENTURERSDIARY1 = "/sd"
+SLASH_ADVENTURERSDIARY2 = "/adventurersdiary"
+SLASH_ADVENTURERSDIARY3 = "/socialdiary"  -- Keep commands in existing macros working.
 
-SlashCmdList.SOCIALDIARY = function(input)
+SlashCmdList.ADVENTURERSDIARY = function(input)
     if ns.DiaryUnavailable() then return end
     Dispatch(groups[""], input)
 end

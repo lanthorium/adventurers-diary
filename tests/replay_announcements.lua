@@ -1,12 +1,12 @@
 local T = ...
 local mock, Check, Eq = T.mock, T.Check, T.Eq
-local root = "Dev/Replay/Collector/SocialDiaryRecorder/"
+local root = "Dev/Replay/Collector/AdventurersDiaryRecorder/"
 local ns = {}
-for line in io.lines(root .. "SocialDiaryRecorder.toc") do
+for line in io.lines(root .. "AdventurersDiaryRecorder.toc") do
     local file = line:match("^([%w_]+%.lua)%s*$")
-    if file then assert(loadfile(root .. file))("SocialDiaryRecorder", ns) end
+    if file then assert(loadfile(root .. file))("AdventurersDiaryRecorder", ns) end
 end
-local command = SlashCmdList.SOCIALDIARYRECORDER
+local command = SlashCmdList.ADVENTURERSDIARYRECORDER
 local copied
 ns.ShowAnnouncementCopy = function(report) copied = report; return true end
 
@@ -21,11 +21,11 @@ end
 
 T.Section("announcement capture is armed separately and accepts unfamiliar game wording")
 local previous = { "SDR3", "existing private replay rows" }
-SocialDiaryRecorderTrace = previous
+AdventurersDiaryRecorderTrace = previous
 Fire("CHAT_MSG_MONSTER_YELL", opening, "Riggle Bassbait", guid)
-Eq(SocialDiaryRecorderAnnouncements, nil, "idle diagnostics do not collect text")
+Eq(AdventurersDiaryRecorderAnnouncements, nil, "idle diagnostics do not collect text")
 command("announcements start")
-local runs = SocialDiaryRecorderAnnouncements or {}
+local runs = AdventurersDiaryRecorderAnnouncements or {}
 Eq(#runs, 1, "the explicit test command starts an announcement capture")
 local run = runs[1]
 mock.monotonic = 1003.125
@@ -35,7 +35,7 @@ Fire("CHAT_MSG_RAID_BOSS_EMOTE", mock.secret("restricted message"), mock.secret(
 Fire("CHAT_MSG_SYSTEM", "Fresh wording from Forever |cffffffffin chat|r", "", "")
 Fire("CHAT_MSG_SYSTEM", "Second system payload", "A player", T.F.STRANGER.guid)
 Eq(#run.rows, 4, "typed NPC, system and boss events are captured while ordinary player chat stays outside the probe")
-Eq(SocialDiaryRecorderTrace, previous, "the gameplay recorder keeps the same archive")
+Eq(AdventurersDiaryRecorderTrace, previous, "the gameplay recorder keeps the same archive")
 Eq(#previous, 2, "diagnostics do not add text to the normal trace")
 
 command("announcements stop")
@@ -79,5 +79,5 @@ command("announcements copy")
 Check(copied:find('end="size limit"', 1, true) and #copied <= 24 * 1024 and copied:find(long, 1, true),
     "the capped report preserves full retained lines")
 command("announcements clear")
-Eq(SocialDiaryRecorderAnnouncements, nil, "explicit clearing removes the diagnostic captures")
-Eq(SocialDiaryRecorderTrace, previous, "clearing diagnostics preserves normal gameplay recordings")
+Eq(AdventurersDiaryRecorderAnnouncements, nil, "explicit clearing removes the diagnostic captures")
+Eq(AdventurersDiaryRecorderTrace, previous, "clearing diagnostics preserves normal gameplay recordings")

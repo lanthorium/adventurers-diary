@@ -305,7 +305,7 @@ Check(Sheet() and CardSheet.View().rec and CardSheet.View().rec.inserted, "Y did
 Check(Scope().focus:Focus("link:Delete this card", "form"), "no Delete among the controls")
 Press("PAD1")
 Eq(#j.custom, 1, "deleted without asking")
-local dialog = StaticPopupDialogs.SOCIAL_DIARY_CONFIRM
+local dialog = StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM
 local popup = {}
 dialog.OnShow(popup)
 Check(Pad.Top() == nil, "a scope has the pad with the popup up")

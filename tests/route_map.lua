@@ -856,7 +856,7 @@ Check(Focus():Focus(nextVisit .. ":place-note", "left"), "the selected map's not
 local popupCount = #mock.popups
 Press("PAD1")
 local captionEditor = mock.popups[#mock.popups]
-Check(#mock.popups == popupCount + 1 and captionEditor.which == "SOCIAL_DIARY_JOURNEY_NOTE",
+Check(#mock.popups == popupCount + 1 and captionEditor.which == "ADVENTURERS_DIARY_JOURNEY_NOTE",
     "A opens the selected map's note editor")
 captionEditor:Hide()
 Eq(Focus():Current().key, nextVisit .. ":place-note", "closing the editor returns to its row")

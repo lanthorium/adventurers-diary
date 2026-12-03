@@ -3,7 +3,7 @@ local Check, Eq = T.Check, T.Eq
 local ns = {}
 
 T.Section("the standalone recorder supplies selectable announcement text")
-assert(loadfile("Dev/Replay/Collector/SocialDiaryRecorder/AnnouncementCopy.lua"))("SocialDiaryRecorder", ns)
+assert(loadfile("Dev/Replay/Collector/AdventurersDiaryRecorder/AnnouncementCopy.lua"))("AdventurersDiaryRecorder", ns)
 local box, shown, focused, selected, closed = {}
 box.SetText = function(self, value) self.text = value end
 box.SetMultiLine = function(self, value) self.multiline = value end

@@ -95,7 +95,7 @@ Near(book:GetScale(), 1.5, "the book not grown again on a larger screen")
 
 -- Built later, a window takes the size as it is made.
 ns.UI.QuickNote()
-local quick = _G.SocialDiaryNoteFrame
+local quick = _G.AdventurersDiaryNoteFrame
 Check(quick, "the quick note was not built")
 Near(quick:GetScale(), 1.5, "the quick note not at the diary's size")
 quick:Hide()
@@ -138,7 +138,7 @@ GetPhysicalScreenSize = previousPhysicalSize
 Section("the toast stays where it was put")
 
 Check(ns.UI.PlaceToast(function() end), "placing was refused")
-local card = _G.SocialDiaryToastFrame
+local card = _G.AdventurersDiaryToastFrame
 ns.db.settings.toastAt = { x = 44, y = -264 }
 ns.SetSetting("diaryScale", 150)
 Scale.Apply()

@@ -1,7 +1,7 @@
 -- A probe for pass B of the dungeon sheet (.claude/dungeon-visits-prd.md):
 -- what the client says about group loot rolls, and whether the damage
 -- meter and the party's health can tell a group-wide close call. Logged to
--- SocialDiaryCharDB.probe while inside a party or raid instance, read off
+-- AdventurersDiaryCharDB.probe while inside a party or raid instance, read off
 -- the save after a /reload; nothing else reads it.
 --
 -- What it keeps, each line with its time:
@@ -25,11 +25,11 @@ local MAX_LINES = 1500
 local DEPTH = 4
 
 local function Store()
-    if type(SocialDiaryCharDB) ~= "table" then return nil end
-    local p = SocialDiaryCharDB.probe
+    if type(AdventurersDiaryCharDB) ~= "table" then return nil end
+    local p = AdventurersDiaryCharDB.probe
     if type(p) ~= "table" then
         p = { log = {}, globals = {} }
-        SocialDiaryCharDB.probe = p
+        AdventurersDiaryCharDB.probe = p
     end
     p.log = p.log or {}
     return p
@@ -209,7 +209,7 @@ local function Report(rest)
     local p = Store()
     if not p then return end
     if rest == "clear" then
-        SocialDiaryCharDB.probe = nil
+        AdventurersDiaryCharDB.probe = nil
         ns.Print("probe cleared.")
         return
     end

@@ -12,7 +12,7 @@ itself into the registries of `Core/` and `UI/`. Nothing outside the folder
 names it. A new feature touches only these places:
 
 - its folder;
-- `social_diary.toc` (its lines in the features block and the Dev block);
+- `AdventurersDiary.toc` (its lines in the features block and the Dev block);
 - `tests/<name>.lua`, `tests/<name>_ui.lua` and `tests/run.lua`'s `FILES`;
 - `CHANGELOG.md`.
 

@@ -487,7 +487,7 @@ Section("/sd testdata: two Warsongs told, one not")
 
 do
     for _, mm in ipairs(Matches.All()) do Matches.Remove(mm.id) end
-    SlashCmdList.SOCIALDIARY("testdata")
+    SlashCmdList.ADVENTURERSDIARY("testdata")
     local told = {}
     for _, mm in ipairs(Matches.All()) do
         if mm.test and Story.Has(mm) then told[#told + 1] = mm end
@@ -513,5 +513,5 @@ do
             Check(#line.strips >= 1 and #line.strips <= 3, "a line's strips: " .. i)
         end
     end
-    SlashCmdList.SOCIALDIARY("testdata remove")
+    SlashCmdList.ADVENTURERSDIARY("testdata remove")
 end

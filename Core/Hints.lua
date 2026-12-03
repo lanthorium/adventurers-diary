@@ -5,7 +5,7 @@
 -- itself UI/Paper/HintSlip.lua's.
 --
 -- Account-wide, all of it (HNT-9): a hint is about the person at the
--- keyboard, so an alt never shows one again. SocialDiaryDB.hints
+-- keyboard, so an alt never shows one again. AdventurersDiaryDB.hints
 -- (Core/DB.lua's HINTS):
 --
 --   seen      [id] = when it was shown (epoch). Shown is gone for good
@@ -21,7 +21,7 @@
 --             (Sittings.GAP), a /reload or a quick relog carries on.
 --   sittingFrom, sittingShown  when this one began, and the hints shown in it.
 --   opens     times the journal was opened (HNT-12: from 0 on the update).
---   remembers times the Remember this key was pressed (SocialDiary_Remember).
+--   remembers times the Remember this key was pressed (AdventurersDiary_Remember).
 --   boundAt   the sitting the Remember this key was first seen bound in.
 --   again     [id] = true: asked for again (Show hints again, Hints.Reset),
 --             shown the next time its page is open, past the clocks.

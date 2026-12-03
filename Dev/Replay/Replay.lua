@@ -69,7 +69,9 @@ local function reading(ns)
     local copied
     local oldPopup = StaticPopup_Show
     StaticPopup_Show = function(kind, ...)
-        if kind ~= "SOCIAL_DIARY_COPY_OUTING" then return oldPopup(kind, ...) end
+        if kind ~= "ADVENTURERS_DIARY_COPY_OUTING" and kind ~= "SOCIAL_DIARY_COPY_OUTING" then
+            return oldPopup(kind, ...)
+        end
         return { EditBox = { SetMultiLine = function() end, SetFocus = function() end,
             HighlightText = function() end, SetText = function(_, text) copied = text end } }
     end

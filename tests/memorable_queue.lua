@@ -195,10 +195,10 @@ Commit("shows before reload", "chapter")
 Advance(874)
 Eq(#shown, 1, "one display before reload")
 Commit("was pending at reload", "chapter")
-local savedAccount, savedCharacter, savedNow = SocialDiaryDB, SocialDiaryCharDB, mock.now
+local savedAccount, savedCharacter, savedNow = AdventurersDiaryDB, AdventurersDiaryCharDB, mock.now
 C_Timer.After = oldAfter
 mock.Reset()
-SocialDiaryDB, SocialDiaryCharDB = savedAccount, savedCharacter
+AdventurersDiaryDB, AdventurersDiaryCharDB = savedAccount, savedCharacter
 mock.now, mock.monotonic = savedNow, 100
 local reloaded = T.Boot()
 _G.IsFalling = function() return false end

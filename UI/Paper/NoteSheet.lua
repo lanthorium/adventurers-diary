@@ -307,13 +307,13 @@ end
 local quick
 
 local function BuildQuick()
-    local host = CreateFrame("Frame", "SocialDiaryNoteFrame", UIParent)
+    local host = CreateFrame("Frame", "AdventurersDiaryNoteFrame", UIParent)
     host:SetSize(SHEET.w + 60, SHEET.h + 60)
     host:SetPoint("CENTER")
     host:SetFrameStrata("DIALOG")
     host:SetToplevel(true)
     host:Hide()
-    UISpecialFrames[#UISpecialFrames + 1] = "SocialDiaryNoteFrame"
+    UISpecialFrames[#UISpecialFrames + 1] = "AdventurersDiaryNoteFrame"
     -- As large as the book (Settings > Interface, UI/Kit/Scale.lua).
     ns.UI.Scale.Register(host, SHEET.w + 60, SHEET.h + 60)
 

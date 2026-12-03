@@ -571,9 +571,9 @@ Check(mine.open.c and mine.open.c.stop, "setup: a stop is open")
 local opened = mine.open.c.since
 local segs = #mine.segments
 -- A /reload: a fresh copy of the addon on the same saved table.
-local saved, savedChar, now = _G.SocialDiaryDB, _G.SocialDiaryCharDB, mock.now
+local saved, savedChar, now = _G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB, mock.now
 mock.Reset()
-_G.SocialDiaryDB, _G.SocialDiaryCharDB = saved, savedChar
+_G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = saved, savedChar
 mock.now = now + 20
 ns = T.Boot()
 J, R, Text = ns.Journey, ns.JourneyRecap, ns.UI.JourneyText
@@ -1336,7 +1336,7 @@ Section("/sd testdata writes a route for this character, and takes it back")
 
 local real = ns.db.journey[SELF.guid]
 local realCount = #real.segments
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local fake = ns.db.journey[SELF.guid]
 Check(fake ~= real and fake.test, "testdata did not put a made-up route in place")
 Eq(ns.db.journeyParked[SELF.guid], real, "the real route was not put aside")
@@ -1360,7 +1360,7 @@ for i = 1, 40 do
     Step()
 end
 Eq(#fake.segments, before2, "capture wrote into the made-up route")
-SlashCmdList.SOCIALDIARY("testdata remove")
+SlashCmdList.ADVENTURERSDIARY("testdata remove")
 Eq(ns.db.journey[SELF.guid], real, "the real route did not come back")
 Eq(#real.segments, realCount, "the real route changed meanwhile")
 Eq(ns.db.journeyParked, nil, "the parking place was left behind")
@@ -1388,35 +1388,35 @@ Section("/sd journey (dev): every report runs")
 
 ns.db.settings.debug = true
 for _, verb in ipairs({ "", "stats", "segments", "segments 3", "raw", "clear" }) do
-    SlashCmdList.SOCIALDIARY("journey " .. verb)
+    SlashCmdList.ADVENTURERSDIARY("journey " .. verb)
 end
 At(1000, 1000)
 Step()
-SlashCmdList.SOCIALDIARY("journey raw")
+SlashCmdList.ADVENTURERSDIARY("journey raw")
 
 -- /sd pen changes the fountain pen live, and puts it back.
 local PEN = ns.UI.Pen.PEN
 local thin, cap, size, most = PEN.nib.thin, PEN.flow.cap, PEN.bead.size, PEN.width[2]
-SlashCmdList.SOCIALDIARY("pen")
+SlashCmdList.ADVENTURERSDIARY("pen")
 Eq(PEN.nib.thin, thin, "/sd pen alone changed the pen")
-SlashCmdList.SOCIALDIARY("pen bold")
+SlashCmdList.ADVENTURERSDIARY("pen bold")
 Check(PEN.nib.thin < thin and PEN.flow.cap > cap and PEN.bead.size > size, "/sd pen bold is not bolder")
 local mean = PEN.nib.thin + (PEN.nib.thick - PEN.nib.thin) * 2 / math.pi
 Check(math.abs(mean - 1) < 0.05, "/sd pen bold made the line heavier overall: " .. mean)
-SlashCmdList.SOCIALDIARY("pen wild")
+SlashCmdList.ADVENTURERSDIARY("pen wild")
 Check(PEN.nib.thin < 0.3 and PEN.width[2] > most, "/sd pen wild")
-SlashCmdList.SOCIALDIARY("pen nib 0.3 1.6 30")
+SlashCmdList.ADVENTURERSDIARY("pen nib 0.3 1.6 30")
 Check(PEN.nib.thin == 0.3 and PEN.nib.thick == 1.6 and PEN.nib.angle == 30, "/sd pen nib")
-SlashCmdList.SOCIALDIARY("pen flow 2 0.6")
+SlashCmdList.ADVENTURERSDIARY("pen flow 2 0.6")
 Check(PEN.flow.cap == 2 and PEN.flow.alphaGain == 0.6, "/sd pen flow")
-SlashCmdList.SOCIALDIARY("pen bead 1.8 35")
+SlashCmdList.ADVENTURERSDIARY("pen bead 1.8 35")
 Check(PEN.bead.size == 1.8 and PEN.bead.turn == 35, "/sd pen bead")
-SlashCmdList.SOCIALDIARY("pen flow.lag 25")
+SlashCmdList.ADVENTURERSDIARY("pen flow.lag 25")
 Eq(PEN.flow.lag, 25, "/sd pen KEY VALUE")
-SlashCmdList.SOCIALDIARY("pen width.2 5")
+SlashCmdList.ADVENTURERSDIARY("pen width.2 5")
 Eq(PEN.width[2], 5, "/sd pen KEY VALUE on a list")
-SlashCmdList.SOCIALDIARY("pen nonsense 3")
-SlashCmdList.SOCIALDIARY("pen reset")
+SlashCmdList.ADVENTURERSDIARY("pen nonsense 3")
+SlashCmdList.ADVENTURERSDIARY("pen reset")
 Check(PEN.nib.thin == thin and PEN.flow.cap == cap and PEN.bead.size == size and PEN.width[2] == most
     and PEN.flow.lag ~= 25, "/sd pen reset did not put the file's numbers back")
 ns.db.settings.debug = false
@@ -1587,7 +1587,7 @@ Eq(status.skip, nil, "the next tick took no sample")
 J.Feed = feed
 _G.geterrorhandler = nil
 ns.db.settings.debug = true
-SlashCmdList.SOCIALDIARY("journey stats")
+SlashCmdList.ADVENTURERSDIARY("journey stats")
 ns.db.settings.debug = false
 
 --------------------------------------------------------------------------

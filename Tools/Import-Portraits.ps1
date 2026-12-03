@@ -71,8 +71,8 @@ function Write-Portrait([Drawing.Bitmap] $Image, [Drawing.RectangleF] $Crop, [st
 }
 
 $root = (Resolve-Path -LiteralPath $GameRoot).Path
-$addon = Join-Path $root 'Interface\AddOns\social_diary'
-if (-not (Test-Path -LiteralPath (Join-Path $addon 'social_diary.toc') -PathType Leaf)) {
+$addon = Join-Path $root 'Interface\AddOns\AdventurersDiary'
+if (-not (Test-Path -LiteralPath (Join-Path $addon 'AdventurersDiary.toc') -PathType Leaf)) {
     throw 'Set -GameRoot to the WoW Forever folder containing Interface and Screenshots.'
 }
 $destinationFolder = Join-Path $addon 'Portraits'

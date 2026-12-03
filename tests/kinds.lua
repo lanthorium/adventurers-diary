@@ -132,7 +132,7 @@ local function Ls(cmd)
     return list
 end
 
-local toc = Read("social_diary.toc")
+local toc = Read("AdventurersDiary.toc")
 local packaged = toc:match("^(.-)#@do%-not%-package@") or toc
 
 -- A feature is a folder of files: Features/<Name>/, or one level down in a

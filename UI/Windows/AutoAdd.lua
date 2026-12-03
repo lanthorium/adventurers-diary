@@ -42,13 +42,13 @@ local HOST = { w = SHEET.w + 60, h = 360 }
 local host, view, K
 
 local function Build()
-    host = CreateFrame("Frame", "SocialDiaryAutoAddFrame", UIParent)
+    host = CreateFrame("Frame", "AdventurersDiaryAutoAddFrame", UIParent)
     host:SetSize(HOST.w, HOST.h)
     host:SetPoint("CENTER")
     host:SetFrameStrata("DIALOG")
     host:SetToplevel(true)
     host:Hide()
-    UISpecialFrames[#UISpecialFrames + 1] = "SocialDiaryAutoAddFrame"
+    UISpecialFrames[#UISpecialFrames + 1] = "AdventurersDiaryAutoAddFrame"
     ns.UI.Scale.Register(host, HOST.w, HOST.h)
 
     view, K = ns.UI.LooseSheet(host, SHEET.w, 240, { crease = CREASE, straight = true })

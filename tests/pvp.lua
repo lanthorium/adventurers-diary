@@ -217,7 +217,7 @@ Eq(ns.UI.ReunionShowing(), nil, "an earlier card is still up")
 mock.now = mock.now + DAY
 wipe(ns.db.meta.greeted)
 ns.UI.Reunion(FOE, "nearby")
-toast = _G.SocialDiaryToastFrame
+toast = _G.AdventurersDiaryToastFrame
 Check(toast:IsShown(), "no toast for the foe")
 Eq(Story(), "You've killed them twice, they've killed you twice. Last fight yesterday.",
     "the foe's card tells the score (the place dropped to fit)")

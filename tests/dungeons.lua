@@ -30,7 +30,7 @@ Check(type(floors[1].tiles[1][1]) == "number", "client art is not a FileDataID")
 
 local wcFloor = Dungeons.Floors(WC)[1]
 Check(wcFloor.custom, "Wailing Caverns does not use its drawn map")
-Check(wcFloor.tiles[1][1]:find("social_diary\\Vendor\\DungeonCrawlerForever\\Art", 1, true),
+Check(Dungeons.TileFile(wcFloor.tiles[1][1]):find("AdventurersDiary\\Vendor\\DungeonCrawlerForever\\Art", 1, true),
     "a drawn tile does not point into Vendor/")
 
 local thanes = Dungeons.Floors(THANES)[1]
@@ -131,7 +131,7 @@ local function Read(path)
     f:close()
     return s
 end
-local toc = assert(Read("social_diary.toc"), "no toc")
+local toc = assert(Read("AdventurersDiary.toc"), "no toc")
 for line in toc:gmatch("[^\r\n]+") do
     if line:match("%.lua$") and not line:match("^#") and not line:match("^Vendor/")
         and line ~= "Core/Dungeons.lua" then

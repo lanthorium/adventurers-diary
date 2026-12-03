@@ -23,16 +23,16 @@ DEFAULT_CHAT_FRAME = { AddMessage = function(frame, line)
     printed = line
     return chat(frame, line)
 end }
-dofile("Dev/Replay/Collector/SocialDiaryRecorder/Recorder.lua")
-local command = SlashCmdList.SOCIALDIARYRECORDER
+dofile("Dev/Replay/Collector/AdventurersDiaryRecorder/Recorder.lua")
+local command = SlashCmdList.ADVENTURERSDIARYRECORDER
 
 T.Section("collect a roundtrippable trace")
 command("status")
-Eq(SocialDiaryRecorderTrace, nil, "reading status does not create a trace")
+Eq(AdventurersDiaryRecorderTrace, nil, "reading status does not create a trace")
 command("start")
-local rows = SocialDiaryRecorderTrace
+local rows = AdventurersDiaryRecorderTrace
 command("clear")
-Eq(SocialDiaryRecorderTrace, rows, "clear refuses during capture")
+Eq(AdventurersDiaryRecorderTrace, rows, "clear refuses during capture")
 mock.monotonic = 1001.234
 mock.fire("QUEST_ACCEPTED", 3, 54321)
 mock.monotonic = 1002
@@ -63,7 +63,7 @@ mock.fire("QUEST_REMOVED", 54321)
 Eq(rows[#rows], "END|5000", "normal stop is final")
 
 local function SavedVariables(recordings)
-    local save = { "SocialDiaryRecorderTrace = {" }
+    local save = { "AdventurersDiaryRecorderTrace = {" }
     for i, row in ipairs(recordings) do save[#save + 1] = ("%q, -- [%d]"):format(row, i) end
     save[#save + 1] = "}"
     return table.concat(save, "\n")
@@ -95,7 +95,7 @@ Eq(eventOf[4300].n, 3, "uses the supported level-up argument width")
 T.Section("bound the capture and keep the existing rows")
 command("clear")
 command("start")
-local capped = SocialDiaryRecorderTrace
+local capped = AdventurersDiaryRecorderTrace
 local tick = mock.tickers[#mock.tickers].fn
 for _ = 1, 30010 do
     mock.monotonic = mock.monotonic + 1
@@ -109,7 +109,7 @@ command("clear")
 command("start")
 mock.monotonic = mock.monotonic + 5
 mock.fire("PLAYER_LOGOUT")
-local loggedOut = Trace.Parse(table.concat(SocialDiaryRecorderTrace, "\n"))
+local loggedOut = Trace.Parse(table.concat(AdventurersDiaryRecorderTrace, "\n"))
 Check(loggedOut.complete and loggedOut.duration == 5000, "logout finalizes the recording for SavedVariables")
 
 T.Section("recorder output enters the actual addon")
@@ -135,12 +135,12 @@ local legacy = table.concat(archive, "\n")
 local legacySize = #archive
 local function EnterWorld(epoch, isLogin, isReload)
     mock.Reset()
-    SocialDiaryRecorderTrace = archive
+    AdventurersDiaryRecorderTrace = archive
     mock.now, mock.monotonic = epoch, 1000
     mock.SetUnit("player", T.F.SELF)
     DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) printed = line end }
-    dofile("Dev/Replay/Collector/SocialDiaryRecorder/Recorder.lua")
-    local slash = SlashCmdList.SOCIALDIARYRECORDER
+    dofile("Dev/Replay/Collector/AdventurersDiaryRecorder/Recorder.lua")
+    local slash = SlashCmdList.ADVENTURERSDIARYRECORDER
     mock.fire("PLAYER_ENTERING_WORLD", isLogin, isReload)
     return slash
 end
@@ -222,7 +222,7 @@ Check(not Trace.Parse(full).complete and Trace.Parse(full, 1).complete,
     "the capped recording and older completed trace are still readable")
 Check(printed:find("Recording could not start", 1, true) ~= nil, "capacity reports why no recording began")
 slash("clear all")
-Eq(SocialDiaryRecorderTrace, nil, "the explicit command clears the archive")
+Eq(AdventurersDiaryRecorderTrace, nil, "the explicit command clears the archive")
 
 T.Section("automatic replay allows the world to settle")
 local settled = Replay.Run(firstAuto, ".", ".", mock)

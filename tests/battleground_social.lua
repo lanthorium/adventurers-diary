@@ -136,7 +136,7 @@ local realView = ns.UI.SetJournalView
 ns.UI.SetJournalView = function(key) turnedTo = key end
 
 ns.UI.ShowJournal(ROMULUS.guid)
-local TL = _G.SocialDiaryJournalFrame.profile.timeline
+local TL = _G.AdventurersDiaryJournalFrame.profile.timeline
 local mrow
 for _, row in ipairs(TL.rows) do
     if row:IsShown() and row.item and row.item.item and row.item.item.kind == "match" and row.item.when then
@@ -166,7 +166,7 @@ Eq(ns.UI.Journal.CanOpenMatch(other), false, "another character's match offered"
 -- The pad: A on the line does what the click does.
 mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
 mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
-local catcher = Pad.Catcher(_G.SocialDiaryJournalFrame)
+local catcher = Pad.Catcher(_G.AdventurersDiaryJournalFrame)
 local function Press(key)
     mock.PadPress(catcher, key, true)
     mock.PadPress(catcher, key, false)
@@ -204,7 +204,7 @@ do
     ns.UI.ShowJournal(ROMULUS.guid)
     mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
     mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
-    catcher = Pad.Catcher(_G.SocialDiaryJournalFrame)
+    catcher = Pad.Catcher(_G.AdventurersDiaryJournalFrame)
     local match
     for _, it in ipairs(scope.focus.groups.page.items) do
         if it.line and it.line.match then match = it; break end

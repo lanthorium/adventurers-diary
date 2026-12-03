@@ -38,7 +38,7 @@
 -- left.) It is to learn whether trash kills can be counted
 -- inside an instance on Forever (a count along the way: 3 Nov 2026), so
 -- it holds creatures only, never a player's name or GUID. Kept in
--- SocialDiaryCharDB.paceProbe by run until /sd pace clear; /sd pace
+-- AdventurersDiaryCharDB.paceProbe by run until /sd pace clear; /sd pace
 -- reports it with the run.
 --
 -- Prints names from the run. Dev only: the TOC's Dev/ block never goes in a
@@ -98,12 +98,12 @@ end
 --------------------------------------------------------------------------
 
 local function ProbeStore(create)
-    if type(SocialDiaryCharDB) ~= "table" then return nil end
-    if type(SocialDiaryCharDB.paceProbe) ~= "table" then
+    if type(AdventurersDiaryCharDB) ~= "table" then return nil end
+    if type(AdventurersDiaryCharDB.paceProbe) ~= "table" then
         if not create then return nil end
-        SocialDiaryCharDB.paceProbe = {}
+        AdventurersDiaryCharDB.paceProbe = {}
     end
-    return SocialDiaryCharDB.paceProbe
+    return AdventurersDiaryCharDB.paceProbe
 end
 
 -- A kill by the group, while a run is open: counted, its victim's NPC ID
@@ -379,7 +379,7 @@ ns.Slash.Register("pace", function(rest)
     if rest == "map" then
         Map()
     elseif rest == "clear" then
-        if type(SocialDiaryCharDB) == "table" then SocialDiaryCharDB.paceProbe = nil end
+        if type(AdventurersDiaryCharDB) == "table" then AdventurersDiaryCharDB.paceProbe = nil end
         Say("pace: the kill probe's counts forgotten")
     elseif rest == "here" then
         Here()

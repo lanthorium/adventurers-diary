@@ -153,7 +153,7 @@ local function Story(card)
     return Plain(table.concat(lines, " "))
 end
 
-local toast = _G.SocialDiaryToastFrame
+local toast = _G.AdventurersDiaryToastFrame
 Check(toast and toast:IsShown(), "no reunion toast")
 Eq(toast.heading:GetText(), "JOINED YOUR GROUP", "toast heading")
 Eq(toast.name:GetText(), "BRAM REDFEN", "toast name")
@@ -211,7 +211,7 @@ Eq(Story(toast), "You've crossed paths 2 times, last today in Mulgore.", "the st
 
 -- Left-click opens them in the journal.
 toast.button:Click("LeftButton")
-local J = _G.SocialDiaryJournalFrame
+local J = _G.AdventurersDiaryJournalFrame
 Check(not toast:IsShown(), "clicking did not dismiss the toast")
 Check(J:IsShown() and J.profile.name:GetText():find("Bram Redfen"),
     "clicking the toast did not open their profile")
@@ -1011,10 +1011,10 @@ ns.db.settings.foeToastsUncooled = false
 --------------------------------------------------------------------------
 Section("placing the toast")
 
-local card = _G.SocialDiaryToastFrame
+local card = _G.AdventurersDiaryToastFrame
 local function Escapable()
     for _, name in ipairs(UISpecialFrames) do
-        if name == "SocialDiaryToastFrame" then return true end
+        if name == "AdventurersDiaryToastFrame" then return true end
     end
     return false
 end
@@ -1077,7 +1077,7 @@ mock.inCombat = false
 local settings = ns.UI.SettingsPage()
 ns.UI.ShowSettings()
 settings.moveToast:Click()
-local book = _G.SocialDiaryJournalFrame
+local book = _G.AdventurersDiaryJournalFrame
 Check(ns.UI.PlacingToast() and not book:IsShown(), "Move the toast did not close the book for the card")
 card.done:Click()
 Check(book:IsShown() and settings:IsVisible(), "the book did not open on Settings again")

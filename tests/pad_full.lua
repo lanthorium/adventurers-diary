@@ -18,7 +18,7 @@ local Plate = ns.UI.JourneyPlate
 local YourDiary = ns.UI.YourDiary
 local CardSheet = YourDiary.CardSheet
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")

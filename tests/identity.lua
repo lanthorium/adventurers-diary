@@ -16,27 +16,27 @@ mock.SetUnit("player", SELF)
 mock.fire("ADDON_LOADED", "some_other_addon")
 Check(ns.db == nil, "DB initialised for the wrong addon")
 
-mock.fire("ADDON_LOADED", "social_diary")
+mock.fire("ADDON_LOADED", "AdventurersDiary")
 Check(ns.db and ns.db.schema == 18, "DB not initialised")
 Eq(ns.dbRestored, false, "an empty first load reported as restored")
 
 -- The whole point of the flag: a load that did get its data back says so, so
 -- that this build's failure to restore on /reload is never silent again.
-local account, character = _G.SocialDiaryDB, _G.SocialDiaryCharDB
-_G.SocialDiaryCharDB = { data = { schema = 4, characters = { ["Player-1-2"] = {} } } }
+local account, character = _G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB
+_G.AdventurersDiaryCharDB = { data = { schema = 4, characters = { ["Player-1-2"] = {} } } }
 ns.InitDB()
 Eq(ns.dbRestored, true, "a load with saved data reported as empty")
 Check(ns.db.characters["Player-1-2"] ~= nil, "the character's own diary was not loaded")
-_G.SocialDiaryDB, _G.SocialDiaryCharDB = account, character
+_G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = account, character
 ns.InitDB()
 
 --------------------------------------------------------------------------
 Section("version numbers, for migrations")
 
 -- Each file and the diary in use carry their own number.
-Eq(_G.SocialDiaryDB.schema, 2, "the account file has no version")
-Eq(_G.SocialDiaryCharDB.schema, 2, "the per-character file has no version")
-Eq(_G.SocialDiaryCharDB.data.schema, 18, "the diary has no version")
+Eq(_G.AdventurersDiaryDB.schema, 2, "the account file has no version")
+Eq(_G.AdventurersDiaryCharDB.schema, 2, "the per-character file has no version")
+Eq(_G.AdventurersDiaryCharDB.data.schema, 18, "the diary has no version")
 
 -- The steps: oldest first, each once, on the table as saved.
 local Migrate, ran = ns._test.Migrate, {}
@@ -61,23 +61,23 @@ Section("one diary per character, or one shared (DAT-1)")
 
 -- Each character's own diary, by default, in the per-character file.
 Eq(ns.diaryShared, false, "the diary is shared by default")
-Eq(ns.db.diary, _G.SocialDiaryCharDB.data.graph.relationships.diary, "the diary is not the character's own file")
-Eq(_G.SocialDiaryDB.shared, nil, "a shared diary was made without sharing")
+Eq(ns.db.diary, _G.AdventurersDiaryCharDB.data.graph.relationships.diary, "the diary is not the character's own file")
+Eq(_G.AdventurersDiaryDB.shared, nil, "a shared diary was made without sharing")
 
 -- Settings: the account's few in the account file, the rest per character.
 Eq(ns.IsAccountSetting("frontRead"), true, "frontRead is per character")
 Eq(ns.IsAccountSetting("toasts"), false, "toasts is account-wide")
 ns.db.settings.frontRead = true
 ns.db.settings.toasts = false
-Eq(_G.SocialDiaryDB.settings.frontRead, true, "an account setting was not written to the account file")
-Eq(_G.SocialDiaryCharDB.settings.frontRead, nil, "an account setting was written per character")
-Eq(_G.SocialDiaryCharDB.settings.toasts, false, "a character setting was not written per character")
-Eq(_G.SocialDiaryDB.settings.toasts, nil, "a character setting was written to the account file")
+Eq(_G.AdventurersDiaryDB.settings.frontRead, true, "an account setting was not written to the account file")
+Eq(_G.AdventurersDiaryCharDB.settings.frontRead, nil, "an account setting was written per character")
+Eq(_G.AdventurersDiaryCharDB.settings.toasts, false, "a character setting was not written per character")
+Eq(_G.AdventurersDiaryDB.settings.toasts, nil, "a character setting was written to the account file")
 Eq(ns.Setting("toasts"), false, "a character setting does not read back")
 Eq(ns.SettingDefault("toasts"), true, "a character setting's default")
 Eq(ns.SettingDefault("shareDiary"), false, "the shared diary is the default")
-Check(getmetatable(_G.SocialDiaryDB) == nil and getmetatable(_G.SocialDiaryCharDB) == nil
-    and getmetatable(_G.SocialDiaryCharDB.settings) == nil, "a metatable reached a saved table")
+Check(getmetatable(_G.AdventurersDiaryDB) == nil and getmetatable(_G.AdventurersDiaryCharDB) == nil
+    and getmetatable(_G.AdventurersDiaryCharDB.settings) == nil, "a metatable reached a saved table")
 ns.db.settings.toasts = true
 
 -- Sharing: the next load reads the shared diary, and the character's own
@@ -87,9 +87,9 @@ ns.ShareDiary(true)
 Eq(ns.diaryShared, false, "sharing took effect before the next load")
 ns.InitDB()
 Eq(ns.diaryShared, true, "sharing was not loaded")
-Eq(ns.db.diary, _G.SocialDiaryDB.shared.graph.relationships.diary, "the diary is not the shared one")
+Eq(ns.db.diary, _G.AdventurersDiaryDB.shared.graph.relationships.diary, "the diary is not the shared one")
 Eq(ns.db.characters["Player-1-3"], nil, "the shared diary began with the character's records")
-Check(_G.SocialDiaryCharDB.data.graph.entities.characters["Player-1-3"], "the character's own diary went when sharing")
+Check(_G.AdventurersDiaryCharDB.data.graph.entities.characters["Player-1-3"], "the character's own diary went when sharing")
 Eq(ns.db.settings.frontRead, true, "an account setting was lost when sharing")
 ns.ShareDiary(false)
 ns.InitDB()
@@ -98,21 +98,21 @@ ns.db.characters["Player-1-3"] = nil
 
 -- The account file from before schema 4 was the one diary: it is kept as
 -- the shared one, the user's own characters stay account-wide.
-_G.SocialDiaryDB = { schema = 3, characters = { ["Player-1-4"] = {} }, diary = {},
+_G.AdventurersDiaryDB = { schema = 3, characters = { ["Player-1-4"] = {} }, diary = {},
     settings = { toasts = false, frontRead = true },
     meta = { characters = { [SELF.guid] = { first = "Old" } } } }
-_G.SocialDiaryCharDB = nil
+_G.AdventurersDiaryCharDB = nil
 ns.InitDB()
 Eq(ns.diaryShared, false, "an old file turned sharing on")
 Eq(next(ns.db.characters), nil, "the character's own diary did not start empty")
-Check(_G.SocialDiaryDB.shared and _G.SocialDiaryDB.shared.characters["Player-1-4"],
+Check(_G.AdventurersDiaryDB.shared and _G.AdventurersDiaryDB.shared.characters["Player-1-4"],
     "the old diary was not kept as the shared one")
-Eq(_G.SocialDiaryDB.diary, nil, "the old diary was left loose in the account file")
-Eq(_G.SocialDiaryDB.schema, 2, "the old account file did not get its own version")
-Eq(_G.SocialDiaryDB.shared.schema, 3, "the old diary's version was not kept for its next load")
+Eq(_G.AdventurersDiaryDB.diary, nil, "the old diary was left loose in the account file")
+Eq(_G.AdventurersDiaryDB.schema, 2, "the old account file did not get its own version")
+Eq(_G.AdventurersDiaryDB.shared.schema, 3, "the old diary's version was not kept for its next load")
 Eq(ns.OwnCharacters()[SELF.guid].first, "Old", "the user's own characters were lost")
-Eq(_G.SocialDiaryDB.shared.settings, nil, "the old settings were kept in the shared diary")
-_G.SocialDiaryDB, _G.SocialDiaryCharDB = account, character
+Eq(_G.AdventurersDiaryDB.shared.settings, nil, "the old settings were kept in the shared diary")
+_G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = account, character
 ns.InitDB()
 
 mock.fire("PLAYER_LOGIN")
@@ -216,23 +216,23 @@ Section("future saved stores are preserved without capture or defaults")
 local futureBook = { schema = 19, authors = { { text = "From a newer diary" } }, notes = "new layout" }
 local function Preserved(savedAccount, savedCharacter, label)
     local expectedAccount, expectedCharacter = Copy(savedAccount), Copy(savedCharacter)
-    _G.SocialDiaryDB, _G.SocialDiaryCharDB = savedAccount, savedCharacter
+    _G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = savedAccount, savedCharacter
     local pendingRan
     ns.After(1, function() pendingRan = true end)
-    mock.fire("ADDON_LOADED", "social_diary")
+    mock.fire("ADDON_LOADED", "AdventurersDiary")
     Check(ns.dbReadOnly, label .. " requires a newer build")
-    Check(SocialDiaryDB == savedAccount and SocialDiaryCharDB == savedCharacter, label .. " kept both global tables")
+    Check(AdventurersDiaryDB == savedAccount and AdventurersDiaryCharDB == savedCharacter, label .. " kept both global tables")
     mock.fire("PLAYER_LOGIN")
     mock.RunTimers()
     mock.fire("PLAYER_LOGOUT")
     Eq(ns.ownGUID, nil, label .. " blocked login capture")
     Eq(pendingRan, nil, label .. " blocked an already queued callback")
-    SlashCmdList.SOCIALDIARY("add")
+    SlashCmdList.ADVENTURERSDIARY("add")
     ns.UI.OpenJournal()
     Check(not ns.UI.JournalShowing(), label .. " did not open a seemingly empty replacement book")
     ns.WipeData()
     Check(Same(savedAccount, expectedAccount) and Same(savedCharacter, expectedCharacter), label .. " left saved content intact")
-    _G.SocialDiaryDB, _G.SocialDiaryCharDB = account, character
+    _G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = account, character
     ns.InitDB()
 end
 
@@ -248,13 +248,13 @@ Preserved({ schema = 2, settings = { shareDiary = false } },
 Preserved({ schema = 2, settings = { shareDiary = true }, shared = { schema = 8, chosen = {}, diary = {} } },
     { schema = 2, data = {} }, "incompatible public lineage")
 
-_G.SocialDiaryDB = { schema = 2, settings = { shareDiary = true }, shared = {} }
-_G.SocialDiaryCharDB = { schema = 2, data = futureBook }
+_G.AdventurersDiaryDB = { schema = 2, settings = { shareDiary = true }, shared = {} }
+_G.AdventurersDiaryCharDB = { schema = 2, data = futureBook }
 ns.InitDB()
 Check(not ns.dbReadOnly, "a future inactive book does not block the compatible shared book")
-Check(SocialDiaryCharDB.data == futureBook and futureBook.schema == 19 and futureBook.notes == "new layout",
+Check(AdventurersDiaryCharDB.data == futureBook and futureBook.schema == 19 and futureBook.notes == "new layout",
     "activating a compatible book leaves the inactive future book intact")
-_G.SocialDiaryDB, _G.SocialDiaryCharDB = account, character
+_G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = account, character
 ns.InitDB()
 mock.fire("PLAYER_LOGIN")
 

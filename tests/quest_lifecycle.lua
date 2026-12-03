@@ -503,7 +503,7 @@ Eq(brief.objectives[1].text, "Oil Lamp", "log-only quests keep the objectives co
 C_QuestLog.SetSelectedQuest(logged + 1)
 Eq(ns.Journey.QuestBrief(journey, logged + 1), nil, "selection cannot attach the same text to a quest absent from the log")
 ns.SaveDB()
-local saved = ns.diaryShared and SocialDiaryDB.shared or SocialDiaryCharDB.data
+local saved = ns.diaryShared and AdventurersDiaryDB.shared or AdventurersDiaryCharDB.data
 local savedJourney = ns.HistoryStore.Home(saved, "journey").journey[me]
 Eq(ns.Journey.QuestBrief(savedJourney, offered).description, GetQuestText(), "the normal save keeps the captured description")
 Eq(ns.Journey.QuestBrief(savedJourney, offered).objectives[1].required, 4, "the normal save keeps the captured requirements")

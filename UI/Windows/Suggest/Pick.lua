@@ -28,8 +28,8 @@ Suggest.Pick = Pick
 -- The diary's windows, by their global names: the book (with its pages,
 -- settings and the sheets laid on it), the quick note, the dungeon spread
 -- and its note.
-Pick.ROOTS = { "SocialDiaryJournalFrame", "SocialDiaryNoteFrame", "SocialDiaryTableSpread",
-    "SocialDiaryDungeonTutorial" }
+Pick.ROOTS = { "AdventurersDiaryJournalFrame", "AdventurersDiaryNoteFrame", "AdventurersDiaryTableSpread",
+    "AdventurersDiaryDungeonTutorial" }
 -- The ring round the line: `pad` px out from it, `edge` px of red, a wash
 -- of `fill` inside. A fresh walk every `every` seconds while picking (a
 -- page that changes under it); the hover looked at only when the cursor

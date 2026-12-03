@@ -223,7 +223,7 @@ ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")
 local J = ns.UI.Journal
-local book = _G.SocialDiaryJournalFrame
+local book = _G.AdventurersDiaryJournalFrame
 local glimpse = book.glimpse
 Check(glimpse and glimpse.frame, "the People page has no glimpse")
 Eq(ns.Diary.Count(), 0, "setup: the diary is not empty")

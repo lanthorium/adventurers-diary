@@ -74,7 +74,7 @@ T.Section("the companion's normal page draws the retained total")
 ns.Diary.Add(companion, { quiet = true })
 ns.Diary.Add(remote, { quiet = true })
 ns.UI.ShowJournal(companion, "people")
-local clippings = SocialDiaryJournalFrame.profile.clippings
+local clippings = AdventurersDiaryJournalFrame.profile.clippings
 local strip = clippings.party
 Check(strip and strip:IsShown(), "the party activity strip is visible")
 Eq(strip:Heading(), "Together", "the statistics use the companion heading")

@@ -18,9 +18,9 @@ local J = ns.UI.Journal
 local Page = ns.UI.DungeonPage
 
 mock.now = 1795000000
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local G = ns.TestData.GUID
-local panel = _G.SocialDiaryJournalFrame
+local panel = _G.AdventurersDiaryJournalFrame
 -- The first run's note and its Escape are tests/dungeon_tutorial.lua's.
 ns.db.settings.dungeonTutorialSeen = true
 local TL = panel.profile.timeline
@@ -147,7 +147,7 @@ Check(not Inside(host, panel), "the spread put aside with the book")
 -- The wheel stops at the table, so the book's timeline stays where it was.
 Eq(host.map.recorded.calls.EnableMouseWheel[1], true, "the wheel reaches the book under the table")
 Check(host.map.scripts.OnMouseWheel, "the table does not take the wheel")
-Eq(_G.SocialDiaryTableSpread, host, "the host's name")
+Eq(_G.AdventurersDiaryTableSpread, host, "the host's name")
 local points = host.recorded.points
 Eq(#points, 2, "the host does not cover the screen")
 Eq(points[1].args[1], UIParent, "the host is not the screen's size")
@@ -177,14 +177,14 @@ local ex, ey = Lie(1920, 1080, 960, 540, map.w, map.h, host.flank, 0)
 Check(sp[1] == map and Near(sp[3], 0) and Near(sp[3], ex) and Near(sp[4], ey), "the sheet is not on the book")
 Check(sp[4] <= 0 and sp[4] >= -SH.down, "the sheet not on the book's middle, as near as it can")
 -- Escape stands in the book's place.
-Check(Listed("SocialDiaryTableSpread") and not Listed("SocialDiaryJournalFrame"), "Escape still closes the book first")
+Check(Listed("AdventurersDiaryTableSpread") and not Listed("AdventurersDiaryJournalFrame"), "Escape still closes the book first")
 Page.Close()
 Eq(Out(), nil, "the run is still out")
 Check(not host:IsShown(), "the host stayed")
 Eq(panel:GetAlpha(), 1, "the book not given back")
 Eq(Points(panel), before, "the book moved as the run went")
 Eq(panel.recorded.calls.SetScale, nil, "the book changed size as the run went")
-Check(Listed("SocialDiaryJournalFrame") and not Listed("SocialDiaryTableSpread"), "Escape not given back to the book")
+Check(Listed("AdventurersDiaryJournalFrame") and not Listed("AdventurersDiaryTableSpread"), "Escape not given back to the book")
 Eq(Heard(), CLOSE, "the sheet did not rustle as it went")
 
 --------------------------------------------------------------------------
@@ -403,12 +403,12 @@ Eq(Out(), nil, "Escape did not put the run away")
 Check(panel:IsShown(), "Escape shut the book with the spread")
 Eq(panel:GetAlpha(), 1, "Escape did not give the book back")
 Check(not map:IsShown(), "the sheet still lies out after Escape")
-Check(Listed("SocialDiaryJournalFrame"), "the book not back on Escape's list")
+Check(Listed("AdventurersDiaryJournalFrame"), "the book not back on Escape's list")
 Eq(Points(panel), before, "the book moved on Escape")
 -- A second press shuts the book.
 Check(Escape(), "the second Escape found nothing to close")
 Check(not panel:IsShown(), "the second Escape did not shut the book")
-Check(not Listed("SocialDiaryTableSpread"), "the spread still on Escape's list")
+Check(not Listed("AdventurersDiaryTableSpread"), "the spread still on Escape's list")
 ns.UI.ShowJournal(G)
 Check(panel:IsShown() and panel:GetAlpha() == 1 and J.selected == G, "the book not back on their page")
 -- Out again after Escape: it rustles out again.
@@ -647,5 +647,5 @@ ns.UI.OpenVisit(RFK.id, G)
 Eq(Laidout(), whole, "laid after a fault, it came out otherwise")
 Page.Close()
 
-SlashCmdList.SOCIALDIARY("testdata remove")
+SlashCmdList.ADVENTURERSDIARY("testdata remove")
 ns.UI.CloseJournal()

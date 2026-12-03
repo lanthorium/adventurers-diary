@@ -24,6 +24,13 @@ ns.Dungeons = Dungeons
 
 local function DCF() return ns.DCF or {} end
 
+-- The vendored tile paths include the directory they originally shipped in.
+function Dungeons.TileFile(file)
+    if type(file) ~= "string" then return file end
+    local relative = file:match("^Interface\\AddOns\\[^\\]+\\(Vendor\\DungeonCrawlerForever\\Art\\.+)$")
+    return relative and ("Interface\\AddOns\\" .. addonName .. "\\" .. relative) or file
+end
+
 local function Norm(name)
     return (tostring(name or ""):lower():gsub("[^%w]", ""))
 end

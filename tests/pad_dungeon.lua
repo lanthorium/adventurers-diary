@@ -21,7 +21,7 @@ local DungeonPage = ns.UI.DungeonPage
 
 mock.missingFiles["Interface\\LFGFrame\\LFGIcon-HallofThanes"] = true
 mock.missingFiles["Interface\\LFGFrame\\LFGIcon-TestVault"] = true
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")
@@ -189,7 +189,7 @@ StaticPopup_Show = function(...)
     return dialog
 end
 Press("PAD1", sc)
-Eq(mock.popups[#mock.popups].which, "SOCIAL_DIARY_JOURNEY_NOTE", "A opens the same note editor as a click")
+Eq(mock.popups[#mock.popups].which, "ADVENTURERS_DIARY_JOURNEY_NOTE", "A opens the same note editor as a click")
 StaticPopup_Show = popup
 
 local strip

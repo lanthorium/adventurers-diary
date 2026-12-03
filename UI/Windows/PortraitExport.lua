@@ -35,7 +35,7 @@ local function Interrupted()
 end
 
 local function MakeFrame()
-    frame = CreateFrame("Frame", "SocialDiaryPortraitExport", UIParent)
+    frame = CreateFrame("Frame", "AdventurersDiaryPortraitExport", UIParent)
     frame:SetAllPoints(UIParent)
     frame:SetFrameStrata("TOOLTIP")
     frame:EnableMouse(true)
@@ -50,7 +50,7 @@ local function MakeFrame()
             ns.Print(Interrupted())
         end
     end)
-    UISpecialFrames[#UISpecialFrames + 1] = "SocialDiaryPortraitExport"
+    UISpecialFrames[#UISpecialFrames + 1] = "AdventurersDiaryPortraitExport"
     tiles = {}
 end
 

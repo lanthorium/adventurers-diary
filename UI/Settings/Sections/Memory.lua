@@ -34,8 +34,8 @@ end
 -- mode loaded this session (ns.diaryShared), not from the choice saved for
 -- the next load.
 local DIARY_FILE = {
-    shared = "WTF\\Account\\<account>\\SavedVariables\\social_diary.lua",
-    own = "WTF\\Account\\<account>\\<realm>\\<character>\\SavedVariables\\social_diary.lua",
+    shared = "WTF\\Account\\<account>\\SavedVariables\\AdventurersDiary.lua",
+    own = "WTF\\Account\\<account>\\<realm>\\<character>\\SavedVariables\\AdventurersDiary.lua",
 }
 
 -- PRV-1: said plainly, where the user will look for it.

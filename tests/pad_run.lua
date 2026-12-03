@@ -19,7 +19,7 @@ local YourDiary = ns.UI.YourDiary
 local J = ns.UI.Journal
 local DungeonPage = ns.UI.DungeonPage
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")

@@ -1231,8 +1231,8 @@ local function CheckImmersion()
     paper, film, pools = SoakedLayers()
     Check(paper > 0 and paper < soakedPaper and film == 0 and pools > 0, "drying continues while the book is closed and when indoors")
     local afterFirstExit = paper
-    Check(type(SocialDiaryCharDB.immersion) == "table", "the confirmed exit stores a per-character checkpoint")
-    Eq(SocialDiaryDB.immersion, nil, "the checkpoint stays out of account-wide data")
+    Check(type(AdventurersDiaryCharDB.immersion) == "table", "the confirmed exit stores a per-character checkpoint")
+    Eq(AdventurersDiaryDB.immersion, nil, "the checkpoint stays out of account-wide data")
     submerged = true
     WorldTick(1)
     Tick(.5)
@@ -1277,7 +1277,7 @@ local function CheckImmersion()
     local exitWall = 1789680700
     mock.Reset()
     mock.monotonic, mock.now = 200, exitWall + 75
-    SocialDiaryCharDB = { immersion = { wetness = 1, exited = exitWall } }
+    AdventurersDiaryCharDB = { immersion = { wetness = 1, exited = exitWall } }
     ns = T.Boot()
     mock.fire("PLAYER_ENTERING_WORLD")
     ns.UI.ShowJournal()
@@ -1288,14 +1288,14 @@ local function CheckImmersion()
     Tick(105)
     Eq(SoakedLayers(), 0, "the restored effect expires at the original wall-clock deadline")
     mock.fire("PLAYER_LOGOUT")
-    Eq(SocialDiaryCharDB.immersion, nil, "expired checkpoints clear from this character's saved data")
+    Eq(AdventurersDiaryCharDB.immersion, nil, "expired checkpoints clear from this character's saved data")
     ns.UI.CloseJournal()
 
     mock.Reset()
     mock.monotonic, mock.now = 200, exitWall + 86400
-    SocialDiaryCharDB = { immersion = { wetness = 1, exited = exitWall } }
+    AdventurersDiaryCharDB = { immersion = { wetness = 1, exited = exitWall } }
     ns = T.Boot()
-    Eq(SocialDiaryCharDB.immersion, nil, "logging back in after the deadline keeps the diary dry")
+    Eq(AdventurersDiaryCharDB.immersion, nil, "logging back in after the deadline keeps the diary dry")
     IsSwimming, IsSubmerged = oldSwimming, oldSubmerged
 end
 CheckImmersion()

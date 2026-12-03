@@ -1,7 +1,7 @@
 local T = ...
 local mock, Eq, Check, Section = T.mock, T.Eq, T.Check, T.Section
 
-SocialDiaryCharDB = { schema = 2, settings = { toasts = false, nearbyToasts = false } }
+AdventurersDiaryCharDB = { schema = 2, settings = { toasts = false, nearbyToasts = false } }
 local ns = T.Boot()
 local Memory, Journey = ns.Memorable, ns.Journey
 local notices = {}

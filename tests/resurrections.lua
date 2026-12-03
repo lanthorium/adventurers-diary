@@ -263,11 +263,11 @@ Eq(#Published(), 1, "the released recipient is named in the published diary")
 
 ns.Characters.Observe(F.STRANGER2.guid, { first = "Sorrel", surname = "Birch" })
 local popups = #mock.popups
-SlashCmdList.SOCIALDIARY("forget sorrel")
+SlashCmdList.ADVENTURERSDIARY("forget sorrel")
 Eq(#mock.popups, popups, "a shared first name does not choose the linked person over the corpse recipient")
-SlashCmdList.SOCIALDIARY("forget sorrel linden")
+SlashCmdList.ADVENTURERSDIARY("forget sorrel linden")
 local prompt = mock.popups[#mock.popups]
-Check(#mock.popups == popups + 1 and prompt.which == "SOCIAL_DIARY_CONFIRM",
+Check(#mock.popups == popups + 1 and prompt.which == "ADVENTURERS_DIARY_CONFIRM",
     "the full name can be forgotten without a person page")
 ns.Characters.Observe(F.HOSTILE.guid, { first = "Sorrel", surname = "Linden" })
 Sent("recipient-now-observed", 2008, "Sorrel Linden")

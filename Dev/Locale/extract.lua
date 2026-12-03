@@ -31,7 +31,7 @@ end
 function M.Files(root)
     root = root or "."
     local files = {}
-    for line in io.lines(root .. "/social_diary.toc") do
+    for line in io.lines(root .. "/AdventurersDiary.toc") do
         local file = line:match("^([%w_]+/[%w_/]+%.lua)%s*$")
         if file and not Skipped(file) then files[#files + 1] = file end
     end
@@ -108,11 +108,11 @@ function M.Locale(root, id)
             return true
         end,
     }
-    for line in io.lines(root .. "/social_diary.toc") do
+    for line in io.lines(root .. "/AdventurersDiary.toc") do
         local file = line:match("^(Locales/[%w_/]+%.lua)%s*$")
         if file and file ~= "Locales/Locale.lua" then
             local chunk = assert(loadfile(root .. "/" .. file))
-            chunk("social_diary", ns)
+            chunk("AdventurersDiary", ns)
         end
     end
     return words, ns.Locale.grammar

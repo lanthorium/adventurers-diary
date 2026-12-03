@@ -319,7 +319,7 @@ Eq(#Evidence(), 0, "statistical reports without a map do not change the outing s
 
 ns.Diary.Add(T.F.STRANGER.guid, { quiet = true })
 ns.UI.ShowJournal(T.F.STRANGER.guid, "people")
-local partyStrip = SocialDiaryJournalFrame.profile.clippings.party
+local partyStrip = AdventurersDiaryJournalFrame.profile.clippings.party
 local summary = {}
 for _, line in ipairs(partyStrip:WhatLines()) do summary[#summary + 1] = line:GetText() end
 local visibleWords = table.concat(summary, " ")

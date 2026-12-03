@@ -86,7 +86,7 @@ function DungeonMap.Pieces(floor, window)
         if not file or ix1 <= ix0 or iy1 <= iy0 then return end
         local function U(px) return u0 + (px - x) / w * (u1 - u0) end
         local function V(py) return v0 + (py - y) / h * (v1 - v0) end
-        out[#out + 1] = { file = file, x0 = ix0, y0 = iy0, x1 = ix1, y1 = iy1,
+        out[#out + 1] = { file = ns.Dungeons.TileFile(file), x0 = ix0, y0 = iy0, x1 = ix1, y1 = iy1,
             u0 = U(ix0), u1 = U(ix1), v0 = V(iy0), v1 = V(iy1), piece = piece }
     end
 

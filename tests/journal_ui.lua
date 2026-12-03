@@ -123,7 +123,7 @@ Section("the journal window (JNL-1, JNL-2, JNL-4, JNL-6)")
 ns.SetSetting("peopleSort", "together")
 
 ns.UI.ShowJournal()
-local J = _G.SocialDiaryJournalFrame
+local J = _G.AdventurersDiaryJournalFrame
 Check(J:IsShown(), "the journal did not open")
 Eq(J.count:GetText(), "3 in the diary", "people count")
 Eq(J.sortButton:GetText(), "time together", "the saved sort was not restored")
@@ -548,7 +548,7 @@ ns.UI.SelectPerson(A)
 J.profile.tabEdit:Click()
 local form = J.profile.form
 Check(form:IsShown() and not J.profile.timeline:IsShown(), "Edit did not turn the page to writing mode")
-local sheet = _G.SocialDiaryEntryFrame  -- built only once something opens it
+local sheet = _G.AdventurersDiaryEntryFrame  -- built only once something opens it
 Check(not (sheet and sheet:IsShown()), "Edit opened the loose sheet over the journal")
 Check(J.profile.tabEdit.selected, "the edit tab is not lit while writing")
 Check(not form.note:HasFocus(), "Edit grabbed the keyboard")
@@ -784,9 +784,9 @@ Eq(J.count:GetText(), "2 in the diary", "a removed entry is still listed")
 Check(not J.profile:IsShown(), "the profile of a removed entry is still showing")
 
 -- JNL-4: the compartment and the keybind toggle it.
-SocialDiary_OnCompartmentClick()
+AdventurersDiary_OnCompartmentClick()
 Check(not J:IsShown(), "the compartment did not close the journal")
-SocialDiary_ToggleJournal()
+AdventurersDiary_ToggleJournal()
 Check(J:IsShown(), "the keybind did not open the journal")
 
 --------------------------------------------------------------------------

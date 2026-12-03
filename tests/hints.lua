@@ -31,7 +31,7 @@ end
 --------------------------------------------------------------------------
 Section("the record: account-wide, with its defaults")
 
-Check(SocialDiaryDB.hints == S, "the record is not SocialDiaryDB.hints")
+Check(AdventurersDiaryDB.hints == S, "the record is not AdventurersDiaryDB.hints")
 Eq(type(S.seen) .. type(S.retired), "tabletable", "seen and retired lists")
 Eq(S.opens, 0, "the opens begin at 0")
 Eq(ns.IsAccountSetting("showHints"), true, "Show hints is the account's")
@@ -160,7 +160,7 @@ Eq(Hints.BoundFor(false), nil, "unbound: forgotten...")
 Eq(Hints.BoundFor(true), 0, "...and counted afresh when bound again")
 
 S.sitting, S.boundAt = 10, 7
-SocialDiary_Remember()
+AdventurersDiary_Remember()
 Eq(S.remembers, 1, "the key pressed is counted")
 Eq(Hints.Retired("remember-use"), true, "...and b2 retired")
 Eq(Due("people", true), nil, "nothing more on People")
@@ -287,19 +287,19 @@ Section("/sd hint update: a major update, as a login after it sees it")
 Settled()
 S.update = nil
 local recorded = S.version
-SlashCmdList.SOCIALDIARY("hint update")
+SlashCmdList.ADVENTURERSDIARY("hint update")
 local nextMajor = ("%d.0.0"):format((Hints.Major(ns.version) or 0) + 1)
 Eq(Hints.Update(), nextMajor, "the next major version by default")
 Eq(S.version, ns.version, "the real version stays recorded")
 Eq(Due("people"), "major-update", "the notice is due on any page")
 Hints.UpdateRead()
-SlashCmdList.SOCIALDIARY("hint update 7.1.0")
+SlashCmdList.ADVENTURERSDIARY("hint update 7.1.0")
 Eq(Hints.Update(), "7.1.0", "a version given")
 Hints.UpdateRead()
-SlashCmdList.SOCIALDIARY("hint update banana")
+SlashCmdList.ADVENTURERSDIARY("hint update banana")
 Eq(Hints.Update(), nil, "not a version: nothing")
 ns.SetSetting("showUpdateHint", false)
-SlashCmdList.SOCIALDIARY("hint update")
+SlashCmdList.ADVENTURERSDIARY("hint update")
 Eq(Hints.Update(), nil, "its switch off: nothing")
 ns.SetSetting("showUpdateHint", true)
 S.version = recorded

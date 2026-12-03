@@ -216,11 +216,11 @@ do
     Eq(paused, "city", "a localized Dalaran district did not pause sightings")
     Eq(key, "Dalaran", "the district did not use the city's setting")
     Eq(ns.CityName(key), "Dalarán", "the city name did not use the client locale")
-    SlashCmdList.SOCIALDIARY("sightings city remove")
+    SlashCmdList.ADVENTURERSDIARY("sightings city remove")
     ns.InitDB()
     Eq(ns.db.settings.cities.Dalaran, false, "the defaults brought Dalaran back")
     Eq((Capture.Evaluate()), "active", "enabling sightings in Dalaran did not resume them")
-    SlashCmdList.SOCIALDIARY("sightings city add")
+    SlashCmdList.ADVENTURERSDIARY("sightings city add")
     Eq((Capture.State()), "city", "standing in Dalaran did not let you restore the pause")
     Eq(ns.db.settings.cities[alterac], nil, "the city command added all of Alterac")
 
@@ -272,10 +272,10 @@ mock.inInstance = false
 mock.fire("PLAYER_ENTERING_WORLD", false, false)
 Eq((Capture.State()), "active", "not listening again after the instance")
 
-SlashCmdList.SOCIALDIARY("sightings off")
+SlashCmdList.ADVENTURERSDIARY("sightings off")
 Eq((Capture.State()), "off", "/sd sightings off")
 Eq(ns.db.settings.detectSightings, false, "the switch is not saved")
-SlashCmdList.SOCIALDIARY("sightings on")
+SlashCmdList.ADVENTURERSDIARY("sightings on")
 Eq((Capture.State()), "active", "/sd sightings on")
 
 -- JNL-3's read: one entry per character, newest first.
@@ -328,18 +328,18 @@ for _, command in ipairs({
     "sightings city", "sightings city add", "sightings city remove 1412",
     "sightings rollup", "sightings reset", "db",
 }) do
-    SlashCmdList.SOCIALDIARY(command)
+    SlashCmdList.ADVENTURERSDIARY(command)
 end
 Eq(ns.db.settings.cities[1412], false, "/sd sightings city remove <id>")
 mock.mapID = 1454
 mock.fire("ZONE_CHANGED_NEW_AREA")
-SlashCmdList.SOCIALDIARY("sightings")
-SlashCmdList.SOCIALDIARY("sightings scan")
+SlashCmdList.ADVENTURERSDIARY("sightings")
+SlashCmdList.ADVENTURERSDIARY("sightings scan")
 Eq(Capture.QueueLength(), 0, "/sd sightings scan queued in a city")
-SlashCmdList.SOCIALDIARY("sightings city remove")
+SlashCmdList.ADVENTURERSDIARY("sightings city remove")
 Eq(ns.db.settings.cities[1454], false, "/sd sightings city remove, standing in it")
 Eq((Capture.State()), "active", "removing the current city did not resume")
-SlashCmdList.SOCIALDIARY("sightings city add")
+SlashCmdList.ADVENTURERSDIARY("sightings city add")
 Eq((Capture.State()), "city", "adding the current city did not pause")
 ns.db.settings.cities[1412] = nil
 mock.mapID = 1412
@@ -363,14 +363,14 @@ mock.mapID = 1412
 mock.fire("ZONE_CHANGED_NEW_AREA")
 Eq(Capture.QueueLength(), 0, "the way back through the gate read them again")
 
-SlashCmdList.SOCIALDIARY("sightings rollup 0")
+SlashCmdList.ADVENTURERSDIARY("sightings rollup 0")
 Check(next(ns.db.sightings), "/sd sightings rollup 0 rolled rows up")
-SlashCmdList.SOCIALDIARY("sightings rollup -5")
+SlashCmdList.ADVENTURERSDIARY("sightings rollup -5")
 Check(next(ns.db.sightings), "/sd sightings rollup -5 rolled rows up")
 mock.now = mock.now + 2 * DAY
-SlashCmdList.SOCIALDIARY("sightings rollup 1")
+SlashCmdList.ADVENTURERSDIARY("sightings rollup 1")
 Check(next(ns.db.sightings), "a rollup sooner than the retention went ahead unconfirmed")
-SlashCmdList.SOCIALDIARY("sightings rollup 1 confirm")
+SlashCmdList.ADVENTURERSDIARY("sightings rollup 1 confirm")
 Eq(next(ns.db.sightings), nil, "a confirmed rollup kept rows")
 
 --------------------------------------------------------------------------
@@ -427,7 +427,7 @@ Capture.Sweep()
 Drain()
 Eq(#ns.db.around[FRIEND.guid], 2, "glimpses pile up instead of being replaced")
 
-SlashCmdList.SOCIALDIARY("sightings around Numa")
+SlashCmdList.ADVENTURERSDIARY("sightings around Numa")
 
 -- Together already: the session is the record, not seen around.
 local before = ns.db.around[FRIEND.guid][2].count
@@ -436,8 +436,8 @@ mock.now = mock.now + 61
 Capture.Sweep()
 Drain()
 Eq(ns.db.around[FRIEND.guid][2].count, before, "a pulse during a together session")
-SlashCmdList.SOCIALDIARY("sightings around Numa")
-SlashCmdList.SOCIALDIARY("sightings around Tullus")
+SlashCmdList.ADVENTURERSDIARY("sightings around Numa")
+SlashCmdList.ADVENTURERSDIARY("sightings around Tullus")
 ns.Sessions.Close(together)
 
 -- REU-6: off by default.
@@ -492,9 +492,9 @@ Drain()
 mock.now = mock.now + 10 * 60
 Check(mock.UnitTooltip(STRANGER2.guid)[1]:find("^Seen 3 times, "), "three sightings not worded as a number")
 
-SlashCmdList.SOCIALDIARY("sightings tooltip")
+SlashCmdList.ADVENTURERSDIARY("sightings tooltip")
 mock.SetUnit("target", STRANGER2)
-SlashCmdList.SOCIALDIARY("sightings tooltip")
+SlashCmdList.ADVENTURERSDIARY("sightings tooltip")
 
 -- Independent of the diary lines; never for diary entries or the user's alts.
 ns.db.settings.tooltips = false

@@ -17,7 +17,7 @@ YARDS = 1600 / 3
 
 
 def fetch(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "social_diary map_terrain.py"})
+    request = urllib.request.Request(url, headers={"User-Agent": "AdventurersDiary map_terrain.py"})
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.read()
 

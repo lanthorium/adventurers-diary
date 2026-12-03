@@ -434,7 +434,7 @@ local function Run(art)
     -- The journal: People, a timeline with a dungeon run and open episodes
 
     ns.UI.ShowJournal(TESTER)
-    local J = SocialDiaryJournalFrame
+    local J = AdventurersDiaryJournalFrame
     local P = J.profile
     Dump("journal: people, Tester on the timeline", J)
 
@@ -638,7 +638,7 @@ local function Run(art)
 
     ns.UI.CloseJournal()
     ns.UI.ShowEntry(TESTER)
-    local sheet = SocialDiaryEntryFrame
+    local sheet = AdventurersDiaryEntryFrame
     Dump("sheet: Tester", sheet)
     ns.UI.ShowEntry(LONG)
     Dump("sheet: a long name", sheet)
@@ -655,21 +655,21 @@ local function Run(art)
     mock.SetUnit("target", F.PUG)
     mock.SetUnit("mouseover", F.STRANGER)
     ns.UI.ShowPicker()
-    Dump("picker", SocialDiaryPickerFrame)
+    Dump("picker", AdventurersDiaryPickerFrame)
     ns.UI.ClosePicker()
 
     ns.UI.ShowSettings()
     Dump("settings", ns.UI.SettingsPage())
 
     ns.UI.Reunion(A, "group")
-    Dump("reunion toast", SocialDiaryToastFrame)
+    Dump("reunion toast", AdventurersDiaryToastFrame)
 
     ns.db.settings.introSeen = false
     ns.db.settings.parcelOpened = false
     ns.UI.OfferSlip()
-    Dump("parcel, wrapped", SocialDiaryIntroFrame)
+    Dump("parcel, wrapped", AdventurersDiaryIntroFrame)
     ns.UI.Slip():Tear()
-    Dump("parcel, torn", SocialDiaryIntroFrame)
+    Dump("parcel, torn", AdventurersDiaryIntroFrame)
     ns.UI.ShowIntro()
     Dump("introduction's tour", J.book)
     ns.UI.CloseJournal()

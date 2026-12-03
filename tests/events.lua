@@ -72,9 +72,9 @@ Check(ns.IsRegistered("SD_REUNION"), "UI/Windows/Reunion/Queue.lua does not list
 Check(ns.IsRegistered("SD_DIARY_CHANGED"), "the journal does not listen for SD_DIARY_CHANGED")
 
 -- The paper: the journal's book listens once it is built (/sd art).
-Check(not _G.SocialDiaryJournalFrame, "paper listeners do not build the journal")
+Check(not _G.AdventurersDiaryJournalFrame, "paper listeners do not build the journal")
 ns.UI.ShowJournal()
-local book = _G.SocialDiaryJournalFrame.book
+local book = _G.AdventurersDiaryJournalFrame.book
 local painted = 0
 local apply = book.ApplyGrain
 book.ApplyGrain = function(self) painted = painted + 1; return apply(self) end
@@ -88,7 +88,7 @@ ns.UI.CloseJournal()
 -- Its alpha is only on what the mock recorded (wowmock.lua, `recorded`).
 ns.TestData.Write()
 ns.UI.ShowEntry(ns.TestData.GUID)
-local sheet = _G.SocialDiaryEntryFrame
+local sheet = _G.AdventurersDiaryEntryFrame
 local function GrainAlpha()
     return sheet.grain[1].texture.recorded.calls.SetAlpha[1]
 end

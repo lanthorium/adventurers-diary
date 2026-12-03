@@ -1,4 +1,4 @@
--- Social Diary Memorable Places Research Atlas 0.1.0 (2026-11-30).
+-- Adventurers Diary Memorable Places Research Atlas 0.1.0 (2026-11-30).
 -- These labels match distinct parent areas in the atlas map export. The
 -- route associates a visit when the client supplies the map and exact label.
 local _, ns = ...

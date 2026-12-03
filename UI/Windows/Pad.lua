@@ -120,7 +120,7 @@ Pad.RegisterScope("entry", entry)
 --------------------------------------------------------------------------
 
 local function Picker()
-    local picker = _G.SocialDiaryPickerFrame
+    local picker = _G.AdventurersDiaryPickerFrame
     return picker and Pad.Owns(picker) and picker or nil
 end
 
@@ -143,7 +143,7 @@ end
 
 local picker = {
     layer = LAYER,
-    host = function() return _G.SocialDiaryPickerFrame end,
+    host = function() return _G.AdventurersDiaryPickerFrame end,
     active = function() return Picker() ~= nil end,
 }
 

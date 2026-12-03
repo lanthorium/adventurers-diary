@@ -27,7 +27,7 @@ local root = "."
 -- The locales the TOC loads, in its order, with their files.
 local function Locales()
     local list, files = {}, {}
-    for line in io.lines(root .. "/social_diary.toc") do
+    for line in io.lines(root .. "/AdventurersDiary.toc") do
         local id, file = line:match("^Locales/(%a%a%a%a)/([%w_]+%.lua)%s*$")
         if id then
             if not files[id] then files[id] = {}; list[#list + 1] = id end
@@ -57,7 +57,7 @@ local function Words(id, files)
         }
         local chunk, err = loadfile(root .. "/" .. file)
         local ok, runErr = false, err
-        if chunk then ok, runErr = pcall(chunk, "social_diary", ns) end
+        if chunk then ok, runErr = pcall(chunk, "AdventurersDiary", ns) end
         if not ok then broken[#broken + 1] = { file = file, err = tostring(runErr) } end
         byFile[file] = mine
         for k in pairs(mine) do all[k] = file end
@@ -141,7 +141,7 @@ if not id then
 end
 
 if not filesOf[id] then
-    print(id .. ": no files for it in social_diary.toc. Known: " .. table.concat(ids, ", "))
+    print(id .. ": no files for it in AdventurersDiary.toc. Known: " .. table.concat(ids, ", "))
     os.exit(1)
 end
 

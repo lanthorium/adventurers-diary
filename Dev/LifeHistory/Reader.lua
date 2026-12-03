@@ -276,7 +276,7 @@ local function Control(name, label, action)
 end
 
 local function Build()
-    local panel = UI.Chrome.Panel("SocialDiaryLifeHistory", PANEL_WIDTH, PANEL_HEIGHT, nil, { bare = true })
+    local panel = UI.Chrome.Panel("AdventurersDiaryLifeHistory", PANEL_WIDTH, PANEL_HEIGHT, nil, { bare = true })
     view, Reader.view = panel, panel
     view.close:Hide()
     view:SetClampedToScreen(true)

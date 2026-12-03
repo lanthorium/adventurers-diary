@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Release a version
 
-A release is a `vX.Y.Z` tag that matches `## Version:` in `social_diary.toc`.
+A release is a `vX.Y.Z` tag that matches `## Version:` in `AdventurersDiary.toc`.
 Pushing the tag runs `.github/workflows/release.yml`: it checks the tag
 against the TOC, runs the tests, and has the BigWigs packager publish a
 GitHub release. The zip leaves out what `.pkgmeta` ignores (`.claude`, `Dev`,

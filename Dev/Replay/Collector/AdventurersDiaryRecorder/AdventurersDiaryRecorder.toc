@@ -2,8 +2,8 @@
 ## Title: Adventurers Diary Recorder
 ## Notes: Developer recorder for offline Adventurers Diary replay.
 ## Version: 4
-## SavedVariables: SocialDiaryRecorderAnnouncements
-## SavedVariablesPerCharacter: SocialDiaryRecorderTrace
+## SavedVariables: AdventurersDiaryRecorderAnnouncements
+## SavedVariablesPerCharacter: AdventurersDiaryRecorderTrace
 
 Recorder.lua
 AnnouncementCopy.lua

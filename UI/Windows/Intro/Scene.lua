@@ -54,13 +54,13 @@
 -- What they share is on the module (ns.UI.Parcel): the tables and helpers
 -- above under their own names (Parcel.SCENE, Parcel.PF, Parcel.Kit, ...),
 -- each piece's builders, and the state:
---   .slip      the host frame (SocialDiaryIntroFrame), once built
+--   .slip      the host frame (AdventurersDiaryIntroFrame), once built
 --   .later     "Later" this login
 --   .waiting   a fight it is waiting out
 --   .tornNow   torn this session (so the note greets you for the first
 --              time, not again)
 --
--- The named fonts (SocialDiaryFontParcel*) are made as this file loads, in
+-- The named fonts (AdventurersDiaryFontParcel*) are made as this file loads, in
 -- the order below; keep it.
 
 local addonName, ns = ...
@@ -262,13 +262,13 @@ local function Font(name, file, size, colour, shadow)
 end
 
 local PF = {
-    print = Font("SocialDiaryFontParcelPrint", FRIZ, 11, KRAFT.ink),
-    hand = Font("SocialDiaryFontParcelHand", NEUTON, 17, ADDRESS.ink),
-    handSmall = Font("SocialDiaryFontParcelHandSmall", NEUTON, 14, ADDRESS.ink),
-    postmark = Font("SocialDiaryFontParcelPostmark", FRIZ, 11, { POSTMARK.ink[1], POSTMARK.ink[2], POSTMARK.ink[3], 0.62 }),
-    stamp = Font("SocialDiaryFontParcelStamp", MORPHEUS, 18, STAMP.paper),
-    seal = Font("SocialDiaryFontParcelSeal", MORPHEUS, 13, WAX.goblin.dark),
-    link = Font("SocialDiaryFontParcelLink", FRIZ, 13, LINK.base, 0.9),
+    print = Font("AdventurersDiaryFontParcelPrint", FRIZ, 11, KRAFT.ink),
+    hand = Font("AdventurersDiaryFontParcelHand", NEUTON, 17, ADDRESS.ink),
+    handSmall = Font("AdventurersDiaryFontParcelHandSmall", NEUTON, 14, ADDRESS.ink),
+    postmark = Font("AdventurersDiaryFontParcelPostmark", FRIZ, 11, { POSTMARK.ink[1], POSTMARK.ink[2], POSTMARK.ink[3], 0.62 }),
+    stamp = Font("AdventurersDiaryFontParcelStamp", MORPHEUS, 18, STAMP.paper),
+    seal = Font("AdventurersDiaryFontParcelSeal", MORPHEUS, 13, WAX.goblin.dark),
+    link = Font("AdventurersDiaryFontParcelLink", FRIZ, 13, LINK.base, 0.9),
 }
 
 --------------------------------------------------------------------------

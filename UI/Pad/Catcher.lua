@@ -375,7 +375,7 @@ local function CloseOurs()
     local names = {}
     for i, name in ipairs(UISpecialFrames or {}) do names[i] = name end
     for _, name in ipairs(names) do
-        local frame = type(name) == "string" and name:find("^SocialDiary") and _G[name]
+        local frame = type(name) == "string" and name:find("^AdventurersDiary") and _G[name]
         if frame and frame:IsShown() then frame:Hide() end
     end
 end

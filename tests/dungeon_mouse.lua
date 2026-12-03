@@ -31,7 +31,7 @@ local J = ns.UI.Journal
 mock.missingFiles["Interface\\LFGFrame\\LFGIcon-HallofThanes"] = true
 mock.missingFiles["Interface\\LFGFrame\\LFGIcon-TestVault"] = true
 mock.now = 1795000000
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local G = ns.TestData.GUID
 local RFK
 for _, visit in ipairs(ns.Instances.For(G)) do

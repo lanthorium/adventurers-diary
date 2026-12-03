@@ -240,68 +240,68 @@ end
 Style.BuildFont = Font
 
 Style.FONT = {
-    title = Font("SocialDiaryFontTitle", MORPHEUS, 26, Style.INK_STRONG),
-    titleSmall = Font("SocialDiaryFontTitleSmall", MORPHEUS, 20, Style.INK_STRONG),
-    page = Font("SocialDiaryFontPage", MORPHEUS, 19, Style.INK_STRONG),
-    rubric = Font("SocialDiaryFontRubric", MORPHEUS, 19, Style.RUBRIC),  -- capitals only
+    title = Font("AdventurersDiaryFontTitle", MORPHEUS, 26, Style.INK_STRONG),
+    titleSmall = Font("AdventurersDiaryFontTitleSmall", MORPHEUS, 20, Style.INK_STRONG),
+    page = Font("AdventurersDiaryFontPage", MORPHEUS, 19, Style.INK_STRONG),
+    rubric = Font("AdventurersDiaryFontRubric", MORPHEUS, 19, Style.RUBRIC),  -- capitals only
     -- Morpheus only at display sizes: its lowercase turns to glyphs ("Ɲot")
     -- below about 18 pt. Small headings are Friz capitals instead.
-    heading = Font("SocialDiaryFontHeading", FRIZ, 11, Style.INK_FADED),
+    heading = Font("AdventurersDiaryFontHeading", FRIZ, 11, Style.INK_FADED),
     -- A day on the timeline: a small heading rubricated.
-    headingRubric = Font("SocialDiaryFontHeadingRubric", FRIZ, 11, Style.RUBRIC),
+    headingRubric = Font("AdventurersDiaryFontHeadingRubric", FRIZ, 11, Style.RUBRIC),
     -- A rubric a size up, for a heading the eye scans a long page by: a
     -- group of the changelog's (UI/Settings/Sections/Changelog.lua).
-    headingRubricLarge = Font("SocialDiaryFontHeadingRubricLarge", FRIZ, 12, Style.RUBRIC),
-    note = Font("SocialDiaryFontNote", FRIZ, 14, Style.INK_STRONG),
+    headingRubricLarge = Font("AdventurersDiaryFontHeadingRubricLarge", FRIZ, 12, Style.RUBRIC),
+    note = Font("AdventurersDiaryFontNote", FRIZ, 14, Style.INK_STRONG),
     -- A note on the page, as written: on the timeline and the profile.
-    noteWritten = Font("SocialDiaryFontNoteWritten", NEUTON_ITALIC, 16, Style.INK_STRONG),
+    noteWritten = Font("AdventurersDiaryFontNoteWritten", NEUTON_ITALIC, 16, Style.INK_STRONG),
     -- A note quoted under a name on a margin strip (UI/Paper/Strip.lua): the
     -- same hand a size down, so the name still leads.
-    noteQuoted = Font("SocialDiaryFontNoteQuoted", NEUTON_ITALIC, 14, Style.INK),
-    reading = Font("SocialDiaryFontReading", READING, 16, Style.INK),
-    readingTitle = Font("SocialDiaryFontReadingTitle", READING_HEADING, 20, Style.INK_STRONG),
-    readingName = Font("SocialDiaryFontReadingName", READING_HEADING, 26, Style.INK_STRONG),
-    card = Font("SocialDiaryFontCard", FRIZ, 13, Style.INK),
-    secondary = Font("SocialDiaryFontSecondary", FRIZ, 12, Style.INK_SECONDARY),
-    body = Font("SocialDiaryFontBody", FRIZ, 13, Style.INK),
-    strong = Font("SocialDiaryFontStrong", FRIZ, 13, Style.INK_STRONG),
-    small = Font("SocialDiaryFontSmall", FRIZ, 11, Style.INK_FADED),
-    faded = Font("SocialDiaryFontFaded", FRIZ, 13, Style.INK_FADED),
-    tag = Font("SocialDiaryFontTag", FRIZ, 11, Style.TAG_TEXT),
+    noteQuoted = Font("AdventurersDiaryFontNoteQuoted", NEUTON_ITALIC, 14, Style.INK),
+    reading = Font("AdventurersDiaryFontReading", READING, 16, Style.INK),
+    readingTitle = Font("AdventurersDiaryFontReadingTitle", READING_HEADING, 20, Style.INK_STRONG),
+    readingName = Font("AdventurersDiaryFontReadingName", READING_HEADING, 26, Style.INK_STRONG),
+    card = Font("AdventurersDiaryFontCard", FRIZ, 13, Style.INK),
+    secondary = Font("AdventurersDiaryFontSecondary", FRIZ, 12, Style.INK_SECONDARY),
+    body = Font("AdventurersDiaryFontBody", FRIZ, 13, Style.INK),
+    strong = Font("AdventurersDiaryFontStrong", FRIZ, 13, Style.INK_STRONG),
+    small = Font("AdventurersDiaryFontSmall", FRIZ, 11, Style.INK_FADED),
+    faded = Font("AdventurersDiaryFontFaded", FRIZ, 13, Style.INK_FADED),
+    tag = Font("AdventurersDiaryFontTag", FRIZ, 11, Style.TAG_TEXT),
     -- The onboarding pages (UI/Journal/Front.lua, UI/Journal/Empty.lua): the
     -- preface's opening line, a page drawn in pencil, and the notes written
     -- beside it in red-brown ink.
-    lede = Font("SocialDiaryFontLede", FRIZ, 14, Style.INK_STRONG),
-    pencil = Font("SocialDiaryFontPencil", FRIZ, 13, Style.GRAPHITE),
-    pencilSmall = Font("SocialDiaryFontPencilSmall", FRIZ, 11, Style.GRAPHITE),
+    lede = Font("AdventurersDiaryFontLede", FRIZ, 14, Style.INK_STRONG),
+    pencil = Font("AdventurersDiaryFontPencil", FRIZ, 13, Style.GRAPHITE),
+    pencilSmall = Font("AdventurersDiaryFontPencilSmall", FRIZ, 11, Style.GRAPHITE),
     -- The first line of a note in pencil: the parcel's (UI/Windows/Intro/Torn.lua).
-    pencilLede = Font("SocialDiaryFontPencilLede", FRIZ, 15, Style.GRAPHITE),
+    pencilLede = Font("AdventurersDiaryFontPencilLede", FRIZ, 15, Style.GRAPHITE),
     -- A stranger's page pencilled in (UI/Journal/Glimpse.lua; the
     -- stranger-glimpse proposal, 5 Nov 2026): their name in the hand, in
     -- pencil and straight (22; a long name a size down, 18), not
     -- Goodmountain, whose display face in grey reads as type gone pale, not
     -- as something written; and the notes' lines in the same hand (16).
-    pencilName = Font("SocialDiaryFontPencilName", NEUTON_ITALIC, 22, Style.GRAPHITE),
-    pencilNameSmall = Font("SocialDiaryFontPencilNameSmall", NEUTON_ITALIC, 18, Style.GRAPHITE),
-    pencilHand = Font("SocialDiaryFontPencilHand", NEUTON_ITALIC, 16, Style.GRAPHITE),
-    margin =Font("SocialDiaryFontMargin", FRIZ, 12, Style.ACCENT),
+    pencilName = Font("AdventurersDiaryFontPencilName", NEUTON_ITALIC, 22, Style.GRAPHITE),
+    pencilNameSmall = Font("AdventurersDiaryFontPencilNameSmall", NEUTON_ITALIC, 18, Style.GRAPHITE),
+    pencilHand = Font("AdventurersDiaryFontPencilHand", NEUTON_ITALIC, 16, Style.GRAPHITE),
+    margin =Font("AdventurersDiaryFontMargin", FRIZ, 12, Style.ACCENT),
     -- The person's page in Goodmountain (GOODMOUNTAIN, above), mixed case:
     -- their name on their page (27; a long
     -- name steps down to `personNameSmall`, and a very long one to
     -- `personNameLeast`, the smallest Goodmountain still reads at in mixed
     -- case), a day's label on its strip
     -- (15, rubric) and a dungeon run's title on its card (17, rubric).
-    personName = Font("SocialDiaryFontPersonName", GOODMOUNTAIN, 27, Style.INK_STRONG),
-    personNameSmall = Font("SocialDiaryFontPersonNameSmall", GOODMOUNTAIN, 22, Style.INK_STRONG),
-    personNameLeast = Font("SocialDiaryFontPersonNameLeast", GOODMOUNTAIN, 17, Style.INK_STRONG),
+    personName = Font("AdventurersDiaryFontPersonName", GOODMOUNTAIN, 27, Style.INK_STRONG),
+    personNameSmall = Font("AdventurersDiaryFontPersonNameSmall", GOODMOUNTAIN, 22, Style.INK_STRONG),
+    personNameLeast = Font("AdventurersDiaryFontPersonNameLeast", GOODMOUNTAIN, 17, Style.INK_STRONG),
     -- The relationship beside it, in the hand, a little larger than a tag's.
-    personRelation = Font("SocialDiaryFontPersonRelation", NEUTON_ITALIC, 16, Style.INK),
-    dayLabel = Font("SocialDiaryFontDayLabel", GOODMOUNTAIN, 15, Style.RUBRIC),
-    runTitle = Font("SocialDiaryFontRunTitle", GOODMOUNTAIN, 17, Style.RUBRIC),
+    personRelation = Font("AdventurersDiaryFontPersonRelation", NEUTON_ITALIC, 16, Style.INK),
+    dayLabel = Font("AdventurersDiaryFontDayLabel", GOODMOUNTAIN, 15, Style.RUBRIC),
+    runTitle = Font("AdventurersDiaryFontRunTitle", GOODMOUNTAIN, 17, Style.RUBRIC),
     -- The title tooled in gold on the closed book (Style.ClosedBook): GameFont
     -- gold on leather, pressed in, so its dark lip is up and to the left.
     -- Plain: only ever the title, and its shadow is set on it below.
-    cover = PlainFont("SocialDiaryFontCover", MORPHEUS, 21, { 0.89, 0.73, 0.39 }),
+    cover = PlainFont("AdventurersDiaryFontCover", MORPHEUS, 21, { 0.89, 0.73, 0.39 }),
 }
 Style.FONT.cover:SetShadowColor(0, 0, 0, 0.6)
 Style.FONT.cover:SetShadowOffset(-1, 1)
@@ -326,7 +326,7 @@ function Style.FontAt(file, size)
         sizedFiles[file] = sizes
     end
     if not sizes[size] then
-        local name = "SocialDiarySizedFont" .. file:gsub("[^%w]", "_") .. "_" .. tostring(size):gsub("%.", "_")
+        local name = "AdventurersDiarySizedFont" .. file:gsub("[^%w]", "_") .. "_" .. tostring(size):gsub("%.", "_")
         sizes[size] = Font(name, file, size, Style.INK)
     end
     return sizes[size]

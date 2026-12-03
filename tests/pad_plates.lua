@@ -17,7 +17,7 @@ local Look = Pad.Look
 local Margin = ns.UI.JourneyMargin
 local Plate = ns.UI.JourneyPlate
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")

@@ -1,7 +1,7 @@
 -- Select the same text the reader uses, including any sealed passages.
 local _, ns = ...
 local Diary, L = ns.UI.YourDiary, ns.L
-local COPY = "SOCIAL_DIARY_COPY_OUTING"
+local COPY = "ADVENTURERS_DIARY_COPY_OUTING"
 local openCopy
 
 local function EditBox(dialog) return dialog.EditBox or dialog.editBox end

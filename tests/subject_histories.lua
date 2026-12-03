@@ -107,7 +107,7 @@ StaticPopup_Show = function(...)
 end
 Check(Choose("copy"), "written subject history uses the native Copy action")
 local popup = mock.popups[#mock.popups]
-Eq(popup.which, "SOCIAL_DIARY_COPY_SUBJECT", "Copy is the subject reader's native edit field")
+Eq(popup.which, "ADVENTURERS_DIARY_COPY_SUBJECT", "Copy is the subject reader's native edit field")
 Eq(popup.EditBox.text, Subject.Copy(Subject.Reading(owner, quest)), "display and Copy use the same edition")
 Check(popup.EditBox.multi and popup.EditBox.highlighted, "Copy selects the whole reading")
 

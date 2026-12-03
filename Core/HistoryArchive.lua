@@ -4,13 +4,13 @@ local _, ns = ...
 local Archive = {}
 ns.HistoryArchive = Archive
 
-local ADDON = "social_diary_archive"
+local ADDON = "AdventurersDiary_Archive"
 local FORMAT, COLD_DAYS = 1, 30
 local attached = setmetatable({}, { __mode = "k" })
 local failedAt
 
 local function EnvelopeName()
-    return ns.diaryShared and "SocialDiaryArchiveDB" or "SocialDiaryArchiveCharDB"
+    return ns.diaryShared and "AdventurersDiaryArchiveDB" or "AdventurersDiaryArchiveCharDB"
 end
 
 local function Erased(journal, ref)

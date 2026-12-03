@@ -11,7 +11,7 @@ How strings are written in the code: `/copywriter` §7. This skill is the
 translator's workflow. A translation touches only:
 
 - `Locales/<id>/*.lua` (its words, a file per area, and `Grammar.lua`);
-- `social_diary.toc` (its files, after `Locales/enUS.lua`);
+- `AdventurersDiary.toc` (its files, after `Locales/enUS.lua`);
 - `.claude/skills/translate/voices/<id>.md` (its voice, decided once).
 
 **Never** change the English, a key, or the code to make a sentence

@@ -7,7 +7,7 @@ local mock, F = T.mock, T.F
 local Section, Check, Eq = T.Section, T.Check, T.Eq
 local ns = T.Boot()
 local Commands = ns._test.SlashCommands
-local Slash = SlashCmdList.SOCIALDIARY
+local Slash = SlashCmdList.ADVENTURERSDIARY
 
 -- What the addon printed while fn ran, one line per message.
 local function Said(fn)
@@ -83,9 +83,9 @@ end
 
 -- JNL-4: plain /sd is the journal, through the dispatch like the rest.
 Slash("")
-Check(_G.SocialDiaryJournalFrame:IsShown(), "plain /sd did not open the journal")
+Check(_G.AdventurersDiaryJournalFrame:IsShown(), "plain /sd did not open the journal")
 Slash("journal")
-Check(not _G.SocialDiaryJournalFrame:IsShown(), "/sd journal did not toggle it shut")
+Check(not _G.AdventurersDiaryJournalFrame:IsShown(), "/sd journal did not toggle it shut")
 
 --------------------------------------------------------------------------
 Section("/sd help lists dev commands only while debug is on")
@@ -201,7 +201,7 @@ local before = #mock.popups
 ns.UI.ConfirmRemove(GUID)
 Eq(#mock.popups, before + 1, "ConfirmRemove did not ask")
 local popup = mock.popups[#mock.popups]
-Eq(popup.which, "SOCIAL_DIARY_REMOVE", "ConfirmRemove's popup")
+Eq(popup.which, "ADVENTURERS_DIARY_REMOVE", "ConfirmRemove's popup")
 Eq(popup.data, GUID, "the popup does not carry the GUID")
 Eq(popup.args[1], "Bram Redfen", "the popup does not name them")
 Check(mock.AnswerPopup("alt"), "the popup has no 'delete everything'")

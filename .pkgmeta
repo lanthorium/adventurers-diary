@@ -1,7 +1,7 @@
-package-as: social_diary
+package-as: AdventurersDiary
 
 move-folders:
-  social_diary/social_diary_archive: social_diary_archive
+  AdventurersDiary/AdventurersDiary_Archive: AdventurersDiary_Archive
 
 manual-changelog:
   filename: CHANGELOG.md

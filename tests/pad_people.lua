@@ -13,7 +13,7 @@ local ns = T.Boot()
 local Pad = ns.UI.Pad
 local J = ns.UI.Journal
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 -- (invented people, enough that the list scrolls)
 for i = 1, 30 do
     local guid = ("Player-0000-%08X"):format(0xA0000 + i)

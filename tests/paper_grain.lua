@@ -31,7 +31,7 @@ Section("the setting")
 
 Eq(ns.SettingDefault("paperGrain"), 100, "the default is not the designed strength")
 Eq(ns.db.settings.paperGrain, 100, "a new character has no grain setting")
-Eq(_G.SocialDiaryCharDB.settings.paperGrain, 100, "the setting is not the character's")
+Eq(_G.AdventurersDiaryCharDB.settings.paperGrain, 100, "the setting is not the character's")
 Check(not ns.IsAccountSetting("paperGrain"), "the setting is the account's")
 Eq(Style.GrainStrength(), 1, "the default does not leave the grain as designed")
 
@@ -122,7 +122,7 @@ ns.UI.CloseJournal()
 --------------------------------------------------------------------------
 Section("/sd art grain still says so")
 
-local out = Said(function() SlashCmdList.SOCIALDIARY("art grain 150") end)
+local out = Said(function() SlashCmdList.ADVENTURERSDIARY("art grain 150") end)
 Eq(out[1] and out[1]:match("paper grain at 150%%") ~= nil, true, "the dev command did not report")
 Eq(Style.GrainStrength(), 1.5, "the dev command did not set the grain")
 Eq(ns.db.settings.paperGrain, 100, "the dev trial was saved")
@@ -173,7 +173,7 @@ Section("the saved grain at load")
 mock.Reset()
 local ns2 = T.Load()
 mock.SetUnit("player", T.F.SELF)
-_G.SocialDiaryCharDB = { schema = 2, settings = { paperGrain = 50 } }
+_G.AdventurersDiaryCharDB = { schema = 2, settings = { paperGrain = 50 } }
 local silent = Said(function() mock.fire("ADDON_LOADED", ns2.addonName) end)
 Eq(#silent, 0, "loading the grain wrote in the chat")
 Eq(ns2.Style.GrainStrength(), 0.5, "the saved grain was not applied at load")
@@ -241,7 +241,7 @@ for saved, strength in pairs({ [9999] = 2, [37] = 0.25, oops = 0 }) do
     mock.Reset()
     local again = T.Load()
     mock.SetUnit("player", T.F.SELF)
-    _G.SocialDiaryCharDB = { schema = 2, settings = { paperGrain = saved } }
+    _G.AdventurersDiaryCharDB = { schema = 2, settings = { paperGrain = saved } }
     mock.fire("ADDON_LOADED", again.addonName)
     Eq(again.Style.GrainStrength(), strength, "saved as " .. tostring(saved))
 end
@@ -250,11 +250,11 @@ end
 mock.Reset()
 local ns3 = T.Load()
 mock.SetUnit("player", T.F.SELF)
-_G.SocialDiaryCharDB = { schema = 2, settings = { tooltips = false } }
+_G.AdventurersDiaryCharDB = { schema = 2, settings = { tooltips = false } }
 mock.fire("ADDON_LOADED", ns3.addonName)
 Eq(ns3.Style.GrainStrength(), 1, "an old character's grain is not as designed")
-Eq(_G.SocialDiaryCharDB.settings.paperGrain, 100, "an old character got no default")
-Eq(_G.SocialDiaryCharDB.settings.tooltips, false, "an old setting was overwritten")
+Eq(_G.AdventurersDiaryCharDB.settings.paperGrain, 100, "an old character got no default")
+Eq(_G.AdventurersDiaryCharDB.settings.tooltips, false, "an old setting was overwritten")
 
 --------------------------------------------------------------------------
 Section("weather gathers continuously across the open journal")

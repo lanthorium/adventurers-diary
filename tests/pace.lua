@@ -646,7 +646,7 @@ Section("/sd pace: the report and the packs on the map (Dev/PaceDebug.lua)")
 local said = {}
 local add = DEFAULT_CHAT_FRAME.AddMessage
 DEFAULT_CHAT_FRAME.AddMessage = function(_, msg) said[#said + 1] = tostring(msg) end
-SlashCmdList.SOCIALDIARY("pace")
+SlashCmdList.ADVENTURERSDIARY("pace")
 local text = table.concat(said, "\n")
 if os.getenv("PACE_SHOW") then print(text) end  -- PACE_SHOW=1: the report as written
 Check(text:find("fit: floor 213 by its art bounds; DCF's pins against the spawns: worst the way in", 1, true),
@@ -660,17 +660,17 @@ Check(text:find("Oggleflint killed 10:00", 1, true), "the report's kills")
 Check(text:find("yd along", 1, true), "the report's yards along the way")
 -- /sd pace at: Oggleflint's spawn is where his stop is.
 said = {}
-SlashCmdList.SOCIALDIARY("pace at -147.55 38.71")
+SlashCmdList.ADVENTURERSDIARY("pace at -147.55 38.71")
 Check(said[1] and said[1]:find("53%d yd along the way, %d off it"), "pace at Oggleflint: " .. tostring(said[1]))
 said = {}
-SlashCmdList.SOCIALDIARY("pace at 3.81, -14.82")
+SlashCmdList.ADVENTURERSDIARY("pace at 3.81, -14.82")
 -- The handover's entrance lies some 15 yd along the way from DCF's way in
 -- marker (where the way starts): two sources, a little apart.
 local inYd = said[1] and tonumber(said[1]:match("(%d+) yd along the way"))
 Check(inYd and inYd <= 20, "pace at the way in: " .. tostring(said[1]))
 -- /sd pace here: wherever the client says you are (or why it cannot).
 said = {}
-SlashCmdList.SOCIALDIARY("pace here")
+SlashCmdList.ADVENTURERSDIARY("pace here")
 Check(said[1] and said[1]:find("^.-pace: "), "pace here says nothing")
 -- Each death says what killed it, as the run recorded it.
 Check(text:find("killed by Ragefire Trogg #? (guess)", 1, true), "the report's killers: " .. text)
@@ -679,7 +679,7 @@ Check(text:find("killed by Ragefire Trogg #? (guess)", 1, true), "the report's k
 local mock = T.mock
 local current = ns.Instances.Current
 ns.Instances.Current = function() return run end
-SocialDiaryCharDB.paceProbe = nil
+AdventurersDiaryCharDB.paceProbe = nil
 local trogg = "Creature-0-1-389-0-11318-0000000001"
 mock.fire("PARTY_KILL", G, trogg)
 mock.fire("PARTY_KILL", G, "Creature-0-1-389-0-11320-0000000002")
@@ -687,7 +687,7 @@ mock.fire("PARTY_KILL", G, trogg)
 mock.fire("PARTY_KILL", mock.secret(G), mock.secret(trogg))
 mock.fire("PARTY_KILL", G, "Player-1-00000001")
 ns.Instances.Current = current
-local probe = SocialDiaryCharDB.paceProbe and SocialDiaryCharDB.paceProbe[run.id]
+local probe = AdventurersDiaryCharDB.paceProbe and AdventurersDiaryCharDB.paceProbe[run.id]
 Check(probe, "the probe kept nothing")
 Eq(probe.events, 5, "the kills seen")
 Eq(probe.readable, 3, "the kills read")
@@ -704,20 +704,20 @@ end
 mock.fire("PARTY_KILL", G, trogg)
 Eq(probe.events, 5, "a kill outside a run counted")
 said = {}
-SlashCmdList.SOCIALDIARY("pace")
+SlashCmdList.ADVENTURERSDIARY("pace")
 text = table.concat(said, "\n")
 Check(text:find("kill probe: 5 kills seen: 3 readable, 1 hidden, 1 not creatures; the killer hidden on 1", 1, true),
     "the report's probe: " .. text)
 Check(text:find("#11318 x2, #11320 x1", 1, true), "the report's kills by NPC ID")
 said = {}
-SlashCmdList.SOCIALDIARY("pace clear")
-Eq(SocialDiaryCharDB.paceProbe, nil, "the probe not cleared")
+SlashCmdList.ADVENTURERSDIARY("pace clear")
+Eq(AdventurersDiaryCharDB.paceProbe, nil, "the probe not cleared")
 
 local hitsBefore = view.pools.hit.used
-SlashCmdList.SOCIALDIARY("pace map")
+SlashCmdList.ADVENTURERSDIARY("pace map")
 Eq(Page.DevOverlay ~= nil, true, "the overlay not on")
 Eq(view.pools.hit.used, hitsBefore + #ns.PaceData[RFC].packs, "a tooltip for every pack")
-SlashCmdList.SOCIALDIARY("pace map")
+SlashCmdList.ADVENTURERSDIARY("pace map")
 Eq(Page.DevOverlay, nil, "the overlay not off")
 Eq(view.pools.hit.used, hitsBefore, "the packs left on the map")
 DEFAULT_CHAT_FRAME.AddMessage = add
@@ -1179,7 +1179,7 @@ ns.db.instances[again.id] = again
 local add2 = DEFAULT_CHAT_FRAME.AddMessage
 local said2 = {}
 DEFAULT_CHAT_FRAME.AddMessage = function(_, msg) said2[#said2 + 1] = tostring(msg) end
-SlashCmdList.SOCIALDIARY("pace")
+SlashCmdList.ADVENTURERSDIARY("pace")
 DEFAULT_CHAT_FRAME.AddMessage = add2
 local text2 = table.concat(said2, "\n")
 Check(text2:find("your pauses kept: 3", 1, true), "the report's pauses: " .. text2)

@@ -574,7 +574,7 @@ end
 --------------------------------------------------------------------------
 Section("/sd testdata's Razorfen Kraul run, as the map's notes see it")
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local rfkTest
 for _, v in ipairs(Instances.All()) do
     if v.test and v.instanceID == 47 then rfkTest = v end

@@ -15,7 +15,7 @@ local Pad = ns.UI.Pad
 local J = ns.UI.Journal
 local Menu = Pad.Menu
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 local book = ns.UI.JournalFrame()

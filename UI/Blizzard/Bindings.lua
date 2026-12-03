@@ -16,7 +16,7 @@ local L = ns.L
 
 -- The names the key bindings window shows are the reader's; the binding
 -- names themselves (Bindings.xml) stay as they are.
-BINDING_HEADER_SOCIAL_DIARY = L["Adventurers Diary"]
+BINDING_HEADER_ADVENTURERS_DIARY = L["Adventurers Diary"]
 BINDING_NAME_SOCIALDIARY_REMEMBER = L["Remember this"]
 
 -- With a player targeted who is not in the diary yet, the page to add them
@@ -24,7 +24,7 @@ BINDING_NAME_SOCIALDIARY_REMEMBER = L["Remember this"]
 -- on it. Anyone else -- nobody targeted, or somebody already in the diary --
 -- gets a new note (ns.UI.QuickNote), with them linked on it. The picker is
 -- /sd remember's.
-function SocialDiary_Remember()
+function AdventurersDiary_Remember()
     -- Only the key comes here (the macro and /sd remember open the picker):
     -- what the "Quickly Add Notes" hints count (Core/Hints.lua).
     ns.Hints.Remembered()
@@ -48,14 +48,14 @@ end
 BINDING_NAME_SOCIALDIARY_JOURNAL = L["Open the journal"]
 BINDING_NAME_SOCIALDIARY_MARK = L["Mark this moment"]
 
-function SocialDiary_ToggleJournal()
+function AdventurersDiary_ToggleJournal()
     ns.UI.ToggleJournal()
 end
 
-function SocialDiary_MarkMoment()
+function AdventurersDiary_MarkMoment()
     ns.UI.YourDiary.MarkMoment()
 end
 
-function SocialDiary_OnCompartmentClick()
+function AdventurersDiary_OnCompartmentClick()
     ns.UI.ToggleJournal()
 end

@@ -1,6 +1,6 @@
 local T = ...
 local mock, Check, Eq, Section = T.mock, T.Check, T.Eq, T.Section
-local addon = "social_diary_archive"
+local addon = "AdventurersDiary_Archive"
 local archiveDB, archiveCharDB, installed, loads
 local at = mock.now - 45 * T.DAY
 
@@ -13,8 +13,8 @@ end
 
 local function Open(account, character, savedArchive, savedArchiveChar, unavailable)
     mock.Reset()
-    SocialDiaryDB, SocialDiaryCharDB = Copy(account), Copy(character)
-    SocialDiaryArchiveDB, SocialDiaryArchiveCharDB = nil, nil
+    AdventurersDiaryDB, AdventurersDiaryCharDB = Copy(account), Copy(character)
+    AdventurersDiaryArchiveDB, AdventurersDiaryArchiveCharDB = nil, nil
     archiveDB, archiveCharDB = Copy(savedArchive), Copy(savedArchiveChar)
     installed, loads = not unavailable, 0
     local loaded
@@ -23,7 +23,7 @@ local function Open(account, character, savedArchive, savedArchiveChar, unavaila
         assert(name == addon)
         loads = loads + 1
         if not installed then return nil, "MISSING" end
-        SocialDiaryArchiveDB, SocialDiaryArchiveCharDB = archiveDB, archiveCharDB
+        AdventurersDiaryArchiveDB, AdventurersDiaryArchiveCharDB = archiveDB, archiveCharDB
         loaded = true
         mock.fire("ADDON_LOADED", addon)
         return true
@@ -63,7 +63,7 @@ end
 
 local function Save()
     ns.SaveDB()
-    return Copy(SocialDiaryDB), Copy(SocialDiaryCharDB), Copy(SocialDiaryArchiveDB), Copy(SocialDiaryArchiveCharDB)
+    return Copy(AdventurersDiaryDB), Copy(AdventurersDiaryCharDB), Copy(AdventurersDiaryArchiveDB), Copy(AdventurersDiaryArchiveCharDB)
 end
 
 Section("normal loading and live history never require the companion")

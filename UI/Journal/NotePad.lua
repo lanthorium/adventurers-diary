@@ -258,7 +258,7 @@ Register({ "note", "links" }, {
 -- player opened it (Pad.Owns), over the book's scopes when both are shown;
 -- no parent, as the book's sheet has none. B puts it away as Escape does,
 -- the draft kept; Cancel still throws it away.
-local function Quick() return _G.SocialDiaryNoteFrame end
+local function Quick() return _G.AdventurersDiaryNoteFrame end
 Register({ "quicknote", "quicklinks" }, {
     layer = 50,
     host = Quick,

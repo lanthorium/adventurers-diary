@@ -29,7 +29,7 @@ for _, who in ipairs({ F.STRANGER, F.GARRICK }) do
     ns.Diary.Add(who.guid, { unit = "target", source = "test" })
 end
 ns.UI.ShowJournal(BRAM)
-local J = _G.SocialDiaryJournalFrame
+local J = _G.AdventurersDiaryJournalFrame
 local P = J.profile
 Heard()
 
@@ -76,7 +76,7 @@ Section("a new person: the quill")
 mock.SetUnit("target", F.PUG)
 ns.UI.Remember(PUG, { unit = "target", source = "test" })
 Eq(Heard(), "", "the quill sounded before Done")
-_G.SocialDiaryEntryFrame.form.done:Click()
+_G.AdventurersDiaryEntryFrame.form.done:Click()
 Eq(Heard(), WRITE, "adding a person did not sound the quill")
 ns.UI.Remember(PUG, { unit = "target", source = "test" })
 Eq(Heard(), "", "someone already in the diary was written in again")

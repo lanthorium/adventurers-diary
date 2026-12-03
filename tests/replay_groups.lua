@@ -10,8 +10,8 @@ mock.mapID, mock.zone = 1436, "Westfall"
 mock.subZone = "Moonbrook"
 mock.world = { x = -10750, y = 1520, inst = 0 }
 DEFAULT_CHAT_FRAME = { AddMessage = function() end }
-dofile("Dev/Replay/Collector/SocialDiaryRecorder/Recorder.lua")
-local command = SlashCmdList.SOCIALDIARYRECORDER
+dofile("Dev/Replay/Collector/AdventurersDiaryRecorder/Recorder.lua")
+local command = SlashCmdList.ADVENTURERSDIARYRECORDER
 command("start")
 local tick = mock.tickers[1].fn
 
@@ -70,7 +70,7 @@ At(79000, "GROUP_ROSTER_UPDATE")
 At(81000)
 command("stop")
 
-local input = table.concat(SocialDiaryRecorderTrace, "\n")
+local input = table.concat(AdventurersDiaryRecorderTrace, "\n")
 local trace = Trace.Parse(input)
 Eq(trace.version, "SDR4", "the current recorder carries the trace's starting context")
 Eq(trace.enteredWorld, false, "manual start preserves the already-settled baseline")

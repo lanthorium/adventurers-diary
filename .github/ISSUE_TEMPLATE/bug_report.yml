@@ -32,7 +32,7 @@ body:
     id: addon-version
     attributes:
       label: Adventurers Diary version
-      description: Shown beside the heading in Settings or in the `## Version` line of social_diary.toc.
+      description: Shown beside the heading in Settings or in the `## Version` line of AdventurersDiary.toc.
       placeholder: "1.5.0"
     validations:
       required: true

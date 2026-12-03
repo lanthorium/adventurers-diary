@@ -60,7 +60,7 @@ end
 local function Boot(now, account, character)
     mock.Reset()
     mock.now = now
-    SocialDiaryDB, SocialDiaryCharDB = account, character
+    AdventurersDiaryDB, AdventurersDiaryCharDB = account, character
     mock.SetUnit("player", F.Like(F.SELF, { level = 18, faction = { "Alliance", "Alliance" } }))
     mock.mapNames[1436], mock.mapNames[1437] = "Westfall", "Wetlands"
     local ns = mock.LoadAddon(addon)
@@ -300,7 +300,7 @@ local function Benchmark(days, name)
         assert(book.Write(owner, key, repaired, "repair"))
 
         Measure("Prepare SavedVariables via SaveDB", function() ns.SaveDB() end)
-        local account, character = Clone(SocialDiaryDB), Clone(SocialDiaryCharDB)
+        local account, character = Clone(AdventurersDiaryDB), Clone(AdventurersDiaryCharDB)
         if attempt == samples then
             size = Bytes(account) + Bytes(character)
             revisionSize = Bytes(ns.db.historyRevisions)
@@ -345,7 +345,7 @@ local function Benchmark(days, name)
         appended[attempt] = { ref = ref, point = point }
     end
     ns.SaveDB()
-    ns = Boot(now, Clone(SocialDiaryDB), Clone(SocialDiaryCharDB))
+    ns = Boot(now, Clone(AdventurersDiaryDB), Clone(AdventurersDiaryCharDB))
     for _, observation in ipairs(appended) do
         assert(ns.History.ResolveAt(owner, observation.ref, observation.point).knownFrom == observation.point,
             "a checkpoint after append lost its exact revision on reopen")

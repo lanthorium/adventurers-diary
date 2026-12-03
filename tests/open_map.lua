@@ -50,7 +50,7 @@ C_Map.OpenWorldMap = function(id)
     end)
 end
 mock.mapArt[world] = true
-mock.loadedTextures["Interface\\AddOns\\social_diary\\Art\\Journal\\map-icons.tga"] = true
+mock.loadedTextures["Interface\\AddOns\\AdventurersDiary\\Art\\Journal\\map-icons.tga"] = true
 OpenMapAPI = {
     major = 1,
     version = 4,

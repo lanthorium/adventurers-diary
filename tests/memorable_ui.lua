@@ -42,7 +42,7 @@ local function Done()
 end
 local function Show(flat, mayPlay)
     Check(Slip.Show(notice, view, 7, flat, function() return mayPlay end, Done), "the paper was shown")
-    return SocialDiaryFreshInkFrame
+    return AdventurersDiaryFreshInkFrame
 end
 local frame = Show(false, true)
 Eq(frame.title:GetText(), view.title, "title at first paint")

@@ -6,7 +6,7 @@
 --   end     the meter's sessions, damage and healing sources, and whether
 --           the journal observed the fight end alive
 -- A line per fight goes to chat; the whole of it to
--- SocialDiaryCharDB.ccprobe, read off the save after a /reload. It holds
+-- AdventurersDiaryCharDB.ccprobe, read off the save after a /reload. It holds
 -- real names: it stays in the local save, is never committed or copied
 -- into tests. /sd ccprobe clear empties it. Dev only: the TOC's Dev/ block.
 
@@ -16,11 +16,11 @@ local MAX_FIGHTS = 200
 local DEPTH = 6
 
 local function Store()
-    if type(SocialDiaryCharDB) ~= "table" then return nil end
-    local p = SocialDiaryCharDB.ccprobe
+    if type(AdventurersDiaryCharDB) ~= "table" then return nil end
+    local p = AdventurersDiaryCharDB.ccprobe
     if type(p) ~= "table" then
         p = { on = false, fights = {} }
-        SocialDiaryCharDB.ccprobe = p
+        AdventurersDiaryCharDB.ccprobe = p
     end
     p.fights = p.fights or {}
     return p
@@ -29,7 +29,7 @@ end
 -- Read without making the store, so a character who never turned it on
 -- has no ccprobe in their save.
 local function On()
-    local p = type(SocialDiaryCharDB) == "table" and SocialDiaryCharDB.ccprobe
+    local p = type(AdventurersDiaryCharDB) == "table" and AdventurersDiaryCharDB.ccprobe
     return type(p) == "table" and p.on == true
 end
 

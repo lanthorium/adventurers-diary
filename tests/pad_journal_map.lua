@@ -5,7 +5,7 @@ C_Map = setmetatable({}, { __index = C_Map })
 local J, Journey, Pad = ns.UI.Journal, ns.Journey, ns.UI.Pad
 local home, away = 1431, 1413
 local normalPin, selectedPin = "UI-QuestPoi-QuestNumber", "UI-QuestPoi-QuestNumber-SuperTracked"
-local mapIcons = "Interface\\AddOns\\social_diary\\Art\\Journal\\map-icons.tga"
+local mapIcons = "Interface\\AddOns\\AdventurersDiary\\Art\\Journal\\map-icons.tga"
 mock.loadedTextures[mapIcons] = true
 C_Texture = { GetAtlasInfo = function(name)
     if name == normalPin or name == selectedPin then return { width = 32, height = 32 } end

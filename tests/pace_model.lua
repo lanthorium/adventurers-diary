@@ -12,11 +12,11 @@ local Section, Check, Eq = T.Section, T.Check, T.Eq
 local dir = debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or "tests"
 local root = dir .. "/.."
 local ns = {}
-local Model = assert(loadfile(root .. "/Core/Pace/Model.lua"))("SocialDiaryTest", ns)
+local Model = assert(loadfile(root .. "/Core/Pace/Model.lua"))("AdventurersDiaryTest", ns)
 Eq(ns.PaceModel, Model, "the model registers as ns.PaceModel")
 ns.RouteData = {}
-assert(loadfile(dir .. "/pace/RagefireChasm.lua"))("SocialDiaryTest", ns)
-assert(loadfile(dir .. "/pace/ZulFarrak.lua"))("SocialDiaryTest", ns)
+assert(loadfile(dir .. "/pace/RagefireChasm.lua"))("AdventurersDiaryTest", ns)
+assert(loadfile(dir .. "/pace/ZulFarrak.lua"))("AdventurersDiaryTest", ns)
 local sets = assert(loadfile(dir .. "/pace/vectors.lua"))()
 
 local function Close(a, b, tol) return math.abs(a - b) <= tol * math.max(1, math.abs(a), math.abs(b)) end

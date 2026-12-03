@@ -237,8 +237,8 @@ T.Section("Find a memory can browse, search and reopen exact personal marks")
 do
     local currentTime = mock.now
     mock.now, mock.mapID, mock.subZone = later + 120, MULGORE, "Bloodhoof Bridge"
-    SlashCmdList.SOCIALDIARY("mark")
-    SlashCmdList.SOCIALDIARY("mark")
+    SlashCmdList.ADVENTURERSDIARY("mark")
+    SlashCmdList.ADVENTURERSDIARY("mark")
     local marked = Memories.EncounterNotes(me, mock.now, mock.now + 1)
     Check(marked[1] and marked[2], "two quick marks can share a time and place")
     Check(Memories.SetEncounterNote(me, marked[2], "Wildflowers grew by the river."), "caption only the second mark")

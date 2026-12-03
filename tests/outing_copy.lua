@@ -50,7 +50,7 @@ local action = CopyAction()
 Check(action, "the History management view offers the copy action")
 action()
 local popup = mock.popups[#mock.popups]
-Eq(popup.which, "SOCIAL_DIARY_COPY_OUTING", "select the account in one native text field")
+Eq(popup.which, "ADVENTURERS_DIARY_COPY_OUTING", "select the account in one native text field")
 Check(popup.EditBox.multiline and popup.EditBox.selected, "the multiline account is selected")
 Check(popup.EditBox.text:find("Red Rocks", 1, true), "the copied text includes the displayed account")
 Check(popup.EditBox.text:find("The trail looked like |Q|.", 1, true), "literal author text stays readable")

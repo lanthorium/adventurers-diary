@@ -9,7 +9,7 @@ local source = assert(io.open(root .. "/Dev/Replay/Examples/QuestOuting.sdr", "r
 local example = source:read("*a"):gsub("\r\n", "\n")
 source:close()
 local private = example:gsub("|Thorn%%20Hill|", "|Private%%20landmark|", 1)
-local rows = { "SocialDiaryRecorderTrace = {" }
+local rows = { "AdventurersDiaryRecorderTrace = {" }
 for row in (example .. "\n" .. private):gmatch("[^\n]+") do
     rows[#rows + 1] = ('[%d] = "%s",'):format(#rows, row)
 end

@@ -27,7 +27,7 @@ end
 --------------------------------------------------------------------------
 Section("the button at login")
 
-local button = _G.SocialDiaryMinimapButton
+local button = _G.AdventurersDiaryMinimapButton
 Check(button, "no button under its global name")
 Eq(button.parent, _G.Minimap, "the button is not the minimap's child")
 Check(button:IsShown(), "the button is not on by default")
@@ -35,7 +35,7 @@ Eq(ns.Setting("minimapButton"), true, "the setting is not on by default")
 Eq(ns.Setting("minimapAngle"), 225, "the default angle")
 Check(not ns.IsAccountSetting("minimapButton") and not ns.IsAccountSetting("minimapAngle"),
     "the button's settings are not per character")
-Eq(_G.SocialDiaryCharDB.settings.minimapAngle, 225, "the angle is not in the character's file")
+Eq(_G.AdventurersDiaryCharDB.settings.minimapAngle, 225, "the angle is not in the character's file")
 
 local x, y = Anchor(button)
 local d = REACH * math.sqrt(0.5)
@@ -105,7 +105,7 @@ Mouse(300)
 button.scripts.OnDragStop(button)
 Eq(button.scripts.OnUpdate, nil, "the drag still follows the mouse after it ended")
 Near(ns.Setting("minimapAngle"), 300, "the angle saved at the drag's end")
-Near(_G.SocialDiaryCharDB.settings.minimapAngle, 300, "the angle in the character's file")
+Near(_G.AdventurersDiaryCharDB.settings.minimapAngle, 300, "the angle in the character's file")
 x, y = Anchor(button)
 Near(x, REACH * math.cos(math.rad(300)), "where the drag left it, across")
 Near(y, REACH * math.sin(math.rad(300)), "where the drag left it, up")
@@ -139,7 +139,7 @@ Check(not button:IsShown(), "the switch did not hide the button at once")
 P.minimapButton:Click()
 Eq(ns.Setting("minimapButton"), true, "the switch did not save it back on")
 Check(button:IsShown(), "the switch did not show the button at once")
-Eq(_G.SocialDiaryCharDB.settings.minimapButton, true, "the switch is not in the character's file")
+Eq(_G.AdventurersDiaryCharDB.settings.minimapButton, true, "the switch is not in the character's file")
 
 --------------------------------------------------------------------------
 Section("what the clicks do")
@@ -171,13 +171,13 @@ Section("turned off: no button until it is wanted, and it survives the login")
 mock.Reset()
 local ns2 = T.Load()
 mock.SetUnit("player", T.F.SELF)
-_G.SocialDiaryCharDB = { schema = 2, settings = { minimapButton = false, minimapAngle = 123 } }
+_G.AdventurersDiaryCharDB = { schema = 2, settings = { minimapButton = false, minimapAngle = 123 } }
 mock.fire("ADDON_LOADED", ns2.addonName)
 mock.fire("PLAYER_LOGIN")
-Eq(_G.SocialDiaryMinimapButton, nil, "a button was made for a character who turned it off")
+Eq(_G.AdventurersDiaryMinimapButton, nil, "a button was made for a character who turned it off")
 ns2.SetSetting("minimapButton", true)
 ns2.UI.MinimapButton.Refresh()
-button = _G.SocialDiaryMinimapButton
+button = _G.AdventurersDiaryMinimapButton
 Check(button and button:IsShown(), "turning it back on made no button")
 x = Anchor(button)
 Near(x, REACH * math.cos(math.rad(123)), "the saved angle was not kept")
@@ -188,19 +188,19 @@ Section("saved data from before the button")
 mock.Reset()
 local ns3 = T.Load()
 mock.SetUnit("player", T.F.SELF)
-_G.SocialDiaryCharDB = {
+_G.AdventurersDiaryCharDB = {
     schema = 2,
     settings = { tooltips = false, bufferDays = 12, flatSheets = true },
     data = { schema = 5, characters = { ["Player-1-2"] = { first = "Bram" } } },
 }
 mock.fire("ADDON_LOADED", ns3.addonName)
 -- Before the login, whose housekeeping prunes a stranger with no history.
-Eq(_G.SocialDiaryCharDB.data.graph.entities.characters["Player-1-2"].first, "Bram", "the diary did not survive")
+Eq(_G.AdventurersDiaryCharDB.data.graph.entities.characters["Player-1-2"].first, "Bram", "the diary did not survive")
 mock.fire("PLAYER_LOGIN")
-Eq(_G.SocialDiaryCharDB.schema, 2, "the new settings should not need a new schema")
-Eq(_G.SocialDiaryCharDB.settings.tooltips, false, "an old setting was overwritten")
-Eq(_G.SocialDiaryCharDB.settings.bufferDays, 12, "an old setting was overwritten")
-Eq(_G.SocialDiaryCharDB.settings.flatSheets, true, "an old setting was overwritten")
+Eq(_G.AdventurersDiaryCharDB.schema, 2, "the new settings should not need a new schema")
+Eq(_G.AdventurersDiaryCharDB.settings.tooltips, false, "an old setting was overwritten")
+Eq(_G.AdventurersDiaryCharDB.settings.bufferDays, 12, "an old setting was overwritten")
+Eq(_G.AdventurersDiaryCharDB.settings.flatSheets, true, "an old setting was overwritten")
 Eq(ns3.Setting("minimapButton"), true, "an old file's button is not on by default")
 Eq(ns3.Setting("minimapAngle"), 225, "an old file has no angle")
-Check(_G.SocialDiaryMinimapButton:IsShown(), "an old file's character has no button")
+Check(_G.AdventurersDiaryMinimapButton:IsShown(), "an old file's character has no button")

@@ -26,7 +26,7 @@ local function Run(env)
     _G.CreateFontFamily, _G.GetLocale = env.family, env.locale
     local chunk = assert(loadfile("UI/Style/Tokens.lua"))
     local ns = { Locale = env.reads and { id = env.reads } }
-    chunk("social_diary", ns)
+    chunk("AdventurersDiary", ns)
     for key, value in pairs(saved) do _G[key] = value end
     return ns.Style
 end
@@ -47,15 +47,15 @@ local function English() return "enUS" end
 Section("no CreateFontFamily: the plain fonts")
 
 local plain = Run({ locale = English })
-Eq(plain.FONT.body.name, "SocialDiaryFontBody", "the plain font's name")
+Eq(plain.FONT.body.name, "AdventurersDiaryFontBody", "the plain font's name")
 Eq(plain.FONT.body.file, FRIZ, "the plain font's file")
 Eq(plain.FONT.body.size, 13, "the plain font's size")
 Eq(plain.FONT.body.flags, "", "the plain font's flags")
 Check(plain.FONT.body.members == nil, "a plain font with members")
-Eq(plain.FONT.reading.file, "Interface\\AddOns\\social_diary\\Fonts\\Alegreya-Medium.ttf",
+Eq(plain.FONT.reading.file, "Interface\\AddOns\\AdventurersDiary\\Fonts\\Alegreya-Medium.ttf",
     "prose uses the upright diary face")
 Eq(plain.FONT.reading.size, 16, "ordinary prose has a readable base size")
-Eq(plain.FONT.readingTitle.file, "Interface\\AddOns\\social_diary\\Fonts\\Alegreya-MediumItalic.ttf",
+Eq(plain.FONT.readingTitle.file, "Interface\\AddOns\\AdventurersDiary\\Fonts\\Alegreya-MediumItalic.ttf",
     "chapter headings use the diary face's italic")
 Eq(plain.FONT.readingName.file, plain.FONT.readingTitle.file, "the author's name uses the same italic")
 
@@ -188,15 +188,15 @@ for _, locale in ipairs({ "koKR", "zhCN", "zhTW", "ruRU" }) do
     end
 end
 local reading = Run({ family = RealFamily, locale = English, reads = "deDE" })
-Eq(reading.NEUTON_ITALIC, "Interface\\AddOns\\social_diary\\Fonts\\Neuton-Italic.ttf", "reading German keeps our hand")
+Eq(reading.NEUTON_ITALIC, "Interface\\AddOns\\AdventurersDiary\\Fonts\\Neuton-Italic.ttf", "reading German keeps our hand")
 Check(reading.FONT.body.members ~= nil, "reading German keeps the families")
 -- Every Latin client, with or without families, keeps our own files.
 for _, locale in ipairs({ "enUS", "deDE", "frFR", "esMX", "ptBR", "itIT" }) do
     local style = Run({ locale = function() return locale end })
     Eq(style.FRIZ, FRIZ, "Friz on a " .. locale .. " client")
     Eq(style.MORPHEUS, MORPHEUS, "Morpheus on a " .. locale .. " client")
-    Eq(style.NEUTON_ITALIC, "Interface\\AddOns\\social_diary\\Fonts\\Neuton-Italic.ttf", "the hand on a " .. locale .. " client")
-    Eq(style.GOODMOUNTAIN, "Interface\\AddOns\\social_diary\\Fonts\\Goodmountain.otf", "Goodmountain on a " .. locale .. " client")
+    Eq(style.NEUTON_ITALIC, "Interface\\AddOns\\AdventurersDiary\\Fonts\\Neuton-Italic.ttf", "the hand on a " .. locale .. " client")
+    Eq(style.GOODMOUNTAIN, "Interface\\AddOns\\AdventurersDiary\\Fonts\\Goodmountain.otf", "Goodmountain on a " .. locale .. " client")
 end
 local failing = Run({ family = function() error("no") end, locale = English })
 Eq(failing.FONT.note.file, FRIZ, "a family that errors leaves no plain font")

@@ -94,22 +94,22 @@ UIParent:SetSize(1280, 720)
 local screenshots = 0
 function Screenshot() screenshots = screenshots + 1 end
 local entry = ns.Diary.Get(stranger.guid)
-SlashCmdList.SOCIALDIARY("portraits")
+SlashCmdList.ADVENTURERSDIARY("portraits")
 mock.RunTimers()
 Eq(screenshots, 1, "the command captures a contact sheet of the ready portraits")
 Eq(entry.portraitKey, nil, "the entry has no archive reference until the screenshot succeeds")
 mock.fire("SCREENSHOT_FAILED")
 Eq(entry.portraitKey, nil, "a failed screenshot does not assign an archive reference")
-SlashCmdList.SOCIALDIARY("portraits")
+SlashCmdList.ADVENTURERSDIARY("portraits")
 mock.RunTimers()
 mock.fire("SCREENSHOT_SUCCEEDED")
 local key = entry.portraitKey
 Check(type(key) == "string" and #key == 16, "a successful screenshot assigns the entry an opaque portrait key")
-SlashCmdList.SOCIALDIARY("portraits")
+SlashCmdList.ADVENTURERSDIARY("portraits")
 mock.RunTimers()
 mock.fire("SCREENSHOT_SUCCEEDED")
 Eq(entry.portraitKey, key, "retrying an unimported photo keeps the original key")
-local imported = "Interface\\AddOns\\social_diary\\Portraits\\" .. key .. ".tga"
+local imported = "Interface\\AddOns\\AdventurersDiary\\Portraits\\" .. key .. ".tga"
 mock.loadedTextures[imported] = true
 header = Open(stranger)
 Eq(header.face:GetTexture(), imported, "the archived portrait is preferred to the session snapshot")
@@ -145,7 +145,7 @@ Eq(header.icon:IsShown(), true, "the open page gets the stock portrait on evicti
 
 T.Section("one export covers more than one sheet of saved companions")
 local before = screenshots
-SlashCmdList.SOCIALDIARY("portraits")
+SlashCmdList.ADVENTURERSDIARY("portraits")
 for sheet = 1, 4 do
     mock.RunTimers()
     Eq(screenshots, before + sheet, "each group of 32 portraits gets a screenshot")

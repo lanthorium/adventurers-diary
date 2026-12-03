@@ -33,7 +33,7 @@ end
 
 Section("a version 10 diary starts a published book without republishing old prose")
 local oldNotes = { [1] = { text = "My own words", about = {} } }
-SocialDiaryCharDB.data = { schema = 10, notes = oldNotes, journalOutings = { [owner] = {} },
+AdventurersDiaryCharDB.data = { schema = 10, notes = oldNotes, journalOutings = { [owner] = {} },
     characters = {}, sightings = {} }
 ns.InitDB()
 Eq(ns.db.schema, 18, "the manuscript owner has a versioned layout")
@@ -133,7 +133,7 @@ Eq(active.parts[2], append, "the live tail enters the approved edition once")
 Eq(Book.Accept(proposal), false, "approval cannot be replayed")
 
 ns.SaveDB()
-SocialDiaryDB, SocialDiaryCharDB = Clone(SocialDiaryDB), Clone(SocialDiaryCharDB)
+AdventurersDiaryDB, AdventurersDiaryCharDB = Clone(AdventurersDiaryDB), Clone(AdventurersDiaryCharDB)
 mock.now = start + 100
 ns.InitDB()
 Eq(Book.StartedAt(), start, "the original activation survives reload")
@@ -222,7 +222,7 @@ Check(Book.Accept(assert(Book.Preview(owner, independentKey, laterFirst, true)))
     "another chapter can be published for the first time after a whole-book rewrite")
 Check(Book.CanUndoBatch(owner), "independent first publication leaves the previous rewrite available")
 ns.SaveDB()
-SocialDiaryDB, SocialDiaryCharDB = Clone(SocialDiaryDB), Clone(SocialDiaryCharDB)
+AdventurersDiaryDB, AdventurersDiaryCharDB = Clone(AdventurersDiaryDB), Clone(AdventurersDiaryCharDB)
 ns.InitDB()
 Check(Book.CanUndoBatch(owner), "the prior set remains available after a save and load")
 Eq(Book.UndoBatch(owner, function(source, edition) if source ~= later then return edition end end), false,
@@ -269,7 +269,7 @@ Check(Book.SubjectWrite(owner, subjectKey, subject), "publish the subject explic
 Eq(Book.Get(owner, subjectKey), nil, "subject manuscripts are not part of dated enumeration")
 Check(Book.Write(owner, scope, Edition("A day", sourced, quiet)), "publish a dated view of the same source")
 ns.SaveDB()
-SocialDiaryDB, SocialDiaryCharDB = Clone(SocialDiaryDB), Clone(SocialDiaryCharDB)
+AdventurersDiaryDB, AdventurersDiaryCharDB = Clone(AdventurersDiaryDB), Clone(AdventurersDiaryCharDB)
 ns.InitDB()
 route = ns.Journey.For(owner)
 quest = ns.History.Resolve(owner, ref).record

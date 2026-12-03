@@ -22,7 +22,7 @@ local DungeonPage = ns.UI.DungeonPage
 -- `line` px, `gap` px more between the paragraphs; the link's middle `link`
 -- px under the last line, `foot` px of paper under that. It lies `level`
 -- over the spread: over everything on the map, the pencil's slip too.
-local NOTE = { name = "SocialDiaryDungeonTutorial", w = 380, margin = 30, title = 36, body = 68, line = 18, gap = 10,
+local NOTE = { name = "AdventurersDiaryDungeonTutorial", w = 380, margin = 30, title = 36, body = 68, line = 18, gap = 10,
     link = 34, foot = 24, level = 100 }
 -- Folded once across the middle and hardly crumpled, its corners curling a
 -- little: the note sheet's (UI/Paper/NoteSheet.lua).

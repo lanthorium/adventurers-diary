@@ -49,7 +49,7 @@ Eq(#buttons, 1, "no menu entry was added")
 Check(buttons[1].text:find("remember"), "wrong menu entry: " .. buttons[1].text)
 buttons[1].Click()
 Eq(ns.Diary.IsDiary(GUID), false, "the menu entry added them before Done")
-_G.SocialDiaryEntryFrame.form.done:Click()
+_G.AdventurersDiaryEntryFrame.form.done:Click()
 Eq(ns.Diary.IsDiary(GUID), true, "Done after the menu entry did not add anybody")
 
 -- Already in the diary, the entry opens them instead of adding again.
@@ -141,7 +141,7 @@ Eq(#ns.Candidates(), 2, "a week-old interaction is still being offered")
 Section("the picker and the entry dialog")
 
 ns.UI.ShowPicker()
-local pickerFrame = _G.SocialDiaryPickerFrame
+local pickerFrame = _G.AdventurersDiaryPickerFrame
 Check(pickerFrame:IsShown(), "picker did not open")
 Eq(pickerFrame.rows[1].name:GetText():find("Bram Redfen") ~= nil, true,
     "the target is not the first row")
@@ -155,7 +155,7 @@ Check(not pickerFrame:IsShown(), "the picker stayed open after a pick")
 
 -- The page opens as a loose sheet, the note ready to write in (the quick
 -- add), and says they are not in the diary yet.
-local dialogFrame = _G.SocialDiaryEntryFrame
+local dialogFrame = _G.AdventurersDiaryEntryFrame
 local form = dialogFrame.form
 Check(dialogFrame:IsShown(), "the entry sheet did not open")
 Eq(dialogFrame.name:GetText(), "BRAM REDFEN", "wrong name on the sheet")
@@ -277,11 +277,11 @@ local notesBefore = ns.Notes.Count()
 
 -- Nobody targeted: a new note about nobody yet, the cursor in it.
 mock.SetUnit("target", nil)
-SocialDiary_Remember()
-local host = _G.SocialDiaryNoteFrame
+AdventurersDiary_Remember()
+local host = _G.AdventurersDiaryNoteFrame
 local N = host and host.note
 Check(host and host:IsShown() and N:IsShown(), "the keybind with no target did not open a note")
-Check(not (_G.SocialDiaryPickerFrame and _G.SocialDiaryPickerFrame:IsShown()), "the keybind still opened the picker")
+Check(not (_G.AdventurersDiaryPickerFrame and _G.AdventurersDiaryPickerFrame:IsShown()), "the keybind still opened the picker")
 Eq(N.title:GetText(), "A new note", "wrong title on the keybind's note")
 Eq(N.guid, nil, "the note was opened on somebody")
 Check(N.box:HasFocus(), "the note did not take the cursor")
@@ -297,10 +297,10 @@ N.picker:Close()
 -- A target already in the diary is linked on it, with a cross; twice is once.
 N.box:ClearFocus()
 mock.SetUnit("target", F.GARRICK)
-SocialDiary_Remember()
+AdventurersDiary_Remember()
 mock.SetUnit("target", F.FRIEND)
-SocialDiary_Remember()
-SocialDiary_Remember()
+AdventurersDiary_Remember()
+AdventurersDiary_Remember()
 Eq(#N.others, 2, "the keybind did not link each target once")
 Eq(N.others[1], F.GARRICK.guid, "the first target is not linked first")
 Check(N.portraits[1]:IsShown() and N.portraits[1].cross:IsShown(), "a linked target has no cross to unlink them")
@@ -309,17 +309,17 @@ Eq(N.box:GetText(), "Ran the Deadmines, wiped twice on Cookie.", "linking lost t
 -- Escape puts it away with the draft kept; the keybind brings it back.
 host:Hide()
 mock.SetUnit("target", nil)
-SocialDiary_Remember()
+AdventurersDiary_Remember()
 Check(host:IsShown(), "the keybind did not bring the note back")
 Eq(#N.others, 2, "putting it away lost who was linked")
 Eq(N.box:GetText(), "Ran the Deadmines, wiped twice on Cookie.", "putting it away lost the text")
 
 -- With nobody targeted and the note open, the keybind puts it away.
-SocialDiary_Remember()
+AdventurersDiary_Remember()
 Check(not host:IsShown(), "the keybind did not put the open note away")
 
 -- Saved: one note about both.
-SocialDiary_Remember()
+AdventurersDiary_Remember()
 N.save:Click()
 Check(not host:IsShown(), "Save did not put the note away")
 Eq(ns.Notes.Count(), notesBefore + 1, "the note was not saved")
@@ -327,18 +327,18 @@ Eq(#ns.Notes.For(F.GARRICK.guid), 1, "the note is not about the first target")
 Eq(#ns.Notes.For(F.FRIEND.guid), 1, "the note is not about the second target")
 
 -- The next one starts blank; Cancel throws a draft away.
-SocialDiary_Remember()
+AdventurersDiary_Remember()
 Eq(N.box:GetText(), "", "a saved note's text came back")
 Eq(#N.others, 0, "a saved note's people came back")
 N.box:SetText("never mind")
 N.cancel:Click()
-SocialDiary_Remember()
+AdventurersDiary_Remember()
 Eq(N.box:GetText(), "", "a cancelled draft came back")
 N.cancel:Click()
 
 -- A target not in the diary yet still gets the page to add them on.
 mock.SetUnit("target", F.PUG)
-SocialDiary_Remember()
+AdventurersDiary_Remember()
 Check(not host:IsShown(), "a new target opened the note")
-Check(_G.SocialDiaryEntryFrame:IsShown(), "a new target did not open the page to add them")
-Eq(_G.SocialDiaryEntryFrame.form.guid, F.PUG.guid, "the add page is on somebody else")
+Check(_G.AdventurersDiaryEntryFrame:IsShown(), "a new target did not open the page to add them")
+Eq(_G.AdventurersDiaryEntryFrame.form.guid, F.PUG.guid, "the add page is on somebody else")

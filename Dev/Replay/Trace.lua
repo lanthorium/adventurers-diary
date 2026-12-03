@@ -28,8 +28,9 @@ local function rows(input)
     for line in (input .. "\n"):gmatch("(.-)\r?\n") do
         local body = line:match("^%s*(.-)%s*$")
         if body ~= "" and not body:match("^%-%-") then
+            local variable = body:match("^(%w+)%s*=%s*{%s*$")
             if #out == 0 and not wrapped
-                and body:match("^SocialDiaryRecorderTrace%s*=%s*{%s*$") then
+                and (variable == "AdventurersDiaryRecorderTrace" or variable == "SocialDiaryRecorderTrace") then
                 wrapped = true
             elseif wrapped then
                 assert(not closed, "unexpected content after recorder SavedVariables")

@@ -18,9 +18,9 @@ local Page = ns.UI.DungeonPage
 mock.missingFiles["Interface\\LFGFrame\\LFGIcon-HallofThanes"] = true
 mock.missingFiles["Interface\\LFGFrame\\LFGIcon-TestVault"] = true
 mock.now = 1795000000
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local G = ns.TestData.GUID
-local panel = _G.SocialDiaryJournalFrame
+local panel = _G.AdventurersDiaryJournalFrame
 local p = panel.profile
 local TL = p.timeline
 
@@ -548,7 +548,7 @@ Eq(Open(), WC.id, "the Wailing Caverns card did not open")
 local wcFloor = view.floors[view.floorIndex]
 Check(wcFloor.custom, "Wailing Caverns is not on its drawn map")
 Eq(printer.pieces, 24, "Wailing Caverns' tiles")
-Check(printer.tiles[1].recorded.calls.SetTexture[1]:find("social_diary\\Vendor\\DungeonCrawlerForever\\Art\\43_", 1, true),
+Check(printer.tiles[1].recorded.calls.SetTexture[1]:find("AdventurersDiary\\Vendor\\DungeonCrawlerForever\\Art\\43_", 1, true),
     "a drawn tile is not ours")
 Check(Clear(view))
 Whole(view, wcFloor, "Wailing Caverns")
@@ -1531,7 +1531,7 @@ Check(boss, "a boss in our recorded run offers an explicit pin action")
 local bossName = boss.tip[1][1]
 boss:Click("LeftButton")
 local pinNote = mock.popups[#mock.popups]
-Check(pinNote and pinNote.which == "SOCIAL_DIARY_JOURNEY_NOTE", "the boss action opens the diary note editor")
+Check(pinNote and pinNote.which == "ADVENTURERS_DIARY_JOURNEY_NOTE", "the boss action opens the diary note editor")
 pinNote.EditBox:SetText("The group waited here before we went on.")
 Check(mock.AnswerPopup("accept"), "save the authored note")
 local pinned = Pin("Edit pinned note")
@@ -1548,5 +1548,5 @@ Check(not Pin("Edit pinned note"), "deletion removes the pin")
 Page.Close(true)
 StaticPopup_Show = popup
 
-SlashCmdList.SOCIALDIARY("testdata remove")
+SlashCmdList.ADVENTURERSDIARY("testdata remove")
 ns.UI.CloseJournal()

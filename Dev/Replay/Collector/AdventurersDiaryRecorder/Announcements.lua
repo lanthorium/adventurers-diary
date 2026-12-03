@@ -118,7 +118,7 @@ local function Start()
         Print("The client clock is unavailable. Announcement capture could not start.")
         return
     end
-    local captures = SocialDiaryRecorderAnnouncements
+    local captures = AdventurersDiaryRecorderAnnouncements
     if captures ~= nil and type(captures) ~= "table" then
         Print("The saved announcement captures could not be read. Copy the saved file before clearing them.")
         return
@@ -131,7 +131,7 @@ local function Start()
     }
     captures[#captures + 1] = capture
     if #captures > MAX_CAPTURES then table.remove(captures, 1) end
-    SocialDiaryRecorderAnnouncements = captures
+    AdventurersDiaryRecorderAnnouncements = captures
     local session = { capture = capture, started = started, bytes = 0 }
     active = session
     for _, event in ipairs(EVENTS) do
@@ -148,7 +148,7 @@ local function Start()
 end
 
 local function Copy(index)
-    local captures = SocialDiaryRecorderAnnouncements
+    local captures = AdventurersDiaryRecorderAnnouncements
     local capture = type(captures) == "table" and captures[#captures - index + 1]
     if not capture then Print("There is no announcement capture at that index."); return end
     local header = {
@@ -169,12 +169,12 @@ function recorder.AnnouncementCommand(command)
     elseif command == "stop" then
         if active then Finish("stopped", true) else Print("No announcement capture is running.") end
     elseif command == "status" then
-        local captures = SocialDiaryRecorderAnnouncements
+        local captures = AdventurersDiaryRecorderAnnouncements
         Print(("%s. %d announcement captures kept. Use /sdrecord announcements start or copy."):format(
             active and "Announcement capture is running" or "Announcement capture is idle", type(captures) == "table" and #captures or 0))
     elseif command == "clear" then
         if active then Print("Stop announcement capture before clearing it."); return end
-        SocialDiaryRecorderAnnouncements = nil
+        AdventurersDiaryRecorderAnnouncements = nil
         Print("Announcement captures cleared.")
     else
         local index = command == "copy" and 1 or tonumber(command:match("^copy%s+(%d+)$"))

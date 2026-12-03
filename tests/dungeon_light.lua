@@ -91,9 +91,9 @@ Check(SHEEN.bottom * (1 - SHEEN.right) >= 0.86, "the sheen darker than the folds
 --------------------------------------------------------------------------
 -- The test data's run out on the table.
 mock.now = 1795000000
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local G = ns.TestData.GUID
-local panel = _G.SocialDiaryJournalFrame
+local panel = _G.AdventurersDiaryJournalFrame
 panel.GetCenter = function() return 682.5, 384 end
 UIParent.width, UIParent.height = 1365, 768
 local RFK
@@ -186,5 +186,5 @@ Check(Paint(mark.shadows[1]).a < lyingAlpha[1], "picked up, the bookmark's shado
 mark.scripts.OnLeave(mark)
 Page.Close(true)
 
-SlashCmdList.SOCIALDIARY("testdata remove")
+SlashCmdList.ADVENTURERSDIARY("testdata remove")
 ns.UI.CloseJournal()

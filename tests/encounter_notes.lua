@@ -260,7 +260,7 @@ T.Section("a quick mark captures the current moment without opening an editor")
 mock.now = start + 720
 mock.mapID = where.mapID
 local lastPopup = #mock.popups
-SlashCmdList.SOCIALDIARY("mark")
+SlashCmdList.ADVENTURERSDIARY("mark")
 local marks = Memories.EncounterNotes(me, mock.now, mock.now + 1)
 Eq(#marks, 1, "the slash action records one new marker")
 local mark = marks[1]
@@ -288,14 +288,14 @@ Check(saved and saved.marker and saved.note == "We turned back at the bridge.", 
 Check(Copy():find("We turned back at the bridge.", 1, true), "Copy includes the marker's authored note")
 
 mock.now = mock.now + 8
-SocialDiary_MarkMoment()
+AdventurersDiary_MarkMoment()
 local nextMark = Memories.EncounterNotes(me, mock.now, mock.now + 1)[1]
 Check(nextMark and nextMark.ref ~= mark.ref, "the key binding creates another independently editable marker")
 Check(Memories.GetEncounterNote(me, mark.ref) == saved, "another mark does not replace the earlier note")
 ns.SetSetting("keepRoute", false)
 mock.now = mock.now + 8
 local lastSitting = route.sittings[#route.sittings]
-SlashCmdList.SOCIALDIARY("mark")
+SlashCmdList.ADVENTURERSDIARY("mark")
 local pausedMark = Memories.EncounterNotes(me, mock.now, mock.now + 1)[1]
 Check(pausedMark and pausedMark.marker, "the slash action records a deliberate mark while the route is off")
 Eq(route.sittings[#route.sittings], lastSitting, "the explicit mark does not extend route recording")
@@ -310,7 +310,7 @@ Check(mock.AnswerPopup("alt") and mock.AnswerPopup("accept"), "the marker and it
 Eq(Memories.GetEncounterNote(me, mark.ref), nil, "removal deletes the selected marker")
 Check(Memories.GetEncounterNote(me, nextMark.ref) ~= nil, "removal leaves the other marker")
 stalePopup.EditBox:SetText("Old popup should not restore this.")
-StaticPopupDialogs.SOCIAL_DIARY_JOURNEY_NOTE.OnAccept(stalePopup, stalePopup.data)
+StaticPopupDialogs.ADVENTURERS_DIARY_JOURNEY_NOTE.OnAccept(stalePopup, stalePopup.data)
 Eq(Memories.GetEncounterNote(me, mark.ref), nil, "an old editor cannot restore a removed marker")
 
 T.Section("a first mark without a route or a map opens a dated diary entry")
@@ -318,7 +318,7 @@ ns.SetSetting("keepRoute", false)
 ns.history.journey[me] = nil
 mock.now = start + 86400
 mock.mapID = nil
-SlashCmdList.SOCIALDIARY("mark")
+SlashCmdList.ADVENTURERSDIARY("mark")
 local first = Memories.EncounterNotes(me, mock.now, mock.now + 1)[1]
 Check(first and first.marker, "a mark is available before any route exists")
 Eq(ns.Journey.Mine(), nil, "the explicit mark does not create a route")

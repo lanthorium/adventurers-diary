@@ -31,7 +31,7 @@ local function OnPage(corners, what)
     end
 end
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local evening
 for _, s in ipairs(Matches.Sessions(ns.ownGUID)) do
     if Matches.HasOverview(s) then evening = s end

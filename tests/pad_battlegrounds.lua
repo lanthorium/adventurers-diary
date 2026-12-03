@@ -19,7 +19,7 @@ local Look = Pad.Look
 local YourDiary = ns.UI.YourDiary
 local Matches = ns.Matches
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")

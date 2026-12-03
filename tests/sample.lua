@@ -63,7 +63,7 @@ ns.Sessions.Close(ns.Sessions.Current(), mock.now)
 Check(ns.Diary.IsDiary(F.STRANGER.guid), "the real person was not added")
 Eq(Sample.Present(), false, "Thex is there before the tour")
 
-local beforeAccount, beforeChar = Copy(SocialDiaryDB), Copy(SocialDiaryCharDB)
+local beforeAccount, beforeChar = Copy(AdventurersDiaryDB), Copy(AdventurersDiaryCharDB)
 local stranger = Copy(ns.db.characters[F.STRANGER.guid])
 
 --------------------------------------------------------------------------
@@ -144,14 +144,14 @@ Eq(table.concat(inside, ","), "rare,row", "inside the session")
 --------------------------------------------------------------------------
 Section("Write twice is the same as once")
 
-local first = Copy(SocialDiaryCharDB)
+local first = Copy(AdventurersDiaryCharDB)
 local nextId = ns.db.meta.nextSessionId
 said = Said(function() Sample.Write(mock.now) end)
 Eq(#said, 0, "the second Write said something")
 Eq(#ns.Sessions.For(GUID), 1, "a second Write left two sessions")
 Eq(#ns.Interactions.For(GUID), 2, "a second Write left more rows")
 Eq(ns.db.meta.nextSessionId, nextId, "a second Write moved the session counter")
-Eq(Diff(first, Copy(SocialDiaryCharDB)), nil, "a second Write changed the saved data")
+Eq(Diff(first, Copy(AdventurersDiaryCharDB)), nil, "a second Write changed the saved data")
 
 --------------------------------------------------------------------------
 Section("Remove: everything back as it was")
@@ -164,8 +164,8 @@ Eq(ns.db.characters[GUID], nil, "his record stayed")
 Eq(ns.db.interactions[GUID], nil, "his rows stayed")
 for _, session in pairs(ns.db.sessions) do Check(not session.sample, "a sample session stayed") end
 Eq(#ns.People.Query({ search = "theximus" }), 0, "still on the People list")
-Eq(Diff(beforeChar, Copy(SocialDiaryCharDB)), nil, "the character file changed")
-Eq(Diff(beforeAccount, Copy(SocialDiaryDB)), nil, "the account file changed")
+Eq(Diff(beforeChar, Copy(AdventurersDiaryCharDB)), nil, "the character file changed")
+Eq(Diff(beforeAccount, Copy(AdventurersDiaryDB)), nil, "the account file changed")
 Eq(Diff(stranger, ns.db.characters[F.STRANGER.guid]), nil, "the real person's record changed")
 Eq(Sample.Remove(), false, "a second Remove found him")
 
@@ -185,14 +185,14 @@ Section("a login clears a leftover Thex")
 Sample.Write(mock.now)
 Check(Sample.Present(), "the leftover was not written")
 -- As saved at a /reload mid-tour, then loaded again.
-local savedAccount, savedChar = Copy(SocialDiaryDB), Copy(SocialDiaryCharDB)
+local savedAccount, savedChar = Copy(AdventurersDiaryDB), Copy(AdventurersDiaryCharDB)
 mock.Reset()
-_G.SocialDiaryDB, _G.SocialDiaryCharDB = savedAccount, savedChar
+_G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = savedAccount, savedChar
 ns = T.Load()
 mock.SetUnit("player", F.SELF)
 said = Said(function() mock.fire("ADDON_LOADED", ns.addonName) end)
 Eq(ns.Sample.Present(), false, "the leftover survived the load")
-Eq(SocialDiaryCharDB.data.graph.relationships.diary[GUID], nil, "the leftover entry stayed saved")
+Eq(AdventurersDiaryCharDB.data.graph.relationships.diary[GUID], nil, "the leftover entry stayed saved")
 Eq(#said, 0, "the cleanup said something")
 mock.fire("PLAYER_LOGIN")
 Check(ns.Diary.IsDiary(F.STRANGER.guid), "the real person went with him")
@@ -202,7 +202,7 @@ Eq(#ns.People.Query({ search = "theximus" }), 0, "on the People list after login
 Section("account schema 2: introSeen from frontRead")
 
 local Migrate, Steps = ns._test.Migrate, ns._test.AccountSteps
-Eq(SocialDiaryDB.schema, 2, "the account file's version")
+Eq(AdventurersDiaryDB.schema, 2, "the account file's version")
 Eq(ns.IsAccountSetting("introSeen"), true, "introSeen is per character")
 Eq(ns.SettingDefault("introSeen"), false, "introSeen's default")
 
@@ -228,23 +228,23 @@ Eq(bare.settings, nil, "a file without settings got some")
 -- or not, and its old keys as they were.
 for _, case in ipairs({ { true, true }, { false, false }, { nil, false } }) do
     mock.Reset()
-    _G.SocialDiaryDB = { schema = 1, settings = { frontRead = case[1], introDone = true }, own = {} }
-    _G.SocialDiaryCharDB = nil
+    _G.AdventurersDiaryDB = { schema = 1, settings = { frontRead = case[1], introDone = true }, own = {} }
+    _G.AdventurersDiaryCharDB = nil
     ns = T.Load()
     mock.SetUnit("player", F.SELF)
     mock.fire("ADDON_LOADED", ns.addonName)
     local what = " (frontRead " .. tostring(case[1]) .. ")"
-    Eq(SocialDiaryDB.schema, 2, "the account file was not migrated" .. what)
+    Eq(AdventurersDiaryDB.schema, 2, "the account file was not migrated" .. what)
     Eq(ns.Setting("introSeen"), case[2], "introSeen after the load" .. what)
-    Eq(SocialDiaryDB.settings.frontRead, case[1] == true, "frontRead after the load" .. what)
-    Eq(SocialDiaryDB.settings.introDone, true, "introDone after the load" .. what)
+    Eq(AdventurersDiaryDB.settings.frontRead, case[1] == true, "frontRead after the load" .. what)
+    Eq(AdventurersDiaryDB.settings.introDone, true, "introDone after the load" .. what)
 end
 
 -- A new account file is current already: the tour not yet seen.
 mock.Reset()
-_G.SocialDiaryDB, _G.SocialDiaryCharDB = nil, nil
+_G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = nil, nil
 ns = T.Load()
 mock.SetUnit("player", F.SELF)
 mock.fire("ADDON_LOADED", ns.addonName)
-Eq(SocialDiaryDB.schema, 2, "a new account file's version")
+Eq(AdventurersDiaryDB.schema, 2, "a new account file's version")
 Eq(ns.Setting("introSeen"), false, "a new player has seen the tour")

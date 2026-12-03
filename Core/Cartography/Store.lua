@@ -9,10 +9,10 @@ local listeners = setmetatable({}, { __mode = "k" })
 local readOnly = { preferred = "auto", bindings = {}, readOnly = true }
 
 function Store.Get()
-    local db = _G.SocialDiaryCartographyDB
+    local db = _G.AdventurersDiaryCartographyDB
     if db == nil then
         db = { schema = C.SCHEMA, preferred = "auto", bindings = {} }
-        _G.SocialDiaryCartographyDB = db
+        _G.AdventurersDiaryCartographyDB = db
     end
     if type(db) ~= "table" or db.schema ~= C.SCHEMA or type(db.bindings) ~= "table" then
         return readOnly

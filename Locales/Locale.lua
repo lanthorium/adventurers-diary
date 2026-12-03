@@ -47,7 +47,7 @@ local addonName, ns = ...
 --                     each locale's Grammar.lua offers itself (Locale.Offer)
 --   Locale.stuck      true once a saved choice turned out not to apply
 local function Chosen()
-    local saved = rawget(_G, "SocialDiaryDB")
+    local saved = rawget(_G, "AdventurersDiaryDB")
     local settings = type(saved) == "table" and saved.settings
     local language = type(settings) == "table" and settings.language
     if type(language) == "string" and language ~= "auto" then return language end

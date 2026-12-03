@@ -234,7 +234,7 @@ Eq(At().key, "person:" .. N, "B not back on their row")
 --------------------------------------------------------------------------
 Section("writing mode: in from the edit tab, its controls found")
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 -- (invented people, for the link card to list)
 for i = 1, 4 do
     local guid = ("Player-0000-%08X"):format(0xB0000 + i)
@@ -329,8 +329,8 @@ Check(Onto(form.remove), "setup: onto Remove")
 local popups = #mock.popups
 Press("PAD1")
 Eq(#mock.popups, popups + 1, "A on Remove did not ask")
-Eq(mock.popups[#mock.popups].which, "SOCIAL_DIARY_REMOVE", "not the removal's popup")
-local dialog = StaticPopupDialogs.SOCIAL_DIARY_REMOVE
+Eq(mock.popups[#mock.popups].which, "ADVENTURERS_DIARY_REMOVE", "not the removal's popup")
+local dialog = StaticPopupDialogs.ADVENTURERS_DIARY_REMOVE
 local popup = {}
 dialog.OnShow(popup)
 Check(Pad.Top() == nil, "a scope has the pad with the popup up")

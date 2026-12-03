@@ -71,8 +71,8 @@ end
 Section("the Remember key on a stranger: the sheet takes the pad, on the note")
 
 Eq(Top(), nil, "a scope has the pad with nothing open")
-SocialDiary_Remember()
-local sheet = _G.SocialDiaryEntryFrame
+AdventurersDiary_Remember()
+local sheet = _G.AdventurersDiaryEntryFrame
 local form = sheet.form
 Check(sheet:IsShown(), "setup: the key did not open the sheet")
 Eq(Top(), "entry", "the sheet's scope has not the pad")
@@ -148,7 +148,7 @@ Check(Onto(form.remove), "setup: onto Remove")
 local popups = #mock.popups
 Press(catcher, "PAD1")
 Eq(#mock.popups, popups + 1, "A on Remove did not ask")
-local dialog = StaticPopupDialogs.SOCIAL_DIARY_REMOVE
+local dialog = StaticPopupDialogs.ADVENTURERS_DIARY_REMOVE
 local popup = {}
 dialog.OnShow(popup)
 Check(Pad.Top() == nil, "a scope has the pad with the popup up")
@@ -171,7 +171,7 @@ Section("the picker: walked, B puts it away, A picks")
 ns.Diary.Remove(STRANGER, "keep")
 ns.Recent.Set("trade", KNOWN)
 ns.UI.ShowPicker()
-local picker = _G.SocialDiaryPickerFrame
+local picker = _G.AdventurersDiaryPickerFrame
 Check(picker:IsShown(), "setup: the picker not open")
 Eq(Top(), "picker", "the picker's scope has not the pad")
 local pc = Pad.Catcher(picker)
@@ -267,8 +267,8 @@ Eq(Top(), nil, "both away: a scope kept the pad")
 Section("the Remember key's note: its own scope over the game")
 
 mock.SetUnit("target", nil)
-SocialDiary_Remember()
-local host = _G.SocialDiaryNoteFrame
+AdventurersDiary_Remember()
+local host = _G.AdventurersDiaryNoteFrame
 local note = host.note
 Check(host:IsShown() and note:IsShown(), "setup: the key opened no note")
 Eq(Top(), "quicknote", "the key's note has not the pad")
@@ -287,7 +287,7 @@ Check(not note.box:HasFocus(), "B did not stop writing")
 Press(qc, "PAD2")
 Check(not host:IsShown(), "B did not put the note away")
 Eq(Top(), nil, "the pad not given back after the note")
-SocialDiary_Remember()
+AdventurersDiary_Remember()
 Eq(note.box:GetText(), "a draft", "B threw the draft away")
 Eq(Top(), "quicknote", "opened again: not its scope")
 Eq(At().kind, "field", "opened again: not on the box")

@@ -1,11 +1,11 @@
 ## Interface: 16001
 ## Title: Adventurers Diary Archive
-## Author: social-diary
+## Author: lanthorium
 ## Version: @project-version@
 ## LoadOnDemand: 1
-## Dependencies: social_diary
-## SavedVariables: SocialDiaryArchiveDB
-## SavedVariablesPerCharacter: SocialDiaryArchiveCharDB
+## Dependencies: AdventurersDiary
+## SavedVariables: AdventurersDiaryArchiveDB
+## SavedVariablesPerCharacter: AdventurersDiaryArchiveCharDB
 ## LoadSavedVariablesFirst: 1
 ## X-License: GPL-3.0-or-later
 

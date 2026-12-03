@@ -99,7 +99,7 @@ local TIP = { colour = { 1, 0.82, 0 } }
 
 local HAND = Style.NEUTON_ITALIC
 
-local countFont = CreateFont("SocialDiaryFontHuntCount")
+local countFont = CreateFont("AdventurersDiaryFontHuntCount")
 countFont:SetFont(COUNT.file, COUNT.size, "OUTLINE")
 countFont:SetTextColor(COUNT.colour[1], COUNT.colour[2], COUNT.colour[3], 1)
 

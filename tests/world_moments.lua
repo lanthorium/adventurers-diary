@@ -67,7 +67,7 @@ mock.now = mock.now + 3
 mock.SetUnit("target", nil)
 mock.fire("PLAYER_TARGET_CHANGED")
 local untilMark = #mock.popups
-SocialDiary_MarkMoment()
+AdventurersDiary_MarkMoment()
 local mark = ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1)[1]
 Check(mark and mark.marker, "the existing binding records an editable marker")
 Eq(mark.subject, "River Doe", "the most recent local target is kept as context")
@@ -132,15 +132,15 @@ T.Section("the photo is optional and never owns the note")
 local screenshot, pictures = Screenshot, 0
 Screenshot = function() pictures = pictures + 1 end
 mock.now = mock.now + 1
-SlashCmdList.SOCIALDIARY("mark photo")
+SlashCmdList.ADVENTURERSDIARY("mark photo")
 Eq(pictures, 1, "the photo action requests a game screenshot")
 Eq(#ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1), 1, "the photo has a marker timestamp")
 mock.now = mock.now + 1
-SlashCmdList.SOCIALDIARY("mark")
+SlashCmdList.ADVENTURERSDIARY("mark")
 Eq(pictures, 1, "an ordinary marker never takes a screenshot")
 Screenshot = function() error("test screenshot failure") end
 mock.now = mock.now + 1
-SlashCmdList.SOCIALDIARY("mark photo")
+SlashCmdList.ADVENTURERSDIARY("mark photo")
 Eq(#ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1), 1, "screenshot failure leaves a marker")
 Screenshot = screenshot
 
@@ -155,7 +155,7 @@ mock.SetUnit("mouseover", nil)
 mock.fire("PLAYER_LEAVING_WORLD")
 mock.now = mock.now + 1
 mock.fire("PLAYER_ENTERING_WORLD")
-SocialDiary_MarkMoment()
+AdventurersDiary_MarkMoment()
 mark = ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1)[1]
 Check(mark and not mark.subject, "old context does not cross the loading screen")
 

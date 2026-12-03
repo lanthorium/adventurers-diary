@@ -167,7 +167,7 @@ local function DressPaper(frame)
 end
 
 local function BuildPaper()
-    local frame = CreateFrame("Frame", "SocialDiaryFreshInkFrame", UIParent)
+    local frame = CreateFrame("Frame", "AdventurersDiaryFreshInkFrame", UIParent)
     frame:SetFrameStrata("HIGH")
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)

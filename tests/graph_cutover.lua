@@ -24,7 +24,7 @@ end
 
 local function Open(account, character)
     mock.Reset()
-    SocialDiaryDB, SocialDiaryCharDB = account, character
+    AdventurersDiaryDB, AdventurersDiaryCharDB = account, character
     local ns = T.Load(true)
     mock.SetUnit("player", T.F.SELF)
     mock.fire("ADDON_LOADED", ns.addonName)
@@ -57,7 +57,7 @@ local session = ns.Sessions.New({ me = owner, source = "group", startedAt = at +
 ns.Sessions.New({ me = other, source = "group", startedAt = at + 7, endedAt = at + 18,
     participants = { [guid] = { since = at + 9, last = at + 17 } } })
 ns.SaveDB()
-local old = Legacy(SocialDiaryCharDB.data)
+local old = Legacy(AdventurersDiaryCharDB.data)
 local inactive = Copy(old)
 local account, character = { schema = 2, settings = {}, shared = inactive }, { schema = 2, data = old }
 

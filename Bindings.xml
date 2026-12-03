@@ -1,15 +1,16 @@
 <Bindings>
+    <!-- Keep the command IDs so the client retains existing key bindings. -->
     <!-- DIA-2's "Remember this" keybind. Loaded automatically from the addon
          folder; it must not be listed in the TOC. -->
-    <Binding name="SOCIALDIARY_REMEMBER" header="SOCIAL_DIARY" category="ADDONS">
-        SocialDiary_Remember()
+    <Binding name="SOCIALDIARY_REMEMBER" header="ADVENTURERS_DIARY" category="ADDONS">
+        AdventurersDiary_Remember()
     </Binding>
     <!-- JNL-4's keybind. No header: only the first binding declares it,
-         a second header="SOCIAL_DIARY" errors as a duplicate on load. -->
+         a second header="ADVENTURERS_DIARY" errors as a duplicate on load. -->
     <Binding name="SOCIALDIARY_JOURNAL" category="ADDONS">
-        SocialDiary_ToggleJournal()
+        AdventurersDiary_ToggleJournal()
     </Binding>
     <Binding name="SOCIALDIARY_MARK" category="ADDONS">
-        SocialDiary_MarkMoment()
+        AdventurersDiary_MarkMoment()
     </Binding>
 </Bindings>

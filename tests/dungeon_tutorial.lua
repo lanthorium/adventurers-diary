@@ -11,7 +11,7 @@ local J = ns.UI.Journal
 local Page = ns.UI.DungeonPage
 
 mock.now = 1795000000
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local G = ns.TestData.GUID
 
 local RFK
@@ -21,7 +21,7 @@ end
 Check(RFK, "the test data's Razorfen Kraul")
 
 local NAME = Page.TUTORIAL.NOTE.name
-local BOOK, SPREAD = "SocialDiaryJournalFrame", Page.SPREAD.name
+local BOOK, SPREAD = "AdventurersDiaryJournalFrame", Page.SPREAD.name
 
 local function Holder()
     local held
@@ -61,8 +61,8 @@ Check(Page.TutorialNote() == nil, "built before it was due")
 ns.UI.OpenVisit(RFK.id, G)
 Check(Up(), "no note on the first run out")
 Eq(ns.db.settings.dungeonTutorialSeen, true, "not marked as it was laid")
-Eq(SocialDiaryDB.settings.dungeonTutorialSeen, true, "not in the account file")
-Eq(SocialDiaryCharDB.settings.dungeonTutorialSeen, nil, "in the character's file")
+Eq(AdventurersDiaryDB.settings.dungeonTutorialSeen, true, "not in the account file")
+Eq(AdventurersDiaryCharDB.settings.dungeonTutorialSeen, nil, "in the character's file")
 Eq(Holder(), NAME, "Escape not the note's")
 
 local note = Page.TutorialNote()
@@ -178,10 +178,10 @@ Eq(ns.db.settings.dungeonTutorialSeen, true, "not seen")
 ns.InitDB()
 Eq(ns.db.settings.dungeonTutorialSeen, true, "lost across a load")
 -- A file saved before the key existed: no step needed, the default fills it.
-local schema = SocialDiaryDB.schema
-SocialDiaryDB.settings.dungeonTutorialSeen = nil
-SocialDiaryDB.settings.frontRead = true
+local schema = AdventurersDiaryDB.schema
+AdventurersDiaryDB.settings.dungeonTutorialSeen = nil
+AdventurersDiaryDB.settings.frontRead = true
 ns.InitDB()
 Eq(ns.db.settings.dungeonTutorialSeen, false, "not defaulted on an old file")
 Eq(ns.db.settings.frontRead, true, "an old setting changed")
-Eq(SocialDiaryDB.schema, schema, "the account's schema moved")
+Eq(AdventurersDiaryDB.schema, schema, "the account's schema moved")

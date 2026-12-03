@@ -20,9 +20,15 @@ retail addon API.
 
 ## Install
 
-Download the latest [release](https://github.com/lanthorium/adventurers-diary/releases) and put both `social_diary` and `social_diary_archive` in your game's `Interface/AddOns` folder.
+Download the latest [release](https://github.com/lanthorium/adventurers-diary/releases) and put both `AdventurersDiary` and `AdventurersDiary_Archive` in your game's `Interface/AddOns` folder.
 Keep these folder names so WoW can load your existing diary and archive data.
 The archive loads when older history is requested. Include its account and per-character SavedVariables with your diary backups.
+
+### Upgrade from the old addon folders
+
+1. Exit WoW. Extract the new release and run `.\Tools\Migrate-SavedVariables.ps1 -GameRoot '<WoW folder containing WTF and Interface>'` from the extracted `AdventurersDiary` folder in PowerShell. The script copies account and character saves, including the archive and `.bak` files, and keeps the originals for rollback. If it reports a conflicting save, keep both copies until you know which one to use.
+2. Move `social_diary` and `social_diary_archive` out of `Interface/AddOns` and keep them as backups. If you have locally saved headshots, copy the old addon's `Portraits` folder into `AdventurersDiary`. Do the same for any private textures in `Art/Cartography`.
+3. Install both newly named folders and enable **Adventurers Diary** in WoW's AddOns list if needed.
 
 ## Getting started
 
@@ -55,7 +61,7 @@ in memory while you play. A person you have yet to see clearly uses a stock icon
 3. Start WoW again. The saved first headshot shows even when the person is away.
 
 The importer reads JPG and PNG screenshots on your computer. It keeps your
-original screenshots and writes only the cropped portraits to `social_diary/Portraits`.
+original screenshots and writes only the cropped portraits to `AdventurersDiary/Portraits`.
 Include that folder when backing up the diary. Removing a People entry clears
 its portrait reference. Remove the local image files and source screenshots
 separately if you want to erase them from disk as well.

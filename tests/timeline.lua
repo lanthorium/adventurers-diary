@@ -264,7 +264,7 @@ for i = 1, 3 do Row("duel", t0 + 600 + i) end
 Eq(Kinds(ns.Timeline.For(PAL)), "session,exchange,added", "page scenario")
 
 ns.UI.ShowJournal(PAL)
-local TL = _G.SocialDiaryJournalFrame.profile.timeline
+local TL = _G.AdventurersDiaryJournalFrame.profile.timeline
 local folded = #TL.data
 local function SessionRow()
     for i = 1, #TL.rows do
@@ -358,10 +358,10 @@ Section("instance visits on the timeline (TLN-4) and /sd testdata")
 
 Reset()
 mock.now = 1795000000
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local G = ns.TestData.GUID
 Check(ns.Diary.Get(G), "no test entry")
-Check(_G.SocialDiaryJournalFrame:IsShown(), "the journal did not open on the test entry")
+Check(_G.AdventurersDiaryJournalFrame:IsShown(), "the journal did not open on the test entry")
 
 local tl = ns.Timeline.For(G)
 local kinds = {}
@@ -424,7 +424,7 @@ Eq(select(2, ns.UI.DescribeItem(long.lines[5], G)),
     "Tester died, probably to Venture Co. Logger near Stonetalon Mountains", "a guessed death's line")
 
 -- On the page, a visit stands apart.
-local lines = _G.SocialDiaryJournalFrame.profile.timeline.data
+local lines = _G.AdventurersDiaryJournalFrame.profile.timeline.data
 for i = 1, #lines do
     local line = lines[i]
     if line.item and line.item.kind == "visit" and line.when then
@@ -455,10 +455,10 @@ Check(passage, "the visit's passage is missing below its specialist card")
 Check(passage.uncut, "the visit's account is readable without hovering")
 -- (Scrolled to: the test data's matches stand above it.)
 for i = 1, #lines do
-    if lines[i] == entry then _G.SocialDiaryJournalFrame.profile.timeline:Reveal(i) end
+    if lines[i] == entry then _G.AdventurersDiaryJournalFrame.profile.timeline:Reveal(i) end
 end
 local drawn
-for _, row in ipairs(_G.SocialDiaryJournalFrame.profile.timeline.rows) do
+for _, row in ipairs(_G.AdventurersDiaryJournalFrame.profile.timeline.rows) do
     if row:IsShown() and row.item and row.item.visit then drawn = row end
 end
 Check(drawn and drawn.visit and drawn.visit:IsShown(), "no visit drawn on the page")
@@ -482,11 +482,11 @@ Check(pips:Set(4, 6) > pips:Set(4, 4), "boss marks do not count the bosses left 
 -- Writing again replaces; remove takes everything.
 local sessions = 0
 for _ in pairs(ns.db.sessions) do sessions = sessions + 1 end
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local again = 0
 for _ in pairs(ns.db.sessions) do again = again + 1 end
 Eq(again, sessions, "writing twice doubled the sessions")
-SlashCmdList.SOCIALDIARY("testdata remove")
+SlashCmdList.ADVENTURERSDIARY("testdata remove")
 Eq(ns.db.characters[G], nil, "test character left behind")
 Eq(ns.db.interactions[G], nil, "test rows left behind")
 Eq(next(ns.db.instances), nil, "test visits left behind")
@@ -641,7 +641,7 @@ Eq(table.concat(kinds402, ","), "climb,death,climb", "a death between level-ups 
 ns.db.sessions[402].deathLog = nil
 ns.UI.ShowJournal(PAL)
 local climbLines, upLines = 0, 0
-for _, line in ipairs(_G.SocialDiaryJournalFrame.profile.timeline.data) do
+for _, line in ipairs(_G.AdventurersDiaryJournalFrame.profile.timeline.data) do
     if line.text == "Trade went from level 1 to 6" then climbLines = climbLines + 1 end
     if line.text and line.text:find("is now level") then upLines = upLines + 1 end
 end
@@ -672,7 +672,7 @@ Check(patchFull:find("Rumbler", 1, true), "the deaths' tooltip lost a death")
 ns.db.sessions[403].deathLog[3] = nil
 ns.UI.ShowJournal(PAL)
 local deathLines = {}
-for _, line in ipairs(_G.SocialDiaryJournalFrame.profile.timeline.data) do
+for _, line in ipairs(_G.AdventurersDiaryJournalFrame.profile.timeline.data) do
     if line.item and line.item.kind == "death" and line.text then deathLines[#deathLines + 1] = line end
 end
 Eq(#deathLines, 2, "the deaths are not lines")

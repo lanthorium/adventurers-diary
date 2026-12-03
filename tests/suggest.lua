@@ -44,25 +44,25 @@ local clientLocale = _G.GetLocale
 _G.GetLocale = function() return "deDE" end
 ns = T.Load()
 -- As 3.x saved it: no `languages`, no showLanguageHint, no showSuggestStrip.
-_G.SocialDiaryDB = { schema = 2, settings = { introSeen = true, showUpdateHint = false },
+_G.AdventurersDiaryDB = { schema = 2, settings = { introSeen = true, showUpdateHint = false },
     hints = { seen = { ["custom-events"] = 100 }, retired = {}, again = {}, played = 4321, opens = 7 } }
 mock.SetUnit("player", T.F.SELF)
 mock.fire("ADDON_LOADED", ns.addonName)
 mock.fire("PLAYER_LOGIN")
-local S = SocialDiaryDB.hints
-Eq(SocialDiaryDB.schema, 2, "the account's schema moved for an added field")
+local S = AdventurersDiaryDB.hints
+Eq(AdventurersDiaryDB.schema, 2, "the account's schema moved for an added field")
 Eq(type(S.languages), "table", "no languages table filled in")
 Eq(next(S.languages), nil, "...and it starts empty")
 Eq(S.played, 4321, "the played clock kept")
 Eq(S.seen["custom-events"], 100, "the seen kept")
 Eq(S.opens, 7, "the openings kept")
-Eq(SocialDiaryDB.settings.showLanguageHint, true, "the notice's switch defaults on")
-Eq(SocialDiaryDB.settings.showUpdateHint, false, "the update's switch kept as saved")
+Eq(AdventurersDiaryDB.settings.showLanguageHint, true, "the notice's switch defaults on")
+Eq(AdventurersDiaryDB.settings.showUpdateHint, false, "the update's switch kept as saved")
 Eq(ns.IsAccountSetting("showLanguageHint"), true, "the notice's switch is the account's")
-Eq(SocialDiaryDB.settings.showSuggestStrip, true, "the strip's switch defaults on, on an old table")
+Eq(AdventurersDiaryDB.settings.showSuggestStrip, true, "the strip's switch defaults on, on an old table")
 Eq(ns.Setting("showSuggestStrip"), true, "...and reads so")
 Eq(ns.IsAccountSetting("showSuggestStrip"), true, "the strip's switch is the account's")
-Eq(rawget(SocialDiaryCharDB.settings, "showSuggestStrip"), nil, "...not kept with the character")
+Eq(rawget(AdventurersDiaryCharDB.settings, "showSuggestStrip"), nil, "...not kept with the character")
 Eq(ns.Locale.id, "deDE", "the diary reads German")
 
 local Suggest = ns.UI.Suggest
@@ -266,7 +266,7 @@ ns.Off("SD_SETTING_CHANGED", Hear)
 Eq(table.concat(heard, ","), "showSuggestStrip=false", "the setting's change not said, once, after the write")
 Check(not tab:IsShown(), "out with its switch off")
 Eq(Strip.Wanted(), false, "wanted with its switch off")
-Eq(SocialDiaryDB.settings.showSuggestStrip, false, "the switch not kept with the account")
+Eq(AdventurersDiaryDB.settings.showSuggestStrip, false, "the switch not kept with the account")
 Strip.Update()
 Check(not tab:IsShown(), "...out again after a look")
 Eq(Suggest.Available(), true, "the switch took picking away (it is the notice's link's too)")
@@ -354,7 +354,7 @@ Check(view.copy.box:HasFocus(), "the link not selected to copy")
 Sheet.Close()
 Check(not Sheet.Shown(), "the sheet still out")
 local special = false
-for _, name in ipairs(UISpecialFrames) do if name == "SocialDiarySuggestFrame" then special = true end end
+for _, name in ipairs(UISpecialFrames) do if name == "AdventurersDiarySuggestFrame" then special = true end end
 Check(special, "Escape does not put the sheet away")
 
 Sheet.Open("Zzyzx quorbled the flumph")

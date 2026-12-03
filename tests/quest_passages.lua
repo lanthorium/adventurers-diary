@@ -58,7 +58,7 @@ local generic = assert(Plan(draftHandIn))
 Check(not generic.researchPassage and generic.text ~= draftProse, "a draft is unavailable to the writer")
 
 local shippedCatalog = ns.QuestPassageData
-assert(loadfile(root .. "/tests/fixtures/QuestPassages.lua"))("social_diary", ns)
+assert(loadfile(root .. "/tests/fixtures/QuestPassages.lua"))("AdventurersDiary", ns)
 
 T.Section("conditions choose one passage and require recorded evidence")
 local known = Record(bell, 1, day + 20, "The Ferry Bell", 69893, 41)

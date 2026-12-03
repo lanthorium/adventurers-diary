@@ -25,7 +25,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "UI", "Map"
 
 def fetch(table, build):
     url = f"https://wago.tools/db2/{table}/csv?build={build}"
-    request = urllib.request.Request(url, headers={"User-Agent": "social_diary map_overlays.py"})
+    request = urllib.request.Request(url, headers={"User-Agent": "AdventurersDiary map_overlays.py"})
     with urllib.request.urlopen(request, timeout=60) as response:
         return list(csv.DictReader(io.StringIO(response.read().decode("utf-8"))))
 

@@ -11,7 +11,7 @@ local J = ns.UI.Journal
 local Page = ns.UI.DungeonPage
 
 mock.now = 1795000000
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.db.settings.dungeonTutorialSeen = true
 local G = ns.TestData.GUID
 
@@ -21,7 +21,7 @@ for _, visit in ipairs(ns.Instances.For(G)) do
 end
 Check(RFK, "the test data's Razorfen Kraul")
 
-local panel = _G.SocialDiaryJournalFrame or ns.UI.JournalFrame()
+local panel = _G.AdventurersDiaryJournalFrame or ns.UI.JournalFrame()
 local function Out() return J.visit and J.visit.id end
 local function Shut()
     ns.UI.CloseJournal()
@@ -34,7 +34,7 @@ Section("outside: the book as it was")
 Eq(ns.SettingDefault("openOnRun"), true, "opening on the run is not on by default")
 -- /sd testdata leaves the book open on its person.
 Shut()
-SocialDiary_ToggleJournal()
+AdventurersDiary_ToggleJournal()
 Check(panel:IsShown(), "the key did not open the book")
 Eq(Out(), nil, "a run came out with nobody inside")
 Shut()
@@ -50,21 +50,21 @@ ns.db.meta.openVisit = RFK.id
 Check((ns.Instances.Inside()), "not inside")
 
 ns.UI.SetJournalView("people")
-SocialDiary_ToggleJournal()
+AdventurersDiary_ToggleJournal()
 Check(panel:IsShown(), "the book is not open under the run")
 Eq(Out(), RFK.id, "the key did not open on the run")
 Eq(J.visit and J.visit.from, "journey", "the run is not read as the user's own")
 Eq(ns.UI.JournalView(), "journey", "the book under it is not Your Diary")
 Check(Page.Spread():IsShown(), "the table is not out")
 -- A second press shuts the book, and the run with it.
-SocialDiary_ToggleJournal()
+AdventurersDiary_ToggleJournal()
 Check(not panel:IsShown() and Out() == nil, "a second press did not shut it")
 
 -- The minimap button and the compartment go the same way.
-SocialDiary_OnCompartmentClick()
+AdventurersDiary_OnCompartmentClick()
 Eq(Out(), RFK.id, "the compartment did not open on the run")
 Shut()
-SlashCmdList.SOCIALDIARY("")
+SlashCmdList.ADVENTURERSDIARY("")
 Eq(Out(), RFK.id, "/sd did not open on the run")
 Shut()
 
@@ -94,7 +94,7 @@ SP.openOnRun.scripts.OnClick(SP.openOnRun)
 Eq(ns.Setting("openOnRun"), false, "the switch did not turn it off")
 Shut()
 
-SocialDiary_ToggleJournal()
+AdventurersDiary_ToggleJournal()
 Check(panel:IsShown(), "the key did not open the book")
 Eq(Out(), nil, "the run came out with the setting off")
 Shut()

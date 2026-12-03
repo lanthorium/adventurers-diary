@@ -20,7 +20,7 @@ local Slot = ns.UI.NotificationSlot
 -- hooked, for REU-3's reason. A toast due meanwhile waits, the one showing
 -- included; Done, Escape, Edit Mode closing or a fight starting ends it.
 
-local SPECIAL = "SocialDiaryToastFrame"
+local SPECIAL = "AdventurersDiaryToastFrame"
 
 local function Escapable(on)
     for i = #UISpecialFrames, 1, -1 do

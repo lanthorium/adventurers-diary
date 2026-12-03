@@ -204,7 +204,7 @@ local function InTheWay()
     if J.visit or J.editing then return true end
     local note = ns.UI.DungeonPage and ns.UI.DungeonPage.TutorialNote and ns.UI.DungeonPage.TutorialNote()
     if note and note:IsShown() then return true end
-    if StaticPopup_Visible and StaticPopup_Visible("SOCIAL_DIARY_CONFIRM") then return true end
+    if StaticPopup_Visible and StaticPopup_Visible("ADVENTURERS_DIARY_CONFIRM") then return true end
     return false
 end
 

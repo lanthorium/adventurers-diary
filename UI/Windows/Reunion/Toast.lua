@@ -36,7 +36,7 @@
 --   .more, .moreReason   the overflow past the queue's cap, and why
 --   .showing             the snapshot on the card now, else nil
 --   .shown               which showing that is, a number, for its timers
---   .toast               the card's frame (SocialDiaryToastFrame), once built
+--   .toast               the card's frame (AdventurersDiaryToastFrame), once built
 --   .hovered, .overdue   the mouse on the card, and a card past its time
 --                        waiting for it to leave
 --   .placing             while the card is being placed: { onDone }. No
@@ -148,7 +148,7 @@ function Toast.Nudge(dx, dy)
 end
 
 local function Build()
-    local host = CreateFrame("Frame", "SocialDiaryToastFrame", UIParent)
+    local host = CreateFrame("Frame", "AdventurersDiaryToastFrame", UIParent)
     host:SetSize(CARD.w + 2 * SHADOW_ROOM, CARD.h + 2 * SHADOW_ROOM)
     host.paperHeight = CARD.h
     host:SetFrameStrata("HIGH")

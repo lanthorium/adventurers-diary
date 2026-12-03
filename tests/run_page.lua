@@ -223,7 +223,7 @@ Eq(a.cards[2].x .. a.cards[2].turn, b.cards[2].x .. b.cards[2].turn, "the same r
 --------------------------------------------------------------------------
 Section("the page in the book")
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local G = ns.TestData.GUID
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")

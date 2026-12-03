@@ -54,7 +54,7 @@ end
 Section("the first ribbon, and the book opening on it (JRN-16)")
 
 ns.UI.ShowJournal()
-local J = _G.SocialDiaryJournalFrame
+local J = _G.AdventurersDiaryJournalFrame
 Eq(ns.UI.JournalView(), "journey", "the book does not open on Your Diary once the introduction is seen")
 Check(J.views.journey:IsShown() and not J.views.people:IsShown(), "Your Diary's page is not the one shown")
 Check(J.ribbons.journey.active, "the green ribbon is not marked")
@@ -2309,7 +2309,7 @@ end
 -- /sd journey reports the plates on the page and their textures.
 local printed, AddMessage = {}, DEFAULT_CHAT_FRAME.AddMessage
 DEFAULT_CHAT_FRAME.AddMessage = function(_, msg) printed[#printed + 1] = tostring(msg) end
-SlashCmdList.SOCIALDIARY("journey")
+SlashCmdList.ADVENTURERSDIARY("journey")
 DEFAULT_CHAT_FRAME.AddMessage = AddMessage
 Check(Any(printed, ("plate 1, Thousand Needles: drawn in [%%d.]+ ms; %d textures; %d quads, %d dots, %d dabs"):format(
     plate.counts.textures, plate.counts.quads, plate.counts.dots, plate.counts.dabs)),
@@ -3285,7 +3285,7 @@ Section("a level by sitting: its sittings under its rubric, a page each (.claude
 
 -- /sd testdata's weeks past the cap were played over several sittings
 -- (read from its route's gaps); its levels each in one.
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 ns.UI.ShowJournal()
 ns.UI.SetJournalView("people")
 ns.UI.SetJournalView("journey")

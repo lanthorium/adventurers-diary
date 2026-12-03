@@ -96,7 +96,7 @@ local function Dragging()
 end
 
 local function Build()
-    button = CreateFrame("Button", "SocialDiaryMinimapButton", Minimap)
+    button = CreateFrame("Button", "AdventurersDiaryMinimapButton", Minimap)
     button:SetSize(LOOK.SIZE, LOOK.SIZE)
     button:SetFrameStrata("MEDIUM")
     button:SetFixedFrameStrata(true)

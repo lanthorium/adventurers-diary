@@ -109,41 +109,41 @@ mock.SetUnit("target", F.STRANGER)
 ns.db.diary = {}
 
 -- DIA-2's slash entry point: no argument means "my target".
-SlashCmdList.SOCIALDIARY("add")
+SlashCmdList.ADVENTURERSDIARY("add")
 Eq(ns.Diary.IsDiary(GUID), false, "/sd add added the target before Done")
-_G.SocialDiaryEntryFrame.form.done:Click()
+_G.AdventurersDiaryEntryFrame.form.done:Click()
 Eq(ns.Diary.IsDiary(GUID), true, "/sd add did not add the target")
 
-SlashCmdList.SOCIALDIARY("list")
+SlashCmdList.ADVENTURERSDIARY("list")
 
 -- Arguments are a name, and an unknown one is refused rather than guessed.
-SlashCmdList.SOCIALDIARY("add Nobody Here")
+SlashCmdList.ADVENTURERSDIARY("add Nobody Here")
 Eq(ns.Diary.Count(), 1, "/sd add invented a character")
 
-SlashCmdList.SOCIALDIARY("remove Bram Redfen")
+SlashCmdList.ADVENTURERSDIARY("remove Bram Redfen")
 Check(mock.AnswerPopup("accept"), "/sd remove did not offer DIA-7's choice")
 Eq(ns.Diary.IsDiary(GUID), false, "/sd remove did not remove")
 Check(ns.Characters.Get(GUID), "'keep history' deleted the character")
 
-SlashCmdList.SOCIALDIARY("remember")
-Check(_G.SocialDiaryPickerFrame:IsShown(), "/sd remember did not open the picker")
-SlashCmdList.SOCIALDIARY("remember")
-Check(not _G.SocialDiaryPickerFrame:IsShown(), "/sd remember did not toggle shut")
+SlashCmdList.ADVENTURERSDIARY("remember")
+Check(_G.AdventurersDiaryPickerFrame:IsShown(), "/sd remember did not open the picker")
+SlashCmdList.ADVENTURERSDIARY("remember")
+Check(not _G.AdventurersDiaryPickerFrame:IsShown(), "/sd remember did not toggle shut")
 
 -- JNL-4: the bare command is the journal; help is where the usage went.
-SlashCmdList.SOCIALDIARY("")
-Check(_G.SocialDiaryJournalFrame:IsShown(), "/sd did not open the journal")
-SlashCmdList.SOCIALDIARY("")
-Check(not _G.SocialDiaryJournalFrame:IsShown(), "/sd did not toggle the journal shut")
-SlashCmdList.SOCIALDIARY("help")
-SlashCmdList.SOCIALDIARY("who")
-SlashCmdList.SOCIALDIARY("observe")
-SlashCmdList.SOCIALDIARY("chars")
-SlashCmdList.SOCIALDIARY("db")
-SlashCmdList.SOCIALDIARY("debug")
+SlashCmdList.ADVENTURERSDIARY("")
+Check(_G.AdventurersDiaryJournalFrame:IsShown(), "/sd did not open the journal")
+SlashCmdList.ADVENTURERSDIARY("")
+Check(not _G.AdventurersDiaryJournalFrame:IsShown(), "/sd did not toggle the journal shut")
+SlashCmdList.ADVENTURERSDIARY("help")
+SlashCmdList.ADVENTURERSDIARY("who")
+SlashCmdList.ADVENTURERSDIARY("observe")
+SlashCmdList.ADVENTURERSDIARY("chars")
+SlashCmdList.ADVENTURERSDIARY("db")
+SlashCmdList.ADVENTURERSDIARY("debug")
 ns.Debug("debug line is visible")
-SlashCmdList.SOCIALDIARY("debug")
-SlashCmdList.SOCIALDIARY("env")
+SlashCmdList.ADVENTURERSDIARY("debug")
+SlashCmdList.ADVENTURERSDIARY("env")
 
 --------------------------------------------------------------------------
 Section("the loose entry sheet follows edits")
@@ -152,7 +152,7 @@ local LOOSE = "Player-4620-00EEEE05"
 ns.Characters.Observe(LOOSE, { first = "Loose", surname = "Leaf" })
 ns.Diary.Add(LOOSE, { source = "test" })
 Check(ns.UI.ShowEntry(LOOSE), "setup: the sheet did not open")
-local sheet = _G.SocialDiaryEntryFrame
+local sheet = _G.AdventurersDiaryEntryFrame
 Check(sheet:IsShown(), "setup: the sheet is not showing")
 
 -- An edit made somewhere else (the journal's page, a command) reaches
@@ -165,7 +165,7 @@ Eq(sheet.form.relationship:GetText(), "old friend", "the sheet did not follow an
 ns.TestData.Write()
 ns.UI.ShowEntry(ns.TestData.GUID)
 Eq(sheet.form.guid, ns.TestData.GUID, "setup: the sheet is not on the test character")
-SlashCmdList.SOCIALDIARY("testdata remove")
+SlashCmdList.ADVENTURERSDIARY("testdata remove")
 Check(not sheet:IsShown(), "the sheet stayed open on a deleted entry")
 
 -- Every entry, once each, for the derived views.

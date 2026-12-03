@@ -246,7 +246,7 @@ local function ShowView()
 end
 
 local function Build()
-    local panel = ns.UI.Chrome.Panel("SocialDiaryJournalFrame", WIDTH, HEIGHT, nil, { bare = true, closeOutset = -4 })
+    local panel = ns.UI.Chrome.Panel("AdventurersDiaryJournalFrame", WIDTH, HEIGHT, nil, { bare = true, closeOutset = -4 })
     Style.JournalClose(panel.close)
     -- Below the entry dialog, which opens on top of it from the Edit button.
     panel:SetFrameStrata("HIGH")

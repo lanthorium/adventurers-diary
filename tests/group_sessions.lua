@@ -268,8 +268,8 @@ Eq(ns.Sessions.Current(), nil, "a backfilled row opened a session")
 Eq(#ns.Sessions.For(GUID), 2, "sessions for the diary entry")
 Eq(ns.Sessions.For(GUID)[1], s2, "sessions should be newest first")
 
-SlashCmdList.SOCIALDIARY("sessions")
-SlashCmdList.SOCIALDIARY("sessions Bram Redfen")
+SlashCmdList.ADVENTURERSDIARY("sessions")
+SlashCmdList.ADVENTURERSDIARY("sessions Bram Redfen")
 
 -- DIA-7's "delete everything" takes their sessions with them.
 ns.Diary.Remove(GUID, "purge")

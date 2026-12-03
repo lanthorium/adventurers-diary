@@ -103,7 +103,7 @@ local reloads, popups = mock.reloads, #mock.popups
 P.language.choice:Click()
 Check(mock.MenuClick("Xxish"), "Xxish is not among the choices")
 Eq(ns.Setting("language"), "xxXX", "choosing did not write the setting")
-Eq(SocialDiaryDB.settings.language, "xxXX", "the choice is not in the account's saved settings")
+Eq(AdventurersDiaryDB.settings.language, "xxXX", "the choice is not in the account's saved settings")
 Eq(P.language.choice:GetText(), "Xxish", "the choice does not read what was chosen")
 Eq(mock.reloads, reloads, "choosing reloaded the interface")
 Eq(#mock.popups, popups, "choosing asked something")
@@ -121,8 +121,8 @@ Eq(#mock.popups, popups + 1, "the reload did not ask first")
 local asked = mock.popups[#mock.popups].args[1]
 Check(asked:find("Write the diary in Xxish?", 1, true) and asked:find("interface reloads", 1, true),
     "the question does not say what happens: " .. asked)
-Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.button1, "Reload", "the question's answer")
-Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.showAlert, false, "the question carries the alert")
+Eq(StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM.button1, "Reload", "the question's answer")
+Eq(StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM.showAlert, false, "the question carries the alert")
 Eq(mock.reloads, reloads, "reloaded before the user answered")
 P.languageReload:Click()
 mock.AnswerPopup("accept")
@@ -273,7 +273,7 @@ Press("PAD1")
 Eq(P:Section(), "feedback", "A on the link did not open Feedback")
 Eq(At().key, "nav:feedback", "the pad is not on Feedback's row")
 Press("PAD2")
-Check(not _G.SocialDiaryJournalFrame:IsShown(), "B on the sections did not close the book")
+Check(not _G.AdventurersDiaryJournalFrame:IsShown(), "B on the sections did not close the book")
 
 --------------------------------------------------------------------------
 Section("with the mouse again, and with the Gamepad UI off")

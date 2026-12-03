@@ -67,13 +67,13 @@ ns.Sessions.Close(ns.Sessions.Current(), mock.now)
 local before
 local function Snapshot()
     ns.db.settings.introSeen = false
-    SocialDiaryDB.hints.opens = 0
-    before = { Copy(SocialDiaryDB), Copy(SocialDiaryCharDB) }
+    AdventurersDiaryDB.hints.opens = 0
+    before = { Copy(AdventurersDiaryDB), Copy(AdventurersDiaryCharDB) }
 end
 local function Unchanged(what)
-    SocialDiaryDB.hints.opens = 0
-    Eq(Diff(before[1], SocialDiaryDB, "introSeen"), nil, what .. ": the account file changed")
-    Eq(Diff(before[2], SocialDiaryCharDB, "introSeen"), nil, what .. ": the character's file changed")
+    AdventurersDiaryDB.hints.opens = 0
+    Eq(Diff(before[1], AdventurersDiaryDB, "introSeen"), nil, what .. ": the account file changed")
+    Eq(Diff(before[2], AdventurersDiaryCharDB, "introSeen"), nil, what .. ": the character's file changed")
 end
 -- What every way out leaves: seen, no Thex, nothing else written.
 local function Out(what)
@@ -153,7 +153,7 @@ Section("the sheet laid at step 1")
 ns.UI.CloseJournal()
 Begin()
 local host, view = Tour.host, Tour.view
-Check(_G.SocialDiaryJournalFrame:IsShown(), "the book did not open")
+Check(_G.AdventurersDiaryJournalFrame:IsShown(), "the book did not open")
 Eq(ns.UI.JournalView(), "journey", "the tour does not lie on Your Diary")
 Eq(Tour.step, 1, "the tour did not start at its first step")
 Check(host:IsShown() and view:IsShown(), "the sheet is not on the book")
@@ -170,7 +170,7 @@ Eq(Tour.progress.count:GetText(), "1 of 5", "the progress does not say 1 of 5")
 -- Escape is the sheet's while it is out, in the book's place.
 local escape = {}
 for _, name in ipairs(UISpecialFrames) do escape[name] = true end
-Check(escape.SocialDiaryIntroTour and not escape.SocialDiaryJournalFrame, "Escape is not the sheet's")
+Check(escape.AdventurersDiaryIntroTour and not escape.AdventurersDiaryJournalFrame, "Escape is not the sheet's")
 
 -- The plate: Your Diary's one-plate slot, no map, the made-up ink on its
 -- layers, its marks drawn.
@@ -348,7 +348,7 @@ Eq(ns.db.settings.introSeen, true, "the example is not counted seen")
 for key, v in pairs(escape) do Check(v ~= nil, key) end
 escape = {}
 for _, name in ipairs(UISpecialFrames) do escape[name] = true end
-Check(escape.SocialDiaryJournalFrame and not escape.SocialDiaryIntroTour, "Escape was not given back to the book")
+Check(escape.AdventurersDiaryJournalFrame and not escape.AdventurersDiaryIntroTour, "Escape was not given back to the book")
 
 Tour.endStrip.foot:Click()
 Eq(ns.UI.JournalView(), "journey", "Begin did not turn to Your Diary")
@@ -387,7 +387,7 @@ for n = 1, 5 do
         way[2]()
         Out(way[1] .. " at step " .. n)
         if way[1] == "a click beside it" or way[1] == "Escape" then
-            Check(_G.SocialDiaryJournalFrame:IsShown(), way[1] .. " closed the book")
+            Check(_G.AdventurersDiaryJournalFrame:IsShown(), way[1] .. " closed the book")
             Eq(ns.UI.JournalView(), "journey", way[1] .. " turned the book")
         end
     end
@@ -407,9 +407,9 @@ ns.db.settings.introSeen = true
 -- Escape takes the sheet only, then the book.
 Begin()
 WAYS[2][2]()
-Check(_G.SocialDiaryJournalFrame:IsShown(), "Escape closed the book under the sheet")
+Check(_G.AdventurersDiaryJournalFrame:IsShown(), "Escape closed the book under the sheet")
 WAYS[2][2]()
-Check(not _G.SocialDiaryJournalFrame:IsShown(), "the next Escape did not close the book")
+Check(not _G.AdventurersDiaryJournalFrame:IsShown(), "the next Escape did not close the book")
 
 --------------------------------------------------------------------------
 Section("every way out of the example")
@@ -452,15 +452,15 @@ J.query.faction = nil
 Section("a /reload in the middle of the example")
 
 Example()
-local account, character = Copy(SocialDiaryDB), Copy(SocialDiaryCharDB)
+local account, character = Copy(AdventurersDiaryDB), Copy(AdventurersDiaryCharDB)
 mock.Reset()
-_G.SocialDiaryDB, _G.SocialDiaryCharDB = account, character
+_G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = account, character
 ns = T.Load()
 mock.SetUnit("player", F.SELF)
 mock.fire("ADDON_LOADED", ns.addonName)
 Eq(ns.Sample.Present(), false, "a reload left Thex in the diary")
 Eq(ns.Setting("introSeen"), true, "a reload in the example is not counted seen")
-Eq(Diff(before[1], SocialDiaryDB, "introSeen"), nil, "a reload's account file differs")
+Eq(Diff(before[1], AdventurersDiaryDB, "introSeen"), nil, "a reload's account file differs")
 Tour, Sample, J = ns.UI.Tour, ns.Sample, ns.UI.Journal
 
 --------------------------------------------------------------------------

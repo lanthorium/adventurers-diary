@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $root = Join-Path ([IO.Path]::GetTempPath()) ('ad-portrait-test-' + [Guid]::NewGuid().ToString('N'))
 $screenshots = Join-Path $root 'Screenshots'
-$addon = Join-Path $root 'Interface\AddOns\social_diary'
+$addon = Join-Path $root 'Interface\AddOns\AdventurersDiary'
 $importer = Join-Path $PSScriptRoot '..\Tools\Import-Portraits.ps1'
 $redKey = '0123456789abcdef'
 $greenKey = 'fedcba9876543210'
@@ -61,7 +61,7 @@ function Check-Crop($Folder, $Key, $Dominant) {
 try {
     [void][IO.Directory]::CreateDirectory($screenshots)
     [void][IO.Directory]::CreateDirectory($addon)
-    [IO.File]::WriteAllText((Join-Path $addon 'social_diary.toc'), '')
+    [IO.File]::WriteAllText((Join-Path $addon 'AdventurersDiary.toc'), '')
     Make-Sheet 1280 720 '01.png' ([Drawing.Imaging.ImageFormat]::Png) {
         param($g, $image)
         Paint-Tile $g $image 6 $redKey ([Drawing.Color]::Red)

@@ -30,9 +30,9 @@ jobs:
             echo "::error::Stable release tags must use vMAJOR.MINOR.PATCH with no leading zeroes."
             exit 1
           fi
-          toc=$(sed -n 's/^## Version: *//p' social_diary.toc | tr -d '\r')
+          toc=$(sed -n 's/^## Version: *//p' AdventurersDiary.toc | tr -d '\r')
           if [ "v$toc" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match ## Version: $toc in social_diary.toc"
+            echo "::error::Tag $GITHUB_REF_NAME does not match ## Version: $toc in AdventurersDiary.toc"
             exit 1
           fi
 

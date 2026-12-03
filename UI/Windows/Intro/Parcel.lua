@@ -1,5 +1,5 @@
 -- The parcel's host and entry points (PRV-4): the frame the scene lies on
--- (SocialDiaryIntroFrame), laying it wrapped or torn, tearing it
+-- (AdventurersDiaryIntroFrame), laying it wrapped or torn, tearing it
 -- (Parcel.HideSlip), and ns.UI.OfferSlip and ns.UI.Slip (for the tests),
 -- with the events that offer it at login and keep it out of a fight. What
 -- "Open me" opens, ns.UI.ShowIntro, is the tour's (UI/Windows/Intro/Tour.lua). What it looks like, and the state shared on ns.UI.Parcel, is
@@ -22,13 +22,13 @@ local BuildTorn, LayNote = Parcel.BuildTorn, Parcel.LayNote
 --------------------------------------------------------------------------
 
 local function Build()
-    local host = CreateFrame("Frame", "SocialDiaryIntroFrame", UIParent)
+    local host = CreateFrame("Frame", "AdventurersDiaryIntroFrame", UIParent)
     host:SetSize(SCENE.w, SCENE.h)
     host:SetFrameStrata("HIGH")
     host:SetClampedToScreen(true)
     host:Hide()
     -- Escape puts it away, like Later.
-    UISpecialFrames[#UISpecialFrames + 1] = "SocialDiaryIntroFrame"
+    UISpecialFrames[#UISpecialFrames + 1] = "AdventurersDiaryIntroFrame"
 
     local probe = host:CreateFontString(nil, "OVERLAY")
     host.turnsText = probe.SetRotation ~= nil

@@ -1340,7 +1340,16 @@ end
 -- The TOC's SavedVariables are noted, so Reset can take them away again.
 function M.LoadAddon(root, graphOnly)
     local ns = {}
-    for line in io.lines(root .. "/social_diary.toc") do
+    local addon = "AdventurersDiary"
+    local toc = io.open(root .. "/" .. addon .. ".toc", "r")
+    if not toc then
+        -- Replay can run against archived checkouts from before the rename.
+        addon = "social_diary"
+        toc = assert(io.open(root .. "/" .. addon .. ".toc", "r"))
+    end
+    local lines = toc:read("*a")
+    toc:close()
+    for line in lines:gmatch("[^\r\n]+") do
         local saved = line:match("^##%s*SavedVariables[%w]*:%s*(.-)%s*$")
         for name in (saved or ""):gmatch("[%w_]+") do
             M.savedVariables[#M.savedVariables + 1] = name
@@ -1352,7 +1361,7 @@ function M.LoadAddon(root, graphOnly)
             -- generic "cannot load" would hide it.
             local chunk, err = loadfile(root .. "/" .. file)
             assert(chunk, err)
-            chunk("social_diary", ns)
+            chunk(addon, ns)
         end
     end
     if graphOnly then return ns end
@@ -1410,7 +1419,7 @@ end
 
 -- Every global as the mock left it. A test file that stubs a client
 -- function (hooksecurefunc, BuybackItem, ...) or an addon that sets its own
--- (SocialDiary_*, SLASH_*, BINDING_*) leaves it behind; Reset takes it all
+-- (AdventurersDiary_*, SLASH_*, BINDING_*) leaves it behind; Reset takes it all
 -- back. Without that, one file's leftover hooksecurefunc stub made every
 -- later load wrap BuybackItem once more, each wrapper holding a whole copy
 -- of the addon: ~100 MB a file, ~10 GB a run.

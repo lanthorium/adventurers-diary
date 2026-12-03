@@ -39,8 +39,8 @@ GetTradeTargetItemLink = function() end
 GetPlayerTradeMoney = function() return 0 end
 GetTargetTradeMoney = function() return 0 end
 DEFAULT_CHAT_FRAME = { AddMessage = function() end }
-dofile("Dev/Replay/Collector/SocialDiaryRecorder/Recorder.lua")
-local command = SlashCmdList.SOCIALDIARYRECORDER
+dofile("Dev/Replay/Collector/AdventurersDiaryRecorder/Recorder.lua")
+local command = SlashCmdList.ADVENTURERSDIARYRECORDER
 command("start")
 local function Fire(at, event, ...)
     mock.monotonic = started + at / 1000
@@ -119,7 +119,7 @@ mock.monotonic = started + 180
 mock.tickers[1].fn()
 command("stop")
 
-local input = table.concat(SocialDiaryRecorderTrace, "\n")
+local input = table.concat(AdventurersDiaryRecorderTrace, "\n")
 local trace = Trace.Parse(input)
 local changedPartner = input:gsub("(T|26100|TRADE_ACCEPT_UPDATE|)1|", function(prefix) return prefix .. "9|" end, 1)
 Check(changedPartner ~= input and not pcall(Trace.Parse, changedPartner), "a malformed snapshot cannot change the accepted partner")

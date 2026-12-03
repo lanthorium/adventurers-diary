@@ -10,7 +10,7 @@ source:close()
 input = input:gsub("\r\n", "\n")
 
 T.Section("data-only import")
-local save = { "SocialDiaryRecorderTrace = {" }
+local save = { "AdventurersDiaryRecorderTrace = {" }
 for line in input:gmatch("[^\n]+") do
     save[#save + 1] = ('  [%d] = "%s", -- [%d]'):format(#save, line, #save)
 end
@@ -19,6 +19,9 @@ local trace = Trace.Parse(input)
 local wrapped = Trace.Parse(table.concat(save, "\r\n"))
 Eq(wrapped.epoch, trace.epoch, "native SavedVariables form preserves the recording clock")
 Eq(#wrapped.frames, #trace.frames, "native and plain fixtures have the same inputs")
+save[1] = "SocialDiaryRecorderTrace = {"
+local legacy = Trace.Parse(table.concat(save, "\r\n"))
+Eq(#legacy.frames, #trace.frames, "recordings saved before the addon rename still import")
 Check(trace.complete, "normal stop supplies an end marker")
 Check(not Trace.Parse(input:gsub("END|435000\n", "")).complete, "cutoff is reported as incomplete")
 Check(not pcall(Trace.Parse, table.concat(save, "\n") .. '\nerror("must never execute")'), "reject executable Lua after the table")

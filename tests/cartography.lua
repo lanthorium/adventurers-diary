@@ -305,6 +305,6 @@ Check(math.abs(corner:GetWidth() - view.box.w / 50) < 1e-6,
     "a translucent grid cell does not overlap adjacent cells on flat paper")
 
 local future = { schema = 999, preferred = "blocks", bindings = {} }
-_G.SocialDiaryCartographyDB = future
+_G.AdventurersDiaryCartographyDB = future
 Check(not C.Store.SetPreferred("ivory"), "newer settings are read-only")
-Eq(_G.SocialDiaryCartographyDB, future, "unknown settings are preserved unchanged")
+Eq(_G.AdventurersDiaryCartographyDB, future, "unknown settings are preserved unchanged")

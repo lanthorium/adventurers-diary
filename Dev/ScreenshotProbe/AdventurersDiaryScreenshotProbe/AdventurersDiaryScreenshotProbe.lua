@@ -15,7 +15,7 @@ local function Label(parent, text, font, x, y)
 end
 
 local function BuildFrame()
-    local panel = CreateFrame("Frame", "SocialDiaryScreenshotProbeFrame", UIParent, "BackdropTemplate")
+    local panel = CreateFrame("Frame", "AdventurersDiaryScreenshotProbeFrame", UIParent, "BackdropTemplate")
     panel:SetSize(570, 246)
     panel:SetPoint("CENTER")
     panel:SetFrameStrata("DIALOG")
@@ -133,16 +133,16 @@ local function Capture()
     end)
 end
 
-SLASH_SOCIALDIARYSCREENSHOTPROBE1 = "/sdshot"
-SlashCmdList.SOCIALDIARYSCREENSHOTPROBE = function(input)
+SLASH_ADVENTURERSDIARYSCREENSHOTPROBE1 = "/sdshot"
+SlashCmdList.ADVENTURERSDIARYSCREENSHOTPROBE = function(input)
     input = input:match("^%s*(.-)%s*$")
     if input == "take" then
         Capture()
         return
     end
     if input == "" then
-        if SocialDiaryScreenshotProbeDB then
-            Show(SocialDiaryScreenshotProbeDB)
+        if AdventurersDiaryScreenshotProbeDB then
+            Show(AdventurersDiaryScreenshotProbeDB)
         else
             Say("Use /sdshot take, prepare the image, then paste the command from the converter.")
         end
@@ -154,9 +154,9 @@ SlashCmdList.SOCIALDIARYSCREENSHOTPROBE = function(input)
         Say("Use the /sdshot command from Prepare-Screenshot.ps1.")
         return
     end
-    if not SocialDiaryScreenshotProbeDB or SocialDiaryScreenshotProbeDB.id ~= id then
+    if not AdventurersDiaryScreenshotProbeDB or AdventurersDiaryScreenshotProbeDB.id ~= id then
         freshRun = id
     end
-    SocialDiaryScreenshotProbeDB = { filename = filename, id = id }
-    Show(SocialDiaryScreenshotProbeDB)
+    AdventurersDiaryScreenshotProbeDB = { filename = filename, id = id }
+    Show(AdventurersDiaryScreenshotProbeDB)
 end

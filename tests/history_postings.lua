@@ -16,9 +16,9 @@ end
 
 local function Reopen()
     ns.SaveDB()
-    local account, character = SocialDiaryDB, SocialDiaryCharDB
+    local account, character = AdventurersDiaryDB, AdventurersDiaryCharDB
     mock.Reset()
-    SocialDiaryDB, SocialDiaryCharDB = account, character
+    AdventurersDiaryDB, AdventurersDiaryCharDB = account, character
     ns = T.Load(true)
     mock.SetUnit("player", T.F.SELF)
     mock.fire("ADDON_LOADED", ns.addonName)

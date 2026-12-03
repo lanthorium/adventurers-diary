@@ -14,7 +14,7 @@ local SHEET_TOP, HEADER_TOP, RULE_GAP, LIST_GAP, FOOTER = 66, 16, 8, 7, 38
 local CONTENT = WIDTH - 2 * INSET
 local TEXT_WIDTH = CONTENT - UI.SCROLLBAR_WIDTH - 4
 local view, state, copy
-local COPY = "SOCIAL_DIARY_COPY_SUBJECT"
+local COPY = "ADVENTURERS_DIARY_COPY_SUBJECT"
 
 local function ClearCopy()
     local opened = copy

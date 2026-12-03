@@ -11,7 +11,7 @@ workflow. A dungeon touches only:
 
 - `Dev/pace/<slug>.json` (its config, tracked);
 - `Core/Pace/<LuaName>.lua` (generated, never edited by hand);
-- `social_diary.toc` (one line after `Core/Pace/RagefireChasm.lua`);
+- `AdventurersDiary.toc` (one line after `Core/Pace/RagefireChasm.lua`);
 - nothing else: `tests/pace_data.lua` checks every data file by itself.
 
 ## 0. Which dungeons can have it

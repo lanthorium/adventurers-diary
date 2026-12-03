@@ -35,7 +35,7 @@ client as well.
 
 [AGENTS.md](AGENTS.md) is the map of the code: what lives in `Core/`,
 `Capture/`, `UI/`, `Features/`, `Dev/` and `tests/`, and the load order in
-`social_diary.toc`. It also holds the rules for AI-assisted work, so it is
+`AdventurersDiary.toc`. It also holds the rules for AI-assisted work, so it is
 worth reading whether you use an assistant or not.
 
 - `.claude/skills/` holds the copywriter, plates, release and new-feature
@@ -78,7 +78,7 @@ positional `%1$s`, `ns.Plural` for counts, zones through `ns.ZoneIn`) are in
 `/copywriter` §7.
 
 - **Where a locale lives:** `Locales/<id>/` (`deDE`, `frFR`, `ruRU`), a
-  file per area of the addon, each listed in `social_diary.toc` after
+  file per area of the addon, each listed in `AdventurersDiary.toc` after
   `Locales/enUS.lua`. Each file starts `ns.Locale.Add("<id>", { ... })`.
   Grammar the templates can't carry (plural rule, capitals, ordinals, the
   zone and dungeon phrases) goes in `Locales/<id>/Grammar.lua`, replacing
@@ -163,7 +163,7 @@ compatible fixes, minor for compatible features, and major for breaking
 changes to the documented addon behaviour, commands, or saved-data support.
 Use the preceding release on `main` for the next bump.
 
-From the Adventurers Diary checkout, update `## Version` in `social_diary.toc`
+From the Adventurers Diary checkout, update `## Version` in `AdventurersDiary.toc`
 and the changelog together. Push the release commit to `main`, tag that commit
 with the matching `v<version>`, and push the tag to the same repository.
 GitHub Actions runs the tests and publishes the addon ZIP on GitHub Releases.

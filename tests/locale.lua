@@ -200,8 +200,8 @@ do
     Eq(Locale.Pending("frFR"), true, "a choice made this session waits for a reload")
 
     -- A choice saved before the load, handed over before the files run.
-    local saved, wasNs = rawget(_G, "SocialDiaryDB"), T.ns
-    _G.SocialDiaryDB = { settings = { language = "xxXX" } }
+    local saved, wasNs = rawget(_G, "AdventurersDiaryDB"), T.ns
+    _G.AdventurersDiaryDB = { settings = { language = "xxXX" } }
     local chose = T.Load()
     Eq(chose.Locale.id, "xxXX", "a saved choice is the language the diary reads")
     Eq(chose.Locale.client, "enUS", "whatever the client's is")
@@ -212,9 +212,9 @@ do
     chose.Locale.Offer("xxXX", "Xxish")
     Eq(#chose.Locale.offered, 2, "a locale is offered once")
     Eq(chose.Locale.Offers("xxXX"), true, "and found")
-    _G.SocialDiaryDB = { settings = { language = "auto" } }
+    _G.AdventurersDiaryDB = { settings = { language = "auto" } }
     Eq(T.Load().Locale.id, "enUS", "auto reads the client's")
-    _G.SocialDiaryDB, T.ns = saved, wasNs
+    _G.AdventurersDiaryDB, T.ns = saved, wasNs
 
     -- A client that hands the saved table over too late: the choice shows
     -- only once the settings are in, and it is not what the diary reads.
@@ -482,7 +482,7 @@ Check(#stale == 0, "keys in Locales/enUS.lua the code no longer uses (run luajit
 -- Every locale the TOC loads words for (Locales/<id>/...), each checked
 -- against the keys the code uses.
 local LOCALES, listed = {}, {}
-for line in io.lines("social_diary.toc") do
+for line in io.lines("AdventurersDiary.toc") do
     local id = line:match("^Locales/(%a%a%a%a)/")
     if id and not listed[id] then listed[id] = true; LOCALES[#LOCALES + 1] = id end
 end
@@ -598,11 +598,11 @@ do
     -- The fonts are the client's whatever language the diary reads: a
     -- Chinese client reading French, whose words and grammar are full of
     -- them ("3 h 05", "Bravo !").
-    local saved, wasLocale, wasNs = rawget(_G, "SocialDiaryDB"), _G.GetLocale, T.ns
-    _G.SocialDiaryDB = { settings = { language = "frFR" } }
+    local saved, wasLocale, wasNs = rawget(_G, "AdventurersDiaryDB"), _G.GetLocale, T.ns
+    _G.AdventurersDiaryDB = { settings = { language = "frFR" } }
     _G.GetLocale = function() return "zhCN" end
     local french = T.Load()
-    _G.SocialDiaryDB, _G.GetLocale, T.ns = saved, wasLocale, wasNs
+    _G.AdventurersDiaryDB, _G.GetLocale, T.ns = saved, wasLocale, wasNs
     Eq(french.Locale.id, "frFR", "a Chinese client reading French")
     Eq(french.Locale.nbsp, " ", "reads a plain space all the same")
     Eq(french.Locale.grammar.Clock(3, 5), "3 h 05", "in what the locale's grammar returns")
@@ -617,10 +617,10 @@ do
 
     -- And an English client reading Chinese takes the Chinese files
     -- (UI/Style/Tokens.lua), so its spaces are plain too.
-    _G.SocialDiaryDB = { settings = { language = "zhCN" } }
+    _G.AdventurersDiaryDB = { settings = { language = "zhCN" } }
     _G.GetLocale = function() return "enUS" end
     local chinese = T.Load()
-    _G.SocialDiaryDB, _G.GetLocale, T.ns = saved, wasLocale, wasNs
+    _G.AdventurersDiaryDB, _G.GetLocale, T.ns = saved, wasLocale, wasNs
     Eq(chinese.Locale.id, "zhCN", "an English client reading Chinese")
     Eq(chinese.Locale.nbsp, " ", "reads a plain space")
 end

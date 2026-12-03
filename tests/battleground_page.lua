@@ -160,7 +160,7 @@ end
 --------------------------------------------------------------------------
 Section("who was where: the index counts as Matches.Meetings does")
 
-SlashCmdList.SOCIALDIARY("testdata")
+SlashCmdList.ADVENTURERSDIARY("testdata")
 local all = Matches.All(ns.ownGUID)
 Eq(#all, 5, "setup: testdata's five matches")
 local index = MatchPage.Index(all)

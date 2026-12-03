@@ -14,8 +14,8 @@ Adventurers Diary keeps two SavedVariables files (`Core/DB.lua`):
 
 | File | Holds |
 |---|---|
-| `SocialDiaryDB` (account) | the account settings, the user's own characters (`ns.OwnCharacters()`), the shared diary (`shared`) once there is one |
-| `SocialDiaryCharDB` (per character) | that character's settings, and its own diary (`data`) |
+| `AdventurersDiaryDB` (account) | the account settings, the user's own characters (`ns.OwnCharacters()`), the shared diary (`shared`) once there is one |
+| `AdventurersDiaryCharDB` (per character) | that character's settings, and its own diary (`data`) |
 
 By default each character has **its own diary**. Sharing one diary between
 all characters is the account setting `shareDiary`, read once at login.
@@ -52,8 +52,8 @@ If you are unsure, choose per character and say so in your report.
   `Core/DB.lua`.
 - Read and write it the same way in both cases: `ns.db.settings.key`,
   `ns.Setting(key)` / `ns.SetSetting(key, value)`. `ns.db.settings` sends
-  each key to the right file. Never write to `SocialDiaryDB.settings` or
-  `SocialDiaryCharDB.settings` directly.
+  each key to the right file. Never write to `AdventurersDiaryDB.settings` or
+  `AdventurersDiaryCharDB.settings` directly.
 - **Add every default to one of those two tables.** A setting without a
   default works, but it is always per character. The two tables are the
   only list of which file a key lives in.

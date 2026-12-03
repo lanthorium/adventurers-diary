@@ -1,13 +1,13 @@
 ## Interface: 16001
 ## Title: Adventurers Diary
 ## Notes: Remembers the people you meet in the open world.
-## Author: social-diary
+## Author: lanthorium, with original work by social-diary contributors
 ## Version: 1.0.0
-## SavedVariables: SocialDiaryDB, SocialDiaryCartographyDB
-## SavedVariablesPerCharacter: SocialDiaryCharDB
+## SavedVariables: AdventurersDiaryDB, AdventurersDiaryCartographyDB
+## SavedVariablesPerCharacter: AdventurersDiaryCharDB
 ## LoadSavedVariablesFirst: 1
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
-## AddonCompartmentFunc: SocialDiary_OnCompartmentClick
+## AddonCompartmentFunc: AdventurersDiary_OnCompartmentClick
 ## X-Category: Social
 ## OptionalDeps: QuestieDB, Questie, ForeverChronicle, OpenMap, Auctioneer, Auc-Advanced, Auctionator, TheFishingLog
 ## X-License: GPL-3.0-or-later

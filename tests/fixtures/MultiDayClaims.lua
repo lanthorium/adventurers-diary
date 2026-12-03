@@ -24,7 +24,7 @@ local errors = {}
 local function Boot(now, account, character)
     mock.Reset()
     mock.now = now
-    SocialDiaryDB, SocialDiaryCharDB = account, character
+    AdventurersDiaryDB, AdventurersDiaryCharDB = account, character
     mock.SetUnit("player", F.Like(F.SELF, { level = 18, faction = { "Alliance", "Alliance" } }))
     mock.mapNames[1436], mock.mapNames[1437], mock.mapNames[291] = "Westfall", "Wetlands", "The Deadmines"
     mock.mapID, mock.zone, mock.subZone = 1436, "Westfall", "Sentinel Hill"
@@ -270,7 +270,7 @@ for i = 1, 30 do if i ~= 19 then assert(SameDay(afterLate[i], erased[i]), "erasu
 
 local at = mock.now
 ns.SaveDB()
-Boot(at, Clone(SocialDiaryDB), Clone(SocialDiaryCharDB))
+Boot(at, Clone(AdventurersDiaryDB), Clone(AdventurersDiaryCharDB))
 local reopened = ReadBook()
 for i = 1, 30 do assert(SameDay(erased[i], reopened[i]), "reopen changed Copy on day " .. i) end
 assert(Historical(questRef, old).record.title == TITLE, "the old revision did not persist across reopen")

@@ -27,7 +27,7 @@ DEFAULT_CHAT_FRAME.AddMessage = defaultChat
 -- fire.
 Eq(#mock.settingsCategories, 1, "signpost registered more or less than once")
 Eq(mock.settingsCategories[1].name, "Adventurers Diary", "signpost category name")
-Eq(_G.BINDING_HEADER_SOCIAL_DIARY, "Adventurers Diary", "keybindings header")
+Eq(_G.BINDING_HEADER_ADVENTURERS_DIARY, "Adventurers Diary", "keybindings header")
 Check(addedNotice and addedNotice:find("Adventurers Diary", 1, true), "diary chat prefix")
 
 -- Wrapped hint text can put the last Memory controls beyond the viewport.
@@ -44,9 +44,9 @@ ns.Style.Text = function(...)
     end
     return text
 end
-SlashCmdList.SOCIALDIARY("settings")
+SlashCmdList.ADVENTURERSDIARY("settings")
 ns.Style.Text = Text
-Check(_G.SocialDiaryJournalFrame:IsShown(), "/sd settings did not open the journal")
+Check(_G.AdventurersDiaryJournalFrame:IsShown(), "/sd settings did not open the journal")
 Eq(ns.UI.JournalView(), "settings", "/sd settings did not turn to the settings")
 local book = ns.UI.JournalFrame()
 Check(book.ribbons.settings.active and not book.ribbons.people.active, "the grey ribbon is not marked")
@@ -55,7 +55,7 @@ ns.UI.CloseJournal()
 
 mock.settingsCategories[1].frame.open:Click()
 Eq(ns.UI.JournalView(), "settings", "the signpost did not open the settings")
-Check(_G.SocialDiaryJournalFrame:IsShown(), "the signpost did not open the journal")
+Check(_G.AdventurersDiaryJournalFrame:IsShown(), "the signpost did not open the journal")
 ns.UI.SetJournalView("people")
 ns.UI.CloseJournal()
 
@@ -202,7 +202,7 @@ P.nav.interface:Click()
 
 Eq(ns.Setting("largeStoryText"), false, "larger story text should be opt-in")
 P.largeStoryText:Click()
-Eq(SocialDiaryDB.settings.largeStoryText, true, "the reader's preference applies across characters")
+Eq(AdventurersDiaryDB.settings.largeStoryText, true, "the reader's preference applies across characters")
 P.largeStoryText:Click()
 Eq(ns.Setting("largeStoryText"), false, "the reader can return to standard text")
 
@@ -211,7 +211,7 @@ P:ShowSection("toasts")
 P.moveToast:Click()
 Check(ns.UI.PlacingToast(), "Move the toast did not lay the card out")
 P:ShowSection("memory")
-_G.SocialDiaryToastFrame.done:Click()
+_G.AdventurersDiaryToastFrame.done:Click()
 Eq(P:Section(), "toasts", "placing the toast did not come back to Toasts")
 ns.UI.CloseJournal()
 P.nav.recording:Click()
@@ -267,14 +267,14 @@ local function Same(a, b)
     for k, v in pairs(b) do if a[k] ~= v then return false end end
     return true
 end
-local before = { Copy(SocialDiaryDB.settings), Copy(SocialDiaryCharDB.settings) }
+local before = { Copy(AdventurersDiaryDB.settings), Copy(AdventurersDiaryCharDB.settings) }
 Check(P.questie.readOnly, "Questie installed is not read-only")
 Eq(P.questie.recorded.calls.EnableMouse and P.questie.recorded.calls.EnableMouse[1], false,
     "Questie installed still takes the mouse")
 Eq(P.questie:GetScript("OnEnter"), nil, "Questie installed darkens under the mouse")
 P.questie:Click()
 Eq(P.questie:GetChecked(), true, "clicking Questie installed changed it")
-Check(Same(before[1], Copy(SocialDiaryDB.settings)) and Same(before[2], Copy(SocialDiaryCharDB.settings)),
+Check(Same(before[1], Copy(AdventurersDiaryDB.settings)) and Same(before[2], Copy(AdventurersDiaryCharDB.settings)),
     "clicking Questie installed wrote a setting")
 Eq(P.questie.recorded.calls.SetAlpha, nil, "Questie installed is faded like an unavailable setting")
 
@@ -321,11 +321,11 @@ local function Placeholders(when)
         Eq(box.hint.recorded.calls.SetAlpha, nil, p[3] .. ": the small print is faded " .. when)
         Check(box.readOnly, p[3] .. " is not read-only")
         Eq(box:GetScript("OnEnter"), nil, p[3] .. " darkens under the mouse")
-        local settings = { Copy(SocialDiaryDB.settings), Copy(SocialDiaryCharDB.settings) }
+        local settings = { Copy(AdventurersDiaryDB.settings), Copy(AdventurersDiaryCharDB.settings) }
         box:Click()
         Eq(box:GetChecked(), false, "clicking " .. p[3] .. " ticked it " .. when)
-        Check(Same(settings[1], Copy(SocialDiaryDB.settings))
-            and Same(settings[2], Copy(SocialDiaryCharDB.settings)),
+        Check(Same(settings[1], Copy(AdventurersDiaryDB.settings))
+            and Same(settings[2], Copy(AdventurersDiaryCharDB.settings)),
             "clicking " .. p[3] .. " wrote a setting")
     end
 end
@@ -407,7 +407,7 @@ Check(not P.tooltipSeen.unavailable, "'seen N times' did not come back with tool
 
 -- The pages beneath: one entry, so seven pages with the settings last. Off,
 -- a full even stack, at once.
-local book = _G.SocialDiaryJournalFrame.book
+local book = _G.AdventurersDiaryJournalFrame.book
 local function Stack() return book.stackPages[1] .. "/" .. book.stackPages[2] end
 Eq(ns.db.settings.bookStack, true, "the growing stack is off by default")
 Eq(Stack(), "6/2", "the settings' stack")
@@ -543,7 +543,7 @@ P:Refresh()
 ns.Characters.Observe(C, { first = "Norwood", surname = "Sparks" })
 ns.Interactions.Add(C, "trade", {})
 ns.Recent.Set("trade", C)
-SlashCmdList.SOCIALDIARY("forget Norwood Sparks")
+SlashCmdList.ADVENTURERSDIARY("forget Norwood Sparks")
 Check(mock.AnswerPopup("accept"), "/sd forget did not ask first")
 Eq(ns.Characters.Get(C), nil, "forget left the character")
 Eq(ns.Interactions.For(C), nil, "forget left the interactions")
@@ -555,7 +555,7 @@ ns.db.sessions[301] = {
     participants = { [A] = { since = mock.now - 600, last = mock.now, seconds = 600 } },
     others = 0, zones = {}, deaths = {},
 }
-SlashCmdList.SOCIALDIARY("forget Bram Redfen")
+SlashCmdList.ADVENTURERSDIARY("forget Bram Redfen")
 mock.AnswerPopup("accept")
 Eq(ns.Diary.IsDiary(A), false, "forget left the diary entry")
 Eq(ns.Diary.IsQuietNearby(A), false, "forget left them quiet nearby")
@@ -563,7 +563,7 @@ Eq(ns.Characters.Get(A), nil, "forget left the diary entry's character")
 Eq(next(ns.db.sessions), nil, "forget left their session")
 
 local before = #mock.popups
-SlashCmdList.SOCIALDIARY("forget")
+SlashCmdList.ADVENTURERSDIARY("forget")
 Eq(#mock.popups, before, "/sd forget with no name asked about somebody")
 
 -- PRV-3: all sightings.
@@ -583,13 +583,13 @@ Eq(ns.Diary.Count(), 1, "deleted before the user confirmed")
 local asked = mock.popups[#mock.popups].args[1]
 Check(asked:find("this character's diary", 1, true) and asked:find("its road", 1, true)
     and not asked:find("every character", 1, true), "'delete everything' says whose wrongly: " .. asked)
-Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.button1, "Delete", "'delete everything' is not answered Delete")
+Eq(StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM.button1, "Delete", "'delete everything' is not answered Delete")
 mock.AnswerPopup("accept")
 Eq(ns.Diary.Count(), 0, "the diary survived 'delete everything'")
 Eq(next(ns.db.characters), nil, "characters survived 'delete everything'")
 Eq(ns.Recent.Get("whisper"), nil, "the recent list survived 'delete everything'")
 Eq(ns.db.settings.storeChat, false, "'delete everything' reset the settings")
-Eq(_G.SocialDiaryCharDB.data.graph.relationships.diary, ns.db.diary, "the saved table was replaced, so the wipe would not be saved")
+Eq(_G.AdventurersDiaryCharDB.data.graph.relationships.diary, ns.db.diary, "the saved table was replaced, so the wipe would not be saved")
 Eq(ns.db.schema, 18, "schema missing after the wipe")
 Check(ns.OwnCharacters()[SELF.guid], "the user's own characters went with the wipe")
 Check(ns.db.meta.begun[SELF.guid], "the bookplate stamp was not taken again after the wipe")
@@ -599,8 +599,8 @@ ns.db.settings.storeChat = true
 -- DAT-1: one diary shared by every character, or one each, under Your
 -- data. The box shows the diary loaded; the page's one account setting
 -- says so.
-local OWN_FILE = "WTF\\Account\\<account>\\<realm>\\<character>\\SavedVariables\\social_diary.lua"
-local SHARED_FILE = "WTF\\Account\\<account>\\SavedVariables\\social_diary.lua"
+local OWN_FILE = "WTF\\Account\\<account>\\<realm>\\<character>\\SavedVariables\\AdventurersDiary.lua"
+local SHARED_FILE = "WTF\\Account\\<account>\\SavedVariables\\AdventurersDiary.lua"
 P:Refresh()
 Eq(ns.diaryShared, false, "the diary is shared before the switch")
 Eq(P.shareDiary:GetChecked(), false, "the switch does not show the diary loaded")
@@ -617,8 +617,8 @@ asked = mock.popups[#mock.popups].args[1]
 Check(asked:find("interface reloads", 1, true) and asked:find("Nothing is copied or deleted", 1, true)
     and asked:find("every character then uses the shared diary", 1, true),
     "the question does not say what happens: " .. asked)
-Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.button1, "Reload", "the switch's question is answered Delete")
-Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.showAlert, false, "the switch's question carries the alert")
+Eq(StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM.button1, "Reload", "the switch's question is answered Delete")
+Eq(StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM.showAlert, false, "the switch's question carries the alert")
 Eq(P.shareDiary:GetChecked(), false, "the box ticked before the user answered")
 Eq(ns.Setting("shareDiary"), false, "the choice was saved before the user answered")
 Eq(mock.reloads, reloads, "reloaded before the user answered")
@@ -637,7 +637,7 @@ Eq(P.shareDiary:GetChecked(), false, "the box shows the choice, not the diary lo
 
 -- The next load: shared. The copy names the account file and the shared
 -- diary, and deleting everything deletes that one.
-_G.SocialDiaryCharDB.data.graph.entities.characters["Player-1-9"] = { guid = "Player-1-9" }
+_G.AdventurersDiaryCharDB.data.graph.entities.characters["Player-1-9"] = { guid = "Player-1-9" }
 ns.InitDB()
 Eq(ns.diaryShared, true, "the shared diary was not loaded")
 P:Refresh()
@@ -649,11 +649,11 @@ P.wipeAll:Click()
 asked = mock.popups[#mock.popups].args[1]
 Check(asked:find("Delete the shared diary?", 1, true) and asked:find("every character's road", 1, true),
     "'delete everything' says whose wrongly when shared: " .. asked)
-Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.button1, "Delete", "Delete lost its name after the switch")
-Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.showAlert, true, "Delete lost its alert after the switch")
+Eq(StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM.button1, "Delete", "Delete lost its name after the switch")
+Eq(StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM.showAlert, true, "Delete lost its alert after the switch")
 mock.AnswerPopup("accept")
-Eq(_G.SocialDiaryDB.shared.graph.entities.characters["Player-1-8"], nil, "the shared diary survived 'delete everything'")
-Check(_G.SocialDiaryCharDB.data.graph.entities.characters["Player-1-9"], "the character's own diary went with the shared one")
+Eq(_G.AdventurersDiaryDB.shared.graph.entities.characters["Player-1-8"], nil, "the shared diary survived 'delete everything'")
+Check(_G.AdventurersDiaryCharDB.data.graph.entities.characters["Player-1-9"], "the character's own diary went with the shared one")
 
 -- Back to one each: the question names this character's own diary.
 reloads = mock.reloads
@@ -814,7 +814,7 @@ Check(S:IsShown(), "the torn parcel did not come back after the fight")
 -- on it, at its first step; that is not seeing it yet.
 S.note.open:Click()
 Check(not S:IsShown(), "opening the book left the parcel up")
-Check(_G.SocialDiaryJournalFrame:IsShown(), "Open me did not open the book")
+Check(_G.AdventurersDiaryJournalFrame:IsShown(), "Open me did not open the book")
 Eq(ns.UI.JournalView(), "journey", "the book did not open on Your Diary")
 local Tour = ns.UI.Tour
 Eq(Tour.step, 1, "the tour was not laid at its first step")
@@ -839,7 +839,7 @@ begun[SELF.guid] = stamped
 
 -- A ribbon pulled from under the sheet puts it away: seen, and the parcel
 -- stays away at the next login.
-local J = _G.SocialDiaryJournalFrame
+local J = _G.AdventurersDiaryJournalFrame
 J.ribbons.people:Click()
 Eq(ns.UI.JournalView(), "people", "the People ribbon did not turn the book from under the tour")
 Eq(Tour.step, nil, "the tour stayed out on another page")
@@ -855,7 +855,7 @@ mock.RunTimers()
 Check(not S:IsShown(), "the parcel came back once the introduction was seen")
 
 -- /sd about and the settings lay it again.
-SlashCmdList.SOCIALDIARY("about")
+SlashCmdList.ADVENTURERSDIARY("about")
 Eq(ns.UI.JournalView(), "journey", "/sd about did not turn to Your Diary")
 Eq(Tour.step, 1, "/sd about did not lay the tour")
 ns.UI.SetJournalView("settings")
@@ -1077,8 +1077,8 @@ Eq(mock.bindings["ALT-G"], "TOGGLEBAG", "a taken key was bound before the answer
 Eq(mock.bindingSaves, saves, "the bindings were saved before the answer")
 Eq(mock.popups[#mock.popups].args[1], "ALT-G is set to Open a Bag.\n\nUse it for Remember this instead?",
     "the question")
-Eq(StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.button1, "Use it", "the question's button")
-Check(not StaticPopupDialogs.SOCIAL_DIARY_CONFIRM.showAlert, "the question comes with the alert sign")
+Eq(StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM.button1, "Use it", "the question's button")
+Check(not StaticPopupDialogs.ADVENTURERS_DIARY_CONFIRM.showAlert, "the question comes with the alert sign")
 mock.AnswerPopup("cancel")
 Eq(mock.bindings["ALT-G"], "TOGGLEBAG", "cancel changed the binding")
 Eq(mock.bindingSaves, saves, "cancel saved the bindings")

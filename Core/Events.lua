@@ -192,7 +192,7 @@
 
 local addonName, ns = ...
 
-local frame = CreateFrame("Frame", "SocialDiaryEventFrame")
+local frame = CreateFrame("Frame", "AdventurersDiaryEventFrame")
 local handlers = {}
 
 -- The addon's own messages never reach RegisterEvent: the client would

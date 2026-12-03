@@ -74,8 +74,8 @@ ns.UI.Tour = Tour
 -- differ, this sheet's bare paper does not. (2 Nov 2026, in the client: at
 -- 520 px and 4 px down, the character's name showed over its top edge,
 -- and at the map's light its middle third read as darker panels.)
-local SHEET = { w = 720, h = 540, key = "intro", turn = 1.0, at = { 6, 2 }, name = "SocialDiaryIntroTour",
-    book = "SocialDiaryJournalFrame", crease = { light = 0.9 } }
+local SHEET = { w = 720, h = 540, key = "intro", turn = 1.0, at = { 6, 2 }, name = "AdventurersDiaryIntroTour",
+    book = "AdventurersDiaryJournalFrame", crease = { light = 0.9 } }
 -- Where Your Diary's right page lies on the sheet. The plate uses the
 -- book's slot; the tour gives the teaching cards their own row.
 local PAGE = { x = 20, y = 4 }

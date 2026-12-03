@@ -89,7 +89,7 @@ end
 
 local function Open(account, perCharacter, api, beforeLoad)
     mock.Reset()
-    SocialDiaryDB, SocialDiaryCharDB, C_EncodingUtil = account, perCharacter, api
+    AdventurersDiaryDB, AdventurersDiaryCharDB, C_EncodingUtil = account, perCharacter, api
     Enum = Copy(Enum)
     Enum.CompressionMethod, Enum.CompressionLevel = { Zlib = 1 }, { OptimizeForSpeed = 1 }
     local ns = T.Load()
@@ -189,7 +189,7 @@ Check(not ns.dbReadOnly and Same(ns.db.characters, liveCharacters) and Same(ns.d
 
 Section("erase and wipe do not resurrect packed data")
 ns = Open(shared, Copy(savedOwn), api)
-own = SocialDiaryCharDB
+own = AdventurersDiaryCharDB
 ns.Characters.Forget(Guid(1))
 mock.fire("PLAYER_LOGOUT")
 ns = Open(shared, own, api)
@@ -337,7 +337,7 @@ local function ReadFailure(case, mutate, decoder)
     mock.fire("PLAYER_LOGIN")
     mock.fire("PLAYER_LOGOUT")
     ns.WipeData()
-    Check(SocialDiaryDB == account and SocialDiaryCharDB == character and Same(account, beforeAccount)
+    Check(AdventurersDiaryDB == account and AdventurersDiaryCharDB == character and Same(account, beforeAccount)
         and Same(character, beforeCharacter), case .. " preserved both files after attempted writes")
     return account, character
 end
@@ -401,7 +401,7 @@ Check(table.concat(messages, " "):find("Recording is paused", 1, true), "the fai
 mock.fire("PLAYER_LOGIN")
 mock.fire("PLAYER_LOGOUT")
 failed.WipeData()
-Check(SocialDiaryDB == inactiveAccount and SocialDiaryCharDB == earlyOwn and earlyOwn.data == earlyBook
+Check(AdventurersDiaryDB == inactiveAccount and AdventurersDiaryCharDB == earlyOwn and earlyOwn.data == earlyBook
     and inactiveAccount.shared == inactiveBook and Same(inactiveAccount, untouchedAccount)
     and Same(earlyOwn, untouchedCharacter), "a late error preserves packed bytes, user choices, notes and both envelopes")
 

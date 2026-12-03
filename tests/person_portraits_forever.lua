@@ -9,10 +9,10 @@ function CreateFrame(kind, ...)
     local frame = createFrame(kind, ...)
     if kind == "OffScreenFrame" then
         function frame:SetMaxSnapshots()
-            mock.fire("ADDON_ACTION_FORBIDDEN", "social_diary", "OffScreenFrame:SetMaxSnapshots()")
+            mock.fire("ADDON_ACTION_FORBIDDEN", "AdventurersDiary", "OffScreenFrame:SetMaxSnapshots()")
         end
         function frame:TakeSnapshot()
-            mock.fire("ADDON_ACTION_FORBIDDEN", "social_diary", "UNKNOWN()")
+            mock.fire("ADDON_ACTION_FORBIDDEN", "AdventurersDiary", "UNKNOWN()")
             error("forbidden off-screen snapshot")
         end
     end
@@ -46,7 +46,7 @@ mock.fire("PLAYER_TARGET_CHANGED")
 Eq(header.icon:IsShown(), true, "stock art returns when the unit leaves")
 
 local key = "0123456789abcdef"
-local imported = "Interface\\AddOns\\social_diary\\Portraits\\" .. key .. ".tga"
+local imported = "Interface\\AddOns\\AdventurersDiary\\Portraits\\" .. key .. ".tga"
 mock.loadedTextures[imported] = true
 ns.Diary.Get(friend.guid).portraitKey = key
 ns.PersonPortraits.Bind(header.face, friend.guid)
@@ -54,6 +54,6 @@ Eq(header.face:GetTexture(), imported, "an archived headshot still works when th
 
 local screenshots = 0
 function Screenshot() screenshots = screenshots + 1 end
-SlashCmdList.SOCIALDIARY("portraits")
+SlashCmdList.ADVENTURERSDIARY("portraits")
 mock.RunTimers()
 Eq(screenshots, 0, "export takes no screenshot without captured portraits")

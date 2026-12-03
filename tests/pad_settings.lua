@@ -404,7 +404,7 @@ Eq(At().key, "nav:memory", "the first press not on the open section")
 --------------------------------------------------------------------------
 Section("Blizzard's popup: the book's pad steps aside while it is up")
 
-local dialog = StaticPopupDialogs["SOCIAL_DIARY_CONFIRM"]
+local dialog = StaticPopupDialogs["ADVENTURERS_DIARY_CONFIRM"]
 Check(type(dialog.OnShow) == "function" and type(dialog.OnHide) == "function", "the popup does not tell the pad")
 local popup = {}
 dialog.OnShow(popup)
@@ -413,7 +413,7 @@ Check(not catcher:IsGamePadButtonEnabled(), "the catcher takes buttons from the 
 dialog.OnHide(popup)
 Eq(Pad.Top() and Pad.Top().key, "settings", "the pad not back after the popup")
 Check(catcher:IsGamePadButtonEnabled(), "the catcher not back after the popup")
-Check(type(StaticPopupDialogs["SOCIAL_DIARY_REMOVE"].OnShow) == "function", "Remove's popup does not tell the pad")
+Check(type(StaticPopupDialogs["ADVENTURERS_DIARY_REMOVE"].OnShow) == "function", "Remove's popup does not tell the pad")
 
 --------------------------------------------------------------------------
 Section("B on the sections closes the book")

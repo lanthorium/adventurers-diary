@@ -44,7 +44,7 @@ Section("no middle dots in anything a player reads")
 local files = Ls("find Core Capture UI Features Locales Dev -name '*.lua' 2>/dev/null | sort")
 Check(#files >= 50, "the sources not found from " .. (os.getenv("PWD") or "?"))
 -- Read in the client as they are: the changelog page, the AddOns list.
-for _, extra in ipairs({ "CHANGELOG.md", "social_diary.toc" }) do files[#files + 1] = extra end
+for _, extra in ipairs({ "CHANGELOG.md", "AdventurersDiary.toc" }) do files[#files + 1] = extra end
 
 local found = {}
 for _, file in ipairs(files) do

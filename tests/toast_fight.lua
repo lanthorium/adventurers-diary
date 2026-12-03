@@ -39,7 +39,7 @@ Section("the card showing when a fight starts")
 
 ns.UI.Reunion(A)
 ns.UI.Reunion(B)
-local card = _G.SocialDiaryToastFrame
+local card = _G.AdventurersDiaryToastFrame
 local first = ns.UI.ReunionShowing()
 Eq(first.guid, A, "the first toast")
 
@@ -203,7 +203,7 @@ Eq(done, 4, "the dropped onDone ran at the end")
 local settings = ns.UI.SettingsPage()
 ns.UI.ShowSettings()
 settings.moveToast:Click()
-local book = _G.SocialDiaryJournalFrame
+local book = _G.AdventurersDiaryJournalFrame
 Check(ns.UI.PlacingToast() and not book:IsShown(), "Move the toast did not close the book")
 Fight()
 Check(not book:IsShown(), "the book opened in the fight")

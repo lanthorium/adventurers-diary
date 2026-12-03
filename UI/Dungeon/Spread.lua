@@ -55,7 +55,7 @@ end
 
 -- The spread on the screen: the sheet kept `edge` px inside it, its
 -- shadow reaching `shadow` px past it.
-local SPREAD = { name = "SocialDiaryTableSpread", book = "SocialDiaryJournalFrame", edge = 12, shadow = 8 }
+local SPREAD = { name = "AdventurersDiaryTableSpread", book = "AdventurersDiaryJournalFrame", edge = 12, shadow = 8 }
 -- The way back: a bookmark lying by the map's top-left corner,
 -- its right end `tuck` px under the sheet's left edge, `down` px down that
 -- edge from the corner, turned `turn` degrees (the other way to the map).

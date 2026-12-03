@@ -1,5 +1,5 @@
-local root = "Dev/ScreenshotProbe/SocialDiaryScreenshotProbe/"
-local probe = assert(loadfile(root .. "SocialDiaryScreenshotProbe.lua"))
+local root = "Dev/ScreenshotProbe/AdventurersDiaryScreenshotProbe/"
+local probe = assert(loadfile(root .. "AdventurersDiaryScreenshotProbe.lua"))
 
 local function Equal(actual, expected)
     assert(actual == expected, ("expected %s, got %s"):format(tostring(expected), tostring(actual)))
@@ -61,8 +61,8 @@ Screenshot = function()
 end
 
 local function LoadProbe()
-    probe("SocialDiaryScreenshotProbe")
-    return assert(SlashCmdList.SOCIALDIARYSCREENSHOTPROBE)
+    probe("AdventurersDiaryScreenshotProbe")
+    return assert(SlashCmdList.ADVENTURERSDIARYSCREENSHOTPROBE)
 end
 
 local command = LoadProbe()
@@ -78,7 +78,7 @@ Equal(#paths, 0)
 command("WoWScrnShot_112926_143500.jpg 0123456789ab")
 OnTimer(1)
 Equal(paths[#paths - 1], "Screenshots\\WoWScrnShot_112926_143500.jpg")
-Equal(paths[#paths], "Interface\\AddOns\\SocialDiaryScreenshotProbe\\Imported\\0123456789ab.tga")
+Equal(paths[#paths], "Interface\\AddOns\\AdventurersDiaryScreenshotProbe\\Imported\\0123456789ab.tga")
 assert(messages[#messages]:find("Before reload", 1, true))
 
 paths = {}
@@ -86,7 +86,7 @@ command = LoadProbe()
 Equal(#paths, 0)
 command("")
 OnTimer(1)
-Equal(paths[#paths], "Interface\\AddOns\\SocialDiaryScreenshotProbe\\Imported\\0123456789ab.tga")
+Equal(paths[#paths], "Interface\\AddOns\\AdventurersDiaryScreenshotProbe\\Imported\\0123456789ab.tga")
 assert(messages[#messages]:find("After reload or restart", 1, true))
 
 Screenshot = function() end

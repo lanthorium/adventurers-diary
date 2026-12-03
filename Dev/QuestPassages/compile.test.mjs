@@ -96,7 +96,7 @@ test("coverage accounts for every collected quest without counting drafts or arc
 });
 
 function setup(t) {
-    const folder = mkdtempSync(join(tmpdir(), "social-diary-quests-"));
+    const folder = mkdtempSync(join(tmpdir(), "adventurers-diary-quests-"));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
     const rows = readFileSync(fixture, "utf8").trim().split("\n").map(line => JSON.parse(line));
     const output = join(folder, "catalog.lua");
