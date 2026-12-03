@@ -305,10 +305,10 @@ local function ProgressScene(candidate, entry, step, guestNames, guestPeople, gu
     candidate.outline = {
         { write = function(introduced)
             local line, claims
-            local companions, witnesses, sources = {}, {}, {}
+            local companions, sources = {}, {}
             for _, guid in ipairs(company) do
                 if not (introduced and introduced[guid]) then
-                    companions[#companions + 1], witnesses[#witnesses + 1] = names[guid], guid
+                    companions[#companions + 1] = names[guid]
                     sources[#sources + 1] = companySources[guid]
                 end
             end
@@ -318,7 +318,7 @@ local function ProgressScene(candidate, entry, step, guestNames, guestPeople, gu
                 local unit = {}
                 claims = { QuestClaim(step, line, "recorded-quest-state", place, unit),
                     Text.Narrative.Claim("quest.company-at-progress", "observed-party-at-progress", at,
-                        line, sources, { quest = step.questID, cycle = step.cycle, people = witnesses }, unit) }
+                        line, sources, { quest = step.questID, cycle = step.cycle }, unit) }
             else
                 line = Text.Capital(Fmt(L["%1$s, I made headway on “%2$s”.##zone"], place, title))
                 claims = { QuestClaim(step, line, "recorded-quest-state", place) }
@@ -329,7 +329,7 @@ local function ProgressScene(candidate, entry, step, guestNames, guestPeople, gu
             local line = ns.Plural(#guestPeople, L["%s was there on the same errand.|%s were there on the same errand.##plural"],
                 ns.UI.Format.List(guestNames))
             return line, { Text.Narrative.Claim("quest.same-quest", "observed-party-quest-log", at, line,
-                guestSources, { quest = step.questID, cycle = step.cycle, people = guestPeople }) }
+                guestSources, { quest = step.questID, cycle = step.cycle }) }
         end },
     }
     candidate.text, candidate.claims, candidate.companyInScene = nil, nil, company
@@ -378,7 +378,7 @@ local function DescribeGuests(candidate, step, guests, names, entry, completionS
     end
     if line then
         candidate.claims[#candidate.claims + 1] = Text.Narrative.Claim(predicate, form, step.t, line, sources,
-            { quest = step.questID, cycle = step.cycle, people = people }, unit)
+            { quest = step.questID, cycle = step.cycle }, unit)
     end
     if step ~= candidate.records[1] then candidate.evidence[#candidate.evidence + 1] = step end
     candidate.people, candidate.automatic, candidate.detailsOnly = people, true, nil
@@ -757,27 +757,47 @@ local function DescribeCombat(candidate, entry, record)
     quest.handIn, quest.namedHandIn, quest.afterProgress, quest.stopLead, quest.withoutPlace = nil, nil, nil, nil, nil
 end
 
-local function ContinueAtItemStop(candidate, item, place)
-    local handIn, stop, objective = candidate.quest.record, item.stop, item.record
-    if handIn.title ~= objective.title or handIn.mapID ~= stop.mapID
-        or handIn.subZone ~= stop.subZone or handIn.t >= stop.to then return end
+local function ContinueAfterItem(candidate, objective, item, acceptance, owner)
+    local quest = candidate.quest
+    local handIn, place, recipient = quest.record, quest.place, quest.recipient
+    if handIn.title ~= objective.title then return end
+    local stop = item and item.stop
+    local sameStop = stop and place and handIn.mapID == stop.mapID and handIn.subZone == stop.subZone
+        and handIn.t < stop.to
+    local there = sameStop and not recipient and ns.Locale.Is("enUS")
+    if not (recipient or there) then return end
+    local ending = there and L["I turned in the quest there."] or HandInContinuation(place, recipient)
     candidate.follow = function(previous)
-        if previous.questItem ~= objective or candidate.manuallyChosen or previous.manuallyChosen then return end
+        if previous.questItem ~= objective or candidate.manuallyChosen or previous.manuallyChosen or previous.authored
+            or (previous.endAt or previous.at) >= handIn.t
+            or #ns.JournalMemories.EncounterNotes(owner, previous.at, handIn.t + 1) > 0 then return end
+        for _, member in ipairs(previous.members or {}) do
+            if member.manuallyChosen or member.authored then return end
+        end
         local evidence = previous.claims or {}
-        local collected = evidence[#evidence]
-        if not collected or collected.predicate ~= "quest.objectives-met"
-            or previous.text:sub(-#collected.words) ~= collected.words then return end
-        local ending = L["I turned in the quest there."]
-        local wording, unit = collected.words .. " " .. ending, {}
-        -- Keep the dependent sentences together when a later note is displayed.
+        local index = #evidence
+        local guest = evidence[index]
+        if guest and guest.predicate == "quest.same-quest" then index = index - 1 else guest = nil end
+        local collected = evidence[index]
+        if not (collected and collected.predicate == "quest.objectives-met"
+            and collected.arguments and collected.arguments.item) then return end
+        local setup = collected.words .. (guest and " " .. guest.words or "")
+        if previous.text:sub(-#setup) ~= setup then return end
+        -- A hand-in that uses a pronoun depends on the preceding quest name.
+        -- Give these sentences one evidence range so later repairs keep it intact.
+        local wording, unit = setup .. " " .. ending, {}
         local claims = {}
-        for i = 1, #evidence - 1 do claims[i] = evidence[i] end
-        claims[#claims + 1] = Text.Narrative.Claim(collected.predicate, collected.form, collected.at,
-            wording, collected.sources, collected.arguments, unit)
-        local concluded = QuestClaim(handIn, wording, "hand-in-at-established-place", place, unit)
+        for i, claim in ipairs(evidence) do
+            claims[i] = i < index and claim or Text.Narrative.Claim(claim.predicate, claim.form, claim.at,
+                wording, claim.sources, claim.arguments, unit)
+        end
+        local concluded = QuestClaim(handIn, wording, there and "hand-in-at-established-place" or "hand-in-after-final-item",
+            place, unit, recipient)
         for _, source in ipairs(collected.sources) do concluded.sources[#concluded.sources + 1] = source end
         claims[#claims + 1] = concluded
-        return previous.text .. " " .. ending, "", nil, nil, claims
+        local accepted = acceptance and Fmt(WORDS.accepted, quest.title)
+        local omitted = accepted and { QuestClaim(acceptance, accepted, "recorded-quest-acceptance") }
+        return previous.text .. " " .. ending, "", nil, accepted, claims, omitted
     end
 end
 
@@ -1062,11 +1082,11 @@ local function Episodes(entry, journey, add)
             end
             if synced then ApplySyncedObjectives(candidate, synced) end
             ApplyPassage(record, candidate, passage, passageSources, passageCombat)
-            if itemScene and handInPlace and candidate.text == line and ns.Locale.Is("enUS")
-                and not (candidate.follow or candidate.people
-                or recipient or companionFact or witnessNames or guests or syncedEarlier or start or previousStep or arc
-                or passage or record.custom or record.customOf or record.inserted) then
-                ContinueAtItemStop(candidate, itemScene, handInPlace)
+            if earlierItem and candidate.text == line and not (candidate.follow or candidate.people or statedCompanion
+                or witnessNames or guests and not guestsAtEarlierCompletion or syncedEarlier or start or previousStep or arc
+                or passage or retry or record.custom or record.customOf or record.inserted)
+                and (not statedStart or statedStart.title == record.title and statedStart.t < objectives.t) then
+                ContinueAfterItem(candidate, objectives, itemScene, not sourceLines and statedStart, entry.me or ns.ownGUID)
             end
             if handInPlace and not recipient and not (record.custom or record.customOf or record.inserted)
                 and candidate.claims and #candidate.claims == 1
@@ -1118,7 +1138,7 @@ local function Episodes(entry, journey, add)
                 local words = resumed or earlierItem or ObjectivesLine(title, objectivePlace)
                 local completion = { id = objectivesID,
                     at = objectives.t, title = title, text = words, priority = 52, objectiveCompletion = objectives,
-                    questItem = not (resumed or guestsAtEarlierCompletion) and itemScene and objectives,
+                    questItem = not resumed and earlierItem and objectives or nil,
                     chainMilestone = not (resumed or earlierItem or companionFact or witnessNames),
                     claims = resumedClaims or earlierItemClaims or objectives.title == rawTitle
                         and { QuestClaim(objectives, words, "recorded-objective-state", objectivePlace) } or nil,

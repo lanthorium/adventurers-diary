@@ -1701,6 +1701,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
                 local line, claim = travel.activityOpening(road, rest, first)
                 if line then
                     openedRoads[road] = true
+                    paragraph.roadOpening = true
                     paragraph.text = line .. " " .. paragraph.text
                     paragraph.claims = paragraph.claims or {}
                     table.insert(paragraph.claims, 1, claim)

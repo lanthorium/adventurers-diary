@@ -114,6 +114,111 @@ function Fixtures.QuestStopScenes(root, mock, addonRoot)
     return named, pair
 end
 
+function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
+    local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+    local F = dofile(root .. "/tests/fixtures.lua")
+    local result, readings = Capture(mock, function()
+        mock.Reset()
+        local start = os.time({ year = 2026, month = 11, day = 25, hour = 14 })
+        local map, title, quest = 1412, "Supplies for the Watch", 91984
+        mock.now, mock.mapID, mock.zone, mock.subZone = start, map, "Mulgore", "Red Rocks"
+        mock.SetUnit("player", F.Like(F.SELF, { level = 12 }))
+        local ns = mock.LoadAddon(addonRoot or root)
+        mock.fire("ADDON_LOADED", ns.addonName)
+        ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
+        mock.fire("PLAYER_LOGIN")
+        local j = ns.Journey.Begin(ns.ownGUID, start, 12, map)
+        local function Stop(from, to, landmark, x)
+            return { kind = "stop", from = start + from, to = start + to, seconds = to - from,
+                mapID = map, subZone = landmark, x = x, y = 0.5, r = 20,
+                levelFrom = 12, levelTo = 12, diaryRecordID = ns.NewJourneyID() }
+        end
+        local first = Stop(variant == "road" and 80 or 0, 360, "Red Rocks", 0.5)
+        local last = Stop(380, 600, "Bloodhoof Village", 0.57)
+        j.segments = { first, last }
+        if variant == "road" then
+            local origin = { t = start + 10, mapID = 1413, place = "The Barrens", x = 0.4, y = 0.41, level = 12 }
+            local arrival = { t = first.from, mapID = map, place = first.subZone, x = first.x, y = first.y, level = 12 }
+            table.insert(j.segments, 1, { kind = "road", from = origin.t, to = arrival.t, mapID = map,
+                pts = { origin.x, origin.y, arrival.x, arrival.y }, levelFrom = 12, levelTo = 12,
+                diaryRecordID = ns.NewJourneyID() })
+            ns.TravelStories.Add(j, origin, arrival, { mode = "foot", covered = true, continuous = true })
+        end
+        j.sittings = ns.Sittings.Lines({ { from = start, to = start + 600,
+            id = ns.NewJourneyID(), entryID = ns.NewJourneyID() } })
+
+        local companion
+        if variant ~= "quiet" then
+            local function Party(firstName, surname, guid, from, to, where)
+                ns.Characters.Observe(guid, { first = firstName, surname = surname, fullName = true })
+                ns.Diary.Add(guid, { source = "test" })
+                local session = ns.Sessions.New({ me = ns.ownGUID, source = "group", startedAt = start + from,
+                    endedAt = start + to, participants = { [guid] = { since = start + from, last = start + to,
+                        seconds = to - from, near = { { start + from, start + to } } } } })
+                ns.Interactions.Add(guid, "group_join", { time = start + from, session = session.id, where = where })
+                return guid
+            end
+            companion = Party("Mira", "Reed", "Player-4707-00000708", 3, 598, first)
+            if variant ~= "quietCompany" then Party("Bram", "Ash", "Player-4707-00000709", 320, 355, first) end
+        end
+        if variant ~= "quiet" and variant ~= "quietCompany" then
+            local fight = ns.Journey.Append(j, "combatEncounters", { t = start + 260, started = start + 260,
+                ended = start + 270, result = "left", subZone = first.subZone }, first)
+            ns.Interactions.Add(companion, ns.Witnesses.AID, { time = start + 270, where = first,
+                context = { started = start + 260, ended = start + 270, action = "kill", grouped = true,
+                    evidence = 1, method = "party_kill", substantial = true, encounter = fight.diaryRecordID,
+                    rank = "normal", name = "Prairie Wolf", npcID = 2958 } })
+
+            local function Objective(have)
+                return { { kind = "item", key = "Ridge Bloom", have = have, need = 3, done = have == 3 } }
+            end
+            mock.now = start + 310
+            ns.Quests.Accept(j, quest, mock.now, title, Objective(2))
+            mock.now = start + 340
+            local step = assert(ns.Quests.Observe(j, quest, mock.now, title, Objective(3)))
+            if variant ~= "solo" and variant ~= "road" then
+                ns.ChapterEvidence.Append(j, { kind = "partyQuest", state = "held", guid = "Player-4707-00000709", nearby = true,
+                    me = ns.ownGUID, t = step.t, questID = quest, cycle = step.cycle, title = title }, first)
+            end
+            if variant == "note" then
+                ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "quest-objectives:" .. quest .. ":" .. step.cycle,
+                    at = step.t, mapID = map }, "I kept the empty basket.")
+            end
+            if variant ~= "open" then
+                mock.now, mock.subZone = start + 430, last.subZone
+                ns.Quests.TurnIn(j, quest, mock.now, title, 50, 0, { id = 91900, name = "Sella Marsh" })
+                ns.Quests.RecordItemReward(j, { questID = quest, link = "|Hitem:91986|h[Watchkeeper Boots]|h" }, mock.now, mock.now)
+            end
+        end
+        mock.now = start + 500
+        local contribution = ns.Campfire.RecordSiteMoment(j, "contributed", 1307229, "Camp Chair", last)
+        if variant == "campNote" then
+            ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "campsite:" .. contribution.diaryRecordID,
+                at = mock.now, mapID = map }, "I mended a strap here.")
+        end
+        mock.now = start + 601
+        ns.Journey.Touch()
+        local main = Copy(ns, start, false)
+        local expanded = variant ~= "quiet" and Copy(ns, start, true) or nil
+        local settled, blocks
+        if variant == "guest" then
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            settled, blocks = Copy(ns, start, false), {}
+            local editions = assert(ns.PublishedBook.Editions(ns.ownGUID), "the closed quest outing did not settle")
+            for _, edition in pairs(editions) do
+                for _, part in ipairs(edition.parts) do
+                    for _, block in ipairs(part.blocks) do blocks[#blocks + 1] = block end
+                end
+            end
+        end
+        return { label = "The watch's supplies (" .. variant .. ")", main = main, expanded = expanded,
+            settled = settled, blocks = blocks }
+    end)
+    result.readings = readings
+    return result
+end
+
 function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
     local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
     local F = dofile(root .. "/tests/fixtures.lua")
@@ -331,6 +436,9 @@ if here then
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
+    for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompany", "campNote", "road" }) do
+        results[#results + 1] = Fixtures.QuestWithAnEnding(root, mock, variant, arg[1])
+    end
     local activities = { "travel", "gathering", "combat", "miningReturn", "craft", "fish", "wearTrade", "profession",
         "rare", "campsite", "favor" }
     for _, activity in ipairs(activities) do

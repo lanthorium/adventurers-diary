@@ -422,7 +422,7 @@ end
 
 -- Compare common flat payloads to the saved projection without allocating
 -- another record. Nested values and player identities use the full scrubber.
-local function SameFlatRecord(raw, saved, suppressName)
+local function SameFlatRecord(raw, saved, suppressName, handInNpcName)
     local count = 0
     for field, value in pairs(raw) do
         local kind = type(value)
@@ -432,7 +432,9 @@ local function SameFlatRecord(raw, saved, suppressName)
             if not value or value:find("Player-", 1, true) then return false end
         end
         local member
-        if #field <= 256 and not omit[field] then
+        if field == "handInNpcName" then
+            member = handInNpcName
+        elseif #field <= 256 and not omit[field] then
             member = SnapshotScalar(value, kind, field, suppressName or nameScopes[field])
         end
         if member ~= saved[field] then return false end
@@ -507,14 +509,21 @@ local function Durable(row, ref, listed, previous)
     local unnamed = domain == "matches" or domain == "sessions" or domain == "duels" or domain == "interactions"
     local route = core[domain] == "journey" or Journey.LISTS[domain] ~= nil or nil
     listed = listed or nil
+    local handInNpcName
+    if domain == "questEpisodes" and raw.state == "turnedIn" and type(raw.handInNpcID) == "number"
+        and raw.handInNpcID > 0 and raw.handInNpcID < math.huge then
+        local name = Word(ns.Plain(raw.handInNpcName))
+        if name and not name:find("Player-", 1, true) then handInNpcName = name end
+    end
     local oldRecord = previous and previous.record
     if oldRecord and not row.counterpart and not next(previous.people)
         and SameDurableHeader(row, ref, listed, route, previous)
-        and SameFlatRecord(raw, oldRecord, unnamed) and SamePublicSubjects(row.subjects, previous.subjects) then
+        and SameFlatRecord(raw, oldRecord, unnamed, handInNpcName) and SamePublicSubjects(row.subjects, previous.subjects) then
         return previous
     end
     local people, subjects = {}, {}
     local record = SnapshotValue(raw, nil, row.owner, people, 10, unnamed)
+    if domain == "questEpisodes" and record then record.handInNpcName = handInNpcName end
     -- Only quest item observations use "key" as a known in-game item label.
     if domain == "questObjectiveObservations" and type(record.changes) == "table" then
         for i, change in ipairs(record.changes) do

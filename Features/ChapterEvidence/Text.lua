@@ -51,7 +51,7 @@ function Text.QuestRegroup(entry, record, candidate)
     candidate.automatic, candidate.priority = true, math.max(candidate.priority, 50)
     candidate.extraStory = Text.Story({ text = words, title = candidate.title, at = time, records = matches,
         people = people, priority = 55, followsStory = candidate.id, separateFromArrival = true,
-        claims = { Text.Narrative.Claim("party.regrouped", "observed-return", time, words, sources, { people = people }) } })
+        claims = { Text.Narrative.Claim("party.regrouped", "observed-return", time, words, sources) } })
 end
 
 local function ReportSource(rec)
@@ -90,7 +90,7 @@ function Text.PartyQuestObjectives(entry, record)
         or Fmt(L["I finished my objectives for “%1$s” and so did %2$s."], title, ns.UI.Format.List(names))
     return { text = words, records = reports, people = people,
         claims = { Text.Narrative.Claim("quest.shared-objectives", "matched-party-objectives",
-            record.t, words, sources, { quest = record.questID, cycle = record.cycle, people = people }) } }
+            record.t, words, sources, { quest = record.questID, cycle = record.cycle }) } }
 end
 
 function Text.PartyQuestHandIns(entry, record, candidate, accepted, acceptance)
@@ -143,7 +143,7 @@ function Text.PartyQuestHandIns(entry, record, candidate, accepted, acceptance)
         or Fmt(L["I handed in “%1$s” with %2$s."], candidate.title, ns.UI.Format.List(names, Text.PEOPLE))
     candidate.text = words
     candidate.claims = { Text.Narrative.Claim("quest.shared-hand-in", "matched-party-hand-ins",
-        record.t, words, sources, { quest = record.questID, cycle = record.cycle, people = people }) }
+        record.t, words, sources, { quest = record.questID, cycle = record.cycle }) }
     candidate.people, candidate.actors = people, actors
     candidate.automatic, candidate.detailsOnly, candidate.priority = true, nil, math.max(candidate.priority, 57)
     candidate.separateFromArrival = true

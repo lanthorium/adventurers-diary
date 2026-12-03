@@ -71,23 +71,25 @@ end
 
 local function SiteEpisodes(entry, journey, add)
     local featured = {}
+    local built
     local episodes = Text.RecordEpisodes("campsiteMoments", 57, function(record)
         local beat = SiteMoment(record)
         if not beat then return end
         if record.kind == "built" then
-            featured = {}
+            featured, built = {}, record
         elseif record.kind == "contributed" then
+            local setup = built and record.t > built.t and record.t - built.t <= SITE_SETUP_WINDOW
+                and Text.Narrative.RecordedStop(journey, built, built.t, record, record.t) and built
+            beat.incidental = not setup
             beat.follow = function(previous)
-                local built = previous.kind == SITE_KEY and previous.records[1]
-                if not built or built.kind ~= "built" or built.t >= record.t or record.t - built.t > SITE_SETUP_WINDOW
+                if not setup or previous.kind ~= SITE_KEY or previous.records[1] ~= setup
                     or previous.manuallyChosen or beat.manuallyChosen
-                    or not Text.Narrative.RecordedStop(journey, built, built.t, record, record.t)
-                    or #ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, built.t, record.t + 1) > 0 then return end
+                    or #ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, setup.t, record.t + 1) > 0 then return end
                 local place = Text.Narrative.Place(record)
                 if not place then return end
                 local words = Capital(Fmt(L["%1$s, I set up a campfire and brought out my %2$s.##zone"], place, beat.title))
                 local unit = {}
-                return words, "", nil, nil, { SiteClaim(built, words, unit), SiteClaim(record, words, unit) }
+                return words, "", nil, nil, { SiteClaim(setup, words, unit), SiteClaim(record, words, unit) }
             end
         elseif record.kind == "benefited" and record.spellID and record.mapID and record.x and record.y then
             local earlier = featured[record.spellID]

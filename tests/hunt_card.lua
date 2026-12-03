@@ -150,18 +150,19 @@ do
     Check(story.lines[2] and story.lines[2]:find("Gatekeeper Mae", 1, true), "the later hand-in remains distinct")
     outing.hunts = nil
     story = Read()
-    Eq(story.lines[1], "I collected the Brass Seal for “Open the East Gate”.",
-        "the acquisition leads without needing a surfaced hunt or a combat link")
-    Check(story.lines[2] and story.lines[2]:find("Gatekeeper Mae", 1, true), "the acquisition leaves the hand-in distinct")
+    local handInWords = " I handed it in to Gatekeeper Mae."
+    Eq(story.lines[1], "I collected the Brass Seal for “Open the East Gate”." .. handInWords,
+        "the acquisition leads into the confirmed recipient without needing a surfaced hunt or a combat link")
+    Eq(#story.lines, 1, "the quest is named once across the acquisition and hand-in")
     completion.mapID, completion.subZone = mock.mapID, "The East Gate"
     observation.mapID = mock.mapID
     local stop = { kind = "stop", from = from, to = now, mapID = mock.mapID, subZone = completion.subZone }
     route.segments = { stop }
     Journey.Touch()
-    Eq(Read().lines[1], "I collected the Brass Seal for “Open the East Gate” at The East Gate.",
+    Eq(Read().lines[1], "I collected the Brass Seal for “Open the East Gate” at The East Gate." .. handInWords,
         "a named stop covering both readings locates the acquisition")
     stop.subZone = "The Mill"
-    Eq(Read().lines[1], "I collected the Brass Seal for “Open the East Gate”.",
+    Eq(Read().lines[1], "I collected the Brass Seal for “Open the East Gate”." .. handInWords,
         "a completion in another place does not locate the acquisition")
 
     local token, collect = "Carved Brass Token", "Carved Brass Tokens"

@@ -62,6 +62,67 @@ for _, result in ipairs(readings) do
     end
 end
 
+T.Section("A final item and a named hand-in give the outing one ending")
+local pickup = "I collected the last Ridge Bloom I needed for “Supplies for the Watch” at Red Rocks."
+local handIn = "I handed it in to Sella Marsh at Bloodhoof Village. My reward was Watchkeeper Boots."
+local camp = "I set out my Camp Chair at Bloodhoof Village."
+local wolf = "Mira Reed brought down a Prairie Wolf."
+for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompany", "campNote", "road" }) do
+    local result = Fixtures.QuestWithAnEnding(root, T.mock, variant)
+    CopyMatchesReading(result.main, result.readings[1], variant .. " main Copy follows the dated reading")
+    if result.expanded then
+        CopyMatchesReading(result.expanded, result.readings[2], variant .. " expanded Copy follows the dated reading")
+    end
+    if variant == "solo" or variant == "guest" or variant == "campNote" then
+        local company = variant ~= "solo" and " Bram Ash was on it too." or ""
+        Check(Contains(result.main, pickup .. company .. " " .. handIn),
+            "the same quest resolves in one paragraph across two named stops: " .. result.main)
+        Eq(select(2, result.main:gsub("Supplies for the Watch", "")), 1, "the story names the quest once")
+        Check(Contains(result.expanded, "I took on “Supplies for the Watch”."), "the acceptance remains available")
+        Check(not Contains(result.main, wolf) and Contains(result.expanded, wolf),
+            "the independent routine kill remains in expanded Copy with its actor: " .. result.expanded)
+    elseif variant == "open" then
+        Check(Contains(result.main, pickup .. " Bram Ash was on it too.") and not Contains(result.main, "Sella Marsh"),
+            "the quest remains unresolved without a hand-in")
+    elseif variant == "note" then
+        Check(Contains(result.main, pickup .. " Bram Ash was on it too.\n\nYour note\nI kept the empty basket.")
+            and Contains(result.main, "“Supplies for the Watch”") and Contains(result.main, "Sella Marsh"),
+            "an item note stays with the item and precedes its standalone hand-in")
+    end
+    if variant == "solo" or variant == "guest" then
+        Check(not Contains(result.main, camp) and Contains(result.expanded, camp),
+            "standalone setup stays available in expanded Copy: " .. result.expanded)
+    elseif variant == "quiet" or variant == "quietCompany" or variant == "campNote" then
+        Check(Contains(result.main, camp), "quiet and annotated campsite moments remain visible")
+    end
+    if variant == "quietCompany" then
+        Check(Contains(result.main, "I spent almost the whole outing with Mira Reed."),
+            "the companion introduces the quiet outing without replacing its one activity")
+    end
+    if variant == "road" then
+        Check(Contains(result.main, "I reached Mulgore. " .. wolf),
+            "the routine fight keeps a distinct recorded road arrival in the story: " .. result.main)
+    end
+    if variant == "guest" then
+        CopyMatchesReading(result.settled, result.readings[3], "settled Copy follows the published reading")
+        local body = result.main:match("^.-\n\n(.*)$")
+        Eq(result.settled:sub(-#body), body, "the published reading preserves the quest arc and foreground selection")
+        local block
+        for _, saved in ipairs(result.blocks) do
+            if Contains(saved.text, pickup) then block = saved; break end
+        end
+        local predicates = {}
+        for _, claim in ipairs(block and block.claims or {}) do predicates[#predicates + 1] = claim.predicate end
+        Check(block and block.claimsComplete, "settlement grounds the entire quest paragraph: " .. table.concat(predicates, ", "))
+        local item, guest, ending, reward = unpack(block.claims)
+        Eq(item.predicate, "quest.objectives-met", "the item has its own objective evidence")
+        Eq(guest.predicate, "quest.same-quest", "the guest is credited only for the quest overlap")
+        Eq(ending.predicate, "quest.turned-in", "the hand-in has its own recorded evidence")
+        Eq(reward.predicate, "quest.reward", "the reward retains its independent receipt")
+        Eq(item.last, ending.last, "the pronoun and its quest name remain together for later repairs")
+    end
+end
+
 T.Section("Only an uninterrupted, unnoted stop shares a hand-in and level paragraph")
 local ending = "I turned in “Surveying the Ridge” at The Crossroads.\n\nI reached level 11 at The Crossroads."
 local interrupted = Fixtures.Quest(root, T.mock, function(ns)
