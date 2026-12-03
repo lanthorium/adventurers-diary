@@ -112,7 +112,7 @@ unclear.visit.endedAt = unclear.time + 100
 local verifiedFight = Row("pvp_death", unclear.time + 10, {})
 unclear.all = { Child(verifiedFight) }
 Eq(Stories.Plan(unclear, guid).lead.source, verifiedFight, "an unknown dungeon result does not outrank a verified deed")
-local fightWords = "Mira Reed defeated me"
+local fightWords = "Mira Reed killed me"
 local mixedCompany = Story(unclear).passage
 local companyAt, fightAt = mixedCompany:find(company, 1, true), mixedCompany:find(fightWords, 1, true)
 Check(companyAt and fightAt and companyAt < fightAt,
@@ -167,7 +167,10 @@ Section("open-world role and legacy proximity fallbacks")
 local unhelped = Row("pvp_death", now - 120, { probable = true })
 Eq(Story(Child(unhelped)), nil, "a target-based probable killer is not a story")
 local defeated = Row("pvp_death", now - 100, {})
-Check(Said(Story(Child(defeated)).passage, "Mira Reed defeated me"), "the confirmed enemy is named as the actor")
+Check(Said(Story(Child(defeated)).passage, "Mira Reed killed me"), "the confirmed enemy is named as the actor")
+local groupKill = Row("pvp_kill", now - 99, { by = "Player-9999-00009090" })
+Eq(Story(Child(groupKill)).passage, "A member of my group landed the killing blow on Mira Reed.",
+    "a missing party member name does not pass their credit to the narrator")
 local legacy = Row("campfire", now - 123, {})
 Eq(Story(Child(legacy)), nil, "old camp row cannot establish observed nearby presence")
 local quietStart = now - 175
@@ -215,7 +218,7 @@ local anotherFight = Row("pvp_kill", now - 90, {})
 anotherFight.me = earlierOwner
 local alternate = Story(Child(anotherFight))
 Eq(alternate.owner, earlierOwner, "the account still identifies the observing character")
-Check(Said(alternate.passage, "From Rill Ironmere’s diary\nI defeated Mira Reed"), "first person belongs to the account’s named author")
+Check(Said(alternate.passage, "From Rill Ironmere’s diary\nI landed the killing blow on Mira Reed"), "first person belongs to the account’s named author")
 
 Section("a committed correction refreshes the open Together Diary")
 verifiedFight.context.probable = true
@@ -227,15 +230,15 @@ local function VisibleAccount(fragment)
     end
 end
 
-Check(VisibleAccount("Mira Reed defeated me"), "the open page shows the recorded outcome")
+Check(VisibleAccount("Mira Reed killed me"), "the open page shows the recorded outcome")
 Check(VisibleAccount("I reached level 32 in Willow's Farm while Mira Reed and I were grouped."),
     "the open Together Diary shows the grouped level-up wording")
 defeated.context.probable = true
 ns.Touch()
 ns.Fire("SD_DIARY_VIEW_INVALIDATED", me)
 mock.RunTimers()
-Check(not VisibleAccount("Mira Reed defeated me"), "the open page no longer credits the contradicted outcome")
-Check(VisibleAccount("I defeated Mira Reed"), "the other character's independent account survives")
+Check(not VisibleAccount("Mira Reed killed me"), "the open page no longer credits the contradicted outcome")
+Check(VisibleAccount("I landed the killing blow on Mira Reed"), "the other character's independent account survives")
 
 ns.Characters.Forget(guid)
 mock.RunTimers()

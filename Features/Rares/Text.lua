@@ -6,9 +6,9 @@ local Text, L, Fmt = ns.UI.JourneyText, ns.L, ns.Fmt
 local function Encounter(rare)
     local name = Text.Written(rare.name)
     if name == "" then return end
-    local place = Text.Narrative.Place(rare)
-    local words = place and Fmt(L["I brought down %1$s %2$s.##zone"], name, place)
-        or Fmt(L["I brought down %s."], name)
+    local template = L["I landed the killing blow on %1$s %2$s.##zone"]
+    local place = Text.Narrative.Place(rare, template == "I landed the killing blow on %1$s %2$s.")
+    local words = place and Fmt(template, name, place) or Fmt(L["I landed the killing blow on %s."], name)
     local claim = Text.Narrative.Claim("combat.rare-kill", "recorded-personal-rare-kill", rare.t, words, {
         { record = rare, fields = { "t", "name", "npcID", "kind", "mapID", "subZone", "zone" } },
     })
@@ -34,6 +34,8 @@ Text.RegisterLines("own-rare", { at = 72,
                 names[#names + 1] = name
             end
         end
-        if #names > 0 then return Fmt(L["I brought down %s."], Text.List(names)) end
+        if #names > 0 then
+            return Fmt(#names == 1 and L["I landed the killing blow on %s."] or L["I landed killing blows on %s."], Text.List(names))
+        end
     end,
 })

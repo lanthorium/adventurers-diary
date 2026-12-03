@@ -86,7 +86,7 @@ do
     Whisper("CHAT_MSG_WHISPER", "Private words stay in the diary", "Ellis", 1921, bystander)
     Eq(mock.UnitTooltip(bystander)[1], "They whispered to me.", "direct contact is summarised without the chat excerpt")
     Row(bystander, "pvp_death", t - 1)
-    Eq(mock.UnitTooltip(bystander)[1], "Ellis defeated me in Hillsbrad Foothills.", "a confirmed encounter is remembered")
+    Eq(mock.UnitTooltip(bystander)[1], "Ellis killed me in Hillsbrad Foothills.", "a confirmed encounter is remembered")
 
     Row(guid, "group_join", t - 600)
     local pencil = mock.UnitTooltip(guid)

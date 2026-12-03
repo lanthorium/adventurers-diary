@@ -7,11 +7,11 @@ ns.UI.StoryText = StoryText
 local L, Fmt = ns.L, ns.Fmt
 local Format = ns.UI.Format
 
-function StoryText.Place(source)
+function StoryText.Place(source, english)
     local subZone = source and (source.subZone or source.context and source.context.subZone)
-    if subZone and subZone ~= "" and subZone ~= source.zone then return ns.ZoneIn(nil, subZone) end
+    if subZone and subZone ~= "" and subZone ~= source.zone then return ns.ZoneIn(nil, subZone, "in", english) end
     local zone = source and (source.zone or source.mapID and ns.MapName(source.mapID))
-    if zone and zone ~= "" then return ns.ZoneIn(source.mapID, zone) end
+    if zone and zone ~= "" then return ns.ZoneIn(source.mapID, zone, "in", english) end
 end
 local Place = StoryText.Place
 
@@ -78,18 +78,27 @@ local function Rare(fact, name)
 end
 
 local function War(fact, name, owner)
-    local where = Place(fact.place)
     if fact.outcome == "failure" then
-        return where and Fmt(L["%1$s defeated me %2$s.##zone"], name, where)
-            or Fmt(L["%s defeated me."], name)
+        local context = fact.source.context
+        local spell = context and type(context.spell) == "string" and ns.UI.JourneyText.Written(context.spell)
+        if spell and spell ~= "" then
+            local template = L["%1$s killed me with %2$s %3$s.##zone"]
+            local where = Place(fact.place, template == "%1$s killed me with %2$s %3$s.")
+            return where and Fmt(template, name, spell, where)
+                or Fmt(L["%1$s killed me with %2$s."], name, spell)
+        end
+        local template = L["%1$s killed me %2$s.##zone"]
+        local where = Place(fact.place, template == "%1$s killed me %2$s.")
+        return where and Fmt(template, name, where) or Fmt(L["%s killed me."], name)
     end
     if fact.actor == owner then
-        return where and Fmt(L["I defeated %1$s %2$s.##zone"], name, where)
-            or Fmt(L["I defeated %s."], name)
+        local template = L["I landed the killing blow on %1$s %2$s.##zone"]
+        local where = Place(fact.place, template == "I landed the killing blow on %1$s %2$s.")
+        return where and Fmt(template, name, where) or Fmt(L["I landed the killing blow on %s."], name)
     end
     local actor = Mark(fact.actor)
-    return actor and Fmt(L["%1$s landed the killing blow against %2$s."], actor, name)
-        or Fmt(L["A member of my group defeated %s."], name)
+    return actor and Fmt(L["%1$s landed the killing blow on %2$s."], actor, name)
+        or Fmt(L["A member of my group landed the killing blow on %s."], name)
 end
 
 local function Defeat(fact)

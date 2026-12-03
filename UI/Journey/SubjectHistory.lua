@@ -394,7 +394,7 @@ local function SubjectWords(row, subject, cutoff, priorForm)
         if name then return Fmt(L["I defeated %s."], name) end
     elseif domain == "ownRares" then
         local name = Word(record.name or subject.label)
-        if name then return Fmt(L["I defeated %s."], name) end
+        if name then return Fmt(L["I landed the killing blow on %s."], name) end
     elseif domain == "creatures" then
         local name = Word(record.name) or SubjectLabel(row, "creature")
         if name and kind == "kill" then

@@ -83,8 +83,14 @@ Eq(#ownRares, 1, "a duplicate event does not create another kill")
 Eq(ownRares[1].name, "Mazzranache", "the matched corpse gives the named rare")
 local context = ns.JourneyRecap.Context(SELF.guid, mock.now + 1)
 local entry = ns.JourneyRecap.Gather(j, mock.now, mock.now + 1, context)
-Check(table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " "):find("I brought down Mazzranache at Red Rocks.", 1, true),
-    "the exact kill and its captured place are readable in Your Diary")
+local placeGrammar = ns.Locale.grammar.SUBZONES
+ns.Locale.grammar.SUBZONES = { ["Red Rocks"] = { at = "an den Roten Felsen" } }
+Check(table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " "):find("I landed the killing blow on Mazzranache at Red Rocks.", 1, true),
+    "an English journal fallback keeps the exact kill and its place in English")
+ns.Locale.grammar.SUBZONES = placeGrammar
+entry.ownRares[2] = { name = "Ashglow", t = mock.now }
+Check(table.concat(ns.UI.JourneyText.Lines(entry, mock.now), " "):find("I landed killing blows on Mazzranache and Ashglow.", 1, true),
+    "a summary gives distinct rare kills their own blows")
 mock.SetUnit("target", nil)
 
 --------------------------------------------------------------------------

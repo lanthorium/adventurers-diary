@@ -41,6 +41,11 @@ local function Plain(text)
     return (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
 
+local function Together(row)
+    local account = ns.UI.StoryText.For({ kind = "row", row = row, time = row.time }, FOE)
+    return account and account.passage
+end
+
 T.BlankDiary()
 ns._test.SettleGroup()
 ns.Characters.Observe(STRANGER.guid, { first = "Bram", surname = "Redfen", level = 12 })
@@ -60,6 +65,20 @@ Eq(ns.Characters.Get(FOE).faction, "Alliance", "read off the target while it poi
 local f = ns.Interactions.Fights(FOE)
 Eq(f.kills, 1, "kills")
 Eq(f.yours, 1, "your own kills")
+local opponent = ns.Characters.FullName(FOE)
+local ownRow = ns._test.LatestInteraction(FOE, "pvp_kill")
+local ownBlow = Together(ownRow)
+Check(ownBlow and ownBlow:find("I landed the killing blow on " .. opponent, 1, true),
+    "the account describes the credited action: " .. tostring(ownBlow))
+local originalPlace = ns.Locale.grammar.PLACE
+ns.Locale.grammar.PLACE = { ["in"] = "im %s" }
+Eq(Together(ownRow), ownBlow, "an English fallback also uses English place grammar")
+local placeKey = "I landed the killing blow on %1$s %2$s.##zone"
+local originalWords = rawget(ns.L, placeKey)
+ns.L[placeKey] = "%2$s versetzte ich %1$s den Todesstoß."
+Eq(Together(ownRow), "im Hillsbrad Foothills versetzte ich " .. opponent .. " den Todesstoß.",
+    "an actual translation uses its own place grammar and argument order")
+ns.L[placeKey], ns.Locale.grammar.PLACE = originalWords, originalPlace
 
 -- A kill by someone in your group counts as well, and remembers whose blow.
 ns.Diary.Add(STRANGER.guid, { source = "test" })
@@ -71,6 +90,9 @@ mock.fire("PARTY_KILL", STRANGER.guid, FOE)
 f = ns.Interactions.Fights(FOE)
 Eq(f.kills, 2, "a group member's kill did not count")
 Eq(f.yours, 1, "a group member's kill counted as yours")
+local partyBlow = Together(ns._test.LatestInteraction(FOE, "pvp_kill"))
+Eq(partyBlow, ns.Characters.FullName(STRANGER.guid) .. " landed the killing blow on " .. opponent .. ".",
+    "the diary attributes the killing blow to the identified party member")
 
 -- Not a fight: a kill by someone outside the group, a kill of a group
 -- member, a creature, the user.
@@ -103,6 +125,7 @@ mock.fire("PLAYER_DEAD")
 Eq(T.Rows(FOE, "pvp_death"), 1, "the guessed killer was not written down")
 local row = ns._test.LatestInteraction(FOE, "pvp_death")
 Eq(row.context.probable, true, "a guess not marked probable")
+Eq(Together(row), nil, "a target at the moment of death does not become an attributed story")
 
 -- The recap agrees: confirmed, with the spell.
 recaps.latest = Blow(FOE, "Romulus", mock.now, "Ambush")
@@ -111,6 +134,9 @@ mock.fire("PLAYER_REGEN_ENABLED")
 Eq(row.context.probable, nil, "the recap did not confirm the guess")
 Eq(row.context.spell, "Ambush", "the killing spell")
 Eq(ns.Interactions.Fights(FOE).deaths, 1, "deaths")
+local confirmedDeath = Together(row)
+Check(confirmedDeath and confirmedDeath:find(opponent .. " killed me with Ambush", 1, true),
+    "the account names the spell from the matching recap: " .. tostring(confirmedDeath))
 
 -- The recap names somebody else: the death moves to them.
 local OTHER = F.STRANGER2.guid

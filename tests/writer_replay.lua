@@ -246,13 +246,13 @@ Check(Contains(independent.main, "My skill limit in First Aid rose from 150 to 2
     "a limit change alone gives no credit for reaching a rank: " .. independent.main)
 local rare = Fixtures.ActivityScene(root, T.mock, "rare")
 CopyMatchesReading(rare.main, rare.readings[1], "the rare encounter copy follows the dated reading")
-Check(Contains(rare.main, "I brought down Ashfang at Red Rocks."),
+Check(Contains(rare.main, "I landed the killing blow on Ashfang at Red Rocks."),
     "the rare encounter carries its own recorded place: " .. rare.main)
 local zoneRare = Fixtures.ActivityScene(root, T.mock, "rare", "zoneOnly")
-Check(Contains(zoneRare.main, "I brought down Ashfang in Mulgore."),
+Check(Contains(zoneRare.main, "I landed the killing blow on Ashfang in Mulgore."),
     "an older record with only a map uses the zone: " .. zoneRare.main)
 local unplacedRare = Fixtures.ActivityScene(root, T.mock, "rare", "unknownPlace")
-Check(Contains(unplacedRare.main, "I brought down Ashfang."),
+Check(Contains(unplacedRare.main, "I landed the killing blow on Ashfang."),
     "an unplaced encounter does not borrow the nearest stop: " .. unplacedRare.main)
 
 T.Section("Camp setup and small favours stay with their recorded stop")

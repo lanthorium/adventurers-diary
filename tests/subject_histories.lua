@@ -192,6 +192,9 @@ ns.CreatureHistory.Record(beast, { kind = "kill", time = start + 180, me = owner
 local creature = assert(Subject.Reading(owner, { kind = "creature", id = 1512 }))
 Eq(creature.rows[#creature.rows - 1].words, "A wolf was defeated.", "an observed kill leaves credit open")
 Eq(creature.rows[#creature.rows].words, "I defeated A wolf.", "only confirmed personal credit uses first person")
+ns.Rares.Add(journey, "Ashfang", 9512, "rare", start + 185, where)
+local rare = assert(Subject.Reading(owner, { kind = "creature", id = 9512, label = "Ashfang" }))
+Eq(rare.rows[1].words, "I landed the killing blow on Ashfang.", "the history describes the same credited rare kill")
 ns.Instances.New({ me = owner, startedAt = start + 200, endedAt = start + 800, instanceType = "party",
     instanceID = 777, name = "A Cave", pulls = { { id = 31, name = "The Keeper", outcome = "unknown" } },
     members = { { guid = companion, joined = start + 235 } } })
