@@ -250,9 +250,9 @@ mock.now = ns.DayStart(mock.now) + T.DAY + 3600
 At(1444, .310, .395, 0)
 mock.onTaxi = true
 onTaxi = { party1 = true, party2 = true }
-close = { party1 = 900, party2 = 10000 }
-for _ = 1, 3 do At(nil) end
 close = { party1 = 10000, party2 = 900 }
+for _ = 1, 3 do At(nil) end
+close = { party1 = 900, party2 = 10000 }
 for _ = 1, 3 do At(nil) end
 Land()
 Eq(#Records(), 7, "the travellers are recorded on the same flight")
@@ -264,8 +264,8 @@ Check(Diary.OpenOutingAt(early.t), "the separate sightings have a dated outing")
 page = ns.UI.JourneyPage()
 assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
 words = mock.popups[#mock.popups].EditBox.text
-Check(words:find("On the flight to Wetlands, I saw Alda Reed and Mira Walker.", 1, true),
-    "Copy records both sightings without putting the companions together: " .. words)
+Check(words:find("On the flight to Wetlands, I saw Mira Walker, then Alda Reed.", 1, true),
+    "Copy tells the separate sightings in recorded order: " .. words)
 
 local outside = early.seenFrom < late.seenFrom and early or late
 local seenFrom = outside.seenFrom
@@ -279,3 +279,56 @@ words = mock.popups[#mock.popups].EditBox.text
 Check(words:find("I flew to Wetlands.\n\nI saw Alda Reed and Mira Walker during the flight.", 1, true),
     "an observation outside that flight cannot borrow its destination: " .. words)
 outside.seenFrom = seenFrom
+
+local following = outside == early and late or early
+local followingFrom = following.seenFrom
+following.seenFrom = outside.seenTo
+Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(early.t), "open the flight with sightings whose windows touch")
+page = ns.UI.JourneyPage()
+assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+words = mock.popups[#mock.popups].EditBox.text
+Check(words:find("On the flight to Wetlands, I saw Alda Reed and Mira Walker.", 1, true),
+    "sightings sharing a timestamp keep their neutral wording: " .. words)
+local entry = page.recap.entries[page.open]
+local text = ns.UI.JourneyText
+local reading = text.OutingStory(entry, mock.now, {}, text.PlanOuting(entry, Journey.Mine()))
+local sightings
+for _, claim in ipairs(reading.lineEvidence[1].claims) do
+    if claim.predicate == "social.travel-sightings" then sightings = claim; break end
+end
+Eq(sightings and sightings.form, "observed-travel-sightings", "the neutral line claims only the two sightings")
+following.seenFrom = followingFrom
+
+outside.seenFrom = 0 / 0
+Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(early.t), "open the flight whose first sample time is malformed")
+page = ns.UI.JourneyPage()
+assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+words = mock.popups[#mock.popups].EditBox.text
+Check(words:find("I saw Alda Reed and Mira Walker during the flight.", 1, true),
+    "an invalid observation time cannot establish an ordered or shared stretch: " .. words)
+outside.seenFrom = seenFrom
+
+Section("a ferry account can say in what order I saw people")
+local journey = Journey.Mine()
+local sailed = ns.DayStart(mock.now) + T.DAY + 3600
+local landed = sailed + 90
+mock.now = landed + 60
+journey.segments[#journey.segments + 1] = { kind = "boat", from = sailed, to = landed,
+    mapID1 = 1444, mapID2 = 1437, levelFrom = 10, levelTo = 10 }
+journey.sittings = ns.Sittings.Lines({ { from = sailed, to = landed } })
+ns.SharedTravel.Save(journey, "boat", landed, {
+    [mira.guid] = { firstAt = sailed + 20, lastAt = sailed + 30 },
+    [alda.guid] = { firstAt = sailed + 60, lastAt = sailed + 75 },
+})
+Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(landed), "the witnessed crossing has a dated account")
+page = ns.UI.JourneyPage()
+assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+words = mock.popups[#mock.popups].EditBox.text
+Check(words:find("On the ferry to Wetlands, I saw Mira Walker, then Alda Reed.", 1, true),
+    "the crossing tells the observed order without putting both people together: " .. words)

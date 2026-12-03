@@ -6,10 +6,14 @@ local WORDS = {
     flight = { title = L["Company on the flight"], prose = L["For part of the flight, I had %s for company."],
         onTrip = L["I flew %1$s, with %2$s alongside me for part of the way.##zone"],
         onTripSightings = L["On the flight %1$s, I saw %2$s.##zone"],
+        ordered = L["On the flight %1$s, I saw %2$s, then %3$s.##zone"],
+        englishOrdered = "On the flight %1$s, I saw %2$s, then %3$s.",
         sightings = L["I saw %s during the flight."], ledger = L["{You} flew alongside %s"] },
     boat = { title = L["Company on the crossing"], prose = L["I shared part of the ferry crossing with %s."],
         onTrip = L["I took the ferry %1$s, with %2$s alongside me for part of the crossing.##zone"],
         onTripSightings = L["On the ferry %1$s, I saw %2$s.##zone"],
+        ordered = L["On the ferry %1$s, I saw %2$s, then %3$s.##zone"],
+        englishOrdered = "On the ferry %1$s, I saw %2$s, then %3$s.",
         sightings = L["I saw %s during the ferry crossing."], ledger = L["{You} had %s for company on the crossing"] },
     follow = { title = L["On the road together"], prose = L["I followed %s for a stretch."],
         ledger = L["{You} followed %s for a stretch"], scope = "observed-autofollow" },
@@ -18,34 +22,58 @@ local FIELDS = { "guid", "kind", "t", "seenFrom", "seenTo", "gathering" }
 
 local function Reference(id) return id and (Travel.row .. ":" .. id) end
 
+local function ValidWindow(record)
+    local from, to = record.seenFrom, record.seenTo
+    return type(from) == "number" and type(to) == "number" and from > -math.huge and from < to and to < math.huge
+end
+
 local function CommonStretch(records)
     local from, to = -math.huge, math.huge
     for _, record in ipairs(records) do
-        if type(record.seenFrom) ~= "number" or type(record.seenTo) ~= "number" then return false end
+        if not ValidWindow(record) then return false end
         from, to = math.max(from, record.seenFrom), math.min(to, record.seenTo)
     end
     return from < to
 end
 
-local function Passage(kind, names, records, at, destination)
+local function Passage(kind, names, records, at, trip)
     local copy = WORDS[kind]
     local sightings = copy.sightings and #records > 1 and not CommonStretch(records)
-    local people = Text.List(names)
-    local words = destination and Fmt(sightings and copy.onTripSightings or copy.onTrip, destination, people)
-        or Fmt(sightings and copy.sightings or copy.prose, people)
+    local destination = trip and trip.destination
+    local first, second
+    -- A matched trip has already checked that both sighting windows fit inside it.
+    if destination and copy.ordered and #records == 2 then
+        local a, b = records[1], records[2]
+        if a.seenTo < b.seenFrom then first, second = a, b end
+        if b.seenTo < a.seenFrom then first, second = b, a end
+    end
+    local words, predicate, scope
+    if first then
+        local place = copy.ordered == copy.englishOrdered and ns.ZoneIn(trip.arrival.mapID, trip.arrival.name, "to", true)
+            or destination
+        words = Fmt(copy.ordered, place, Text.Written(Text.Who(first.guid)), Text.Written(Text.Who(second.guid)))
+        predicate, scope = "social.travel-sightings", "ordered-travel-sightings"
+    else
+        local people = Text.List(names)
+        words = destination and Fmt(sightings and copy.onTripSightings or copy.onTrip, destination, people)
+            or Fmt(sightings and copy.sightings or copy.prose, people)
+        if sightings then
+            predicate, scope = "social.travel-sightings", "observed-travel-sightings"
+        else
+            predicate, scope = "social.travelled-together", copy.scope or "observed-travel-overlap"
+        end
+    end
     local sources = {}
     for _, record in ipairs(records) do sources[#sources + 1] = { record = record, fields = FIELDS } end
-    local claim = Text.Narrative.Claim("social.travelled-together", copy.scope or "observed-travel-overlap", at, words, sources,
-        { activity = kind })
+    local claim = Text.Narrative.Claim(predicate, scope, at, words, sources, { activity = kind })
     return words, claim
 end
 
 local function FitsTrip(group, trip)
     if trip.kind ~= group.kind or trip.to ~= group.at or type(trip.from) ~= "number" then return false end
     for _, record in ipairs(group.records) do
-        if record.kind ~= group.kind or record.t ~= group.at or type(record.seenFrom) ~= "number"
-            or type(record.seenTo) ~= "number" or record.seenFrom < trip.from
-            or record.seenFrom >= record.seenTo or record.seenTo > trip.to then return false end
+        if record.kind ~= group.kind or record.t ~= group.at or not ValidWindow(record)
+            or not (trip.from <= record.seenFrom and record.seenTo <= trip.to) then return false end
     end
     return true
 end
@@ -65,7 +93,7 @@ local function JoinTrip(entry, group, story)
     story.follow = function(previous)
         local trip = previous.transport
         if not (trip and trip.record == match and trip.destination) or story.manuallyChosen or previous.manuallyChosen then return end
-        local words, company = Passage(group.kind, group.names, group.records, group.at, trip.destination)
+        local words, company = Passage(group.kind, group.names, group.records, group.at, trip)
         local route, unit = previous.claims[1], {}
         company.unit = unit
         local travel = Text.Narrative.Claim(route.predicate, route.form, route.at, words, route.sources, route.arguments, unit)
