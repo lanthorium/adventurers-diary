@@ -3,12 +3,13 @@
 local _, ns = ...
 local Journey, Evidence = ns.Journey, ns.ChapterEvidence
 local REPLY_WINDOW, MATCH_WINDOW, JOINT_WINDOW = 10, 90, 20
+local RETRY_DELAY = 3
 local LIMIT = 24
 local HAND_IN = { prefix = "SDQuest1", setting = "sharePartyQuestHandIns", kind = "partyQuestHandIn" }
 local OBJECTIVES = { prefix = "SDQuestO1", setting = "sharePartyQuestObjectives", kind = "partyQuestObjectives" }
 local CHANNELS = { [HAND_IN.prefix] = HAND_IN, [OBJECTIVES.prefix] = OBJECTIVES }
 local sequence, rosterKey = 0, nil
-local pendingStory
+local pendingStory, retryScheduled
 local visible = { visible = true }
 
 local function Read(fn, ...)
@@ -106,13 +107,23 @@ local function Keep(queue, item)
     queue[#queue + 1] = item
 end
 
-local function Find(queue, token, guid, now, sent)
-    for i = #queue, 1, -1 do
-        local item = queue[i]
-        local at = item.received
-        if sent then at = item.requested end
-        if at and now - at <= REPLY_WINDOW and item.token == token and (not guid or item.guid == guid) then
-            return item
+local function FindGrant(sync, token, guid, now)
+    for i = #sync.grants, 1, -1 do
+        local grant = sync.grants[i]
+        if grant.token == token and grant.guid == guid and now - grant.received <= REPLY_WINDOW then
+            return grant
+        end
+    end
+end
+
+local function FindOffer(sync, token, guid, now)
+    for i = #sync.outgoing, 1, -1 do
+        local own = sync.outgoing[i]
+        local request = own.requests[token]
+        if request then
+            if (not request.guid or request.guid == guid) and own.allowed[guid]
+                and now - request.at <= REPLY_WINDOW and now - own.at <= MATCH_WINDOW then return own end
+            return
         end
     end
 end
@@ -174,14 +185,46 @@ ns.On("SD_OWN_QUEST_HAND_IN_RECORDED", function(_, j, record)
     end
 end)
 
-local function Request(sync, own, now, target)
-    if not Send(sync, "Q|" .. own.token, target and "WHISPER" or "PARTY", target) then return end
-    own.requested = now
-    return true
+local function Request(sync, own, now, guid, target)
+    -- A new token lets older peers grant a retry too. The earlier request
+    -- keeps its own deadline so a reply already in flight still works.
+    sequence = sequence + 1
+    local token = ("%09d%06d"):format(math.random(1, 999999999), sequence % 1000000)
+    if not Send(sync, "Q|" .. token, target and "WHISPER" or "PARTY", target) then return end
+    own.requests[token] = { at = now, guid = guid }
+    if guid then own.targeted[guid] = true end
+end
+
+local function TryOffer(sync, own, roster, now)
+    if own.attempts >= 2 or now - own.at > MATCH_WINDOW then return end
+    if sync == OBJECTIVES and own.story.journey ~= Journey.Kept() then return end
+    local ready, waiting = now >= own.nextAttempt and Available(sync), false
+    for _, member in ipairs(roster or {}) do
+        if own.allowed[member.guid] and Allowed(member.guid) then
+            if ready and (sync == HAND_IN or Nearby(member)) then
+                own.attempts = own.attempts + 1
+                own.nextAttempt = now + RETRY_DELAY
+                Request(sync, own, now)
+                return own.attempts < 2
+            end
+            waiting = true
+        end
+    end
+    return waiting
+end
+
+local FlushOffers
+local function ScheduleRetry()
+    if retryScheduled or not (C_Timer and C_Timer.After) then return end
+    retryScheduled = true
+    ns.After(RETRY_DELAY, function()
+        retryScheduled = nil
+        FlushOffers()
+    end)
 end
 
 local function Offer(sync, id, at, story)
-    if not (Active(sync) and sync.registered and ValidID(id)) or sync == HAND_IN and not Available(sync) then return end
+    if not (Active(sync) and sync.registered and ValidID(id)) then return end
     local now = ns.Now()
     at = at or now
     if story and (story.record.questID ~= id or story.record.t ~= at) then story = nil end
@@ -196,16 +239,15 @@ local function Offer(sync, id, at, story)
         end
     end
     if not next(allowed) then return end
-    sequence = sequence + 1
-    local token = ("%09d%06d"):format(math.random(1, 999999999), sequence % 1000000)
-    local own = { questID = id, at = at, story = story, allowed = allowed, near = near, token = token }
+    local own = { questID = id, at = at, story = story, allowed = allowed, near = near,
+        attempts = 0, nextAttempt = now, requests = {}, targeted = {} }
     Keep(sync.outgoing, own)
     if story then
         for _, report in ipairs(sync.reports) do
             if not report.matched and now - report.received <= MATCH_WINDOW then Attach(sync, story.journey, report, now) end
         end
     end
-    Request(sync, own, now)
+    if TryOffer(sync, own, party, now) then ScheduleRetry() end
 end
 
 -- Hand-ins still have a party-statistics path when route recording is off.
@@ -221,25 +263,22 @@ ns.On("SD_QUEST_EPISODE_OBSERVED", function(_, record)
     if journey then Offer(OBJECTIVES, record.questID, record.t, { journey = journey, record = record }) end
 end)
 
--- A fight can close before the client permits chatting again. Keep the
--- original observation and retry the offer once the combat restriction ends.
-local function FlushObjectiveOffers()
-    if not (Active(OBJECTIVES) and Available(OBJECTIVES)) then return end
+-- Share one wake-up across both queues. Chat can unlock without a combat event.
+FlushOffers = function()
     local roster, now = CurrentParty(), ns.Now()
-    for _, own in ipairs(OBJECTIVES.outgoing) do
-        if not own.requested and now - own.at <= MATCH_WINDOW and own.story.journey == Journey.Kept() then
-            for _, member in ipairs(roster or {}) do
-                if own.allowed[member.guid] and Allowed(member.guid) and Nearby(member) then
-                    Request(OBJECTIVES, own, now)
-                    break
-                end
+    local pending
+    for _, sync in pairs(CHANNELS) do
+        if Active(sync) then
+            for _, own in ipairs(sync.outgoing) do
+                if TryOffer(sync, own, roster, now) then pending = true end
             end
         end
     end
+    if pending then ScheduleRetry() end
 end
 
 ns.On("PLAYER_REGEN_ENABLED", function()
-    if #OBJECTIVES.outgoing > 0 then ns.After(0.3, FlushObjectiveOffers) end
+    if #HAND_IN.outgoing + #OBJECTIVES.outgoing > 0 then ns.After(0.3, FlushOffers) end
 end)
 
 ns.On("CHAT_MSG_ADDON", function(_, prefix, message, channel, name)
@@ -247,17 +286,20 @@ ns.On("CHAT_MSG_ADDON", function(_, prefix, message, channel, name)
     if not sync then return end
     message, channel, name = ns.Plain(message), ns.Plain(channel), ns.Plain(name)
     if type(message) ~= "string" or #message > 52 or type(name) ~= "string" or #name > 120 then return end
-    if not (Active(sync) and Available(sync)) then return end
+    if not (Active(sync) and sync.registered) then return end
     local command, token, tail = message:match("^([QAD])|(%d+)(.*)$")
     if not token or #token > 15 then return end
     if command == "Q" and (tail ~= "" or channel ~= "PARTY"
         and not (sync == OBJECTIVES and channel == "WHISPER")) then return end
     if command ~= "Q" and channel ~= "WHISPER" then return end
+    -- An outgoing restriction can start after a grant was sent. A readable,
+    -- already granted report can still arrive without sending anything back.
+    if command ~= "D" and not Available(sync) then return end
     local member, target = Sender(CurrentParty(), name)
     if not member or sync == OBJECTIVES and not Nearby(member) then return end
     local guid, now = member.guid, ns.Now()
     if command == "Q" then
-        if Find(sync.grants, token, guid, now) then return end
+        if FindGrant(sync, token, guid, now) then return end
         local previous = 0
         for _, grant in ipairs(sync.grants) do
             if grant.guid == guid and now - grant.received <= 2 then previous = previous + 1 end
@@ -267,8 +309,8 @@ ns.On("CHAT_MSG_ADDON", function(_, prefix, message, channel, name)
             Keep(sync.grants, { guid = guid, token = token, received = now })
         end
     elseif command == "A" then
-        local own = tail == "" and Find(sync.outgoing, token, nil, now, true)
-        if not own or own.allowed[guid] ~= true then return end
+        local own = tail == "" and FindOffer(sync, token, guid, now)
+        if not own then return end
         local story = own.story
         local mapID = story and own.near[guid] and Nearby(member) and Read(IsInInstance) == false
             and story.journey == Journey.Kept() and story.record.mapID or 0
@@ -277,7 +319,7 @@ ns.On("CHAT_MSG_ADDON", function(_, prefix, message, channel, name)
             own.allowed[guid] = nil
         end
     else
-        local grant = Find(sync.grants, token, guid, now)
+        local grant = FindGrant(sync, token, guid, now)
         if not grant or grant.used then return end
         local id, at, mapID = tail:match("^|(%d+)|(%d+)|(%d+)$")
         id, at, mapID = tonumber(id), tonumber(at), tonumber(mapID)
@@ -293,9 +335,8 @@ ns.On("CHAT_MSG_ADDON", function(_, prefix, message, channel, name)
             -- The peer could have been restricted when our first party
             -- request arrived. Their own matching report now proves they
             -- can exchange this quest; offer ours once directly.
-            if sync == OBJECTIVES and own and own.allowed[guid] then
-                own.reoffered = own.reoffered or {}
-                if not own.reoffered[guid] and Request(sync, own, now, target) then own.reoffered[guid] = true end
+            if sync == OBJECTIVES and own and own.allowed[guid] and not own.targeted[guid] then
+                Request(sync, own, now, guid, target)
             end
         end
         if sync == HAND_IN then ns.Fire("SD_PARTY_ACTIVITY_CHANGED", guid) end

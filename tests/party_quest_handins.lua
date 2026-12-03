@@ -1,10 +1,14 @@
 local T = ...
 local mock, Eq, Check = T.mock, T.Eq, T.Check
-local sent, restricted = {}, false
+local sent, restricted, failNext = {}, false, nil
 _G.C_ChatInfo = {
     RegisterAddonMessagePrefix = function() return 0 end,
     AreOutgoingAddonChatMessagesRestricted = function() return restricted end,
     SendAddonMessage = function(prefix, message, channel, target)
+        if failNext and message:sub(1, 1) == failNext then
+            failNext = nil
+            return 1
+        end
         sent[#sent + 1] = { prefix, message, channel, target }
         return 0
     end,
@@ -389,6 +393,10 @@ Eq(#ObjectiveEvidence(), 1, "a second token cannot repeat a peer in the same que
 
 T.Section("a later peer report can enrich an objective completion recorded during combat")
 local combatQuest, combatTitle = objectiveQuest + 1, "Oil for the Watchtower"
+local otherPeer = "Bram Redfen"
+mock.groupSize = 3
+mock.SetUnit("party2", T.F.Like(T.F.FRIEND, { name = { "Bram", "Redfen" }, visible = true }))
+mock.fire("GROUP_ROSTER_UPDATE")
 mock.now = objectiveStart + 35
 mock.quests = { { questID = combatQuest, title = combatTitle, objectives = { Objective(1) } } }
 ns.Fire("SD_WORLD_SETTLED")
@@ -412,10 +420,18 @@ Eq(#ObjectiveEvidence(), 1, "another map cannot support the combat story")
 mock.now = objectiveStart + 46
 ObjectiveReport(85, combatQuest, mock.now, map)
 Eq(#ObjectiveEvidence(), 2, "a nearby later report matches the earlier local completion")
-Eq(sent[#sent][2], "Q|" .. deferred, "the peer's report retries the offer that could have reached them during lockdown")
+local reciprocal = assert(sent[#sent][2]:match("^Q|(%d+)$"), sent[#sent][2])
+Check(reciprocal ~= deferred, "a direct retry starts a fresh exchange with the peer")
 Eq(sent[#sent][3], "WHISPER", "a reciprocal retry goes just to the peer who reported that quest")
-ObjectiveMessage("A|" .. deferred)
+count = #sent
+ObjectiveMessage("A|" .. reciprocal, "WHISPER", otherPeer)
+Eq(#sent, count, "a different party member cannot grant the direct retry")
+ObjectiveMessage("A|" .. deferred, "WHISPER", otherPeer)
 Eq(sent[#sent][2], ("D|%s|%d|%d|%d"):format(deferred, combatQuest, combatAt, map),
+    "the earlier party request still accepts a valid reply in flight")
+Eq(sent[#sent][4], otherPeer, "the earlier party reply is sent only to that member")
+ObjectiveMessage("A|" .. reciprocal)
+Eq(sent[#sent][2], ("D|%s|%d|%d|%d"):format(reciprocal, combatQuest, combatAt, map),
     "a deferred offer shares the original completion time once messaging returns")
 local encounters = ns.CombatStories.List(j)
 local fighter = T.F.STRANGER.guid
@@ -450,3 +466,117 @@ for _, record in ipairs(j.questEpisodes or {}) do
     if record.questID == combatQuest and record.state == "objectivesMet" then ownCompletion = record end
 end
 Check(ownCompletion and ownCompletion.encounter, "the local quest and fight evidence survive deletion")
+
+T.Section("a hand-in can recover from chat lockdown and a rejected report")
+ns.SetSetting("sharePartyQuestHandIns", true)
+ns.SetSetting("keepRoute", false)
+mock.SetUnit("party2", nil)
+Party(true)
+mock.RunTimers()
+local recoveryQuest = quest + 40
+local recoveryAt = mock.now + 1
+mock.now, restricted, count = recoveryAt, true, #sent
+mock.fire("QUEST_TURNED_IN", recoveryQuest, 100, 0)
+Eq(#sent, count, "the hand-in is recorded without talking through lockdown")
+mock.now = recoveryAt + 4
+mock.RunTimers()
+Eq(#sent, count, "a timer during combat still respects lockdown")
+mock.now, restricted = recoveryAt + 5, false
+mock.fire("PLAYER_REGEN_ENABLED")
+local pendingTimers = mock.timers
+mock.timers = {}
+for _, timer in ipairs(pendingTimers) do
+    if timer.delay == 0.3 then timer.fn() else mock.timers[#mock.timers + 1] = timer end
+end
+local recoveredRequest = sent[count + 1]
+local recoveredToken = recoveredRequest and recoveredRequest[2]:match("^Q|(%d+)$")
+Check(recoveredToken, "reopening chat offers the deferred hand-in")
+Eq(recoveredRequest[3], "PARTY", "the recovery request carries only a party token")
+failNext = "D"
+Receive("A|" .. recoveredToken)
+Eq(#sent, count + 1, "a rejected private report leaves the peer eligible for a retry")
+mock.now = recoveryAt + 8
+mock.RunTimers()
+Eq(#sent, count + 2, "one retry starts a new exchange for the undelivered report")
+local retryToken = assert(sent[#sent][2]:match("^Q|(%d+)$"))
+Check(retryToken ~= recoveredToken, "the retry uses a fresh token older peers can answer")
+Receive("A|" .. retryToken)
+Eq(sent[#sent][2], ("D|%s|%d|%d|0"):format(retryToken, recoveryQuest, recoveryAt),
+    "recovery sends the observed quest and its original time privately")
+count = #sent
+Receive("A|" .. recoveredToken)
+Receive("A|" .. retryToken)
+mock.RunTimers()
+Eq(#sent, count, "after the report is sent there is no further traffic for that peer")
+
+T.Section("a failed send gets one timed retry and a departed party gets none")
+mock.now, failNext, count = recoveryAt + 20, "Q", #sent
+mock.fire("QUEST_TURNED_IN", recoveryQuest + 1, 100, 0)
+Eq(#sent, count, "the first send was rejected locally")
+mock.now = mock.now + 4
+mock.RunTimers()
+Eq(#sent, count + 1, "a failed local send is retried without another game event")
+Check(sent[count + 1] and sent[count + 1][2]:match("^Q|%d+$"), "retry still only sends a bare token")
+
+mock.now, restricted, count = recoveryAt + 40, true, #sent
+mock.fire("QUEST_TURNED_IN", recoveryQuest + 2, 100, 0)
+mock.groupSize = 0
+mock.SetUnit("party1", nil)
+mock.fire("GROUP_ROSTER_UPDATE")
+Party(true)
+mock.now, restricted = mock.now + 4, false
+mock.fire("PLAYER_REGEN_ENABLED")
+mock.RunTimers()
+Eq(#sent, count, "leaving and rejoining cancels deferred offers even with the same companion")
+
+mock.now, restricted = recoveryAt + 60, true
+mock.fire("QUEST_TURNED_IN", recoveryQuest + 3, 100, 0)
+ns.SetSetting("sharePartyQuestHandIns", false)
+ns.SetSetting("sharePartyQuestHandIns", true)
+mock.now, restricted = mock.now + 4, false
+mock.fire("PLAYER_REGEN_ENABLED")
+mock.RunTimers()
+Eq(#sent, count, "opting out discards the queued report even if sharing comes back on")
+
+mock.now, restricted = recoveryAt + 80, true
+mock.fire("QUEST_TURNED_IN", recoveryQuest + 4, 100, 0)
+mock.now, restricted = mock.now + 91, false
+mock.fire("PLAYER_REGEN_ENABLED")
+mock.RunTimers()
+Eq(#sent, count, "a report expires before recovery after a long restriction")
+
+mock.now, restricted = recoveryAt + 190, true
+mock.fire("QUEST_TURNED_IN", recoveryQuest + 5, 100, 0)
+mock.now = mock.now + 4
+mock.RunTimers()
+Eq(#sent, count, "the first retry does not send while chat is still locked")
+mock.now, restricted = mock.now + 4, false
+mock.RunTimers()
+Eq(#sent, count + 1, "the offer recovers when chat unlocks without a combat event")
+Check(sent[count + 1] and sent[count + 1][2]:match("^Q|%d+$"), "unlock starts the usual token exchange")
+
+T.Section("duplicate and reordered traffic does not repeat a peer report")
+local peerBefore = PartyTotals().peerHandIns or 0
+count = #sent
+Receive("Q|91", "PARTY")
+Receive("Q|91", "PARTY")
+Eq(#sent, count + 1, "immediate duplicates receive no additional grant")
+mock.now = mock.now + 4
+Receive("Q|92", "PARTY")
+Eq(#sent, count + 2, "a fresh request gets its own grant")
+local payload = ("|%d|%d|0"):format(recoveryQuest, mock.now)
+Receive("D|92" .. payload)
+Receive("D|91" .. payload)
+Receive("D|92" .. payload)
+Eq(PartyTotals().peerHandIns, peerBefore + 1, "duplicate reports count once across valid grants")
+
+T.Section("a granted report survives a restriction on outgoing traffic")
+mock.now = mock.now + 3
+Receive("Q|93", "PARTY")
+Eq(sent[#sent][2], "A|93", "the grant is sent before outgoing chat locks")
+count = #sent
+restricted = true
+Receive(("D|93|%d|%d|0"):format(recoveryQuest + 1, mock.now))
+Receive("Q|94", "PARTY")
+Eq(PartyTotals().peerHandIns, peerBefore + 2, "an already granted report can still be received")
+Eq(#sent, count, "no new grant is sent while outgoing chat is restricted")
