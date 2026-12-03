@@ -7,6 +7,7 @@ local Style, L, Fmt = ns.Style, ns.L, ns.Fmt
 local CalendarTime = time or os.time
 local FONT, CONTENT = Style.FONT, Journal.CONTENT
 local STAMPS = Style.JOURNAL_ART.calendarStamps or {}
+local PLACE_STAMPS = Style.JOURNAL_ART.calendarPlaces or {}
 local Archive = {}
 Diary.Archive = Archive
 
@@ -390,7 +391,12 @@ local function PaintStamp(cell, row)
         return
     end
     local kind = row.saved and row.count == 0 and "memory" or row.kind
-    local stamp, icon = STAMPS[kind], cell.icon
+    local stamp = STAMPS[kind]
+    if kind == "location" then
+        stamp = PLACE_STAMPS[row.mapID] or PLACE_STAMPS[ns.ZoneOf(row.mapID)]
+        if not stamp and not row.place then stamp = STAMPS.location end
+    end
+    local icon = cell.icon
     local shown = stamp ~= nil and icon:SetTexture(stamp) ~= false
         and (not icon.IsObjectLoaded or icon:IsObjectLoaded())
     icon:SetShown(shown)

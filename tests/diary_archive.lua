@@ -89,8 +89,8 @@ local nextPassageID = ns.db.meta.nextJourneyID
 local latestCell = SelectCell(latest)
 Check(latestCell, "the monthly calendar exposes the next recorded date")
 Eq(latestCell.place:GetText(), "", "month cells leave place names to the tooltip and facing page")
-Check(latestCell.icon:IsShown() and latestCell.icon:GetTexture():find("calendar-outing.tga", 1, true),
-    "an ordinary day uses a hand-drawn book")
+Check(latestCell.icon:IsShown() and latestCell.icon:GetTexture():find("calendar-mulgore.tga", 1, true),
+    "the subzone has the stamp for its outdoor zone")
 Check(latestCell.savedMark:IsShown() and latestCell.todayMark:IsShown(),
     "saved memory, Today and the selected date can be shown at the same time")
 Eq(latestCell.tip[2][1], latestPlace, "the tooltip still gives the full place")
@@ -106,8 +106,11 @@ Eq(ReadingDay(), ns.DayStart(second), "browsing does not move the reader")
 Check(archive.details.chapters[1].title:find(latestPlace, 1, true), "the chapter uses its real location")
 
 T.Section("shared, alternate and saved map IDs resolve to the right illustration")
-Check(SelectCell(alterac) and archive.placeArt:GetTexture():find("alterac-mountains", 1, true),
+local passCell = SelectCell(alterac)
+Check(passCell and archive.placeArt:GetTexture():find("alterac-mountains", 1, true),
     "a mountain pass uses Alterac artwork")
+Check(passCell.icon:IsShown() and passCell.icon:GetTexture():find("calendar-alterac-mountains.tga", 1, true),
+    "the mountain pass uses an outdoor stamp distinct from the Mulgore stamp")
 local cityCell = SelectCell(dalaran)
 Check(cityCell and archive.placeArt:GetTexture():find("dalaran", 1, true),
     "the Eventide uses outdoor Dalaran artwork on the same game map")
@@ -141,8 +144,12 @@ SelectCell(latest)
 Check(latestCell.icon:IsShown() and latestCell.place:GetText() == "", "the fallback clears when the sketch loads again")
 
 T.Section("alternate and saved map IDs")
-Check(SelectCell(zephras) and archive.placeArt:GetTexture():find("zephras-isle", 1, true),
+local islandCell = SelectCell(zephras)
+Check(islandCell and archive.placeArt:GetTexture():find("zephras-isle", 1, true),
     "Zephras Isle has artwork on its regular map ID")
+Check(not islandCell.icon:IsShown() and islandCell.place:GetText():find("Terrace", 1, true),
+    "an outdoor place without a stamp shows the recorded place in the cell")
+Eq(islandCell.tip[2][1], "A Wind Terrace", "an uncovered place retains its full location in the tooltip")
 local islandArt = archive.placeArt:GetTexture()
 Check(SelectCell(zephrasFlight), "the alternate island map has an entry")
 Eq(archive.placeArt:GetTexture(), islandArt, "both Zephras Isle map IDs share one illustration")
