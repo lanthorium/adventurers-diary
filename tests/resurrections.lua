@@ -156,10 +156,9 @@ local function Account(id)
 end
 
 local reciprocal = Account(returned.diaryRecordID)
-Check(reciprocal and reciprocal.passage:find("Tansy Reed had brought me back to life.", 1, true),
-    "the later story recalls the earlier recovery, even after an intervening offer")
-Check(reciprocal and reciprocal.passage:find("I cast a resurrection spell for Tansy Reed.", 1, true),
-    "the later story puts the completed cast in its own words without claiming recovery")
+local recoveryDate = ns.UI.Format.DayMonth(helped.recoveredAt, returned.t)
+Eq(reciprocal and reciprocal.passage, "Tansy Reed had brought me back to life on " .. recoveryDate .. ". "
+    .. "I cast a resurrection spell for Tansy Reed.", "date the actual recovery and describe the later completed cast")
 Eq(reciprocal and reciprocal.earlier and reciprocal.earlier.anchor.id, helped.diaryRecordID,
     "the earlier entry opens the actual recovery")
 Check(Account(offered.diaryRecordID), "the initial offer still has its original reading")
@@ -170,6 +169,27 @@ Done("another-resurrection", 2006)
 local repeated = Account(Records()[#Records()].diaryRecordID)
 Eq(repeated and repeated.passage, "I cast a resurrection spell for Tansy Reed.",
     "one confirmed recovery does not recur beside every later cast")
+
+mock.now = mock.now + 30
+local sameDayHelp, sameDayRow = R.Save(j, friend.guid, false)
+mock.now = mock.now + 3
+R.Recovered(sameDayHelp, sameDayRow)
+mock.now = mock.now + 30
+Sent("same-day-return", 2006, "Tansy Reed")
+Done("same-day-return", 2006)
+-- The same calendar date can have a different UTC offset by the time of the cast.
+local gameDate = date
+_G.date = function(format, at)
+    local value = gameDate(format, at)
+    if format == "*t" and at == sameDayHelp.recoveredAt then value.hour = value.hour - 1 end
+    return value
+end
+local thatDay = Account(Records()[#Records()].diaryRecordID)
+_G.date = gameDate
+Eq(thatDay and thatDay.passage, "Earlier that day, Tansy Reed brought me back to life. "
+    .. "I cast a resurrection spell for Tansy Reed.", "a same-day recovery gets a relative cue instead of repeating the date")
+Eq(thatDay and thatDay.earlier and thatDay.earlier.anchor.id, sameDayHelp.diaryRecordID,
+    "the earlier link follows the newest confirmed recovery")
 
 Section("a corpse cast can identify a previously observed recipient")
 local corpseOwner = F.Like(F.FRIEND, { name = { "Mallow", "Vale" }, dead = true })
@@ -270,3 +290,26 @@ ns.Characters.Observe(matched, { first = "Clover", surname = "Rowan" })
 ns.Characters.Observe(matched, { first = "Clover", surname = "Oak" })
 ns.Characters.Forget(matched)
 Eq(#Records(), count, "forgetting a person also removes casts that named them before their GUID was known")
+
+Section("an unnamed offer reads as an offer in the dated diary and Copy")
+mock.now = ns.DayStart(mock.now) + T.DAY + 9 * 3600
+local offerAt = mock.now
+mock.dead = true
+mock.fire("PLAYER_DEAD")
+offerer = "Perry Dell"
+mock.fire("RESURRECT_REQUEST", offerer)
+local anonymous = Records()[#Records()]
+Check(anonymous and anonymous.t == offerAt and not (anonymous.guid or anonymous.given or anonymous.recovered),
+    "the capture keeps the offer without a verified person or outcome")
+local diary = ns.UI.YourDiary
+ns.UI.ShowJournal(nil, "journey")
+Check(diary.OpenOutingAt(offerAt), "open the outing with the offer")
+local page = ns.UI.JourneyPage()
+local show = StaticPopup_Show
+local box = { SetMultiLine = function() end, SetFocus = function() end, HighlightText = function() end,
+    SetText = function(self, words) self.words = words end }
+StaticPopup_Show = function() return { EditBox = box } end
+assert(diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+StaticPopup_Show = show
+Check(box.words and box.words:find("Someone offered to bring me back to life.", 1, true)
+    and not box.words:find("Perry Dell", 1, true), "Copy uses plain words without crediting a name: " .. tostring(box.words))

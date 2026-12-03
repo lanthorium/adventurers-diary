@@ -14,7 +14,7 @@ History.RegisterKind("resurrection", function(fact)
     if data.recovered then
         return name and Fmt(L["%s brought me back to life."], name) or L["I was brought back to life."]
     end
-    return name and Fmt(L["%s offered to bring me back to life."], name) or L["I received a resurrection offer."]
+    return name and Fmt(L["%s offered to bring me back to life."], name) or L["Someone offered to bring me back to life."]
 end)
 
 History.RegisterSource(function(owner, emit)

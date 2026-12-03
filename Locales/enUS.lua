@@ -3786,7 +3786,7 @@ ns.Locale.Add("enUS", {
     ["%s brought me back to life."] = "%s brought me back to life.",
     ["I was brought back to life."] = "I was brought back to life.",
     ["%s offered to bring me back to life."] = "%s offered to bring me back to life.",
-    ["I received a resurrection offer."] = "I received a resurrection offer.",
+    ["Someone offered to bring me back to life."] = "Someone offered to bring me back to life.",
     ["A resurrection"] = "A resurrection",
     ["A resurrection spell"] = "A resurrection spell",
     ["A resurrection offer"] = "A resurrection offer",
@@ -3795,7 +3795,8 @@ ns.Locale.Add("enUS", {
     ["I resurrected %s."] = "I resurrected %s.",
     ["Confirm I resurrected %s"] = "Confirm I resurrected %s",
     ["Clear resurrection confirmation for %s"] = "Clear resurrection confirmation for %s",
-    ["%s had brought me back to life."] = "%s had brought me back to life.",
+    ["Earlier that day, %s brought me back to life."] = "Earlier that day, %s brought me back to life.",
+    ["%1$s had brought me back to life on %2$s."] = "%1$s had brought me back to life on %2$s.",
     -- Features/SharedAdventures/Memorable.lua
     ["You were together for the encounter with %s."] = "You were together for the encounter with %s.",
     ["You spent %s together."] = "You spent %s together.",

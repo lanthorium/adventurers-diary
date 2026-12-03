@@ -49,7 +49,7 @@ local function JournalStory(record, guid)
     if record.recovered then
         return name and Fmt(L["%s brought me back to life."], name) or L["I was brought back to life."]
     end
-    return name and Fmt(L["%s offered to bring me back to life."], name) or L["I received a resurrection offer."]
+    return name and Fmt(L["%s offered to bring me back to life."], name) or L["Someone offered to bring me back to life."]
 end
 
 local function Title(record)
@@ -122,7 +122,15 @@ local function Shared(row, guid, owner, add)
         title = Title(context), priority = 86, earlier = earlier,
         encounterRef = id and "resurrection:" .. id, encounterAt = row.time,
         words = function(_, name)
-            local memory = earlier and Fmt(L["%s had brought me back to life."], Text.Written(name))
+            local memory
+            if earlier then
+                name = Text.Written(name)
+                if date("%Y-%m-%d", earlier.time) == date("%Y-%m-%d", row.time) then
+                    memory = Fmt(L["Earlier that day, %s brought me back to life."], name)
+                else
+                    memory = Fmt(L["%1$s had brought me back to life on %2$s."], name, ns.UI.Format.DayMonth(earlier.time, row.time))
+                end
+            end
             return JournalStory(context, guid), memory, earlier and earlier.time
         end })
 end
