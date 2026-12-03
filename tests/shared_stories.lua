@@ -66,15 +66,20 @@ j.chapterEvidence = nil
 
 Section("exact trade identity connects later wear without confusing another copy")
 local coatLink = "|cff1eff00|Hitem:80600|h[Valley Coat]|h|r"
-local first = Row("trade", now - 2 * T.DAY, { tradeId = 33, received = { { link = coatLink } } })
+local first = Row("trade", ns.DayStart(now - 2 * T.DAY) + 12 * 3600, { tradeId = 33, received = { { link = coatLink } } })
 local second = Row("trade", first.time + 30, { tradeId = 34, received = { { link = coatLink } } })
 local wear = { from = "trade", guid = guid, tradeId = 34, itemGUID = "Item-0000-99",
     t = now - 100, link = coatLink }
 j.upgrades = { wear }
 ns.Journey.Touch()
 Eq(Story(Child(first)), nil, "identical item name cannot lift the otherwise routine exchange")
-Check(Said(Story(Child(second)).passage, "first wore it on"), "known copy supplies exact later wear")
+local wearDate = ns.UI.Format.DayMonth(wear.t, second.time)
+Check(Said(Story(Child(second)).passage, "I wore Valley Coat on " .. wearDate .. "."),
+    "the later wear sentence names the exact item and its observed date")
 Eq(Stories.Plan(Child(second), guid).lead.wear, wear, "the selected history retains the wear evidence")
+wear.t = second.time + 60
+Check(Said(Story(Child(second)).passage, "I wore Valley Coat that day."), "a same-day wear names the piece without another date")
+wear.t = now - 100
 wear.custom = { hidden = true }
 ns.Journey.Touch()
 Eq(Story(Child(second)), nil, "hidden wear does not resurface")
@@ -91,6 +96,29 @@ Check(not Said(linkedTrade.text, "|H"), "the shared reading keeps the plain word
 local rareGift = Row("trade", now - 94, { given = { { link = "|cff0070dd|Hitem:80602|h[Sunstone]|h|r" } } })
 Check(Said(Story(Child(rareGift)).passage, "I gave Sunstone to Mira Reed"),
     "the shared diary gives the other person credit only as the recipient")
+
+Section("a crafted copy and its transfer read together")
+local pouch = "|Hitem:4496|h[Small Brown Pouch]|h"
+local craftDay = ns.DayStart(now - T.DAY) + 10 * 3600
+local function CraftedTransfer(id, at, returned, silver)
+    local copy = "Item-0000-" .. id
+    ns.Workmanship.Add(j, { kind = "craft", t = craftDay, itemID = 4496, name = "Small Brown Pouch",
+        link = pouch, itemGUID = copy, quantity = 1 }, { mapID = mapID, zone = "Elwynn Forest", subZone = "Willow Farm" })
+    local row = Row("trade", at, { tradeId = id,
+        given = { { link = pouch, count = 1, slot = 1, itemGUID = copy } }, received = returned, moneyReceived = silver })
+    ns.Workmanship.Transfer(j, copy, guid, row, 1)
+    return Story(Child(row)).passage
+end
+Eq(CraftedTransfer(36, craftDay + 90), "I gave Mira Reed the Small Brown Pouch I’d made at Willow Farm.",
+    "the named recipient, exact copy and workshop share one sentence for a handoff")
+Eq(CraftedTransfer(37, craftDay + 180, { { link = "[Linen Cloth]" } }),
+    "I traded Mira Reed the Small Brown Pouch I’d made at Willow Farm.",
+    "an actual exchange of items reads as a trade")
+local laterTrade = craftDay + T.DAY
+local madeOn = ns.UI.Format.DayMonth(craftDay, laterTrade)
+Eq(CraftedTransfer(38, laterTrade, nil, 250),
+    "I’d made Small Brown Pouch at Willow Farm on " .. madeOn .. ". I traded it to Mira Reed.",
+    "a trade for money keeps an earlier craft's own place and date")
 
 Section("first failed attempt and a later victory retain separate results")
 local function Visit(at, outcome, withProof)

@@ -24,18 +24,23 @@ end
 local Mark = StoryText.Name
 
 local function CraftedTrade(fact, name)
-    local where = Place(fact.craft)
-    local differentDay = ns.DayStart(fact.craft.t) ~= ns.DayStart(fact.at)
-    local origin
-    if differentDay then
-        local day = Format.DayMonth(fact.craft.t, fact.at)
-        origin = where and Fmt(L["I made %1$s %2$s on %3$s.##zone"], fact.object, where, day)
-            or Fmt(L["I made %1$s on %2$s."], fact.object, day)
-    else
-        origin = where and Fmt(L["I made %1$s %2$s.##zone"], fact.object, where)
-            or Fmt(L["I made %s."], fact.object)
+    local craft, trade = fact.craft, fact.source.context
+    local exchanged = next(trade.received or {}) or (trade.moneyReceived or 0) > 0
+    local place = ns.UI.JourneyText.Narrative.Place
+    if date("%Y-%m-%d", craft.t) ~= date("%Y-%m-%d", fact.at) then
+        local template = L["I’d made %1$s %2$s on %3$s.##zone"]
+        local where = place(craft, template == "I’d made %1$s %2$s on %3$s.")
+        local day = Format.DayMonth(craft.t, fact.at)
+        local origin = where and Fmt(template, fact.object, where, day)
+            or Fmt(L["I’d made %1$s on %2$s."], fact.object, day)
+        return origin .. " " .. Fmt(exchanged and L["I traded it to %s."] or L["I gave it to %s."], name)
     end
-    return origin .. " " .. Fmt(L["I gave it to %s."], name)
+    local template = exchanged and L["I traded %1$s the %2$s I’d made %3$s.##zone"]
+        or L["I gave %1$s the %2$s I’d made %3$s.##zone"]
+    local english = template == "I traded %1$s the %2$s I’d made %3$s." or template == "I gave %1$s the %2$s I’d made %3$s."
+    local where = place(craft, english)
+    return where and Fmt(template, name, fact.object, where)
+        or Fmt(exchanged and L["I traded %1$s the %2$s I’d made."] or L["I gave %1$s the %2$s I’d made."], name, fact.object)
 end
 
 local function Exchange(fact, name)
@@ -55,8 +60,8 @@ local function Trade(fact, name)
     local exchange = Exchange(fact, name)
     if not fact.wear then return exchange end
     local worn = fact.wear.t
-    local second = ns.DayStart(worn) == ns.DayStart(fact.at) and L["I first wore it that day."]
-        or Fmt(L["I first wore it on %s."], Format.DayMonth(worn, ns.Now()))
+    local second = date("%Y-%m-%d", worn) == date("%Y-%m-%d", fact.at) and Fmt(L["I wore %s that day."], fact.object)
+        or Fmt(L["I wore %1$s on %2$s."], fact.object, Format.DayMonth(worn, fact.at))
     return exchange, second, worn
 end
 
