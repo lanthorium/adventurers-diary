@@ -689,7 +689,7 @@ local function ApplyPassage(record, candidate, passage, sources, combat)
         arguments.ownKills, arguments.partyKills = combat.own, combat.party
     end
     local claim = Text.Narrative.Claim("quest.authored-passage", form, record.t, words, sources, arguments)
-    candidate.researchPassage = true
+    candidate.researchPassage, candidate.arcPassage = true, passage.promote
 
     -- Keep the separately recorded credit for a shared hand-in.
     if candidate.people then
@@ -945,7 +945,7 @@ local function Episodes(entry, journey, add)
                 person = statedCompanion and companionFact.guid or nil,
                 automatic = not not (standout or finale or turnedIn and witnessNames), detailsOnly = not standout and not turnedIn,
                 priority = finale and 61 or start and 57 or standout and 52 or witnessNames and 50 or 46,
-                quest = beat, join = CanJoin, compose = Compose,
+                quest = beat, join = CanJoin, compose = Compose, questClimax = finishedChain,
                 routineTurnIn = turnedIn and not (reward or recipient or finale or shared or earlierStep or finishedChain or retry),
                 supporting = turnedIn and not standout and not finale
                     and (beat.singleWitness and companionFact ~= nil or arc and arc.chapterID ~= nil),

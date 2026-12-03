@@ -242,7 +242,7 @@ Text.RegisterLines("aid-return", { at = 73, lines = function() end,
             if name then
                 local at, guid = join.t, join.guid
                 add(Text.Story({ id = ReturnID(link, guid), at = at, title = Text.Written(name), priority = 58,
-                    text = JoinedWords(name), person = guid, records = { link.join },
+                    text = JoinedWords(name), person = guid, records = { link.join }, companyOpening = true,
                     relatedAt = link.prior.at, relatedLabel = L["Read the earlier outing"],
                     relatedAvailable = function()
                         local current, active = Returned(owner, guid, at)

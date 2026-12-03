@@ -916,3 +916,103 @@ do
     end
     Eq(detail, ns.UI.Format.Clock(quietDay + 75) .. ", I died in a fall.", "Details keeps the fall and its time")
 end
+
+T.Section("a busy outing gives accumulated work and consequential scenes room in Copy")
+do
+    ns.WipeData()
+    local day = start + 30 * T.DAY
+    local coast = { mapID = westfall.mapID, zone = westfall.zone, subZone = "Longshore" }
+    local quiet = day + T.DAY
+    mock.now = day + 5000
+    local route = ns.Journey.Begin(ns.ownGUID, day, 20, coast.mapID)
+    route.sittings = ns.Sittings.Lines({
+        { from = day, to = day + 5000 }, { from = quiet, to = quiet + 600 },
+    })
+    route.segments = {
+        { kind = "stop", from = day, to = day + 2900, mapID = coast.mapID, subZone = coast.subZone, act = { resting = 2100 } },
+        { kind = "stop", from = day + 2900, to = day + 5000, mapID = coast.mapID, subZone = coast.subZone, act = { combat = 900 } },
+        { kind = "stop", from = quiet, to = quiet + 600, mapID = coast.mapID, subZone = coast.subZone },
+    }
+
+    local function Mine(at, site, count)
+        return ns.Journey.Append(route, "gathering", { t = at, gatheredAt = at, site = site, skill = "mining",
+            subject = "Copper Vein", outcome = "gathered", taps = 1,
+            yield = count and { { itemID = 2770, name = "Copper Ore", count = count } } or nil }, coast)
+    end
+    local early = Mine(day + 780, 1, 10)
+    for i = 2, 4 do Mine(day + i * 780, i, 10) end
+    Mine(day + 3500, 5)
+    local function Read(at)
+        if page.outingDetails then Diary.ToggleOutingDetails(page.outingDetails) end
+        ns.Journey.Touch()
+        return CopyBody(at)
+    end
+    local before = Read(day)
+    Check(not before:find("50", 1, true), "an unrecorded yield does not contribute ten ore")
+    Mine(day + 3660, 6, 10)
+
+    local opponent = T.F.STRANGER.guid
+    ns.Characters.Observe(opponent, { first = "Alder", surname = "Moss" })
+    ns.Journey.Append(route, "duels", { t = day + 3710, ended = day + 3720, guid = opponent,
+        lost = 1, last = "lost" }, coast)
+    ns.Journey.Append(route, "duels", { t = day + 3900, ended = day + 3910, guid = opponent,
+        won = 1, last = "won" }, coast)
+    local reading = Read(day)
+    local ore = reading:find(ns.UI.JourneyText.Count(50, "Copper Ore"), 1, true)
+    local duel = reading:find("won the rematch", 1, true)
+    Check(ore and duel and ore < duel, "a supported mining result and the rematch read in order: " .. reading)
+    Check(not reading:find("I mined Copper Vein.", 1, true),
+        "the main account leaves individual veins to Details: " .. reading)
+    Expand()
+    Check(CopyBody(day):find("Copper Vein", 1, true), "expanded Copy still gives the recorded vein")
+    if page.outingDetails then Diary.ToggleOutingDetails(page.outingDetails) end
+
+    mock.now = day + 5000 + ns.Sittings.GAP + 121
+    Diary.BookText.Settle(mock.now)
+    local edition, miningPart
+    for _, published in pairs(ns.PublishedBook.Editions(ns.ownGUID) or {}) do
+        for _, part in ipairs(published.parts) do
+            for _, block in ipairs(part.blocks) do
+                if block.text:find("Copper Ore", 1, true) then edition, miningPart = published, part end
+            end
+        end
+    end
+    Check(edition and miningPart.from > early.t and CopyBody(day):find("50", 1, true),
+        "settled Copy retains the summary across passage boundaries")
+    early.yield[1].count = 7
+    ns.History.RecordRevision(ns.ownGUID, early, "gathering")
+    local repaired = Read(day)
+    Check(repaired:find(ns.UI.JourneyText.Count(47, "Copper Ore"), 1, true)
+        and repaired:find("won the rematch", 1, true) and not repaired:find("50", 1, true),
+        "correcting a receipt in an earlier passage repairs the total and keeps other scenes: " .. repaired)
+
+    mock.now = quiet + 610
+    ns.Campfire.Add(route, quiet + 90, coast)
+    Mine(quiet + 130, 7, 10)
+    local later = Read(quiet)
+    Check(later:find("Copper Vein", 1, true) and not later:find("50", 1, true) and not later:find("\n\n", 1, true),
+        "a quiet return keeps one observation without inheriting the previous yield: " .. later)
+
+    ns.WipeData()
+    local errands = quiet + T.DAY
+    mock.now = errands + 5000
+    route = ns.Journey.Begin(ns.ownGUID, errands, 20, coast.mapID)
+    route.sittings = ns.Sittings.Lines({ { from = errands, to = errands + 4900 } })
+    route.segments = { { kind = "stop", from = errands, to = errands + 4900, seconds = 4900,
+        mapID = coast.mapID, subZone = coast.subZone, act = { questsIn = 12 } } }
+    for i = 1, 12 do
+        local place = { mapID = coast.mapID, zone = coast.zone, subZone = "Landing " .. i }
+        ns.Journey.Append(route, "questEpisodes", { t = errands + i * 223, questID = 99400 + i, cycle = 1,
+            state = "turnedIn", title = "Delivery " .. i, subZone = place.subZone,
+            handInNpcID = 99240 + i, handInNpcName = "Guard Reed" }, place)
+    end
+    local note = "I kept the last seal. | Still intact."
+    Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID,
+        { at = errands + 12 * 223, ref = "quest:99412:1", mapID = coast.mapID }, note), "save the note with its hand-in")
+    local receipts = Read(errands + 12 * 223)
+    Check(not receipts:find("Delivery 5", 1, true), "the routine receipts stay out of the main account: " .. receipts)
+    Check(receipts:find("Delivery 12", 1, true) and receipts:find(note, 1, true),
+        "the note stays verbatim with the hand-in it describes: " .. receipts)
+    Expand()
+    Check(CopyBody(errands + 12 * 223):find("Delivery 5", 1, true), "expanded Copy retains the omitted hand-in")
+end

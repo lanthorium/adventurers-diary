@@ -163,7 +163,7 @@ Text.RegisterLines(Travel.row, { at = 71.6,
         for _, group in ipairs(Groups(entry)) do
             local line, claim = Passage(group.kind, group.names, group.records, group.at)
             local story = { id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
-                at = group.at, priority = 76, records = group.records,
+                at = group.at, priority = 76, records = group.records, travelCompany = WORDS[group.kind].onTrip ~= nil,
                 person = #group.people == 1 and group.people[1] or nil, people = group.people, actors = group.actors }
             JoinTrip(entry, group, story)
             add(Text.Story(story))

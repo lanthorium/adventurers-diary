@@ -510,6 +510,113 @@ local function Runs(e)
     return starts
 end
 
+local GATHERING_WINDOW, GATHERING_GAP = 60 * 60, 20 * 60
+local RUN_TOTAL = {
+    mining = L["Over the course of %1$s, I came away with %2$s from mining %3$s.##zone"],
+    herbalism = L["Over the course of %1$s, I came away with %2$s from gathering herbs %3$s.##zone"],
+    skinning = L["Over the course of %1$s, I collected %2$s while skinning %3$s.##zone"],
+}
+
+local function AccumulatedGathering(e, journey, add)
+    if e.kind ~= "day" or not journey then return end
+    local records = {}
+    for _, rec in ipairs(e.gathering or {}) do
+        if RUN_TOTAL[rec.skill] and rec.outcome == "gathered" and type(rec.t) == "number"
+            and type(rec.gatheredAt) == "number" and rec.t <= rec.gatheredAt
+            and ns.JourneyID(rec.diaryRecordID) then records[#records + 1] = rec end
+    end
+    table.sort(records, function(a, b)
+        if a.gatheredAt ~= b.gatheredAt then return a.gatheredAt < b.gatheredAt end
+        return a.diaryRecordID < b.diaryRecordID
+    end)
+
+    local function Offer(run)
+        if not run or #run.records < 3 then return end
+        local first, last = run.records[1], run.records[#run.records]
+        local name = Text.MapName(run.zone) or first.zone
+        local place = name and name ~= "" and ns.ZoneIn(run.zone, Text.Written(name), "in")
+        if not place then return end
+        local best
+        for id, item in pairs(run.items) do
+            if item.count >= 20 and item.stops >= 3 and (not best or item.count > best.count
+                or item.count == best.count and id < best.id) then best = item end
+        end
+        local words
+        if best then
+            local amount = Text.Count(best.count, best.name)
+            if run.missingYield then amount = Fmt(L["at least %s"], amount) end
+            words = Fmt(RUN_TOTAL[first.skill], Text.Spoken(last.gatheredAt - run.first), amount, place)
+        elseif run.sites >= 4 then
+            words = Fmt(RUN[first.skill][1], place)
+        end
+        if not words then return end
+        local sources, receipts, receiptClaims = {}, {}, {}
+        for _, record in ipairs(run.records) do
+            sources[#sources + 1] = { record = record, fields = { "t", "gatheredAt", "skill", "outcome", "mapID", "zone", "site", "yield" } }
+            local receipt = Fmt(L["%1$s, %2$s"], Format.Clock(record.gatheredAt), Result(record, true))
+            local yield = Harvest(record)
+            if yield then receipt = receipt .. " " .. Fmt(L["I came away with %s."], yield) end
+            receipts[#receipts + 1] = receipt
+            receiptClaims[#receiptClaims + 1] = { Text.Narrative.Claim("gathering.harvested",
+                "recorded-harvest-receipt", record.gatheredAt, receipt,
+                { { record = record, fields = { "gatheredAt", "skill", "outcome", "subject", "yield" } } }) }
+        end
+        local claim = Text.Narrative.Claim("gathering.activity", "recorded-gathering-total", last.gatheredAt, words,
+            sources, { from = run.first, skill = first.skill, map = run.zone,
+                item = best and best.id, quantity = best and best.count })
+        -- Supporting receipts stay individually available. Their timestamps and
+        -- quantities support the summary at the last observation in the run.
+        add(Text.Story({ id = "gathering-total:" .. first.diaryRecordID, title = G.Title(first),
+            at = last.gatheredAt, priority = best and 72 + math.min(8, math.floor(best.count / 10)) or 56, mapID = run.zone,
+            text = words, claims = { claim }, evidence = run.records, accumulation = run.seen,
+            sources = receipts, sourceClaims = receiptClaims }))
+    end
+
+    local current = {}
+    for _, rec in ipairs(records) do
+        local at, skill = rec.gatheredAt, rec.skill
+        local run = current[skill]
+        local zone, sitting = ns.ZoneOf(rec.mapID) or rec.mapID, ns.Sittings.At(journey, rec.t)
+        local day = ns.DayStart(at)
+        local ordinary = zone and sitting and at <= sitting.to and ns.DayStart(rec.t) == day
+            and at - rec.t <= GATHERING_WINDOW and rec.t >= (e.from or 0)
+            and not (rec.custom or rec.customOf or rec.inserted or rec.duringCombat
+            or rec.encounter or rec.recovery or rec == e.gatheringStory and e.gatheringLink or G.StoryScore(rec) > 0)
+        if run and (not ordinary or zone ~= run.zone or sitting ~= run.sitting or day ~= run.day
+            or at - math.min(run.first, rec.t) > GATHERING_WINDOW or rec.t - run.last > GATHERING_GAP) then
+            Offer(run)
+            current[skill], run = nil, nil
+        end
+        if ordinary then
+            if not run then
+                run = { first = rec.t, zone = zone, sitting = sitting, day = day, records = {},
+                    seen = {}, visited = {}, sites = 0, items = {} }
+                current[skill] = run
+            end
+            if not run.seen[rec] then
+                run.first, run.last, run.seen[rec] = math.min(run.first, rec.t), at, true
+                run.records[#run.records + 1] = rec
+                if rec.site and not run.visited[rec.site] then
+                    run.visited[rec.site], run.sites = true, run.sites + 1
+                end
+                local counted = {}
+                for _, item in ipairs(rec.yield or {}) do
+                    local name = G.ItemName(item)
+                    if name and type(item.itemID) == "number" and type(item.count) == "number"
+                        and item.count > 0 and item.count % 1 == 0 then
+                        local total = run.items[item.itemID] or { id = item.itemID, name = name, count = 0, stops = 0 }
+                        total.count = total.count + item.count
+                        if not counted[item.itemID] then total.stops = total.stops + 1 end
+                        counted[item.itemID], run.items[item.itemID] = true, total
+                    end
+                end
+                if not next(counted) then run.missingYield = true end
+            end
+        end
+    end
+    for _, skill in ipairs({ "mining", "herbalism", "skinning" }) do Offer(current[skill]) end
+end
+
 local function Episode(e, lead, fights, add, run, journey)
     local link = lead == e.gatheringStory and e.gatheringLink or nil
     local priority = G.StoryScore(lead, link)
@@ -613,11 +720,16 @@ local function CompanionOreWords(group, name)
         end
     end
     table.sort(items, function(a, b) return a.count > b.count or (a.count == b.count and a.itemID < b.itemID) end)
-    local names = {}
-    for _, item in ipairs(items) do names[#names + 1] = Text.Count(item.count, Text.Written(item.name)) end
+    local names, total = {}, 0
+    for _, item in ipairs(items) do
+        names[#names + 1] = Text.Count(item.count, Text.Written(item.name))
+        total = total + item.count
+    end
     local ore = group[1]
     local place = ore.subZone and ns.ZoneIn(nil, Text.Written(ore.subZone)) or Text.Narrative.Place(ore)
-    if place then return Fmt(L["%1$s, I saw %2$s pick up %3$s.##zone"], Text.Capital(place), name, Format.List(names)) end
+    if place then
+        return Fmt(L["%1$s, I saw %2$s pick up %3$s.##zone"], Text.Capital(place), name, Format.List(names)), total
+    end
 end
 
 local function CompanionGathering(e, add)
@@ -663,9 +775,9 @@ local function CompanionGathering(e, add)
                 local storyID = "companion-gathering:" .. id
                 name = Text.Written(name)
                 ns.Locale.Says(name, ns.Characters.Get(first.guid).sex)
-                local words
+                local words, quantity
                 if first.itemID then
-                    words = CompanionOreWords(group, name)
+                    words, quantity = CompanionOreWords(group, name)
                 else
                     local place, count = Text.Narrative.Place(first), #group
                     local spoken = count <= 10 and Text.WORDS[count] or tostring(count)
@@ -674,6 +786,7 @@ local function CompanionGathering(e, add)
                 end
                 local annotated = covered and ns.JournalMemories.GetEncounterNote(e.me or ns.ownGUID, storyID)
                 add(Text.Story({ text = words, title = G.Title(first), at = last.t, priority = 51, person = first.guid,
+                    incidental = not quantity or quantity < 20,
                     records = group, automatic = not covered or annotated ~= nil, id = storyID }))
             end
         end
@@ -844,6 +957,7 @@ end
 local function Episodes(e, journey, add)
     CompanionGathering(e, add)
     Competition(e, journey, add)
+    AccumulatedGathering(e, journey, add)
     local lead = e.gatheringStory or G.Lead(e.gathering, nil, G.StoryScore)
     local fights = journey and ns.CombatStories.List(journey) or e.combatEncounters or {}
     local runs = Runs(e)

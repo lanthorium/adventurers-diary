@@ -198,7 +198,7 @@ local function Phases(chapter, journey, ctx, from, to, passages)
     return phases
 end
 
-local function Compose(chapter, ctx, fights, from, to, passages)
+local function Compose(chapter, ctx, fights, from, to, passages, repair)
     local journey = Journey.For(ctx.me)
     local phases = Phases(chapter, journey, ctx, from, to, passages)
     local key = ns.StoryChapters.Key(chapter)
@@ -209,9 +209,9 @@ local function Compose(chapter, ctx, fights, from, to, passages)
     end
     -- Imported hand-ins currently lack durable History refs. Their richer
     -- reading is available in the live view and Copy without sealing it.
-    if scope.chronicleHistory then
+    if scope.chronicleHistory or repair then
         scope = Copy(scope)
-        scope.forEdition = true
+        scope.forEdition, scope.forRepair = scope.chronicleHistory ~= nil, repair
     end
     local plan = Text.PlanOuting(scope, journey, phases, preferences, ctx.now, fights, ctx.checkpoint)
     local parts = {}
@@ -424,6 +424,28 @@ function Reading.Project(story, part, phase, options)
             end)
         end
     end
+    -- An older edition can still tell a passage the current writer leaves
+    -- in Details. Keep its saved wording in one place in the expanded view.
+    local published = {}
+    for i, line in ipairs(view.lines) do ns.ListFor(published, line)[view.lineBlocks[i].at] = true end
+    local detailFields = { "details", "detailKeys", "detailClaims", "detailTimes", "detailOrigins" }
+    local omitted
+    for i, line in ipairs(story.details or {}) do
+        local key = story.detailKeys and story.detailKeys[i]
+        if key and key:match("^background:") and published[line] and published[line][story.detailTimes[i]] then
+            if not omitted then
+                for _, key in ipairs(detailFields) do view[key] = Copy(story[key]) end
+            end
+            omitted = (omitted or 0) + 1
+        elseif omitted then
+            for _, key in ipairs(detailFields) do view[key][i - omitted] = story[key][i] end
+        end
+    end
+    if omitted then
+        for i = #story.details - omitted + 1, #story.details do
+            for _, key in ipairs(detailFields) do view[key][i] = nil end
+        end
+    end
     return view
 end
 
@@ -455,17 +477,24 @@ local function Repair(edition, chapter, ctx, fights, signature, undo, passages)
     local function InRange(block)
         return undo or block.at >= chapter.from and block.at < chapter.to
     end
-    local function Rebuild(part)
-        if not candidates[part] then
+    local function Rebuild(part, original)
+        local first, through, key = part.from, part.to, part
+        for _, claim in ipairs(original.claims or {}) do
+            if claim.form == "recorded-gathering-total" and type(claim.arguments.from) == "number" then
+                first, through, key = math.min(first, claim.arguments.from), original.at + 1, original
+                break
+            end
+        end
+        if not candidates[key] then
             local blocks = {}
-            if part.from >= chapter.from and part.to <= chapter.to then
-                for _, newPart in ipairs(Compose(chapter, ctx, fights, part.from, part.to, passages)) do
+            if first >= chapter.from and through <= chapter.to then
+                for _, newPart in ipairs(Compose(chapter, ctx, fights, first, through, passages, true)) do
                     for _, block in ipairs(newPart.blocks) do blocks[#blocks + 1] = block end
                 end
             end
-            candidates[part] = blocks
+            candidates[key] = blocks
         end
-        return candidates[part]
+        return candidates[key]
     end
     local opening = edition.parts[1]
     return Book.RepairEdition(edition, signature, InRange, Rebuild,

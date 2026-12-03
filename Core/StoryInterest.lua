@@ -43,7 +43,7 @@ function Interest.Score(beat)
     if novel then score = score + 4 end
     if continuing then score = score + 3 end
     if authored then score = math.max(score, 85) end
-    return score
+    return score, authored
 end
 
 -- The evidence contract still decides whether a beat is suitable for an

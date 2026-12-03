@@ -506,11 +506,14 @@ local function Scenes(beats, details, detailClaims, owner)
         else
             local lines, afterSetup, members, seen, claims = {}, {}, {}, {}, {}
             local lead, progress, last, mentionedFight, openingStop = first.beat
+            local backgroundCombat = first.encounter ~= nil
             local laterFight = first.encounter and previousFight and first.encounter.id ~= previousFight.id
                 and first.encounter.started > previousFight.ended
             repeat
                 local event = events[i]
                 local fact, beat = event.fact, event.beat
+                backgroundCombat = backgroundCombat and not not (fact.groupedKill or fact.backgroundKill
+                    or fact.fightContext and not fact.progress)
                 if not seen[beat] then
                     members[#members + 1], seen[beat] = beat, true
                     if (beat.interestScore or beat.priority) > (lead.interestScore or lead.priority) then lead = beat end
@@ -561,6 +564,7 @@ local function Scenes(beats, details, detailClaims, owner)
             scene.fatal = first == last and first.fact.fatal or nil
             scene.localDeed = first == last and first.fact.localDeed and #lead.events == 1 and first.fact.localDeed or nil
             scene.objectiveCompletion = first == last and first.fact.objectiveCompletion or nil
+            scene.backgroundCombat = backgroundCombat
             scene.questItem = last.fact.itemScene and last.fact.itemScene.record
             scene.questProgress = progress and { id = progress.id, cycle = progress.cycle,
                 started = progress.started, afterSetup = table.concat(afterSetup, " ") }
@@ -842,8 +846,154 @@ function Narrative.Compose(beats, owner, context, journey)
             previousAt = group[#group].endAt or group[#group].at
             line, claims = WithQuestRewards(line, claims, members)
             paragraphs[#paragraphs + 1] = { text = line, beat = primary or beat, group = members, opening = opening, claims = claims,
-                startAt = (opening or group[1]).at, endAt = previousAt, noteAnchor = beat.noteAnchor }
+                startAt = (opening or group[1]).at, endAt = previousAt, noteAnchor = beat.noteAnchor,
+                backgroundCombat = #group == 1 and beat.backgroundCombat }
         end
     end
     return paragraphs, routineDetails, detailClaims
+end
+
+local BUSY_DATE, FOREGROUND_SCENES = 8, 6
+
+local function ForegroundRank(paragraph)
+    if paragraph.backgroundCombat then return 28 end
+    local best, transport, companyOnTransport = 0, nil, nil
+    for _, beat in ipairs(paragraph.group) do
+        local score = beat.interestScore or beat.priority or 42
+        if beat.backgroundGathering or beat.incidental or beat.backgroundAction then
+            score = 30
+        elseif beat.quest and not (beat.quest.finale or beat.sharedOutcome or beat.questClimax) then
+            score = beat.quest.turnedIn and 48 or 37
+        elseif beat.transport then
+            transport, score = beat.transport, beat.transport.destination and 56 or 38
+        elseif beat.travelCompany then
+            companyOnTransport, score = true, 44
+        elseif beat.partyJoin then
+            score = 44
+        elseif beat.outingMilestone then
+            score = math.max(70, score)
+        elseif beat.regularCompany or beat.companyOpening then
+            score = 80
+        elseif beat.key == "company" then
+            score = 60
+        end
+        best = math.max(best, score)
+    end
+    local beat = paragraph.beat
+    if transport and transport.destination and companyOnTransport then best = math.max(best, 69) end
+    if beat.questItem then best = math.max(best, 72) end
+    if beat.questProgress and #paragraph.group > 1 then best = math.max(best, 74) end
+    return best
+end
+
+local function LinkQuestResult(scenes)
+    local items, first, last, strength = {}, nil, nil, 0
+    for _, scene in ipairs(scenes) do
+        for _, claim in ipairs(scene.paragraph.claims or {}) do
+            local facts = claim.arguments
+            if facts and facts.quest and facts.cycle then
+                local key = facts.quest .. ":" .. facts.cycle
+                if claim.predicate == "quest.objectives-met" and facts.item then
+                    items[key] = { scene = scene, claim = claim }
+                elseif claim.predicate == "quest.turned-in" then
+                    local earlier = items[key]
+                    if earlier and earlier.scene ~= scene and earlier.claim.at < claim.at then
+                        local value = 1 + (earlier.claim.arguments.subzone and 2 or 0) + (facts.subzone and 1 or 0)
+                        if value > strength then first, last, strength = earlier.scene, scene, value end
+                    end
+                end
+            end
+        end
+    end
+    if first and last then
+        first.rank, last.rank = math.max(88, first.rank), math.max(88, last.rank)
+        first.companion, last.companion = last, first
+    end
+end
+
+-- Compare complete scenes within the date, across route passage boundaries.
+-- A line's evidence and its authored annotation travel with the line.
+function Narrative.OutingForeground(phases, readings, owner, checkpoint)
+    local dates, displaced, covered = {}, {}, {}
+    for _, phase in ipairs(phases) do
+        local reading = readings[phase]
+        for _, paragraph in ipairs(reading and reading.lineEvidence or {}) do
+            if checkpoint then checkpoint() end
+            local date = ns.DayStart(paragraph.startAt)
+            local scenes = ns.ListFor(dates, date)
+            local protected, incidental, opening = paragraph.noteAnchor ~= nil, true, false
+            for _, beat in ipairs(paragraph.group) do
+                if Protected(beat, owner) or beat.arcPassage then protected = true end
+                if beat.key and beat.records and not protected then
+                    local _, authored = ns.StoryInterest.Score(beat)
+                    protected = authored
+                end
+                incidental = incidental and beat.incidental == true
+                opening = opening or beat.regularCompany or beat.companyOpening
+            end
+            scenes[#scenes + 1] = { paragraph = paragraph, order = #scenes + 1,
+                protected = protected, incidental = incidental, companyOpening = opening }
+        end
+    end
+    for _, scenes in pairs(dates) do
+        if checkpoint then checkpoint() end
+        local background, orientation = 0, nil
+        for _, scene in ipairs(scenes) do
+            scene.rank = ForegroundRank(scene.paragraph)
+            if not scene.protected and scene.rank < 50 then background = background + 1 end
+            if scene.companyOpening and not orientation then orientation = scene end
+        end
+        if #scenes > BUSY_DATE and background >= 3 then
+            LinkQuestResult(scenes)
+            table.sort(scenes, function(a, b)
+                if a.rank ~= b.rank then return a.rank > b.rank end
+                return a.order < b.order
+            end)
+            local selected, company = orientation and not orientation.protected and 1 or 0, orientation ~= nil
+            for _, scene in ipairs(scenes) do
+                local paragraph = scene.paragraph
+                local roster = scene.companyOpening or paragraph.beat.key == "company"
+                if not (scene.protected or scene == orientation or scene.kept) then
+                    local linked = scene.companion
+                    local cost = linked and not (linked.protected or linked.kept) and 2 or 1
+                    if selected + cost <= FOREGROUND_SCENES and (scene.rank >= 50 or selected < 2)
+                        and not (roster and company) then
+                        selected, company = selected + cost, company or roster
+                        if linked then linked.kept = true end
+                    else
+                        displaced[paragraph] = true
+                    end
+                end
+            end
+        end
+        local hasScene
+        for _, scene in ipairs(scenes) do
+            if not (displaced[scene.paragraph] or scene.incidental) and scene.rank >= 55 then
+                hasScene = true
+                break
+            end
+        end
+        for _, scene in ipairs(scenes) do
+            if hasScene and scene.incidental and not scene.protected then displaced[scene.paragraph] = true end
+            if not displaced[scene.paragraph] then
+                for _, beat in ipairs(scene.paragraph.group) do
+                    for record in pairs(beat.accumulation or {}) do covered[record] = true end
+                end
+            end
+        end
+        for _, scene in ipairs(scenes) do
+            local paragraph = scene.paragraph
+            if not (scene.protected or displaced[paragraph] or paragraph.opening) then
+                local routine = true
+                for _, beat in ipairs(paragraph.group) do
+                    if not (beat.backgroundGathering and covered[Narrative.Source(beat.records[1])]) then
+                        routine = false
+                        break
+                    end
+                end
+                if routine then displaced[paragraph] = true end
+            end
+        end
+    end
+    return displaced
 end

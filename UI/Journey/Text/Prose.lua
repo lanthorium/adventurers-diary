@@ -856,6 +856,70 @@ end
 
 local ComposePassage
 
+local function ReadPlannedPassage(plan, phase, now, index)
+    local episode = plan.episodes[phase]
+    local stories = plan.stories[phase] or {}
+    local active = episode and (not episode.fallback or #stories > 1) and stories or {}
+    return ComposePassage(phase, now, index, active, plan.claimed, plan.priorArrivals[phase], plan.crossing,
+        plan.hidden[phase] and #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
+        plan.companyIntroduced, plan.companyScope, plan.journey)
+end
+
+local function FocusOuting(plan, phases, owner, checkpoint)
+    for _, phase in ipairs(phases) do
+        if not plan.readings[phase] then
+            plan.readings[phase] = ReadPlannedPassage(plan, phase, plan.now, plan.index)
+        end
+    end
+    local displaced = Narrative.OutingForeground(phases, plan.readings, owner, checkpoint)
+    if not next(displaced) then return end
+    local fields = { "lines", "keys", "lineStories", "lineGroups", "lineEvidence", "lineNotes" }
+    for _, phase in ipairs(phases) do
+        local reading = plan.readings[phase]
+        local kept, visible, changed = 0, {}, false
+        for i, paragraph in ipairs(reading.lineEvidence) do
+            if displaced[paragraph] then
+                changed = true
+                local detail = #reading.details + 1
+                reading.details[detail], reading.detailKeys[detail] = paragraph.text, "background:" .. reading.keys[i]
+                if type(paragraph.claims) == "table" then reading.detailClaims[detail] = paragraph.claims end
+                reading.detailTimes[detail] = math.max(phase.from, math.min(phase.to - 1, paragraph.beat.at))
+                local record = #paragraph.group == 1 and paragraph.group[1].records
+                if record and #record == 1 then reading.detailOrigins[detail] = Original(record[1]) end
+            else
+                kept = kept + 1
+                for _, beat in ipairs(paragraph.group) do visible[beat.id or beat] = true end
+                for _, field in ipairs(fields) do reading[field][kept] = reading[field][i] end
+            end
+        end
+        for i = kept + 1, #reading.lineEvidence do
+            for _, field in ipairs(fields) do reading[field][i] = nil end
+        end
+        if changed then
+            reading.focusedStories = {}
+            local shown = {}
+            for _, line in ipairs(reading.details) do shown[line] = true end
+            for _, line in ipairs(reading.lines) do shown[line] = true end
+            for _, episode in ipairs(plan.stories[phase]) do
+                if visible[episode.id or episode] then
+                    reading.focusedStories[#reading.focusedStories + 1] = episode
+                else
+                    for i, line in ipairs(episode.sources or {}) do
+                        if line ~= "" and not shown[line] then
+                            local detail = #reading.details + 1
+                            reading.details[detail] = line
+                            reading.detailKeys[detail] = "background-source:" .. detail
+                            local claims = episode.sourceClaims and episode.sourceClaims[i]
+                            if type(claims) == "table" then reading.detailClaims[detail] = claims end
+                            shown[line] = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
 local function PlaceEvents(plan, phases)
     local split = {}
     for _, phase in ipairs(phases) do split[phase] = {} end
@@ -936,7 +1000,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         if not episode.outline or type(episode.at) ~= "number" then return end
         episode.order, episode.kind = #candidates + 1, kind
         episode.id = StoryID(episode)
-        episode.interestScore = Interest.Score(episode)
+        episode.interestScore, episode.authored = Interest.Score(episode)
         if episode.detailsOnly and not (saved[episode.id] or hidden[episode.id]) then return end
         local quest = episode.quest
         if quest and quest.afterProgress and not episode.follow then
@@ -1236,6 +1300,9 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             arrival = last and UninterruptedArrival(phase, last.arrival)
         end
     end
+    if now and scope.kind == "day" and not scope.forRepair then
+        FocusOuting(plan, phases, scope.me or ns.ownGUID, checkpoint)
+    end
     return plan
 end
 
@@ -1320,7 +1387,8 @@ local function RegularCompany(e, scope, earlier, inScene, add)
         end
     end
     for _, group in ipairs(groups) do
-        add(Fmt(group.form, List(group.names)), "company", group.at, nil, group.sources, group.people)
+        local context = add(Fmt(group.form, List(group.names)), "company", group.at, nil, group.sources, group.people)
+        context.regularCompany = true
     end
     return people
 end
@@ -1674,7 +1742,8 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local function AddDetail(line, key, claims, origin, time)
         if not line then return end
         local at = #extra + 1
-        extra[at], extraKeys[at], extraClaims[at], extraOrigins[at] = line, key, claims, origin
+        extra[at], extraKeys[at], extraOrigins[at] = line, key, origin
+        if type(claims) == "table" then extraClaims[at] = claims end
         extraTimes[at] = time
     end
     for i, line in ipairs(details) do
@@ -1741,14 +1810,18 @@ end
 function Text.OutingStory(e, now, index, plan)
     plan = plan or Text.PlanOuting(e, ns.Journey.For(e.me or ns.ownGUID))
     local episode = plan.episodes[e]
-    local stories = plan.stories and plan.stories[e] or (episode and { episode } or {})
-    local priorArrival = plan.priorArrivals and plan.priorArrivals[e]
-    local removed = plan.hidden and plan.hidden[e] and #plan.hidden[e] > 0
-    local hiddenAccount = plan.hiddenAccounts and plan.hiddenAccounts[e]
-    local active = episode and (not episode.fallback or #stories > 1) and stories or {}
     local reading = plan.readings and now == plan.now and index == plan.index and plan.readings[e]
-        or ComposePassage(e, now, index, active, plan.claimed, priorArrival, plan.crossing, removed, hiddenAccount,
-            plan.options and plan.options[e], plan.background, plan.companyIntroduced, plan.companyScope, plan.journey)
+        or ReadPlannedPassage(plan, e, now, index)
+    local stories = reading.focusedStories or plan.stories[e] or {}
+    if reading.focusedStories then
+        local lead
+        for _, story in ipairs(stories) do
+            if story == episode then lead = story; break end
+            if not lead or story.manuallyChosen
+                or not lead.manuallyChosen and (story.interestScore or 0) > (lead.interestScore or 0) then lead = story end
+        end
+        episode = lead
+    end
     if plan.background and plan.background.skip[episode] then episode = nil end
     reading.stories = stories
     for _, key in ipairs({ "id", "title", "inference", "inferenceState", "sources", "sourceClaims",

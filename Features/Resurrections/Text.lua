@@ -84,6 +84,7 @@ end, episodes = Text.RecordEpisodes("resurrections", 80, function(record, entry)
     local name = entry.kind == "day" and record.given and Name(record)
     return { text = words, title = Title(record), at = record.recoveredAt or record.t,
         person = record.guid, actors = not record.given and record.guid and { [record.guid] = true } or nil,
+        backgroundAction = record.given and not Name(record),
         priority = record.recovered and 86 or record.given and 80 or 68,
         observed = name and words or nil,
         confirmed = name and Fmt(L["I resurrected %s."], name) or nil,
