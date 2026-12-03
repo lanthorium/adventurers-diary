@@ -198,7 +198,6 @@ local function UpdatePortrait(profile)
         if page.portraitModel then page.portraitModel:Hide() end
         page.filePortrait = page.filePortrait or page.portrait
         request.hasArt = page.filePortrait:SetTexture(art) ~= false and art ~= nil
-        page.SetPortraitMount(key, request.hasArt)
         ShowPortrait(page.filePortrait, request.hasArt)
     end
     if request.hasArt then return end
@@ -472,6 +471,7 @@ local function FillHistory(profile, preserve)
     local title = rank[profile.rank]
     page.rank:SetText(title)
     page.rank:SetShown(title ~= nil)
+    page.SetPortraitMount(ProfileKey(profile))
     page.SetPortraitBackdrop(Creatures.Backdrop(profile.encounters))
     UpdatePortrait(profile)
     local height = math.ceil(page.name:GetStringHeight())
@@ -548,7 +548,8 @@ local function BuildPortrait(parent)
     local imageY = inset + (imageSize - h) / 2
     card:SetSize(w, h)
     local flat = ns.Setting("flatSheets") == true
-    local mount, seed, fileArt = MOUNTS[1], nil, false
+    local mount, seed = MOUNTS[1], nil
+    local liveSize = imageSize
 
     local function Place(texture, x, y, width, height)
         local left, top = x - width / 2, y - height / 2
@@ -563,8 +564,10 @@ local function BuildPortrait(parent)
     end
 
     local function PlaceLiveExposure(region)
-        region:SetPoint("CENTER", card, "CENTER", 0, -imageY)
-        region:SetSize(imageSize, imageSize)
+        local x, y = plane.Screen(0, imageY)
+        region:ClearAllPoints()
+        region:SetPoint("CENTER", card, "CENTER", x, y)
+        region:SetSize(liveSize, liveSize)
     end
 
     local art = Style.JOURNAL_ART
@@ -580,7 +583,6 @@ local function BuildPortrait(parent)
     end
     stock:Show()
     local photo = card:CreateTexture(nil, "BACKGROUND", nil, -1)
-    PlaceLiveExposure(photo)
     local defaultPhoto = art.creatureFieldPrint
     local backdrop, hasPhoto
 
@@ -613,11 +615,9 @@ local function BuildPortrait(parent)
     development:Hide()
     local emulsion = development:CreateTexture(nil, "BACKGROUND")
     emulsion:SetColorTexture(0.97, 0.92, 0.81, 1)
-    PlaceLiveExposure(emulsion)
     emulsion:Hide()
     local haze = development:CreateTexture(nil, "BACKGROUND", nil, 1)
     Style.Shade(haze, "VERTICAL", 0.96, 0.89, 0.73, 0.52, 0.02)
-    PlaceLiveExposure(haze)
     haze:Hide()
 
     -- Generated 2D faces keep the game's round crop on their own layer.
@@ -626,8 +626,6 @@ local function BuildPortrait(parent)
         iconMask = development:CreateMaskTexture()
         if iconMask:SetTexture(circle, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE") == false then
             iconMask = nil
-        else
-            PlaceLiveExposure(iconMask)
         end
     end
 
@@ -727,23 +725,30 @@ local function BuildPortrait(parent)
     end
 
     local function Layout()
-        -- PlayerModel has an upright viewport. Its stock and the generated
-        -- fallback share that orientation through loading and development.
-        local canTurn = fileArt and not flat and stock.SetVertexOffset ~= nil
+        local canTurn = not flat and stock.SetVertexOffset ~= nil
         local angle = canTurn and math.rad(mount.tilt + ((seed or 0) % 11 - 5) * 0.1) or 0
         plane.Set(angle, 0, 0, canTurn)
+        -- The model viewport is upright. Give the image and its cover the same
+        -- square so the model cannot cut off inside the scenery or spill onto the mount.
+        liveSize = imageSize / (math.cos(angle) + math.abs(math.sin(angle)))
         card:SetPoint("TOPLEFT", parent, "TOPLEFT", mount.x, -mount.y)
         Place(shadow, 0.8, 1.5, w, h)
         Place(stock, 0, 0, w, h)
+        PlaceLiveExposure(photo)
+        PlaceLiveExposure(emulsion)
+        PlaceLiveExposure(haze)
+        if iconMask then PlaceLiveExposure(iconMask) end
         local file = page.filePortrait or page.portrait
         if file then PlaceFileArt(file) end
+        for _, slot in ipairs(page.portraitCache or {}) do PlaceLiveExposure(slot.texture) end
+        if page.portraitModel then PlaceLiveExposure(page.portraitModel) end
         Fasten()
     end
 
-    function page.SetPortraitMount(key, hasArt)
+    function page.SetPortraitMount(key)
         local nextSeed = Surface.Seed(key)
-        if seed == nextSeed and fileArt == hasArt then return end
-        seed, fileArt = nextSeed, hasArt
+        if seed == nextSeed then return end
+        seed = nextSeed
         mount = MOUNTS[seed % #MOUNTS + 1]
         Layout()
     end
