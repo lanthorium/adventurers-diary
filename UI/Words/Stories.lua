@@ -122,9 +122,7 @@ local function Visit(fact, name)
     if fact.formerBoss then return Fmt(L["My account of the visit includes a victory over %s."], fact.formerBoss), group end
     if fact.outcome == "success" then return Fmt(L["The encounter with %s ended in victory."], pull.name), group end
     if fact.outcome == "failure" then return Defeat(fact), group end
-    local result = fact.outcome == "open" and L["I have no encounter result yet."]
-        or L["I have no encounter result for this visit."]
-    return result, group
+    return group
 end
 
 local function Match(fact, name)
@@ -133,7 +131,7 @@ local function Match(fact, name)
     if fact.outcome == "success" then return L["My side won the match."], meeting end
     if fact.outcome == "failure" then return L["My side lost the match."], meeting end
     if fact.outcome == "left" then return L["I left the battleground."], meeting end
-    return L["I have no result for this match."], meeting
+    return meeting
 end
 
 local function Quiet(fact, name)
@@ -197,8 +195,14 @@ function StoryText.For(item, guid)
         local writer = fact.words or WRITERS[fact.kind]
         local line, second, secondAt
         if writer then line, second, secondAt = writer(fact, name, plan.owner, written) end
-        local at = fact.pull and fact.pull.stop or fact.kind == "visit" and fact.source.endedAt
-            or fact.kind == "match" and fact.source.endedAt or fact.at
+        local at = fact.at
+        if fact.pull then
+            at = fact.pull.stop
+        elseif fact.kind == "visit" and (fact.outcome == "open" or fact.outcome == "unknown") then
+            if type(fact.member.joined) == "number" then at = fact.member.joined end
+        elseif fact.kind == "visit" or fact.kind == "match" and fact.outcome ~= "unknown" then
+            at = fact.source.endedAt or at
+        end
         if line then
             passage[#passage + 1] = Add(line, at, fact.interestScore, i * 2)
             if fact.pull then written[fact.pull] = true end

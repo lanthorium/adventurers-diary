@@ -252,7 +252,11 @@ do
     local function PeopleWords() return select(3, ns.UI.DescribeItem(episode, GARRICK.guid)) end
     local function TogetherWords() return ns.UI.StoryText.For(episode, GARRICK.guid).passage end
     Check(PeopleWords():find("result unknown", 1, true), "the People timeline also keeps the outcome unknown")
-    Check(TogetherWords():find("I have no result for this match.", 1, true), "Together Diary does not infer a departure")
+    local name = ns.Characters.FullName(GARRICK.guid)
+    Eq(TogetherWords(), "I was on the same side as " .. name .. ".", "the shared passage tells the known side")
+    episode.side = "against"
+    Eq(TogetherWords(), name .. " was on the other side.", "an opposing side is stated without inferring an outcome")
+    episode.side = "with"
     leave.leftObserved = true
     local early = assert(Story.Build(leave, { own = OWN }))
     Eq(Text.MatchSubtitle(leave), "Left after 12 minutes", "the board measures the player's time")

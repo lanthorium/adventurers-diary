@@ -104,14 +104,30 @@ local lost, failure = Visit(now - 3 * T.DAY, "failure")
 local unclear = Visit(now - 2 * T.DAY, "failure", false)
 local won = Visit(now - T.DAY, "success")
 Check(Said(Story(lost).passage, "One attempt against Ashwing ended in defeat."), "an explicit failure is told")
-Check(Said(Story(unclear).passage, "no encounter result"), "a restricted result stays unknown")
-Check(not Said(Story(unclear).passage, "defeat"), "an unread defeat was inferred")
+local company = "I was in the same group as Mira Reed during the visit."
+Eq(Story(unclear).passage, company, "a restricted outcome leaves just the recorded group in the passage")
+unclear.visit.endedAt = nil
+Eq(Story(unclear).passage, company, "an open visit also has only the known group to tell")
+unclear.visit.endedAt = unclear.time + 100
 local verifiedFight = Row("pvp_death", unclear.time + 10, {})
 unclear.all = { Child(verifiedFight) }
 Eq(Stories.Plan(unclear, guid).lead.source, verifiedFight, "an unknown dungeon result does not outrank a verified deed")
+local fightWords = "Mira Reed defeated me"
+local mixedCompany = Story(unclear).passage
+local companyAt, fightAt = mixedCompany:find(company, 1, true), mixedCompany:find(fightWords, 1, true)
+Check(companyAt and fightAt and companyAt < fightAt,
+    "the recorded group comes before a later deed: " .. mixedCompany)
+unclear.visit.members[1].joined = unclear.time + 20
+mixedCompany = Story(unclear).passage
+companyAt, fightAt = mixedCompany:find(company, 1, true), mixedCompany:find(fightWords, 1, true)
+Check(companyAt and fightAt and fightAt < companyAt,
+    "a late roster observation doesn't put the group earlier: " .. mixedCompany)
 local unknownMatch = { kind = "match", side = "with", time = unclear.time, all = unclear.all,
-    match = { me = me, mapName = "Warsong Gulch" } }
+    match = { me = me, mapName = "Warsong Gulch", endedAt = unclear.time + 100 } }
 Eq(Stories.Plan(unknownMatch, guid).lead.source, verifiedFight, "an unknown match result does not outrank a verified deed")
+local mixedMatch = Story(unknownMatch).passage
+local sideAt, deedAt = mixedMatch:find("I was on the same side as Mira Reed.", 1, true), mixedMatch:find(fightWords, 1, true)
+Check(sideAt and deedAt and sideAt < deedAt, "the side is not treated as an outcome at the match's end: " .. mixedMatch)
 won.previousAttempt = { pull = failure, visit = lost.visit }
 local returnStory = Story(won)
 Check(Said(returnStory.passage, "An earlier attempt against Ashwing had ended in defeat. This time the encounter ended in victory."), "the outcome explains the return")
