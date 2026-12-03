@@ -128,19 +128,25 @@ for _, region in ipairs(mock.frames) do
     end
 end
 Check(stock and stock:IsShown(), "the field photo has its paper frame")
-local firstBend, firstPosition = Bend(stock), Position()
-Check(firstBend ~= 0, "the first field print has a tilted paper mount")
+local firstPosition = Position()
+local function AlignedMount()
+    local paper, exposure = stock.recorded.points[1].args, photo.recorded.points[1].args
+    local border = (stock:GetWidth() - photo:GetWidth()) / 2
+    local top = (stock:GetHeight() - photo:GetHeight()) / 2 - (exposure[4] - paper[4])
+    return Bend(stock) == 0 and paper[3] == exposure[3] and border == 2 and top == border
+end
+Check(AlignedMount(), "the live portrait has an even paper border at its top and sides")
 Check(keeper and math.abs(keeper.recorded.points[1].args[3]) < stock:GetWidth() / 6,
     "the brass keeper sits near the center of the photo's top edge")
 ns.SetSetting("flatSheets", true)
 Check(not photo:IsShown() and model:IsShown() and stock:IsShown(), "flat paper keeps the portrait on a plain mount")
-Eq(Bend(stock), 0, "flat paper straightens the stock")
+Check(AlignedMount(), "flat paper keeps the same portrait alignment")
 Eq(model:GetWidth(), photo:GetWidth(), "a square print uses the full viewport")
 Eq(Fasteners()[brass], 1, "flat paper keeps the keeper without its shadow")
 ns.SetSetting("flatSheets", false)
 Check(photo:IsShown(), "restoring paper effects restores the print")
-Eq(Bend(stock), firstBend, "restoring paper effects restores the same paper tilt")
-Check(SharesExposure(model) and SharesExposure(cover), "the layers still share their bounds after the tilt is restored")
+Check(AlignedMount() and SharesExposure(model) and SharesExposure(cover),
+    "restoring paper effects keeps the frame, model, and cover aligned")
 
 Section("a ready portrait follows the newest encounter with a recorded location")
 local function Observe(row)
@@ -169,8 +175,8 @@ photo.SetTexture = setTexture
 
 Section("a reused portrait separates a late load from the current creature")
 creatures.Select(b.key)
-Check(Bend(stock) * firstBend < 0 and Position() ~= firstPosition,
-    "a different creature gets its own position and leans the other way")
+Check(AlignedMount() and Position() ~= firstPosition,
+    "switching to another creature keeps the loading exposure aligned with its own mount")
 Check(SharesExposure(model) and SharesExposure(cover), "switching mounts keeps the exposure fully covered")
 Eq(Fasteners()[tape], 1, "another creature is held by a strip of tape")
 Eq(model:GetAlpha(), 0, "the previous subject stays hidden during loading")
@@ -187,7 +193,7 @@ Check(not model:IsShown() and page.portrait:IsShown() and page.portrait.portrait
     "an unavailable model falls back to this creature's cached 2D portrait")
 Check(not photo:IsShown() and not developing:GetScript("OnUpdate"),
     "the generated 2D image ends the developing phase and uses its own background")
-Check(stock:IsShown() and Bend(stock) ~= 0, "the round fallback keeps its tilted paper mount")
+Check(stock:IsShown() and AlignedMount(), "the round fallback keeps its aligned paper mount")
 local mask = page.portrait:GetMaskTexture(1)
 Check(mask and mask:GetParent() == developing and SharesExposure(mask) and SharesExposure(page.portrait),
     "the cached portrait and its round crop fit the same opening")
@@ -208,7 +214,7 @@ Eq(photo:GetTexture(), Backdrop("snow"), "a legacy localized zone name can selec
 
 Section("file art takes priority over generated portraits")
 creatures.Select(a.key)
-Eq(Bend(stock), firstBend, "a returning creature keeps its paper tilt")
+Check(AlignedMount(), "a returning creature keeps its aligned paper mount")
 Eq(Position(), firstPosition, "a returning creature keeps its position")
 Check(model:IsShown() and model:GetAlpha() == 1, "the single model can be reused for an earlier creature")
 Render(0.02)
@@ -232,6 +238,8 @@ Eq(Fasteners()[pocket], 2, "another creature is held by opposite corner pockets"
 Section("a delayed model can appear without falling back")
 creatures.Select(d.key)
 Eq(model:GetAlpha(), 0, "the unloaded model is hidden")
+Check(AlignedMount() and SharesExposure(model) and SharesExposure(cover),
+    "a live portrait following tilted file art straightens the stock before developing")
 mock.blankDisplays[404] = nil
 model:GetScript("OnModelLoaded")(model)
 mock.RunTimers()
