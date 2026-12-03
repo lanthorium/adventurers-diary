@@ -1,0 +1,13 @@
+---
+name: adventurers-diary-illustration
+description: Brief, create or review hand-drawn art for Adventurer’s Diary, the WoW Forever addon. Use for notebook drawings, zone and chapter header illustrations, small vignettes and margin sketches, including prompts and drawing-hand comparisons.
+---
+
+# Adventurer’s Diary illustration
+
+Read the [illustration style guide](../../../Dev/IllustrationStyle.md) first. It defines the shared ink-and-paper treatment, the layout defaults for each use and what to verify before accepting an asset. Apply it only to the artwork requested. For a named or experimental drawing hand, read the matching row in [Drawing hands and comparison scenes](references/drawing-hands.md). Use the two fixed scenes there when comparing hands.
+
+1. **Identify the use.** Establish the frame, clipping, page treatment and any live text or marks over the drawing. For a prompt or design request, deliver the brief or review within the requested scope. For original raster artwork, make one large image per generation and assemble comparison previews afterwards if needed.
+2. **Write three separate parts to the brief.** The **subject** records what will be visible, from where and under what light. The **drawing hand** describes edge continuity, pressure, connected or isolated tonal shapes and open intervals. The **presentation** sets the shared ink, paper integration, crop and text reserve. Keep artist identity and provenance in working notes outside the image.
+3. **Resolve geographical evidence.** For a real Forever location, use current reference captures supplied by the user. For an E01–E65 destination, consult the full scene record in the local research archive named in the guide. On a checkout without the archive, use the original attachment if available. If the subject or camera is unresolved, complete the written brief with the missing details marked as pending, or use a neutral invented scene for a technique study. Depict a specific Forever view once references establish both the subject and the camera. The user operates the game client.
+4. **Inspect the artwork in context.** Compare against the reference for geography, perspective and lighting, then inspect the final crop at native display size over the intended paper and actual overlay, including a long relevant localised title when applicable. Check that the focal shape, spatial relationship and any intended distinction between hands survive reduction. Revise shape, contrast and stroke organisation before adding detail. Label mock previews and native captures accurately. Preserve source evidence and editable masters using the [artwork source conventions](../../../Dev/ArtSources.md).

@@ -61,6 +61,8 @@ New detections (`Features/<Name>/`) go through /new-feature (`.claude/skills/new
 
 Releases go through /release-version (`.claude/skills/release-version/`).
 
+Use the [Adventurer’s Diary illustration skill](.agents/skills/adventurers-diary-illustration/SKILL.md) and [illustration style guide](Dev/IllustrationStyle.md) for hand-drawn artwork in the addon.
+
 ## Fix generated diary writing in the addon
 
 Use the [Adventurer’s Diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md) when changing what the diary captures, selects, says or shows in the reading flow. It defines what belongs in a scene, how neighbouring entries read together and what to send for editorial review.
