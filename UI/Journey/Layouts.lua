@@ -132,7 +132,8 @@ local function PhotoLayout(plates, pattern)
     if not layout then return end
     local slots = FitPhotos(plates, pattern, layout)
     if not slots then return end
-    return slots, key
+    local top = layout[1].top
+    return slots, key, top and FitPhotos(plates, pattern, { top })
 end
 
 -- An entry's plates (JRN-21), worked out once per recap and kept on the

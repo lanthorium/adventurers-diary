@@ -383,6 +383,17 @@ YourDiary.PHOTO_LAYOUTS = {
 }
 -- The lower panorama has enough page on its left for a short side strip.
 YourDiary.PHOTO_LAYOUTS.panoramaPair[2].tapeLeft = true
+-- A wide single print has room to set its place above the map and its
+-- notes below, in the order of their marks. Keep the same crop in the
+-- caption-below arrangement when the caption or the notes need more room,
+-- including when a player's quote would be shortened by the row.
+local panorama = YourDiary.PHOTO_LAYOUTS.panorama[1]
+panorama.top = Photo(panorama.x, 62, panorama.w, panorama.h, panorama.t,
+    { x = panorama.cap.x, y = 2, w = panorama.cap.w, limit = 51 }, true)
+panorama.top.keepQuotes = true
+panorama.top.row = {
+    { x = 20, y = 332, w = 137 }, { x = 165, y = 332, w = 137 }, { x = 310, y = 332, w = 137 },
+}
 local postcard = YourDiary.PHOTO_LAYOUTS.postcard[1]
 postcard.shape, postcard.tapedPrint = Style.Atlas.worn, true
 local overlap = YourDiary.PHOTO_LAYOUTS.overlap

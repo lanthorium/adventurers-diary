@@ -76,9 +76,9 @@ end
 -- `heading` and `words`, the plate `before` it, when the road `began`,
 -- the journey `j`) drawn in `slot`, with its caption and margin notes.
 -- `over`: the caption over the plate and its notes in a row under it
--- (TOP), which holds only while the caption is short: its heading on one
--- line and its words on one at most, as first written and again once the
--- margin is laid and whatever had no room is named in them. Where it is
+-- (TOP), which holds only while the caption fits: one line each for the
+-- heading and words, or a measured `cap.limit` where given. Check again
+-- once the margin is laid and whatever had no room is named. Where it is
 -- not, nothing is left laid and it returns false (the plate goes under its
 -- caption instead: decided once, on the words as written last, so it
 -- never flips back). A slot that must hold its plate's margin `whole`
@@ -105,6 +105,7 @@ local function Plated(ctx, slot, over)
     -- Its caption, written by hand on the page beside it; who its
     -- notes name is not named again in the words.
     local cap = slot.cap
+    local shortOnly = over and not cap.limit
     local groups = People(plate)
     local headingWords, day = Heading(heading, p, cap.w, ctx.before, over)
     -- A line of each, measured as written, for what "short" means.
@@ -112,7 +113,7 @@ local function Plated(ctx, slot, over)
     local h = Write(heading, nil, headingWords, cap.x, cap.y, cap.w, cap.align)
     local oneLine = Write(words, FONT.strong, "Ag", cap.x, cap.y, cap.w, cap.align)
     local function Short(tall) return tall <= oneLine * 1.5 end
-    if over and h > oneHeading * 1.5 then return false end
+    if shortOnly and h > oneHeading * 1.5 then return false end
     -- The words, told what the margin shows (Text.PlateCaption's `said`),
     -- the day first where the heading had no room for it.
     local function Words(said)
@@ -134,7 +135,8 @@ local function Plated(ctx, slot, over)
         if spec.assume then spec.assume(first, plate, slot, p) end
     end
     local tall = Write(words, FONT.strong, Words(first), cap.x, top, cap.w, cap.align)
-    if over and not Short(tall) then return false end
+    if shortOnly and not Short(tall) then return false end
+    if over and cap.limit and top + tall > cap.limit then return false end
     local at, shown, all = Mark(), nil, 0
     local people, byKind, left, rewrite, quiet
     for pass = 1, 4 do
@@ -158,6 +160,10 @@ local function Plated(ctx, slot, over)
         people, byKind, left = {}, {}, {}
         for _, it in ipairs(shown) do
             if it.kind == "person" then
+                if slot.keepQuotes and it.note.quoteCut then
+                    Undo(at)
+                    return false
+                end
                 people[#people + 1] = it.g
             else
                 local list = byKind[it.kind] or {}
@@ -188,12 +194,12 @@ local function Plated(ctx, slot, over)
         if over or again <= tall or pass == 4 then
             -- Over the plate, filler's words never cost the caption its
             -- place there (the user, 14 Oct): it is left to its mark.
-            if over and not Short(again) and filler then
+            if shortOnly and not Short(again) and filler then
                 local plain = rewrite(false)
                 if Short(plain) then again, quiet = plain, true end
             end
             tall = math.max(tall, again)
-            if (over and not Short(again)) or (slot.whole and #shown < all) then
+            if (shortOnly and not Short(again)) or (slot.whole and #shown < all) then
                 Undo(at)
                 return false
             end
@@ -340,11 +346,12 @@ local function DrawPlates(e)
 
     -- Keep a short first stop in reading order when the crossing and both
     -- captions fit. The inset atlas remains available if that trial fails.
-    local photoLayout, photoKey
-    if page.daily then photoLayout, photoKey = YourDiary.PhotoLayout(plates, pattern) end
+    local photoLayout, photoKey, photoTop
+    if page.daily then photoLayout, photoKey, photoTop = YourDiary.PhotoLayout(plates, pattern) end
     local compactFirst = photoKey == "compactFirst"
     if not compactFirst and TryAtlasPair() then return 2 end
     if page.daily and TryPhotos(YourDiary.OverlapLayout(plates, pattern), true) then return #plates end
+    if TryPhotos(photoTop, false, true) then return #plates end
     if TryPhotos(photoLayout) then return #plates end
     if compactFirst and TryAtlasPair() then return 2 end
 

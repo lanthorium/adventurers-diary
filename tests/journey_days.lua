@@ -456,3 +456,84 @@ do
     local previous = Diary.OutingAt(latest)
     Eq(page.recap.entries[page.open], previous, "the link takes you to the exact earlier date")
 end
+
+Section("a wide dated map lays its notes out under their recorded places")
+do
+    local from = mock.now + DAY
+    mock.now = from + H
+    local east = F.STRANGER.guid
+    ns.Characters.Observe(east, { first = "Cora", faction = "Horde" })
+    ns.Diary.Add(east, { source = "test" })
+    local function Site(x, y, at, name, who)
+        Stop(at, at + 240, home, name, 12)
+        local seg = j.segments[#j.segments]
+        seg.x, seg.y = x, y
+        if who then
+            ns.Sessions.New({ me = me, source = "group", startedAt = at, endedAt = at + 240,
+                participants = { [who] = { since = at, last = at + 240, seconds = 240,
+                    levelStart = 12, near = { { at, at + 240 } } } } })
+        else
+            ns.Campfire.Add(j, at + 90, { mapID = home, x = x, y = y, subZone = name })
+        end
+    end
+    Site(0.65, 0.48, from, "Red Rocks", east)
+    Site(0.49, 0.51, from + 600, "Bloodhoof Village", ally)
+    Site(0.35, 0.54, from + 1200, "Camp Narache")
+    local sittings = ns.Sittings.List(j)
+    sittings[#sittings + 1] = { from = from, to = from + 1440 }
+    j.sittings = ns.Sittings.Lines(sittings)
+    J.Touch()
+    ns.UI.RefreshJourneyPage(false)
+    Check(Diary.OpenOutingAt(from + 60), "the outing opens through the dated diary")
+
+    local map = page.plates[1]
+    Eq(page.layout, 1, "the crossing is held by one map")
+    Check(map.captionFoot < map.slot.y, "the caption clears the top of the map")
+    Eq(table.concat({ map.slot.w, map.slot.h }, "x"), "427x250", "the panorama keeps its map footprint")
+    Eq(#map.margin, 3, "the campfire and both companions are still readable")
+    Eq(#page.links, 3, "each displayed note has a recorded marker")
+    local byNote = {}
+    for _, item in ipairs(map.margin) do byNote[item.note] = item end
+    local lastX = -math.huge
+    local places = { "campfire", ally, east }
+    for i, link in ipairs(page.links) do
+        local note = link.strip
+        local item = byNote[note]
+        Eq(item.g and item.g.guid or item.kind, places[i], "the note matches its place from west to east")
+        local mark = map.campfire.mark
+        if item.g then mark = map.where[item.g.moments[1]] end
+        Eq(link.mark, mark, "the leader points to this note's recorded marker")
+        Check(link.points and link.drawn > 0, "the leader has a visible route")
+        Check(note.box[1] > lastX and note.box[2] > map.slot.y + map.slot.h,
+            "the notes are spread below the map from west to east")
+        lastX = note.box[1]
+    end
+
+    local words = map.captionWords
+    local measure = words.GetStringHeight
+    local height = 28
+    function words:GetStringHeight()
+        return self:GetText() == "Ag" and measure(self) or height
+    end
+    ns.UI.RedrawJourneyPage()
+    Check(map.captionFoot < map.slot.y, "a two-line caption still fits above the map")
+    Eq(#map.margin, 3, "the two-line caption preserves all three notes")
+    height = 70
+    ns.UI.RedrawJourneyPage()
+    words.GetStringHeight = measure
+    Check(map.captionFoot > map.slot.y + map.slot.h, "a tall caption moves back below the map")
+    Eq(page.notesWritten, 2, "the fallback preserves both companion notes")
+    Check(map.campfire and words:GetText():lower():find("campfire", 1, true),
+        "the caption still mentions the campfire when its slip no longer fits, and its mark remains")
+
+    local quote = "Bram pointed out the tall stones and showed me a safer road past the boars. "
+        .. "We stopped at the well on our way back towards the village."
+    ns.Notes.Add(ally, quote, { time = from + 720, where = { mapID = home, x = 0.49, y = 0.51 } })
+    ns.UI.RefreshJourneyPage(false)
+    Check(Diary.OpenOutingAt(from + 60), "the dated map can be reopened after writing a note")
+    local quoted
+    for _, item in ipairs(map.margin) do
+        if item.g and item.g.guid == ally then quoted = item.note:Quote() end
+    end
+    Check(quoted and quoted:find(quote, 1, true), "the wider margin keeps the player's full quote visible")
+end
