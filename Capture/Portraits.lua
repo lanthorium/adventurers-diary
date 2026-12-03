@@ -8,10 +8,13 @@ local SIZE, CAPACITY = 64, 128
 local ARCHIVE = "Interface\\AddOns\\" .. addonName .. "\\Portraits\\"
 local VISIBLE = { visible = true }
 local DIRECT = { "target", "focus", "mouseover" }
+local EXPORT_TARGETS = { "target", "focus" }
 local _, build = GetBuildInfo()
+local liveExport = build == "71139"
 local portraits, order, nextSlot = {}, {}, 1
 local bindings = setmetatable({}, { __mode = "k" })
 local live = setmetatable({}, { __mode = "k" })
+local liveSaved = setmetatable({}, { __mode = "k" })
 local camera, source
 local archiveProbe, exporting
 local available = {}
@@ -60,9 +63,12 @@ local function Snapshot(guid)
     portraits[guid] = nil
 end
 
+local function ModelReady(unit)
+    return not IsUnitModelReadyForUI or ns.Plain(IsUnitModelReadyForUI(unit)) == true
+end
+
 local function Ready(unit, guid)
-    return ns.PlayerGUIDFromUnit(unit, VISIBLE) == guid
-        and (not IsUnitModelReadyForUI or ns.Plain(IsUnitModelReadyForUI(unit)) == true)
+    return ns.PlayerGUIDFromUnit(unit, VISIBLE) == guid and ModelReady(unit)
 end
 
 local function Draw(texture, unit)
@@ -101,7 +107,7 @@ end
 local function Capture(unit, guid)
     -- Forever 71139 can forbid both SetMaxSnapshots and TakeSnapshot even
     -- inside pcall. Skip camera setup and keep the live and imported paths.
-    if build == "71139" or exporting or camera == false then return nil end
+    if liveExport or exporting or camera == false then return nil end
     if camera == nil then
         local ok, frame, texture = pcall(MakeCamera)
         camera, source = ok and frame or false, texture
@@ -149,9 +155,29 @@ function Portraits.Bind(texture, guid)
     Show(texture, id, unit)
 end
 
--- Take a stable list before the exporter displays anything. Pending keys
--- are retried under the same name until the local image is available.
+local function VisibleCompanions()
+    local ready, seen = {}, {}
+    if type(SetPortraitTexture) ~= "function" then return ready end
+    local function Add(unit)
+        local guid = ns.PlayerGUIDFromUnit(unit, VISIBLE)
+        local entry = guid and not seen[guid] and ns.Diary.Get(guid)
+        if not entry or liveSaved[entry] or not ModelReady(unit) or HasArchive(entry) then return end
+        seen[guid] = true
+        -- Each live attempt needs a new key. An interrupted screenshot
+        -- can remain on disk, even though its image was never linked.
+        ready[#ready + 1] = { entry = entry, unit = unit }
+    end
+    ns.Units.Each(ns.Units.Group(), Add)
+    ns.Units.Each(ns.Units.Plates, Add)
+    -- Showing a full-screen sheet can clear mouseover.
+    ns.Units.Each(EXPORT_TARGETS, Add)
+    return ready
+end
+
+-- Take a stable list before the exporter displays anything. Keep pending
+-- snapshot keys so the importer can reuse an earlier screenshot.
 function Portraits.Exportable()
+    if liveExport then return VisibleCompanions(), true end
     local ready = {}
     for _, entry in ipairs(ns.Diary.List()) do
         local id = Snapshot(entry.guid)
@@ -164,8 +190,21 @@ end
 
 function Portraits.SetExporting(on) exporting = on end
 
+function Portraits.ExportValid(item)
+    local entry = item.entry
+    return ns.Diary.Get(entry.guid) == entry and (not item.unit or Ready(item.unit, entry.guid))
+end
+
+function Portraits.ExportSaved(item)
+    local entry = item.entry
+    entry.portraitKey = item.key
+    if item.unit then liveSaved[entry] = true end
+end
+
 function Portraits.ExportImage(texture, item)
-    if ns.Diary.Get(item.entry.guid) ~= item.entry or Snapshot(item.entry.guid) ~= item.id then return false end
+    if not Portraits.ExportValid(item) then return false end
+    if item.unit then return Draw(texture, item.unit) end
+    if Snapshot(item.entry.guid) ~= item.id then return false end
     texture:SetTexCoord(0, 1, 0, 1)
     local ok, applied = pcall(camera.ApplySnapshot, camera, texture, item.id)
     return ok and ns.Plain(applied) == true
