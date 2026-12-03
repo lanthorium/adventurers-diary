@@ -218,3 +218,27 @@ test("the research input stays disabled in the publishing compiler", t => {
     assert.equal(combined.status, 0, combined.stderr);
     assert.equal(readFileSync(output, "utf8"), readFileSync(expected, "utf8").replace(/\r\n/g, "\n"));
 });
+
+test("an explicitly enabled quest manuscript publishes on hand-in despite an unresolved hold", t => {
+    const { rows, output, run } = setup(t);
+    const quest = { ...rows.find(row => row.quest_id === 990001), quest_id: 990012,
+        review_status: "draft", availability_status: "unverified" };
+    const manuscript = { record_type: "passage", subject_type: "quest", subject_id: quest.quest_id,
+        passage_type: "completion", passage_id: "quest:990012:completion", variant_id: "manuscript",
+        prose: "I brought the harbour master a lantern.", review_status: "draft",
+        publication_status: "enabled_on_recorded_hand_in", source_refs: ["fixture:invented"] };
+    const hold = { record_type: "verification_hold", subject_id: quest.quest_id,
+        reason: "There is no independent hand-in record.", source_refs: ["fixture:invented"] };
+    const enabled = run(rows, [quest, manuscript, hold]);
+    assert.equal(enabled.status, 0, enabled.stderr);
+    assert.match(readFileSync(output, "utf8"), /I brought the harbour master a lantern/);
+
+    const blocked = run(rows, [quest, manuscript, { ...hold, unavailable_in_build: 69893 }]);
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /quest is unavailable in this build/);
+    const arc = rows.find(row => row.subject_type === "arc");
+    const arcOverride = run(rows, [{ ...arc, variant_id: "override", review_status: "draft",
+        publication_status: manuscript.publication_status }]);
+    assert.equal(arcOverride.status, 1);
+    assert.match(arcOverride.stderr, /requires a draft quest completion/);
+});

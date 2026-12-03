@@ -488,38 +488,58 @@ local otherRecipient = Copy(wrongRecipientAt)
 Check(otherRecipient:find("Trolls of a Feather", 1, true) and not otherRecipient:find("voodoo feathers", 1, true),
     "a hand-in to another recipient keeps the generic quest wording")
 
-T.Section("the Frostwolf insignia story stays with the verified hand-in")
+T.Section("exact recorded hand-ins can use the enabled research manuscripts")
 local stormpikeAt = Start(1416)
 HandIn({ 7172, "The Eye of Command", 13841, "Lieutenant Haggerdin" }, 13841, stormpikeAt + 40)
-local stormpike = Copy(stormpikeAt)
-Check(stormpike:find("The Eye of Command", 1, true) and not stormpike:find("highest", 1, true),
-    "the held Stormpike variant uses the recorded quest without either tailored passage")
+Check(Copy(stormpikeAt):find("the Stormpike Guard’s highest badge", 1, true),
+    "the exact Stormpike hand-in uses its own tailored passage")
 
-T.Section("a shared hammer recipe does not identify a hand-in")
-for _, id in ipairs({ 5305, 8869 }) do
+for _, example in ipairs({
+    { 5305, "laid the Crimson Hammersmith’s apron before Lilith" },
+    { 8869, "carried the Crimson Hammersmith’s apron out of the Scarlet Bastion" },
+}) do
     local at = Start(1447)
-    HandIn({ id, "Sweet Serenity", 11191, "Lilith the Lithe" }, 11191, at + 40)
+    HandIn({ example[1], "Sweet Serenity" }, nil, at + 40)
     local output = Copy(at)
-    Check(output:find("Sweet Serenity", 1, true) and not output:find("Hammersmith", 1, true),
-        "the exact unverified hammer quest keeps the recorded quest without any tailored prose")
+    Check(output:find(example[2], 1, true), "each hammer quest identifies its own story by ID: " .. output)
 end
 
-T.Section("the first Gordok suit uses its own hand-in")
-for _, example in ipairs({ { 5518, true }, { 5519, false } }) do
+T.Section("newly enabled hand-ins read together in diary order")
+local chapelAt = Start(1423)
+HandIn({ 9141, "They Call Me the Rooster" }, nil, chapelAt + 40)
+HandIn({ 9142, "Craftsman's Writ" }, nil, chapelAt + 80)
+local chapel = Copy(chapelAt)
+local introduction = chapel:find("before taking on his supply work", 1, true)
+local writ = chapel:find("to get a craftsman’s writ from Dispatch Commander Metz", 1, true)
+Check(introduction and writ and introduction < writ, "the commission and writ read in order: " .. chapel)
+
+T.Section("an enabled manuscript still needs the actual build-71139 hand-in")
+local elder = { 8719, "Bladesing the Elder", 15599, "Elder Bladesing" }
+local preview = Start(1451)
+current, mock.now = elder, preview + 40
+mock.SetUnit("questnpc", nil)
+mock.fire("QUEST_COMPLETE")
+Check(not Copy(preview):find("I found Elder Bladesing", 1, true), "a reward preview adds no elder story")
+local otherBuild = Start(1451)
+build = "71140"
+HandIn(elder, elder[3], otherBuild + 40)
+local otherBuildCopy = Copy(otherBuild)
+Check(otherBuildCopy:find(elder[2], 1, true) and not otherBuildCopy:find("I found Elder Bladesing", 1, true),
+    "a hand-in on another build keeps the generic wording: " .. otherBuildCopy)
+build = "71139"
+
+T.Section("the first and repeat Gordok suits use their own hand-ins")
+for _, example in ipairs({
+    { 5518, "an ogre suit to fool Captain Kromcrush", "for another suit" },
+    { 5519, "for another suit", "to fool Captain Kromcrush" },
+}) do
     local suitAt = Start(1444)
     mock.inInstance, mock.instanceID = true, 429
     HandIn({ example[1], "The Gordok Ogre Suit" }, nil, suitAt + 40)
     mock.inInstance, mock.instanceID = nil, nil
     local output = Copy(suitAt)
-    if example[2] then
-        Check(output:find("an ogre suit to fool Captain Kromcrush", 1, true),
-            "the exact quest ID and recorded dungeon identify the first suit: " .. output)
-    else
-        Eq(ns.QuestPassages.Select(ns.ownGUID, journey.questEpisodes[#journey.questEpisodes]), nil,
-            "the same-titled repeat has no approved passage")
-        Check(not output:find("Kromcrush", 1, true),
-            "the first suit’s passage cannot stand in for the repeat: " .. output)
-    end
+    Check(output:find(example[2], 1, true) and not output:find(example[3], 1, true),
+        "each suit has a distinct passage: " .. output)
 end
 
 T.Section("a joint hand-in keeps the tailored passage and credits the other adventurer")

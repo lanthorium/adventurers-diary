@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 const PARTITIONS = new Set(["EK", "KALIMDOR", "ENDGAME", "SPECIAL"]);
+const ON_HAND_IN = "enabled_on_recorded_hand_in";
 const ARC_TYPES = new Set(["opening", "milestone", "completion", "retrospective"]);
 const OBSERVED_FIELDS = new Set(["hand_in_npc", "hand_in_map", "hand_in_instance"]);
 const CYCLE_FACTS = new Set(["quest_accepted", "objectives_met"]);
@@ -110,13 +111,19 @@ function compile(rows, build) {
     const usedQuests = new Map();
     const passages = new Map();
 
-    function includeQuest(quest, passage) {
-        if (usedQuests.has(quest)) return;
+    function includeQuest(quest, passage, onHandIn = false) {
         const row = quests.get(quest);
         requireValue(row, passage, "unresolved quest " + quest);
         const data = row.data;
-        requireValue(data.review_status === "approved" && data.availability_status === "confirmed_playable",
-            row, "runtime quest must be approved and confirmed_playable");
+        if (onHandIn) {
+            requireValue(data.review_status === "draft" && data.availability_status === "unverified",
+                row, "hand-in-enabled quest must retain its draft and unverified status");
+            requireValue(!data.allow_unversioned_history, row, "hand-in-enabled quest requires an exact recorded build");
+        } else {
+            requireValue(data.review_status === "approved" && data.availability_status === "confirmed_playable",
+                row, "runtime quest must be approved and confirmed_playable");
+        }
+        if (usedQuests.has(quest)) return;
         requireValue(PARTITIONS.has(data.owner_partition), row, "invalid owner_partition");
         requireValue(data.game_build === build || data.game_build === Number(build), row,
             "quest game_build must match " + build);
@@ -140,7 +147,12 @@ function compile(rows, build) {
 
     for (const row of authored) {
         const data = row.data;
-        if (data.review_status !== "approved") continue;
+        const onHandIn = data.publication_status === ON_HAND_IN;
+        if (!onHandIn && data.review_status !== "approved") continue;
+        if (onHandIn) {
+            requireValue(data.review_status === "draft" && data.subject_type === "quest" && data.passage_type === "completion",
+                row, "enabling on hand-in requires a draft quest completion");
+        }
         sources(row);
         validatePassageKey(row, passageKeys);
         const { passage_id: passageId, variant_id: variant } = data;
@@ -165,8 +177,10 @@ function compile(rows, build) {
                 row, "arc passage requires an anchor_quest_id in the arc's quest_ids");
             defaultPriority = data.passage_type === "completion" ? 20 : 10;
         }
-        requireValue(!holds.has(anchor), row, "approved quest still has a verification hold");
-        includeQuest(anchor, row);
+        const hold = holds.get(anchor);
+        requireValue(hold?.data.unavailable_in_build !== Number(build), row, "quest is unavailable in this build");
+        requireValue(onHandIn || !hold, row, "approved quest still has a verification hold");
+        includeQuest(anchor, row, onHandIn);
         let combatEnding;
         if (data.combat_ending !== undefined) {
             combatEnding = plainText(data.combat_ending);
@@ -189,7 +203,7 @@ function compile(rows, build) {
         const promote = data.promote ?? (data.subject_type === "arc");
         requireValue(data.promote === undefined || typeof data.promote === "boolean", row, "promote must be boolean");
         const group = passages.get(anchor) ?? [];
-        group.push({ priority, promote, specificity: all.length, id: passageId, variant, prose, subjectType: data.subject_type,
+        group.push({ priority, promote, specificity: all.length, id: passageId, variant, prose, subjectType: data.subject_type, onHandIn,
             required, excluded, knowledge, combatEnding });
         passages.set(anchor, group);
     }
@@ -372,6 +386,7 @@ function renderCoverage(research, approved, catalog, build) {
         counts[status] = (counts[status] ?? 0) + 1;
         quests.push({ quest_id: questId, title, owner_partition, status, inventory_availability_status: availability_status,
             ...(variants.length && { variants: variants.map(passage => passage.id + "/" + passage.variant) }),
+            ...(variants.some(passage => passage.onHandIn) && { publication_status: ON_HAND_IN }),
             ...(conflict && { competing_partitions: conflict.competing_partitions }),
             ...(hold && { verification_hold: { reason: hold.reason, source_refs: hold.source_refs,
                 unavailable_in_build: hold.unavailable_in_build } }),
