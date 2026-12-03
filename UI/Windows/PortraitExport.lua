@@ -4,7 +4,7 @@ local _, ns = ...
 local L, Portraits = ns.L, ns.PersonPortraits
 local COLS, ROWS = 8, 4
 local MARKER_COLS, MAGIC = 12, "ad71"
-local frame, tiles, active
+local frame, tiles, active, pending
 
 local function Key()
     return ("%04x%04x%04x%04x"):format(math.random(0, 65535), math.random(0, 65535),
@@ -32,6 +32,17 @@ end
 
 local function Interrupted()
     return L["portrait export stopped. Use /sd portraits to try again."]
+end
+
+local function ScreenshotPending()
+    return L["the previous screenshot is still pending. If it does not finish, use /reload before trying again."]
+end
+
+local function SheetReady(sheet, removed)
+    for _, item in ipairs(sheet) do
+        if (removed and item.unit == removed) or not Portraits.ExportValid(item) then return false end
+    end
+    return true
 end
 
 local function MakeFrame()
@@ -86,7 +97,7 @@ local function NextSheet(run)
     if active ~= run then return end
     if run.next > #run.items then
         Stop(run.saved > 0 and L["portrait screenshots saved. Import them before starting WoW again."]
-            or L["no portraits are ready to export."])
+            or run.emptyText)
         return
     end
     if not frame then MakeFrame() end
@@ -111,46 +122,73 @@ local function NextSheet(run)
     end
 
     if GameTooltip then GameTooltip:Hide() end
+    run.sheet = sheet
     frame:Show()
     -- Screenshot filenames have second-level timestamps. Give each sheet
     -- a separate second even on clients that do not suffix duplicate names.
     ns.After(run.saved > 0 and 1.2 or 0.2, function()
         if active ~= run then return end
-        for _, item in ipairs(sheet) do
-            if ns.Diary.Get(item.entry.guid) ~= item.entry then
-                Stop(Interrupted())
-                return
-            end
+        if not SheetReady(sheet) then
+            Stop(Interrupted())
+            return
         end
-        run.sheet = sheet
+        pending = run
         if not pcall(Screenshot) then
+            pending = nil
             Stop(Interrupted())
             return
         end
         ns.After(8, function()
-            if active == run and run.sheet == sheet then Stop(Interrupted()) end
+            -- The events have no request ID. Keep waiting for this result
+            -- even after the sheet closes, so it cannot complete a retry.
+            if pending == run and run.sheet == sheet and active == run then Stop(ScreenshotPending()) end
         end)
     end)
 end
 
 ns.On("SCREENSHOT_SUCCEEDED", function()
-    local run = active
-    if not (run and run.sheet) then return end
-    for _, item in ipairs(run.sheet) do
-        if ns.Diary.Get(item.entry.guid) == item.entry then item.entry.portraitKey = item.key end
+    local run = pending
+    pending = nil
+    if not run or active ~= run then return end
+    if run.invalid or not SheetReady(run.sheet) then
+        Stop(Interrupted())
+        return
     end
+    for _, item in ipairs(run.sheet) do Portraits.ExportSaved(item) end
     run.saved = run.saved + #run.sheet
     run.sheet = nil
     NextSheet(run)
 end)
 ns.On("SCREENSHOT_FAILED", function()
-    if active and active.sheet then Stop(Interrupted()) end
+    local run = pending
+    pending = nil
+    if run and active == run then Stop(Interrupted()) end
 end)
 ns.On("PLAYER_REGEN_DISABLED", function() if active then Stop(Interrupted()) end end)
 ns.On("PLAYER_LEAVING_WORLD", function() if active then Stop(Interrupted()) end end)
 
+local function UnitChanged(event, unit)
+    local run = active
+    if not (run and run.sheet and run.live) then return end
+    local removed = event == "NAME_PLATE_UNIT_REMOVED" and ns.Plain(unit)
+    if SheetReady(run.sheet, removed) then return end
+    if pending == run then
+        run.invalid = true
+    else
+        Stop(Interrupted())
+    end
+end
+
+for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "GROUP_ROSTER_UPDATE", "NAME_PLATE_UNIT_REMOVED" }) do
+    ns.On(event, UnitChanged)
+end
+
 function Portraits.Export()
     if active or ns.dbReadOnly then return end
+    if pending then
+        ns.Print(ScreenshotPending())
+        return
+    end
     if type(Screenshot) ~= "function" then
         ns.Print(L["screenshot unavailable."])
         return
@@ -163,13 +201,15 @@ function Portraits.Export()
         ns.Print(L["use JPG or PNG screenshots to export portraits."])
         return
     end
-    local items = Portraits.Exportable()
+    local items, live = Portraits.Exportable()
+    local emptyText = live and L["no headshots are ready. Target a nearby person in your diary and try /sd portraits again."]
+        or L["no portraits are ready to export."]
     if #items == 0 then
-        ns.Print(L["no portraits are ready to export."])
+        ns.Print(emptyText)
         return
     end
     for _, item in ipairs(items) do item.key = item.key or Key() end
-    active = { items = items, next = 1, saved = 0 }
+    active = { items = items, next = 1, saved = 0, live = live, emptyText = emptyText }
     Portraits.SetExporting(true)
     NextSheet(active)
 end

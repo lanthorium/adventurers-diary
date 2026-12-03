@@ -7080,10 +7080,12 @@ ns.Locale.Add("enUS", {
     ["Nobody to remember right now. Target someone, or interact with them first."] = "Nobody to remember right now. Target someone, or interact with them first.",
     -- UI/Windows/PortraitExport.lua
     ["portrait export stopped. Use /sd portraits to try again."] = "portrait export stopped. Use /sd portraits to try again.",
+    ["the previous screenshot is still pending. If it does not finish, use /reload before trying again."] = "the previous screenshot is still pending. If it does not finish, use /reload before trying again.",
     ["portrait screenshots saved. Import them before starting WoW again."] = "portrait screenshots saved. Import them before starting WoW again.",
-    ["no portraits are ready to export."] = "no portraits are ready to export.",
     ["export portraits after combat."] = "export portraits after combat.",
     ["use JPG or PNG screenshots to export portraits."] = "use JPG or PNG screenshots to export portraits.",
+    ["no headshots are ready. Target a nearby person in your diary and try /sd portraits again."] = "no headshots are ready. Target a nearby person in your diary and try /sd portraits again.",
+    ["no portraits are ready to export."] = "no portraits are ready to export.",
     -- UI/Windows/Reunion/Pad.lua
     ["Move the toast"] = "Move the toast",
     -- UI/Windows/Reunion/Placing.lua

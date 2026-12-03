@@ -47,9 +47,10 @@ for _Remember this_, and macros you can drag onto an action bar.
 
 ### Keep headshots after logout (Windows)
 
-The diary remembers a person's first clear in-game headshot when their People
-entry exists and WoW can draw their model. It keeps up to 128 recent headshots
-in memory while you play. A person you have yet to see clearly uses a stock icon.
+On Forever build 71139, take headshots while people in your diary are in view.
+If someone's portrait isn't ready, target them nearby and try again. On builds
+that support storing headshots during play, the diary keeps up to 128 recent
+headshots until you log out.
 
 1. Before leaving WoW, type `/sd portraits`. This takes local screenshots of
    the headshots ready to save. Leave the game open until the diary confirms
@@ -58,7 +59,7 @@ in memory while you play. A person you have yet to see clearly uses a stock icon
    PowerShell with `pwsh -NoProfile -File .\Import-Portraits.ps1`.
    From a development checkout, pass `-GameRoot` with the WoW Forever folder
    that contains `Interface` and `Screenshots`.
-3. Start WoW again. The saved first headshot shows even when the person is away.
+3. Start WoW again. The saved headshot shows even when the person is away.
 
 The importer reads JPG and PNG screenshots on your computer. It keeps your
 original screenshots and writes only the cropped portraits to `AdventurersDiary/Portraits`.
