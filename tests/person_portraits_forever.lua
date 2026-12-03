@@ -4,11 +4,13 @@ local mock, Eq = T.mock, T.Eq
 function GetBuildInfo() return "1.60.1", "71139", "Nov 25 2026", 16001 end
 
 local createFrame = CreateFrame
-local forbidden = 0
+local forbidden
 function CreateFrame(kind, ...)
     local frame = createFrame(kind, ...)
     if kind == "OffScreenFrame" then
-        function frame:SetMaxSnapshots() end
+        function frame:SetMaxSnapshots()
+            mock.fire("ADDON_ACTION_FORBIDDEN", "social_diary", "OffScreenFrame:SetMaxSnapshots()")
+        end
         function frame:TakeSnapshot()
             mock.fire("ADDON_ACTION_FORBIDDEN", "social_diary", "UNKNOWN()")
             error("forbidden off-screen snapshot")
@@ -19,7 +21,7 @@ end
 
 local listener = CreateFrame("Frame")
 listener:RegisterEvent("ADDON_ACTION_FORBIDDEN")
-listener:SetScript("OnEvent", function() forbidden = forbidden + 1 end)
+listener:SetScript("OnEvent", function(_, _, _, action) forbidden = forbidden or action end)
 
 local friend = T.F.Like(T.F.FRIEND, { face = "live face" })
 function SetPortraitTexture(texture, unit) texture:SetTexture(mock.units[unit].face) end
@@ -34,11 +36,11 @@ ns.UI.ShowJournal(friend.guid, "people")
 local header = ns.UI.Journal.journal.profile.header
 mock.SetUnit("target", friend)
 mock.fire("UNIT_PORTRAIT_UPDATE", "target")
-Eq(forbidden, 0, "the portrait update avoids the blocked call even inside pcall")
+Eq(forbidden, nil, "the portrait update avoids blocked camera setup and capture")
 Eq(header.face:GetTexture(), "live face", "the open diary shows the available live portrait")
 
 ns.PersonPortraits.Bind(header.face, friend.guid)
-Eq(forbidden, 0, "binding a visible unit also avoids the blocked call")
+Eq(forbidden, nil, "binding a visible unit also avoids blocked camera setup and capture")
 mock.SetUnit("target", nil)
 mock.fire("PLAYER_TARGET_CHANGED")
 Eq(header.icon:IsShown(), true, "stock art returns when the unit leaves")

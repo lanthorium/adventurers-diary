@@ -99,8 +99,8 @@ local function Refresh(guid, id, unit)
 end
 
 local function Capture(unit, guid)
-    -- Forever 71139 can fire ADDON_ACTION_FORBIDDEN from TakeSnapshot even
-    -- inside pcall. Keep using the live and imported portrait paths there.
+    -- Forever 71139 can forbid both SetMaxSnapshots and TakeSnapshot even
+    -- inside pcall. Skip camera setup and keep the live and imported paths.
     if build == "71139" or exporting or camera == false then return nil end
     if camera == nil then
         local ok, frame, texture = pcall(MakeCamera)
