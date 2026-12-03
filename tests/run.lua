@@ -180,6 +180,7 @@ local FILES = {
     "person_plate",
     "person_page",
     "person_portraits",
+    "person_portraits_forever",
     "glimpse",
     "instances",
     "dungeons",

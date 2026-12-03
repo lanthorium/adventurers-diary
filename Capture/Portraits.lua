@@ -8,6 +8,7 @@ local SIZE, CAPACITY = 64, 128
 local ARCHIVE = "Interface\\AddOns\\" .. addonName .. "\\Portraits\\"
 local VISIBLE = { visible = true }
 local DIRECT = { "target", "focus", "mouseover" }
+local _, build = GetBuildInfo()
 local portraits, order, nextSlot = {}, {}, 1
 local bindings = setmetatable({}, { __mode = "k" })
 local live = setmetatable({}, { __mode = "k" })
@@ -98,7 +99,9 @@ local function Refresh(guid, id, unit)
 end
 
 local function Capture(unit, guid)
-    if exporting or camera == false then return nil end
+    -- Forever 71139 can fire ADDON_ACTION_FORBIDDEN from TakeSnapshot even
+    -- inside pcall. Keep using the live and imported portrait paths there.
+    if build == "71139" or exporting or camera == false then return nil end
     if camera == nil then
         local ok, frame, texture = pcall(MakeCamera)
         camera, source = ok and frame or false, texture
