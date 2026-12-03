@@ -158,6 +158,7 @@ local function DrawModel(request, display, fallback)
         end)
         if not ok or not ready then return false end
         prepared = true
+        page.RotatePortraitModel(model)
         pcall(function() model:SetParticlesEnabled(false) end)
         page.SetPortraitScene(true)
         model:SetAlpha(1)
@@ -549,7 +550,7 @@ local function BuildPortrait(parent)
     card:SetSize(w, h)
     local flat = ns.Setting("flatSheets") == true
     local mount, seed = MOUNTS[1], nil
-    local liveSize = imageSize
+    local liveSize, angle = imageSize, 0
 
     local function Place(texture, x, y, width, height)
         local left, top = x - width / 2, y - height / 2
@@ -724,9 +725,22 @@ local function BuildPortrait(parent)
         end
     end
 
+    function page.RotatePortraitModel(model)
+        pcall(function()
+            local setRoll = model.SetCameraRoll
+            if type(setRoll) ~= "function" then return end
+            if not model:HasCustomCamera() then
+                if angle == 0 then return end
+                model:MakeCurrentCameraCustom()
+            end
+            -- Roll the lens opposite the print's turn so the subject follows it.
+            setRoll(model, -angle)
+        end)
+    end
+
     local function Layout()
         local canTurn = not flat and stock.SetVertexOffset ~= nil
-        local angle = canTurn and math.rad(mount.tilt + ((seed or 0) % 11 - 5) * 0.1) or 0
+        angle = canTurn and math.rad(mount.tilt + ((seed or 0) % 11 - 5) * 0.1) or 0
         plane.Set(angle, 0, 0, canTurn)
         -- The model viewport is upright. Give the image and its cover the same
         -- square so the model cannot cut off inside the scenery or spill onto the mount.
@@ -784,6 +798,8 @@ local function BuildPortrait(parent)
         if flat then SetFilmTone(0) end
         haze:SetShown(not flat and emulsion:IsShown())
         Layout()
+        local model = page.portraitModel
+        if model and model:IsShown() and model:GetAlpha() > 0 then page.RotatePortraitModel(model) end
         PaintPhoto()
     end
     page.portraitCard, page.portraitFasteners, page.portraitPhoto = card, fasteners, photo

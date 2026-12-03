@@ -45,7 +45,7 @@ Check(model and model:IsShown() and model:GetAlpha() == 1,
 Eq(model:GetDisplayInfo(), a.displayID, "the portrait shows the selected creature")
 Check(not page.portrait:IsShown() and not model:IsMouseClickEnabled(),
     "the model replaces the flat image and leaves the page controls reachable")
-Check(not model.recorded.calls.SetRotation, "the 3D subject stays upright")
+Check(not model.recorded.calls.SetRotation, "the model viewport stays axis-aligned")
 Eq(model.model.SetPortraitZoom[1], 1, "the camera uses the dedicated headshot framing")
 Check(model.model.SetCamDistanceScale and model.model.SetCamDistanceScale[1] > 1,
     "the headshot leaves clearance around the head")
@@ -130,16 +130,25 @@ end
 Check(stock and stock:IsShown(), "the field photo has its paper frame")
 local firstBend, firstPosition = Bend(stock), Position()
 Check(firstBend ~= 0, "the first field print has a tilted paper mount")
+local function CameraMatchesStock()
+    local corner = stock.recorded.calls.SetVertexOffset
+    local x, y = stock:GetWidth() / 2, -stock:GetHeight() / 2
+    local tilt = math.atan2(y + corner[3], x + corner[2]) - math.atan2(y, x)
+    return math.abs(model:GetCameraRoll() + tilt) < 0.000001
+end
+Check(CameraMatchesStock(), "the live subject follows the tilted paper mount through its camera")
 Check(keeper and math.abs(keeper.recorded.points[1].args[3]) < stock:GetWidth() / 6,
     "the brass keeper sits near the center of the photo's top edge")
 ns.SetSetting("flatSheets", true)
 Check(not photo:IsShown() and model:IsShown() and stock:IsShown(), "flat paper keeps the portrait on a plain mount")
 Eq(Bend(stock), 0, "flat paper straightens the stock")
+Check(CameraMatchesStock(), "flat paper also straightens the same live subject")
 Eq(model:GetWidth(), photo:GetWidth(), "a square print uses the full viewport")
 Eq(Fasteners()[brass], 1, "flat paper keeps the keeper without its shadow")
 ns.SetSetting("flatSheets", false)
 Check(photo:IsShown(), "restoring paper effects restores the print")
 Eq(Bend(stock), firstBend, "restoring paper effects restores the same paper tilt")
+Check(CameraMatchesStock(), "restoring paper effects restores the live subject's tilt")
 Check(SharesExposure(model) and SharesExposure(cover), "the layers still share their bounds after the tilt is restored")
 
 Section("a ready portrait follows the newest encounter with a recorded location")
@@ -198,6 +207,7 @@ Check(page.portrait:IsShown() and page.portrait.portrait == b.displayID,
 mock.blankDisplays[402] = nil
 model:GetScript("OnModelLoaded")(model)
 Check(model:GetAlpha() == 1 and page.portrait:IsShown(), "the cached face covers the model during warm-up")
+Check(CameraMatchesStock(), "the reused camera follows the opposite tilt after the new model loads")
 Render(0.02)
 Render(0.02)
 Render(0.40)
@@ -264,6 +274,17 @@ Check(developing:GetAlpha() > 0 and developing:GetAlpha() < 1 and model:GetAlpha
 Render(0.50)
 Check(not developing:IsShown() and model:IsShown(), "the fallback effect still finishes")
 model.SetDesaturation = desaturate
+
+Section("a client without an adjustable portrait camera can still develop the model")
+local roll = model.SetCameraRoll
+function model:SetCameraRoll() error("camera roll unavailable") end
+creatures.Select(a.key)
+Render(0.02)
+Render(0.02)
+Render(0.60)
+Check(model:IsShown() and model:GetAlpha() == 1 and photo:IsShown() and not developing:IsShown(),
+    "an unavailable roll keeps the ready live portrait visible")
+model.SetCameraRoll = roll
 
 mock.rejectTextureDesaturation = true
 creatures.Select(b.key)

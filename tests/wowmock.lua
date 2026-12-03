@@ -530,7 +530,18 @@ local function NewWidget(frameType, name, parent, template)
                 if fn then return fn(self, ...) end
             end
         end
-        Record("ClearModel", function(self) self.display, self.loading, self.nextCreatureDisplay = nil, false, nil end)
+        local customCamera, cameraRoll = false, 0
+        Record("ClearModel", function(self)
+            self.display, self.loading, self.nextCreatureDisplay = nil, false, nil
+            customCamera, cameraRoll = false, 0
+        end)
+        Record("HasCustomCamera", function() return customCamera end)
+        Record("MakeCurrentCameraCustom", function() customCamera = true end)
+        Record("GetCameraRoll", function() return cameraRoll end)
+        Record("SetCameraRoll", function(_, roll)
+            assert(customCamera, "camera is not adjustable")
+            cameraRoll = roll
+        end)
         Record("SetDisplayInfo", function(self, display)
             self.display, self.loading, self.nextCreatureDisplay = display, false, nil
         end)
