@@ -550,7 +550,7 @@ local function BuildPortrait(parent)
     card:SetSize(w, h)
     local flat = ns.Setting("flatSheets") == true
     local mount, seed = MOUNTS[1], nil
-    local liveSize, angle = imageSize, 0
+    local viewportSize, angle = imageSize, 0
 
     local function Place(texture, x, y, width, height)
         local left, top = x - width / 2, y - height / 2
@@ -560,15 +560,15 @@ local function BuildPortrait(parent)
         end
     end
 
-    local function PlaceFileArt(texture)
+    local function PlaceExposure(texture)
         Place(texture, 0, imageY, imageSize, imageSize)
     end
 
-    local function PlaceLiveExposure(region)
+    local function PlaceUpright(region, size)
         local x, y = plane.Screen(0, imageY)
         region:ClearAllPoints()
         region:SetPoint("CENTER", card, "CENTER", x, y)
-        region:SetSize(liveSize, liveSize)
+        region:SetSize(size, size)
     end
 
     local art = Style.JOURNAL_ART
@@ -742,20 +742,20 @@ local function BuildPortrait(parent)
         local canTurn = not flat and stock.SetVertexOffset ~= nil
         angle = canTurn and math.rad(mount.tilt + ((seed or 0) % 11 - 5) * 0.1) or 0
         plane.Set(angle, 0, 0, canTurn)
-        -- The model viewport is upright. Give the image and its cover the same
-        -- square so the model cannot cut off inside the scenery or spill onto the mount.
-        liveSize = imageSize / (math.cos(angle) + math.abs(math.sin(angle)))
+        -- The visible exposure turns with the stock. Fit the live model's
+        -- axis-aligned viewport inside it so the model cannot spill onto the paper.
+        viewportSize = imageSize / (math.cos(angle) + math.abs(math.sin(angle)))
         card:SetPoint("TOPLEFT", parent, "TOPLEFT", mount.x, -mount.y)
         Place(shadow, 0.8, 1.5, w, h)
         Place(stock, 0, 0, w, h)
-        PlaceLiveExposure(photo)
-        PlaceLiveExposure(emulsion)
-        PlaceLiveExposure(haze)
-        if iconMask then PlaceLiveExposure(iconMask) end
+        PlaceExposure(photo)
+        PlaceExposure(emulsion)
+        PlaceExposure(haze)
+        if iconMask then PlaceUpright(iconMask, imageSize) end
         local file = page.filePortrait or page.portrait
-        if file then PlaceFileArt(file) end
-        for _, slot in ipairs(page.portraitCache or {}) do PlaceLiveExposure(slot.texture) end
-        if page.portraitModel then PlaceLiveExposure(page.portraitModel) end
+        if file then PlaceExposure(file) end
+        for _, slot in ipairs(page.portraitCache or {}) do PlaceExposure(slot.texture) end
+        if page.portraitModel then PlaceUpright(page.portraitModel, viewportSize) end
         Fasten()
     end
 
@@ -768,12 +768,8 @@ local function BuildPortrait(parent)
     end
     function page.NewPortrait(generated)
         local picture = (generated and development or card):CreateTexture(nil, "ARTWORK")
-        if generated then
-            PlaceLiveExposure(picture)
-            if iconMask then picture:AddMaskTexture(iconMask) end
-        else
-            PlaceFileArt(picture)
-        end
+        PlaceExposure(picture)
+        if generated and iconMask then picture:AddMaskTexture(iconMask) end
         picture:Hide()
         return picture
     end
@@ -788,7 +784,7 @@ local function BuildPortrait(parent)
         model:EnableMouseWheel(false)
         model:SetFrameLevel(card:GetFrameLevel() + 1)
         pcall(function() model:SetKeepModelOnHide(true) end)
-        PlaceLiveExposure(model)
+        PlaceUpright(model, viewportSize)
         return model
     end
     function page.LayoutPortrait()

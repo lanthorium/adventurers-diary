@@ -53,11 +53,18 @@ local photo = page.portraitPhoto
 Check(photo and photo:IsShown(), "a ready creature model appears on the field print")
 Eq(photo:GetTexture(), Backdrop("badlands"), "Desolace is drawn as dry rocky country")
 Check(not photo.recorded.calls.AddMaskTexture, "the field exposure is rectangular")
-Eq(model:GetWidth(), photo:GetWidth(), "the model fills the exposure to both side edges")
-Eq(model:GetHeight(), photo:GetHeight(), "the model fills the exposure to the top and bottom edges")
+local function Near(a, b)
+    return math.abs(a - b) < 0.000001
+end
 local function Bend(region)
     local corner = region.recorded.calls.SetVertexOffset
     return corner and corner[2] or 0
+end
+local function Turn(region)
+    local corner = region.recorded.calls.SetVertexOffset
+    if not corner then return 0 end
+    local x, y = region:GetWidth() / 2, -region:GetHeight() / 2
+    return math.atan2(y + corner[3], x + corner[2]) - math.atan2(y, x)
 end
 local function Position()
     local point = page.portraitCard.recorded.points[1].args
@@ -73,20 +80,34 @@ local function Fasteners()
     end
     return shown
 end
-local function SharesExposure(region)
+local function SharesCenter(region)
     local p, opening = region.recorded.points[1], photo.recorded.points[1]
-    return region:GetWidth() == photo:GetWidth() and region:GetHeight() == photo:GetHeight()
-        and p.point == opening.point and p.args[1] == opening.args[1] and p.args[2] == opening.args[2]
-        and p.args[3] == opening.args[3] and p.args[4] == opening.args[4] and Bend(region) == 0
+    return p.point == opening.point and p.args[1] == opening.args[1] and p.args[2] == opening.args[2]
+        and Near(p.args[3], opening.args[3]) and Near(p.args[4], opening.args[4])
 end
-Check(Bend(photo) == 0 and SharesExposure(model), "the opening and the model share the same upright rectangle")
+local function FillsExposure(region)
+    return SharesCenter(region) and Near(region:GetWidth(), photo:GetWidth())
+        and Near(region:GetHeight(), photo:GetHeight())
+end
+local function SharesExposure(region)
+    return FillsExposure(region) and Near(Turn(region), Turn(photo))
+end
+local function ViewportFits()
+    local angle = Turn(photo)
+    local across, along = math.cos(angle), math.abs(math.sin(angle))
+    return SharesCenter(model) and Bend(model) == 0
+        and Near(model:GetWidth() * across + model:GetHeight() * along, photo:GetWidth())
+        and Near(model:GetHeight() * across + model:GetWidth() * along, photo:GetHeight())
+end
+Check(Bend(photo) ~= 0, "the visible window turns with the mounted print")
+Check(ViewportFits(), "the upright model viewport fits within the turned window")
 local cover, haze
 for _, region in ipairs(mock.frames) do
     if region:GetParent() == developing and region.recorded.calls.SetColorTexture then
         if region.recorded.calls.SetGradient then haze = region else cover = region end
     end
 end
-Check(cover and SharesExposure(cover), "the developing cover fills that same rectangle")
+Check(cover and SharesExposure(cover), "the developing cover fills the tilted opening")
 local function Tone()
     return model.model.SetDesaturation and model.model.SetDesaturation[1]
 end
@@ -130,11 +151,18 @@ end
 Check(stock and stock:IsShown(), "the field photo has its paper frame")
 local firstBend, firstPosition = Bend(stock), Position()
 Check(firstBend ~= 0, "the first field print has a tilted paper mount")
+local function WindowFollowsStock()
+    local tilt = Turn(stock)
+    local paper, opening = stock.recorded.points[1].args, photo.recorded.points[1].args
+    local dx, dy = opening[3] - paper[3], opening[4] - paper[4]
+    local across, up = dx * math.cos(tilt) + dy * math.sin(tilt), -dx * math.sin(tilt) + dy * math.cos(tilt)
+    local side, vertical = (stock:GetWidth() - photo:GetWidth()) / 2, (stock:GetHeight() - photo:GetHeight()) / 2
+    return Near(Turn(photo), tilt) and Near(across, 0) and Near(side, 2)
+        and Near(vertical - up, 2) and Near(vertical + up, 7)
+end
+Check(WindowFollowsStock(), "the angled window keeps the original top, side, and wider bottom borders")
 local function CameraMatchesStock()
-    local corner = stock.recorded.calls.SetVertexOffset
-    local x, y = stock:GetWidth() / 2, -stock:GetHeight() / 2
-    local tilt = math.atan2(y + corner[3], x + corner[2]) - math.atan2(y, x)
-    return math.abs(model:GetCameraRoll() + tilt) < 0.000001
+    return Near(model:GetCameraRoll(), -Turn(stock))
 end
 Check(CameraMatchesStock(), "the live subject follows the tilted paper mount through its camera")
 Check(keeper and math.abs(keeper.recorded.points[1].args[3]) < stock:GetWidth() / 6,
@@ -142,6 +170,7 @@ Check(keeper and math.abs(keeper.recorded.points[1].args[3]) < stock:GetWidth() 
 ns.SetSetting("flatSheets", true)
 Check(not photo:IsShown() and model:IsShown() and stock:IsShown(), "flat paper keeps the portrait on a plain mount")
 Eq(Bend(stock), 0, "flat paper straightens the stock")
+Check(WindowFollowsStock() and SharesExposure(cover), "flat paper straightens the window and its cover")
 Check(CameraMatchesStock(), "flat paper also straightens the same live subject")
 Eq(model:GetWidth(), photo:GetWidth(), "a square print uses the full viewport")
 Eq(Fasteners()[brass], 1, "flat paper keeps the keeper without its shadow")
@@ -149,7 +178,8 @@ ns.SetSetting("flatSheets", false)
 Check(photo:IsShown(), "restoring paper effects restores the print")
 Eq(Bend(stock), firstBend, "restoring paper effects restores the same paper tilt")
 Check(CameraMatchesStock(), "restoring paper effects restores the live subject's tilt")
-Check(SharesExposure(model) and SharesExposure(cover), "the layers still share their bounds after the tilt is restored")
+Check(WindowFollowsStock() and ViewportFits() and SharesExposure(cover),
+    "the window, viewport and cover realign after the tilt is restored")
 
 Section("a ready portrait follows the newest encounter with a recorded location")
 local function Observe(row)
@@ -180,7 +210,8 @@ Section("a reused portrait separates a late load from the current creature")
 creatures.Select(b.key)
 Check(Bend(stock) * firstBend < 0 and Position() ~= firstPosition,
     "a different creature gets its own position and leans the other way")
-Check(SharesExposure(model) and SharesExposure(cover), "switching mounts keeps the exposure fully covered")
+Check(WindowFollowsStock() and ViewportFits() and SharesExposure(cover),
+    "switching tilt directions keeps the whole opening covered while loading")
 Eq(Fasteners()[tape], 1, "another creature is held by a strip of tape")
 Eq(model:GetAlpha(), 0, "the previous subject stays hidden during loading")
 Check(not photo:IsShown() and developing:IsShown() and developing:GetAlpha() == 1,
@@ -198,7 +229,7 @@ Check(not photo:IsShown() and not developing:GetScript("OnUpdate"),
     "the generated 2D image ends the developing phase and uses its own background")
 Check(stock:IsShown() and Bend(stock) ~= 0, "the round fallback keeps its tilted paper mount")
 local mask = page.portrait:GetMaskTexture(1)
-Check(mask and mask:GetParent() == developing and SharesExposure(mask) and SharesExposure(page.portrait),
+Check(mask and mask:GetParent() == developing and FillsExposure(mask) and SharesExposure(page.portrait),
     "the cached portrait and its round crop fit the same opening")
 creatures.Select(a.key)
 creatures.Select(b.key)
