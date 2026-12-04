@@ -281,6 +281,73 @@ local function RunDelay(delay)
     error("no timer for " .. delay)
 end
 
+T.Section("controlled gossip callback trials")
+do
+    local oldBuild, oldFrame, oldGuid, oldQuest = GetBuildInfo, GossipFrame, UnitGUID, GetQuestID
+    local build, npc, quest = "71139", "Creature-0-1-2-3-444-000001", 4141
+    local function Row(kind)
+        local data = { buttonType = kind }
+        return { GetElementData = function() return data end, IsVisible = function() return true end,
+            GetText = function() return "Public synthetic row" end,
+            HookScript = function(self, script, fn) self[script] = fn end }
+    end
+    local option, offer = Row(3), Row(5)
+    slash = LoadCollector(function()
+        GetBuildInfo = function() return "1.60.1", build end
+        UnitGUID = function(unit) if unit == "npc" then return npc end end
+        GetQuestID = function() return quest end
+        GossipFrame = { GreetingPanel = { ScrollBox = { GetFrames = function() return { offer, option } end } } }
+    end)
+    slash("gossip")
+    Check(option.OnClick and not offer.OnClick, "trial observes only a rendered gossip option")
+    if option.OnClick then option:OnClick() end
+    Fire(50, "QUEST_DETAIL")
+    Fire(60, "QUEST_ACCEPTED", 2, quest)
+    slash("gossip stop")
+    Check(printed:find("option callback > detail: same NPC > acceptance: matching ID", 1, true),
+        "trial reports callback and identity checks in delivery order")
+    Eq(AdventurersDiaryRecorderTrace, nil, "standalone trial produces no gameplay archive")
+    slash("gossip")
+    Fire(70, "GOSSIP_CONFIRM_CANCEL")
+    npc = "Creature-0-1-2-3-444-000002"
+    Fire(80, "QUEST_DETAIL")
+    Fire(90, "QUEST_ACCEPTED", 2, mock.secret(quest))
+    slash("gossip stop")
+    Check(printed:find("GOSSIP_CONFIRM_CANCEL > detail: different NPC > acceptance: unknown ID", 1, true),
+        "unobserved clicks, cancellation and unreadable IDs remain distinguishable")
+    slash("gossip")
+    local getData = option.GetElementData
+    option.GetElementData = function() return { buttonType = 3 } end
+    option:OnClick()
+    option.GetElementData = getData
+    Fire(95, "QUEST_DETAIL")
+    Fire(96, "QUEST_ACCEPTED", quest + 1)
+    slash("gossip stop")
+    Check(printed:find("row callback: unverified > detail: same NPC > acceptance: different ID", 1, true),
+        "a recycled button and a different accepted quest stay unverified")
+    local label = option.GetText
+    option.GetText = function() return mock.secret("synthetic private canary") end
+    slash("gossip")
+    Check(printed:find("readable visible option", 1, true), "a restricted rendered label cannot arm the trial")
+    option.GetText = label
+    slash("gossip")
+    Fire(97, "GOSSIP_OPTIONS_REFRESHED")
+    option:OnClick()
+    mock.timers[#mock.timers].fn()
+    Check(printed:find("(timeout): GOSSIP_OPTIONS_REFRESHED > row callback: unverified", 1, true),
+        "a refresh invalidates the observed menu and timeout reports the trial")
+    Check(not mock.registered.GOSSIP_CONFIRM, "timeout removes trial event subscriptions")
+    local oldEvents = C_EventUtils
+    C_EventUtils = { IsEventValid = function(event) return event ~= "QUEST_GREETING" end }
+    slash("gossip")
+    Check(printed:find("registration failed: QUEST_GREETING", 1, true) and not mock.registered.QUEST_DETAIL,
+        "an unavailable event closes the partial subscription and reports its name")
+    C_EventUtils = oldEvents
+    build = "71140"
+    slash("gossip")
+    Check(printed:find("71139", 1, true), "another build cannot arm the trial")
+    GetBuildInfo, GossipFrame, UnitGUID, GetQuestID = oldBuild, oldFrame, oldGuid, oldQuest
+end
 T.Section("registration and capture-window status")
 slash = LoadCollector(function()
     local create = CreateFrame
