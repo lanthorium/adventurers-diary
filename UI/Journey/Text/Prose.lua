@@ -909,6 +909,8 @@ local function FocusOuting(plan, phases, owner, checkpoint)
                             local detail = #reading.details + 1
                             reading.details[detail] = line
                             reading.detailKeys[detail] = "background-source:" .. detail
+                            local record = episode.sourceRecords and episode.sourceRecords[i]
+                            reading.detailTimes[detail] = record and record.t
                             local claims = episode.sourceClaims and episode.sourceClaims[i]
                             if type(claims) == "table" then reading.detailClaims[detail] = claims end
                             shown[line] = true
@@ -1834,7 +1836,7 @@ function Text.OutingStory(e, now, index, plan)
     end
     if plan.background and plan.background.skip[episode] then episode = nil end
     reading.stories = stories
-    for _, key in ipairs({ "id", "title", "inference", "inferenceState", "sources", "sourceClaims",
+    for _, key in ipairs({ "id", "title", "inference", "inferenceState", "sources", "sourceClaims", "sourceRecords",
         "item", "itemAction", "person", "people", "relatedAt", "relatedLabel", "relatedAvailable" }) do
         if episode then reading[key] = episode[key] end
     end

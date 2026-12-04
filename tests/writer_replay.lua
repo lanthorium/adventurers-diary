@@ -51,6 +51,22 @@ Check(Contains(wells.main, "I brought Alba Fairmoon water samples") and Contains
     "the first outing tells both authored passages")
 Check(Contains(moonbrook.main, "The search for what had poisoned Westfall’s wells took me on to Moonbrook"),
     "the second outing continues the authored account")
+Check(Contains(moonbrook.main, "I reported back on signs of mining there.\n\nI turned in “Destruction in Deadmines”."),
+    "the verified last hand-in closes the second outing after the Moonbrook report: " .. moonbrook.main)
+Check(not Contains(wells.main, "Murloc Gills") and Contains(wells.expanded, "Murloc Gills at 14:01"),
+    "an intervening hand-in stays in Details")
+Check(Contains(wells.expanded, "Testing the Wells at 14:00\n\nMurloc Gills at 14:01\n\nThe State of the Mines at 14:03"),
+    "selected and routine hand-ins share the same chronological detail list: " .. wells.expanded)
+Check(Contains(moonbrook.expanded, "Moonbrook Espionage at 14:00\n\nExplosive Consultation at 14:05\n\n"
+    .. "A Dynamite Plan at 14:15\n\nDetonation at a Distance at 14:20\n\nDetonation at a Distance at 14:25\n\n"
+    .. "Explosive Consultation at 14:30\n\nDestruction in Deadmines at 14:40"),
+    "the later reading keeps all seven hand-ins in order, even when titles repeat: " .. moonbrook.expanded)
+Check(Contains(moonbrook.expanded, "The State of the Mines at 14:03 on 9 November"),
+    "the earlier hand-in's source gives its date when read from the later outing: " .. moonbrook.expanded)
+Check(not Contains(moonbrook.main, "Detonation at a Distance")
+    and Contains(moonbrook.expanded, "Detonation at a Distance at 14:20")
+    and Contains(moonbrook.expanded, "Detonation at a Distance at 14:25"),
+    "Details retain each timestamp when two hand-ins share a title: " .. moonbrook.expanded)
 Check(not Contains(wells.main, "took me on to Moonbrook") and not Contains(moonbrook.main, "I brought Alba Fairmoon water samples"),
     "each Copy is limited to its own outing")
 Eq(#wells.handIns, 3, "the first outing supplies all three quest hand-ins to the bridge")
@@ -72,6 +88,28 @@ local skippedMine = Fixtures.WestfallChain(root, T.mock, nil, true)
 Check(Contains(skippedMine.outings[2].main, "I turned in “Moonbrook Espionage”."), "a missing step leaves the ordinary hand-in")
 Check(#skippedMine.outings[1].links == 0 and #skippedMine.outings[2].links == 0,
     "chapter metadata alone cannot bridge the missing hand-in")
+
+T.Section("A separate archived chapter earns a closing beat with a recorded preceding step")
+local ferry = Fixtures.FerryChapter(root, T.mock)
+local ferryGap = Fixtures.FerryChapter(root, T.mock, true)
+local crossing = "I turned in “Reopen the Crossing”."
+Check(Contains(ferry.main, "I turned in “Count the Ferries”.\n\n" .. crossing) and not Contains(ferry.main, "Mend the Landing")
+    and Contains(ferry.expanded, "Mend the Landing at 14:01"),
+    "the last hand-in carries the chapter while its preceding errand stays in Details: " .. ferry.expanded)
+Check(not Contains(ferryGap.main, crossing) and Contains(ferryGap.expanded, "Reopen the Crossing at 14:02"),
+    "without the preceding step the last hand-in stays available as an ordinary detail: " .. ferryGap.expanded)
+local noteAtLanding = "I left my spare line by the landing."
+local ferryWithNote = Fixtures.FerryChapter(root, T.mock, false, noteAtLanding)
+for _, outing in ipairs({ ferry, ferryWithNote }) do
+    local count = 0
+    for _, row in ipairs(outing.detailRows) do
+        if Contains(row, "Mend the Landing") then count = count + 1 end
+    end
+    Eq(count, 1, "the routine hand-in has one journal detail row")
+end
+Check(Contains(ferryWithNote.main, noteAtLanding), "the author's own note stays visible in the main reading")
+Check(Contains(ferryWithNote.expanded, "Mend the Landing at 14:01\n\nYour note\n" .. noteAtLanding),
+    "expanded Copy keeps the note verbatim beside the hand-in: " .. ferryWithNote.expanded)
 
 T.Section("Fictional captures run through the production dated reader and Copy")
 local readings = Fixtures.Run(root, T.mock)

@@ -195,27 +195,12 @@ function Fixtures.QuestPassageOutings(root, mock, withRecipient, addonRoot)
     return result
 end
 
-function Fixtures.WestfallChain(root, mock, addonRoot, omitMine)
+local function ArchivedChapter(root, mock, addonRoot, chapterName, chapterID, steps, dates, omitted, annotate)
     local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
     local F = dofile(root .. "/tests/fixtures.lua")
     mock.Reset()
-    local first = os.time({ year = 2026, month = 11, day = 9, hour = 14 })
-    -- Keep the two sittings outside the reader's nearby-work chapter window.
-    local mine, last = first + 180, first + 4 * 86400
-    local steps = {
-        { id = 92742, t = first, title = "Testing the Wells", zone = "Westfall" },
-        { id = 92744, t = first + 90, title = "Murloc Gills", zone = "Westfall" },
-        { id = 92745, t = mine, title = "The State of the Mines", zone = "Westfall" },
-        { id = 92747, t = last, title = "Moonbrook Espionage", zone = "Westfall" },
-        { id = 92748, t = last + 300, title = "Explosive Consultation", zone = "Stormwind City" },
-        { id = 92749, t = last + 900, title = "A Dynamite Plan", zone = "Stormwind City" },
-        { id = 92750, t = last + 1200, title = "Detonation at a Distance", zone = "Stormwind City" },
-        { id = 92751, t = last + 1500, title = "Detonation at a Distance", zone = "Stormwind City" },
-        { id = 92752, t = last + 1800, title = "Explosive Consultation", zone = "Westfall" },
-        { id = 92753, t = last + 2400, title = "Destruction in Deadmines", zone = "Westfall" },
-    }
     local result, readings = Capture(mock, function()
-        mock.now = last + 86400
+        mock.now = steps[#steps].t + 86400
         mock.SetUnit("player", F.Like(F.SELF, { level = 22 }))
         local ns = mock.LoadAddon(addonRoot or root)
         mock.fire("ADDON_LOADED", ns.addonName)
@@ -228,7 +213,7 @@ function Fixtures.WestfallChain(root, mock, addonRoot, omitMine)
         local chapter = { apiVersion = 4 }
         function chapter:ChapterOf(id)
             for index, step in ipairs(steps) do
-                if step.id == id then return "Poison in the Soil", index, #steps, nil, "westfall_forever_poisoned_fields" end
+                if step.id == id then return chapterName, index, #steps, nil, chapterID end
             end
         end
         local isLoaded = C_AddOns.IsAddOnLoaded
@@ -238,20 +223,24 @@ function Fixtures.WestfallChain(root, mock, addonRoot, omitMine)
         LibStub = { GetLibrary = function(_, name) if name == "Chronicle-1.0" then return chapter end end }
         for _, step in ipairs(steps) do
             metadata[step.id] = { id = step.id, title = step.title }
-            if not (omitMine and step.id == 92745) then
+            if step.id ~= omitted then
                 done[step.id] = true
                 journal[#journal + 1] = step
             end
         end
         ChronicleDB = { version = 1, quests = metadata }
         ChronicleCharDB = { done = done, journal = {} }
-        ns.db.chronicleArchive = { [ns.ownGUID] = { version = 1, journal = journal, levelEstimates = {
-            { from = first, to = mine + 1, low = 11, high = 13 },
-            { from = last, to = steps[#steps].t + 1, low = 14, high = 18 },
-        } } }
+        ns.db.chronicleArchive = { [ns.ownGUID] = { version = 1, journal = journal, levelEstimates = dates } }
 
         local diary = ns.UI.YourDiary
         local history = assert(ns.ChronicleBridge.History(ns.ownGUID))
+        if annotate then
+            for _, fact in ipairs(history.dated) do
+                if fact.questID == annotate.quest then
+                    assert(ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = fact.id, at = fact.t }, annotate.note))
+                end
+            end
+        end
         local function Read(at)
             local main = Copy(ns, at, false)
             local expanded, page = Copy(ns, at, true)
@@ -259,9 +248,10 @@ function Fixtures.WestfallChain(root, mock, addonRoot, omitMine)
             for _, fact in ipairs(history.dated) do
                 if fact.kind == "quest" and ns.DayStart(fact.t) == day then handIns[#handIns + 1] = fact end
             end
-            local links, estimate = {}, nil
+            local links, detailRows, estimate = {}, {}, nil
             for _, item in ipairs(page.items) do
                 if item.outingLink then links[#links + 1] = { label = item.text, action = item.action } end
+                if item.expandedDetail and item.text and not item.action then detailRows[#detailRows + 1] = item.text end
                 if item.text and item.text:find("Estimated level", 1, true) then estimate = item.text end
             end
             for _, link in ipairs(links) do
@@ -278,12 +268,53 @@ function Fixtures.WestfallChain(root, mock, addonRoot, omitMine)
                 link.action = nil
             end
             return { at = at, day = day, estimate = estimate, main = main, expanded = expanded,
-                links = links, handIns = handIns }
+                links = links, handIns = handIns, detailRows = detailRows }
         end
-        return { mine = mine, outings = { Read(first), Read(last) } }
+        local outings = {}
+        for i, date in ipairs(dates) do outings[i] = Read(date.from) end
+        return { outings = outings }
     end)
     result.readings = readings
     return result
+end
+
+function Fixtures.WestfallChain(root, mock, addonRoot, omitMine)
+    local first = os.time({ year = 2026, month = 11, day = 9, hour = 14 })
+    -- Keep the two sittings outside the reader's nearby-work chapter window.
+    local mine, last = first + 180, first + 4 * 86400
+    local steps = {
+        { id = 92742, t = first, title = "Testing the Wells", zone = "Westfall" },
+        { id = 92744, t = first + 90, title = "Murloc Gills", zone = "Westfall" },
+        { id = 92745, t = mine, title = "The State of the Mines", zone = "Westfall" },
+        { id = 92747, t = last, title = "Moonbrook Espionage", zone = "Westfall" },
+        { id = 92748, t = last + 300, title = "Explosive Consultation", zone = "Stormwind City" },
+        { id = 92749, t = last + 900, title = "A Dynamite Plan", zone = "Stormwind City" },
+        { id = 92750, t = last + 1200, title = "Detonation at a Distance", zone = "Stormwind City" },
+        { id = 92751, t = last + 1500, title = "Detonation at a Distance", zone = "Stormwind City" },
+        { id = 92752, t = last + 1800, title = "Explosive Consultation", zone = "Westfall" },
+        { id = 92753, t = last + 2400, title = "Destruction in Deadmines", zone = "Westfall" },
+    }
+    local dates = {
+        { from = first, to = mine + 1, low = 11, high = 13 },
+        { from = last, to = steps[#steps].t + 1, low = 14, high = 18 },
+    }
+    local result = ArchivedChapter(root, mock, addonRoot, "Poison in the Soil", "westfall_forever_poisoned_fields",
+        steps, dates, omitMine and 92745)
+    result.mine = mine
+    return result
+end
+
+function Fixtures.FerryChapter(root, mock, omitPrevious, note)
+    local start = os.time({ year = 2026, month = 11, day = 10, hour = 14 })
+    local steps = {
+        { id = 100001, t = start, title = "Count the Ferries", zone = "The Foothills" },
+        { id = 100002, t = start + 60, title = "Mend the Landing", zone = "The Foothills" },
+        { id = 100003, t = start + 120, title = "Reopen the Crossing", zone = "The Foothills" },
+    }
+    local dates = { { from = start, to = start + 121, low = 10, high = 11 } }
+    local result = ArchivedChapter(root, mock, nil, "The Ferry Watch", "ferry-watch", steps, dates,
+        omitPrevious and steps[2].id, note and { quest = steps[2].id, note = note })
+    return result.outings[1]
 end
 
 function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)

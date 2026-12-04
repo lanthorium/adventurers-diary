@@ -896,9 +896,13 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             if encounter then Remember(encounter) end
         end
         for _, anchor in pairs(story.lineNotes or {}) do Remember(anchor) end
-        local hidden = {}
+        local hidden, recordedDetails = {}, {}
         for _, episode in ipairs(plan.hidden and plan.hidden[phase] or {}) do
             if episode.id then hidden[episode.id] = true end
+        end
+        for _, episode in ipairs(plan.options and plan.options[phase] or {}) do
+            local record = episode.detailText and Text.Narrative.Source(episode.records[1])
+            if record and not plan.claimed[record] then recordedDetails[episode.id] = episode.detailText end
         end
         local names = NamesOf(phase, story)
         local first = true
@@ -916,6 +920,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 local note = savedNotes[noteIndex]
                 noteIndex = noteIndex + 1
                 if not studyEncounters[note.ref] and not displayed[note.ref]
+                    and not (expanded and recordedDetails[note.ref])
                     and (note.card or not hidden[note.ref] and not encounterRefs[note.ref]) then
                     displayed[note.ref] = true
                     local death
@@ -1198,7 +1203,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 end
             end
         end
-        local sources, sourceKeys, sourceClaims, shown = {}, {}, {}, {}
+        local sources, sourceKeys, sourceClaims, sourceTimes, shown = {}, {}, {}, {}, {}
         local moments, deathDetails = {}, {}
         for _, death in ipairs(deaths) do
             local encounter = { ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true }
@@ -1239,11 +1244,14 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                     local detail = event.noteAnchor and deathDetails[event.noteAnchor.ref]
                     if detail and detail:find(line, 1, true) then shown[line] = true end
                 end
-                if line ~= "" and not shown[line] then
-                    shown[line] = true
+                local record = episode.sourceRecords and episode.sourceRecords[i]
+                local key = record or line
+                if line ~= "" and not shown[key] then
+                    shown[key] = true
                     local at = #sources + 1
                     sources[at], sourceKeys[at] = line, "source:" .. at
                     sourceClaims[at] = episode.sourceClaims and episode.sourceClaims[i]
+                    sourceTimes[at] = record and record.t
                 end
             end
         end
@@ -1296,13 +1304,14 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                     end
                     return
                 end
-                local words, claims = episode.title, episode.titleClaims
+                local detail = recordedDetails[episode.id]
+                local words, claims = detail or episode.title, episode.titleClaims
                 local name = record and (record.title or record.name)
                 if not claims and type(name) == "string" and words == Text.Written(name) then
                     claims = { Text.Narrative.Claim("outing.named-moment", "recorded-moment-name", encounter.at, words,
                         { { record = record, fields = { record.title and "title" or "name" } } }) }
                 end
-                moments[#moments + 1] = { encounter = encounter, words = words, claims = claims }
+                moments[#moments + 1] = { encounter = encounter, words = words, claims = claims, recordedDetail = detail ~= nil }
             end
         end
         for _, episode in ipairs(plan.options and plan.options[phase] or {}) do AddMoment(episode) end
@@ -1330,7 +1339,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 for _, cast in ipairs(Text.CombatCastDetails(phase.combatEncounters)) do
                     Write(Detail, { cast.text }, { cast.key }, true, { cast.claims })
                 end
-                Write(Detail, sources, sourceKeys, true, sourceClaims)
+                Write(Detail, sources, sourceKeys, true, sourceClaims, sourceTimes)
                 for _, link in ipairs(detailActions) do
                     Detail({ text = link.text, font = FONT.secondary,
                         height = math.max(18, Measure(FONT.secondary, link.text) + 5),
@@ -1342,6 +1351,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                         local words = item.words
                         Detail({ text = words, font = storyFont, readKey = "encounter-detail:" .. item.encounter.ref,
                             height = Measure(storyFont, words) + ENTRY.para, expandedDetail = true,
+                            readBlock = item.recordedDetail and ("encounter-detail:" .. item.encounter.ref) or nil,
                             detailAt = DetailTime(nil, item.encounter.at),
                             detailEvidence = detailEvidence(words, item.claims), encounter = item.encounter,
                             copyContext = item.encounter.death and deathAnchors[item.encounter.ref] ~= words })
