@@ -332,7 +332,7 @@ function Memories.SetEncounterNote(me, encounter, text)
     local marker = existing and existing.marker
     local record = (text or marker) and { ref = ref, id = existing and existing.id or ns.NewJourneyID(),
         at = existing and existing.at or at, mapID = existing and existing.mapID or mapID,
-        note = text, death = encounter.death == true or nil, marker = marker,
+        note = text, writtenAt = text and ns.Now(), death = encounter.death == true or nil, marker = marker,
         card = text and existing and existing.card,
         boss = existing and existing.boss or PlaceName(encounter.boss),
         x = marker and existing.x, y = marker and existing.y,

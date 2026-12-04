@@ -492,7 +492,8 @@ local function EncounterNote(add, owner, encounter, font, note)
     local memories = ns.JournalMemories
     note = note or memories.GetEncounterNote(owner, encounter.ref)
     if note and note.note then
-        local words = (note.card and L["Your card"] or L["Your note"]) .. "\n" .. note.note:gsub("|", "||")
+        local words = (note.card and L["Your card"] or L["Your note"]) .. "\n"
+            .. ns.UI.Format.DatedNote(note.note:gsub("|", "||"), note.writtenAt, note.at)
         local hand = NoteHand(words)
         local pad = note.card and NOTE_CARD_PAD or 0
         add({ text = words, note = true, noteCard = note.card, font = hand,
