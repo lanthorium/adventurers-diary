@@ -1,5 +1,5 @@
 -- Replay one addon's reader against the fictional captures and real Copy action.
--- texluajit --luaonly tests/fixtures/WriterReadings.lua [--quest-passage] [addonRoot]
+-- texluajit --luaonly tests/fixtures/WriterReadings.lua [--quest-passage|--westfall-chain] [addonRoot]
 local Fixtures = {}
 
 local function Capture(mock, run, beforeReading)
@@ -191,6 +191,97 @@ function Fixtures.QuestPassageOutings(root, mock, withRecipient, addonRoot)
     end)
     GetBuildInfo, GetQuestID = originalBuild, originalQuest
     assert(ok, result)
+    result.readings = readings
+    return result
+end
+
+function Fixtures.WestfallChain(root, mock, addonRoot, omitMine)
+    local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+    local F = dofile(root .. "/tests/fixtures.lua")
+    mock.Reset()
+    local first = os.time({ year = 2026, month = 11, day = 9, hour = 14 })
+    -- Keep the two sittings outside the reader's nearby-work chapter window.
+    local mine, last = first + 180, first + 4 * 86400
+    local steps = {
+        { id = 92742, t = first, title = "Testing the Wells", zone = "Westfall" },
+        { id = 92744, t = first + 90, title = "Murloc Gills", zone = "Westfall" },
+        { id = 92745, t = mine, title = "The State of the Mines", zone = "Westfall" },
+        { id = 92747, t = last, title = "Moonbrook Espionage", zone = "Westfall" },
+        { id = 92748, t = last + 300, title = "Explosive Consultation", zone = "Stormwind City" },
+        { id = 92749, t = last + 900, title = "A Dynamite Plan", zone = "Stormwind City" },
+        { id = 92750, t = last + 1200, title = "Detonation at a Distance", zone = "Stormwind City" },
+        { id = 92751, t = last + 1500, title = "Detonation at a Distance", zone = "Stormwind City" },
+        { id = 92752, t = last + 1800, title = "Explosive Consultation", zone = "Westfall" },
+        { id = 92753, t = last + 2400, title = "Destruction in Deadmines", zone = "Westfall" },
+    }
+    local result, readings = Capture(mock, function()
+        mock.now = last + 86400
+        mock.SetUnit("player", F.Like(F.SELF, { level = 22 }))
+        local ns = mock.LoadAddon(addonRoot or root)
+        mock.fire("ADDON_LOADED", ns.addonName)
+        ns.db.settings.keepRoute, ns.db.settings.useChronicle, ns.db.settings.introSeen = true, true, true
+        mock.fire("PLAYER_LOGIN")
+
+        -- The archive supplies the dated hand-ins and level estimates. The
+        -- Chronicle library supplies the chapter metadata even in the control.
+        local metadata, done, journal = {}, {}, {}
+        local chapter = { apiVersion = 4 }
+        function chapter:ChapterOf(id)
+            for index, step in ipairs(steps) do
+                if step.id == id then return "Poison in the Soil", index, #steps, nil, "westfall_forever_poisoned_fields" end
+            end
+        end
+        local isLoaded = C_AddOns.IsAddOnLoaded
+        C_AddOns = setmetatable({ IsAddOnLoaded = function(name)
+            return name == "ForeverChronicle" or isLoaded(name)
+        end }, { __index = C_AddOns })
+        LibStub = { GetLibrary = function(_, name) if name == "Chronicle-1.0" then return chapter end end }
+        for _, step in ipairs(steps) do
+            metadata[step.id] = { id = step.id, title = step.title }
+            if not (omitMine and step.id == 92745) then
+                done[step.id] = true
+                journal[#journal + 1] = step
+            end
+        end
+        ChronicleDB = { version = 1, quests = metadata }
+        ChronicleCharDB = { done = done, journal = {} }
+        ns.db.chronicleArchive = { [ns.ownGUID] = { version = 1, journal = journal, levelEstimates = {
+            { from = first, to = mine + 1, low = 11, high = 13 },
+            { from = last, to = steps[#steps].t + 1, low = 14, high = 18 },
+        } } }
+
+        local diary = ns.UI.YourDiary
+        local history = assert(ns.ChronicleBridge.History(ns.ownGUID))
+        local function Read(at)
+            local main = Copy(ns, at, false)
+            local expanded, page = Copy(ns, at, true)
+            local day, handIns = ns.DayStart(at), {}
+            for _, fact in ipairs(history.dated) do
+                if fact.kind == "quest" and ns.DayStart(fact.t) == day then handIns[#handIns + 1] = fact end
+            end
+            local links, estimate = {}, nil
+            for _, item in ipairs(page.items) do
+                if item.outingLink then links[#links + 1] = { label = item.text, action = item.action } end
+                if item.text and item.text:find("Estimated level", 1, true) then estimate = item.text end
+            end
+            for _, link in ipairs(links) do
+                assert(diary.OpenOutingAt(at))
+                local open = diary.OpenOutingDestination
+                diary.OpenOutingDestination = function(destination, ...)
+                    link.target = destination.at
+                    return open(destination, ...)
+                end
+                local ok, opened = pcall(link.action)
+                diary.OpenOutingDestination = open
+                assert(ok, opened)
+                link.opened = opened and page.recap.entries[page.open].day
+                link.action = nil
+            end
+            return { at = at, day = day, estimate = estimate, main = main, expanded = expanded,
+                links = links, handIns = handIns }
+        end
+        return { mine = mine, outings = { Read(first), Read(last) } }
+    end)
     result.readings = readings
     return result
 end
@@ -611,6 +702,39 @@ local here = script and script:match("^(.*[/])WriterReadings%.lua$")
 if here then
     local root = here .. "../.."
     local mock = dofile(root .. "/tests/wowmock.lua")
+    if arg[1] == "--westfall-chain" then
+        assert(not arg[3], "expected --westfall-chain [addonRoot]")
+        local result = Fixtures.WestfallChain(root, mock, arg[2])
+        io.write("# Poison in the Soil across two outings\n\n",
+            "The simulated archive records the ten hand-ins from Testing the Wells through Destruction in Deadmines.\n\n")
+        for _, mode in ipairs({ "main", "expanded" }) do
+            io.write(mode == "main" and "## Main Copy\n\n" or "## Expanded Copy\n\n",
+                "| First outing | Second outing |\n| --- | --- |\n|")
+            for _, outing in ipairs(result.outings) do
+                local copy = outing[mode]:gsub("|", "\\|"):gsub("\n", "<br>")
+                if outing.estimate then copy = "**" .. outing.estimate .. "**<br>" .. copy end
+                io.write(" ", copy, " |")
+            end
+            io.write("\n\n")
+        end
+        io.write("## Recorded hand-ins\n\n| First outing | Second outing |\n| --- | --- |\n|")
+        for _, outing in ipairs(result.outings) do
+            local steps = {}
+            for _, handIn in ipairs(outing.handIns) do
+                steps[#steps + 1] = os.date("%H:%M", handIn.t) .. " · " .. handIn.title
+            end
+            io.write(" ", table.concat(steps, "<br>"), " |")
+        end
+        io.write("\n\n")
+        io.write("## Diary links\n\n")
+        for _, outing in ipairs(result.outings) do
+            for _, link in ipairs(outing.links) do
+                local destination = link.opened and os.date("%d %B", link.opened) or "unavailable"
+                io.write("- ", os.date("%d %B", outing.day), " · **", link.label, "** → ", destination, "\n")
+            end
+        end
+        return Fixtures
+    end
     if arg[1] == "--quest-passage" then
         assert(not arg[3], "expected --quest-passage [addonRoot]")
         io.write("# The Jasperlode Mine across two outings\n\n",

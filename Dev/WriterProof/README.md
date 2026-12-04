@@ -25,6 +25,15 @@ The focused report replays a fictional character accepting **The Jasperlode Mine
 
 Change the timeline or reward-dialog input in `QuestPassageOutings` in `tests/fixtures/WriterReadings.lua` to try another case. For editable event recordings that cover other activities, use the [gameplay replay runner](../Replay/README.md). Run baseline and candidate reports in the same timezone so their date headings are comparable.
 
+## Read the complete Westfall chain
+
+~~~text
+luajit tests/fixtures/WriterReadings.lua --westfall-chain
+luajit tests/fixtures/WriterReadings.lua --westfall-chain /path/to/pinned-export
+~~~
+
+The simulated Chronicle archive supplies all ten dated hand-ins in **Poison in the Soil**, from **Testing the Wells** through **Destruction in Deadmines**. The first outing ends with **The State of the Mines**, and the second opens with **Moonbrook Espionage**. The dates are four days apart so the diary keeps two chapters. The report places main and expanded Copy side by side and lists all ten hand-ins read by the archive bridge. It also shows where the diary’s forward and back actions actually open. Its estimated levels are fixture inputs. `writer_replay` removes the mine hand-in to check that Moonbrook falls back to the ordinary hand-in and the links across the missing step disappear.
+
 ## Settle and repair published wording
 
 ~~~text

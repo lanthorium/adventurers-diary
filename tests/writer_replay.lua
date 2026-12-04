@@ -42,6 +42,37 @@ local ordinaryHandIn = withoutRecipient.outings[2].main
 Check(Contains(ordinaryHandIn, "The Jasperlode Mine") and Contains(ordinaryHandIn, "I turned it in at Goldshire.")
     and not Contains(ordinaryHandIn, "Dughan"), "the ordinary reading keeps the hand-in without naming a recipient: " .. ordinaryHandIn)
 
+T.Section("The full Westfall chain copies both outings and navigates to the matching hand-ins")
+local westfall = Fixtures.WestfallChain(root, T.mock)
+local wells, moonbrook = unpack(westfall.outings)
+Eq(wells.estimate, "Estimated level 11–13", "the first outing keeps its estimated level range")
+Eq(moonbrook.estimate, "Estimated level 14–18", "the later outing keeps its estimated level range")
+Check(Contains(wells.main, "I brought Alba Fairmoon water samples") and Contains(wells.main, "The well samples had turned up toxic metals"),
+    "the first outing tells both authored passages")
+Check(Contains(moonbrook.main, "The search for what had poisoned Westfall’s wells took me on to Moonbrook"),
+    "the second outing continues the authored account")
+Check(not Contains(wells.main, "took me on to Moonbrook") and not Contains(moonbrook.main, "I brought Alba Fairmoon water samples"),
+    "each Copy is limited to its own outing")
+Eq(#wells.handIns, 3, "the first outing supplies all three quest hand-ins to the bridge")
+Eq(wells.handIns[2].title, "Murloc Gills", "the replay keeps the intervening hand-in")
+Eq(#moonbrook.handIns, 7, "the second outing supplies the seven remaining hand-ins")
+Eq(moonbrook.handIns[7].title, "Destruction in Deadmines", "the replay reaches the last step of the chapter")
+for index, outing in ipairs(westfall.outings) do
+    CopyMatchesReading(outing.main, westfall.readings[index * 2 - 1], "main Copy follows the archived outing")
+    CopyMatchesReading(outing.expanded, westfall.readings[index * 2], "expanded Copy follows the archived outing")
+end
+local forward, back = wells.links[1] or {}, moonbrook.links[1] or {}
+Eq(forward.label, "Read the later hand-in", "the first outing offers a forward link")
+Eq(forward.target, moonbrook.at, "the forward link names the exact Moonbrook hand-in")
+Eq(forward.opened, moonbrook.day, "clicking the forward link opens the second date")
+Eq(back.label, "Read the earlier chapter", "Moonbrook offers a link back")
+Eq(back.target, westfall.mine, "the return points to the exact mine hand-in")
+Eq(back.opened, wells.day, "clicking the earlier link opens the first date")
+local skippedMine = Fixtures.WestfallChain(root, T.mock, nil, true)
+Check(Contains(skippedMine.outings[2].main, "I turned in “Moonbrook Espionage”."), "a missing step leaves the ordinary hand-in")
+Check(#skippedMine.outings[1].links == 0 and #skippedMine.outings[2].links == 0,
+    "chapter metadata alone cannot bridge the missing hand-in")
+
 T.Section("Fictional captures run through the production dated reader and Copy")
 local readings = Fixtures.Run(root, T.mock)
 Eq(#readings, 5, "the replay covers the quest trace and four Wetlands variants")
