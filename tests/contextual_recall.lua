@@ -94,3 +94,153 @@ Eq(assert(Item("Item-1-example", points)).reason, "itemNote", "prefer an authore
 Eq(Item("Item-1-missing", {}), nil, "a routine item with no evidence remains quiet")
 Eq(Recall.Person(Diary.RecallIndex(), { owner = friend, guid = friend, before = current }), nil,
     "the current diary cannot surface an alt's recalled history")
+
+T.Section("a settled return reopens the dated outing with unfinished quest work")
+local function ReturnCase(control)
+    ns.UI.CloseJournal()
+    ns.WipeData()
+    local id, title = 91514, "Mending the Ferry"
+    local previous = current + 3 * T.DAY
+    local returned = previous + T.DAY
+    mock.mapID, mock.zone, mock.subZone = map, "Wetlands", "Ferry Landing"
+    mock.position, mock.world = { x = 0.3, y = 0.4 }, { x = 1500, y = 2000 }
+    C_QuestLog.IsFailed = function() return false end
+    local function Log(have, label)
+        mock.quests = { { questID = id, title = title, objectives = {
+            { type = "item", text = label or "Dry Rope", numFulfilled = have, numRequired = 6, finished = have == 6 },
+        } } }
+    end
+    local function Tick(at, x)
+        mock.now = at
+        mock.world.x = x or 1500
+        ns._test.JourneyTick()
+    end
+    local function Update()
+        mock.fire("QUEST_LOG_UPDATE")
+        mock.RunTimers()
+    end
+    mock.now = previous
+    if control == "travel" then mock.mapID = otherMap end
+    Log(0)
+    mock.fire("PLAYER_ENTERING_WORLD", true, false)
+    for t = 0, 180, 5 do
+        if control == "travel" and t == 15 then mock.mapID = map; mock.fire("ZONE_CHANGED_NEW_AREA") end
+        Tick(previous + t)
+        if t == 10 then mock.RunTimers() end
+        if t == 30 then Log(2); Update() end
+    end
+    local old = ns.Journey.Mine().questObjectiveObservations[1]
+    Eq(old.changes[1].to, 2, "the native quest log retained the earlier increase")
+    mock.fire("PLAYER_LEAVING_WORLD")
+    ns.SaveDB()
+    ns.InitDB()
+    mock.now = returned
+    Log(4)
+    mock.fire("PLAYER_ENTERING_WORLD", false, true)
+    ns.Fire("SD_WORLD_SETTLED")
+    Check(ns.Journey.Mine().openQuests[id].id ~= old.cycle, "a reload establishes a separate active cycle")
+    for t = 0, 20, 5 do Tick(returned + t, 3000 + t * 10) end
+    ns.UI.ShowJournal(nil, "journey")
+    local function OpenReturn()
+        ns.UI.RefreshJourneyPage(false)
+        Check(Diary.OpenOutingAt(mock.now), "open the current dated outing")
+    end
+    local function Row(key)
+        for _, row in ipairs(Diary.page.items) do
+            if row.chapterKey == key then return row end
+        end
+    end
+    local function Cue()
+        local row = Row("recall-place")
+        return row and row.text:find(title, 1, true) and row
+    end
+    OpenReturn()
+    Check(not Cue(), "passing through the zone does not suggest unfinished work")
+    for t = 25, 160, 5 do Tick(returned + t) end
+    OpenReturn()
+    if control == "travel" then
+        Check(not Cue(), "readings on opposite sides of a zone change cannot credit this visit")
+        return
+    end
+    local cue = Cue()
+    Check(cue, "the real recall row names the active quest on the settled return")
+    if control then
+        if control == "hand-in" then
+            mock.mapID = otherMap
+            mock.fire("QUEST_TURNED_IN", id, 100, 0)
+            mock.mapID = map
+        elseif control == "removal" then
+            mock.fire("QUEST_REMOVED", id)
+        elseif control == "failure" then
+            C_QuestLog.IsFailed = function() return true end
+            Update()
+            C_QuestLog.IsFailed = function() return false end
+        elseif control == "absence" then
+            mock.quests = {}
+            Update()
+            Log(4)
+        end
+        Check(not cue.action(), "the old link rejects a " .. control .. " before navigation")
+        OpenReturn()
+        Check(not Cue(), "the old work stays quiet after a " .. control)
+        return
+    end
+    if cue then
+        Check(cue.text:find("2/6", 1, true) and cue.text:find("4/6", 1, true), "the row dates its two different readings")
+        local function ClickRow(key)
+            for i, row in ipairs(Diary.page.items) do
+                if row.chapterKey == key then
+                    Diary.page.entries:Reveal(i)
+                    Diary.page.entries:RowOf(i):Click()
+                    return true
+                end
+            end
+        end
+        Check(ClickRow("recall-place"), "follow the visible quest link")
+        Eq(Diary.page.recap.entries[Diary.page.open].day, ns.DayStart(previous), "the earlier dated page opens")
+        local prior
+        for _, row in ipairs(Diary.page.items) do
+            if row.text and row.text:find(title, 1, true) and row.text:find("Dry Rope", 1, true) then prior = row.text end
+        end
+        Check(prior and prior:find("2/6", 1, true) and not prior:find("4/6", 1, true),
+            "arrival shows the historical quest reading without backdating the return count")
+        Check(ClickRow("related-back"), "return with the page's Back link")
+        Check(Cue(), "Back restores the return outing")
+        Check(ClickRow("recall-place-hide"), "click the visible Hide action")
+        Check(not Cue(), "Hide removes this reminder")
+        Check(Recall.Restore(), "restore the hidden reminder")
+    end
+    Check(Memories.SetNextNote(me, previous, map, "Bring the spare line."), "write a note for the return")
+    OpenReturn()
+    Check(Row("recall-place") and Row("recall-place").text:find("your note", 1, true), "the authored note wins")
+    Memories.SetNextNote(me, previous, map, "")
+    Log(4, "Paint")
+    OpenReturn()
+    Check(not Cue(), "a different current descriptor cannot revive the reminder")
+    Log(4)
+    mock.quests[1].objectives[2] = mock.quests[1].objectives[1]
+    OpenReturn()
+    Check(not Cue(), "duplicate live descriptors cannot identify the remembered objective")
+    Log(4)
+    mock.quests[1].title = "Renamed Errand"
+    OpenReturn()
+    Check(not Row("recall-place").text:find("Renamed Errand", 1, true), "a new title cannot be put on the earlier page")
+    Log(4)
+    local getInfo = C_QuestLog.GetInfo
+    C_QuestLog.GetInfo = function() return mock.secret("restricted") end
+    OpenReturn()
+    Check(not Cue(), "an unreadable live log cannot supply the reminder")
+    C_QuestLog.GetInfo = getInfo
+    Log(6)
+    OpenReturn()
+    Check(not Cue(), "a finished objective has no unfinished reminder")
+    mock.quests = {}
+    OpenReturn()
+    Check(not Cue(), "an absent quest suppresses the reminder even before a log update")
+    Log(4)
+    mock.fire("QUEST_ACCEPTED", id)
+    OpenReturn()
+    Check(not Cue(), "a known restart disqualifies the earlier work")
+end
+ReturnCase()
+for _, control in ipairs({ "travel", "hand-in", "removal", "failure", "absence" }) do ReturnCase(control) end

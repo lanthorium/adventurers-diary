@@ -1337,10 +1337,17 @@ end
 
 -- What put an entry's places on the page (JRN-21): every moment of `e`
 -- with a spot on a zone map, each { kind, mapID, x, y, t, ... }.
-function Recap.Moments(j, e, ctx, forPlates)
+function Recap.Moments(j, e, ctx, view)
     local list = {}
+    local review = view == "review"
+    -- Plate composition can settle a memory on the nearby road. A review
+    -- labels an individual observation and needs its own recorded position.
+    local function Observed(_, mapID, x, y)
+        if mapID and x and y and ns.ZoneOf(mapID) == mapID then return mapID, x, y end
+    end
+    local position = review and Observed or Own
     local function Add(m, map, x, y)
-        if not (map and x) then return end
+        if not m or (not review and not (map and x and y)) then return end
         m.mapID, m.x, m.y = map, x, y
         list[#list + 1] = m
     end
@@ -1354,7 +1361,8 @@ function Recap.Moments(j, e, ctx, forPlates)
                 local near = ns.Sessions.NearStretches(session, p, ctx.interactions and ctx.interactions[guid])
                 local present, seconds = Presence(p, session, near, s2, e.from, e.to)
                 if near and present then
-                    local map, x, y, at = Recap.SettleNear(j, near, a, math.max(a, b))
+                    local map, x, y, at
+                    if not review then map, x, y, at = Recap.SettleNear(j, near, a, math.max(a, b)) end
                     Add({ kind = "session", guid = guid, t = at or present, session = session,
                         seconds = seconds }, map, x, y)
                 end
@@ -1362,26 +1370,29 @@ function Recap.Moments(j, e, ctx, forPlates)
         end
     end
     for _, mark in ipairs(e.fights or {}) do
-        local map, x, y = Own(j, mark.mapID, mark.x, mark.y, mark.t)
+        local map, x, y = position(j, mark.mapID, mark.x, mark.y, mark.t)
         Add({ kind = "fight", guid = mark.guid, outcome = mark.outcome, t = mark.t, mark = mark }, map, x, y)
     end
     for _, note in ipairs(e.notes or {}) do
-        local map, x, y = Own(j, note.mapID, note.x, note.y, note.time)
+        local map, x, y = position(j, note.mapID, note.x, note.y, note.time)
         for guid in pairs(note.about or {}) do
             Add({ kind = "note", guid = guid, t = note.time, note = note }, map, x, y)
         end
     end
     for _, f in ipairs(e.hindsight or {}) do
-        Add({ kind = "first", guid = f.guid, t = f.t, metLevel = f.metLevel, first = f }, f.mapID, f.x, f.y)
+        Add({ kind = "first", guid = f.guid, t = f.t, metLevel = f.metLevel, first = f },
+            not review and f.mapID or nil, not review and f.x or nil, not review and f.y or nil)
     end
-    if e.reached and e.reached.mapID then
-        Add({ kind = "level", level = e.level, t = e.reached.at }, e.reached.mapID, e.reached.x, e.reached.y)
+    if e.reached and (review or e.reached.mapID) then
+        Add({ kind = "level", level = e.level, t = e.reached.at, reached = e.reached }, e.reached.mapID, e.reached.x, e.reached.y)
     end
     -- Where the level ended, the next one reached: a plate shows both ends.
-    if e.out and e.out.mapID then
-        Add({ kind = "level", level = e.out.level, t = e.out.at, out = true }, e.out.mapID, e.out.x, e.out.y)
+    if e.out and (review or e.out.mapID) then
+        Add({ kind = "level", level = e.out.level, t = e.out.at, out = true, reached = e.out }, e.out.mapID, e.out.x, e.out.y)
     end
-    for _, seg in ipairs(e.deaths or {}) do
+    -- The segment death count supplies neither the exact position nor the
+    -- time of a death. Individually recorded deaths come through the registry.
+    for _, seg in ipairs(not review and e.deaths or {}) do
         local map, x, y = Journey.PointIn(seg, (seg.from + seg.to) / 2)
         Add({ kind = "death", t = seg.from, seg = seg }, map, x, y)
     end
@@ -1390,12 +1401,12 @@ function Recap.Moments(j, e, ctx, forPlates)
         if not spec.readingOnly then
             for _, rec in ipairs(e[spec.entry] or {}) do
                 local contextOnly = spec.contextOnly and spec.contextOnly(rec)
-                if not (forPlates and contextOnly) then
+                if not (view == true and contextOnly) then
                     local m, map, x, y
                     if spec.moment then
-                        m, map, x, y = spec.moment(j, rec, Own)
+                        m, map, x, y = spec.moment(j, rec, position)
                     else
-                        map, x, y = Own(j, rec.mapID, rec.x, rec.y, rec.t)
+                        map, x, y = position(j, rec.mapID, rec.x, rec.y, rec.t)
                         m = { kind = spec.kind, t = rec.t, [spec.field] = rec }
                     end
                     if m then

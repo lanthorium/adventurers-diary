@@ -265,10 +265,16 @@ Press("PAD1")
 Eq(mock.macros[3] and mock.macros[3].body, "/sd mark", "A did not make Mark this moment's macro")
 Eq(mock.cursor and mock.cursor[1], "macro", "the mark action bar macro was not picked up")
 Press("PADDDOWN")
-Eq(At().frame, BOOKS.dialogue, "Save dialogue is reachable after Mark this moment")
+Eq(At().frame, BOOKS.photo, "the photo shortcut follows the ordinary mark")
 mock.cursor = nil
 Press("PAD1")
-Eq(mock.macros[4] and mock.macros[4].body, "/sd dialogue", "A picks up the shortcut for the open conversation")
+Eq(mock.macros[4] and mock.macros[4].body, "/sd mark photo", "A creates the photo shortcut")
+Eq(mock.cursor and mock.cursor[2], 4, "the photo shortcut is ready for the controller action bar")
+Press("PADDDOWN")
+Eq(At().frame, BOOKS.dialogue, "Save dialogue is reachable after the photo shortcut")
+mock.cursor = nil
+Press("PAD1")
+Eq(mock.macros[5] and mock.macros[5].body, "/sd dialogue", "A picks up the shortcut for the open conversation")
 Eq(mock.cursor and mock.cursor[1], "macro", "the dialogue shortcut is picked up for the controller action bar")
 
 Section("the controller can read the last wrapped command")

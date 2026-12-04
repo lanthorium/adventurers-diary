@@ -85,3 +85,81 @@ Eq(Victory(late), nil, "turning recording back on does not backfill the last enc
 ns.history.instances[firstVictory.visitID] = nil
 ns.Touch()
 Eq(ns.KitKeepsakes.Source(ns.ownGUID, { guid = spare }, mock.now), nil, "an erased visit does not leave a dangling source")
+
+Section("the first confirmed dungeon finale keeps the equipment observed at victory")
+local Kits, me = ns.KitKeepsakes, ns.ownGUID
+local function Enter(id, name, kind)
+    mock.instanceID, mock.instanceName, mock.instanceType = id, name, kind or "party"
+    mock.fire("ZONE_CHANGED_NEW_AREA")
+    return ns.Instances.Current()
+end
+local function Defeat(id, name)
+    Start(id, name)
+    Finish(id, name, 1)
+end
+local mainHand = 88001
+_G.GetInventoryItemID = function(_, slot) return slot == 16 and mainHand or nil end
+worn[16] = "Item-1-0-88001"
+local manual = Kits.Capture(me)
+Kits.SetNote(me, manual.id, "Packed for the road.")
+ns.SetSetting("memorableEntries", false)
+local mine = Enter(36, "Deadmines")
+Finish(2747, "Edwin VanCleef", 1) -- no observed start
+Defeat(2746, "Mr. Smite")
+Eq(#Kits.List(me), 1, "an inferred start or intermediate victory cannot keep a kit")
+ns.Memorable.Started({ ownerGUID = me })
+Defeat(2747, "Edwin VanCleef")
+Check(ns.Memorable.PacingDelay(me) > 0, "the notice pacing interval is still active at victory")
+Eq(#Kits.List(me), 2, "the finale saves a separate kit with notices turned off")
+local kit, pull = Kits.List(me)[1], mine.pulls[#mine.pulls]
+Eq(kit.at, pull.confirmedAt, "the snapshot is dated to the confirmed result")
+Eq(kit.day, Kits.Day(pull.confirmedAt), "the calendar shows the victory date")
+Eq(kit.victory.visitID, mine.id, "the kit links the exact visit")
+Eq(kit.victory.recordID, pull.memorableID, "the kit links the exact pull independently of list order")
+Eq(kit.slots[16].id, mainHand, "an uncached worn item retains its known identity")
+Eq(kit.slots[16].state, "partial", "the victory does not invent missing item details")
+mainHand, worn[16] = 88002, "Item-1-0-88002"
+mock.fire("PLAYER_EQUIPMENT_CHANGED", 16, true)
+mock.fire("BOSS_KILL", 2747, "Edwin VanCleef")
+mock.fire("ITEM_DATA_LOAD_RESULT", 88001, true)
+Eq(#Kits.List(me), 2, "paired result after an equipment swap cannot take another reading")
+Eq(kit.slots[16].id, 88001, "the winning kit never takes the later weapon")
+Eq(kit.slots[16].state, "partial", "later data cannot complete an earlier observation")
+Eq(Kits.Get(me, manual.id).note, "Packed for the road.", "the manual snapshot keeps its note")
+
+Section("repeats and wholly unavailable victories never sample later equipment")
+local keep = Enter(33, "Shadowfang Keep")
+local exists = itemAPI.DoesItemExist
+local guid = itemAPI.GetItemGUID
+itemAPI.DoesItemExist = function() return mock.secret(true) end
+itemAPI.GetItemGUID = function() return mock.secret("Item-1-0-88002") end
+mainHand = nil
+Defeat(2755, "Archmage Arugal")
+Check(keep.pulls[#keep.pulls].startObserved, "the unavailable kit had a confirmed victory")
+Eq(#Kits.List(me), 2, "a wholly unavailable loadout creates no kit")
+mainHand, itemAPI.DoesItemExist, itemAPI.GetItemGUID = 88002, exists, guid
+Enter(36, "Deadmines")
+Defeat(2747, "Edwin VanCleef")
+Eq(#Kits.List(me), 2, "a repeat in a new visit leaves the winning kit alone")
+Enter(33, "Shadowfang Keep")
+Defeat(2755, "Archmage Arugal")
+Eq(#Kits.List(me), 2, "a later readable visit cannot fill the missed first kit")
+Enter(249, "Onyxia's Lair", "raid")
+Defeat(1084, "Onyxia")
+Eq(#Kits.List(me), 2, "the dungeon kit pilot excludes raid finales")
+
+Section("distinct wings retain separate firsts, even when a player removes a kit")
+Enter(189, "Scarlet Monastery")
+Defeat(447, "Arcanist Doan")
+Defeat(448, "Herod")
+Eq(#Kits.List(me), 4, "two different wing finales each keep their own kit")
+local armory = Kits.List(me)[1]
+Check(Kits.Remove(me, armory.id), "remove the selected wing kit")
+Defeat(448, "Herod")
+Eq(#Kits.List(me), 3, "a repeat cannot recreate a deleted kit")
+Enter(34, "The Stockade")
+ns.SetSetting("keepRoute", false)
+Defeat(2760, "Bazil Thredd")
+ns.SetSetting("keepRoute", true)
+Defeat(2760, "Bazil Thredd")
+Eq(#Kits.List(me), 3, "enabling route recording does not backfill an opted-out victory")

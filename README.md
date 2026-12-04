@@ -22,7 +22,7 @@ retail addon API.
 
 Download the latest [release](https://github.com/lanthorium/adventurers-diary/releases) and put both `AdventurersDiary` and `AdventurersDiary_Archive` in your game's `Interface/AddOns` folder.
 Keep these folder names so WoW can load your existing diary and archive data.
-The archive loads when older history is requested. Include its account and per-character SavedVariables with your diary backups.
+The archive loads when older history is requested. On Windows, you can back up both addons, verify a generation, and preview exactly which files a restore will replace. [Back up and restore your diary](Tools/Diary-Backup.md).
 
 ### Upgrade from the old addon folders
 

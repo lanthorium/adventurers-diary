@@ -172,6 +172,30 @@ local function Timed(at, label)
     return Fmt(L["%1$s, %2$s"], Time(at), label)
 end
 
+local function OpenReview(outing, step)
+    if not (page.book == ns.db and page.owner == ns.ownGUID and page.generation == ns.wipeGeneration) then return end
+    local ref = Days.OutingRef(outing)
+    local at = step.t
+    J.TurnTo("journey")
+    local destination = Diary.OutingDestination(at)
+    if destination and (ref and destination.outingRef == ref or not ref and destination.start == outing.from)
+        and Diary.OpenOutingDestination(destination, true) and Diary.ToggleRouteMap() then
+        local route = Diary.page.routeMap
+        local own = route.day and route.day.outings[Diary.page.piece]
+        local steps = Route.ReviewSteps(route.visits, route.index, not route.chapterOnly and own or nil)
+        for _, observed in ipairs(steps) do
+            if observed.key == step.key then
+                route.reviewFromChapter = true
+                Diary.SelectRouteStep(observed)
+                return
+            end
+        end
+        Diary.ToggleRouteMap()
+    end
+    J.TurnTo("map")
+    ns.Print(L["This diary entry is no longer available."])
+end
+
 local function Rows(target)
     local rows, reveal = {}, nil
     page.momentRows = {}
@@ -188,12 +212,25 @@ local function Rows(target)
         if target then reveal = #rows end
         return item
     end
+    local mapped = {}
     for i, visit in ipairs(page.visits) do
+        mapped[visit.outing] = true
         local current = i == page.visitIndex
         local number = #page.visits > 1 and i
         Add(visit.key, Timed(visit.from, Route.VisitLabel(visit, number)), nil, current, visit == target,
             function() SelectVisit(i) end, L["Show this visit"])
         if current then
+            local chosen
+            for _, step in ipairs(Route.ReviewSteps(page.visits, i)) do
+                if step.visitIndex == i then
+                    chosen = chosen or step
+                    if page.moment and step.moment == page.moment then chosen = step; break end
+                end
+            end
+            if chosen then
+                Add(visit.key .. ":review", L["Review outing"], 16, false, false,
+                    function() OpenReview(visit.outing, chosen) end, L["Review outing"])
+            end
             for k, moment in ipairs(visit.moments) do
                 local title = Route.MomentTitle(moment, page)
                 if title and title ~= "" then
@@ -201,6 +238,16 @@ local function Rows(target)
                     page.momentRows[moment] = Add(key, Timed(moment.t, title), 16, moment == page.moment,
                         moment == target, function() SelectVisit(i, moment) end, L["Show on the map"])
                 end
+            end
+        end
+    end
+    local day = page.dates[page.dateIndex]
+    for i, outing in ipairs(day and day.outings or {}) do
+        if not mapped[outing] then
+            local first = Route.ReviewSteps(page.visits, 1, outing)[1]
+            if first then
+                Add("review:" .. i, Timed(first.t, L["Review outing"]), nil, false, false,
+                    function() OpenReview(outing, first) end, L["Review outing"])
             end
         end
     end

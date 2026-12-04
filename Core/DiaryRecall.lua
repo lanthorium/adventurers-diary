@@ -102,12 +102,13 @@ function Recall.Place(index, context)
         best = { kind = "place", key = mapKey .. reason .. ":" .. memoryDay,
             day = memoryDay, reason = reason, rank = 3, scope = "zone", mapID = mapID }
     end
-    local function Keep(entry, outing, observed, reason, rank, scope, attachment)
+    local function Keep(entry, outing, observed, reason, rank, scope, attachment, work)
         local ref = Days.OutingRef(outing)
         if not ref or ref == currentRef or ref == context.excludeRef or entry.day >= day then return end
         local key = mapKey .. ref .. ":" .. entry.day .. ":" .. (attachment or reason)
+        if work then key = key .. ":" .. work.source .. ":" .. work.index end
         best = Better(best, { kind = "place", key = key, day = entry.day, at = observed, ref = ref,
-            reason = reason, rank = rank, scope = scope, mapID = mapID,
+            reason = reason, rank = rank, scope = scope, mapID = mapID, work = work,
             subZone = scope == "landmark" and context.subZone or nil, attachment = attachment })
     end
 
@@ -126,6 +127,7 @@ function Recall.Place(index, context)
         end
     end
 
+    local workAt = context.visit and journey and Recall.ReadPlaceWork and Recall.ReadPlaceWork(journey)
     local dates = index.maps[mapID] or {}
     for i = #dates, math.max(1, #dates - LIMIT + 1), -1 do
         local entry = dates[i]
@@ -143,6 +145,15 @@ function Recall.Place(index, context)
                             local attachment = Memories.OutingRowRef(attached.ref, attached.id)
                             Keep(entry, outing, landmark or seen, reason, landmark and 4 or 3,
                                 landmark and "landmark" or "zone", attachment)
+                        end
+                    end
+                    if workAt then
+                        local work = workAt(mapID, slice.from, slice.to)
+                        if work then
+                            local prior, piece = Days.OutingAt(index, work.at)
+                            if prior == entry and prior.outings[piece] == outing then
+                                Keep(entry, outing, work.at, "unfinishedQuest", 5, "zone", nil, work)
+                            end
                         end
                     end
                     local settled = Days.SettledPlaceAt(slice, mapID)
