@@ -65,6 +65,8 @@ Use the [Adventurer’s Diary illustration skill](.agents/skills/adventurers-dia
 
 ## Fix generated diary writing in the addon
 
+**Every piece of feedback on a generated entry is feedback on the writing system.** Treat the entry as a reproduction case. Ask what shared rule would produce the intended result for this entry and every other entry with comparable evidence across the diary. Never tune an individual entry, hard-code a preferred story, or add a special case to match a reviewed example.
+
 Use the [Adventurer’s Diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md) when changing what the diary captures, selects, says or shows in the reading flow. It defines what belongs in a scene, how neighbouring entries read together and what to send for editorial review.
 
 Write all generated diary prose in first person. The player character is the
@@ -80,26 +82,28 @@ write "we both" only when the diary has evidence for both people's actions.
 
 Keep the names of other addons out of generated diary prose, titles, Details, and copied diary text in every locale. Describe the in-world event or evidence in the diary’s voice. Tell each auction sale in one concise sentence.
 
-When a generated entry reads badly, treat it as a defect in the writer.
 **Never hand-edit generated entries, exports, published text, or replay
 output to fix their writing.** A suggested rewrite can illustrate the
-intended result. The production addon must generate the accepted result
-from recorded evidence. Keep player-authored notes verbatim.
+intended result. The production addon must generate it from recorded
+evidence. Keep player-authored notes verbatim.
 
 1. Reproduce the problem through the normal diary writer using synthetic
    records or a private read-only replay. Identify which stage needs a
    change: evidence capture, fact eligibility, scene selection, ordering
    and grouping, or localized realization.
-2. Fix that stage in the addon with a rule that applies to other outings
-   with comparable evidence. Never key a wording fix to a character,
-   date, or example outing. Keep routine details in the existing details
-   path when they do not carry the scene. Keep item and enemy references
-   tied to the records that support them.
-3. Verify the generated result by replaying the original case and a
-   contrasting case. Use the journal or its native Copy path to check
-   composition changes. Keep real player records and private outputs
-   out of Git. Existing published text changes only through the addon's
-   authorized rewrite or factual repair paths.
+2. Fix that stage with a shared rule driven by the kind of event and the
+   evidence available. Never select a narrative fix by entry, character,
+   date, quest ID, or example wording. Use factual metadata to supply
+   supported names and relationships through the same shared rules.
+   Keep item and enemy references tied to the records that support them.
+   Keep routine details in Details when they do not carry the scene.
+3. Replay the original case, another entry where the same rule should
+   apply, and a contrasting case where the evidence calls for different
+   treatment. Use the journal or its native Copy path to check composition
+   changes. Broaden the sample across entry types when the changed rule
+   spans them. Keep real player records and private outputs out of Git.
+   Existing published text changes only through the addon's authorized
+   rewrite or factual repair paths.
 
 The completed dungeon generator is one example. `UI/Journey/Text/DungeonStory.lua`
 checks recorded evidence and builds an ordered outline of sentence roles

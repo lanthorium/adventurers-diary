@@ -1,9 +1,11 @@
 ---
 name: adventurers-diary-writing
-description: Write, review or improve the generated Adventurer’s Diary in WoW Forever. Use for story capture, selection, wording, layout or reading order that changes how a player reads an outing, chapter or whole diary, and for editorial audits of generated entries.
+description: Improve or review the shared Adventurer’s Diary writing system in WoW Forever. Use for feedback on any generated entry, changes to story capture, selection, wording, layout or reading order, and editorial audits of generated entries.
 ---
 
 # Adventurer’s Diary writing
+
+**Improve the writing system for the whole diary.** When the user points to one story, ask what shared rule would make the generator tell that story and all comparable stories better in the way the user wants. Treat the story as a reproduction case. Use sample prose to show the intended effect. Never tune an individual entry, hard-code its story, or hand-edit generated output.
 
 Write a personal diary an adventurer in Azeroth could have kept. Months later, the player should recognise what happened, who mattered and how one experience led into another where the record connects them. The book’s warmth comes from particular people, places and deeds. Its voice is quiet, observant and plain.
 
@@ -18,8 +20,8 @@ Use the current repo’s [copywriter skill](../../../.claude/skills/copywriter/S
 
 ## Improve the generator and verify the reading
 
-- Reproduce weak prose through the normal reader or native Copy using synthetic inputs or private read-only replay. Identify whether the cause is capture, fact eligibility, selection, ordering and grouping, reference or wording. Fix the shared rule that applies to comparable outings. The generator runs deterministically inside the addon using Lua, the WoW API and its own data. Keep any AI assistance in development and review. Reusable, version-appropriate metadata can supply names and context within the recorded scope. Avoid per-example exceptions and hand-edited output. Use the existing authorised rewrite or factual repair path for published text.
-- Compare the before and after readings on the same evidence, then try a contrasting case, such as a quiet outing, a busy mixed outing, a company change or missing evidence. Read the main narrative as a continuous account, then check the expanded copy or Details for lookup and attribution. Follow the project’s offline test and independent copy review rules. Give the reviewer the evidence, the whole passage and its neighbours, including any later continuation.
+- Reproduce weak prose through the normal reader or native Copy using synthetic inputs or private read-only replay. Identify whether the cause is capture, fact eligibility, selection, ordering and grouping, reference or wording. Define the shared rule in terms of event types and available evidence. Never key a narrative fix to an entry, character, date, quest ID or sample wording. Reusable, version-appropriate metadata can supply names and context within the recorded scope. The generator runs deterministically inside the addon using Lua, the WoW API and its own data. Keep any AI assistance in development and review. Use the existing authorised rewrite or factual repair path for published text.
+- Compare the before and after readings on the original evidence. Run a second case where the same rule should help and a contrasting case where it should give a different result. Sample across entry types when a rule spans them. Read the main narrative as a continuous account, then check the expanded copy or Details for lookup and attribution. Follow the project’s offline test and independent copy review rules. Give the reviewer the evidence, the whole passage and its neighbours, including any later continuation.
 - For an audit, provide the original generated passage in context, the specific problem and its consequence for the reader, an evidence-bounded example rewrite, and the general change that would produce it. Distinguish an unsupported claim from a true but misplaced fact. Report what was actually inspected or replayed and any native-client or corpus gap. Capture new user corrections or demonstrated patterns here when they change a reusable editorial decision.
 
 Read [Reviewing the whole diary](references/reviewing-the-whole-diary.md) for example edits, a repeatable sequence review and the distilled research trail.
