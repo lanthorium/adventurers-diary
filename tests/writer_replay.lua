@@ -190,6 +190,74 @@ end)
 Check(Contains(simultaneous.main, "I reached level 11 at The Crossroads. I turned in “Surveying the Ridge”."),
     "same-second events share the stop in reading order without stating that one caused the other")
 
+T.Section("A hand-in keeps its rewards before a later milestone")
+do
+    Check(not Contains(readings[1].expanded, "My reward was"), "the zero-copper hand-in has no reward sentence")
+    local function RewardReading(variant)
+        return Fixtures.Quest(root, T.mock, function(ns)
+            local j = ns.Journey.Mine()
+            local handIn = j.questEpisodes[#j.questEpisodes]
+            local level = j.levels[11]
+            handIn.moneyReward = 12345
+            if variant == "item" then
+                ns.Quests.RecordItemReward(j, { questID = handIn.questID, link = "|Hitem:91986|h[Watchkeeper Boots]|h" },
+                    handIn.t, handIn.t)
+            elseif variant == "tie" then
+                level.at = handIn.t
+            elseif variant == "note" then
+                ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "quest:" .. handIn.questID .. ":" .. handIn.cycle,
+                    at = handIn.t }, "I counted the coins twice.")
+            elseif variant == "pair" then
+                local npc = { id = 91900, name = "Sella Marsh" }
+                handIn.handInNpcID, handIn.handInNpcName = npc.id, npc.name
+                ns.Quests.TurnIn(j, 90101, handIn.t + 5, "The Watch Reports", 50, 75, npc)
+            end
+            ns.Journey.Revise(j, "questEpisodes", handIn)
+            if variant == "repair" then
+                T.mock.now = T.mock.now + ns.Sittings.GAP + 120
+                ns.UI.YourDiary.BookText.Settle(T.mock.now)
+                local found
+                for _, edition in pairs(ns.PublishedBook.Editions(ns.ownGUID)) do
+                    for _, part in ipairs(edition.parts) do
+                        for _, block in ipairs(part.blocks) do
+                            if Contains(block.text, "1g 23s 45c") then
+                                found = block.claimsComplete and Contains(block.text, "level 11")
+                            end
+                        end
+                    end
+                end
+                Check(found, "the settled stop keeps the payment and level as evidenced claims")
+                handIn.moneyReward = 0
+                ns.Journey.Revise(j, "questEpisodes", handIn)
+            end
+            ns.UI.RefreshJourneyPage(false)
+        end)
+    end
+    for _, variant in ipairs({ "paid", "item", "tie", "note", "pair", "repair" }) do
+        local result = RewardReading(variant)
+        for i, mode in ipairs({ "main", "expanded" }) do
+            local text = result[mode]
+            CopyMatchesReading(text, result.readings[i], mode .. " paid reading")
+            local cash = "My reward was 1g 23s 45c."
+            local sequence = {
+                paid = { "I turned in “Surveying the Ridge”", cash, "I reached level 11" },
+                item = { "I turned in “Surveying the Ridge”", "My reward was 1g 23s 45c and Watchkeeper Boots.", "I reached level 11" },
+                tie = { "I reached level 11", "I turned in “Surveying the Ridge”", cash },
+                note = { "I turned in “Surveying the Ridge”", cash, "I counted the coins twice.", "I reached level 11" },
+                pair = { "The Watch Reports” to Sella Marsh", "For “Surveying the Ridge”, I received 1g 23s 45c.",
+                    "For “The Watch Reports”, I received 75c.", "I reached level 11" },
+                repair = { "I turned in “Surveying the Ridge”", "I reached level 11" },
+            }
+            local pos = 0
+            for _, words in ipairs(sequence[variant]) do
+                pos = text:find(words, pos + 1, true)
+                Check(pos, variant .. " expected " .. words .. " in order: " .. text)
+                if not pos then break end
+            end
+            if variant == "repair" then Check(not Contains(text, "1g 23s 45c"), "the obsolete payment was removed") end
+        end
+    end
+end
 T.Section("A named recipient stays in the scene")
 local named, handIns = Fixtures.QuestStopScenes(root, T.mock)
 for _, result in ipairs({ named, handIns }) do
