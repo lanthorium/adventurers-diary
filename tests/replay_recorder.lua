@@ -467,16 +467,16 @@ T.Section("lost timers, clock readings and probe bounds")
 slash = LoadCollector()
 slash("start")
 slash("probes start quest")
-local after = C_Timer.After
-C_Timer.After = function(delay, fn)
+local timers = C_Timer
+C_Timer = setmetatable({ After = function(delay, fn)
     if delay == 0.5 then error("timer unready") end
-    after(delay, fn)
-end
+    timers.After(delay, fn)
+end }, { __index = timers })
 Fire(1000, "QUEST_ACCEPTED", 90100)
+C_Timer = timers
 local noTimer = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
 Eq(noTimer.probes[1].attempts[1].followup.phase, "timer-failed", "record a scheduling failure explicitly")
 Eq(noTimer.probes[1].attempts[1].followup.index, "-", "failed scheduling does not imply a read ran")
-C_Timer.After = after
 slash("probes sample")
 local clock = GetTime
 GetTime = function() return mock.secret(1001.8) end
@@ -581,7 +581,7 @@ Check(not byteLimited.complete and byteLimited.duration < byteLimited.ending.at,
     "only gameplay rows accepted before the byte cap are replayed")
 
 slash = LoadCollector()
-C_Timer.NewTicker = function() error("private sampler failure") end
+C_Timer = setmetatable({ NewTicker = function() error("private sampler failure") end }, { __index = C_Timer })
 slash("start")
 local noSampler = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
 Eq(noSampler.ending.reason, "sampler-failed", "a failed sampler closes the recording explicitly")
