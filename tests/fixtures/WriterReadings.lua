@@ -22,7 +22,8 @@ local function Capture(mock, run, beforeReading)
                 item.action = function()
                     local reading = { rows = {} }
                     for _, row in ipairs(page.items) do
-                        if row.text and (row.note or row.readBlock and not row.action or row.publishedHeading) then
+                        local deathDetail = row.expandedDetail and row.encounter and row.encounter.death and not row.action
+                        if row.text and (row.note or row.readBlock and not row.action or row.publishedHeading or deathDetail) then
                             if row.expandedDetail and not reading.detailsStart then
                                 reading.detailsStart = #reading.rows + 1
                             end
@@ -262,6 +263,7 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
         local j = ns.Journey.Begin(ns.ownGUID, start, 12, 1412)
         local where = { mapID = 1412, subZone = "Red Rocks" }
         local separated = variant == "separate"
+        local correctTrade = activity == "wearTrade" and (variant == "correctedReceipt" or variant == "correctedQuantity" or variant == "correctedWear")
         local function Stop(from, to)
             return { kind = "stop", from = start + from, to = start + to, seconds = to - from,
                 mapID = where.mapID, subZone = where.subZone, x = 0.5, y = 0.5, r = 20,
@@ -354,12 +356,15 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                 local trader = "Player-4707-00000708"
                 local item, guid = "|Hitem:2501|h[Given Blade]|h", "Item-1-0-83"
                 ns.Characters.Observe(trader, { first = "Mira", surname = "Reed", fullName = true })
+                if correctTrade then ns.Diary.Add(trader, { quiet = true }) end
                 local receivedAt = start + 20 - (variant == "earlier" and ns.DAY or 0)
                 ns.Interactions.Add(trader, "trade", { time = receivedAt, where = where,
                     context = { tradeId = 83, given = {}, moneyGiven = variant == "exchange" and 125 or nil,
-                        received = { { name = "Given Blade", link = item, count = 1, slot = 1, itemGUID = guid } } } })
+                        received = { { name = "Given Blade", link = item, count = 1, slot = 1,
+                            itemGUID = variant == "contradiction" and "Item-1-0-84" or guid } } } })
                 ns.Journey.Append(j, "upgrades", { t = start + 80, level = 12, quality = 2, key = ns.Upgrades.Key(item),
-                    link = item, itemGUID = guid, from = "trade", guid = trader, tradeId = 83 }, where)
+                    link = item, itemGUID = variant ~= "unidentifiedWear" and guid or nil,
+                    from = "trade", guid = trader, tradeId = 83 }, where)
             elseif activity == "trade" then
                 local trader = "Player-4707-00000708"
                 local anonymous = variant == "anonymous"
@@ -418,6 +423,35 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
             ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "scene-fixture-note", at = start + 63 }, "I stopped to fix my boot.")
         elseif variant == "interleaved" then
             j.levels[13] = { at = start + 60 }
+        elseif correctTrade then
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            local editions = assert(ns.PublishedBook.Editions(ns.ownGUID))
+            local certified
+            for _, edition in pairs(editions) do
+                for _, part in ipairs(edition.parts) do
+                    for _, block in ipairs(part.blocks) do
+                        if block.text:find("I put on Given Blade.", 1, true) then
+                            local wear, receipt = unpack(block.claims or {})
+                            certified = block.claimsComplete and wear and wear.predicate == "item.worn" and receipt
+                                and receipt.predicate == "item.received" and wear.last < receipt.first
+                        end
+                    end
+                end
+            end
+            assert(certified, "published wear and receipt must bind independently")
+            local before = Copy(ns, start, false)
+            assert(before:find("I’d received it from Mira Reed.", 1, true))
+            local receipt = ns.Interactions.For("Player-4707-00000708")[1]
+            if variant == "correctedWear" then
+                j.upgrades[1].itemGUID = nil
+                ns.Journey.Touch()
+            elseif variant == "correctedQuantity" then
+                receipt.context.received[2] = { link = receipt.context.received[1].link, slot = 2, count = 1 }
+            else
+                receipt.context.received[1].itemGUID = "Item-1-0-84"
+            end
+            ns.Touch()
         elseif variant == "settled" then
             mock.now = mock.now + ns.Sittings.GAP + 120
             ns.UI.YourDiary.BookText.Settle(mock.now)

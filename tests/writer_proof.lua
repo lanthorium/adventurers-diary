@@ -1,4 +1,27 @@
 local T = ...
+T.Section("a note on a marked moment keeps its identifying row")
+do
+    local wetlands = dofile("tests/fixtures/WetlandsCopy.lua")
+    local capture = wetlands.Capture(T.mock, ".", ".", "inCombat")
+    local ns, at = capture.ns, capture.start
+    T.mock.now = at + 60
+    ns.JournalMemories.MarkMoment()
+    T.mock.now = at + 120
+    ns.JournalMemories.MarkMoment()
+    local marks = ns.JournalMemories.EncounterNotes(ns.ownGUID, at, at + 240)
+    local note = "I kept the seal. | Still whole."
+    T.Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, marks[2], note), "annotate only the second mark")
+    for _, letter in ipairs({ false, true }) do
+        local text, _, box = wetlands.Copy(ns, at, false, letter)
+        T.Check(text:find("Marked at 14:02, Wetlands", 1, true) and text:find(note, 1, true),
+            "Copy and letter identify the annotated mark: " .. text)
+        T.Check(not text:find("Marked at 14:01", 1, true) and not text:find("Edit note", 1, true),
+            "bare marks and actions stay in the reader")
+        note = note .. " Again."
+        T.Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, marks[2], note), "edit the exported note")
+        T.Eq(box.text, "", "editing the note clears its open export")
+    end
+end
 local Check, Eq = T.Check, T.Eq
 
 T.Section("The production writer seals and repairs a reading from the same recorded outing")

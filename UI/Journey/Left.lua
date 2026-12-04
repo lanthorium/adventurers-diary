@@ -488,16 +488,18 @@ local function NoteHand(text)
     return Style.FontForText(font, text)
 end
 
-local function EncounterNote(add, owner, encounter, font, note)
+local function EncounterNote(add, owner, encounter, font, note, study, studyLabel)
     local memories = ns.JournalMemories
     note = note or memories.GetEncounterNote(owner, encounter.ref)
     if note and note.note then
-        local words = (note.card and L["Your card"] or L["Your note"]) .. "\n" .. note.note:gsub("|", "||")
+        local words = (note.card and L["Your card"] or L["Your note"]) .. "\n"
+            .. ns.UI.Format.DatedNote(note.note:gsub("|", "||"), note.writtenAt, note.at)
         local hand = NoteHand(words)
         local pad = note.card and NOTE_CARD_PAD or 0
         add({ text = words, note = true, noteCard = note.card, font = hand,
             height = Measure(hand, words, STORY_WIDTH - NOTE_INSET - 2 * pad) + ENTRY.storyGap + 2 * pad,
-            readKey = "encounter-note:" .. encounter.ref, encounter = encounter })
+            readKey = "encounter-note:" .. encounter.ref, encounter = encounter,
+            studyContext = study, studyLabel = studyLabel })
     end
     if owner == ns.ownGUID and not ns.dbReadOnly then
         local label = note and note.note and L["Edit note"] or L["Add note"]
@@ -908,7 +910,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             first, hasPassage = false, true
             add(item)
         end
-        local noteIndex = 1
+        local noteIndex, deathAnchors = 1, {}
         local function WriteNotesThrough(at)
             while savedNotes[noteIndex] and savedNotes[noteIndex].at <= at do
                 local note = savedNotes[noteIndex]
@@ -935,7 +937,9 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                         anchor = anchor .. "\n" .. Fmt(L["Recently spotted %s"], Text.Written(note.subject))
                     end
                     AddPassage({ text = anchor, font = storyFont, height = Measure(storyFont, anchor) + ENTRY.para,
+                        copyContext = note.note and true, copySource = death and ns.History.Ref(death, "deathHistory"),
                         readKey = "encounter:" .. note.ref, readAt = note.at, readPassage = phaseRef, encounter = note })
+                    if expanded and death and note.note then deathAnchors[note.ref] = anchor end
                     EncounterNote(AddPassage, owner, note, FONT.secondary, note)
                 end
             end
@@ -990,7 +994,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                     local note = notes.GetEncounterNote(owner, encounter.ref)
                     if note then
                         displayed[encounter.ref] = true
-                        EncounterNote(AddPassage, owner, encounter, FONT.secondary, note)
+                        EncounterNote(AddPassage, owner, encounter, FONT.secondary, note, study, caption == visit and visit or name)
                     else
                         OfferNote(encounter, name)
                     end
@@ -1177,6 +1181,17 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             end
         end
         local sources, sourceKeys, sourceClaims, shown = {}, {}, {}, {}
+        local moments, deathDetails = {}, {}
+        for _, death in ipairs(deaths) do
+            local encounter = { ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true }
+            Remember(encounter)
+            local words, claims
+            if expanded then
+                words, claims = DeathWords(death, true)
+                deathDetails[encounter.ref] = words
+            end
+            moments[#moments + 1] = { encounter = encounter, words = words, claims = claims }
+        end
         for _, line in ipairs(story.lines) do shown[line] = true end
         for _, line in ipairs(story.details) do shown[line] = true end
         for _, episode in ipairs(#candidates > 0 and candidates or { story }) do
@@ -1201,22 +1216,17 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 end
             end
             for i, line in ipairs(episode.sources or {}) do
+                -- The timestamped death row already gives this fight's fatal spell.
+                for _, event in ipairs(episode.events or {}) do
+                    local detail = event.noteAnchor and deathDetails[event.noteAnchor.ref]
+                    if detail and detail:find(line, 1, true) then shown[line] = true end
+                end
                 if line ~= "" and not shown[line] then
                     shown[line] = true
                     local at = #sources + 1
                     sources[at], sourceKeys[at] = line, "source:" .. at
                     sourceClaims[at] = episode.sourceClaims and episode.sourceClaims[i]
                 end
-            end
-        end
-        local moments = {}
-        for _, death in ipairs(deaths) do
-            local encounter = Remember({ ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true })
-            if expanded and encounter then
-                local words, claims = DeathWords(death, true)
-                moments[#moments + 1] = { encounter = encounter, words = words, claims = claims }
-            elseif encounter then
-                moments[#moments + 1] = { encounter = encounter }
             end
         end
         for _, spec in ipairs({ { "combatEncounters", "fight:", "combat-evidence" },
@@ -1315,8 +1325,9 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                         Detail({ text = words, font = storyFont, readKey = "encounter-detail:" .. item.encounter.ref,
                             height = Measure(storyFont, words) + ENTRY.para, expandedDetail = true,
                             detailAt = DetailTime(nil, item.encounter.at),
-                            detailEvidence = detailEvidence(words, item.claims), encounter = item.encounter })
-                        if not displayed[item.encounter.ref] then
+                            detailEvidence = detailEvidence(words, item.claims), encounter = item.encounter,
+                            copyContext = item.encounter.death and deathAnchors[item.encounter.ref] ~= words })
+                        if not (displayed[item.encounter.ref] or datedNotes[item.encounter.ref]) then
                             local row = rows[#rows]
                             local function AddNote(note)
                                 note.expandedDetail = true

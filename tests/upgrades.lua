@@ -493,6 +493,8 @@ Eq(row and row.time, worn, "the row is at the first put-on")
 Eq(row and row.context and row.context.link, CAPE, "the row's item")
 Check(type(ns.Rows.Get("gift_worn").text(row)) == "string", "the row has no words")
 
+Eq(origin.context.received[1].itemGUID, nil, "the native incoming trade slot has no physical identity")
+Eq(up.itemGUID, capeGUID, "capture followed the unique bag arrival through verified wear")
 local story = Upgrades.TradeStory(j, up)
 Eq(story.trade, origin, "an upgrade must open the actual trade that supplied it")
 Eq(story.receivedLevel, 18, "receipt and first wear happened at different levels")
@@ -533,6 +535,17 @@ Eq(story.replacement, replacement, "confirmed upgrade did not finish the cape's 
 Eq(story.replacement.level, 29, "the replacement level was lost")
 Eq(Upgrades.TradeStory(j, replacement).gift, up, "replacement cannot read the old item backwards")
 Eq(Upgrades.TradeStory(j, replacement, true).trade, origin, "old item's card leads to a different trade")
+
+-- With no incoming slot GUID, one receipt cannot identify two different equipped copies.
+local contested = { from = "trade", tradeId = up.tradeId, guid = up.guid, link = CAPE,
+    itemGUID = "Item-1-contested", t = up.t + 1 }
+j.upgrades[#j.upgrades + 1] = contested
+Eq(Upgrades.TradeStory(j, up).trade, nil, "two different wear records compete for the same unidentified receipt")
+origin.context.received[1].itemGUID = up.itemGUID
+Eq(Upgrades.TradeStory(j, up).trade, origin, "the incoming GUID resolves the competition")
+Eq(Upgrades.TradeStory(j, contested).trade, nil, "the other copy cannot inherit that receipt")
+origin.context.received[1].itemGUID = nil
+table.remove(j.upgrades)
 
 -- The previous schema has only the bag timestamp, item and giver.
 local legacy = { from = "trade", guid = GIVER.guid, link = CAPE, found = up.found, t = up.t }
@@ -584,6 +597,20 @@ Eq(Upgrades.Candidate(j, "6105:0"), doubled, "ambiguous receipt deleted the ordi
 Put(8, nil)
 Put(9, nil)
 Bags()
+
+-- The trade slot and bag are unreadable. The equipped GUID has its own older enchant.
+local knownGUID = "Item-1-prior-enchant"
+J.Append(j, "workmanship", { kind = "enchant", t = mock.now - 100, itemGUID = knownGUID, link = DOUBLED })
+CompleteTrade()
+Put(8, DOUBLED, 2)
+Bags()
+Put(8, nil)
+Wear(9, DOUBLED, 2, knownGUID)
+Bags()
+Pass(WORN + 5)
+local known = Upgrades.List(j)[#Upgrades.List(j)]
+Eq(known.itemGUID, knownGUID, "the older enchant identifies the equipped item")
+Eq(Upgrades.TradeStory(j, known).trade, nil, "equipment-only identity cannot corroborate an unreadable arrival")
 
 --------------------------------------------------------------------------
 Section("measured against the last thing of its own kind")

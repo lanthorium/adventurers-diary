@@ -41,6 +41,8 @@ addNote.action()
 mock.popups[#mock.popups].EditBox:SetText("I should have taken the other road.")
 Check(mock.AnswerPopup("accept"), "save through the note action")
 Eq(Memories.GetEncounterNote(me, encounter.ref).note, "I should have taken the other road.", "save once by encounter reference")
+Eq(Memories.GetEncounterNote(me, encounter.ref).writtenAt, mock.now, "the text save has its own time")
+mock.now = mock.now + 1
 local function Authored(item) return item.readKey == "encounter-note:" .. encounter.ref end
 local authored = Find(Authored)
 Check(authored, "the note gives the death a spot on the reading page")
@@ -60,6 +62,7 @@ end
 local promote = Find(function(item) return item.chapterKey == "encounter-note-card:" .. encounter.ref end)
 Check(promote and promote.action, "an authored note offers to keep it as a card")
 promote.action()
+Eq(Memories.GetEncounterNote(me, encounter.ref).writtenAt, mock.now - 1, "keeping a card preserves the writing date")
 local card = Find(Authored)
 Check(card and card.noteCard, "the note becomes a card in the same chapter")
 Check(card.text:find("I should have taken the other road.", 1, true), "the card keeps the author's words")
@@ -74,9 +77,22 @@ end
 Diary.OutingCopyItem(page, page.recap.entries[page.open]).action()
 Check(mock.popups[#mock.popups].EditBox:GetText():find("Your card\nI should have taken the other road.", 1, true),
     "Copy includes the card's exact authored words")
+ns.SaveDB()
 ns.InitDB()
 ns.UI.RefreshJourneyPage(false)
 Check(Find(Authored).noteCard, "the card presentation survives reopening the diary")
+Eq(Memories.GetEncounterNote(me, encounter.ref).writtenAt, mock.now - 1, "the saved annotation restores its text date")
+do
+    local savedNote = AdventurersDiaryCharDB.data.graph.annotations.journalEncounterNotes[me][encounter.ref]
+    savedNote.writtenAt = nil -- A card saved before text-save dates existed.
+    local earlier = mock.now
+    mock.now = earlier + ns.DAY
+    ns.InitDB()
+    ns.UI.RefreshJourneyPage(false)
+    Check(Diary.OpenOutingAt(encounter.at), "reopen the legacy card on a later date")
+    Eq(Find(Authored).text, "Your card\nI should have taken the other road.", "the legacy card claims no writing date")
+    mock.now = earlier
+end
 local demote = Find(function(item) return item.chapterKey == "encounter-note-card:" .. encounter.ref end)
 demote.action()
 Check(Find(Authored) and not Find(Authored).noteCard, "the card returns to a note without deleting it")
@@ -159,8 +175,24 @@ if levelAction then
     Eq(mock.popups[#mock.popups].EditBox:GetText(), "The later encounter.", "the level editor opens the same note")
     mock.popups[#mock.popups].EditBox:SetText("Edited from the level.")
     Check(mock.AnswerPopup("accept"), "save from the level reader")
+    local dated = "Edited from the level.\nNote dated " .. ns.UI.Format.DayMonth(mock.now, mock.now)
+    Eq(Find(function(item) return item.readKey == "encounter-note:" .. laterRef end).text,
+        "Your note\n" .. dated, "Level dates the later edit outside the player's words")
     Eq(Diary.OpenPieceOf(page.recap.entries[page.open]).from, sittingAt, "saving keeps the earlier sitting selected")
     Check(NoteAction(laterRef), "the refreshed sitting still offers the same note")
+    local saved = Memories.GetEncounterNote(me, laterRef)
+    mock.now = mock.now + 60
+    NoteAction(laterRef).action()
+    Check(mock.AnswerPopup("accept"), "accept the same words through the editor")
+    Eq(Memories.GetEncounterNote(me, laterRef), saved, "saving identical text leaves the same record")
+    Eq(saved.writtenAt, mock.now - 60, "the later edit keeps its original save time")
+    local function Toggle()
+        Find(function(item) return item.chapterKey == "encounter-note-card:" .. laterRef end).action()
+    end
+    Toggle()
+    Eq(Find(function(item) return item.readKey == "encounter-note:" .. laterRef end).text,
+        "Your card\n" .. dated, "the card shows the same dated words")
+    Toggle()
 end
 Diary.RememberReadingEncounter(laterAction.encounter)
 Check(page.dayHistory:IsShown(), "earlier entries is available while reading by level")
@@ -285,6 +317,8 @@ mock.popups[#mock.popups].EditBox:SetText("We turned back at the bridge.")
 Check(mock.AnswerPopup("accept"), "the marked moment accepts a note later")
 local saved = Memories.GetEncounterNote(me, mark.ref)
 Check(saved and saved.marker and saved.note == "We turned back at the bridge.", "the note stays on the original marker")
+Eq(saved.id, mark.id, "annotation keeps the marker's stable source")
+Eq(saved.writtenAt, mock.now, "annotation records when the marker's text was saved")
 Check(saved.photoMark, "captioning preserves the photo mark")
 Check(Copy():find("We turned back at the bridge.", 1, true), "Copy includes the marker's authored note")
 
@@ -293,6 +327,11 @@ AdventurersDiary_MarkMoment()
 local nextMark = Memories.EncounterNotes(me, mock.now, mock.now + 1)[1]
 Check(nextMark and nextMark.ref ~= mark.ref, "the key binding creates another independently editable marker")
 Check(Memories.GetEncounterNote(me, mark.ref) == saved, "another mark does not replace the earlier note")
+Check(Memories.SetEncounterNote(me, saved, ""), "clear the annotation without deleting the marker")
+local blank = Memories.GetEncounterNote(me, mark.ref)
+Check(blank and blank.id == mark.id and blank.at == mark.at and blank.photoMark and not blank.writtenAt and not blank.note,
+    "clearing the words leaves the original undated photo mark")
+Check(Memories.SetEncounterNote(me, blank, saved.note), "annotate the same marker again before removing it")
 ns.SetSetting("keepRoute", false)
 mock.now = mock.now + 8
 local lastSitting = route.sittings[#route.sittings]
@@ -396,6 +435,7 @@ end)
 Check(originalRow and originalRow.publishedBlock.claimsComplete,
     "the sealed paragraph contains both actions with exact source ranges")
 local originalWords = originalRow.publishedBlock.text
+mock.now = ns.DayStart(mock.now) + 86400 + 45
 Check(Memories.SetEncounterNote(me, noteTarget, noteText), "add my note after publication")
 ns.UI.RefreshJourneyPage(false)
 beforeNote, noteRow, afterNote = nil, nil, nil
@@ -407,6 +447,8 @@ end
 Check(beforeNote and noteRow and afterNote and beforeNote < noteRow and noteRow < afterNote,
     "the note appears after its own sentence in the sealed reading")
 Eq(originalRow.publishedBlock.text, originalWords, "displaying a new note preserves the stored paragraph")
+local datedNote = noteText .. "\nNote dated " .. ns.UI.Format.DayMonth(mock.now, mock.now)
+Eq(page.items[noteRow].text, "Your note\n" .. datedNote, "Date dates the annotation beside the settled event")
 local aidRef, objectiveRef = ns.History.RefFor(me, aid), ns.History.RefFor(me, objective)
 local aidSupport, outcomeSupport = page.items[beforeNote].publishedBlock.support, page.items[afterNote].publishedBlock.support
 Check(aidSupport[aidRef] and not aidSupport[objectiveRef] and outcomeSupport[objectiveRef] and not outcomeSupport[aidRef],
@@ -419,6 +461,7 @@ StaticPopup_Show = function(...)
 end
 Diary.OutingCopyItem(page, page.recap.entries[page.open]).action()
 local copied = mock.popups[#mock.popups].EditBox.text
+Check(copied:find(datedNote, 1, true), "Copy keeps the later date outside the literal note")
 StaticPopup_Show = popup
 local aidAt = copied:find("Mira healed me in the fight.", 1, true)
 local savedAt = copied:find(noteText, 1, true)

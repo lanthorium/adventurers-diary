@@ -160,11 +160,16 @@ Check(History.OpenSubject(place) and Choose("copy"), "open place Copy with the c
 local noteCopy = mock.popups[#mock.popups].EditBox
 Check(noteCopy.text:find(note, 1, true), "the native Copy field includes the live note")
 local newNote = "My updated memory."
+local previousNow = mock.now
+mock.now = mock.now + ns.DAY
 Check(ns.JournalMemories.SetEncounterNote(owner, occurrence, newNote), "edit the actual encounter note")
 Eq(noteCopy.text, "", "editing clears the already open Copy")
 Check(Choose("copy"), "open a fresh Copy after editing")
 local newCopy = mock.popups[#mock.popups].EditBox
 Check(newCopy.text:find(newNote, 1, true) and not newCopy.text:find(note, 1, true), "fresh Copy uses the edited note only")
+Check(newCopy.text:find(newNote .. "\nNote dated " .. ns.UI.Format.DayMonth(mock.now, mock.now), 1, true),
+    "place history dates the later edit beside the player's words")
+mock.now = previousNow
 Check(ns.JournalMemories.SetEncounterNote(owner, occurrence, ""), "delete the actual encounter note")
 Eq(newCopy.text, "", "deletion clears the already open Copy")
 Check(Choose("copy"), "open a fresh Copy after deleting")

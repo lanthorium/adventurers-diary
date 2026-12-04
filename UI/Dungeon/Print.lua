@@ -1296,7 +1296,7 @@ function DungeonPage.Ink(plan, P, stock)
         if P.Pin then pin, note = P.Pin(plan.visit, mark.boss, name, plan.bossTimes[mark.name]) end
         if pin then lines[#lines + 1] = note and ns.L["Edit pinned note"] or ns.L["Pin to this boss"] end
         if note and note.note then
-            lines[#lines + 1] = note.note:gsub("|", "||")
+            lines[#lines + 1] = ns.UI.Format.DatedNote(note.note:gsub("|", "||"), note.writtenAt, note.at)
             local x, y = mark.x + MEDAL.kill / 2, mark.y - MEDAL.kill / 2
             if not P.Icon(pools.glyph, "note", x, y, 12) then
                 P.Lozenge(pools.glyph, x, y, 6, Style.RUBRIC, 1)

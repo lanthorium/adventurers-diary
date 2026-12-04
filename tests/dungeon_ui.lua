@@ -1533,9 +1533,12 @@ boss:Click("LeftButton")
 local pinNote = mock.popups[#mock.popups]
 Check(pinNote and pinNote.which == "ADVENTURERS_DIARY_JOURNEY_NOTE", "the boss action opens the diary note editor")
 pinNote.EditBox:SetText("The group waited here before we went on.")
+mock.now = mock.now + 86400
 Check(mock.AnswerPopup("accept"), "save the authored note")
 local pinned = Pin("Edit pinned note")
 Check(pinned and pinned.tip[1][1] == bossName, "the authored note stays on the same boss")
+Check(Pin("The group waited here before we went on.\nNote dated " .. ns.UI.Format.DayMonth(mock.now, mock.now)),
+    "the boss pin distinguishes a later note from the day of the run")
 Page.Close(true)
 Check(ns.UI.OpenVisit(RFK.id, "journey"), "reopen the same run")
 pinned = Pin("Edit pinned note")
