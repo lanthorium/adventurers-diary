@@ -9,4 +9,10 @@ The normal Diary reader uses two original warm-ink place studies, stored as tran
 
 Both originals were made individually with the built-in ImageGen tool from the brief above. The transparent masters are in the local archive at `Dev/ArtSources/illustrations/place-studies/`. The build cropped the empty margins, converted the paper values to transparent brown ink, reduced the drawing to a 460 × 112 box, then centred it on a 512 × 128 transparent canvas. No source pixels were copied into the shipped files.
 
+## Contextual place studies
+
+An outing without a landmark drawing or dated return can show one small ink stamp from the Date archive. A settled stop or an atlas observation can select the stamp for a supported shared-map destination. A recorded landing or road endpoint can support the regional stamp. The caption identifies the geography as a place study, and the stamp sits with the relevant passage. The [archive artwork register](ArtSources.md) covers the original masters and export process.
+
+## Dungeons
+
 Dungeon floor artwork continues to use the addon's pinned Dungeon Crawler Forever data and art. The base print is a reference chart. Its overlaid marks use the recorded visit and supported encounter sites. The dated sequence works without a floor texture or a verified entrance position.

@@ -153,11 +153,18 @@ end
 
 function Style.ChapterPlaceArtwork(mapID, place, capital)
     local places = Style.JOURNAL_ART.chapterPlaces
-    local art = Style.NamedChapterPlace(mapID, place, capital)
-        or places[capital] or places[mapID] or places[ns.ZoneOf(mapID)]
+    local named = Style.NamedChapterPlace(mapID, place, capital)
+    local area = places[capital] and capital or places[mapID] and mapID or ns.ZoneOf(mapID)
+    local art = named or places[area]
     if art then
-        return art, chapterArt .. "Stamps\\" .. art:sub(#chapterArt + 1)
+        return art, chapterArt .. "Stamps\\" .. art:sub(#chapterArt + 1), named and place or area
     end
+end
+
+function Style.ChapterStudyArtwork(mapID, place)
+    local _, stamp, subject = Style.ChapterPlaceArtwork(mapID, place)
+    local name = type(subject) == "number" and ns.MapName(subject) or subject
+    if stamp and type(name) == "string" and name ~= "" then return stamp, name end
 end
 
 --------------------------------------------------------------------------
