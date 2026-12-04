@@ -1333,7 +1333,15 @@ mock.explored[1412] = {
         isShownByMouseOver = true },
 }
 Open(10)
-local row = RowFor(function(item) return item.zone and item.entry == 1 end)
+local function ZoneRow(item) return item.zone and item.entry == 1 end
+local row = RowFor(ZoneRow)
+if not row then
+    for i, item in ipairs(page.items) do
+        if ZoneRow(item) then page.entries:SetOffset(i - 1); break end
+    end
+    row = RowFor(ZoneRow)
+end
+Check(row, "the zone ledger is reachable below the illustrated reading")
 row:Click()
 Eq(page.mode, "full", "clicking a zone row did not show its full page")
 plate = page.plates[1]
@@ -2725,7 +2733,7 @@ do
     local Plate = ns.UI.JourneyPlate
     local kinds = {}
     local expected = "find upgrade finale skill close killedBy witnessed met luck fortune duel tame piece "
-        .. "gathering campfire workmanship travel travelcombat fightcontext travelnote worldMoment"
+        .. "gathering campfire workmanship road-end landmark-study travel travelcombat fightcontext travelnote worldMoment"
     for _, spec in ipairs(Plate.MARK_ORDER) do kinds[#kinds + 1] = spec.kind end
     Eq(table.concat(kinds, " "), expected, "the registered marks' draw order")
     Check(Plate.MARKS.fortune.order < Plate.ROAD_DEATHS and Plate.ROAD_DEATHS < Plate.MARKS.campfire.order,
@@ -3406,7 +3414,7 @@ do
     while above and above > 0 and (page.items[above].run or page.items[above].bg) do above = above - 1 end
     Eq(above and page.items[above].sitting, holder, "a run's line is not under its sitting")
     for _, item in ipairs(runs) do
-        Check(ns.JourneyRecap.RunWorthy(item.run), "a run with no boss killed has a line")
+        Check(ns.JourneyRecap.HasRunPage(item.run), "each run row opens a retained visit")
     end
     row = Shows(page.items[line])
     Check(row and row.door[1]:IsShown() and row.zone:GetText() == (visit.name or "An instance"),
@@ -3415,16 +3423,20 @@ do
     Eq(page.mode .. ":" .. tostring(page.runVisit), "run:" .. visit.id, "a run's line does not open its page")
     Eq(page.piece, holder, "a run's page is not in its sitting")
 
-    -- Its boss kills taken away: no line, no page; its ledger row opens
-    -- the dungeon's map instead.
+    -- Taking away the outcome leaves the retained visit readable on its
+    -- own page, without adding an outcome to the chapter's story.
     local kills, inferred = visit.bossesKilled, visit.inferred
     visit.bossesKilled, visit.inferred = {}, nil
     ns.Journey.Touch()
     ns.UI.RefreshJourneyPage(false)
     YD.OpenLevel(#page.recap.entries)
-    for _, item in ipairs(Lines("run")) do Check(item.run.id ~= visit.id, "a run with no boss killed has a line") end
+    local entryOnly
+    for _, item in ipairs(Lines("run")) do
+        if item.run.id == visit.id then entryOnly = item; break end
+    end
+    Check(entryOnly, "a retained run still has a line without an outcome")
     for _, p in ipairs(page.recap.entries[#page.recap.entries].pieces) do
-        for _, v in ipairs(p.runs) do Check(v.id ~= visit.id, "a run with no boss killed is a sitting's page") end
+        for _, v in ipairs(p.runs) do Check(v.id ~= visit.id, "the run without an outcome stays out of the story selection") end
     end
     local ledger
     for _, item in ipairs(page.items) do
@@ -3436,11 +3448,10 @@ do
     if ledger then
         row = Shows(ledger)
         row:Click()
-        Eq(page.mode .. ":" .. tostring(page.fullMap), "full:" .. tostring(ledger.mapID),
-            "a run with no boss killed: its ledger row does not open the dungeon's map")
+        Eq(page.mode .. ":" .. tostring(page.runVisit), "run:" .. visit.id,
+            "the ledger row opens the retained visit without an outcome")
     end
-    YD.OpenRun(visit.id)
-    Check(page.mode ~= "run", "OpenRun opened a run with no boss killed")
+    Check(YD.OpenRun(visit.id), "the retained visit can be opened by its run identity")
     visit.bossesKilled, visit.inferred = kills, inferred
     ns.Journey.Touch()
     ns.UI.RefreshJourneyPage(false)

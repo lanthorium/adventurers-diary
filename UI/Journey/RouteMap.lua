@@ -852,19 +852,17 @@ function RouteMap.DayVisits(journey, day, ctx)
 end
 
 Plate.RegisterMark("road-end", {
-    order = 71, radius = 4, halo = 10, hover = 12,
+    order = 71.1, cap = 12, count = "roadEndpoints", radius = 4, halo = 10, hover = 12,
     tip = function(moment, now) return L["Recorded road point"], { Text.When(moment.t, nil, now) } end,
     draw = function(kit, x, y)
-        kit.Cartouche(x, y, 10)
         kit.Dot(kit.ink, x, y, 5, kit.INK_STRONG, 1)
     end,
 })
 
 Plate.RegisterMark("landmark-study", {
-    order = 72, radius = 5, halo = 12, hover = 14,
+    order = 71.2, cap = 16, count = "landmarkStudies", radius = 5, halo = 12, hover = 14,
     tip = function(moment, now) return Text.Written(moment.seg.subZone), { Text.When(moment.t, nil, now) } end,
     draw = function(kit, x, y)
-        kit.Cartouche(x, y, 12)
         kit.Dot(kit.ink, x, y, 8, kit.INK_STRONG, 1)
         kit.Dot(kit.inner, x, y, 4, kit.P, 1)
     end,
