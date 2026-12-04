@@ -230,7 +230,7 @@ function Pages.Open(me, id, restore)
         if kit.note then
             rows[#rows + 1] = { key = "note", section = L["Note for this kit"], words = kit.note, readOnly = true, authored = true }
         end
-        for _, slot in ipairs(ns.Upgrades.SLOTS) do
+        for _, slot in ipairs(Kits.Slots()) do
             local item, slotID = kit.slots[slot], slot
             local row = { key = "slot:" .. slot, section = SLOT[slot], words = ItemName(item), readOnly = true }
             if item and (item.state == "readable" or item.state == "partial") then

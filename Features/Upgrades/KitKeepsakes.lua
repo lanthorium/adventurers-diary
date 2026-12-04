@@ -13,6 +13,10 @@ function Kit.Day(at)
     return (time or os.time)({ year = clock.year, month = clock.month, day = clock.day, hour = 0 })
 end
 
+function Kit.Slots()
+    return ns.Upgrades.SLOTS
+end
+
 local function Read(method, ...)
     if not method then return end
     local ok, value = pcall(method, ...)
@@ -167,10 +171,10 @@ function Kit.Capture(owner, association)
     if not (owner and owner == ns.ownGUID and ns.history and Player(owner)) or ns.dbReadOnly then return end
     local book, generation, zoneLoad, at = ns.db, ns.wipeGeneration, world, ns.Now()
     local observed, requests = {}, {}
-    for _, slot in ipairs(ns.Upgrades.SLOTS) do
+    for _, slot in ipairs(Kit.Slots()) do
         observed[slot] = loading and { state = "unknown" } or Worn(slot)
     end
-    for _, slot in ipairs(ns.Upgrades.SLOTS) do
+    for _, slot in ipairs(Kit.Slots()) do
         local item = observed[slot]
         if item.state == "partial" then
             local items = C_Item or {}
@@ -237,7 +241,7 @@ function Kit.Compare(owner, firstID, secondID)
     local first, second = Kit.Get(owner, firstID), Kit.Get(owner, secondID)
     if not (first and second and first ~= second) then return end
     local result = {}
-    for _, slot in ipairs(ns.Upgrades.SLOTS) do
+    for _, slot in ipairs(Kit.Slots()) do
         local a = first.slots[slot] or { state = "unknown" }
         local b = second.slots[slot] or { state = "unknown" }
         result[#result + 1] = { slot = slot, before = a, after = b, status = Difference(a, b) }
