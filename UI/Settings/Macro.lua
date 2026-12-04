@@ -32,11 +32,14 @@ local MACROS = {
         art = "note", label = L["Remember this"] },
     mark = { name = "Mark This Moment", body = "/sd mark", icon = "INV_Misc_Note_01",
         art = "note", label = L["Mark this moment"] },
+    photo = { name = "Diary photo", body = "/sd mark photo", icon = "INV_Misc_Note_01",
+        art = "note", label = L["Mark and take a screenshot"],
+        collision = L["That macro name is already in use. Type %s in chat to use the shortcut."] },
     dialogue = { name = "Save dialogue", body = "/sd dialogue", icon = "INV_Misc_Note_01",
         art = "note", label = L["Save dialogue"],
         collision = L["That macro name is already in use. Type %s in chat to use the shortcut."] },
 }
-local MACRO_ORDER = { "journal", "remember", "mark", "dialogue" }
+local MACRO_ORDER = { "journal", "remember", "mark", "photo", "dialogue" }
 -- How many account macros there is room for, when the client does not say
 -- (MAX_ACCOUNT_MACROS lives with Blizzard's macro window, which loads on
 -- demand).
