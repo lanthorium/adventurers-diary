@@ -118,6 +118,11 @@ local function AreaName(areaID)
     return Named(C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(areaID))
 end
 
+function ns.IsStormwindHarbor(name)
+    return type(name) == "string" and name ~= "" and (name == "Stormwind Harbor"
+        or name == "Stormwind Harbour" or name == AreaName(17203))
+end
+
 local function DalaranName()
     local name = AreaName(279)
     -- Older area tables used this ID for the crater.

@@ -17,4 +17,6 @@ See [book and weather rebuilds](DiaryWeather.md) and [faction-board rebuilds](Bo
 
 Use the [illustration style guide](IllustrationStyle.md) for diary drawings and illustrations.
 
+Run `python Dev/bake_location_art.py` with Pillow and NumPy to rebuild the Date archive’s location art from the selected E01–E65 PNG masters in `illustrations/primary-location-studies-2026-12-03/masters/` under the local art archive. The baker writes 32-bit TGAs to `Art/Journal/Chapters/` and its `Stamps/` directory. Only the ink is in the texture. The Date archive supplies the paper. Each header uses the centre 512 × 170 strip and each stamp is cropped to the location’s main form.
+
 Local builds can load prepared Cartography textures from `Art/Cartography/`. Public packages use client terrain and the available style fallbacks.

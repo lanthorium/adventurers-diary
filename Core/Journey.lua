@@ -410,7 +410,7 @@ local function CloseStop(j, o)
     seg.sdx, seg.sdy, seg.rho = Journey.Shape(c)
     seg.seconds = StopSeconds(c)
     seg.act = c.act
-    seg.subZone = c.subZone
+    seg.subZone = c.subZone or c.cityPrecinct
     Push(j, seg)
     -- Keep a stop's index for merging on a return (JRN-3). A city with a
     -- shared map ends at its own boundary, even with another stop nearby.
@@ -675,6 +675,7 @@ function Journey.Step(j, o, s, sample)
 
     -- Cities take no breadcrumbs: the time there is one stop.
     if sample.city then
+        local harbor = sample.mapID == 1453 and ns.IsStormwindHarbor(sample.subZone)
         if not (c and c.city) then
             if c and c.stop then CloseStop(j, o) end
             if o.road then
@@ -685,8 +686,12 @@ function Journey.Step(j, o, s, sample)
             c = NewCluster(o, s)
             c.city, c.act, o.loose = true, o.loose, nil
             c.subZone = sample.cityName
+            -- A stop confined to the harbour can use its own illustration.
+            -- A mixed or unnamed city stop continues to represent the city.
+            c.cityPrecinct = harbor and sample.subZone or nil
             Weigh(c, s, 1)
         else
+            if not harbor then c.cityPrecinct = nil end
             Weigh(c, s, w)
         end
         return
@@ -1564,7 +1569,7 @@ local function Provisional(j)
         seg.diaryRecordID = c.diaryRecordID
         seg.x = Round(c.w > 0 and c.zx / c.w or c.first.x)
         seg.y = Round(c.w > 0 and c.zy / c.w or c.first.y)
-        seg.r, seg.seconds, seg.act, seg.subZone, seg.open = Spread(c), StopSeconds(c), c.act, c.subZone, true
+        seg.r, seg.seconds, seg.act, seg.subZone, seg.open = Spread(c), StopSeconds(c), c.act, c.subZone or c.cityPrecinct, true
         seg.sdx, seg.sdy, seg.rho = Journey.Shape(c)
         list[#list + 1] = seg
     end

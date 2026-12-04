@@ -3,7 +3,7 @@
 local _, ns = ...
 local Diary, Format = ns.UI.YourDiary, ns.UI.Format
 local Days, Memories = ns.JourneyDays, ns.JournalMemories
-local Text = ns.UI.JourneyText
+local Text, Style = ns.UI.JourneyText, ns.Style
 local ArchiveData = {}
 Diary.ArchiveData = ArchiveData
 
@@ -37,13 +37,30 @@ local function InstancePlaces(index, owner, now)
     return visits
 end
 
+-- A chapter can use the zone as its displayed focus while retaining a
+-- more precise visit. One unambiguous named scene can illustrate that day.
+local function ObservedScene(dated, mapID)
+    local visit = dated.observed[mapID]
+    local name, art
+    for subZone in pairs(visit and visit.subZones or {}) do
+        local candidate = Style.NamedChapterPlace(mapID, subZone)
+        if candidate then
+            if art and art ~= candidate then return end
+            name, art = name or subZone, candidate
+        end
+    end
+    return name
+end
+
 local function MainPlace(index, entry, instances, mark, mapName)
     for i = #entry.outings, 1, -1 do
         local outing = entry.outings[i]
         local mapID = outing.focusZone
-        if mapID and Days.PlaceAt(Days.ChapterDate(entry, outing), mapID) then
-            local name = Nonempty(outing.focusName) or mapName(mapID)
-            if name then return name, mapID end
+        local dated = mapID and Days.ChapterDate(entry, outing)
+        if dated and Days.PlaceAt(dated, mapID) then
+            local zone = mapName(mapID)
+            local name = Nonempty(outing.focusName) or zone
+            if name then return name, mapID, name == zone and ObservedScene(dated, mapID) or nil end
         elseif instances and instances.names[outing.focusName] then
             return outing.focusName
         end
@@ -90,7 +107,7 @@ function ArchiveData.Build(index, owner, now, previous)
         local day = entry.day
         local clock = date("*t", day)
         local instances = visits[day]
-        local place, mapID = MainPlace(index, entry, instances, markedPlaces[day], MapName)
+        local place, mapID, scene = MainPlace(index, entry, instances, markedPlaces[day], MapName)
         local memoryPlaces
         if savedDays[day] then
             memoryPlaces = Memories.Places(owner, day)
@@ -101,9 +118,11 @@ function ArchiveData.Build(index, owner, now, previous)
         local zone = MapName(mapID)
         local dungeon = instances and instances.names[place]
         local capital = not dungeon and mapID and ns.CapitalMap(mapID, place, zone) or nil
+        local art, stamp
+        if not dungeon and mapID then art, stamp = Style.ChapterPlaceArtwork(mapID, scene or place, capital) end
         local row = {
             entry = entry, day = day, index = i, year = clock.year, month = clock.month, dayOfMonth = clock.day,
-            place = place, mapID = mapID, capital = capital, kind = dungeon and "dungeon" or capital and "capital" or "location",
+            place = place, mapID = mapID, art = art, stamp = stamp, kind = dungeon and "dungeon" or capital and "capital" or "location",
             count = #entry.outings + #(entry.continuations or {}),
             saved = savedDays[day] == true,
             continuation = entry.continuations and entry.continuations[1], note = encounterWords[day],

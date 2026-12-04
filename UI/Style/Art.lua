@@ -24,24 +24,6 @@ Style.JOURNAL_ART = {
         dungeon = journalArt .. "calendar-dungeon.tga",
         memory = journalArt .. "calendar-memory.tga",
     },
-    calendarPlaces = {
-        [1412] = journalArt .. "calendar-mulgore.tga",
-        [1413] = journalArt .. "calendar-the-barrens.tga",
-        [1416] = journalArt .. "calendar-alterac-mountains.tga",
-        [1417] = journalArt .. "calendar-arathi-highlands.tga",
-        [1424] = journalArt .. "calendar-hillsbrad-foothills.tga",
-        [1426] = journalArt .. "calendar-dun-morogh.tga",
-        [1429] = journalArt .. "calendar-elwynn-forest.tga",
-        [1431] = journalArt .. "calendar-duskwood.tga",
-        [1432] = journalArt .. "calendar-loch-modan.tga",
-        [1433] = journalArt .. "calendar-redridge-mountains.tga",
-        [1434] = journalArt .. "calendar-stranglethorn-vale.tga",
-        [1436] = journalArt .. "calendar-westfall.tga",
-        [1437] = journalArt .. "calendar-wetlands.tga",
-        [1439] = journalArt .. "calendar-darkshore.tga",
-        [1440] = journalArt .. "calendar-ashenvale.tga",
-        [1443] = journalArt .. "calendar-desolace.tga",
-    },
     closeButton = journalArt .. "journal-close.tga",
     parchment = journalArt .. "parchment.tga",
     paperEdges = journalArt .. "paper-edges.tga",
@@ -69,10 +51,10 @@ Style.JOURNAL_ART = {
     },
     chapterPlaces = {
         [1411] = chapterArt .. "durotar.tga",
-        [1412] = journalArt .. "chapter-mulgore.tga",
+        [1412] = chapterArt .. "mulgore.tga",
         [1413] = chapterArt .. "the-barrens.tga",
         [1416] = chapterArt .. "alterac-mountains.tga",
-        [1417] = journalArt .. "chapter-arathi-panorama.tga",
+        [1417] = chapterArt .. "arathi-highlands.tga",
         [1418] = chapterArt .. "badlands.tga",
         [1419] = chapterArt .. "blasted-lands.tga",
         [1420] = chapterArt .. "tirisfal-glades.tga",
@@ -81,7 +63,7 @@ Style.JOURNAL_ART = {
         [1423] = chapterArt .. "eastern-plaguelands.tga",
         [1424] = chapterArt .. "hillsbrad-foothills.tga",
         [1425] = chapterArt .. "the-hinterlands.tga",
-        [1426] = journalArt .. "chapter-dun-morogh.tga",
+        [1426] = chapterArt .. "dun-morogh.tga",
         [1427] = chapterArt .. "searing-gorge.tga",
         [1428] = chapterArt .. "burning-steppes.tga",
         [1429] = chapterArt .. "elwynn-forest.tga",
@@ -122,6 +104,61 @@ Style.JOURNAL_ART = {
         Dalaran = chapterArt .. "dalaran.tga", -- Outdoor city shares Alterac's map.
     },
 }
+
+-- Area IDs supply localized labels. The diary's saved map and exact name
+-- must agree before a shared-map destination can override a zone drawing.
+local sharedPlaces = {
+    [1411] = { { 368, "Echo Isles", "echo-isles" } },
+    [1412] = { { 17045, "Skywatcher Plateau", "skywatcher-plateau" } },
+    [1413] = { { 392, "Ratchet", "ratchet" } },
+    [1416] = { { 279, "Dalaran", "dalaran" }, { 17824, "The Eventide", "dalaran" } },
+    [1420] = { { 16602, "Bandarion Keep", "bandarion-keep" } },
+    [1428] = { { 254, "Blackrock Mountain", "blackrock-mountain" } },
+    [1434] = { { 35, "Booty Bay", "booty-bay" } },
+    [1438] = { { 702, "Rut'theran Village", "ruttheran-village" } },
+    [1444] = { { 1116, "Feathermoon Stronghold", "feathermoon-stronghold" } },
+    [1445] = { { 513, "Theramore Isle", "theramore-isle", "Theramore" } },
+    [2521] = { { 16638, "Valanaar", "valanaar" }, { 16628, "Valanaar Skydocks", "valanaar" } },
+    [2548] = { { 16727, "Powderfuse Port", "powderfuse-port" },
+        { 16724, "Farholde Keep", "farholde-keep" }, { 16743, "Rog'mar", "rogmar" } },
+}
+sharedPlaces[2665] = sharedPlaces[2521]
+
+local function PlaceLabel(label)
+    label = ns.Plain(label)
+    return type(label) == "string" and label ~= "" and (label:gsub("’", "'")) or nil
+end
+
+function Style.NamedChapterPlace(mapID, place, capital)
+    local name = PlaceLabel(place)
+    if not name or not mapID then return end
+    local zone = Style.JOURNAL_ART.chapterPlaces[mapID] and mapID or ns.ZoneOf(mapID)
+    if (zone == 1453 or capital == 1453) and ns.IsStormwindHarbor(name) then
+        return chapterArt .. "stormwind-harbor.tga"
+    end
+    local candidates = sharedPlaces[mapID] or sharedPlaces[capital] or sharedPlaces[zone]
+    if not candidates then return end
+    local areaName = C_Map and C_Map.GetAreaInfo
+    local match
+    for _, candidate in ipairs(candidates) do
+        local localized = areaName and PlaceLabel(areaName(candidate[1]))
+        if candidate[1] == 279 and localized == "Dalaran Crater" then localized = nil end
+        if name == candidate[2] or name == candidate[4] or name == localized then
+            if match and match ~= candidate[3] then return end
+            match = candidate[3]
+        end
+    end
+    return match and chapterArt .. match .. ".tga" or nil
+end
+
+function Style.ChapterPlaceArtwork(mapID, place, capital)
+    local places = Style.JOURNAL_ART.chapterPlaces
+    local art = Style.NamedChapterPlace(mapID, place, capital)
+        or places[capital] or places[mapID] or places[ns.ZoneOf(mapID)]
+    if art then
+        return art, chapterArt .. "Stamps\\" .. art:sub(#chapterArt + 1)
+    end
+end
 
 --------------------------------------------------------------------------
 -- Art, with fallbacks

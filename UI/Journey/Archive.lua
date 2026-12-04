@@ -7,7 +7,6 @@ local Style, L, Fmt = ns.Style, ns.L, ns.Fmt
 local CalendarTime = time or os.time
 local FONT, CONTENT = Style.FONT, Journal.CONTENT
 local STAMPS = Style.JOURNAL_ART.calendarStamps or {}
-local PLACE_STAMPS = Style.JOURNAL_ART.calendarPlaces or {}
 local Archive = {}
 Diary.Archive = Archive
 
@@ -28,7 +27,7 @@ local TITLE_FONT = Style.FontVariant(FONT.readingName, 32)
 local RIBBON_FONT = Style.FontVariant(FONT.readingName, 17)
 local SUMMARY_FONT = Style.FontVariant(FONT.reading, 14)
 local PREVIEW_TOP, PREVIEW_W = 36, CONTENT.LEFT_W
-local RIBBON_W, ART_H = 212, math.floor(PREVIEW_W * 206 / 512 + 0.5)
+local RIBBON_W, ART_H = 212, math.floor(PREVIEW_W * 170 / 512 + 0.5)
 local NAVY, IVORY = { 0.13, 0.23, 0.36 }, { 1, 0.94, 0.81 }
 local BRASS, BRASS_EDGE = { 0.76, 0.55, 0.27 }, { 0.31, 0.20, 0.11 }
 local INK, FADED, RUBRIC = Style.INK_STRONG, Style.INK_FADED, Style.RUBRIC
@@ -384,21 +383,27 @@ local function FitPlace(label, text)
     label:SetText(table.concat(lines, "\n", 1, shown))
 end
 
+local function Loaded(texture, path)
+    local ok = texture:SetTexture(path)
+    if path and ok ~= false and (not texture.IsObjectLoaded or texture:IsObjectLoaded()) then return true end
+    if path then texture:SetTexture(nil) end
+    return false
+end
+
 local function PaintStamp(cell, row)
     if not row then
+        cell.icon:SetTexture(nil)
         cell.icon:Hide()
         cell.savedMark:Hide()
         return
     end
     local kind = row.saved and row.count == 0 and "memory" or row.kind
-    local stamp = STAMPS[kind]
+    local stamp = kind == "capital" and (row.stamp or STAMPS.capital) or STAMPS[kind]
     if kind == "location" then
-        stamp = PLACE_STAMPS[row.mapID] or PLACE_STAMPS[ns.ZoneOf(row.mapID)]
-        if not stamp and not row.place then stamp = STAMPS.location end
+        stamp = row.stamp or (not row.place and STAMPS.location) or nil
     end
     local icon = cell.icon
-    local shown = stamp ~= nil and icon:SetTexture(stamp) ~= false
-        and (not icon.IsObjectLoaded or icon:IsObjectLoaded())
+    local shown = Loaded(icon, stamp)
     icon:SetShown(shown)
     if shown then
         icon:SetRotation((Style.Noise(math.floor(row.day / ns.DAY)) - 0.5) * 0.18)
@@ -503,13 +508,7 @@ end
 
 local function DrawPreview(archive, row, details, bookmarked)
     archive.hero:SetShown(row ~= nil)
-    local art
-    if row and row.kind ~= "dungeon" and row.mapID then
-        local places = Style.JOURNAL_ART.chapterPlaces
-        art = places[row.capital] or places[row.mapID] or places[ns.ZoneOf(row.mapID)]
-    end
-    local loaded = archive.placeArt:SetTexture(art)
-    local illustrated = art ~= nil and loaded ~= false
+    local illustrated = Loaded(archive.placeArt, row and row.art)
     archive.placeArt:SetShown(illustrated)
     if not row then return PREVIEW_TOP end
 
@@ -617,10 +616,10 @@ local function Build(page)
     archive.hero = hero
     archive.date = DateRibbon(hero)
     archive.placeArt = hero:CreateTexture(nil, "BACKGROUND")
-    -- Let the transparent margin extend past the rule so the drawing sits close to it.
-    archive.placeArt:SetPoint("BOTTOM", 0, -13)
+    archive.placeArt:SetPoint("BOTTOM", 0, 0)
     archive.placeArt:SetSize(PREVIEW_W, ART_H)
-    archive.placeArt:SetTexCoord(0, 1, 25 / 256, 231 / 256)
+    archive.placeArt:SetTexCoord(0, 1, 43 / 256, 213 / 256)
+    if archive.placeArt.SetBlockingLoadsRequested then archive.placeArt:SetBlockingLoadsRequested(true) end
     archive.destination = Label(hero, TITLE_FONT)
     archive.destination:SetPoint("TOPLEFT", 6, -34)
     archive.destination:SetWidth(PREVIEW_W - 12)

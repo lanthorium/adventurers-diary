@@ -9,10 +9,13 @@ end
 local first, second, latest = Date(2025, 12, 23), Date(2026, 11, 18), Date(2026, 11, 19)
 local alterac, dalaran = Date(2026, 11, 12), Date(2026, 11, 13)
 local zephras, zephrasFlight, childMap = Date(2026, 11, 14), Date(2026, 11, 15), Date(2026, 11, 16)
+local burning, blackrock, harbor, valanaar = Date(2026, 11, 7), Date(2026, 11, 8), Date(2026, 11, 9), Date(2026, 11, 10)
+local mixedCity = Date(2026, 11, 11)
 local overnight, winter = first + 12 * 3600 - 30, Date(2025, 12, 24)
 local route = ns.Journey.Begin(me, first, 12, 1412)
 mock.mapNames[1412], mock.mapNames[1413] = "Mulgore", "The Barrens"
 mock.mapNames[1416], mock.mapNames[2521], mock.mapNames[2665] = "Alterac Mountains", "Zephras Isle", "Zephras Isle"
+mock.mapNames[1428], mock.mapNames[1453] = "Burning Steppes", "Stormwind City"
 mock.mapNames[2000] = "A Mulgore sub-map"
 local firstPlace, secondPlace, latestPlace = "Lone Pine", "Stone Bridge", "Old Watchtower"
 local function Stop(at, mapID, name)
@@ -21,12 +24,31 @@ local function Stop(at, mapID, name)
 end
 route.segments = {
     Stop(first, 1412, firstPlace), Stop(overnight, 1412, "Lantern Trail"),
+    Stop(burning, 1428, "Dreadmaul Rock"), Stop(blackrock, 1428, "Blackrock Mountain"),
+    Stop(valanaar, 2665, "Valanaar Skydocks"),
     Stop(winter, 1413, "Snowy Camp"), Stop(alterac, 1416, "A Mountain Pass"), Stop(dalaran, 1416, "The Eventide"),
     Stop(zephras, 2521, "A Wind Terrace"), Stop(zephrasFlight, 2665, "A Landing"), Stop(second, 1413, secondPlace),
     Stop(second + 1200, 1412, "Quiet Ridge"), Stop(latest, 1412, latestPlace),
 }
+local function CityStop(at, ending)
+    for t = at, at + 180, 15 do
+        local name = t >= at + 90 and ending or "Stormwind Harbor"
+        ns.Journey.Feed(route, { t = t, mapID = 1453, city = true, subZone = name, level = 12,
+            x = 0.4, y = 0.5, wx = 300, wy = 400, inst = 0 })
+    end
+    ns.Journey.Settle(route)
+end
+CityStop(harbor, "Stormwind Harbor")
+CityStop(mixedCity, "The Trade District")
+local function RecordStart(record)
+    return (type(record) == "string" and ns.Journey.Unpack(record) or record).from
+end
+table.sort(route.segments, function(a, b) return RecordStart(a) < RecordStart(b) end)
 route.sittings = ns.Sittings.Lines({
     { from = first, to = first + 90 }, { from = overnight, to = overnight + 90 },
+    { from = burning, to = burning + 90 }, { from = blackrock, to = blackrock + 90 },
+    { from = harbor, to = harbor + 180 }, { from = valanaar, to = valanaar + 90 },
+    { from = mixedCity, to = mixedCity + 180 },
     { from = winter, to = winter + 90 }, { from = alterac, to = alterac + 90 }, { from = dalaran, to = dalaran + 90 },
     { from = zephras, to = zephras + 90 }, { from = zephrasFlight, to = zephrasFlight + 90 }, { from = second, to = second + 90 },
     { from = second + 1200, to = second + 1290 }, { from = latest, to = latest + 90 },
@@ -89,7 +111,7 @@ local nextPassageID = ns.db.meta.nextJourneyID
 local latestCell = SelectCell(latest)
 Check(latestCell, "the monthly calendar exposes the next recorded date")
 Eq(latestCell.place:GetText(), "", "month cells leave place names to the tooltip and facing page")
-Check(latestCell.icon:IsShown() and latestCell.icon:GetTexture():find("calendar-mulgore.tga", 1, true),
+Check(latestCell.icon:IsShown() and latestCell.icon:GetTexture():find("Stamps\\mulgore.tga", 1, true),
     "the subzone has the stamp for its outdoor zone")
 Check(latestCell.savedMark:IsShown() and latestCell.todayMark:IsShown(),
     "saved memory, Today and the selected date can be shown at the same time")
@@ -101,30 +123,73 @@ Eq(archive.date:GetText(), "19 November — Today", "the current date ribbon com
 Eq(archive.chapterSummary:GetText(), "1 chapter", "a date with no reading bookmark shows only its chapter count")
 Check(archive.placeArt and archive.placeArt:IsShown(), "a supported zone illustrates the date preview")
 Check(archive.placeArt:GetWidth() >= archive.left:GetWidth() - 8, "the drawing spans the illustrated header")
+Eq(archive.placeArt:GetHeight(), 95, "the header displays the native-width illustration crop")
 Check(archive.placeArt:GetTexture():find("mulgore", 1, true), "the subzone uses its parent map's artwork")
 Eq(ReadingDay(), ns.DayStart(second), "browsing does not move the reader")
 Check(archive.details.chapters[1].title:find(latestPlace, 1, true), "the chapter uses its real location")
 
 T.Section("shared, alternate and saved map IDs resolve to the right illustration")
+local mountainCell = SelectCell(blackrock)
+Check(mountainCell and archive.placeArt:GetTexture():find("blackrock-mountain.tga", 1, true),
+    "the recorded outdoor Blackrock Mountain gets its own drawing on Burning Steppes' map")
+Check(mountainCell.icon:GetTexture():find("Stamps\\blackrock-mountain.tga", 1, true),
+    "the calendar uses the matching crop of the mountain drawing")
+local steppesCell = SelectCell(burning)
+Check(steppesCell and archive.placeArt:GetTexture():find("burning-steppes.tga", 1, true),
+    "another stop on the same map keeps the Burning Steppes drawing")
+local harborCell = SelectCell(harbor)
+Check(harborCell and archive.placeArt:GetTexture():find("stormwind-harbor.tga", 1, true),
+    "the recorded harbor takes precedence over the Stormwind capital drawing")
+Check(harborCell.icon:GetTexture():find("Stamps\\stormwind-harbor.tga", 1, true),
+    "a named precinct also replaces the generic capital stamp")
+Check(SelectCell(mixedCity) and archive.placeArt:GetTexture():find("stormwind-city.tga", 1, true),
+    "a city stop across multiple precincts keeps the capital drawing")
+Check(SelectCell(valanaar) and archive.placeArt:GetTexture():find("valanaar.tga", 1, true),
+    "the localized-area candidate also works on the alternate Zephras map")
 local passCell = SelectCell(alterac)
 Check(passCell and archive.placeArt:GetTexture():find("alterac-mountains", 1, true),
     "a mountain pass uses Alterac artwork")
-Check(passCell.icon:IsShown() and passCell.icon:GetTexture():find("calendar-alterac-mountains.tga", 1, true),
+Check(passCell.icon:IsShown() and passCell.icon:GetTexture():find("Stamps\\alterac-mountains.tga", 1, true),
     "the mountain pass uses an outdoor stamp distinct from the Mulgore stamp")
 local cityCell = SelectCell(dalaran)
 Check(cityCell and archive.placeArt:GetTexture():find("dalaran", 1, true),
     "the Eventide uses outdoor Dalaran artwork on the same game map")
-Check(cityCell.icon:GetTexture():find("calendar-capital.tga", 1, true), "a capital uses the city sketch")
+Check(cityCell.icon:GetTexture():find("Stamps\\dalaran.tga", 1, true), "the city uses its own stamp")
+
+local areaInfo = C_Map.GetAreaInfo
+C_Map.GetAreaInfo = function(id)
+    if id == 254 then return "Mont Rochenoire" end
+    if id == 279 then return "Dalaran Crater" end
+end
+Check(ns.Style.ChapterPlaceArtwork(1428, "Mont Rochenoire"):find("blackrock-mountain.tga", 1, true),
+    "a saved localized area name resolves without translating the diary text")
+Check(ns.Style.ChapterPlaceArtwork(1427, "Blackrock Mountain"):find("searing-gorge.tga", 1, true),
+    "a different parent map cannot select the southern entrance from a matching name alone")
+Check(ns.Style.ChapterPlaceArtwork(1416, "Dalaran Crater"):find("alterac-mountains.tga", 1, true),
+    "an old city-area name cannot relabel the crater")
+C_Map.GetAreaInfo = areaInfo
 T.Section("calendar text covers missing or failed stamps")
 local stamps = ns.Style.JOURNAL_ART.calendarStamps
-local cityStamp = stamps.capital
-stamps.capital = nil
+local CityTexture = cityCell.icon.SetTexture
+cityCell.icon.SetTexture = function(self, path)
+    if path then return false end
+    return CityTexture(self, path)
+end
 SelectCell(dalaran)
-Check(not cityCell.icon:IsShown(), "a missing city sketch does not substitute the ordinary book")
+Check(not cityCell.icon:IsShown(), "a failed city stamp does not substitute the ordinary book")
 Check(cityCell.place:GetText():find("Eventide", 1, true), "an uncovered day shows its place in the cell")
-stamps.capital = cityStamp
+cityCell.icon.SetTexture = CityTexture
 SelectCell(dalaran)
-Check(cityCell.icon:IsShown() and cityCell.place:GetText() == "", "restoring the sketch clears its fallback text")
+Check(cityCell.icon:IsShown() and cityCell.place:GetText() == "", "restoring the stamp clears its fallback text")
+
+local HeaderLoaded = archive.placeArt.IsObjectLoaded
+archive.placeArt.IsObjectLoaded = function() return false end
+SelectCell(blackrock)
+Check(not archive.placeArt:IsShown() and archive.placeArt:GetTexture() == nil,
+    "a header that fails to load clears the previous texture")
+Check(archive.hero:IsShown() and archive.destination:GetText():find("Blackrock Mountain", 1, true),
+    "the dated entry remains readable without the header art")
+archive.placeArt.IsObjectLoaded = HeaderLoaded
 
 local SetTexture = latestCell.icon.SetTexture
 latestCell.icon.SetTexture = function() return false end
@@ -147,9 +212,9 @@ T.Section("alternate and saved map IDs")
 local islandCell = SelectCell(zephras)
 Check(islandCell and archive.placeArt:GetTexture():find("zephras-isle", 1, true),
     "Zephras Isle has artwork on its regular map ID")
-Check(not islandCell.icon:IsShown() and islandCell.place:GetText():find("Terrace", 1, true),
-    "an outdoor place without a stamp shows the recorded place in the cell")
-Eq(islandCell.tip[2][1], "A Wind Terrace", "an uncovered place retains its full location in the tooltip")
+Check(islandCell.icon:IsShown() and islandCell.icon:GetTexture():find("Stamps\\zephras-isle.tga", 1, true),
+    "the island now has the matching calendar stamp")
+Eq(islandCell.tip[2][1], "A Wind Terrace", "the calendar still gives the full location in the tooltip")
 local islandArt = archive.placeArt:GetTexture()
 Check(SelectCell(zephrasFlight), "the alternate island map has an entry")
 Eq(archive.placeArt:GetTexture(), islandArt, "both Zephras Isle map IDs share one illustration")
@@ -349,7 +414,7 @@ Press("PAD1")
 Eq(ReadingDay(), ns.DayStart(first), "open the continuation while the reader's earlier date is still retained")
 local function ForgetSecondDay(rows)
     for i = #rows, 1, -1 do
-        if ns.DayStart(rows[i].from) == ns.DayStart(second) then table.remove(rows, i) end
+        if ns.DayStart(RecordStart(rows[i])) == ns.DayStart(second) then table.remove(rows, i) end
     end
 end
 ForgetSecondDay(route.segments)
