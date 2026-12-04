@@ -1,5 +1,5 @@
 -- Replay one addon's reader against the fictional captures and real Copy action.
--- texluajit --luaonly tests/fixtures/WriterReadings.lua [addonRoot]
+-- texluajit --luaonly tests/fixtures/WriterReadings.lua [--quest-passage] [addonRoot]
 local Fixtures = {}
 
 local function Capture(mock, run, beforeReading)
@@ -21,11 +21,16 @@ local function Capture(mock, run, beforeReading)
                 local copy = item.action
                 item.action = function()
                     local reading = { rows = {} }
+                    local detailDate
                     for _, row in ipairs(page.items) do
                         local deathDetail = row.expandedDetail and row.encounter and row.encounter.death and not row.action
                         if row.text and (row.note or row.readBlock and not row.action or row.publishedHeading or deathDetail) then
                             if row.expandedDetail and not reading.detailsStart then
                                 reading.detailsStart = #reading.rows + 1
+                            end
+                            if row.expandedDetail and row.detailDate and row.detailDate ~= detailDate then
+                                detailDate = row.detailDate
+                                reading.rows[#reading.rows + 1] = detailDate
                             end
                             reading.rows[#reading.rows + 1] = row.text
                         end
@@ -113,6 +118,81 @@ function Fixtures.QuestStopScenes(root, mock, addonRoot)
     end, addonRoot)
     pair.label = "Two hand-ins to one recipient at a recorded stop"
     return named, pair
+end
+
+function Fixtures.QuestPassageOutings(root, mock, withRecipient, addonRoot)
+    local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+    local F = dofile(root .. "/tests/fixtures.lua")
+    mock.Reset()
+    local first = os.time({ year = 2026, month = 11, day = 25, hour = 14 })
+    local second, map, questID = first + 86400, 1429, 76
+    local title, level = "The Jasperlode Mine", 9
+    local objective = { text = "Scout through the Jasperlode Mine", type = "event",
+        numFulfilled = 0, numRequired = 1, finished = false }
+    local function At(at, landmark)
+        mock.now, mock.monotonic, mock.subZone = at, at - first + 3600, landmark
+    end
+
+    local originalBuild, originalQuest = GetBuildInfo, GetQuestID
+    local ok, result, readings = pcall(Capture, mock, function()
+        GetBuildInfo = function() return "1.60.1", "71139", "Nov 25 2026", 16001 end
+        GetQuestID = function() return questID end
+        At(first, "Goldshire")
+        mock.mapID, mock.zone = map, "Elwynn Forest"
+        mock.mapNames[map], mock.quests = mock.zone, {}
+        mock.SetUnit("player", F.Like(F.SELF, { level = level }))
+        local ns = mock.LoadAddon(addonRoot or root)
+        mock.fire("ADDON_LOADED", ns.addonName)
+        ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
+        mock.fire("PLAYER_LOGIN")
+        local journey = ns.Journey.Begin(ns.ownGUID, first, level, map)
+        local function Stop(from, to, landmark, x)
+            return { kind = "stop", from = from, to = to, seconds = to - from, mapID = map,
+                subZone = landmark, x = x, y = 0.6, r = 20, levelFrom = level, levelTo = level,
+                diaryRecordID = ns.NewJourneyID() }
+        end
+        journey.segments = { Stop(first, first + 120, "Goldshire", 0.42),
+            Stop(first + 240, first + 600, "Jasperlode Mine", 0.62) }
+        local function Sitting(from)
+            return { from = from, to = from + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+        end
+        local firstSitting = Sitting(first)
+        journey.sittings = ns.Sittings.Lines({ firstSitting })
+        ns.Fire("SD_WORLD_SETTLED")
+        local function ReadOuting(at)
+            ns.Journey.Touch()
+            local main = Copy(ns, at, false)
+            local expanded = Copy(ns, at, true)
+            return { main = main, expanded = expanded }
+        end
+
+        At(first + 30, "Goldshire")
+        mock.quests = { { questID = questID, title = title, objectives = { objective } } }
+        mock.fire("QUEST_ACCEPTED", 1, questID)
+        At(first + 300, "Jasperlode Mine")
+        objective.numFulfilled, objective.finished = 1, true
+        mock.fire("QUEST_LOG_UPDATE")
+        mock.RunTimers()
+        At(first + 601, "Jasperlode Mine")
+        local firstOuting = ReadOuting(first)
+
+        At(second + 30, "Goldshire")
+        journey.segments[#journey.segments + 1] = Stop(second, second + 600, "Goldshire", 0.42)
+        journey.sittings = ns.Sittings.Lines({ firstSitting, Sitting(second) })
+        if withRecipient then
+            mock.SetUnit("questnpc", { name = { "Marshal Dughan" }, guid = "Creature-0-0-0-0-240-00000001", isPlayer = false })
+        end
+        mock.fire("QUEST_COMPLETE")
+        mock.fire("QUEST_TURNED_IN", questID, 50, 0)
+        At(second + 601, "Goldshire")
+        local secondOuting = ReadOuting(second)
+        return { label = withRecipient and "Marshal Dughan recorded at the hand-in" or "Hand-in with an unreadable recipient",
+            outings = { firstOuting, secondOuting } }
+    end)
+    GetBuildInfo, GetQuestID = originalBuild, originalQuest
+    assert(ok, result)
+    result.readings = readings
+    return result
 end
 
 function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
@@ -531,6 +611,21 @@ local here = script and script:match("^(.*[/])WriterReadings%.lua$")
 if here then
     local root = here .. "../.."
     local mock = dofile(root .. "/tests/wowmock.lua")
+    if arg[1] == "--quest-passage" then
+        assert(not arg[3], "expected --quest-passage [addonRoot]")
+        io.write("# The Jasperlode Mine across two outings\n\n",
+            "Both replays accept the quest and finish its objectives on the first date, then hand it in on the second. ",
+            "The reward dialog supplies the recipient in the first replay.\n\n")
+        for _, withRecipient in ipairs({ true, false }) do
+            local result = Fixtures.QuestPassageOutings(root, mock, withRecipient, arg[2])
+            io.write("## ", result.label, "\n\n")
+            for index, moment in ipairs({ "After the first outing", "After the hand-in" }) do
+                local outing = result.outings[index]
+                io.write("### ", moment, "\n\n", outing.main, "\n\n#### Expanded Copy\n\n", outing.expanded, "\n\n")
+            end
+        end
+        return Fixtures
+    end
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])

@@ -13,6 +13,18 @@ luajit tests/fixtures/WriterReadings.lua /path/to/pinned-export
 
 The report includes the documented Thorn Hill outing, four Wetlands variants, and two reads of partial quest progress at the edge of a fight. It contains both main and expanded Copy. Compare the full outings before reading individual sentences or checking claims.
 
+## Preview a quest passage across two outings
+
+~~~text
+luajit tests/fixtures/WriterReadings.lua --quest-passage
+luajit tests/fixtures/WriterReadings.lua --quest-passage /path/to/pinned-export
+luajit tests/run.lua writer_replay
+~~~
+
+The focused report replays a fictional character accepting **The Jasperlode Mine** and completing its objectives on the first date. On the second date the fixture delivers a hand-in, once with Marshal Dughan identified in the reward dialog and once with the recipient unreadable. Each replay prints main and expanded Copy at the end of each outing, so you can see how the first date reads on its own and how the chapter reads after the hand-in. The same fixture drives the regression tests against the shipped quest catalog.
+
+Change the timeline or reward-dialog input in `QuestPassageOutings` in `tests/fixtures/WriterReadings.lua` to try another case. For editable event recordings that cover other activities, use the [gameplay replay runner](../Replay/README.md). Run baseline and candidate reports in the same timezone so their date headings are comparable.
+
 ## Settle and repair published wording
 
 ~~~text

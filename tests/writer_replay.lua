@@ -19,6 +19,29 @@ local function CopyMatchesReading(copy, observation, label)
     Eq(body, table.concat(rows, "\n\n"), label)
 end
 
+T.Section("The same two outings preview a shipped quest passage with and without a recorded recipient")
+local questPassage = "I brought Dughan a report from Jasperlode Mine, where he’d sent me to scout for kobolds."
+local withRecipient = Fixtures.QuestPassageOutings(root, T.mock, true)
+local withoutRecipient = Fixtures.QuestPassageOutings(root, T.mock, false)
+Eq(#withRecipient.outings, 2, "the replay exposes two consecutive readings")
+Eq(#withoutRecipient.outings, 2, "the contrasting replay exposes the same two dates")
+Eq(withRecipient.outings[1].main, withoutRecipient.outings[1].main, "the later recipient leaves the first reading alone")
+Eq(withRecipient.outings[1].expanded, withoutRecipient.outings[1].expanded, "the earlier details are also identical")
+for _, result in ipairs({ withRecipient, withoutRecipient }) do
+    for index, outing in ipairs(result.outings) do
+        CopyMatchesReading(outing.main, result.readings[index * 2 - 1], "main Copy follows the dated reading")
+        CopyMatchesReading(outing.expanded, result.readings[index * 2], "expanded Copy follows the dated reading")
+    end
+    Check(Contains(result.outings[1].main, "objectives for “The Jasperlode Mine” were complete")
+        and not Contains(result.outings[1].main, questPassage),
+        "the first outing tells the objective without the later hand-in")
+end
+Check(Contains(withRecipient.outings[2].main, questPassage) and Contains(withRecipient.outings[2].expanded, questPassage),
+    "the recorded recipient unlocks the actual shipped passage in both views")
+local ordinaryHandIn = withoutRecipient.outings[2].main
+Check(Contains(ordinaryHandIn, "The Jasperlode Mine") and Contains(ordinaryHandIn, "I turned it in at Goldshire.")
+    and not Contains(ordinaryHandIn, "Dughan"), "the ordinary reading keeps the hand-in without naming a recipient: " .. ordinaryHandIn)
+
 T.Section("Fictional captures run through the production dated reader and Copy")
 local readings = Fixtures.Run(root, T.mock)
 Eq(#readings, 5, "the replay covers the quest trace and four Wetlands variants")
