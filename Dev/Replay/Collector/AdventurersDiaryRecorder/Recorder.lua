@@ -715,6 +715,8 @@ SlashCmdList.ADVENTURERSDIARYRECORDER = function(message)
         recorder.AnnouncementCommand(announcementCommand or "status")
     elseif recorder and recorder.ParcelCommand and (command == "parcels" or command:match("^parcels%s")) then
         recorder.ParcelCommand(command:match("^parcels%s+(.+)$") or "")
+    elseif recorder and recorder.GossipTrial and (command == "gossip" or command == "gossip stop") then
+        recorder.GossipTrial(command)
     elseif recorder and recorder.ProbeCommand and (probeCommand or command == "probes") then
         recorder.ProbeCommand(active, probeCommand or "status")
     elseif command == "start" then
@@ -745,6 +747,6 @@ SlashCmdList.ADVENTURERSDIARYRECORDER = function(message)
             Print(("Idle. %d rows kept.%s"):format(count, reason and (" Last end: " .. reason .. ".") or ""))
         end
     else
-        Print("Use /sdrecord start, stop, status, clear all, announcements, or probes.")
+        Print("Use /sdrecord start, stop, status, clear all, announcements, gossip, parcels, or probes.")
     end
 end
