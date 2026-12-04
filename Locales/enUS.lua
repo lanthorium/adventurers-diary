@@ -6008,6 +6008,7 @@ ns.Locale.Add("enUS", {
     ["Read when you received an item of this type, %s"] = "Read when you received an item of this type, %s",
     ["Read when you wore an item of this type, %s"] = "Read when you wore an item of this type, %s",
     ["Read when you made an item of this type, %s"] = "Read when you made an item of this type, %s",
+    ["I worked on “%1$s” here on %2$s. My log showed %3$d/%4$d for “%5$s” then and shows %6$d/%4$d now."] = "I worked on “%1$s” here on %2$s. My log showed %3$d/%4$d for “%5$s” then and shows %6$d/%4$d now.",
     ["Read the source"] = "Read the source",
     ["Open"] = "Open",
     -- UI/Journey/OutingCopy.lua
@@ -6139,6 +6140,7 @@ ns.Locale.Add("enUS", {
     ["Choose a source for your note"] = "Choose a source for your note",
     ["Documents and conversations"] = "Documents and conversations",
     ["Sources from this outing"] = "Sources from this outing",
+    ["I marked “%1$s” at %2$d/%3$d in my log for “%4$s”, up from %5$d/%3$d."] = "I marked “%1$s” at %2$d/%3$d in my log for “%4$s”, up from %5$d/%3$d.",
     ["Edited %s"] = "Edited %s",
     ["Read the attached source (%s)"] = "Read the attached source (%s)",
     ["Edit note"] = "Edit note",

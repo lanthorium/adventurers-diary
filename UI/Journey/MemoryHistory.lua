@@ -849,6 +849,11 @@ local TYPE_WORDS = {
 function History.RecallWords(candidate)
     local key = candidate.reason
     local day = Format.DayMonth(candidate.day, ns.Now())
+    if candidate.work then
+        local work = candidate.work
+        return Fmt(L["I worked on “%1$s” here on %2$s. My log showed %3$d/%4$d for “%5$s” then and shows %6$d/%4$d now."],
+            work.title:gsub("|", "||"), day, work.thenHave, work.need, work.label:gsub("|", "||"), work.nowHave)
+    end
     if candidate.kind == "place" then
         local place = candidate.scope == "landmark" and candidate.subZone or ns.MapName(candidate.mapID)
         return place and Fmt(RECALL_WORDS[key], place:gsub("|", "||"), day)
@@ -878,6 +883,8 @@ function History.OpenRecall(candidate, recompute)
     local key, opened
     if fresh.ref then
         local destination = Diary.OutingDestination(fresh.at)
+        local trail = Diary.page.outingTrail
+        if fresh.work and trail and trail[#trail] then trail[#trail].placeSource = fresh end
         opened = destination and destination.outingRef == fresh.ref and Diary.OpenOutingDestination(destination, true)
         if fresh.attachment then
             key = "outing:" .. fresh.attachment .. (fresh.reason == "outingNote" and ":note" or ":kept:1")
