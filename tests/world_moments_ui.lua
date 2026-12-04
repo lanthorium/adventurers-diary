@@ -66,6 +66,56 @@ Eq(page.plates[1].counts.worldMoments, 1, "the selected map draws the world mome
 local tip = PinTip("Spotted Ashwing")
 Eq(tip and tip[1][1], "At Red Rocks", "the drawn pin can be read with its recorded place")
 
+T.Section("a map observation opens its dated passage and Back restores the itinerary")
+do
+    local route = page.routeMap
+    local step
+    for _, observation in ipairs(Diary.RouteMap.ReviewSteps(route.visits, route.index)) do
+        if observation.source == rare then step = observation; break end
+    end
+    Check(step, "the native itinerary and the chronological review refer to the same sighting")
+    route.reviewKey = step.key
+    local position = page.entries.smooth and page.entries.pos or page.entries.offset
+    page.plates[1]:ZoomAt(2)
+    page.plates[1]:PanTo(.47, .55)
+    local goal = page.plates[1].look.goal
+    local f, cx, cy = goal.f, goal.cx, goal.cy
+    local destination = Diary.RouteReviewDestination(page, step)
+    Check(destination and destination.passageRef, "the selected source locates a particular passage")
+    Check(Diary.OpenRouteReviewDestination(page, step), "follow the observation from its map")
+    Check(not page.routeMap and page.outingTrail, "the dated reader has a return path")
+    local back = page.routeReviewBack
+    Check(back and back:IsVisible(), "the linked reader accepts keyboard Back")
+    back:GetScript("OnKeyDown")(back, "BACKSPACE")
+    Eq(page.routeMap.reviewKey, step.key, "the stepped observation survives Back")
+    Eq(page.routeMap.moment.worldMoment, rare, "the map returns to the original pin")
+    Eq(page.entries.smooth and page.entries.pos or page.entries.offset, position,
+        "the itinerary returns to its former scroll position")
+    goal = page.plates[1].look.goal
+    Check(goal.f == f and goal.cx == cx and goal.cy == cy, "the map returns to its former view")
+    local pad = ns.UI.Pad
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    local focus = pad.Scope("yourdiary").focus
+    Check(focus:Focus("review-source", "mapFoot"), "the controller focuses the selected sighting's passage")
+    local catcher = pad.Catcher(ns.UI.JournalFrame())
+    local function Press(button)
+        mock.PadPress(catcher, button, true)
+        mock.PadPress(catcher, button, false)
+    end
+    Press("PAD1")
+    Check(not page.routeMap and page.outingTrail, "controller confirm opens the selected passage")
+    Press("PAD2")
+    Check(page.routeMap and page.routeMap.reviewKey == step.key, "controller Back restores the selected event")
+    Eq(focus:Current().key, "review-source", "controller focus returns to the passage action")
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = false, false, {}
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+    local stale = { owner = T.F.FRIEND.guid, source = rare, outing = step.outing, t = rare.t }
+    Check(not Diary.OpenRouteReviewDestination(page, stale), "another owner's observation cannot be followed")
+    stale.owner, stale.source = ns.ownGUID, { t = rare.t }
+    Check(not Diary.OpenRouteReviewDestination(page, stale), "a coincident unidentifiable observation stays unlinked")
+end
+
 T.Section("a marked moment and a duel retain their separate map meanings")
 Check(Diary.ToggleRouteMap(), "return to the outing")
 mock.position, mock.now = { x = 0.51, y = 0.57 }, start + 105
@@ -162,3 +212,20 @@ Eq(original and original.x, 0.48, "the map still shows the original observation"
 Eq(page.plates[1].counts.worldMoments, 1, "the later sample does not produce a second pin")
 tip = PinTip("Spotted Greyhorn")
 Eq(tip and tip[1][1], "At Red Rocks", "the pin names the living sighting at its original place")
+
+T.Section("an unavailable source cannot redirect to a different moment at the same time")
+Diary.ToggleRouteMap()
+Journey.Append(journey, "worldMoments", { kind = "rare", name = "Greywing", npcID = 97005,
+    t = rare.t, subZone = where.subZone }, where)
+Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(rare.t) and Diary.ToggleRouteMap(), "open the outing containing both sightings")
+local step
+for _, observation in ipairs(Diary.RouteMap.ReviewSteps(page.routeMap.visits, page.routeMap.index)) do
+    if observation.source == rare then step = observation; break end
+end
+Check(step and Diary.RouteReviewDestination(page, step), "the first sighting still has its own source")
+table.remove(journey.worldMoments, 1)
+Journey.Touch()
+Check(not Diary.OpenRouteReviewDestination(page, step), "removing the sighting cannot redirect its link to its twin")
+Check(page.routeMap and not page.outingTrail, "a stale link leaves the player on the map")

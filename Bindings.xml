@@ -13,4 +13,7 @@
     <Binding name="SOCIALDIARY_MARK" category="ADDONS">
         AdventurersDiary_MarkMoment()
     </Binding>
+    <Binding name="SOCIALDIARY_MARK_PHOTO" category="ADDONS">
+        AdventurersDiary_MarkPhoto()
+    </Binding>
 </Bindings>

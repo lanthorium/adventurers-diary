@@ -17,6 +17,10 @@ local function Point(x, y)
     return type(x) == "number" and type(y) == "number" and x >= 0 and x <= 1 and y >= 0 and y <= 1
 end
 
+local function Placed(mapID, x, y)
+    return type(mapID) == "number" and mapID > 0 and mapID % 1 == 0 and Point(x, y)
+end
+
 -- Each path is one observed stretch. In particular, two ends of a flight
 -- or two sides of a crossing never describe the intervening route.
 function RouteMap.VisitGeometry(visit)
@@ -668,6 +672,7 @@ local function ClipStay(seg, from, to)
     local stay = {}
     for key, value in pairs(seg) do stay[key] = value end
     stay.from, stay.to, stay.act = from, to, nil
+    stay.reviewSource = seg
     local span = seg.to - seg.from
     if type(seg.seconds) == "number" and span > 0 then
         stay.seconds = seg.seconds * (to - from) / span
@@ -679,7 +684,7 @@ local function AtEnd(seg, start, at, whole)
     -- Give the map the observed local endpoint. Boat vertices are known
     -- in order only, so include the observed local track for a whole trip.
     local level = start and seg.levelFrom or seg.levelTo
-    return { kind = seg.kind, from = at, to = at, levelFrom = level, levelTo = level,
+    return { kind = seg.kind, from = at, to = at, levelFrom = level, levelTo = level, reviewSource = seg,
         trip = seg.kind == "flight" and seg or nil,
         mapID1 = seg.mapID1, mapID2 = seg.mapID2,
         x1 = start and seg.x1 or nil, y1 = start and seg.y1 or nil,
@@ -708,12 +713,14 @@ local function Put(visit, item)
     visit.to = math.max(visit.to, item.to)
 end
 
-function RouteMap.Build(journey, scope, moments)
+function RouteMap.Build(journey, scope, moments, owner, outing)
     local visits = {}
     if not scope or type(scope.from) ~= "number" or type(scope.to) ~= "number" or scope.from >= scope.to then
         return visits
     end
-    local evidence, context = {}, {}
+    local evidence, context, unplaced = {}, {}, {}
+    local part = { scope = scope, outing = outing or scope, owner = owner, unplaced = unplaced, first = 1 }
+    visits.reviewParts = { part }
     local function Add(mapID, from, to, field, value)
         if not (type(mapID) == "number" and mapID > 0 and mapID % 1 == 0 and value) then return end
         evidence[#evidence + 1] = { mapID = mapID, from = from, to = to, order = #evidence + 1,
@@ -730,12 +737,16 @@ function RouteMap.Build(journey, scope, moments)
         if kind == "flight" or kind == "boat" then
             local field = kind == "boat" and "boats" or "flights"
             local whole = kind == "boat" and InScope(seg.from) and InScope(seg.to)
-            if InScope(seg.from) and Point(seg.x1, seg.y1) then
-                Instant(seg.mapID1, seg.from, field, AtEnd(seg, true, seg.from, whole))
+            local function Endpoint(start, at, mapID, x, y)
+                if not InScope(at) then return end
+                if Placed(mapID, x, y) then
+                    Instant(mapID, at, field, AtEnd(seg, start, at, whole))
+                else
+                    unplaced[#unplaced + 1] = { kind = kind .. (start and "-depart" or "-arrive"), t = at, seg = seg }
+                end
             end
-            if InScope(seg.to) and Point(seg.x2, seg.y2) then
-                Instant(seg.mapID2, seg.to, field, AtEnd(seg, false, seg.to, whole))
-            end
+            Endpoint(true, seg.from, seg.mapID1, seg.x1, seg.y1)
+            Endpoint(false, seg.to, seg.mapID2, seg.x2, seg.y2)
         elseif type(seg.from) == "number" and type(seg.to) == "number" then
             local from, to = math.max(scope.from, seg.from), math.min(scope.to, seg.to)
             if kind == "road" then
@@ -755,9 +766,13 @@ function RouteMap.Build(journey, scope, moments)
                     End(seg.from, points[1], points[2])
                     End(seg.to, points[#points - 1], points[#points])
                 end
-            elseif (kind == "stop" or kind == "dungeon") and Point(seg.x, seg.y) then
+            elseif kind == "stop" or kind == "dungeon" then
                 local field = kind == "stop" and "stops" or "dungeons"
-                if from < to then
+                if not Placed(seg.mapID, seg.x, seg.y) then
+                    if from < to or (seg.from == seg.to and InScope(seg.from)) then
+                        unplaced[#unplaced + 1] = { kind = kind, t = from, to = to, seg = seg }
+                    end
+                elseif from < to then
                     Add(seg.mapID, from, to, field, ClipStay(seg, from, to))
                 elseif seg.from == seg.to and InScope(seg.from) then
                     Instant(seg.mapID, seg.from, field, seg)
@@ -773,8 +788,10 @@ function RouteMap.Build(journey, scope, moments)
         end
     end
     for _, moment in ipairs(moments or {}) do
-        if moment.kind ~= "road" and InScope(moment.t) and Point(moment.x, moment.y) then
-            if moment.contextOnly and not moment.mapObservation then
+        if moment.kind ~= "road" and InScope(moment.t) then
+            if not Placed(moment.mapID, moment.x, moment.y) then
+                if not moment.contextOnly then unplaced[#unplaced + 1] = moment end
+            elseif moment.contextOnly and not moment.mapObservation then
                 context[#context + 1] = moment
             else
                 Instant(moment.mapID, moment.t, "moments", moment)
@@ -821,13 +838,44 @@ function RouteMap.Build(journey, scope, moments)
             end
         end
     end
+    part.last = #visits
+    return visits
+end
+
+local function AppendVisits(visits, piece, outing, number)
+    local offset = #visits
+    for _, part in ipairs(piece.reviewParts or {}) do
+        part.first, part.last = part.first + offset, part.last + offset
+        visits.reviewParts[#visits.reviewParts + 1] = part
+    end
+    for _, visit in ipairs(piece) do
+        visit.outing = outing
+        visit.key = ("visit:%d:%d:%d"):format(number, visit.mapID, visit.from)
+        visits[#visits + 1] = visit
+    end
+end
+
+-- A continued chapter can contain disjoint play ranges. Its bounding
+-- times alone do not identify observations belonging to that chapter.
+function RouteMap.ScopeVisits(journey, scope, ctx)
+    local moments = ns.JourneyRecap.Moments(journey, scope, ctx, "review")
+    if not scope.chapterRanges or #scope.chapterRanges < 2 then
+        return RouteMap.Build(journey, scope, moments, ctx.me)
+    end
+    local visits = { reviewParts = {} }
+    for i, range in ipairs(scope.chapterRanges) do
+        local from, to = math.max(scope.from, range.from), math.min(scope.to, range.to)
+        if from < to then
+            AppendVisits(visits, RouteMap.Build(journey, { from = from, to = to }, moments, ctx.me, scope), scope, i)
+        end
+    end
     return visits
 end
 
 -- A chapter can continue for several dates. Draw the selected date's
 -- recorded section and preserve the link from each visit to its chapter.
 function RouteMap.DayVisits(journey, day, ctx)
-    local visits = {}
+    local visits = { reviewParts = {} }
     local recap = ns.JourneyRecap
     for i, outing in ipairs(day.outings) do
         local dated = ns.JourneyDays.ChapterDate(day, outing)
@@ -840,12 +888,8 @@ function RouteMap.DayVisits(journey, day, ctx)
                     piece.reached, piece.level = reached, dated.level
                 end
             end
-            local moments = recap.Moments(journey, piece, ctx)
-            for _, visit in ipairs(RouteMap.Build(journey, piece, moments)) do
-                visit.outing = outing
-                visit.key = ("visit:%d:%d:%d"):format(i, visit.mapID, visit.from)
-                visits[#visits + 1] = visit
-            end
+            local moments = recap.Moments(journey, piece, ctx, "review")
+            AppendVisits(visits, RouteMap.Build(journey, piece, moments, ctx.me, outing), outing, i)
         end
     end
     return visits
@@ -868,14 +912,17 @@ Plate.RegisterMark("landmark-study", {
     end,
 })
 
-local function Source(moment)
+function RouteMap.MomentRecord(moment)
     local spec = ns.JourneyRecap.MOMENTS[moment.sourceKind or moment.kind]
     local record = spec and spec.field and moment[spec.field]
-        or moment.note or moment.mark or moment.session or moment.first or moment.seg
-    if type(record) ~= "table" then return nil end
-    if type(record.rec) == "table" then record = record.rec end
-    if record.marker and type(record.ref) == "string" then return record.ref end
-    return record.customOf or record
+        or moment.note or moment.mark or moment.session or moment.first or moment.reached or moment.seg
+    if type(record) == "table" then return ns.UI.JourneyText.Narrative.Source(record) end
+end
+
+local function Source(moment)
+    local record = RouteMap.MomentRecord(moment)
+    if record and record.marker and type(record.ref) == "string" then return record.ref end
+    return record
 end
 
 function RouteMap.MatchMoment(visit, prior)

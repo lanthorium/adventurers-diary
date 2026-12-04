@@ -2839,7 +2839,7 @@ do
         passages[1527] = {}
         passages[1527][1] = { id = "quest:1527:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5907 } }, prose = L["I brought the Torch of Eternal Flame back to Kranal Fiss in the Barrens. The torch I’d taken to Telf had come back alight."] }
         passages[1528] = {}
-        passages[1528][1] = { id = "quest:1528:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5901 } }, prose = L["I found Islen Waterseer on the Barrens coast, beyond Ratchet. I’d gone to her to learn how a shaman works with water."] }
+        passages[1528][1] = { id = "quest:1528:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5901 } }, prose = L["I went to Islen Waterseer on the Barrens coast beyond Ratchet about a shaman’s work with water."] }
         passages[1529] = {}
         passages[1529][1] = { id = "quest:1529:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5901 } }, prose = L["I found Islen Waterseer at her fishing hut on the Barrens coast. I’d been sent to learn about the purity of water."] }
         passages[1530] = {}
@@ -3044,7 +3044,7 @@ do
         passages[1798] = {}
         passages[1798][1] = { id = "quest:1798:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6251 } }, prose = L["I met Strahad Farsan at Ratchet. My teachers in Stormwind had sent me to him because he had what was needed to teach me how to summon a felhunter."] }
         passages[1799] = {}
-        passages[1799][1] = { id = "quest:1799:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6546 } }, prose = L["I brought an infernal orb from Desolace to Tabetha in Dustwallow Marsh. Menara’s acolytes had offered me a choice about the orb I meant to make."] }
+        passages[1799][1] = { id = "quest:1799:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6546 } }, prose = L["I brought an infernal orb from Desolace to Tabetha in Dustwallow Marsh. Menara’s acolytes had offered me a choice of orbs."] }
         passages[1801] = {}
         passages[1801][1] = { id = "quest:1801:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6293 } }, prose = L["I found Jorah Annison in the Undercity to ask about the Tome of the Cabal. The cartographer knew the old texts Strahad needed for his felhunter trial."] }
         passages[1802] = {}
@@ -3486,19 +3486,19 @@ do
         passages[3524] = {}
         passages[3524][1] = { id = "quest:3524:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10219 } }, prose = L["I took Gwennyth bones from the creature that had washed ashore south of Auberdine."] }
         passages[3526] = {}
-        passages[3526][1] = { id = "quest:3526:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 8126 } }, prose = L["I brought the Manual of Engineering Disciplines to Nixx Sprocketspring in Gadgetzan. I’d gone to learn what goblin engineers could make with explosives."] }
+        passages[3526][1] = { id = "quest:3526:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 8126 } }, prose = L["I brought the Manual of Engineering Disciplines to Nixx Sprocketspring in Gadgetzan."] }
         passages[3629] = {}
-        passages[3629][1] = { id = "quest:3629:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 8126 } }, prose = L["I brought Nixx Sprocketspring the Manual of Engineering Disciplines in Gadgetzan. I’d gone to find out what goblin engineers could teach me about explosives."] }
+        passages[3629][1] = { id = "quest:3629:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 8126 } }, prose = L["I brought Nixx Sprocketspring the Manual of Engineering Disciplines in Gadgetzan."] }
         passages[3630] = {}
-        passages[3630][1] = { id = "quest:3630:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7944 } }, prose = L["I took the Manual of Engineering Disciplines to Tinkmaster Overspark in Ironforge. I was interested in the devices gnome engineers could build."] }
+        passages[3630][1] = { id = "quest:3630:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7944 } }, prose = L["I took the Manual of Engineering Disciplines to Tinkmaster Overspark in Ironforge."] }
         passages[3631] = {}
         passages[3631][1] = { id = "quest:3631:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6251 } }, prose = L["I answered Strahad Farsan’s summons at his tower above Ratchet. He’d sent for me about the power to call a felsteed."] }
         passages[3632] = {}
-        passages[3632][1] = { id = "quest:3632:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7944 } }, prose = L["I took the Manual of Engineering Disciplines to Tinkmaster Overspark in Ironforge. I wanted to see the practical devices gnome engineers were known for."] }
+        passages[3632][1] = { id = "quest:3632:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7944 } }, prose = L["I took the Manual of Engineering Disciplines to Tinkmaster Overspark in Ironforge."] }
         passages[3633] = {}
-        passages[3633][1] = { id = "quest:3633:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 8126 } }, prose = L["I brought the engineering manual to Nixx Sprocketspring in Gadgetzan. I wanted to learn how goblin engineers worked with heavy gear and high explosives."] }
+        passages[3633][1] = { id = "quest:3633:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 8126 } }, prose = L["I brought the engineering manual to Nixx Sprocketspring in Gadgetzan."] }
         passages[3634] = {}
-        passages[3634][1] = { id = "quest:3634:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7944 } }, prose = L["I brought the Manual of Engineering Disciplines to Tinkmaster Overspark. I’d come to Ironforge to see what the gnome engineers made of it."] }
+        passages[3634][1] = { id = "quest:3634:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7944 } }, prose = L["In Ironforge I gave Tinkmaster Overspark the Manual of Engineering Disciplines."] }
         passages[3635] = {}
         passages[3635][1] = { id = "quest:3635:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7406 } }, prose = L["I took the Manual of Engineering Disciplines to Oglethorpe Obnoticus in Booty Bay. He was the one who could start me on gnomish gadgets."] }
         passages[3637] = {}
@@ -3518,7 +3518,7 @@ do
         passages[3644] = {}
         passages[3644][1] = { id = "quest:3644:completion", variant = "research-held-hand-in", promote = true, prose = L["I paid Nixx Sprocketspring to renew my engineering membership card."] }
         passages[3645] = {}
-        passages[3645][1] = { id = "quest:3645:completion", variant = "research-held-hand-in", promote = true, prose = L["I renewed my engineering card with Oglethorpe Obnoticus so I could keep learning from the guild’s trainers."] }
+        passages[3645][1] = { id = "quest:3645:completion", variant = "research-held-hand-in", promote = true, prose = L["I renewed my engineering card with Oglethorpe Obnoticus. The card kept the guild’s training open to me."] }
         passages[3646] = {}
         passages[3646][1] = { id = "quest:3646:completion", variant = "research-held-hand-in", promote = true, prose = L["Vazario Linkgrease took the renewal fee and issued me a new engineering card."] }
         passages[3647] = {}
@@ -3840,7 +3840,7 @@ do
         passages[5144] = {}
         passages[5144][1] = { id = "quest:5144:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7868 } }, prose = L["I brought Sarah Tanner the essences of fire, water, earth and wind in Searing Gorge. Those were my entry into elemental leatherworking."] }
         passages[5145] = {}
-        passages[5145][1] = { id = "quest:5145:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7867 } }, prose = L["I laid my Tough Scorpid armour and Worn Dragonscales before Thorkaf Dragoneye in the Badlands. I was ready to learn how dragonscales could be worked into mail."] }
+        passages[5145][1] = { id = "quest:5145:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7867 } }, prose = L["I laid my Tough Scorpid armour and Worn Dragonscales before Thorkaf Dragoneye in the Badlands for my lesson in dragonscale mail."] }
         passages[5146] = {}
         passages[5146][1] = { id = "quest:5146:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 7869 } }, prose = L["I brought Brumn Winterhoof the pure essences of the elements in the Arathi Mountains. He could teach me how to bring their power into leatherwork."] }
         passages[5148] = {}
@@ -4228,13 +4228,13 @@ do
         passages[6085] = {}
         passages[6085][1] = { id = "quest:6085:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 1231 } }, prose = L["I returned to Grif Wildheart after the exercise with an Ice Claw Bear. That was the last of his trials before I could keep a companion of my own."] }
         passages[6086] = {}
-        passages[6086][1] = { id = "quest:6086:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10090 } }, prose = L["I went to Belia Thundergranite in Ironforge’s Hall of Arms. I already knew how to tame a beast, and I’d come to learn how to train it."] }
+        passages[6086][1] = { id = "quest:6086:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 10090 } }, prose = L["I went to Belia Thundergranite in Ironforge’s Hall of Arms about training a tamed beast."] }
         passages[6087] = {}
         passages[6087][1] = { id = "quest:6087:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3065 } }, prose = L["I went back to Yaw Sharpmane after the Prairie Stalker lesson. The swift wolf was the one he’d chosen to teach me how a hunter and companion can work together."] }
         passages[6088] = {}
         passages[6088][1] = { id = "quest:6088:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3065 } }, prose = L["I went back to Bloodhoof Village and reported to Yaw Sharpmane after the lesson with a Swoop. His last trial called for a companion that could take wing."] }
         passages[6089] = {}
-        passages[6089][1] = { id = "quest:6089:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3039 } }, prose = L["I found Holt Thunderhorn on the Hunter Rise. I’d come to learn how to train a beast from a hunter who already kept formidable creatures of his own."] }
+        passages[6089][1] = { id = "quest:6089:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3039 } }, prose = L["On the Hunter Rise I visited Holt Thunderhorn about training a beast. He kept formidable creatures of his own."] }
         passages[6101] = {}
         passages[6101][1] = { id = "quest:6101:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3601 } }, prose = L["I returned the Taming Rod to Dazalar in Dolanaar after practising with a Nightsaber Stalker."] }
         passages[6102] = {}
@@ -5597,7 +5597,7 @@ do
         passages[8984] = {}
         passages[8984][1] = { id = "quest:8984:completion", variant = "research-held-hand-in", promote = true, prose = L["I found Apothecary Staffron Lerent in the hills beyond Ravenholdt Manor. The search for the Undercity scents had brought me to him."] }
         passages[8993] = {}
-        passages[8993][1] = { id = "quest:8993:completion", variant = "research-held-hand-in", promote = true, prose = L["I left Kwee Q. Peddlefeet a gift for the leader I meant to honour during the festival."] }
+        passages[8993][1] = { id = "quest:8993:completion", variant = "research-held-hand-in", promote = true, prose = L["I left a festival gift with Kwee Q. Peddlefeet for one of the leaders."] }
         passages[9023] = {}
         passages[9023][1] = { id = "quest:9023:completion", variant = "research-held-hand-in", promote = true, prose = L["I brought venom sacs from Venoxis and Kurinnaxx to Dirk Thunderwood. He wanted both kinds of venom."] }
         passages[9024] = {}
@@ -6408,7 +6408,7 @@ do
         passages[97905] = {}
         passages[97905][1] = { id = "quest:97905:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3404 } }, prose = L["I took my herbalism to Jandi in Orgrimmar to learn about making an Incense Candle for the spellcasters at camp."] }
         passages[97906] = {}
-        passages[97906][1] = { id = "quest:97906:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3365 } }, prose = L["I took my leatherworking questions to Karolek in Orgrimmar. I wanted to learn how to make a tent that would keep out the rain."] }
+        passages[97906][1] = { id = "quest:97906:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3365 } }, prose = L["I visited Karolek in Orgrimmar about making a leather tent to keep out the rain."] }
         passages[97907] = {}
         passages[97907][1] = { id = "quest:97907:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3175 } }, prose = L["I went to Krunn in Razor Hill about using my mining trade to make a Lodestone for the fighters at camp."] }
         passages[97908] = {}
@@ -6436,7 +6436,7 @@ do
         passages[97924] = {}
         passages[97924][1] = { id = "quest:97924:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6306 } }, prose = L["I spoke with Helene Peltskinner in Goldshire about using my skinner’s trade to make a camp chair."] }
         passages[97925] = {}
-        passages[97925][1] = { id = "quest:97925:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 1103 } }, prose = L["At the Eastvale Logging Camp I asked Eldrin how to sew a Faction Banner for my own camp."] }
+        passages[97925][1] = { id = "quest:97925:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 1103 } }, prose = L["At the Eastvale Logging Camp I asked Eldrin how to sew a Faction Banner."] }
         passages[97926] = {}
         passages[97926][1] = { id = "quest:97926:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3649 } }, prose = L["I brought Alexston’s reply to Thundris in Auberdine. He said the town would have to decide its own fate."] }
         passages[97927] = {}
@@ -6452,7 +6452,7 @@ do
         passages[97932] = {}
         passages[97932][1] = { id = "quest:97932:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 5938 } }, prose = L["I had a word with Uthan Stillwater in Bloodhoof Village about making a Fish Bowl for camp."] }
         passages[97933] = {}
-        passages[97933][1] = { id = "quest:97933:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3013 } }, prose = L["I took my herbalism questions to Komin Winterhoof in Thunder Bluff. I wanted to know how to make an Incense Candle for camp."] }
+        passages[97933][1] = { id = "quest:97933:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3013 } }, prose = L["I spoke to Komin Winterhoof in Thunder Bluff about making an Incense Candle for camp."] }
         passages[97934] = {}
         passages[97934][1] = { id = "quest:97934:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3069 } }, prose = L["I went to Chaw Stronghide in Bloodhoof Village for a lesson in making a leatherworker’s tent."] }
         passages[97935] = {}
@@ -6476,7 +6476,7 @@ do
         passages[97944] = {}
         passages[97944][1] = { id = "quest:97944:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3604 } }, prose = L["I asked Malorne Bladeleaf in Dolanaar how to make an Incense Candle from the herbs I gather."] }
         passages[97946] = {}
-        passages[97946][1] = { id = "quest:97946:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3605 } }, prose = L["I found Nadyia Maneweaver on the road to Darnassus. I’d gone to learn how a leatherworker could make a tent to keep the rain off."] }
+        passages[97946][1] = { id = "quest:97946:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3605 } }, prose = L["I visited Nadyia Maneweaver on the road to Darnassus about making a leather tent to keep the rain off."] }
         passages[97948] = {}
         passages[97948][1] = { id = "quest:97948:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6297 } }, prose = L["I found Kurdram Stonehammer in Auberdine to learn a miner’s lesson in making a Lodestone for camp."] }
         passages[97949] = {}
@@ -6498,11 +6498,11 @@ do
         passages[97957] = {}
         passages[97957][1] = { id = "quest:97957:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 2114 } }, prose = L["I spoke to Faruza in Brill about putting my herbs to use in an Incense Candle for camp."] }
         passages[97958] = {}
-        passages[97958][1] = { id = "quest:97958:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3549 } }, prose = L["I stopped to see Shelene Rhobart on the road from Brill to Undercity. I wanted to learn how to make a leatherworker’s tent."] }
+        passages[97958][1] = { id = "quest:97958:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3549 } }, prose = L["On the road from Brill to Undercity, I visited Shelene Rhobart about making a leatherworker’s tent."] }
         passages[97959] = {}
         passages[97959][1] = { id = "quest:97959:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 4598 } }, prose = L["I met Brom Killian in the Undercity to learn how my mining trade could make a Lodestone for camp."] }
         passages[97960] = {}
-        passages[97960][1] = { id = "quest:97960:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6289 } }, prose = L["I found Rand Rhobart on the road from Brill to the Undercity. I’d gone to learn how to turn gathered hides into a chair for camp."] }
+        passages[97960][1] = { id = "quest:97960:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 6289 } }, prose = L["On the road from Brill to the Undercity, I spoke to Rand Rhobart about making a camp chair from gathered hides."] }
         passages[97961] = {}
         passages[97961][1] = { id = "quest:97961:completion", variant = "reviewed-hand-in", promote = true, required = { { fact = "hand_in_npc", value = 3523 } }, prose = L["I found Bowen Brisboise on the way from Deathknell to Brill and asked about sewing a Faction Banner for camp."] }
         passages[97963] = {}
@@ -6765,7 +6765,7 @@ do
         passages[99234] = {}
         passages[99234][1] = { id = "quest:99234:completion", variant = "research-held-hand-in", promote = true, prose = L["Mushgog’s Crown of Thorns led me to Griniblix the Spectator above the Maul. I spoke with him about the arena he watched."] }
         passages[99366] = {}
-        passages[99366][1] = { id = "quest:99366:completion", variant = "research-held-hand-in", promote = true, prose = L["I looked over the armoured horses in Theramore and told Gregor MacVince which one I wanted to take with me."] }
+        passages[99366][1] = { id = "quest:99366:completion", variant = "research-held-hand-in", promote = true, prose = L["In Theramore I told Gregor MacVince which armoured horse I’d chosen."] }
         passages[99367] = {}
         passages[99367][1] = { id = "quest:99367:completion", variant = "research-held-hand-in", promote = true, prose = L["I walked along the stables and looked over the armoured horses. There was a brown steed, a palomino and a white one, and I chose one to take on the road."] }
         passages[99411] = {}

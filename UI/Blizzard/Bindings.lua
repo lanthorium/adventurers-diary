@@ -47,6 +47,7 @@ end
 
 BINDING_NAME_SOCIALDIARY_JOURNAL = L["Open the journal"]
 BINDING_NAME_SOCIALDIARY_MARK = L["Mark this moment"]
+BINDING_NAME_SOCIALDIARY_MARK_PHOTO = L["Mark and take a screenshot"]
 
 function AdventurersDiary_ToggleJournal()
     ns.UI.ToggleJournal()
@@ -54,6 +55,10 @@ end
 
 function AdventurersDiary_MarkMoment()
     ns.UI.YourDiary.MarkMoment()
+end
+
+function AdventurersDiary_MarkPhoto()
+    ns.UI.YourDiary.MarkMoment(true)
 end
 
 function AdventurersDiary_OnCompartmentClick()

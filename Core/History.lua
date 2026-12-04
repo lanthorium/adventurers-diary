@@ -1408,6 +1408,7 @@ function History.Query(owner, options)
     if historical then result.revision = index.revision
     elseif not interactive then result.revision = Checkpoint(owner, index) end
     result.scope = historical and "durable" or "live"
+    if interactive then result.expires = index.expires end
     start = start or ((historical or interactive) and 1 or StartAt(index, rows, from))
     for i = start, #rows do
         local row = rows[i]

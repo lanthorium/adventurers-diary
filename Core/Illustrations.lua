@@ -29,10 +29,14 @@ local function Covered(stop, observations)
     return false
 end
 
+local function OwnedScope(journey, scope)
+    return journey and scope and scope.me and journey == Journey.For(scope.me)
+        and Time(scope.from) and Time(scope.to) and scope.from < scope.to
+end
+
 function Illustrations.Outdoor(journey, scope)
     local studies = {}
-    if not (journey and scope and scope.me and journey == Journey.For(scope.me)
-        and Time(scope.from) and Time(scope.to) and scope.from < scope.to) then return studies end
+    if not OwnedScope(journey, scope) then return studies end
 
     local records, observations = {}, {}
     for _, entry in ipairs(Journey.List(journey, "memorablePlaceVisits")) do
@@ -94,6 +98,56 @@ function Illustrations.Outdoor(journey, scope)
         if not last or item.at >= last.finish and item.at > last.at then last = item end
     end
     return studies
+end
+
+local function Point(x, y)
+    return Time(x) and Time(y) and x <= 1 and y <= 1
+end
+
+-- One archive study can give a reading its place. Stops can name a
+-- destination. A road endpoint or landing can establish the wider zone.
+function Illustrations.Context(journey, scope, resolveArt)
+    if not OwnedScope(journey, scope) or not resolveArt then return end
+    local best, bestRank
+    local function InScope(at)
+        if not Time(at) or at < scope.from or at >= scope.to then return false end
+        local ranges = scope.chapterRanges
+        if not ranges or #ranges == 0 then return true end
+        for _, range in ipairs(ranges) do
+            if at >= range.from and at < range.to then return true end
+        end
+        return false
+    end
+    local function Consider(record, mapID, label, at, rank)
+        if not Time(mapID) or mapID == 0 or not InScope(at) then return end
+        if best and (rank < bestRank or rank == bestRank and at > best.at) then return end
+        local texture, name = resolveArt(mapID, label)
+        if not texture or not Name(name) then return end
+        if best and rank == bestRank and at == best.at then
+            if mapID > best.mapID or mapID == best.mapID and (name > best.name or name == best.name
+                and (record.diaryRecordID or 0) >= (best.record.diaryRecordID or 0)) then return end
+        end
+        bestRank = rank
+        best = { kind = "context", key = "context:" .. scope.me .. ":" .. mapID .. ":" .. at,
+            at = at, mapID = mapID, name = name, texture = texture, record = record, sources = { record } }
+    end
+    for _, record in ipairs(Journey.List(journey, "memorablePlaceVisits")) do
+        if Places.Known(record.mapID, record.placeID) and ns.Custom.Read(record) == record then
+            Consider(record, record.mapID, record.subZone, record.t, 3)
+        end
+    end
+    for _, seg in ipairs(Journey.All(journey)) do
+        if seg.kind == "stop" and not seg.open and Point(seg.x, seg.y) and Time(seg.to) and Time(seg.from) and seg.to > seg.from then
+            Consider(seg, seg.mapID, seg.subZone, seg.from, 3)
+        elseif (seg.kind == "flight" or seg.kind == "boat") and Point(seg.x2, seg.y2) then
+            Consider(seg, seg.mapID2, nil, seg.to, 2)
+        elseif seg.kind == "road" and (InScope(seg.from) or InScope(seg.to)) then
+            local points = Journey.Points(seg)
+            if Point(points[1], points[2]) then Consider(seg, seg.mapID, nil, seg.from, 1) end
+            if Point(points[#points - 1], points[#points]) then Consider(seg, seg.mapID, nil, seg.to, 1) end
+        end
+    end
+    return best
 end
 
 local order = { entry = 1, encounter = 2, exit = 3, boundary = 3 }

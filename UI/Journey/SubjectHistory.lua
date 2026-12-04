@@ -69,6 +69,11 @@ local function ItemName(record)
     return link and link:match("|h%[(.-)%]|h") or Word(record.name or record.itemName or record.recipeName)
 end
 
+function Subject.ActivityLabel(domain)
+    local feature = ns.Journey.LISTS[domain]
+    return ACTIVITY[domain] or feature and feature.historyLabel
+end
+
 local function SubjectName(subject, record)
     if subject.kind == "memoir" then return LABELS.memoir end
     if subject.kind == "person" then return ns.Characters.FullName(subject.id) end
@@ -77,8 +82,7 @@ local function SubjectName(subject, record)
             or record and Word(record.zone or record.subZone)
     end
     if subject.kind == "activity" then
-        local feature = ns.Journey.LISTS[subject.id]
-        return ACTIVITY[subject.id] or feature and feature.historyLabel
+        return Subject.ActivityLabel(subject.id)
     end
     if subject.kind == "instance" then
         return Word(subject.label) or ns.Dungeons.Name(subject.id) or record and Word(record.name)

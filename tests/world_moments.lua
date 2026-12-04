@@ -130,18 +130,41 @@ Check(anonymous:find("I was nearby when a duel ended.", 1, true)
 
 T.Section("the photo is optional and never owns the note")
 local screenshot, pictures = Screenshot, 0
+local printMessage, feedback = ns.Print
+ns.Print = function(message) feedback = message end
 Screenshot = function() pictures = pictures + 1 end
 mock.now = mock.now + 1
 SlashCmdList.ADVENTURERSDIARY("mark photo")
 Eq(pictures, 1, "the photo action requests a game screenshot")
+Check(feedback:find("Screenshot requested", 1, true), "a request alone is reported as a request")
 Eq(#ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1), 1, "the photo has a marker timestamp")
 mock.now = mock.now + 1
 SlashCmdList.ADVENTURERSDIARY("mark")
 Eq(pictures, 1, "an ordinary marker never takes a screenshot")
+local bindingFile = assert(io.open("Bindings.xml"))
+local binding = bindingFile:read("*a"):match('<Binding name="SOCIALDIARY_MARK_PHOTO"[^>]*>(.-)</Binding>')
+bindingFile:close()
+Check(binding ~= nil, "the photo shortcut is registered with the client")
+if binding then
+    mock.now = mock.now + 1
+    local press = assert(loadstring(binding))
+    press()
+    press()
+    Eq(pictures, 3, "rapid binding presses each request a photo")
+    mock.fire("SCREENSHOT_FAILED")
+    mock.fire("SCREENSHOT_SUCCEEDED")
+    Eq(#ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1), 2,
+        "unidentified screenshot results cannot change the two deliberate marks")
+end
 Screenshot = function() error("test screenshot failure") end
 mock.now = mock.now + 1
 SlashCmdList.ADVENTURERSDIARY("mark photo")
 Eq(#ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1), 1, "screenshot failure leaves a marker")
+Check(feedback:find("Try your screenshot key", 1, true), "a thrown call offers a manual retry")
+Screenshot = nil
+SlashCmdList.ADVENTURERSDIARY("mark photo")
+Check(feedback:find("Try your screenshot key", 1, true), "an unavailable call offers a manual retry")
+ns.Print = printMessage
 Screenshot = screenshot
 
 T.Section("paused recording and world transitions discard capture context")
@@ -272,3 +295,21 @@ Check(lateMark and not lateMark.subject, "the mark does not pick up a target las
 
 DUEL_WINNER_KNOCKOUT, DUEL_WINNER_RETREAT = knockout, retreat
 UnitIsDeadOrGhost = dead
+
+T.Section("a late or missing screenshot result cannot move or restore a photo mark")
+mock.now = mock.now + 1
+local at, me = mock.now, ns.ownGUID
+SlashCmdList.ADVENTURERSDIARY("mark photo")
+local mark = ns.JournalMemories.EncounterNotes(me, at, at + 1)[1]
+local zone = mock.zone
+mock.zone = "Another Vale"
+mock.now = at + 60
+mock.fire("ZONE_CHANGED_NEW_AREA")
+mock.RunTimers()
+mock.fire("PLAYER_LOGOUT")
+mock.fire("SCREENSHOT_SUCCEEDED")
+Eq(mark.zone, zone, "the photo mark keeps the zone at the press")
+Eq(ns.JournalMemories.GetEncounterNote(me, mark.ref).at, at, "the original mark keeps the request time")
+ns.WipeData()
+mock.fire("SCREENSHOT_SUCCEEDED")
+Eq(ns.JournalMemories.GetEncounterNote(me, mark.ref), nil, "a late result cannot restore a wiped photo mark")

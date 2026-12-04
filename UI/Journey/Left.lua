@@ -767,6 +767,8 @@ end
 -- Ink studies sit in the measure of the reading, with bare paper around
 -- the drawing and its own dated caption below. The map stays on its page.
 local STUDY_ART = { width = STORY_WIDTH, height = STORY_WIDTH / 4, under = 5 }
+-- The Date stamp sits beside its caption in the measure of the reading.
+local STUDY_STAMP = { size = 46, gap = 9 }
 
 local function AvailableStudyArt(page, path)
     if not path then return end
@@ -827,6 +829,25 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
     end
     local hasPassage, placeLinked, previousDay, previousDetailDay = false, false, nil, nil
     local outdoor = ns.Illustrations.Outdoor(journey, outing)
+    local hasSpecificStudy
+    for _, study in ipairs(outdoor) do
+        for _, phase in ipairs(phases) do
+            if study.at >= phase.from and study.at < phase.to
+                and (study.kind == "return" or AvailableStudyArt(page, study.texture)) then
+                hasSpecificStudy = true
+                break
+            end
+        end
+        if hasSpecificStudy then break end
+    end
+    local context
+    if not hasSpecificStudy then
+        local visible = { me = outing.me, from = outing.from, to = outing.to, chapterRanges = phases }
+        context = ns.Illustrations.Context(journey, visible, function(mapID, label)
+            local path, name = Style.ChapterStudyArtwork(mapID, label)
+            return AvailableStudyArt(page, path), name
+        end)
+    end
     local nextStudy = 1
     for _, phase in ipairs(phases) do
         local day = chapter and page.days and Days.DateOf(page.days, phase.from)
@@ -1135,6 +1156,17 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
         Write(AddPassage, story.lines, story.keys)
         WriteStudiesThrough(math.huge)
         WriteNotesThrough(math.huge)
+        if context and context.at >= phase.from and context.at < phase.to then
+            local date = ns.UI.Format.DayMonth(context.at, now)
+            local caption = Text.Written(context.name) .. "\n" .. Fmt(L["%1$s, %2$s"], L["Place study"], date)
+            local font = NoteHand(caption)
+            local captionHeight = Measure(font, caption, STORY_WIDTH - STUDY_STAMP.size - STUDY_STAMP.gap)
+            AddPassage({ text = caption, font = font, study = context, studyTexture = context.texture,
+                readKey = "study:" .. context.key, readAt = phase.from, readPassage = phaseRef, readSourceAt = context.at,
+                studyCaptionOffset = math.max(0, (STUDY_STAMP.size - captionHeight) / 2),
+                height = math.max(STUDY_STAMP.size, captionHeight) + ENTRY.storyGap })
+            context = nil
+        end
         if day and not placeLinked then
             local label, destination = EarlierStop(page.days, phase, day, now)
             if destination then
@@ -1479,6 +1511,8 @@ function YourDiary.ManagementItems(page, entry)
     end
     local copy = YourDiary.OutingCopyItem(page, entry)
     if copy then Line(copy.text, FONT.body, copy.key, copy.action) end
+    local export = YourDiary.OutingExportItem(page, entry)
+    if export then Line(export.text, FONT.body, export.key, export.action) end
     local letter = YourDiary.OutingCopyItem(page, entry, true)
     if letter then Line(letter.text, FONT.body, letter.key, letter.action) end
     YourDiary.PublishedBookItems(page, entry, Published)
@@ -2350,7 +2384,6 @@ local function UpdateEntryRow(row, item)
     row.inkLinks = item.linked
     if item.studyTexture and not row.studyArt then
         row.studyArt = row:CreateTexture(nil, "ARTWORK")
-        row.studyArt:SetSize(STUDY_ART.width, STUDY_ART.height)
     end
     if row.studyArt then row.studyArt:SetShown(item.studyTexture ~= nil) end
     local isTitle, isZone = item.title ~= nil, item.zone ~= nil
@@ -2499,9 +2532,17 @@ local function UpdateEntryRow(row, item)
         local inset = item.note and NOTE_INSET or item.storyCheck and STORY_CHECK_INSET or 0
         local top = item.topPad or 0
         if item.studyTexture then
+            row.studyArt:ClearAllPoints()
             row.studyArt:SetPoint("TOPLEFT", row, "TOPLEFT", ENTRY.indent, -top)
             row.studyArt:SetTexture(item.studyTexture)
-            top = top + STUDY_ART.height + STUDY_ART.under
+            if item.studyCaptionOffset then
+                row.studyArt:SetSize(STUDY_STAMP.size, STUDY_STAMP.size)
+                inset = inset + STUDY_STAMP.size + STUDY_STAMP.gap
+                top = top + item.studyCaptionOffset
+            else
+                row.studyArt:SetSize(STUDY_ART.width, STUDY_ART.height)
+                top = top + STUDY_ART.height + STUDY_ART.under
+            end
         end
         row.text:SetPoint("TOPLEFT", ENTRY.indent + inset + pad, -top - pad)
         row.text:SetWidth(STORY_WIDTH - inset - 2 * pad)

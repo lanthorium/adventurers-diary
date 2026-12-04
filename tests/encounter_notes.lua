@@ -260,7 +260,7 @@ T.Section("a quick mark captures the current moment without opening an editor")
 mock.now = start + 720
 mock.mapID = where.mapID
 local lastPopup = #mock.popups
-SlashCmdList.ADVENTURERSDIARY("mark")
+SlashCmdList.ADVENTURERSDIARY("mark photo")
 local marks = Memories.EncounterNotes(me, mock.now, mock.now + 1)
 Eq(#marks, 1, "the slash action records one new marker")
 local mark = marks[1]
@@ -285,6 +285,7 @@ mock.popups[#mock.popups].EditBox:SetText("We turned back at the bridge.")
 Check(mock.AnswerPopup("accept"), "the marked moment accepts a note later")
 local saved = Memories.GetEncounterNote(me, mark.ref)
 Check(saved and saved.marker and saved.note == "We turned back at the bridge.", "the note stays on the original marker")
+Check(saved.photoMark, "captioning preserves the photo mark")
 Check(Copy():find("We turned back at the bridge.", 1, true), "Copy includes the marker's authored note")
 
 mock.now = mock.now + 8

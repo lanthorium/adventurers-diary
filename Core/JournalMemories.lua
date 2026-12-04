@@ -272,7 +272,7 @@ end
 
 -- An authored mark can exist before it has words. It uses the same timed
 -- reading and note editor as an encounter note, with its own permanent ID.
-function Memories.MarkMoment()
+function Memories.MarkMoment(photo)
     local me = ns.ownGUID
     if not (me and ns.db) or ns.dbReadOnly then return end
     local journey = ns.Journey.Mine()
@@ -285,7 +285,7 @@ function Memories.MarkMoment()
     local spot = ns.Journey.Spot(where, true)
     local mapID = spot.mapID or where.mapID
     local ref = ("moment:%.0f"):format(id)
-    local record = { ref = ref, id = id, at = at, marker = true,
+    local record = { ref = ref, id = id, at = at, marker = true, photoMark = photo == true or nil,
         mapID = PositiveInteger(mapID) and mapID or nil, x = spot.x, y = spot.y,
         zone = where.zone, subZone = where.subZone }
     if journey and ns.Setting("keepRoute") then
@@ -333,7 +333,7 @@ function Memories.SetEncounterNote(me, encounter, text)
     local record = (text or marker) and { ref = ref, id = existing and existing.id or ns.NewJourneyID(),
         at = existing and existing.at or at, mapID = existing and existing.mapID or mapID,
         note = text, death = encounter.death == true or nil, marker = marker,
-        card = text and existing and existing.card,
+        photoMark = marker and existing.photoMark, card = text and existing and existing.card,
         boss = existing and existing.boss or PlaceName(encounter.boss),
         x = marker and existing.x, y = marker and existing.y,
         subject = marker and existing.subject, zone = marker and existing.zone, subZone = marker and existing.subZone,
@@ -586,6 +586,7 @@ function Memories.Find(index, me, query, now, marksOnly)
             local day = Days.DateOf(index, mark.at)
             local clue = NoteClue(mark.note)
             if index.dates[day] and (not query or clue or Matches(place) or Matches(locality) or Matches(mapName) or Matches(mark.zone)
+                or (mark.photoMark and Matches(ns.L["Photo mark"]))
                 or Matches(mark.subject) or Matches(Format.Clock(mark.at)) or Matches(Format.DayLabel(mark.at, now))
                 or Matches(Format.DayMonth(mark.at, now)) or Matches(Format.ShortDate(mark.at, true))
                 or Matches(DayKey(mark.at))) then
@@ -594,7 +595,7 @@ function Memories.Find(index, me, query, now, marksOnly)
                     clue = ns.CutBytes(note, 100) .. (#note > 100 and "…" or "")
                 end
                 local result = { day = day, at = mark.at, mark = mark.ref, clue = clue,
-                    place = place, placeName = mark.placeName, placeContext = placeContext }
+                    place = place, placeName = mark.placeName, placeContext = placeContext, photoMark = mark.photoMark }
                 if marksOnly then
                     results[#results + 1] = result
                 else

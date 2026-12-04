@@ -78,12 +78,13 @@ ns.UI.ShowJournal(nil, "journey")
 Eq(Studies(first + 20)[1].key, initial[1].key, "the settled study is readable immediately after reopening")
 local page = ns.UI.JourneyPage()
 page.studyArtAvailable = {}
+local isLoaded = page.studyProbe.IsObjectLoaded
 page.studyProbe.IsObjectLoaded = function() return false end
 Studies(first + 20)
 for _, item in ipairs(page.items) do
     Check(not item.studyTexture, "unloaded art leaves the ordinary place reading with no empty image")
 end
-page.studyProbe.IsObjectLoaded = nil
+page.studyProbe.IsObjectLoaded = isLoaded
 
 T.Section("older labels and later samples cannot create a return without a departure")
 local locale, areaName = GetLocale, C_Map.GetAreaInfo
@@ -123,3 +124,52 @@ for _, visit in ipairs(visits) do
 end
 Check(pin and pin.seg == captured, "the route map marks the same scoped source as the short return")
 Eq(pin.t, captured.t, "the mark stays at the recorded date and time")
+
+T.Section("the normal reading can use a contextual study from the Date artwork")
+local third = second + T.DAY
+local barrens = 1413
+mock.mapNames[barrens] = "The Barrens"
+local coast = Stop(third, "Ratchet")
+coast.mapID = barrens
+local inland = Stop(third + 280, "The Crossroads")
+inland.mapID = barrens
+j.segments = { arrival, coast, inland }
+j.sittings = ns.Sittings.Lines({ Sitting(first, first + 240), Sitting(third, third + 520) })
+mock.now = third + 700
+Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+local regional = Studies(third + 25)
+Eq(#regional, 1, "an outing without a landmark drawing gets one contextual study")
+Eq(regional[1].kind, "context", "the archive stamp is geographic context")
+Eq(regional[1].record, coast, "Ratchet is grounded in the saved stop")
+Eq(regional[1].name, "Ratchet", "the exact shared-map destination supplies the title")
+Check(regional[1].texture:find("Stamps\\ratchet.tga", 1, true), "the reader uses the archive's Ratchet stamp")
+
+page.studyArtAvailable[regional[1].texture] = false
+local fallback = Studies(third + 25)
+Eq(#fallback, 1, "an unloaded destination stamp can fall back to another recorded study")
+Eq(fallback[1].record, inland, "the fallback uses the actual later stop")
+Eq(fallback[1].name, "The Barrens", "the regional stamp does not claim another landmark")
+page.studyArtAvailable[fallback[1].texture] = false
+Eq(#Studies(third + 25), 0, "missing stamps leave the normal reading without reserved art")
+
+T.Section("only recorded outdoor evidence within scope supplies a context sketch")
+local endAt = third + 1020
+local road = { kind = "road", mapID = barrens, from = third + 800, to = endAt,
+    pts = Journey.PackPoints({ 0.4, 0.6, 0.5, 0.6 }), diaryRecordID = Journey.NewID(j) }
+j.segments = { coast, road }
+Journey.Touch()
+local resolve = ns.Style.ChapterStudyArtwork
+local partial = { me = me, from = third + 900, to = third + 1000 }
+Eq(ns.Illustrations.Context(j, partial, resolve), nil, "a slice without a timestamped endpoint does not claim presence")
+partial.to = endAt + 1
+local context = assert(ns.Illustrations.Context(j, partial, resolve))
+Eq(context.record, road, "the route ending is the source")
+Eq(context.at, endAt, "the place study anchors to the observed endpoint")
+Eq(context.name, "The Barrens", "a road uses the regional title")
+Check(context.texture:find("Stamps\\the-barrens.tga", 1, true), "the zone drawing stays a regional reference")
+partial.chapterRanges = { { from = third + 900, to = third + 950 } }
+Eq(ns.Illustrations.Context(j, partial, resolve), nil, "a road outside the visible date ranges stays out of the reading")
+partial.chapterRanges = nil
+partial.me = T.F.FRIEND.guid
+Eq(ns.Illustrations.Context(j, partial, resolve), nil, "a stranger cannot supply the source journey")
