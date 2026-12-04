@@ -113,13 +113,13 @@ function YourDiary.MarkMoment(photo)
         ns.Print(L["could not mark this moment."])
     elseif not photo then
         ns.Print(L["moment marked in Your Diary."])
-    elseif ns.PersonPortraits.ScreenshotBusy() then
-        ns.Print(L["moment marked in Your Diary. A portrait screenshot is still pending."])
     else
         -- Results identify neither the request nor its source. Only the
         -- deliberate mark, captured before this call, belongs to the outing.
-        local ok, result = pcall(Screenshot)
-        if ok and result ~= false then
+        local status = ns.PersonPortraits.RequestDiaryPhoto()
+        if status == "busy" then
+            ns.Print(L["moment marked in Your Diary. A portrait screenshot is still pending."])
+        elseif status == "requested" then
             ns.Print(L["moment marked in Your Diary. Screenshot requested. Check your Screenshots folder."])
         else
             ns.Print(L["moment marked in Your Diary. Couldn’t request a screenshot. Try your screenshot key."])

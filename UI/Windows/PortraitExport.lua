@@ -4,10 +4,16 @@ local _, ns = ...
 local L, Portraits = ns.L, ns.PersonPortraits
 local COLS, ROWS = 8, 4
 local MARKER_COLS, MAGIC = 12, "ad71"
+local SCREENSHOT_WAIT = 8
 local frame, tiles, active, pending
+local diaryPhotoUntil = 0
 
-function Portraits.ScreenshotBusy()
-    return active ~= nil or pending ~= nil
+function Portraits.RequestDiaryPhoto()
+    if active or pending then return "busy" end
+    local ok, result = pcall(Screenshot)
+    if not ok or result == false then return "unavailable" end
+    diaryPhotoUntil = GetTime() + SCREENSHOT_WAIT
+    return "requested"
 end
 
 local function Key()
@@ -142,7 +148,7 @@ local function NextSheet(run)
             Stop(Interrupted())
             return
         end
-        ns.After(8, function()
+        ns.After(SCREENSHOT_WAIT, function()
             -- The events have no request ID. Keep waiting for this result
             -- even after the sheet closes, so it cannot complete a retry.
             if pending == run and run.sheet == sheet and active == run then Stop(ScreenshotPending()) end
@@ -191,6 +197,12 @@ function Portraits.Export()
     if active or ns.dbReadOnly then return end
     if pending then
         ns.Print(ScreenshotPending())
+        return
+    end
+    -- Results have no source. Leave room for diary photos to finish without
+    -- treating any event or the end of this wait as proof that they did.
+    if GetTime() < diaryPhotoUntil then
+        ns.Print(L["wait a few seconds after requesting a diary screenshot, then try /sd portraits again."])
         return
     end
     if type(Screenshot) ~= "function" then

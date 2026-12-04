@@ -7291,6 +7291,7 @@ ns.Locale.Add("enUS", {
     ["portrait export stopped. Use /sd portraits to try again."] = "portrait export stopped. Use /sd portraits to try again.",
     ["the previous screenshot is still pending. If it does not finish, use /reload before trying again."] = "the previous screenshot is still pending. If it does not finish, use /reload before trying again.",
     ["portrait screenshots saved. Import them before starting WoW again."] = "portrait screenshots saved. Import them before starting WoW again.",
+    ["wait a few seconds after requesting a diary screenshot, then try /sd portraits again."] = "wait a few seconds after requesting a diary screenshot, then try /sd portraits again.",
     ["screenshot unavailable."] = "screenshot unavailable.",
     ["export portraits after combat."] = "export portraits after combat.",
     ["use JPG or PNG screenshots to export portraits."] = "use JPG or PNG screenshots to export portraits.",

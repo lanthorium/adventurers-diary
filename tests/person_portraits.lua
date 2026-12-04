@@ -187,10 +187,42 @@ mock.SetUnit("target", nil)
 header = Open(newPerson)
 Eq(header.face:GetTexture(), "seen when added", "an entry added in person carries the first clear headshot")
 
-T.Section("a photo mark leaves subsequent portrait exports available")
-local beforePhoto = screenshots
+T.Section("late diary photo results during the handoff cannot complete or cancel a portrait export")
+local beforePhoto, at = screenshots, GetTime()
+local photoEntry = ns.Diary.Get(newPerson.guid)
+mock.monotonic = at
 SlashCmdList.ADVENTURERSDIARY("mark photo")
+AdventurersDiary_MarkPhoto()
+mock.monotonic = at + 7
+AdventurersDiary_MarkPhoto()
+mock.monotonic = at + 8
 SlashCmdList.ADVENTURERSDIARY("portraits")
 mock.RunTimers()
-Eq(screenshots, beforePhoto + 2, "the player can still export portraits in the same session")
+mock.fire("SCREENSHOT_SUCCEEDED")
+Eq(photoEntry.portraitKey, nil, "the first delayed photo result cannot assign a portrait key")
+SlashCmdList.ADVENTURERSDIARY("portraits")
+mock.RunTimers()
+mock.fire("SCREENSHOT_FAILED")
+Eq(screenshots, beforePhoto + 3, "rapid photos are requested and no portrait request starts during the hold")
+
+mock.monotonic = at + 15
+SlashCmdList.ADVENTURERSDIARY("portraits")
+mock.RunTimers()
+Eq(screenshots, beforePhoto + 4, "the handoff expires without requiring a reload")
+mock.fire("SCREENSHOT_SUCCEEDED")
+Check(photoEntry.portraitKey, "the portrait's own result completes the export normally")
+
+T.Section("a missing photo result or rejected request does not lock portrait exports")
+local takeScreenshot = Screenshot
+SlashCmdList.ADVENTURERSDIARY("mark photo")
+mock.monotonic = mock.monotonic + 8
+Screenshot = function() return false end
+SlashCmdList.ADVENTURERSDIARY("mark photo")
+Screenshot = function() error("synthetic screenshot call failure") end
+SlashCmdList.ADVENTURERSDIARY("mark photo")
+Screenshot = takeScreenshot
+local beforeRetry = screenshots
+SlashCmdList.ADVENTURERSDIARY("portraits")
+mock.RunTimers()
+Eq(screenshots, beforeRetry + 1, "an expired hold and rejected calls allow an immediate portrait retry")
 mock.fire("SCREENSHOT_FAILED")
