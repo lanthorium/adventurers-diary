@@ -462,7 +462,7 @@ function Quests.ReturnWork(j, active, mapID, from, to)
     end
 end
 
-function Quests.ReturnSource(j, work)
+function ns.DiaryRecall.ReadPlaceWorkSource(j, work)
     for _, row in ipairs(Journey.Range(j, OBSERVATIONS, work.at, work.at + 1)) do
         if row.diaryRecordID == work.source and not (row.custom or row.inserted) and row.settledTitle then
             for _, change in ipairs(row.changes or {}) do
