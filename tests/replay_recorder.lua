@@ -768,6 +768,9 @@ end
 T.Section("standalone personal parcel qualification")
 local afterSend, reads, messages = nil, 0, {}
 local cod, attachment, restricted = false, true, false
+local successDuringRead = false
+local itemID = 123
+local recipientReads = 0
 slash = LoadCollector(function()
     hooksecurefunc = function(name, callback)
         assert(name == "SendMailFrame_SendMail")
@@ -775,13 +778,17 @@ slash = LoadCollector(function()
     end
     SendMailFrame_SendMail = function() end
     SendMailCODButton = { GetChecked = function() return cod end }
-    SendMailNameEditBox = { GetText = function() return "Fictional-Example" end }
+    SendMailNameEditBox = { GetText = function()
+        recipientReads = recipientReads + 1
+        return "Fictional-Example"
+    end }
     SendMailSubjectEditBox = { GetText = function() error("private") end }
     SendMailBodyEditBox = SendMailSubjectEditBox
     GetSendMailItem = function(i)
         reads = reads + 1
+        if successDuringRead and i == 1 then mock.fire("MAIL_SEND_SUCCESS") end
         if attachment and i == 2 then
-            return "Synthetic", restricted and mock.secret(123) or 123, 44, 3
+            return "Synthetic", restricted and mock.secret(itemID) or itemID, 44, 3
         end
     end
     DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) messages[#messages + 1] = line end }
@@ -802,13 +809,37 @@ if afterSend then
     Eq(reads, 12, "inbox activity does not sample the composer")
     mock.fire("MAIL_SEND_SUCCESS")
     Check(last():find("success signal", 1, true), "success consumes the observed attempt")
+    itemID = 456
+    afterSend()
+    Check(last():find("return 2: 456x3", 1, true), "an immediate second return has its own snapshot")
+    mock.fire("MAIL_SEND_SUCCESS")
+    Check(last():find("return 2 followed by success signal", 1, true), "the second signal follows the second return")
+    itemID = 123
     afterSend()
     mock.fire("MAIL_FAILED", 99)
-    Check(last():find("failure signal", 1, true), "failure discards the next attempt")
+    Check(last():find("failure signal", 1, true), "failure ends the ambiguous visit")
+    local count = reads
+    afterSend()
+    Eq(reads, count, "generic failure cannot make room for a different parcel")
+    slash("parcels start")
+    mock.fire("MAIL_SHOW")
+    mock.fire("SECURE_TRANSFER_CONFIRM_SEND_MAIL")
+    Check(last():find("secure mail confirmation", 1, true), "confirmation before wrapper return is visible")
+    afterSend()
+    mock.fire("SECURE_TRANSFER_CANCEL")
+    Check(last():find("secure transfer cancellation", 1, true), "cancellation ends the ambiguous visit")
+    count = reads
+    afterSend()
+    Eq(reads, count, "cancellation cannot make room for a different parcel")
+    slash("parcels start")
+    mock.fire("MAIL_SHOW")
+    local before = #messages
+    mock.fire("SECURE_TRANSFER_CANCEL")
+    Eq(#messages, before, "ignore a generic cancellation without an outgoing signal")
     cod = true
     afterSend()
     mock.fire("MAIL_SEND_SUCCESS")
-    Eq(reads, 24, "COD excluded before scanning items")
+    Eq(reads, count, "COD excluded before scanning items")
     cod, attachment = false, false
     afterSend()
     Check(last():find("no eligible snapshot", 1, true), "text-only attempt reveals no compose fields")
@@ -826,7 +857,7 @@ if afterSend then
     mock.fire("MAIL_SHOW")
     afterSend()
     mock.fire("MAIL_CLOSED")
-    local count = #messages
+    count = #messages
     mock.fire("MAIL_SEND_SUCCESS")
     Eq(#messages, count, "late success cannot cross visits")
     slash("parcels start")
@@ -836,6 +867,27 @@ if afterSend then
     count = reads
     afterSend()
     Eq(reads, count, "an early or duplicate success disarms the visit")
+    slash("parcels start")
+    mock.fire("MAIL_SHOW")
+    successDuringRead = true
+    local priorReads, priorRecipientReads = reads, recipientReads
+    afterSend()
+    successDuringRead = false
+    Check(last():find("before snapshot report", 1, true), "success during a read cannot follow a reported snapshot")
+    Eq(reads, priorReads + 1, "stop scanning slots after a terminating event")
+    Eq(recipientReads, priorRecipientReads, "do not read the recipient after termination")
+    count = reads
+    afterSend()
+    Eq(reads, count, "success during sampling disarms the visit")
+    slash("parcels start")
+    mock.fire("MAIL_SHOW")
+    mock.fire("MAIL_FAILED")
+    Check(last():find("failure signal", 1, true), "a synchronous failure before wrapper return is inconclusive")
+    before = #messages
+    afterSend()
+    mock.fire("MAIL_SEND_SUCCESS")
+    Eq(reads, count, "ignore the wrapper return after a synchronous failure")
+    Eq(#messages, before, "later success cannot complete the failed window")
     Check(not table.concat(messages):find("Fictional", 1, true), "local report omits recipient text")
     Eq(AdventurersDiaryRecorderTrace, nil, "standalone probe never started gameplay capture")
 end
