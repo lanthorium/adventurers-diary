@@ -227,7 +227,7 @@ Eq(page.macroLine:GetText(), Macro.PadLine(Glyphs.Text("PAD1", 16)), "the books'
 Check(Y(page.macroLine) < Y(page.macroHeading), "the line not under the heading")
 Check(Y(page.macroBooks.journal) < Y(page.macroLine), "the books not under the line")
 Check(Y(page.macroBooks.mark) < Y(page.macroBooks.remember), "the moment's book not after Remember this's")
-Check(Y(page.macroStatus) < Y(page.macroBooks.mark), "the status line not under the books")
+Check(Y(page.macroStatus) < Y(page.macroBooks.dialogue), "the status line not under the books")
 Check(Y(page.commands[1]:GetParent()) < Y(page.macroStatus), "the slash commands not after the books")
 local _, padRange = bar:GetMinMaxValues()
 Check(padRange > 0 and padRange < mouseRange, "the controller layout needs its own shorter scroll range")
@@ -264,6 +264,12 @@ mock.cursor = nil
 Press("PAD1")
 Eq(mock.macros[3] and mock.macros[3].body, "/sd mark", "A did not make Mark this moment's macro")
 Eq(mock.cursor and mock.cursor[1], "macro", "the mark action bar macro was not picked up")
+Press("PADDDOWN")
+Eq(At().frame, BOOKS.dialogue, "Save dialogue is reachable after Mark this moment")
+mock.cursor = nil
+Press("PAD1")
+Eq(mock.macros[4] and mock.macros[4].body, "/sd dialogue", "A picks up the shortcut for the open conversation")
+Eq(mock.cursor and mock.cursor[1], "macro", "the dialogue shortcut is picked up for the controller action bar")
 
 Section("the controller can read the last wrapped command")
 Press("PADDDOWN")

@@ -32,8 +32,11 @@ local MACROS = {
         art = "note", label = L["Remember this"] },
     mark = { name = "Mark This Moment", body = "/sd mark", icon = "INV_Misc_Note_01",
         art = "note", label = L["Mark this moment"] },
+    dialogue = { name = "Save dialogue", body = "/sd dialogue", icon = "INV_Misc_Note_01",
+        art = "note", label = L["Save dialogue"],
+        collision = L["That macro name is already in use. Type %s in chat to use the shortcut."] },
 }
-local MACRO_ORDER = { "journal", "remember", "mark" }
+local MACRO_ORDER = { "journal", "remember", "mark", "dialogue" }
 -- How many account macros there is room for, when the client does not say
 -- (MAX_ACCOUNT_MACROS lives with Blizzard's macro window, which loads on
 -- demand).
@@ -59,7 +62,7 @@ function ns.UI.PickupDiaryMacro(which)
     local macro = MACROS[which or "journal"]
     if InCombatLockdown() then return false, "combat" end
     local index, occupied
-    if macro.legacyName then
+    if macro.legacyName or macro.collision then
         index, occupied = FindShortcut(macro.name, macro.body)
     else
         index = GetMacroIndexByName(macro.name)
@@ -150,7 +153,8 @@ local function BookButton(parent, status, which)
         elseif why == "combat" then
             self:SetFight(true)
         else
-            status:SetText(Fmt(MACRO_SAID[why], macro.body))
+            local message = (why == "taken" and macro.collision) or MACRO_SAID[why]
+            status:SetText(Fmt(message, macro.body))
         end
     end
     button:SetScript("OnDragStart", function(self) Pickup(self, false) end)

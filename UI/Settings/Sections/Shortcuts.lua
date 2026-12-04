@@ -30,6 +30,7 @@ local COMMANDS = {
     { "/sd add <name>", L["Adds your target, or whoever you name"] },
     { "/sd remember", L["Remember this, from who you met lately"] },
     { "/sd mark", L["Mark this moment in Your Diary"] },
+    { "/sd dialogue", L["Saves the open conversation to Your Diary"] },
     { "/sd settings", L["These pages"] },
     { "/sd about", L["What the diary keeps, and where"] },
     { "/sd forget <name>", L["Deletes everything about someone"] },

@@ -53,6 +53,7 @@
 --   SD_DIARY_ADDED (guid, unit) a character was saved to the diary. The
 --                              optional unit token can have moved since Add.
 --   SD_GEAR_CHANGED (guid)     an equipment observation was saved or confirmed.
+--   SD_READING_SOURCES_CHANGED ()  an acquired source or linked note changed.
 --   SD_CREATURE_HISTORY_CHANGED (key)  a creature's dated history changed.
 --                              Nil refreshes the whole page after a batch.
 --   SD_ROAD_SAMPLE (j, sample, replayed) a readable outdoor route sample just fed

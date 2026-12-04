@@ -134,6 +134,7 @@ Core/Sightings.lua
 Core/Diary.lua
 Core/Notes.lua
 Core/JournalMemories.lua
+Core/ReadingSources.lua
 Core/Sessions.lua
 # The tour's example person, written through the stores above.
 Core/Sample.lua
@@ -316,6 +317,7 @@ UI/Map/Adventure.lua
 UI/Map/OpenMap.lua
 UI/Journey/Memories.lua
 UI/Journey/MemoryHistory.lua
+UI/Journey/Sources.lua
 UI/Journey/KitKeepsakes.lua
 UI/Journey/OutingCopy.lua
 UI/Journey/SubjectHistory.lua
@@ -650,6 +652,7 @@ Capture/Nearby.lua
 Capture/Sightings.lua
 Capture/Boat.lua
 Capture/Journey.lua
+Capture/ReadingSources.lua
 # Hunts' capture stays where it always was, after Capture/: it
 # shares the quest events, the kills, the loot window and the login with
 # Capture/, so every event order stays the old one

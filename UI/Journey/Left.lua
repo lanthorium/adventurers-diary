@@ -1783,6 +1783,14 @@ local function EntryItems(recap, now, fights)
             if not e.stageAt then
                 if YourDiary.MemoryItems then AddMemories(YourDiary.MemoryItems(page, e)) end
                 if YourDiary.OutingKeepsakeItems then AddMemories(YourDiary.OutingKeepsakeItems(page, e)) end
+                if YourDiary.Sources then
+                    for _, source in ipairs(YourDiary.Sources.OutingItems(page, e)) do
+                        local text = source.text:gsub("|", "||")
+                        local font = source.authored and NoteHand(text) or FONT.secondary
+                        Add({ text = text, font = font, height = Measure(font, text) + ENTRY.para,
+                            chapterKey = source.key, action = source.action })
+                    end
+                end
             end
             if chapter or lateSittings then
                 for _, detail in ipairs(details) do Add(detail) end

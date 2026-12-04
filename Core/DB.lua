@@ -692,6 +692,14 @@ function ns.InventoryOriginsSaved()
     if character and not ns.dbReadOnly then return character.inventoryOrigins end
 end
 
+-- Acquired wording stays in the logged-in character's file, even when the
+-- player uses a shared diary. Older character files initialize it on use.
+function ns.ReadingSourcesSaved(create)
+    if not character or ns.dbReadOnly then return end
+    if not character.readingSources and create then character.readingSources = {} end
+    if type(character.readingSources) == "table" then return character.readingSources end
+end
+
 -- Transient weather belongs to the player even when the diary is shared.
 function ns.DiaryImmersion()
     if character and not ns.dbReadOnly then return character.immersion end

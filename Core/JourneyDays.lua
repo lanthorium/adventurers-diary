@@ -254,6 +254,7 @@ local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
                         Reach(outing, at, fact, event.reached)
                         Reach(slice, at, fact, event.reached)
                         if event.source then Alias(outing, readRef(event.source), at) end
+                        if event.readingAnchor then Alias(outing, event.readingAnchor, at) end
                         if event.chronicle then AppendChronicle(outing, event.chronicle) end
                     end
                 end
@@ -448,6 +449,15 @@ function Days.Build(j, ctx, recap)
         end
     end, true, nil, nil, checkpoint)
     if not j.test then
+        if ns.ReadingSources then
+            ns.ReadingSources.VisitAnchors(ctx.me, ctx.now, function(at, mapID, subZone, entryID)
+                local base = Observe(at, mapID, nil, subZone)
+                if base and entryID then
+                    Alias(base, entryID, at)
+                    base.events[#base.events].readingAnchor = entryID
+                end
+            end)
+        end
         for _, death in ipairs(ns.Journey.DeathHistory and ns.Journey.DeathHistory(ctx.me) or {}) do
             Observe(death.t, death.mapID, nil, death.subZone, nil, nil, "own-death:" .. death.id)
         end
@@ -554,7 +564,11 @@ function Days.Build(j, ctx, recap)
         entry.from, entry.to = entry.from or entry.day, entry.to or entry.day
         for k, outing in ipairs(entry.outings) do
             local destination = { entry = entry, index = k, outing = outing }
-            entry.chapterDates[outing].index = k
+            local slice = entry.chapterDates[outing]
+            slice.index, slice.ref = k, outing.ref
+            slice.aliases = outing.aliases
+            slice.owner, slice.book, slice.wipeGeneration = ctx.me, ns.db, ns.wipeGeneration
+            outing.owner, outing.book, outing.wipeGeneration = ctx.me, ns.db, ns.wipeGeneration
             IndexRef(outing.ref, destination)
             for id in pairs(outing.aliases or {}) do IndexRef(Ref("e", id), destination) end
             for _, fact in ipairs(outing.chronicle or {}) do IndexRef(fact.id, destination) end

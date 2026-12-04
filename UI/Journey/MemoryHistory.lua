@@ -17,6 +17,25 @@ local ITEM_ICON, ITEM_INSET = 18, 24
 local view, state, copy
 local COPY = "ADVENTURERS_DIARY_COPY_SUBJECT"
 
+local function ClearFields()
+    view.searchSpec, view.editorSpec = nil, nil
+    if view.search then
+        view.search:ClearFocus()
+        view.search:SetText("")
+        view.search:Hide()
+        view.search.holder:Hide()
+    end
+    if view.editor then
+        view.editor:ClearFocus()
+        view.editor:SetValue("")
+        view.form:Hide()
+        view.save:Hide()
+        view.remove:Hide()
+        view.back:SetColor(unpack(Style.INK_STRONG))
+        view.back.line:SetHeight(1)
+    end
+end
+
 local function ClearCopy()
     local opened = copy
     copy = nil
@@ -25,7 +44,7 @@ local function ClearCopy()
 end
 
 StaticPopupDialogs[COPY] = {
-    text = L["Copy this history"],
+    text = "%s",
     button1 = L["Close"],
     hasEditBox = true,
     maxLetters = 0,
@@ -45,9 +64,13 @@ local function Close()
     if not state then return false end
     state = nil
     ClearCopy()
+    ClearFields()
     view:EnableKeyboard(false)
     view:Hide()
     view.heading:SetText("")
+    view.rubric:SetText("")
+    view.dateMeasure:SetText("")
+    view.wordsMeasure:SetText("")
     view.rows:SetData({}, false)
     for _, row in ipairs(view.rows.rows) do
         row.date:SetText("")
@@ -113,6 +136,14 @@ local function Follow(key)
     ns.Print(L["This diary entry is no longer available."])
 end
 
+local function MarkEditor(button)
+    state.editorButton = button
+    for _, control in ipairs({ view.save, view.remove, view.back }) do
+        control:SetColor(unpack(control == button and Style.RUBRIC or Style.INK_STRONG))
+        control.line:SetHeight(control == button and 2 or 1)
+    end
+end
+
 local function Keyboard(_, key)
     if InCombatLockdown and InCombatLockdown() then return end
     local active = state and state.keyboard and not Pad.Input.Active() and Pad.Top() == Pad.Scope("memoryHistory")
@@ -123,6 +154,24 @@ local function Keyboard(_, key)
     view:SetPropagateKeyboardInput(not (pressed or moved or back))
     if back then return Back() end
     if not (pressed or moved) then return end
+    if view.editorSpec then
+        if pressed and state.editorButton then return state.editorButton:Click() end
+        if moved then
+            local controls = { view.save, view.back }
+            if view.remove:IsShown() then table.insert(controls, 2, view.remove) end
+            local reverse = key == "UP" or (key == "TAB" and IsShiftKeyDown())
+            for i, control in ipairs(controls) do
+                if control == state.editorButton then
+                    local nextButton = controls[i + (reverse and -1 or 1)]
+                    if nextButton then return MarkEditor(nextButton) end
+                    break
+                end
+            end
+            MarkEditor(nil)
+            return view.editor:SetFocus()
+        end
+        return
+    end
     local rows, index = view.rows.data, nil
     for i, row in ipairs(rows) do if row.key == state.keyboardKey then index = i; break end end
     if pressed then
@@ -130,6 +179,9 @@ local function Keyboard(_, key)
         return
     end
     local reverse = key == "UP" or (key == "TAB" and IsShiftKeyDown())
+    if key == "TAB" and view.searchSpec and (not index or reverse and index == 1) then
+        return view.search:SetFocus()
+    end
     local step = reverse and -1 or 1
     local first = index and index + step or (reverse and #rows or 1)
     for i = first, reverse and 1 or #rows, step do
@@ -223,6 +275,7 @@ local function Build(journal)
     sheet.heading:Show()
     local rule = Style.Rule(surface, CONTENT)
     rule:SetPoint("TOPLEFT", sheet.heading, "BOTTOMLEFT", 0, -RULE_GAP)
+    sheet.rule = rule
     sheet.dateMeasure = Words(surface, Font.heading, TEXT_WIDTH)
     sheet.wordsMeasure = Words(surface, Font.reading, TEXT_WIDTH)
     sheet.dateMeasure:Hide()
@@ -273,20 +326,119 @@ local function AddReadingText(rows, source, day, words, font, listHeight)
     end
 end
 
+local function DrawSearch(spec)
+    if not spec and not view.search then return end
+    if not view.search then
+        view.search = Style.PageSearch(view.sheet, 0, 0, CONTENT, L["Search documents and conversations"], function(text)
+            if view.searchSpec then view.searchSpec.change(text) end
+        end)
+        view.search:SetMaxLetters(80)
+        view.search:SetScript("OnTabPressed", function(self)
+            self:ClearFocus()
+            local first = view.rows.data[1]
+            if first and not first.readOnly then
+                view.rows:Reveal(1)
+                MarkKeyboardRow(first.key)
+            end
+        end)
+        view.search.holder:ClearAllPoints()
+        view.search.holder:SetPoint("TOPLEFT", view.rule, "BOTTOMLEFT", 0, -LIST_GAP)
+    end
+    if spec ~= view.searchSpec then
+        view.searchSpec = nil
+        view.search:ClearFocus()
+        view.search:SetText(spec and spec.query or "")
+        view.search:UpdateHint()
+        view.searchSpec = spec
+    end
+    view.search:SetShown(spec ~= nil)
+    view.search.holder:SetShown(spec ~= nil)
+end
+
+local function DrawEditor(spec)
+    if not spec and not view.editor then return end
+    if not view.editor then
+        local form = CreateFrame("Frame", nil, view.sheet)
+        form:SetSize(CONTENT, 166)
+        form:SetPoint("TOPLEFT", view.rule, "BOTTOMLEFT", 0, -12)
+        form.width = CONTENT
+        form.count = Words(form, Font.small, CONTENT)
+        form.count:SetPoint("BOTTOMRIGHT")
+        form.count:SetJustifyH("RIGHT")
+        form.feedback = Words(form, Font.faded, CONTENT)
+        form.feedback:SetPoint("TOPLEFT", 0, -166)
+        view.editor = UI.Entry.RuledNote(form, nil, L["What did you learn or wonder about?"])
+        view.editor:SetScript("OnTabPressed", function(self)
+            self:ClearFocus()
+            MarkEditor(IsShiftKeyDown() and view.back or view.save)
+        end)
+        form.noteScroll:SetPoint("TOPLEFT")
+        form.noteScroll:SetSize(CONTENT, 146)
+        view.form = form
+        view.save = Style.Link(view.sheet, Font.strong, function()
+            local edit = view.editorSpec
+            if not edit then return end
+            local text = view.editor:GetText()
+            if not text:find("%S") then
+                form.feedback:SetText(L["Write a note before saving."])
+            elseif edit.maxBytes and #text > edit.maxBytes then
+                form.feedback:SetText(L["This note is too long. Shorten it before saving."])
+            elseif edit.save(text) then
+                Back()
+            else
+                form.feedback:SetText(L["Your note could not be saved."])
+            end
+        end)
+        view.save:SetHeight(24)
+        view.save:SetPoint("BOTTOMRIGHT", -INSET, 7)
+        view.save:SetText(L["Save"])
+        view.remove = Style.Link(form, Font.secondary, function()
+            local edit = view.editorSpec
+            if edit and edit.remove then
+                UI.Dialog.Confirm(L["Delete this note? This cannot be undone."], function()
+                    if view.editorSpec == edit then edit.remove() end
+                end)
+            end
+        end)
+        view.remove:SetHeight(24)
+        view.remove:SetPoint("TOPLEFT", form.feedback, "BOTTOMLEFT", 0, -4)
+        view.remove:SetText(L["Delete this note"])
+    end
+    if spec ~= view.editorSpec then
+        view.editorSpec = spec
+        MarkEditor(nil)
+        view.editor:ClearFocus()
+        view.editor:SetValue(spec and spec.text or "")
+        view.form.noteScroll:SetVerticalScroll(0)
+        view.form.feedback:SetText("")
+    end
+    view.form:SetShown(spec ~= nil)
+    view.save:SetShown(spec ~= nil)
+    view.remove:SetShown(spec ~= nil and spec.remove ~= nil)
+end
+
 local function Draw(data, keep)
     view.heading:SetText(data.name:gsub("|", "||"))
+    view.heading:SetMaxLines(data.sourceView and 2 or 0)
     local rubric = data.rubric or (data.subject and L["History"] or data.index and "" or L["Earlier pages"])
     view.rubric:SetText(Style.Upper(rubric))
+    view.rubric:SetMaxLines(data.sourceView and 2 or 0)
     view.rubric:SetShown(rubric ~= "")
     local titleTop = HEADER_TOP + (rubric ~= "" and view.rubric:GetStringHeight() + 4 or 0)
     view.heading:ClearAllPoints()
     view.heading:SetPoint("TOPLEFT", view.sheet, "TOPLEFT", INSET, -titleTop)
-    view.back:SetText(state.back and L["Back"] or L["Close"])
+    view.back:SetText(data.editor and L["Cancel"] or state.back and L["Back"] or L["Close"])
+    DrawSearch(data.search)
+    DrawEditor(data.editor)
+    local searchHeight = data.search and 30 or 0
+    view.rows:ClearAllPoints()
+    view.rows:SetPoint("TOPLEFT", view.rule, "BOTTOMLEFT", 0, -LIST_GAP - searchHeight)
+    view.rows:SetShown(data.editor == nil)
     local rows, now, previousDay = {}, ns.Now(), nil
     local reading = not data.index and Style.FontVariant(Font.reading, ns.Setting("largeStoryText") and 18 or 16) or Font.body
     local sourceRows = History.Rows(data)
-    local first = (data.subject or data.index or data.kit) and 1 or math.max(1, #sourceRows - LIMIT + 1)
-    local listHeight = data.kit and KIT_LIST_HEIGHT or LIST_HEIGHT
+    local first = (data.subject or data.index or data.kit or data.sourceView) and 1 or math.max(1, #sourceRows - LIMIT + 1)
+    local listHeight = (data.kit or data.sourceView) and KIT_LIST_HEIGHT - searchHeight or LIST_HEIGHT
     for i = first, #sourceRows do
         local source = sourceRows[i]
         local dated = source.at and date("%Y-%m-%d", source.at)
@@ -299,10 +451,11 @@ local function Draw(data, keep)
     end
     local contentHeight = 0
     for _, row in ipairs(rows) do contentHeight = contentHeight + row.height end
-    local viewport = math.min(listHeight, math.max(ROW, contentHeight))
+    local viewport = data.editor and 225 or math.min(listHeight, math.max(ROW, contentHeight))
     view.rows:SetSmooth(viewport)
     view.rows:SetData(rows, keep)
-    local height = math.ceil(titleTop + view.heading:GetStringHeight() + RULE_GAP + 1 + LIST_GAP + viewport + FOOTER)
+    local height = math.ceil(titleTop + view.heading:GetStringHeight() + RULE_GAP + 1 + LIST_GAP
+        + searchHeight + viewport + FOOTER)
     view.paper.Mount(view.left, SHEET_TOP, WIDTH, height)
     view.paper.Lay()
 end
@@ -310,7 +463,7 @@ end
 function History.Open(resolve, beforeOpen, back, questExpanded)
     if not UI.JournalShowing("journey") then return false end
     local data = resolve()
-    if not (data and data.name and (#data.rows > 0 or data.subject or data.index)) then return false end
+    if not (data and data.name and (#data.rows > 0 or data.subject or data.index or data.sourceView)) then return false end
     local journal = UI.JournalFrame()
     view = view or Build(journal)
     GameTooltip:Hide()
@@ -318,9 +471,10 @@ function History.Open(resolve, beforeOpen, back, questExpanded)
     state = { resolve = resolve, beforeOpen = beforeOpen, back = back, questExpanded = questExpanded,
         questID = data.subject and data.subject.kind == "quest" and data.subject.id or nil,
         owner = ns.ownGUID, book = ns.db, generation = ns.wipeGeneration,
-        keyboard = data.kit }
+        keyboard = data.kit or data.sourceView, sourceView = data.sourceView }
     Draw(data)
     view:Show()
+    if data.editor and not Pad.Input.Active() then view.editor:SetFocus() end
     EnableKeyboard()
     Pad.Refresh()
     return true
@@ -329,13 +483,17 @@ end
 function History.Refresh()
     if not state then return end
     local data = Current()
-    if not (data and data.name and (#data.rows > 0 or data.subject or data.index)) then Close(); return end
-    if copy and copy.text ~= Diary.SubjectHistory.Copy(data) then ClearCopy() end
+    if not (data and data.name and (#data.rows > 0 or data.subject or data.index or data.sourceView)) then
+        if state.sourceView and state.back then return Back() end
+        return Close()
+    end
+    if copy and copy.text ~= copy.current(data) then ClearCopy() end
     Draw(data, true)
     Pad.Refresh()
 end
 
 function History.View() return state and view end
+function History.RefreshSources() if state and state.sourceView then History.Refresh() end end
 
 -- Nested readings use the same inset and restore the row that opened them.
 function History.OpenChild(key, resolve)
@@ -351,6 +509,7 @@ function History.OpenChild(key, resolve)
 end
 
 function History.Back() return Back() end
+History.Close = Close
 
 local function SubjectOwner()
     return Diary.page and Diary.page.ctx and Diary.page.ctx.me or ns.ownGUID
@@ -415,18 +574,23 @@ function History.OpenMemoir()
     return History.OpenSubject({ kind = "memoir", id = SubjectOwner() })
 end
 
-local function Copy()
-    local text = Diary.SubjectHistory.Copy(Current())
+function History.Copy(title, current)
+    local data = Current()
+    local text = data and current(data)
     if not text then return end
-    local dialog = StaticPopup_Show(COPY)
+    local dialog = StaticPopup_Show(COPY, title)
     local box = dialog and (dialog.EditBox or dialog.editBox)
     if box then
-        copy = { box = box, dialog = dialog, text = text }
+        copy = { box = box, dialog = dialog, text = text, current = current }
         box:SetMultiLine(true)
         box:SetText(text)
         box:SetFocus()
         box:HighlightText()
     end
+end
+
+local function Copy()
+    return History.Copy(L["Copy this history"], Diary.SubjectHistory.Copy)
 end
 
 local function QuestDetails(rows, brief)
@@ -740,6 +904,7 @@ function History.HideRecall(candidate, recompute)
 end
 
 local function Reveal(item)
+    if not item.index then return end
     view.rows:Reveal(item.index)
     local row = view.rows:RowOf(item.index)
     ItemLinks.PadFocus(row)
@@ -752,9 +917,26 @@ Pad.RegisterScope("memoryHistory", {
     active = function() return state ~= nil end,
     build = function(f)
         f:Group("pages", { mode = "list", reveal = Reveal })
+        if view.searchSpec then
+            f:Add("pages", { key = "search", frame = view.search.holder, search = view.search,
+                press = function() view.search:SetFocus() end,
+                prompt = { "PAD1", L["Search"], main = true } })
+        end
+        if view.editorSpec then
+            f:Add("pages", { key = "editor", frame = view.form.noteScroll, editbox = view.editor,
+                press = function() view.editor:SetFocus() end,
+                prompt = { "PAD1", L["Write"], main = true } })
+            f:Add("pages", { key = "save", frame = view.save, words = view.save.label,
+                prompt = { "PAD1", L["Save"], main = true } })
+            if view.remove:IsShown() then
+                f:Add("pages", { key = "remove", frame = view.remove, words = view.remove.label,
+                    prompt = { "PAD1", L["Delete this note"], main = true } })
+            end
+        end
         for i, item in ipairs(view.rows.data) do
             local key = item.key
             f:Add("pages", { key = key, index = i, readOnly = item.readOnly, press = function()
+                if view.searchSpec and view.search:HasFocus() then view.search:ClearFocus() end
                 if item.readOnly then return end
                 if not item.itemLinks then return Follow(key) end
                 local actions = item.open and { { label = L["Read the source"], press = function() Follow(key) end } }
@@ -763,13 +945,17 @@ Pad.RegisterScope("memoryHistory", {
         end
         f:Add("pages", { key = "close", frame = view.back, words = view.back.label })
     end,
-    back = Back,
+    back = function()
+        local box = view.editorSpec and view.editor or view.searchSpec and view.search
+        if box and box:HasFocus() then box:ClearFocus(); return true end
+        return Back()
+    end,
     legend = function(scope)
         local item = scope.focus and scope.focus:Current()
-        local back = state and state.back and L["Back"] or L["Close"]
+        local back = view.editorSpec and L["Cancel"] or state and state.back and L["Back"] or L["Close"]
         if item and item.readOnly then return { { "PAD2", back } } end
         local action = item and item.key == "close" and back or L["Open"]
-        return { { "PAD1", action, main = true }, { "PAD2", back } }
+        return { item and item.prompt or { "PAD1", action, main = true }, { "PAD2", back } }
     end,
 })
 

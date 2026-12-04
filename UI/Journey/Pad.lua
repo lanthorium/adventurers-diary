@@ -721,7 +721,7 @@ end
 local function BuildArchive(f, page)
     local archive = page.archive
     local dayList = archive.list and archive.list:IsShown()
-    local tools = archive.tools and archive.tools:IsShown() and "archiveFooter" or nil
+    local tools = (archive.tools:IsShown() or archive.sources:IsShown()) and "archiveFooter" or nil
     local function DatesOr(other)
         return function(model)
             return #model.groups.archiveDates.items > 0 and "archiveDates" or other
@@ -769,6 +769,7 @@ local function BuildArchive(f, page)
     AddReadingTab(f, page, "archiveTabs", "reading-order", page.order)
     if not page.daily then AddReadingTab(f, page, "archiveTabs", "reading-current", page.orderCurrent) end
     AddReadingTab(f, page, "archiveTabs", "route-map", page.routeLink)
+    Add("archiveFooter", "archive-sources", archive.sources)
     Add("archiveFooter", "archive-tools", archive.tools)
     for _, mode in ipairs({ "month", "list", "year" }) do
         Add("archiveControls", "archive-mode:" .. mode, archive.modeButtons[mode])

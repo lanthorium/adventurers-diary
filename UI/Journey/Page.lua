@@ -1029,6 +1029,7 @@ local function State()
     local page = YourDiary.page
     if ns.Arathi.Live() or (page.mode == "match" and ns.Arathi.Has(ns.Matches.Get(page.matchId))) then return "entries" end
     if ns.Journey.Any(j) or Days.HasCards(j) then return "entries" end
+    if ns.ReadingSources.HasEntries(ns.ownGUID) then return "entries" end
     if ns.Journey.DeathHistoryDays and next(ns.Journey.DeathHistoryDays(ns.ownGUID)) then return "entries" end
     if ns.JournalMemories and #ns.JournalMemories.EncounterNotes(ns.ownGUID) > 0 then return "entries" end
     if ns.ChronicleBridge.HasHistory(ns.ownGUID) then return "entries" end
@@ -1168,6 +1169,7 @@ local function Rebuild(keep, steady)
     local page = YourDiary.page
     if YourDiary.ArchiveOpen(page) then
         ShowArchive(page)
+        YourDiary.MemoryHistory.RefreshSources()
         return
     end
     if page.archive then YourDiary.Archive.Hide(page) end
@@ -1214,6 +1216,7 @@ local function Rebuild(keep, steady)
     if before and rubrics[steady] then
         page.entries:SetOffset(math.max(0, rubrics[steady] - (before - offset)))
     end
+    YourDiary.MemoryHistory.RefreshSources()
     -- (the rows were handed round: the pad's box finds its words again;
     -- with the pad down this does nothing)
     ns.UI.Pad.Refresh()
@@ -2450,6 +2453,7 @@ function ns.UI.RefreshJourneyPage(opening)
         page.recap, page.levelRecap, page.levelOrder, page.days = nil, nil, nil, nil
         page.history, page.passageMap, page.routeMap = nil, nil, nil
         page.readHistory, page.outingTrail, page.memorySearch = nil, nil, nil
+        YourDiary.MemoryHistory.RefreshSources()
         local books = ns.DayReading().books
         if books and not page.tourReading and not InTour() and not ns.dbReadOnly then books[BookKey()] = nil end
         page.refreshLink:Hide()

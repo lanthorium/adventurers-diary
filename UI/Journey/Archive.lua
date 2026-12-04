@@ -594,6 +594,7 @@ local function Details(archive)
     end
     archive.continue:SetShown(row ~= nil)
     archive.tools:SetShown(archive.callbacks.tools ~= nil)
+    archive.sources:SetShown(archive.page.ctx and archive.page.ctx.me == ns.ownGUID)
 end
 
 local function Build(page)
@@ -647,6 +648,10 @@ local function Build(page)
         if archive.callbacks.tools then archive.callbacks.tools() end
     end)
     archive.tools:SetPoint("BOTTOMRIGHT", 0, 8)
+    archive.sources = InkButton(right, L["Documents and conversations"], WIDTH - 148, function()
+        return Diary.Sources.OpenArchive(page)
+    end)
+    archive.sources:SetPoint("BOTTOMLEFT", 0, 8)
 
     for i, mode in ipairs(MODES) do
         local button = InkButton(right, MODE_WORDS[mode], 78, function()

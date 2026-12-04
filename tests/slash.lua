@@ -40,7 +40,7 @@ end
 --------------------------------------------------------------------------
 Section("one list per level, dev commands marked")
 
-Eq(Names(nil, false), "journal,add,remember,mark,portraits,list,remove,sightings,settings,about,forget,debug",
+Eq(Names(nil, false), "journal,add,remember,mark,portraits,list,remove,sightings,settings,about,forget,debug,dialogue",
     "the user's commands, in help order")
 Eq(Names(nil, true), "art,env,renderenv,who,observe,chars,db,sessions,toast,probe,ccprobe,journey,pen,pace,testdata,hint,pad,lifehistory,craftprobe,spelllearnprobe,combatprobe",
     "the development commands")
@@ -52,7 +52,7 @@ Check(not pcall(ns.Slash.Register, "x", function() end, "x", { alias = { "" } })
     "an alias that is taken was accepted")
 Check(not pcall(ns.Slash.Register, "x", function() end, "x", { under = "nowhere" }),
     "a subcommand of a level that does not exist")
-Eq(Names(nil, false), "journal,add,remember,mark,portraits,list,remove,sightings,settings,about,forget,debug",
+Eq(Names(nil, false), "journal,add,remember,mark,portraits,list,remove,sightings,settings,about,forget,debug,dialogue",
     "a refused registration was listed anyway")
 
 --------------------------------------------------------------------------
@@ -92,11 +92,12 @@ Section("/sd help lists dev commands only while debug is on")
 
 ns.db.settings.debug = false
 local help = Said(function() Slash("help") end)
-Eq(#help, 1 + 12, "help without debug: the header and the user's commands")
+Eq(#help, 1 + 13, "help without debug: the header and the user's commands")
 Check(help[1]:find("commands:", 1, true), "the header")
 Eq(help[2], "   |cffffd100/sd journal|r  -- open the journal (also plain |cffffd100/sd|r)", "the first line")
 Check(Has(help, "/sd forget|r"), "a user command is missing")
 Check(Has(help, "/sd portraits|r"), "the portrait export is discoverable in help")
+Check(Has(help, "/sd dialogue|r"), "the dialogue shortcut is discoverable in help")
 Check(not Has(help, "/sd place"), "places do not require a separate command")
 Check(not Has(help, "/sd env|r") and not Has(help, "/sd testdata|r"),
     "a development command listed without debug")
