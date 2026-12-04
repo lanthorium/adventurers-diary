@@ -420,7 +420,12 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local olderEdition = variant == "olderLootEdition"
         local companionLoot = variant == "withLoot" or variant == "annotatedLoot" or olderEdition
         local roadBetween = variant == "roadBetween"
-        local unnamed = variant == "unnamed" or variant == "unknownPlace" or variant == "intervening" or companionLoot or roadBetween
+        local flightDetour = variant == "flightDetour"
+        local returnsToOrigin = variant == "flightReturnOrigin"
+        local flightReturn = variant == "flightReturn" or returnsToOrigin
+        local flightApproach = variant == "flightApproach" or flightDetour or flightReturn
+        local unnamed = variant == "unnamed" or variant == "unknownPlace" or variant == "intervening"
+            or companionLoot or roadBetween or flightApproach
         local correctedRecipient = variant == "manuscript" or variant == "missingRecipient"
         local manuscript = correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or object or variant == "openManuscript"
         if manuscript or recap then
@@ -434,16 +439,38 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                         or "I brought Sella Marsh the blooms she needed for the watch’s lamps." } } },
             }
         end
-        local j = ns.Journey.Begin(ns.ownGUID, start, 12, map)
+        local j = ns.Journey.Begin(ns.ownGUID, flightApproach and start - 1000 or start, 12, map)
         local function Stop(from, to, landmark, x)
             return { kind = "stop", from = start + from, to = start + to, seconds = to - from,
                 mapID = map, subZone = landmark, x = x, y = 0.5, r = 20,
                 levelFrom = 12, levelTo = 12, diaryRecordID = ns.NewJourneyID() }
         end
-        local first = Stop(variant == "road" and 80 or 0, 360, "Red Rocks", 0.5)
+        local first = Stop(flightApproach and 210 or variant == "road" and 80 or 0, 360, "Red Rocks", 0.5)
         local last = Stop(380, 600, "Bloodhoof Village", 0.57)
         j.segments = { first, last }
-        if variant == "road" then
+        if flightApproach then
+            mock.mapNames[1413] = "The Barrens"
+            mock.mapNames[1437] = "Wetlands"
+            local function Flight(from, to, origin, destination)
+                return { kind = "flight", from = start + from, to = start + to, mapID1 = origin, mapID2 = destination,
+                    levelFrom = 12, levelTo = 12, diaryRecordID = ns.NewJourneyID() }
+            end
+            local camp = Stop(-1000, -180, "Old Camp", 0.45)
+            camp.mapID = 1413
+            local flight = Flight(-180, 120, camp.mapID, flightDetour and 1437 or first.mapID)
+            local errands = Stop(120, 200, "The Landing", 0.46)
+            errands.mapID, errands.act = flight.mapID2, { questsOut = 2 }
+            j.segments = { camp, flight, errands, first, last }
+            if flightReturn then
+                camp.mapID, camp.to, camp.seconds = returnsToOrigin and camp.mapID or first.mapID, start - 650, 350
+                local outward = Flight(-650, -440, camp.mapID, 1437)
+                table.insert(j.segments, 2, outward)
+                flight.mapID1 = returnsToOrigin and camp.mapID or outward.mapID2
+                if returnsToOrigin then
+                    table.insert(j.segments, 3, Flight(-400, -240, outward.mapID2, camp.mapID))
+                end
+            end
+        elseif variant == "road" then
             local origin = { t = start + 10, mapID = 1413, place = "The Barrens", x = 0.4, y = 0.41, level = 12 }
             local arrival = { t = first.from, mapID = map, place = first.subZone, x = first.x, y = first.y, level = 12 }
             table.insert(j.segments, 1, { kind = "road", from = origin.t, to = arrival.t, mapID = map,
@@ -460,11 +487,11 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 diaryRecordID = ns.NewJourneyID() })
             ns.TravelStories.Add(j, origin, arrival, { mode = "foot", covered = true, continuous = true })
         end
-        j.sittings = ns.Sittings.Lines({ { from = start, to = start + 600,
+        j.sittings = ns.Sittings.Lines({ { from = flightApproach and start - 1000 or start, to = start + 600,
             id = ns.NewJourneyID(), entryID = ns.NewJourneyID() } })
 
         local companion
-        if variant ~= "quiet" then
+        if variant ~= "quiet" and not flightApproach then
             local function Party(firstName, surname, guid, from, to, where)
                 ns.Characters.Observe(guid, { first = firstName, surname = surname, fullName = true })
                 ns.Diary.Add(guid, { source = "test" })
@@ -480,10 +507,10 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         if variant ~= "quiet" and variant ~= "quietCompany" then
             local fight = ns.Journey.Append(j, "combatEncounters", { t = start + 260, started = start + 260,
                 ended = start + 270, result = "left", subZone = first.subZone }, first)
-            ns.Interactions.Add(companion, ns.Witnesses.AID, { time = start + 270, where = first,
+            if companion then ns.Interactions.Add(companion, ns.Witnesses.AID, { time = start + 270, where = first,
                 context = { started = start + 260, ended = start + 270, action = "kill", grouped = true,
                     evidence = 1, method = "party_kill", substantial = true, encounter = fight.diaryRecordID,
-                    rank = "normal", name = "Prairie Wolf", npcID = 2958 } })
+                    rank = "normal", name = "Prairie Wolf", npcID = 2958 } }) end
 
             local function Objective(have)
                 return { { kind = "item", key = "Ridge Bloom", have = have, need = 3, done = have == 3 } }

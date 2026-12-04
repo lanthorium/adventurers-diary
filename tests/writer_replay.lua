@@ -277,6 +277,27 @@ for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompa
     end
 end
 
+T.Section("A recorded approach puts the quest scene in context")
+do
+    local result = Fixtures.QuestWithAnEnding(root, T.mock, "flightApproach")
+    local flight = result.main:find("I flew to Mulgore.", 1, true)
+    local item = result.main:find("Ridge Bloom", 1, true)
+    Check(flight and item and flight < item, "the flight into the scene's area introduces the quest: " .. result.main)
+    Check(not Contains(result.main, "Old Camp") and not Contains(result.main, "The Landing")
+        and Contains(result.expanded, "Old Camp") and Contains(result.expanded, "The Landing"),
+        "routine stops stay available in Details without interrupting the scene's approach: " .. result.main)
+    Eq(select(2, result.expanded:gsub("Old Camp", "")), 1, "the expanded reading keeps one account of the ordinary stop")
+    CopyMatchesReading(result.main, result.readings[1], "the selected approach and scene read the same in the journal and Copy")
+    local detour = Fixtures.QuestWithAnEnding(root, T.mock, "flightDetour")
+    Check(Contains(detour.main, "Old Camp") and Contains(detour.main, "I flew to Wetlands.")
+        and Contains(detour.main, "Ridge Bloom"), "an unrelated flight stays independent of the later quest: " .. detour.main)
+    for _, variant in ipairs({ "flightReturn", "flightReturnOrigin" }) do
+        local returned = Fixtures.QuestWithAnEnding(root, T.mock, variant)
+        Check(Contains(returned.main, "Old Camp") and Contains(returned.main, "Ridge Bloom"),
+            "leaving and coming back keeps the earlier visit separate: " .. returned.main)
+    end
+end
+
 T.Section("A final item and an unnamed hand-in join when adjacent in the main story")
 local blooms = "I got the last Ridge Bloom I needed at Red Rocks and turned the quest in"
 for _, example in ipairs({ { "unnamed", blooms .. " at Bloodhoof Village." }, { "unknownPlace", blooms .. "." },

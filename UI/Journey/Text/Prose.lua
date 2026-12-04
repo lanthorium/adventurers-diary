@@ -865,13 +865,29 @@ local function ReadPlannedPassage(plan, phase, now, index)
         plan.companyIntroduced, plan.companyScope, plan.journey)
 end
 
-local function FocusOuting(plan, phases, owner, checkpoint)
+local function RouteInDetails(paragraph, reading)
+    local route = paragraph.claims[1]
+    local record = route.sources[1].record
+    for _, claims in pairs(reading.detailClaims) do
+        for _, claim in ipairs(claims) do
+            if claim.predicate == route.predicate or route.predicate == "route.stopped" and claim.predicate == "route.stayed" then
+                for _, source in ipairs(claim.sources or {}) do
+                    if record and source.record == record then return true end
+                end
+            end
+        end
+    end
+end
+
+local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint)
     for _, phase in ipairs(phases) do
         if not plan.readings[phase] then
             plan.readings[phase] = ReadPlannedPassage(plan, phase, plan.now, plan.index)
         end
     end
-    local displaced = Narrative.OutingForeground(phases, plan.readings, owner, checkpoint)
+    local displaced = Narrative.OutdoorOutline(phases, plan.readings, owner, function(arrival, through)
+        return UninterruptedArrival(scope, arrival, through)
+    end, checkpoint)
     if not next(displaced) then return end
     local fields = { "lines", "keys", "lineStories", "lineGroups", "lineEvidence", "lineNotes" }
     for _, phase in ipairs(phases) do
@@ -880,12 +896,14 @@ local function FocusOuting(plan, phases, owner, checkpoint)
         for i, paragraph in ipairs(reading.lineEvidence) do
             if displaced[paragraph] then
                 changed = true
-                local detail = #reading.details + 1
-                reading.details[detail], reading.detailKeys[detail] = paragraph.text, "background:" .. reading.keys[i]
-                if type(paragraph.claims) == "table" then reading.detailClaims[detail] = paragraph.claims end
-                reading.detailTimes[detail] = math.max(phase.from, math.min(phase.to - 1, paragraph.beat.at))
-                local record = #paragraph.group == 1 and paragraph.group[1].records
-                if record and #record == 1 then reading.detailOrigins[detail] = Original(record[1]) end
+                if displaced[paragraph] ~= "route" or not RouteInDetails(paragraph, reading) then
+                    local detail = #reading.details + 1
+                    reading.details[detail], reading.detailKeys[detail] = paragraph.text, "background:" .. reading.keys[i]
+                    if type(paragraph.claims) == "table" then reading.detailClaims[detail] = paragraph.claims end
+                    reading.detailTimes[detail] = math.max(phase.from, math.min(phase.to - 1, paragraph.beat.at))
+                    local record = #paragraph.group == 1 and paragraph.group[1].records
+                    if record and #record == 1 then reading.detailOrigins[detail] = Original(record[1]) end
+                end
             else
                 kept = kept + 1
                 for _, beat in ipairs(paragraph.group) do visible[beat.id or beat] = true end
@@ -1360,7 +1378,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         end
     end
     if now and scope.kind == "day" and not scope.forRepair then
-        FocusOuting(plan, phases, scope.me or ns.ownGUID, checkpoint)
+        ApplyOutdoorOutline(plan, scope, phases, scope.me or ns.ownGUID, checkpoint)
     end
     return plan
 end

@@ -959,9 +959,64 @@ local function LinkQuestResult(scenes)
     return resolved
 end
 
--- Compare complete scenes within the date, across route passage boundaries.
+local function Zone(map)
+    return map and (ns.ZoneOf(map) or map)
+end
+
+local function PlainRoute(paragraph)
+    if #paragraph.group ~= 1 or paragraph.opening or paragraph.roadOpening then return end
+    local claims = paragraph.claims
+    local claim = claims and #claims == 1 and claims[1]
+    if not claim or not claim.arguments then return end
+    local stop = claim.sources and claim.sources[1] and claim.sources[1].record
+    if claim.predicate == "route.questing" or claim.predicate == "route.stopped"
+        and stop and stop.kind == "stop" and stop.to and stop.from and stop.to - stop.from < 15 * 60 then
+        return claim
+    end
+end
+
+-- Arrange route context around the next specific scene. An arrival explains
+-- where the story takes place. It supplies no purpose for the trip or the stop.
+local function OutlineRoute(scenes, displaced, stayedInZone)
+    local approach, stops = nil, {}
+    for _, scene in ipairs(scenes) do
+        local paragraph = scene.paragraph
+        local beat = paragraph.beat
+        local route = not scene.protected and PlainRoute(paragraph)
+        if route then
+            stops[#stops + 1] = { paragraph = paragraph, claim = route }
+        elseif beat.transport and #paragraph.group == 1 then
+            approach = { paragraph = paragraph, trip = beat.transport }
+        elseif not displaced[paragraph] and not (scene.incidental or scene.companyOpening or paragraph.routineCombat)
+            and scene.rank >= 55 then
+            local opening = paragraph.opening and paragraph.opening.transport
+            local trip = opening or approach and approach.trip
+            local arrival = trip and trip.arrival
+            local zone = Zone(Narrative.Location(beat))
+            local linked = zone and arrival and Zone(arrival.mapID) == zone and arrival.t <= beat.at
+                and stayedInZone(arrival, beat.at)
+            if linked and not opening then displaced[approach.paragraph] = nil end
+            for _, stop in ipairs(stops) do
+                local claim = stop.claim
+                local stopZone = Zone(claim.arguments.map)
+                local visit = { mapID = claim.arguments.map, t = claim.at, transport = true }
+                local sameVisit = stopZone and stopZone == zone and claim.at <= beat.at
+                    and stayedInZone(visit, beat.at)
+                local redundant = sameVisit and (claim.predicate == "route.stopped" or scene.questDevelopment)
+                if not redundant and claim.predicate == "route.stopped" and linked and trip.record.from
+                    and stopZone and stopZone == Zone(trip.record.mapID1) and claim.sources[1].record.to <= trip.record.from then
+                    redundant = stayedInZone(visit, trip.record.from)
+                end
+                if stopZone and redundant then displaced[stop.paragraph] = "route" end
+            end
+            approach, stops = nil, {}
+        end
+    end
+end
+
+-- Outline a date in reading order, across route passage boundaries.
 -- A line's evidence and its authored annotation travel with the line.
-function Narrative.OutingForeground(phases, readings, owner, checkpoint)
+function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, checkpoint)
     local dates, displaced, covered = {}, {}, {}
     for _, phase in ipairs(phases) do
         local reading = readings[phase]
@@ -1030,6 +1085,7 @@ function Narrative.OutingForeground(phases, readings, owner, checkpoint)
                     end
                 end
             end
+            table.sort(scenes, function(a, b) return a.order < b.order end)
         end
         local hasScene, hasQuestDevelopment
         for _, scene in ipairs(scenes) do
@@ -1065,6 +1121,7 @@ function Narrative.OutingForeground(phases, readings, owner, checkpoint)
                 if routine then displaced[paragraph] = true end
             end
         end
+        OutlineRoute(scenes, displaced, stayedInZone)
     end
     return displaced
 end
