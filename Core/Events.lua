@@ -95,8 +95,7 @@
 --                              feature's to ask (ns.Journey.Kept).
 --   SD_QUEST_ACCEPTED (questID)   a quest taken, its id a plain number.
 --   SD_QUEST_TURNED_IN (questID, xp, money, at)  a quest turned in. Both fired
---                              by Capture/Journey.lua straight after the
---                              route has counted the quest (Journey.Act),
+--                              by Capture/Journey.lua with the native ID,
 --                              whether or not the route is kept: a
 --                              feature asks that itself (ns.Journey.Kept).
 --                              The turn-in comes through Capture/

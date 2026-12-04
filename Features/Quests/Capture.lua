@@ -298,6 +298,9 @@ ns.On("SD_QUEST_TURNED_IN", function(_, id, xpReward, moneyReward, at)
     local j = EnsureActive(Journey.Kept())
     id = QuestID(id)
     if not (j and id) then
+        -- The raw numeric ID may be invalid. The event still establishes
+        -- anonymous activity on a kept route.
+        if j then Journey.Act(j, "questsOut", 1) end
         ClearReward()
         return
     end

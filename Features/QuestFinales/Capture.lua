@@ -1,13 +1,8 @@
 -- Quest chain finales (JRN-28): a chain's first quest taken, and its last
 -- turned in, as the route's capture passes them on.
 --
--- Capture/Journey.lua counts every quest taken and turned in on the route
--- (Journey.Act) and then fires SD_QUEST_ACCEPTED / SD_QUEST_TURNED_IN
--- (Core/Events.lua) with the quest's id, at the point in its handler
--- where this capture used to run, so the order of what is written is what
--- it was when both were in one file. A turn-in reaches Capture/Journey.lua
--- through Capture/Together.lua's QUEST_TURNED_IN handler, after the
--- session's own count.
+-- Handle the raw turn-in before the quest lifecycle records it, so the
+-- hand-in can reference the curated finale.
 --
 -- Watching is the route's: a chain's start or end is kept only while the
 -- route is (ns.Journey.Kept: "Keep my own route" on, the logged-in

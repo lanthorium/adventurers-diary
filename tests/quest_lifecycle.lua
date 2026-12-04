@@ -553,3 +553,13 @@ do
             "the death record and confirmed quest turn-in remain independent")
     end
 end
+
+T.Section("fresh same-second attempt on the route")
+do
+    local diary = T.Boot()
+    local route = diary.Journey.Begin(diary.ownGUID, mock.now, 10, mapID)
+    mock.fire("QUEST_TURNED_IN", 90100, 500, 0)
+    mock.fire("QUEST_ACCEPTED", 90100)
+    mock.fire("QUEST_TURNED_IN", 90100, 500, 0)
+    Eq(route.open.loose.questsOut, 2, "both attempts count even with the same ID, rewards and time")
+end

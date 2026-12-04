@@ -52,6 +52,33 @@ Check(details:find("I made progress on", 1, true) and not main:find("I made prog
     "actual detail toggle exposes independent lower-priority prose")
 Eq(Replay.Markdown(Replay.Run(trace, root, root, T.mock)), main, "both inputs reproduce the same book")
 
+T.Section("route hand-ins follow quest attempts")
+local function AfterHandIn(events)
+    local changed, n = input:gsub("(E|200100|QUEST_TURNED_IN[^\n]+)", function(line)
+        return line .. "\n" .. events(line)
+    end, 1)
+    assert(n == 1)
+    return Replay.Run(Trace.Parse(changed), root, root, T.mock)
+end
+local function PluralQuestWork(reading)
+    return Replay.Markdown(reading, true):find("I worked on some quests at The Crossroads.", 1, true)
+end
+local duplicate = AfterHandIn(function(line) return line end)
+Eq(Replay.Markdown(duplicate), main, "retransmitting the hand-in preserves main Copy")
+Eq(Replay.Markdown(duplicate, true), details, "retransmitting the hand-in preserves expanded Copy")
+Eq(#duplicate.quests, #result.quests, "one hand-in remains in the retained history")
+Eq(duplicate.quests[4].xpReward, 500, "the repeated hand-in retains the original XP")
+Eq(duplicate.quests[4].moneyReward, 0, "the repeated hand-in retains explicit zero copper")
+Check(not PluralQuestWork(duplicate), "the route describes only the confirmed attempt")
+Check(PluralQuestWork(AfterHandIn(function() return "E|200100|QUEST_TURNED_IN|90101|500|0|Another%20Errand" end)),
+    "two quest IDs handed in at the same instant both count")
+local unnamed = AfterHandIn(function() return "E|200100|QUEST_TURNED_IN|~|500|0|~" end)
+Check(PluralQuestWork(unnamed), "an unreadable ID still contributes anonymous activity")
+Eq(#unnamed.quests, #result.quests, "an unreadable ID adds no identified quest")
+local invalid = AfterHandIn(function() return "E|200100|QUEST_TURNED_IN|0|500|0|~" end)
+Check(PluralQuestWork(invalid), "a rejected numeric ID still contributes anonymous activity")
+Eq(#invalid.quests, #result.quests, "a rejected numeric ID adds no identified quest")
+
 local rows = Replay.Facts(result)
 Check(rows:find("\t1\tturnedIn\t\tSurveying the Ridge\n", 1, true), "TSV exposes the retained transition and six columns")
 
