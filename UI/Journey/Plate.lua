@@ -2744,8 +2744,21 @@ local function New(parent, slot)
         DrawFlights(sheet.flights, mapID, At, entry, now, fullW, fullH)
         DrawBoats(sheet.boats, mapID, At, entry, now, fullW, fullH)
         if opts.route then DrawRoadEnds(sheet.roads, At) end
-        if opts.selected then
-            local x, y = At(opts.selected.x, opts.selected.y)
+        if opts.reviewRoad then
+            local pieces = {}
+            Pieces(opts.reviewRoad, window, pieces)
+            for _, road in ipairs(pieces) do
+                local pts = ns.Journey.Points(road)
+                for i = 1, #pts - 3, 2 do
+                    local ax, ay = At(pts[i], pts[i + 1])
+                    local bx, by = At(pts[i + 2], pts[i + 3])
+                    if ax and bx then Stroke(pinPool, ax, ay, bx, by, 2, Style.RUBRIC, 0.9) end
+                end
+            end
+        end
+        local selected = opts.reviewPoint or opts.selected
+        if selected then
+            local x, y = At(selected.x, selected.y)
             if x then
                 Dot(pinPool, x, y, 14, Style.RUBRIC, 1)
                 Dot(pinPool, x, y, 9, P, 0.95)

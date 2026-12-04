@@ -313,6 +313,7 @@ UI/Journal/Pad.lua
 # file after those it takes from as it loads, the page itself last.
 UI/Journey/Look.lua
 UI/Journey/RouteMap.lua
+UI/Journey/RouteReview.lua
 UI/Map/Adventure.lua
 UI/Map/OpenMap.lua
 UI/Journey/Memories.lua
@@ -334,6 +335,7 @@ UI/Journey/Margin.lua
 UI/Journey/Caption.lua
 UI/Journey/Faces.lua
 UI/Journey/Full.lua
+UI/Journey/OutingReview.lua
 UI/Journey/Empty.lua
 UI/Journey/Run.lua
 UI/Journey/Match.lua

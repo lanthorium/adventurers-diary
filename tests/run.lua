@@ -85,6 +85,8 @@ local FILES = {
     "progression_milestones",
     "travel_stories_ui",
     "route_map",
+    "route_review",
+    "outing_review_ui",
     "open_map",
     "combat",
     "combat_stories",

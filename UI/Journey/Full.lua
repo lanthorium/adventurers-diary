@@ -126,7 +126,8 @@ local function DrawMapPlate(plate, e, slot, view, map)
                 ah / math.max(1, dy * LH + 112)))
             cx, cy = rx, ry
         end
-        if map.centre and selected then cx, cy = selected.x, selected.y end
+        local point = map.reviewPoint or selected
+        if map.centre and point then cx, cy = point.x, point.y end
     end
     map.centre = nil
     local halfW, halfH = aw / (2 * f * LW), ah / (2 * f * LH)
@@ -143,6 +144,7 @@ local function DrawMapPlate(plate, e, slot, view, map)
     local window, box = Plate.Frame(mapID, f, cx, cy, aw, ah, slot.pad, zoom.overscan)
     plate:Draw(sheet, e, window, { moments = moments, showContext = true, cap = 1, fights = map.fights,
         witnesses = map.witnesses, now = map.now, box = box, route = route, selected = selected,
+        reviewPoint = map.reviewPoint, reviewRoad = map.reviewRoad,
         markAction = map.markAction, cartography = map.cartography, terrain = bounds })
     plate.outingTerrainAvailable = not not terrainMax
     plate.share, plate.plan = 1, nil
@@ -270,6 +272,13 @@ local function LayoutFoot(page, keyText)
         bottom = bottom - height - FOOT.hint
     end
     local mapBottom = FULL.y + FULL.h
+    local review = page.routeReview
+    if review and review:IsShown() then
+        bottom = bottom - review:GetHeight()
+        review:ClearAllPoints()
+        review:SetPoint("TOPLEFT", right, "TOPLEFT", FOOT.inset, -bottom)
+        bottom = bottom - FOOT.hint
+    end
     local maxTop = bottom - FOOT.actions - FOOT.hint - captionH - keyH
     local top = math.min(mapBottom + FOOT.map, maxTop)
     local actions = top + captionH + keyH + FOOT.hint + FOOT.actions / 2
@@ -468,7 +477,15 @@ function YourDiary.DrawRouteMap()
     local route = page.routeMap
     local visit = route.visits[route.index]
     page.layout = "route"
-    if not visit then return 0 end
+    local step = Route.ShowReview(page)
+    if not visit or (step and not step.x) then
+        if page.routeReview and page.routeReview:IsShown() then
+            page.foot.name:SetText(Text.Upper(L["Outing map"]))
+            page.foot.meta:SetText("")
+            LayoutFoot(page)
+        end
+        return 0
+    end
     OutingControls(page)
     local old = route.drawn == visit and page.plates[1]
     local goal = old and old.look and old.look.goal
@@ -508,6 +525,7 @@ function YourDiary.DrawRouteMap()
         end
         local target = PlateAt(1)
         local options = { selected = route.moment, centre = route.centre, scoped = page.passageMap or page.history,
+            reviewPoint = step, reviewRoad = step and step.road,
             fights = page.fights, witnesses = page.witnesses, now = page.now }
         local slot = Caption(caption)
         plate = YourDiary.DrawRoutePlate(target, visit, slot, view, options)
