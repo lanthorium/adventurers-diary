@@ -123,6 +123,47 @@ for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompa
     end
 end
 
+T.Section("The reviewed quest ending tells what happened at the hand-in")
+local ending = "I brought Sella Marsh the blooms she needed for the watch’s lamps."
+local tailored = Fixtures.QuestWithAnEnding(root, T.mock, "manuscript")
+local passage = pickup .. " Bram Ash was on it too. " .. ending .. " My reward was Watchkeeper Boots."
+CopyMatchesReading(tailored.main, tailored.readings[1], "tailored passage follows dated Copy")
+CopyMatchesReading(tailored.expanded, tailored.readings[2], "tailored passage follows expanded Copy")
+Check(Contains(tailored.main, passage), "the item and credited companion lead into the authored ending: " .. tailored.main)
+Check(not Contains(tailored.main, "I handed it in") and not Contains(tailored.main, wolf)
+    and Contains(tailored.expanded, wolf), "the manuscript resolves the quest and the unrelated fight goes to Details")
+Check(Contains(tailored.expanded, "I handed in “Supplies for the Watch” to Sella Marsh at Bloodhoof Village."),
+    "expanded Copy retains the recorded hand-in landmark")
+Check(Contains(tailored.settled, passage), "the same quest story settles")
+local authoredBlock
+for _, saved in ipairs(tailored.blocks) do
+    if Contains(saved.text, ending) then authoredBlock = saved; break end
+end
+Check(authoredBlock and authoredBlock.claimsComplete, "the settled manuscript and observations are all grounded")
+local itemClaim, guestClaim, manuscriptClaim, receiptClaim = unpack(authoredBlock.claims)
+Eq(itemClaim.predicate, "quest.objectives-met", "the recorded item keeps its claim")
+Eq(guestClaim.predicate, "quest.same-quest", "the guest keeps their recorded role")
+Eq(manuscriptClaim.arguments.passage, "quest:watch:completion", "settlement keeps the exact passage identity")
+Eq(receiptClaim.predicate, "quest.turned-in", "the manuscript also binds the ordinary hand-in")
+Eq(authoredBlock.claims[#authoredBlock.claims].predicate, "quest.reward", "the verified reward keeps its separate receipt")
+Check(Contains(tailored.corrected, pickup .. " Bram Ash was on it too. I handed it in to Alder Moss at Bloodhoof Village."
+    .. " My reward was Watchkeeper Boots.") and not Contains(tailored.corrected, ending),
+    "repair replaces a contradicted manuscript and retains the other facts: " .. tailored.corrected)
+local missing = Fixtures.QuestWithAnEnding(root, T.mock, "missingRecipient")
+Check(Contains(missing.settled, passage) and Contains(missing.corrected, pickup .. " Bram Ash was on it too.\n\n"
+    .. "I turned in “Supplies for the Watch” at Bloodhoof Village. My reward was Watchkeeper Boots.")
+    and not Contains(missing.corrected, ending), "repair keeps an unnamed hand-in and its reward: " .. missing.corrected)
+local noted = Fixtures.QuestWithAnEnding(root, T.mock, "manuscriptNote")
+Check(Contains(noted.main, pickup .. " Bram Ash was on it too.\n\nYour note\nI kept the empty basket.\n\n" .. ending),
+    "an attached note keeps the two parts distinct and in order: " .. noted.main)
+local different = Fixtures.QuestWithAnEnding(root, T.mock, "differentRecipient")
+Check(not Contains(different.main, ending)
+    and Contains(different.main, "I handed it in to Alder Moss at Bloodhoof Village."),
+    "a different recipient keeps the evidence-backed fallback: " .. different.main)
+local recap = Fixtures.QuestWithAnEnding(root, T.mock, "manuscriptRecap")
+Check(Contains(recap.main, pickup .. "\n\nI gathered the blooms for the watch’s lamps at Red Rocks."),
+    "a manuscript that recaps the collection remains a standalone reading: " .. recap.main)
+
 T.Section("Only an uninterrupted, unnoted stop shares a hand-in and level paragraph")
 local ending = "I turned in “Surveying the Ridge” at The Crossroads.\n\nI reached level 11 at The Crossroads."
 local interrupted = Fixtures.Quest(root, T.mock, function(ns)

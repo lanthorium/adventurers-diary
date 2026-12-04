@@ -663,6 +663,12 @@ local function Compose(group, owner, opening)
     return table.concat(lines, " "), claims, details
 end
 
+local function PassageHasRecipient(passage)
+    for _, fact in ipairs(passage and passage.required or {}) do
+        if fact.fact == "hand_in_npc" then return true end
+    end
+end
+
 local function ApplyPassage(record, candidate, passage, sources, combat)
     if not passage then return end
 
@@ -757,7 +763,7 @@ local function DescribeCombat(candidate, entry, record)
     quest.handIn, quest.namedHandIn, quest.afterProgress, quest.stopLead, quest.withoutPlace = nil, nil, nil, nil, nil
 end
 
-local function ContinueAfterItem(candidate, objective, item, acceptance, owner)
+local function ContinueAfterItem(candidate, objective, item, acceptance, owner, authoredHandIn)
     local quest = candidate.quest
     local handIn, place, recipient = quest.record, quest.place, quest.recipient
     if handIn.title ~= objective.title then return end
@@ -765,8 +771,9 @@ local function ContinueAfterItem(candidate, objective, item, acceptance, owner)
     local sameStop = stop and place and handIn.mapID == stop.mapID and handIn.subZone == stop.subZone
         and handIn.t < stop.to
     local there = sameStop and not recipient and ns.Locale.Is("enUS")
-    if not (recipient or there) then return end
-    local ending = there and L["I turned in the quest there."] or HandInContinuation(place, recipient)
+    if not (authoredHandIn or recipient or there) then return end
+    local ending = authoredHandIn and candidate.text
+        or there and L["I turned in the quest there."] or HandInContinuation(place, recipient)
     candidate.follow = function(previous)
         if previous.questItem ~= objective or candidate.manuallyChosen or previous.manuallyChosen or previous.authored
             or (previous.endAt or previous.at) >= handIn.t
@@ -783,6 +790,26 @@ local function ContinueAfterItem(candidate, objective, item, acceptance, owner)
             and collected.arguments and collected.arguments.item) then return end
         local setup = collected.words .. (guest and " " .. guest.words or "")
         if previous.text:sub(-#setup) ~= setup then return end
+        local accepted = acceptance and Fmt(WORDS.accepted, quest.title)
+        local omitted = accepted and { QuestClaim(acceptance, accepted, "recorded-quest-acceptance") }
+        local function Receipt(words, form, unit, named)
+            local claim = QuestClaim(handIn, words, form, place, unit, named)
+            for _, source in ipairs(collected.sources) do claim.sources[#claim.sources + 1] = source end
+            return claim
+        end
+        if authoredHandIn then
+            local passage = candidate.claims[1]
+            local words, unit = passage.words, {}
+            -- The manuscript and the receipt occupy the same words. Retain the
+            -- ordinary hand-in's bindings so a later correction can restore it.
+            local claims = { Text.Narrative.Claim(passage.predicate, passage.form, passage.at, words,
+                passage.sources, passage.arguments, unit), Receipt(words, "hand-in-after-final-item", unit, recipient) }
+            if recipient then
+                claims[#claims + 1] = Receipt(words, "recorded-quest-milestone", unit)
+            end
+            for i = 2, #candidate.claims do claims[#claims + 1] = candidate.claims[i] end
+            return ending, nil, nil, accepted, claims, omitted
+        end
         -- A hand-in that uses a pronoun depends on the preceding quest name.
         -- Give these sentences one evidence range so later repairs keep it intact.
         local wording, unit = setup .. " " .. ending, {}
@@ -791,12 +818,7 @@ local function ContinueAfterItem(candidate, objective, item, acceptance, owner)
             claims[i] = i < index and claim or Text.Narrative.Claim(claim.predicate, claim.form, claim.at,
                 wording, claim.sources, claim.arguments, unit)
         end
-        local concluded = QuestClaim(handIn, wording, there and "hand-in-at-established-place" or "hand-in-after-final-item",
-            place, unit, recipient)
-        for _, source in ipairs(collected.sources) do concluded.sources[#concluded.sources + 1] = source end
-        claims[#claims + 1] = concluded
-        local accepted = acceptance and Fmt(WORDS.accepted, quest.title)
-        local omitted = accepted and { QuestClaim(acceptance, accepted, "recorded-quest-acceptance") }
+        claims[#claims + 1] = Receipt(wording, there and "hand-in-at-established-place" or "hand-in-after-final-item", unit, recipient)
         return previous.text .. " " .. ending, "", nil, accepted, claims, omitted
     end
 end
@@ -828,10 +850,7 @@ local function Episodes(entry, journey, add)
             passage, passageSources, researchedTitle, passageCombat =
                 ns.QuestPassages.Select(entry.me or ns.ownGUID, record, entry.from)
         end
-        local guestStep, guests, guestNames
-        if not (shared or finale or passage or record.custom or record.customOf or record.inserted) then
-            guestStep, guests, guestNames = QuestGuests(entry, episode)
-        end
+        local authoredHandIn = PassageHasRecipient(passage)
         local rawTitle = record.title or finale and finale.title or researchedTitle
         local title = rawTitle and Text.Written(rawTitle)
         local quoted = title and Fmt(L["“%s”"], title)
@@ -870,12 +889,19 @@ local function Episodes(entry, journey, add)
             if entry.kind == "day" and objectives and objectives.t < record.t and not finale then
                 earlierItem, earlierItemClaims, itemScene = Text.FinalQuestItem(entry, journey, objectives)
             end
+            local guestStep, guests, guestNames
+            if not (shared or finale or record.custom or record.customOf or record.inserted)
+                and (not passage or authoredHandIn and earlierItem) then
+                guestStep, guests, guestNames = QuestGuests(entry, episode)
+                if passage and guestStep ~= objectives then guestStep, guests, guestNames = nil, nil, nil end
+            end
             local chapterFrom = start and start.t or earlierStep and earlierStep.t
             if turnedIn and not finale then
                 -- Keep the acceptance in Details when the objectives lead
                 -- straight to the hand-in or the hand-in stands on its own.
                 local separateObjectives = objectives and objectives.t < record.t and (earlierItem or not objectives.encounter)
-                if statedStart and (separateObjectives and not companionFact or witnessNames and not shared) then
+                local guestAtItem = earlierItem and guestStep == objectives
+                if statedStart and (separateObjectives and (not companionFact or guestAtItem) or witnessNames and not shared) then
                     sourceLines = { Fmt(WORDS.accepted, title) }
                     namedLine = recipient and Text.NamedQuestHandIn(record, quoted, handInPlace)
                     line = namedLine or (handInPlace and Fmt(L["I turned in %1$s %2$s.##zone"], quoted, handInPlace)
@@ -1030,7 +1056,7 @@ local function Episodes(entry, journey, add)
                     candidate.finaleScene = { finale = finale, handIn = record, recipient = recipient,
                         place = place, callback = earlierLine }
                 end
-                if recipient and (finale and not candidate.finaleScene or candidate.text ~= line) then
+                if recipient and (passage and place or finale and not candidate.finaleScene or candidate.text ~= line) then
                     local detail = Text.NamedQuestHandIn(record, quoted, place)
                     candidate.sources, candidate.sourceClaims = candidate.sources or {}, candidate.sourceClaims or {}
                     candidate.sources[#candidate.sources + 1] = detail
@@ -1082,12 +1108,6 @@ local function Episodes(entry, journey, add)
             end
             if synced then ApplySyncedObjectives(candidate, synced) end
             ApplyPassage(record, candidate, passage, passageSources, passageCombat)
-            if earlierItem and candidate.text == line and not (candidate.follow or candidate.people or statedCompanion
-                or witnessNames or guests and not guestsAtEarlierCompletion or syncedEarlier or start or previousStep or arc
-                or passage or retry or record.custom or record.customOf or record.inserted)
-                and (not statedStart or statedStart.title == record.title and statedStart.t < objectives.t) then
-                ContinueAfterItem(candidate, objectives, itemScene, not sourceLines and statedStart, entry.me or ns.ownGUID)
-            end
             if handInPlace and not recipient and not (record.custom or record.customOf or record.inserted)
                 and candidate.claims and #candidate.claims == 1
                 and candidate.claims[1].predicate == "quest.turned-in"
@@ -1110,6 +1130,16 @@ local function Episodes(entry, journey, add)
                 candidate.sourceClaims[#candidate.sources] = { retryClaim }
             end
             if not passageCombat then DescribeCombat(candidate, entry, record) end
+            if earlierItem and not candidate.follow then
+                local acceptance = statedStart and statedStart.title == record.title and statedStart.t < objectives.t
+                local ordinary = not passage and candidate.text == line and not (candidate.people or statedCompanion
+                    or witnessNames or guests and not guestsAtEarlierCompletion or syncedEarlier or start or previousStep or arc
+                    or retry or record.custom or record.customOf or record.inserted) and (not statedStart or acceptance)
+                if authoredHandIn or ordinary then
+                    local detail = acceptance and not (sourceLines or candidate.people) and statedStart
+                    ContinueAfterItem(candidate, objectives, itemScene, detail, entry.me or ns.ownGUID, authoredHandIn)
+                end
+            end
             if entry.kind == "day" and turnedIn and relatedOutcome and candidate.text == line
                 and (not objectives or objectives.t == relatedOutcome.t)
                 and not (finale or passage or retry or statedCompanion or witnessNames or guests

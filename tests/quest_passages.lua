@@ -170,7 +170,7 @@ local cases = {
     { id = 7, title = "Kobold Camp Cleanup", npc = report,
         words = "With ten kobold vermin down, I went to Marshal McBride to finish the job." },
     { id = 18, title = "Brotherhood of Thieves", npc = deputy,
-        words = "I handed Deputy Willem the red bandanas he’d asked for." },
+        words = "I handed Deputy Willem the red bandanas he’d asked for.", item = "Red Burlap Bandana" },
 }
 local kobolds = cases[2]
 local selectedQuest
@@ -195,6 +195,15 @@ local function HandIn(scenario, build, npc)
     return record
 end
 for _, scenario in ipairs(cases) do
+    if scenario.item then
+        local function Snapshot(have)
+            return { { kind = "item", key = scenario.item, need = 12, have = have, done = have == 12 } }
+        end
+        mock.now = mock.now + 2
+        ns.Quests.Accept(journey, scenario.id, mock.now, scenario.title, Snapshot(11))
+        mock.now = mock.now + 15
+        ns.Quests.Observe(journey, scenario.id, mock.now, scenario.title, Snapshot(12))
+    end
     local record = HandIn(scenario, "71139", scenario.npc)
     Eq(record.gameBuild, 71139, "the recorded build matches the verified catalog")
     Eq(record.mapID, 1429, "the native hand-in captures the Elwynn Forest map")
@@ -205,6 +214,10 @@ for _, scenario in ipairs(cases) do
     local start = northshireCopy:find(scenario.words, 1, true)
     Check(start and not northshireCopy:find(scenario.words, start + 1, true),
         "the main Copy reads each distinct hand-in once: " .. scenario.title)
+    if scenario.item then
+        Check(northshireCopy:find("I collected the last Red Burlap Bandana I needed for “Brotherhood of Thieves” at Northshire Valley. "
+            .. scenario.words, 1, true), "a shipped passage provides the outcome of the observed collection: " .. northshireCopy)
+    end
 end
 
 T.Section("unproven Northshire hand-ins use the ordinary diary writer")

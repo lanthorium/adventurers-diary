@@ -127,6 +127,18 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         mock.fire("ADDON_LOADED", ns.addonName)
         ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
         mock.fire("PLAYER_LOGIN")
+        local recap = variant == "manuscriptRecap"
+        local correctedRecipient = variant == "manuscript" or variant == "missingRecipient"
+        local manuscript = correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or recap
+        if manuscript then
+            ns.QuestPassageData = {
+                quests = { [quest] = { build = 69893, title = title } },
+                passages = { [quest] = { { id = "quest:watch:completion", variant = "reviewed", promote = true,
+                    required = not recap and { { fact = "hand_in_npc", value = 91900 } } or nil,
+                    prose = recap and "I gathered the blooms for the watch’s lamps at Red Rocks."
+                        or "I brought Sella Marsh the blooms she needed for the watch’s lamps." } } },
+            }
+        end
         local j = ns.Journey.Begin(ns.ownGUID, start, 12, map)
         local function Stop(from, to, landmark, x)
             return { kind = "stop", from = start + from, to = start + to, seconds = to - from,
@@ -180,13 +192,15 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 ns.ChapterEvidence.Append(j, { kind = "partyQuest", state = "held", guid = "Player-4707-00000709", nearby = true,
                     me = ns.ownGUID, t = step.t, questID = quest, cycle = step.cycle, title = title }, first)
             end
-            if variant == "note" then
+            if variant == "note" or variant == "manuscriptNote" then
                 ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "quest-objectives:" .. quest .. ":" .. step.cycle,
                     at = step.t, mapID = map }, "I kept the empty basket.")
             end
             if variant ~= "open" then
                 mock.now, mock.subZone = start + 430, last.subZone
-                ns.Quests.TurnIn(j, quest, mock.now, title, 50, 0, { id = 91900, name = "Sella Marsh" })
+                local npc = variant == "differentRecipient" and { id = 91901, name = "Alder Moss" }
+                    or { id = 91900, name = "Sella Marsh" }
+                ns.Quests.TurnIn(j, quest, mock.now, title, 50, 0, npc)
                 ns.Quests.RecordItemReward(j, { questID = quest, link = "|Hitem:91986|h[Watchkeeper Boots]|h" }, mock.now, mock.now)
             end
         end
@@ -200,8 +214,8 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         ns.Journey.Touch()
         local main = Copy(ns, start, false)
         local expanded = variant ~= "quiet" and Copy(ns, start, true) or nil
-        local settled, blocks
-        if variant == "guest" then
+        local settled, blocks, corrected
+        if variant == "guest" or correctedRecipient then
             mock.now = mock.now + ns.Sittings.GAP + 120
             ns.UI.YourDiary.BookText.Settle(mock.now)
             settled, blocks = Copy(ns, start, false), {}
@@ -211,9 +225,19 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                     for _, block in ipairs(part.blocks) do blocks[#blocks + 1] = block end
                 end
             end
+            if correctedRecipient then
+                local handIn = j.questEpisodes[#j.questEpisodes]
+                if variant == "missingRecipient" then
+                    handIn.handInNpcID, handIn.handInNpcName = nil, nil
+                else
+                    handIn.handInNpcID, handIn.handInNpcName = 91901, "Alder Moss"
+                end
+                ns.Journey.Revise(j, "questEpisodes", handIn)
+                corrected = Copy(ns, start, false)
+            end
         end
         return { label = "The watch's supplies (" .. variant .. ")", main = main, expanded = expanded,
-            settled = settled, blocks = blocks }
+            settled = settled, blocks = blocks, corrected = corrected }
     end)
     result.readings = readings
     return result
@@ -436,7 +460,8 @@ if here then
     local results = Fixtures.Run(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
-    for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompany", "campNote", "road" }) do
+    for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompany", "campNote", "road",
+        "manuscript", "manuscriptNote", "differentRecipient", "manuscriptRecap", "missingRecipient" }) do
         results[#results + 1] = Fixtures.QuestWithAnEnding(root, mock, variant, arg[1])
     end
     local activities = { "travel", "gathering", "combat", "miningReturn", "craft", "fish", "wearTrade", "profession",
