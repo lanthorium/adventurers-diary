@@ -7,5 +7,8 @@
 
 Recorder.lua
 Probes.lua
+ParcelProbe.lua
+FriendProbe.lua
+GossipTrial.lua
 AnnouncementCopy.lua
 Announcements.lua
