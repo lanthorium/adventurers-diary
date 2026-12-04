@@ -281,6 +281,73 @@ local function RunDelay(delay)
     error("no timer for " .. delay)
 end
 
+T.Section("controlled gossip callback trials")
+do
+    local oldBuild, oldFrame, oldGuid, oldQuest = GetBuildInfo, GossipFrame, UnitGUID, GetQuestID
+    local build, npc, quest = "71139", "Creature-0-1-2-3-444-000001", 4141
+    local function Row(kind)
+        local data = { buttonType = kind }
+        return { GetElementData = function() return data end, IsVisible = function() return true end,
+            GetText = function() return "Public synthetic row" end,
+            HookScript = function(self, script, fn) self[script] = fn end }
+    end
+    local option, offer = Row(3), Row(5)
+    slash = LoadCollector(function()
+        GetBuildInfo = function() return "1.60.1", build end
+        UnitGUID = function(unit) if unit == "npc" then return npc end end
+        GetQuestID = function() return quest end
+        GossipFrame = { GreetingPanel = { ScrollBox = { GetFrames = function() return { offer, option } end } } }
+    end)
+    slash("gossip")
+    Check(option.OnClick and not offer.OnClick, "trial observes only a rendered gossip option")
+    if option.OnClick then option:OnClick() end
+    Fire(50, "QUEST_DETAIL")
+    Fire(60, "QUEST_ACCEPTED", 2, quest)
+    slash("gossip stop")
+    Check(printed:find("option callback > detail: same NPC > acceptance: matching ID", 1, true),
+        "trial reports callback and identity checks in delivery order")
+    Eq(AdventurersDiaryRecorderTrace, nil, "standalone trial produces no gameplay archive")
+    slash("gossip")
+    Fire(70, "GOSSIP_CONFIRM_CANCEL")
+    npc = "Creature-0-1-2-3-444-000002"
+    Fire(80, "QUEST_DETAIL")
+    Fire(90, "QUEST_ACCEPTED", 2, mock.secret(quest))
+    slash("gossip stop")
+    Check(printed:find("GOSSIP_CONFIRM_CANCEL > detail: different NPC > acceptance: unknown ID", 1, true),
+        "unobserved clicks, cancellation and unreadable IDs remain distinguishable")
+    slash("gossip")
+    local getData = option.GetElementData
+    option.GetElementData = function() return { buttonType = 3 } end
+    option:OnClick()
+    option.GetElementData = getData
+    Fire(95, "QUEST_DETAIL")
+    Fire(96, "QUEST_ACCEPTED", quest + 1)
+    slash("gossip stop")
+    Check(printed:find("row callback: unverified > detail: same NPC > acceptance: different ID", 1, true),
+        "a recycled button and a different accepted quest stay unverified")
+    local label = option.GetText
+    option.GetText = function() return mock.secret("synthetic private canary") end
+    slash("gossip")
+    Check(printed:find("readable visible option", 1, true), "a restricted rendered label cannot arm the trial")
+    option.GetText = label
+    slash("gossip")
+    Fire(97, "GOSSIP_OPTIONS_REFRESHED")
+    option:OnClick()
+    mock.timers[#mock.timers].fn()
+    Check(printed:find("(timeout): GOSSIP_OPTIONS_REFRESHED > row callback: unverified", 1, true),
+        "a refresh invalidates the observed menu and timeout reports the trial")
+    Check(not mock.registered.GOSSIP_CONFIRM, "timeout removes trial event subscriptions")
+    local oldEvents = C_EventUtils
+    C_EventUtils = { IsEventValid = function(event) return event ~= "QUEST_GREETING" end }
+    slash("gossip")
+    Check(printed:find("registration failed: QUEST_GREETING", 1, true) and not mock.registered.QUEST_DETAIL,
+        "an unavailable event closes the partial subscription and reports its name")
+    C_EventUtils = oldEvents
+    build = "71140"
+    slash("gossip")
+    Check(printed:find("71139", 1, true), "another build cannot arm the trial")
+    GetBuildInfo, GossipFrame, UnitGUID, GetQuestID = oldBuild, oldFrame, oldGuid, oldQuest
+end
 T.Section("registration and capture-window status")
 slash = LoadCollector(function()
     local create = CreateFrame
@@ -586,3 +653,154 @@ slash("start")
 local noSampler = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
 Eq(noSampler.ending.reason, "sampler-failed", "a failed sampler closes the recording explicitly")
 Eq(noSampler.questCoverage.QUEST_TURNED_IN.status, "unknown", "a sampler failure cannot establish absence")
+
+do
+    T.Section("standalone friend confirmation qualification")
+    local old = { guid = "Player-1-A100", name = "Mallow Reed" }
+    local new = { guid = "Player-1-B100", name = "Tansy Moss" }
+    local rows, reads, messages = {old}, 0, {}
+    slash = LoadCollector(function()
+        ERR_FRIEND_ADDED_S = "%s added to friends."
+        C_FriendList = {
+            GetNumFriends = function() reads = reads + 1; return #rows end,
+            GetFriendInfoByIndex = function(i) return rows[i] end,
+        }
+        DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) messages[#messages+1] = line end }
+    end)
+    local function last() return messages[#messages] or "" end
+    mock.fire("FRIENDLIST_UPDATE")
+    Eq(reads, 0, "ordinary recording never reads friends")
+    slash("friends start")
+    Check(last():find("baseline ready", 1, true), "a complete list arms one manual trial")
+    mock.fire("CHAT_MSG_SYSTEM", old.name .. " is online.")
+    mock.fire("CHAT_MSG_SYSTEM", mock.secret("private"))
+    rows = {new, old}
+    mock.fire("FRIENDLIST_UPDATE")
+    Check(not last():find("correlated", 1, true), "generic updates cannot confirm an add")
+    mock.fire("CHAT_MSG_SYSTEM", new.name .. " added to friends.")
+    Check(last():find("correlated", 1, true), "named confirmation matches the single new GUID")
+    rows = {old}
+    slash("friends start")
+    mock.fire("CHAT_MSG_SYSTEM", new.name .. " added to friends.")
+    rows = {old, new}
+    mock.fire("FRIENDLIST_UPDATE")
+    Check(last():find("correlated", 1, true), "confirmation can precede list update")
+    rows = {old}
+    slash("friends start")
+    rows = {new, false}
+    mock.fire("FRIENDLIST_UPDATE")
+    Check(last():find("incomplete", 1, true), "a partial read ends the trial")
+    local count = reads
+    mock.fire("CHAT_MSG_SYSTEM", new.name .. " added to friends.")
+    Eq(reads, count, "a closed trial cannot read again")
+    rows = {old}
+    slash("friends start")
+    rows = {new}
+    mock.fire("FRIENDLIST_UPDATE")
+    Check(last():find("baseline changed", 1, true), "a replacement cannot be a new friend confirmation")
+    rows = {old}
+    slash("friends start")
+    rows = {old, {guid = new.guid, name = old.name}}
+    mock.fire("FRIENDLIST_UPDATE")
+    mock.fire("CHAT_MSG_SYSTEM", old.name .. " added to friends.")
+    Check(last():find("ambiguity", 1, true), "the success name must identify a unique row")
+    Check(not table.concat(messages):find("Player-", 1, true) and not table.concat(messages):find("Tansy", 1, true),
+        "the report contains no character identifiers")
+    Eq(AdventurersDiaryRecorderTrace, nil, "the diagnostic never starts a gameplay trace")
+end
+T.Section("standalone personal parcel qualification")
+local afterSend, reads, messages = nil, 0, {}
+local cod, attachment, restricted = false, true, false
+slash = LoadCollector(function()
+    hooksecurefunc = function(name, callback)
+        assert(name == "SendMailFrame_SendMail")
+        afterSend = callback
+    end
+    SendMailFrame_SendMail = function() end
+    SendMailCODButton = { GetChecked = function() return cod end }
+    SendMailNameEditBox = { GetText = function() return "Fictional-Example" end }
+    SendMailSubjectEditBox = { GetText = function() error("private") end }
+    SendMailBodyEditBox = SendMailSubjectEditBox
+    GetSendMailItem = function(i)
+        reads = reads + 1
+        if attachment and i == 2 then
+            return "Synthetic", restricted and mock.secret(123) or 123, 44, 3
+        end
+    end
+    DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) messages[#messages + 1] = line end }
+end)
+local function last() return messages[#messages] or "" end
+Eq(afterSend, nil, "no hook at recorder startup")
+slash("parcels start")
+Check(type(afterSend) == "function", "arming installs the zero-argument stock wrapper observer")
+if afterSend then
+    afterSend()
+    Eq(reads, 0, "ignore sends outside the armed visit")
+    mock.fire("MAIL_SHOW")
+    afterSend()
+    Check(last():find("123x3", 1, true), "wrapper return observes a bounded slot snapshot")
+    Eq(reads, 12, "one scan of stock attachment slots")
+    mock.fire("MAIL_SUCCESS")
+    mock.fire("MAIL_INBOX_UPDATE")
+    Eq(reads, 12, "inbox activity does not sample the composer")
+    mock.fire("MAIL_SEND_SUCCESS")
+    Check(last():find("success signal", 1, true), "success consumes the observed attempt")
+    afterSend()
+    mock.fire("MAIL_FAILED", 99)
+    Check(last():find("failure signal", 1, true), "failure discards the next attempt")
+    cod = true
+    afterSend()
+    mock.fire("MAIL_SEND_SUCCESS")
+    Eq(reads, 24, "COD excluded before scanning items")
+    cod, attachment = false, false
+    afterSend()
+    Check(last():find("no eligible snapshot", 1, true), "text-only attempt reveals no compose fields")
+    mock.fire("MAIL_SEND_SUCCESS")
+    attachment, restricted = true, true
+    afterSend()
+    Check(not last():find("123x3", 1, true), "restricted attachment is inconclusive")
+    restricted = false
+    -- A confirmation cancelled without a terminal event makes another send ambiguous.
+    afterSend()
+    afterSend()
+    Check(last():find("overlap", 1, true), "ambiguous overlap ends the window")
+    mock.fire("MAIL_CLOSED")
+    slash("parcels start")
+    mock.fire("MAIL_SHOW")
+    afterSend()
+    mock.fire("MAIL_CLOSED")
+    local count = #messages
+    mock.fire("MAIL_SEND_SUCCESS")
+    Eq(#messages, count, "late success cannot cross visits")
+    slash("parcels start")
+    mock.fire("MAIL_SHOW")
+    mock.fire("MAIL_SEND_SUCCESS")
+    Check(last():find("without outstanding return", 1, true), "surface a success delivered before wrapper return")
+    count = reads
+    afterSend()
+    Eq(reads, count, "an early or duplicate success disarms the visit")
+    Check(not table.concat(messages):find("Fictional", 1, true), "local report omits recipient text")
+    Eq(AdventurersDiaryRecorderTrace, nil, "standalone probe never started gameplay capture")
+end
+
+slash = LoadCollector(function()
+    hooksecurefunc = function(_, callback) afterSend = callback end
+    SendMailFrame_SendMail = function() end
+    local create = CreateFrame
+    CreateFrame = function(...)
+        local frame = create(...)
+        local register, unregister = frame.RegisterEvent, frame.UnregisterEvent
+        function frame:RegisterEvent(event)
+            if event == "MAIL_SEND_SUCCESS" then error("unsupported") end
+            return register(self, event)
+        end
+        function frame:UnregisterEvent(event)
+            if event == "MAIL_SEND_SUCCESS" then error("unsupported") end
+            return unregister(self, event)
+        end
+        return frame
+    end
+end)
+slash("parcels start")
+Check(printed:find("event registration unavailable", 1, true), "registration failure disarms cleanly")
+Check(not mock.registered.MAIL_SHOW, "partial registration is released")

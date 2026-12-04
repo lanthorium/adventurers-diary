@@ -663,12 +663,6 @@ local function Compose(group, owner, opening)
     return table.concat(lines, " "), claims, details
 end
 
-local function PassageHasRecipient(passage)
-    for _, fact in ipairs(passage and passage.required or {}) do
-        if fact.fact == "hand_in_npc" then return true end
-    end
-end
-
 local function ApplyPassage(record, candidate, passage, sources, combat)
     if not passage then return end
 
@@ -845,12 +839,16 @@ local function Episodes(entry, journey, add)
         local witnessNames = WitnessNames(witnesses)
         local companionFact = Companion(journey, record, (start or episode.records[1]).t)
         local shared = companionFact and companionFact.state == "acceptedShare"
+        local objectives = turnedIn and episode.metObjectives
+        local earlierItem, earlierItemClaims, itemScene
+        if entry.kind == "day" and objectives and objectives.t < record.t and not finale then
+            earlierItem, earlierItemClaims, itemScene = Text.FinalQuestItem(entry, journey, objectives)
+        end
         local passage, passageSources, researchedTitle, passageCombat
         if entry.kind == "day" then
             passage, passageSources, researchedTitle, passageCombat =
-                ns.QuestPassages.Select(entry.me or ns.ownGUID, record, entry.from)
+                ns.QuestPassages.Select(entry.me or ns.ownGUID, record, entry.from, earlierItem ~= nil)
         end
-        local authoredHandIn = PassageHasRecipient(passage)
         local rawTitle = record.title or finale and finale.title or researchedTitle
         local title = rawTitle and Text.Written(rawTitle)
         local quoted = title and Fmt(L["“%s”"], title)
@@ -884,14 +882,9 @@ local function Episodes(entry, journey, add)
         end
         if not line and passage then line = passage.prose end
         if line and beat then
-            local objectives = turnedIn and episode.metObjectives
-            local earlierItem, earlierItemClaims, itemScene
-            if entry.kind == "day" and objectives and objectives.t < record.t and not finale then
-                earlierItem, earlierItemClaims, itemScene = Text.FinalQuestItem(entry, journey, objectives)
-            end
             local guestStep, guests, guestNames
             if not (shared or finale or record.custom or record.customOf or record.inserted)
-                and (not passage or authoredHandIn and earlierItem) then
+                and (not passage or earlierItem) then
                 guestStep, guests, guestNames = QuestGuests(entry, episode)
                 if passage and guestStep ~= objectives then guestStep, guests, guestNames = nil, nil, nil end
             end
@@ -1135,9 +1128,9 @@ local function Episodes(entry, journey, add)
                 local ordinary = not passage and candidate.text == line and not (candidate.people or statedCompanion
                     or witnessNames or guests and not guestsAtEarlierCompletion or syncedEarlier or start or previousStep or arc
                     or retry or record.custom or record.customOf or record.inserted) and (not statedStart or acceptance)
-                if authoredHandIn or ordinary then
+                if passage or ordinary then
                     local detail = acceptance and not (sourceLines or candidate.people) and statedStart
-                    ContinueAfterItem(candidate, objectives, itemScene, detail, entry.me or ns.ownGUID, authoredHandIn)
+                    ContinueAfterItem(candidate, objectives, itemScene, detail, entry.me or ns.ownGUID, passage)
                 end
             end
             if entry.kind == "day" and turnedIn and relatedOutcome and candidate.text == line
@@ -1186,7 +1179,26 @@ end
 
 Text.RegisterLines("quest", { at = 51, outing = false, lines = Lines, episodes = Episodes })
 
-local function LastObjective(record)
+local function ObjectiveReading(entry, record)
+    if record.outcome == "reopened" or record.outcome == "readyAgain" then
+        local title = Text.Written(record.title)
+        if title == "" then return end
+        local place = Landmark(entry, record)
+        local words, predicate
+        if record.outcome == "reopened" then
+            words = place and Text.Capital(Fmt(L["%1$s, I was no longer ready to turn in “%2$s”.##zone"], place, title))
+                or Fmt(L["I was no longer ready to turn in “%s”."], title)
+            predicate = "quest.objectives-reopened"
+        else
+            words = place and Fmt(L["I was %1$s, ready once more to turn in “%2$s”.##zone"], place, title)
+                or Fmt(L["I was ready once more to turn in “%s”."], title)
+            predicate = "quest.ready-again"
+        end
+        local fields = { "questID", "cycle", "t", "from", "title", "outcome" }
+        if place then fields[7], fields[8] = "mapID", "subZone" end
+        return words, Text.Narrative.Claim(predicate, "compared-quest-objectives", record.t, words,
+            { { record = record, fields = fields } }, { quest = record.questID, cycle = record.cycle }), title
+    end
     local title, remaining = Text.Written(record.title), Text.Written(record.lastObjective)
     if title == "" or remaining == "" then return end
     local count = record.lastObjectiveCount
@@ -1205,11 +1217,19 @@ local function LastObjective(record)
     return words, claim, title
 end
 
-local function LastObjectiveLines(entry)
+local function ObjectiveLines(entry)
+    local blocks, includedLast = {}, false
     for _, record in ipairs(entry.questObjectiveObservations or {}) do
-        local words, claim = LastObjective(record)
-        if words then return words, nil, { claim } end
+        if record.outcome or not includedLast then
+            local words, claim = ObjectiveReading(entry, record)
+            if words then
+                blocks[#blocks + 1] = { key = tostring(record.diaryRecordID), text = words, claims = { claim } }
+                if record.lastObjective then includedLast = true end
+            end
+        end
     end
+    if #blocks == 1 then return blocks[1].text, nil, blocks[1].claims end
+    if #blocks > 1 then return blocks end
 end
 
 local function LastObjectiveEpisodes(entry, _, add)
@@ -1220,15 +1240,15 @@ local function LastObjectiveEpisodes(entry, _, add)
         end
     end
     for _, record in ipairs(entry.questObjectiveObservations or {}) do
-        local words, claim, title = LastObjective(record)
+        local words, claim, title = ObjectiveReading(entry, record)
         if words then
             add(Text.Story({ id = ("quest-last-objective:%s:%s"):format(record.questID, record.diaryRecordID),
                 at = record.t, title = title, text = words, priority = 50,
                 records = { record }, claims = { claim },
-                automatic = not completed[record.cycle] or completed[record.cycle] < record.t }))
+                automatic = record.outcome ~= nil or not completed[record.cycle] or completed[record.cycle] < record.t }))
         end
     end
 end
 
 Text.RegisterLines("lastQuestObjective", { at = 51.5, outing = false,
-    lines = LastObjectiveLines, episodes = LastObjectiveEpisodes })
+    lines = ObjectiveLines, episodes = LastObjectiveEpisodes })

@@ -279,6 +279,19 @@ function Pages.OpenIndex(restore)
     end)
 end
 
+local function VictoryBoss(me, kit, entry, outing)
+    local victory = ns.Memorable.Resolve({ source = "finale-victory", ownerGUID = me, ref = kit.victory })
+    if not victory or victory.recordedAt ~= kit.at then return end
+    local target, index = Diary.OutingAt(kit.at)
+    if not target then
+        -- A sparse diary can have a page for the visit but no range at the result.
+        local visit = ns.history.instances[kit.victory.visitID]
+        target, index = Diary.OutingAt(visit.startedAt)
+    end
+    if target and target.day == entry.day and target.outings[index] == outing
+        and (not entry.estimateLow or kit.at >= entry.from and kit.at < entry.to) then return victory.context end
+end
+
 function Pages.Items(page, entry, manage)
     local rows = {}
     if entry.kind ~= "day" then return rows end
@@ -296,23 +309,29 @@ function Pages.Items(page, entry, manage)
             return false
         end }
     end
-    local saved = Kits.List(me, day)
+    local saved = Kits.List(me)
+    local linked = {}
     if association then
-        local aliases, seen = {}, {}
+        local aliases = {}
         for serial in pairs(outing.aliases or {}) do aliases[("e:%.0f"):format(serial)] = true end
         for _, fact in ipairs(outing.chronicle or {}) do if fact.id then aliases[fact.id] = true end end
-        for _, kit in ipairs(saved) do seen[kit.id] = true end
         for _, kit in ipairs(Kits.ForOuting(me, day, association.ref, association.entryRef, aliases)) do
-            if kit.association.day == day and not seen[kit.id] then saved[#saved + 1] = kit end
+            linked[kit.id] = kit.association.day == day
         end
-        table.sort(saved, function(a, b) return a.at > b.at or (a.at == b.at and a.id > b.id) end)
     end
-    if #saved == 0 then return rows end
-    local counts = Counts(association and Kits.List(me) or saved)
+    local counts = Counts(saved)
     for _, kit in ipairs(saved) do
         local id = kit.id
-        rows[#rows + 1] = { key = "kit:" .. id, text = Fmt(L["My kit kept on %s"], KeptAt(kit, counts)),
-            action = function() return Pages.Open(me, id) end }
+        local visible, boss = kit.day == day or linked[id]
+        if kit.victory and association then
+            boss = VictoryBoss(me, kit, entry, outing)
+            visible = boss ~= nil
+        end
+        if visible then
+            local label = Fmt(L["My kit kept on %s"], KeptAt(kit, counts))
+            if boss then label = label .. "\n" .. ns.UI.JourneyText.Written(boss) end
+            rows[#rows + 1] = { key = "kit:" .. id, text = label, action = function() return Pages.Open(me, id) end }
+        end
     end
     return rows
 end

@@ -123,7 +123,13 @@ local input = table.concat(AdventurersDiaryRecorderTrace, "\n")
 local trace = Trace.Parse(input)
 local changedPartner = input:gsub("(T|26100|TRADE_ACCEPT_UPDATE|)1|", function(prefix) return prefix .. "9|" end, 1)
 Check(changedPartner ~= input and not pcall(Trace.Parse, changedPartner), "a malformed snapshot cannot change the accepted partner")
+local loadAddon, ns = mock.LoadAddon
+mock.LoadAddon = function(...)
+    ns = loadAddon(...)
+    return ns
+end
 local result = Replay.Run(trace, ".", ".", mock)
+mock.LoadAddon = loadAddon
 Eq(#(result.workmanship or {}), 1, "the recorder round trip emits one exact crafted output")
 local made = result.workmanship[1]
 Eq(made.itemID, 4242, "typed craft result binds the exact item")
@@ -172,3 +178,31 @@ for _, outing in ipairs(result.outings) do
 end
 Check(fatality and not unproven, "the production reader only names the corroborated killer")
 Check(certified, "the displayed fatal spell binds to the exact retained revision")
+
+local Copy = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+local death = deaths[1]
+local note = "I dropped my torch."
+local encounter = { ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true }
+Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, encounter, note), "annotate the observed death")
+local main, _, box = Copy(ns, death.t, false)
+Check(main:find("Dread Wolf.", 1, true) and main:find("\n\nYour note\n" .. note, 1, true),
+    "identify the annotated death: " .. main)
+ns.Deaths.Confirm(death, { source = "recap", name = death.name, npcID = death.npcID, spell = "Sharp Bite",
+    prior = { name = "Cave Bat", spell = "Raking Claw" } })
+Eq(box.text, "", "changing the death source clears the short reading")
+local expanded = Copy(ns, death.t, true)
+local _, count = expanded:gsub("Sharp Bite", "")
+Eq(count, 1, "expanded Copy gives the supported fatal spell once: " .. expanded)
+Check(expanded:match("Details.*Sharp Bite"), "the fatal spell belongs under Details")
+local letter = Copy(ns, death.t, true, true)
+Check(letter:find("Dear …,\n\n" .. expanded:match("^.-\n\n(.*)$") .. "\n\nUntil next time,", 1, true),
+    "the letter keeps the same death, note and details")
+local other = deaths[2]
+Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID,
+    { ref = "death:" .. other.id, at = other.t, death = true }, "My second torch went out."), "annotate an unnamed death")
+local plainDeath = Copy(ns, other.t, true)
+local _, repeated = plainDeath:gsub(ns.UI.Format.Clock(other.t) .. ", I died in The Deadmines", "")
+Eq(repeated, 1, "an identical death anchor stays only with its note")
+local _, _, openLetter = Copy(ns, other.t, true, true)
+ns.PublishedBook.InvalidateSource(ns.ownGUID, ns.History.Ref(other, "deathHistory"), true)
+Eq(openLetter.text, "", "erasing the bound death source clears the open letter")

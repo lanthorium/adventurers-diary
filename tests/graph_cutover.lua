@@ -58,6 +58,10 @@ ns.Sessions.New({ me = other, source = "group", startedAt = at + 7, endedAt = at
     participants = { [guid] = { since = at + 9, last = at + 17 } } })
 ns.SaveDB()
 local old = Legacy(AdventurersDiaryCharDB.data)
+local oldRef = "death:8"
+old.journalEncounterNotes = { [owner] = { [oldRef] = {
+    ref = oldRef, id = 28, at = at, death = true, note = "I saw the ford.", card = true,
+} } }
 local inactive = Copy(old)
 local account, character = { schema = 2, settings = {}, shared = inactive }, { schema = 2, data = old }
 
@@ -73,6 +77,10 @@ Eq(character.data.journey, nil, "routes now live with the other graph occurrence
 Eq(character.data.historyRevisions, nil, "versioned knowledge now lives inside the graph")
 Eq(graph.relationships.diary[guid].relationship, "Travel companion", "the explicit relationship survives")
 Eq(ns.Diary.Get(guid).note, "Keep these exact words.", "People reads the original authored content")
+local oldNote = graph.annotations.journalEncounterNotes[owner][oldRef]
+Eq(ns.JournalMemories.GetEncounterNote(owner, oldRef), oldNote, "the reader uses the migrated annotation")
+Eq(ns.UI.Format.DatedNote(oldNote.note, oldNote.writtenAt, oldNote.at), "I saw the ford.",
+    "a legacy note with unknown save time stays undated")
 Eq(ns.History.ResolveAt(owner, questRef, oldPoint).record.title, "The first title", "old version token still resolves")
 Eq(ns.History.ResolveAt(owner, questRef, newPoint).record.title, "The corrected title", "current checkpoint still resolves")
 Eq(ns.History.ResolveAt(owner, forgottenRef, forgottenPoint), nil, "the prior erasure survives the migration")
@@ -89,6 +97,7 @@ Eq(ns.History.Query(other, q).rows[1].at, at + 9, "another owner's relationship 
 
 Section("new capture and direct reads use the same persisted graph after reload")
 ns.ownGUID = owner
+Check(ns.JournalMemories.SetEncounterNote(owner, oldNote, "I saw the other bank."), "edit a migrated note")
 rawset(ns.db, "interactions", {})
 local row = ns.Interactions.Add(guid, "trade", { time = at + 30, where = where,
     context = { tradeId = 773, received = {{ link = "item:323", slot = 1, count = 3 }} } })
@@ -100,6 +109,9 @@ Eq(ns.History.Resolve(owner, newReceipt).record, row.context.received[1],
 ns.SaveDB()
 local savedAccount, savedCharacter = Copy(account), Copy(character)
 ns = Open(savedAccount, savedCharacter)
+local reopened = ns.JournalMemories.GetEncounterNote(owner, oldRef)
+Check(reopened.at == at and reopened.id == 28 and reopened.card and reopened.note == "I saw the other bank."
+    and reopened.writtenAt == mock.now, "the edited legacy note restores its identity, event, words and save time")
 Eq(ns.History.ResolveAt(owner, newReceipt, capturedAt).record.count, 3, "new history survives a save and reload")
 Eq(ns.History.Resolve(owner, newReceipt).record.count, 3, "live read survives a save and reload")
 Eq(ns.History.ResolveAt(owner, questRef, oldPoint).record.title, "The first title", "the earlier checkpoint stays addressable")

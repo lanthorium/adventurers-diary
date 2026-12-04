@@ -85,6 +85,34 @@ local function ReadLog()
     return entries, complete
 end
 
+-- Read again when the reader opens or follows a link. A cached cycle or
+-- an objective query by ID alone cannot establish active log membership.
+function ns.DiaryRecall.ReadPlaceWork(j)
+    if not worldReady or j ~= activeJourney or not next(j.questReturnSince or {}) then return end
+    local entries, complete = ReadLog()
+    if not complete then return end
+    local active, seen = {}, {}
+    for _, entry in ipairs(entries) do
+        local id = entry.id
+        if seen[id] then return end
+        seen[id] = true
+        if entry.title and j.questReturnSince[id] and Read(C_QuestLog.IsFailed, id) == false then
+            local objectives = Objectives(id)
+            if Quests.Unambiguous(objectives) then active[id] = { title = entry.title, objectives = objectives } end
+        end
+    end
+    if next(active) then
+        return function(mapID, from, to) return Quests.ReturnWork(j, active, mapID, from, to) end
+    end
+end
+
+-- Keep the physical visit identity only for the life of its snapshot.
+-- Neither half of a comparison can borrow a position across a zone change.
+local visits = setmetatable({}, { __mode = "k" })
+local function MarkVisit(snapshot, place)
+    if snapshot and place then visits[snapshot] = place.visit end
+end
+
 local function Name(id)
     local Q = C_QuestLog
     local title = Q and Title(Read(Q.GetTitleForQuestID, id))
@@ -252,6 +280,7 @@ local function Scan(j, fight)
     EnsureActive(j)
     local now, entries, complete = ns.Now(), ReadLog()
     local present = {}
+    local place = ns.JourneyCapture.RecallPlace()
     for _, entry in ipairs(entries or {}) do
         present[entry.id] = true
         local cycle = j.openQuests and j.openQuests[entry.id]
@@ -259,7 +288,10 @@ local function Scan(j, fight)
         ObserveFailure(j, entry.id, now, entry.title)
         local snapshot, displays = Objectives(entry.id)
         Quests.RememberBrief(j, entry.id, nil, nil, snapshot)
-        local record, detail = Quests.Observe(j, entry.id, now, entry.title, snapshot)
+        MarkVisit(snapshot, place)
+        local before = cycle and cycle.snapshot
+        local sameVisit = place and place.visit and before and visits[before] == place.visit
+        local record, detail = Quests.Observe(j, entry.id, now, entry.title, snapshot, sameVisit and place.mapID or nil)
         if fight and prior and prior.fight == fight and cycle == prior.cycle and (record or detail) then
             -- A late read can corroborate an exact kill receipt. Its ordinary
             -- progress still belongs after the fight in the diary.
@@ -288,6 +320,7 @@ ns.On("SD_QUEST_ACCEPTED", function(_, id)
         local snapshot = worldReady and Objectives(id) or nil
         Quests.RememberBrief(j, id, nil, nil, snapshot)
         local now, title = ns.Now(), Name(id)
+        MarkVisit(snapshot, snapshot and ns.JourneyCapture.RecallPlace())
         local accepted = Quests.Accept(j, id, now, title, snapshot)
         Observed(accepted)
         if accepted and worldReady then ObserveFailure(j, id, now, title) end
@@ -298,6 +331,9 @@ ns.On("SD_QUEST_TURNED_IN", function(_, id, xpReward, moneyReward, at)
     local j = EnsureActive(Journey.Kept())
     id = QuestID(id)
     if not (j and id) then
+        -- The raw numeric ID may be invalid. The event still establishes
+        -- anonymous activity on a kept route.
+        if j then Journey.Act(j, "questsOut", 1) end
         ClearReward()
         return
     end

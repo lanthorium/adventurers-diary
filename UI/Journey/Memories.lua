@@ -109,13 +109,21 @@ function YourDiary.WritePlaceNote(me, day, mapID)
 end
 
 function YourDiary.MarkMoment(photo)
-    if Memories.MarkMoment() then
-        if photo and (not Screenshot or not pcall(Screenshot)) then
-            ns.Print(L["screenshot unavailable."])
-        end
-        ns.Print(L["moment marked in Your Diary."])
-    else
+    if not Memories.MarkMoment(photo) then
         ns.Print(L["could not mark this moment."])
+    elseif not photo then
+        ns.Print(L["moment marked in Your Diary."])
+    elseif ns.PersonPortraits.ScreenshotBusy() then
+        ns.Print(L["moment marked in Your Diary. A portrait screenshot is still pending."])
+    else
+        -- Results identify neither the request nor its source. Only the
+        -- deliberate mark, captured before this call, belongs to the outing.
+        local ok, result = pcall(Screenshot)
+        if ok and result ~= false then
+            ns.Print(L["moment marked in Your Diary. Screenshot requested. Check your Screenshots folder."])
+        else
+            ns.Print(L["moment marked in Your Diary. Couldn’t request a screenshot. Try your screenshot key."])
+        end
     end
 end
 
@@ -385,6 +393,7 @@ function YourDiary.MemorySearchItems(page, Add)
             else
                 label = result.place and Fmt(L["%1$s, %2$s##entry time and place"], when, result.place:gsub("|", "||")) or when
             end
+            if result.photoMark then label = L["Photo mark"] .. "\n" .. label end
             if result.clue then label = label .. "\n" .. result.clue:gsub("|", "||") end
         elseif itemAction then
             label = label .. "\n" .. itemAction.label
@@ -438,12 +447,7 @@ function YourDiary.MemoryItems(page, entry, recall)
     local me, day = page.ctx.me, entry.day
     local mapID = page.mode == "full" and page.fullMap or nil
     local function NoteDate(label, writtenAt, eventAt)
-        if type(writtenAt) == "number" and writtenAt > eventAt and writtenAt < math.huge
-            and date("%Y-%m-%d", writtenAt) > date("%Y-%m-%d", eventAt) then
-            local day = ns.UI.Format.DayMonth(writtenAt, page.now or page.ctx.now or ns.Now())
-            return label .. "\n" .. Fmt(L["Note dated %s"], day)
-        end
-        return label
+        return ns.UI.Format.DatedNote(label, writtenAt, eventAt, page.now or page.ctx.now)
     end
     local function Add(text, key, action, note, card)
         items[#items + 1] = { text = text, key = key, action = action, note = note, card = card }

@@ -177,14 +177,28 @@ local function Capture()
     return quest, trade
 end
 
+local function IsDetailDateHeading(row)
+    return row.expandedDetail and not row.action and not row.readBlock and not row.note
+        and row.readKey and row.readKey:match("^detail%-date:%d+$")
+end
+
 local function Copy(day, expanded)
     local ok, text, page = pcall(fixture.Copy, ns, day.at, expanded)
     assert(ok, date("%Y-%m-%d", day.at) .. (expanded and " expanded: " or " main: ") .. tostring(text))
     local entry = page.recap.entries[page.open]
     assert(ns.JourneyDays.OutingRef(entry.outings[page.piece]) == day.key, "Copy opened a different outing")
     local rendered = {}
+    local detailsStarted, pendingDate
     for _, row in ipairs(page.items) do
-        if row.note or row.readBlock and not row.action or row.publishedHeading then
+        if IsDetailDateHeading(row) then
+            pendingDate = ns.UI.YourDiary.PlainOutingText(row.text)
+        elseif row.note or row.readBlock and not row.action or row.publishedHeading then
+            if row.expandedDetail then
+                if not detailsStarted then rendered[#rendered + 1] = ns.L["Details"] end
+                detailsStarted = true
+                if pendingDate then rendered[#rendered + 1] = pendingDate end
+                pendingDate = nil
+            end
             rendered[#rendered + 1] = ns.UI.YourDiary.PlainOutingText(row.text)
         end
     end
@@ -203,8 +217,13 @@ local function ReadBook()
                 expanded, page = Copy(day, true)
                 details = {}
                 for _, row in ipairs(page.items) do
-                    if row.expandedDetail and not row.action then
-                        details[#details + 1] = { words = row.text, evidence = row.detailEvidence, copied = not not row.readBlock }
+                    if row.expandedDetail and not row.action and not IsDetailDateHeading(row) then
+                        local evidence = row.detailEvidence
+                        assert(evidence and evidence.claimsComplete and evidence.claims and #evidence.claims > 0,
+                            ("day %d Details line has incomplete typed evidence: %s"):format(i, row.text))
+                        local plain = ns.UI.YourDiary.PlainOutingText
+                        assert(plain(evidence.text) == plain(row.text), "claim evidence belongs to a different Details line")
+                        details[#details + 1] = { evidence = evidence, copied = not not row.readBlock }
                     end
                 end
                 for _, open in ipairs(page.items) do
@@ -213,8 +232,12 @@ local function ReadBook()
                 break
             end
         end
+        assert(expanded, "missing expanded reading on day " .. i)
         book[i] = { main = main, expanded = expanded, details = details }
     end
+    -- Pin a real exported row independently of the reader's eligibility flags.
+    assert(book[2].expanded:find("\n\nDetails\n\n2 November\n\nI spent ten minutes at Bluegill Marsh.\n\n", 1, true),
+        "the first dated stop is missing from expanded Copy")
     return book
 end
 
@@ -249,6 +272,7 @@ end
 ns.Journey.Touch()
 local corrected = ReadBook()
 assert(corrected[7].main:find(CORRECTED, 1, true) and corrected[7].main:find(NOTE, 1, true), corrected[7].main)
+assert(not corrected[7].expanded:find(TITLE, 1, true) and corrected[7].expanded:find(CORRECTED, 1, true), corrected[7].expanded)
 assert(not corrected[7].main:find(TITLE, 1, true), corrected[7].main)
 for i = 1, 30 do if i ~= 7 then assert(SameDay(original[i], corrected[i]), "correction changed day " .. i) end end
 assert(Historical(questRef, old).record.title == TITLE, "correction changed the earlier observation")
@@ -260,12 +284,15 @@ local late = ns.Journey.Append(route, "tames", { t = days[11].at + 410, npcID = 
 local lateRef = assert(ns.History.Ref(late, "tames"))
 assert(not Historical(lateRef, old) and ns.History.Resolve(owner, lateRef))
 local afterLate = ReadBook()
-assert(afterLate[11].main == corrected[11].main, "later enrichment rewrote an already published day")
+for i = 1, 30 do
+    assert(SameDay(afterLate[i], corrected[i]), "later enrichment changed Copy on day " .. i)
+end
 
 assert(ns.Interactions.Remove(F.STRANGER.guid, trade), "the accepted trade was not removed")
 assert(not Historical(tradeRef, old) and not Historical(leg, old), "erased exact lines survived in old knowledge")
 local erased = ReadBook()
-assert(not erased[19].main:find("Mira Reed", 1, true), "erasure left the removed trade in Copy")
+assert(not erased[19].main:find("Mira Reed", 1, true) and not erased[19].expanded:find("Mira Reed", 1, true),
+    "erasure left the removed trade in Copy")
 for i = 1, 30 do if i ~= 19 then assert(SameDay(afterLate[i], erased[i]), "erasure changed day " .. i) end end
 
 local at = mock.now
@@ -279,8 +306,8 @@ assert(#errors == 0, errors[1])
 
 local claims, paragraphs, complete, versionPins, chapters = 0, 0, 0, 0, 0
 local titleComplete, titlePins, withDetails = 0, 0, 0
-local copiedDetails = { rows = 0, complete = 0, claims = 0, pins = 0 }
-local readingOnlyDetails = { rows = 0, complete = 0, claims = 0, pins = 0 }
+local copiedDetails = { rows = 0, claims = 0, pins = 0 }
+local readingOnlyDetails = { rows = 0, claims = 0, pins = 0 }
 local function CountClaims(certificates, words)
     local count, pins = 0, 0
     for _, claim in ipairs(certificates or {}) do
@@ -302,18 +329,8 @@ for i, day in ipairs(days) do
     for _, row in ipairs(reopened[i].details or {}) do
         local stats = row.copied and copiedDetails or readingOnlyDetails
         stats.rows = stats.rows + 1
-        local evidence = row.evidence
-        if evidence then
-            assert(ns.UI.YourDiary.PlainOutingText(evidence.text) == ns.UI.YourDiary.PlainOutingText(row.words),
-                "claim evidence belongs to a different Details line")
-            local n, pins = CountClaims(evidence.claims, evidence.text)
-            stats.claims, stats.pins = stats.claims + n, stats.pins + pins
-            if evidence.claimsComplete then stats.complete = stats.complete + 1 end
-        end
-        if not evidence or not evidence.claimsComplete then
-            io.stderr:write(("Day %02d %s Details (%s): %s\n"):format(i, row.copied and "Copy" or "reader",
-                evidence and #(evidence.claims or {}) or 0, row.words))
-        end
+        local n, pins = CountClaims(row.evidence.claims, row.evidence.text)
+        stats.claims, stats.pins = stats.claims + n, stats.pins + pins
     end
     if not counted[day.key] then
         counted[day.key], chapters = true, chapters + 1
@@ -331,10 +348,7 @@ for i, day in ipairs(days) do
         end
     end
 end
-assert(withDetails == #reopened and copiedDetails.rows > 0 and copiedDetails.complete == copiedDetails.rows,
-    "a copied fixture Details line has incomplete typed evidence")
-assert(readingOnlyDetails.rows > 0 and readingOnlyDetails.complete == readingOnlyDetails.rows,
-    "a reader-only fixture Details line has incomplete typed evidence")
+assert(copiedDetails.rows > 0 and readingOnlyDetails.rows > 0, "the fixture must exercise copied and reader-only Details")
 assert(claims > 0 and versionPins > 0, "the reopened book has no typed evidence at a durable version")
 assert(complete == paragraphs, ("%d of %d published fixture paragraphs have complete typed evidence"):format(complete, paragraphs))
 
@@ -346,10 +360,10 @@ io.write("# Thirty-day Adventurers Diary replay\n\n",
     ("%d paragraphs carried complete typed coverage. %d of %d chapter titles had complete evidence with %d verified bindings.\n\n")
         :format(complete, titleComplete, chapters, titlePins),
     ("Checked %d main Copies and %d expanded Copies against the reader rows. "):format(#reopened, withDetails),
-    ("Live Details in Copy had complete evidence in %d of %d appearances, with %d claims and %d verified fact-version bindings. ")
-        :format(copiedDetails.complete, copiedDetails.rows, copiedDetails.claims, copiedDetails.pins),
-    ("Reader-only Details had complete evidence in %d of %d appearances, with %d claims and %d verified bindings.\n\n")
-        :format(readingOnlyDetails.complete, readingOnlyDetails.rows, readingOnlyDetails.claims, readingOnlyDetails.pins),
+    ("All %d live Details appearances in Copy had complete evidence, with %d claims and %d verified fact-version bindings. ")
+        :format(copiedDetails.rows, copiedDetails.claims, copiedDetails.pins),
+    ("All %d reader-only Details appearances had complete evidence, with %d claims and %d verified bindings.\n\n")
+        :format(readingOnlyDetails.rows, readingOnlyDetails.claims, readingOnlyDetails.pins),
     "The day 7 title correction cleared the already open Copy, preserved the authored note, and left the other 29 complete Copy entries unchanged. ",
     "Day 11's late event stayed out of the prior knowledge checkpoint. Day 19's erased receipt and exact outgoing leg were unavailable even at the earlier checkpoint.\n\n")
 

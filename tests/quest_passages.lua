@@ -103,6 +103,8 @@ Eq(Plan(withoutClue).text, genericEnding, "another owner or a same-second event 
 local withClue = Record(ending, 11, later + 40, "The Bell Clapper")
 local candidate = Plan(withClue)
 Eq(candidate.text, conclusion, "observations from a previous outing support the conclusion")
+local itemEnding = ns.QuestPassages.Select(owner, withClue, later, true)
+Eq(itemEnding.prose, genericEnding, "after a final pickup the same history selects the quest delivery over an arc conclusion")
 Eq(#candidate.claims[1].sources, 3, "the authored claim binds the anchor and both past hand-ins")
 Eq(candidate.claims[1].arguments.passage, "arc:ferry:ending", "published claims identify the exact authored passage")
 
@@ -506,3 +508,61 @@ Check(ns.History.EraseRevision(owner, ns.History.Ref(finished, "questEpisodes"))
 local repaired = assert(Plan(handIn)).text
 Check(Has(repaired, "I handed in “The Mill Ledger” to Marshal McBride") and not Has(repaired, "finished the work"),
     "when the source is removed, an ordinary hand-in still reads on its own: " .. repaired)
+
+T.Section("engineering hand-ins describe the errand and leave the reason to the author")
+do
+    local note = "I wanted to build a clock for my sister."
+    for i, errand in ipairs({
+        { id = 3632, title = "Gnome Engineering", npc = 7944, map = 1455, place = "Ironforge",
+            words = "I took the Manual of Engineering Disciplines to Tinkmaster Overspark in Ironforge." },
+        { id = 3633, title = "Goblin Engineering", npc = 8126, map = 1446, place = "Gadgetzan",
+            words = "I brought the engineering manual to Nixx Sprocketspring in Gadgetzan." },
+        { id = 3630, title = "Gnome Engineering", npc = 7944, map = 1455, place = "Ironforge",
+            words = "I took the Manual of Engineering Disciplines to Tinkmaster Overspark in Ironforge." },
+    }) do
+        local at = returnDay + i * T.DAY
+        local stop = Stop(at)
+        stop.mapID, stop.subZone = errand.map, errand.place
+        journey.segments[#journey.segments + 1] = stop
+        local visits = ns.Sittings.List(journey)
+        local visit = { from = at, to = at + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+        visits[#visits + 1] = visit
+        journey.sittings = ns.Sittings.Lines(visits)
+        local record = ns.Journey.Append(journey, "questEpisodes", { t = at + 30, questID = errand.id,
+            cycle = 1, title = errand.title, state = "turnedIn", gameBuild = 71139 }, stop)
+        Check(not Plan(record).researchPassage, "an unknown recipient keeps the ordinary hand-in")
+        record.handInNpcID = errand.npc
+        ns.Journey.Touch()
+        mock.now = at + 100
+        local key = ("e:%.0f"):format(visit.entryID)
+        ns.JournalMemories.SetOutingNote(owner, ns.DayStart(at), at, note, key)
+        local account = Copy(at)
+        Check(Has(account, errand.words) and Has(account, note), "Copy keeps the errand and the author's motive: " .. account)
+        Eq(Plan(record).text, errand.words, "the recipient alone supports only the named errand")
+        local page = ns.UI.JourneyPage()
+        for _, row in ipairs(page.items) do
+            if row.chapterKey == "outing-details" then row.action(); break end
+        end
+        local action = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
+        action.action()
+        local expanded = mock.popups[#mock.popups].EditBox.text
+        Check(Has(expanded, account) and Has(expanded, "Details"), "expanded Copy keeps the account intact: " .. expanded)
+
+        if errand.id == 3633 then
+            local passage = shippedCatalog.passages[errand.id][1]
+            local current = passage.prose
+            passage.prose = current .. " I wanted to learn how goblin engineers worked with heavy gear and high explosives."
+            mock.now = visit.to + ns.Sittings.GAP + 121
+            Diary.BookText.Settle(mock.now)
+            local sealed = Copy(at)
+            Check(Has(sealed, passage.prose), "the previous manuscript is sealed in this edition")
+            passage.prose = current
+            Eq(Copy(at), sealed, "ordinary rereading preserves the previous edition")
+            local preview = assert(Diary.BookRewritePreview(page, page.recap.entries[page.open]))
+            Check(Diary.BookRewriteAccept(preview), "the reader accepts the explicit rewrite")
+            local rewritten = Copy(at)
+            Check(Has(rewritten, current) and Has(rewritten, note) and not Has(rewritten, "I wanted to learn how"),
+                "rewriting corrects the errand and preserves the author's own words: " .. rewritten)
+        end
+    end
+end

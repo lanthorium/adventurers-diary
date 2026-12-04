@@ -57,6 +57,12 @@ Eq(Adventure(History.Build(owner), "trade", row.context.tradeId).blocks[2].id, a
     "rebuilding does not give the wear a new identity")
 Eq(row.context.given[1].count, 2, "building changes neither side of the saved trade")
 
+row.context.received[1].itemGUID = "Item-1-OTHER"
+local contradicted = History.Build(owner)
+Eq(#Adventure(contradicted, "trade", row.context.tradeId).blocks, 1, "another physical copy stays with its own trade")
+Eq(Adventure(contradicted, "equipment", wear.diaryRecordID).blocks[1].text, "I put on Trail Staff.", "independent wear survives")
+row.context.received[1].itemGUID = nil
+
 Section("unknown consideration stays unknown and one design can have two histories")
 mock.now = mock.now + 20
 local uncertain = Trade({ received = { { name = "Trail Staff", link = staff, count = 1 } } })

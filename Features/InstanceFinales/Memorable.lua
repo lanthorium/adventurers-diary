@@ -80,6 +80,12 @@ Memory.Register("finale-victory", {
         end
         return { key = key, family = "chapter", ttl = 180 }
     end,
+    onClaim = function(owner, ref, view)
+        local visit = ns.history.instances[ref.visitID]
+        if visit.instanceType == "party" and ns.Journey.Kept() then
+            ns.KitKeepsakes.Capture(owner, nil, ref, view.recordedAt)
+        end
+    end,
 })
 
 ns.On("SD_CONFIRMED_ENCOUNTER", function(_, visit, pull, causeKey)

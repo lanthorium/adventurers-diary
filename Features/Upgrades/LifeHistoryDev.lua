@@ -39,6 +39,7 @@ local function Side(raw, items)
         if type(value) == "table" then
             local item = Item(value.link, value.count)
             if item then
+                item.itemGUID = ns.Plain(value.itemGUID)
                 result[#result + 1] = item
                 if item.id then items[item.id] = item.name end
             end
@@ -118,13 +119,13 @@ local function TradeFacts(owner, emit)
     return indexed
 end
 
-local function ReceivedCopy(trade, key)
+local function ReceivedCopy(trade, key, copy, typeOnly)
     local count = 0
     for _, item in ipairs(trade.fact.data.received) do
         if item.key == key then
             -- Capture could match one of these designs, but an absent
             -- count cannot establish a unique copy in a legacy row.
-            if not item.count then return false end
+            if not item.count or (item.itemGUID and item.itemGUID ~= copy) or (typeOnly and not item.itemGUID) then return false end
             count = count + item.count
         end
     end
@@ -136,7 +137,7 @@ local function TransferLink(record, item, time, trades)
     local copy = ns.Plain(record.itemGUID)
     if ns.Plain(record.from) ~= "trade" or not (trade and trade.guid and trade.guid == ns.SafeGUID(record.guid))
         or type(copy) ~= "string" or not copy:match("^Item%-.+")
-        or not (item.key and trade.fact.at <= time and ReceivedCopy(trade, item.key)) then return end
+        or not (item.key and trade.fact.at <= time and ReceivedCopy(trade, item.key, copy, ns.Plain(record.tradeTypeOnly))) then return end
     local found = ID(record.found)
     if found and found > time then return end
     return trade.fact, copy

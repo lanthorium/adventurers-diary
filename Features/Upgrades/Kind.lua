@@ -243,11 +243,14 @@ end
 
 function Upgrades.Received(received, key)
     if not key then return 0 end
-    local count = 0
+    local count, guid = 0, nil
     for _, item in ipairs(received or {}) do
-        if Upgrades.Key(item.link) == key then count = count + (item.count or 1) end
+        if Upgrades.Key(item.link) == key then
+            count = count + (item.count or 1)
+            guid = item.itemGUID
+        end
     end
-    return count
+    return count, guid
 end
 
 function Upgrades.CreditTrade(cand, itemGUID, guid, row)
@@ -362,6 +365,8 @@ function Upgrades.Confirm(j, key, read)
     local rec = Journey.Append(j, "upgrades", { t = on.t, level = on.level, link = read.link or cand.link,
         key = cand.key, quality = cand.quality, slot = on.slot, ilvl = on.ilvl or read.ilvl, from = cand.from,
         guid = cand.guid, found = cand.t, itemGUID = cand.itemGUID or cand.arrivalGUID or on.storyCopy, tradeId = cand.tradeId,
+        -- A known equipped copy can have a craft story even when its bag arrival was unreadable.
+        tradeTypeOnly = cand.from == "trade" and not cand.itemGUID and on.storyCopy ~= nil or nil,
         soloOrigin = cand.arrivalGUID ~= nil or nil,
         receivedLevel = cand.receivedLevel or (cand.from == "trade" and cand.level or nil),
         was = { link = on.was, ilvl = on.wasIlvl or read.wasIlvl, gift = on.wasGift, story = on.wasStory } }, where)
@@ -370,24 +375,51 @@ function Upgrades.Confirm(j, key, read)
     -- piece put on earlier may be confirmed later (it was taken off for a
     -- while).
     table.sort(j.upgrades, function(a, b) return a.t < b.t end)
-    if rec.guid then
+    if rec.guid and not rec.tradeTypeOnly then
         ns.Interactions.Add(rec.guid, "gift_worn", { time = rec.t, where = where, session = false,
             context = { link = rec.link } })
     end
     return rec
 end
 
-local function Origin(j, gift)
-    if not gift.guid or not ns.Characters.Get(gift.guid) then return end
+local function TradeOwner(j, gift)
     local me = ns.ownGUID
-    if Journey.For(me) ~= j then
-        me = nil
+    if j ~= Journey.For(me) then
+        local owner
         for guid, route in pairs(ns.history.journey) do
-            if route == j then me = guid; break end
+            if j == route then owner = guid; break end
+            if not j and guid ~= me then
+                -- Some plate labels receive just the retained equipment record.
+                for _, other in ipairs(route.upgrades or {}) do
+                    if other == gift then owner = guid; break end
+                end
+                if owner then break end
+            end
+        end
+        if j and not owner then return end
+        me = owner or me
+        j = j or Journey.For(me)
+    end
+    return me, j
+end
+
+local function CompetingWear(j, gift, key, copy)
+    for _, other in ipairs(j and j.upgrades or {}) do
+        if other.from == "trade" and other.tradeId == gift.tradeId and other.guid == gift.guid
+            and not other.tradeTypeOnly and other.itemGUID and other.itemGUID ~= copy and (other.key or Upgrades.Key(other.link)) == key then
+            return true
         end
     end
+end
+
+-- Missing evidence leaves the older type-level record readable. A positive
+-- contradiction also withholds its attribution from the card and the item tooltip.
+local function Origin(j, gift)
+    if not gift.guid or not ns.Characters.Get(gift.guid) then return nil, gift.tradeTypeOnly end
+    local me, route = TradeOwner(j, gift)
     if not me then return end
-    local found, key = nil, gift.key or Upgrades.Key(gift.link)
+    local found, disputed
+    local key, copy = gift.key or Upgrades.Key(gift.link), gift.itemGUID or gift.confirmedCopy
     for _, row in ipairs(ns.Interactions.For(gift.guid) or {}) do
         if row.me == me and row.type == "trade" and row.context then
             local matches
@@ -396,14 +428,29 @@ local function Origin(j, gift)
             elseif gift.found then
                 matches = row.time <= gift.found and gift.found - row.time <= T.source
             end
-            if matches and Upgrades.Received(row.context.received, key) == 1 then
-                if gift.tradeId then return row end
-                if found then return nil end
-                found = row
+            if matches then
+                local count, incoming = Upgrades.Received(row.context.received, key)
+                local conflict = copy and incoming and incoming ~= copy
+                if count == 1 and not conflict and (not gift.t or row.time <= gift.t) then
+                    if not incoming and copy and gift.tradeId and (gift.tradeTypeOnly or CompetingWear(route, gift, key, copy)) then
+                        return nil, true
+                    end
+                    if found then return nil, true end
+                    found = row
+                elseif gift.tradeId or count > 0 then
+                    disputed = true
+                end
             end
         end
     end
-    return found
+    if disputed then return nil, true end
+    return found, not found and gift.tradeTypeOnly
+end
+
+function Upgrades.TradeSourceKnown(rec, j)
+    if not rec or rec.from ~= "trade" then return false end
+    local _, disputed = Origin(j, rec)
+    return not disputed
 end
 
 function Upgrades.TradeStory(j, rec, previous)
@@ -424,7 +471,10 @@ function Upgrades.TradeStory(j, rec, previous)
         replacement = rec
     end
     if not gift then return end
-    local trade = Origin(j, gift)
+    local trade, disputed = Origin(j, gift)
+    if disputed then
+        return { item = gift, name = Upgrades.Name(gift), firstWear = true, replacement = replacement }
+    end
     return { gift = gift, replacement = replacement, trade = trade,
         receivedLevel = (trade and trade.myLevel) or gift.receivedLevel }
 end
@@ -538,8 +588,8 @@ Upgrades.PIECES = "wornPieces"
 local function Moment(kind)
     return function(j, rec, Own)
         local map, x, y = Own(j, rec.mapID, rec.x, rec.y, rec.t)
-        local gift = rec.from == "trade" or nil
-        return { kind = kind, t = rec.t, upgrade = rec, gift = gift, guid = rec.guid,
+        local gift = Upgrades.TradeSourceKnown(rec, j) or nil
+        return { kind = kind, t = rec.t, upgrade = rec, gift = gift, guid = gift and rec.guid,
             -- Text.lua's, read when the moment is made.
             person = gift and Upgrades.PERSON or nil }, map, x, y
     end

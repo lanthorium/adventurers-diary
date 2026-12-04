@@ -59,7 +59,7 @@ local function Fields(fields)
     if fields == nil then return true end
     if not DenseArray(fields) then return false end
     for _, field in ipairs(fields) do
-        if type(field) ~= "string" or not field:match("^%$?%a[%w_.]*$") then return false end
+        if type(field) ~= "string" or not (field:match("^%$?%a[%w_.]*$") or field:match("^%a[%w_.]*%.%*%.%a[%w_]*$")) then return false end
     end
     return true
 end
@@ -219,7 +219,14 @@ local function Projection(source, binding)
     for _, name in ipairs(binding.fields) do
         local row = name:sub(1, 1) == "$"
         local value, path = row and source or selected, row and name:sub(2) or name
-        for part in path:gmatch("[^.]+") do value = type(value) == "table" and value[part] or nil end
+        -- Bind an ordered list of gameplay fields without binding unrelated labels on its members.
+        local array, field = path:match("^(.-)%.%*%.(%a[%w_]*)$")
+        for part in (array or path):gmatch("[^.]+") do value = type(value) == "table" and value[part] or nil end
+        if field and type(value) == "table" then
+            local members = {}
+            for i, member in ipairs(value) do members[i] = type(member) == "table" and member[field] or false end
+            value = members
+        end
         values[name] = value
     end
     return Book.Signature(values)

@@ -23,8 +23,7 @@
 --
 -- Quests turned in and level-ups already have handlers (Capture/
 -- Together.lua); those call in here rather than adding a second one.
--- Quests taken and turned in are passed on to the features, after the
--- route has counted them (SD_QUEST_ACCEPTED, SD_QUEST_TURNED_IN).
+-- Quest events reach features even when the route is off.
 --
 -- A few seconds after entering the world (SETTLE), when the client has
 -- loaded what the character holds, this file fires SD_WORLD_SETTLED
@@ -115,7 +114,7 @@ local function RememberPlace(j, sample)
         local dx, dy = sample.wx - stop.anchor.wx, sample.wy - stop.anchor.wy
         if dx * dx + dy * dy <= T.step * T.step then
             stop.last = sample.t
-            if not stop.checked and sample.t - stop.anchor.t >= PLACE_DWELL then
+            if stop.id and not stop.checked and sample.t - stop.anchor.t >= PLACE_DWELL then
                 stop.checked = true
                 ns.MemorablePlaces.Record(j, sample, stop.id, stop.anchor.t)
             end
@@ -123,7 +122,7 @@ local function RememberPlace(j, sample)
         end
     end
     local id = ns.MemorablePlaces.ID(sample.mapID, sample.subZone)
-    placeStop = id and { journey = j, anchor = sample, last = sample.t, id = id } or nil
+    placeStop = { journey = j, anchor = sample, last = sample.t, id = id }
 end
 
 -- Keep only the current uninterrupted zone observation. This makes an
@@ -149,11 +148,14 @@ function Capture.RecallPlace()
     if mapID ~= last.mapID or not wx or instance ~= last.inst then return end
     local result = { owner = ns.ownGUID, mapID = mapID, at = last.t, x = x, y = y }
     local stop = placeStop
-    if stop and stop.checked and stop.last == last.t and stop.anchor.t >= place.since then
+    if stop and stop.last == last.t and stop.anchor.t >= place.since and last.t - stop.anchor.t >= PLACE_DWELL then
         local subZone = SubZone()
         if subZone == last.subZone then
             local dx, dy = wx - stop.anchor.wx, wy - stop.anchor.wy
-            if dx * dx + dy * dy <= T.step * T.step then result.placeID, result.subZone = stop.id, subZone end
+            if dx * dx + dy * dy <= T.step * T.step then
+                result.visit = stop
+                if stop.checked then result.placeID, result.subZone = stop.id, subZone end
+            end
         end
     end
     return result
@@ -301,15 +303,20 @@ end
 -- What happens on the way (JRN-6, JRN-7)
 --------------------------------------------------------------------------
 
--- Capture/Together.lua's QUEST_TURNED_IN handler calls this: counted on
--- the road, then passed on to the features (SD_QUEST_TURNED_IN, Core/
--- Events.lua) with the quest's id and event rewards, whether or not the route is kept: a
--- feature asks that itself (ns.Journey.Kept).
+-- Anonymous activity has no quest ID to reconcile. For identified quests,
+-- count only the new hand-in reported by the quest lifecycle.
 function Capture.QuestTurnedIn(questID, xpReward, moneyReward, now)
-    Journey.Act(Journey.Kept(), "questsOut", 1)
     questID = ns.Plain(questID)
-    if type(questID) == "number" then ns.Fire("SD_QUEST_TURNED_IN", questID, xpReward, moneyReward, now) end
+    if type(questID) == "number" then
+        ns.Fire("SD_QUEST_TURNED_IN", questID, xpReward, moneyReward, now)
+    else
+        Journey.Act(Journey.Kept(), "questsOut", 1)
+    end
 end
+
+ns.On("SD_OWN_QUEST_HAND_IN_RECORDED", function(_, j)
+    Journey.Act(j, "questsOut", 1)
+end)
 
 -- Capture/Together.lua's PLAYER_LEVEL_UP handler calls this. Where the
 -- level was reached: on the zone map outdoors, nowhere in an instance (the
@@ -384,7 +391,7 @@ end)
 -- The features' first reading of what the character holds
 -- (SD_WORLD_SETTLED), SETTLE seconds after entering the world.
 local worldGeneration = 0
-ns.On("ZONE_CHANGED_NEW_AREA", function() recallPlace = nil end)
+ns.On("ZONE_CHANGED_NEW_AREA", function() recallPlace, placeStop = nil, nil end)
 ns.On("PLAYER_LEAVING_WORLD", function()
     placeStop = nil
     recallPlace = nil

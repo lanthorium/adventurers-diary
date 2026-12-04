@@ -161,8 +161,23 @@ Check(not Contains(different.main, ending)
     and Contains(different.main, "I handed it in to Alder Moss at Bloodhoof Village."),
     "a different recipient keeps the evidence-backed fallback: " .. different.main)
 local recap = Fixtures.QuestWithAnEnding(root, T.mock, "manuscriptRecap")
-Check(Contains(recap.main, pickup .. "\n\nI gathered the blooms for the watch’s lamps at Red Rocks."),
-    "a manuscript that recaps the collection remains a standalone reading: " .. recap.main)
+Check(Contains(recap.main, pickup .. " Bram Ash was on it too. " .. handIn)
+    and not Contains(recap.main, "I gathered the blooms"), "the receipt closes a preparation-only passage: " .. recap.main)
+Eq(select(2, recap.main:gsub("Ridge Bloom", "")), 1, "the final pickup appears once")
+local body = recap.main:match("^.-\n\n(.*)$")
+Eq(recap.settled:sub(-#body), body, "ordinary rereading preserves the settled ending")
+local recapNote = Fixtures.QuestWithAnEnding(root, T.mock, "recapNote")
+Check(Contains(recapNote.main, pickup .. " Bram Ash was on it too.\n\nYour note\nI kept the empty basket.\n\n"
+    .. "I handed in “Supplies for the Watch” to Sella Marsh at Bloodhoof Village. My reward was Watchkeeper Boots."),
+    "preparation preserves the note and a separate hand-in: " .. recapNote.main)
+local object = Fixtures.QuestWithAnEnding(root, T.mock, "objectEnding")
+local offering = "I placed the blooms in the watch’s offering bowl."
+Check(Contains(object.main, pickup .. " Bram Ash was on it too. " .. offering .. " My reward was Watchkeeper Boots.")
+    and not Contains(object.main, "I turned in"), "the object ending resolves the undertaking: " .. object.main)
+Eq(select(2, object.main:gsub(offering, "")), 1, "the object ending appears once")
+local open = Fixtures.QuestWithAnEnding(root, T.mock, "openManuscript")
+Check(Contains(open.main, pickup) and not Contains(open.main, ending) and not Contains(open.main, "Watchkeeper Boots"),
+    "a catalogue ending requires a recorded hand-in")
 
 T.Section("Only an uninterrupted, unnoted stop shares a hand-in and level paragraph")
 local ending = "I turned in “Surveying the Ridge” at The Crossroads.\n\nI reached level 11 at The Crossroads."
@@ -190,6 +205,74 @@ end)
 Check(Contains(simultaneous.main, "I reached level 11 at The Crossroads. I turned in “Surveying the Ridge”."),
     "same-second events share the stop in reading order without stating that one caused the other")
 
+T.Section("A hand-in keeps its rewards before a later milestone")
+do
+    Check(not Contains(readings[1].expanded, "My reward was"), "the zero-copper hand-in has no reward sentence")
+    local function RewardReading(variant)
+        return Fixtures.Quest(root, T.mock, function(ns)
+            local j = ns.Journey.Mine()
+            local handIn = j.questEpisodes[#j.questEpisodes]
+            local level = j.levels[11]
+            handIn.moneyReward = 12345
+            if variant == "item" then
+                ns.Quests.RecordItemReward(j, { questID = handIn.questID, link = "|Hitem:91986|h[Watchkeeper Boots]|h" },
+                    handIn.t, handIn.t)
+            elseif variant == "tie" then
+                level.at = handIn.t
+            elseif variant == "note" then
+                ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "quest:" .. handIn.questID .. ":" .. handIn.cycle,
+                    at = handIn.t }, "I counted the coins twice.")
+            elseif variant == "pair" then
+                local npc = { id = 91900, name = "Sella Marsh" }
+                handIn.handInNpcID, handIn.handInNpcName = npc.id, npc.name
+                ns.Quests.TurnIn(j, 90101, handIn.t + 5, "The Watch Reports", 50, 75, npc)
+            end
+            ns.Journey.Revise(j, "questEpisodes", handIn)
+            if variant == "repair" then
+                T.mock.now = T.mock.now + ns.Sittings.GAP + 120
+                ns.UI.YourDiary.BookText.Settle(T.mock.now)
+                local found
+                for _, edition in pairs(ns.PublishedBook.Editions(ns.ownGUID)) do
+                    for _, part in ipairs(edition.parts) do
+                        for _, block in ipairs(part.blocks) do
+                            if Contains(block.text, "1g 23s 45c") then
+                                found = block.claimsComplete and Contains(block.text, "level 11")
+                            end
+                        end
+                    end
+                end
+                Check(found, "the settled stop keeps the payment and level as evidenced claims")
+                handIn.moneyReward = 0
+                ns.Journey.Revise(j, "questEpisodes", handIn)
+            end
+            ns.UI.RefreshJourneyPage(false)
+        end)
+    end
+    for _, variant in ipairs({ "paid", "item", "tie", "note", "pair", "repair" }) do
+        local result = RewardReading(variant)
+        for i, mode in ipairs({ "main", "expanded" }) do
+            local text = result[mode]
+            CopyMatchesReading(text, result.readings[i], mode .. " paid reading")
+            local cash = "My reward was 1g 23s 45c."
+            local sequence = {
+                paid = { "I turned in “Surveying the Ridge”", cash, "I reached level 11" },
+                item = { "I turned in “Surveying the Ridge”", "My reward was 1g 23s 45c and Watchkeeper Boots.", "I reached level 11" },
+                tie = { "I reached level 11", "I turned in “Surveying the Ridge”", cash },
+                note = { "I turned in “Surveying the Ridge”", cash, "I counted the coins twice.", "I reached level 11" },
+                pair = { "The Watch Reports” to Sella Marsh", "For “Surveying the Ridge”, I received 1g 23s 45c.",
+                    "For “The Watch Reports”, I received 75c.", "I reached level 11" },
+                repair = { "I turned in “Surveying the Ridge”", "I reached level 11" },
+            }
+            local pos = 0
+            for _, words in ipairs(sequence[variant]) do
+                pos = text:find(words, pos + 1, true)
+                Check(pos, variant .. " expected " .. words .. " in order: " .. text)
+                if not pos then break end
+            end
+            if variant == "repair" then Check(not Contains(text, "1g 23s 45c"), "the obsolete payment was removed") end
+        end
+    end
+end
 T.Section("A named recipient stays in the scene")
 local named, handIns = Fixtures.QuestStopScenes(root, T.mock)
 for _, result in ipairs({ named, handIns }) do
@@ -352,12 +435,17 @@ local received = Fixtures.ActivityScene(root, T.mock, "wearTrade")
 CopyMatchesReading(received.main, received.readings[1], "the item copy follows the dated reading")
 Check(Contains(received.main, "I put on Given Blade. I’d received it from Mira Reed."),
     "wear has its own sentence, with the receipt as earlier context: " .. received.main)
+for _, variant in ipairs({ "contradiction", "unidentifiedWear", "correctedReceipt", "correctedQuantity", "correctedWear" }) do
+    local wear = Fixtures.ActivityScene(root, T.mock, "wearTrade", variant)
+    Check(Contains(wear.main, "I put on Given Blade.") and not Contains(wear.main, "I’d received it from"),
+        variant .. " leaves the observed wear independent of the trade: " .. wear.main)
+end
 local interruptedWear = Fixtures.ActivityScene(root, T.mock, "wearTrade", "interleaved")
 Check(Contains(interruptedWear.main,
     "I reached level 13.\n\nI put on Given Blade. I’d received it from Mira Reed."),
     "the later wear does not move the receipt after an intervening level: " .. interruptedWear.main)
 local paid = Fixtures.ActivityScene(root, T.mock, "wearTrade", "exchange")
-Check(Contains(paid.main, "I traded with Mira Reed for Given Blade and put it on."),
+Check(Contains(paid.main, "I put on Given Blade. I’d traded for it with Mira Reed."),
     "a payment keeps the exchange wording: " .. paid.main)
 local earlier = Fixtures.ActivityScene(root, T.mock, "wearTrade", "earlier")
 Check(Contains(earlier.main, "I put on Given Blade. I’d received it from Mira Reed on 24 November."),
@@ -405,7 +493,7 @@ local separateFavors = Fixtures.ActivityScene(root, T.mock, "favor", "separate")
 Check(Contains(separateFavors.main, "I gave Mira Reed Unending Breath.\n\nI gave Alder Moss Unending Breath."),
     "a break in the recorded stop keeps the two casts distinct: " .. separateFavors.main)
 local notedFavors = Fixtures.ActivityScene(root, T.mock, "favor", "note")
-Check(Contains(notedFavors.main, "I gave Mira Reed Unending Breath.\n\nYour note\nI stopped to fix my boot.\n\nI gave Alder Moss Unending Breath."),
+Check(Contains(notedFavors.main, "I gave Mira Reed Unending Breath.\n\n14:01\n\nYour note\nI stopped to fix my boot.\n\nI gave Alder Moss Unending Breath."),
     "a note between the casts keeps its place: " .. notedFavors.main)
 
 T.Section("Partial quest progress is linked only when read during combat")
