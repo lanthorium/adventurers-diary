@@ -34,6 +34,8 @@ To enable a draft without independent hand-in confirmation, retain `review_statu
 
 The canonical title is used for an eligible passage when capture did not return the quest title. A quest `completion` passage uses the quest's own hand-in. An arc `opening`, `milestone`, `completion` or `retrospective` passage uses the hand-in of its explicit `anchor_quest_id` from the arc. For example, an opening can be written when the traveller hands in the opening errand. A later hand-in can anchor a retrospective discovery without changing text already settled for the earlier outing.
 
+Publish a completion only when its words describe the outcome at the recipient or object. Keep a preparation-only account in the research catalogue as an unpublished draft. When a final pickup leads into the hand-in, the writer selects an eligible quest completion. An arc passage can use that hand-in as its anchor while describing a different event.
+
 Write complete stand-alone alternatives in plain text. Use a blank line for a paragraph break. Keep editorial notes, template syntax and game markup in the source material outside `prose`. Have the copy and fact conditions reviewed together before marking a passage approved. A generic base variant should read truthfully even with incomplete history, a skipped introduction or an unknown prior completion. To make a return feel distinct, require an earlier hand-in of the same quest in a different cycle.
 
 ## Character evidence

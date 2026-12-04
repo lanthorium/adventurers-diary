@@ -6775,4 +6775,4 @@ do
     end
     loadBatch()
 end
-ns.QuestPassageData = { quests = quests, passages = passages }
+ns.QuestPassageData = { quests = quests, passages = passages, defaultRole = "questCompletion" }

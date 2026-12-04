@@ -161,8 +161,23 @@ Check(not Contains(different.main, ending)
     and Contains(different.main, "I handed it in to Alder Moss at Bloodhoof Village."),
     "a different recipient keeps the evidence-backed fallback: " .. different.main)
 local recap = Fixtures.QuestWithAnEnding(root, T.mock, "manuscriptRecap")
-Check(Contains(recap.main, pickup .. "\n\nI gathered the blooms for the watch’s lamps at Red Rocks."),
-    "a manuscript that recaps the collection remains a standalone reading: " .. recap.main)
+Check(Contains(recap.main, pickup .. " Bram Ash was on it too. " .. handIn)
+    and not Contains(recap.main, "I gathered the blooms"), "the receipt closes a preparation-only passage: " .. recap.main)
+Eq(select(2, recap.main:gsub("Ridge Bloom", "")), 1, "the final pickup appears once")
+local body = recap.main:match("^.-\n\n(.*)$")
+Eq(recap.settled:sub(-#body), body, "ordinary rereading preserves the settled ending")
+local recapNote = Fixtures.QuestWithAnEnding(root, T.mock, "recapNote")
+Check(Contains(recapNote.main, pickup .. " Bram Ash was on it too.\n\nYour note\nI kept the empty basket.\n\n"
+    .. "I handed in “Supplies for the Watch” to Sella Marsh at Bloodhoof Village. My reward was Watchkeeper Boots."),
+    "preparation preserves the note and a separate hand-in: " .. recapNote.main)
+local object = Fixtures.QuestWithAnEnding(root, T.mock, "objectEnding")
+local offering = "I placed the blooms in the watch’s offering bowl."
+Check(Contains(object.main, pickup .. " Bram Ash was on it too. " .. offering .. " My reward was Watchkeeper Boots.")
+    and not Contains(object.main, "I turned in"), "the object ending resolves the undertaking: " .. object.main)
+Eq(select(2, object.main:gsub(offering, "")), 1, "the object ending appears once")
+local open = Fixtures.QuestWithAnEnding(root, T.mock, "openManuscript")
+Check(Contains(open.main, pickup) and not Contains(open.main, ending) and not Contains(open.main, "Watchkeeper Boots"),
+    "a catalogue ending requires a recorded hand-in")
 
 T.Section("Only an uninterrupted, unnoted stop shares a hand-in and level paragraph")
 local ending = "I turned in “Surveying the Ridge” at The Crossroads.\n\nI reached level 11 at The Crossroads."

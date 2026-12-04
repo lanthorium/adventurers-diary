@@ -103,6 +103,8 @@ Eq(Plan(withoutClue).text, genericEnding, "another owner or a same-second event 
 local withClue = Record(ending, 11, later + 40, "The Bell Clapper")
 local candidate = Plan(withClue)
 Eq(candidate.text, conclusion, "observations from a previous outing support the conclusion")
+local itemEnding = ns.QuestPassages.Select(owner, withClue, later, true)
+Eq(itemEnding.prose, genericEnding, "after a final pickup the same history selects the quest delivery over an arc conclusion")
 Eq(#candidate.claims[1].sources, 3, "the authored claim binds the anchor and both past hand-ins")
 Eq(candidate.claims[1].arguments.passage, "arc:ferry:ending", "published claims identify the exact authored passage")
 

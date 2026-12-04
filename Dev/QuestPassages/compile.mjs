@@ -247,6 +247,7 @@ function render({ quests, passages }) {
         statements.push("passages[" + anchor + "] = {}");
         for (const [index, passage] of group.entries()) {
             const data = { id: passage.id, variant: passage.variant };
+            if (passage.subjectType === "arc") data.role = "arc";
             if (passage.promote) data.promote = true;
             for (const field of ["required", "excluded", "knowledge"]) {
                 if (passage[field].length) data[field] = passage[field];
@@ -258,7 +259,7 @@ function render({ quests, passages }) {
         }
     }
     appendBatches(lines, statements);
-    lines.push("ns.QuestPassageData = { quests = quests, passages = passages }", "");
+    lines.push('ns.QuestPassageData = { quests = quests, passages = passages, defaultRole = "questCompletion" }', "");
     return lines.join("\n");
 }
 

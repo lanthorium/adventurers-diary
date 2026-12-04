@@ -663,12 +663,6 @@ local function Compose(group, owner, opening)
     return table.concat(lines, " "), claims, details
 end
 
-local function PassageHasRecipient(passage)
-    for _, fact in ipairs(passage and passage.required or {}) do
-        if fact.fact == "hand_in_npc" then return true end
-    end
-end
-
 local function ApplyPassage(record, candidate, passage, sources, combat)
     if not passage then return end
 
@@ -845,12 +839,16 @@ local function Episodes(entry, journey, add)
         local witnessNames = WitnessNames(witnesses)
         local companionFact = Companion(journey, record, (start or episode.records[1]).t)
         local shared = companionFact and companionFact.state == "acceptedShare"
+        local objectives = turnedIn and episode.metObjectives
+        local earlierItem, earlierItemClaims, itemScene
+        if entry.kind == "day" and objectives and objectives.t < record.t and not finale then
+            earlierItem, earlierItemClaims, itemScene = Text.FinalQuestItem(entry, journey, objectives)
+        end
         local passage, passageSources, researchedTitle, passageCombat
         if entry.kind == "day" then
             passage, passageSources, researchedTitle, passageCombat =
-                ns.QuestPassages.Select(entry.me or ns.ownGUID, record, entry.from)
+                ns.QuestPassages.Select(entry.me or ns.ownGUID, record, entry.from, earlierItem ~= nil)
         end
-        local authoredHandIn = PassageHasRecipient(passage)
         local rawTitle = record.title or finale and finale.title or researchedTitle
         local title = rawTitle and Text.Written(rawTitle)
         local quoted = title and Fmt(L["“%s”"], title)
@@ -884,14 +882,9 @@ local function Episodes(entry, journey, add)
         end
         if not line and passage then line = passage.prose end
         if line and beat then
-            local objectives = turnedIn and episode.metObjectives
-            local earlierItem, earlierItemClaims, itemScene
-            if entry.kind == "day" and objectives and objectives.t < record.t and not finale then
-                earlierItem, earlierItemClaims, itemScene = Text.FinalQuestItem(entry, journey, objectives)
-            end
             local guestStep, guests, guestNames
             if not (shared or finale or record.custom or record.customOf or record.inserted)
-                and (not passage or authoredHandIn and earlierItem) then
+                and (not passage or earlierItem) then
                 guestStep, guests, guestNames = QuestGuests(entry, episode)
                 if passage and guestStep ~= objectives then guestStep, guests, guestNames = nil, nil, nil end
             end
@@ -1135,9 +1128,9 @@ local function Episodes(entry, journey, add)
                 local ordinary = not passage and candidate.text == line and not (candidate.people or statedCompanion
                     or witnessNames or guests and not guestsAtEarlierCompletion or syncedEarlier or start or previousStep or arc
                     or retry or record.custom or record.customOf or record.inserted) and (not statedStart or acceptance)
-                if authoredHandIn or ordinary then
+                if passage or ordinary then
                     local detail = acceptance and not (sourceLines or candidate.people) and statedStart
-                    ContinueAfterItem(candidate, objectives, itemScene, detail, entry.me or ns.ownGUID, authoredHandIn)
+                    ContinueAfterItem(candidate, objectives, itemScene, detail, entry.me or ns.ownGUID, passage)
                 end
             end
             if entry.kind == "day" and turnedIn and relatedOutcome and candidate.text == line

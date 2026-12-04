@@ -127,15 +127,18 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         mock.fire("ADDON_LOADED", ns.addonName)
         ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
         mock.fire("PLAYER_LOGIN")
-        local recap = variant == "manuscriptRecap"
+        local recap = variant == "manuscriptRecap" or variant == "recapNote"
+        local object = variant == "objectEnding"
         local correctedRecipient = variant == "manuscript" or variant == "missingRecipient"
-        local manuscript = correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or recap
-        if manuscript then
+        local manuscript = correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or object or variant == "openManuscript"
+        if manuscript or recap then
             ns.QuestPassageData = {
                 quests = { [quest] = { build = 69893, title = title } },
                 passages = { [quest] = { { id = "quest:watch:completion", variant = "reviewed", promote = true,
-                    required = not recap and { { fact = "hand_in_npc", value = 91900 } } or nil,
+                    role = not recap and "questCompletion" or nil,
+                    required = not object and variant ~= "manuscriptRecap" and { { fact = "hand_in_npc", value = 91900 } } or nil,
                     prose = recap and "I gathered the blooms for the watch’s lamps at Red Rocks."
+                        or object and "I placed the blooms in the watch’s offering bowl."
                         or "I brought Sella Marsh the blooms she needed for the watch’s lamps." } } },
             }
         end
@@ -192,15 +195,15 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 ns.ChapterEvidence.Append(j, { kind = "partyQuest", state = "held", guid = "Player-4707-00000709", nearby = true,
                     me = ns.ownGUID, t = step.t, questID = quest, cycle = step.cycle, title = title }, first)
             end
-            if variant == "note" or variant == "manuscriptNote" then
+            if variant == "note" or variant == "manuscriptNote" or variant == "recapNote" then
                 ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "quest-objectives:" .. quest .. ":" .. step.cycle,
                     at = step.t, mapID = map }, "I kept the empty basket.")
             end
-            if variant ~= "open" then
+            if variant ~= "open" and variant ~= "openManuscript" then
                 mock.now, mock.subZone = start + 430, last.subZone
                 local npc = variant == "differentRecipient" and { id = 91901, name = "Alder Moss" }
                     or { id = 91900, name = "Sella Marsh" }
-                ns.Quests.TurnIn(j, quest, mock.now, title, 50, 0, npc)
+                ns.Quests.TurnIn(j, quest, mock.now, title, 50, 0, not object and npc or nil)
                 ns.Quests.RecordItemReward(j, { questID = quest, link = "|Hitem:91986|h[Watchkeeper Boots]|h" }, mock.now, mock.now)
             end
         end
@@ -215,7 +218,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local main = Copy(ns, start, false)
         local expanded = variant ~= "quiet" and Copy(ns, start, true) or nil
         local settled, blocks, corrected
-        if variant == "guest" or correctedRecipient then
+        if variant == "guest" or correctedRecipient or recap then
             mock.now = mock.now + ns.Sittings.GAP + 120
             ns.UI.YourDiary.BookText.Settle(mock.now)
             settled, blocks = Copy(ns, start, false), {}
@@ -461,7 +464,7 @@ if here then
     results[#results + 1], results[#results + 2] = Fixtures.PartialProgress(root, mock, arg[1])
     results[#results + 1], results[#results + 2] = Fixtures.QuestStopScenes(root, mock, arg[1])
     for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompany", "campNote", "road",
-        "manuscript", "manuscriptNote", "differentRecipient", "manuscriptRecap", "missingRecipient" }) do
+        "manuscript", "manuscriptNote", "differentRecipient", "manuscriptRecap", "recapNote", "objectEnding", "openManuscript", "missingRecipient" }) do
         results[#results + 1] = Fixtures.QuestWithAnEnding(root, mock, variant, arg[1])
     end
     local activities = { "travel", "gathering", "combat", "miningReturn", "craft", "fish", "wearTrade", "profession",
