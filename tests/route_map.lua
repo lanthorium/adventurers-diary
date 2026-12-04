@@ -28,17 +28,18 @@ Eq(#visits, 3, "the route keeps the return and drops a zero-length drawing")
 Eq(visits[1].mapID, home, "departure zone first")
 Eq(visits[2].mapID, away, "flight arrival and road stay on their zone")
 Eq(visits[3].mapID, home, "returning creates another visit to the same zone")
-Eq(visits[1].from, 105, "the visible road starts within the scope")
-Eq(visits[3].to, 150, "the final visit respects the end of the scope")
-Eq(#visits[1].sheet.roads, 2, "the two recorded stretches stay separate")
-local clipped = visits[1].sheet.roads[1]
-Check(clipped ~= road and math.abs(J.Points(clipped)[1] - 0.2) < 0.0001,
-    "the early road was clipped to the selected time")
-Eq(clipped.act, nil, "the partial road does not borrow the full segment's death")
-Check(clipped.cutStart and not clipped.cutEnd, "a time cut creates one new boundary, preserving the actual end")
-Eq(visits[1].sheet.roads[2], later, "a complete stretch retains its saved record")
+Eq(visits[1].from, 120, "the first known endpoint falls within the scope")
+Eq(visits[3].from, 140, "the return keeps its observed departure point")
+Eq(#visits[3].sheet.roads, 0, "the other end of the return is outside the scope")
+Eq(#visits[1].sheet.roads, 1, "an older undated stretch supplies a point rather than an interpolated line")
+local endpoint = visits[1].moments[1]
+Eq(endpoint.kind, "road-end", "the road's real endpoint is marked")
+Eq(endpoint.x, J.Points(road)[5], "the endpoint uses the recorded position")
+Eq(endpoint.t, road.to, "the endpoint retains the real timestamp")
+Eq(endpoint.seg, road, "the mark leads back to the original road evidence")
+Eq(visits[1].sheet.roads[1], later, "a complete stretch retains its saved record")
 Eq(visits[2].moments[1], moment, "the map gets the exact moment at a shared timestamp")
-Eq(#visits[3].moments, 0, "a moment at the exclusive end belongs outside this view")
+Eq(#visits[3].moments, 1, "only the known endpoint remains when the later note is outside the view")
 Eq(visits[1].sheet.flights[1].x2, nil, "departure keeps only its observed local point")
 Eq(visits[2].sheet.flights[1].x1, nil, "arrival has no line back to the other map")
 Eq(visits[2].sheet.flights[1].x2, flight.x2, "the arrival point is still available")
@@ -50,15 +51,18 @@ local between = { kind = "travel", contextOnly = true, t = 121, mapID = away, x 
 local after = { kind = "travel", contextOnly = true, t = 122, mapID = home, x = 0.4, y = 0.6 }
 local scoped = RouteMap.Build({ segments = { road } }, { from = 105, to = 150 }, { combat, between, after })
 Eq(#scoped, 1, "routine combat cannot create a visit around the recorded route")
-Eq(scoped[1].moments[1], combat, "a mapped routine fight annotates the matching visit")
+Eq(scoped[1].moments[1].kind, "road-end", "the known endpoint anchors the visit")
 Eq(scoped[1].moments[2], after, "an onset just after the last route sample can still annotate the visit")
-Eq(scoped[1].to, 120, "routine combat does not extend the known travel")
+Eq(scoped[1].to, 121, "routine combat does not extend the endpoint interval")
 Eq(#RouteMap.Build(nil, { from = 105, to = 150 }, { combat }), 0, "a combat start alone does not establish a route")
 
 Section("a boat puts its own evidence on each zone's visit")
 local boat = { kind = "boat", from = 200, to = 260, levelFrom = 10, levelTo = 10,
     mapID1 = home, x1 = 0.4, y1 = 0.6, mapID2 = away, x2 = 0.7, y2 = 0.5,
     pts1 = J.PackPoints({ 0.4, 0.6, 0.42, 0.5 }), pts2 = J.PackPoints({ 0.6, 0.4, 0.7, 0.5 }) }
+local gap = RouteMap.Build({ segments = { road, later } }, { from = 100, to = 130 })
+Eq(#RouteMap.VisitGeometry(gap[1]).paths, 2, "two wholly included strokes retain the recorded gap")
+
 local crossing = { segments = { boat } }
 local itinerary = RouteMap.Build(crossing, { from = 190, to = 280 })
 Eq(#itinerary, 2, "the crossing has a departure and an arrival visit")
@@ -113,10 +117,10 @@ end
 Section("the adventure overview keeps recorded stretches and registers them on shared map artwork")
 do
     local first = RouteMap.VisitGeometry(visits[1])
-    Eq(#first.paths, 2, "a gap between two roads remains a gap on the overview")
-    Check(math.abs(first.bounds[1] - 0.2) < 0.0001, "overview frames the clipped stretch")
+    Eq(#first.paths, 1, "the overview keeps the entirely recorded stretch")
+    Check(math.abs(first.bounds[1] - endpoint.x) < 0.0001, "overview frames the first observed point")
     Eq(first.bounds[3], flight.x1, "the departure end contributes to its local extent")
-    Eq(#first.points, 2, "an off-map arrival cannot add a second flight endpoint")
+    Eq(#first.points, 4, "the road end and take-off are separate from the off-map arrival")
     local crossing = RouteMap.VisitGeometry(itinerary[1])
     Eq(#crossing.paths, 1, "the observed boat departure has its own track")
     Check(math.abs(crossing.bounds[3] - 0.42) < 0.001, "the departure crop excludes the far dock")

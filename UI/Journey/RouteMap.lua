@@ -739,7 +739,22 @@ function RouteMap.Build(journey, scope, moments)
         elseif type(seg.from) == "number" and type(seg.to) == "number" then
             local from, to = math.max(scope.from, seg.from), math.min(scope.to, seg.to)
             if kind == "road" then
-                Add(seg.mapID, from, to, "roads", Journey.RoadWithin(seg, from, to))
+                if from == seg.from and to == seg.to then
+                    Add(seg.mapID, from, to, "roads", Journey.RoadWithin(seg, from, to))
+                else
+                    -- Historic roads keep an ordered line with times for the
+                    -- two ends only. A dated slice can place the known sample,
+                    -- but cannot assign the intervening vertices to that date.
+                    local points = Journey.Points(seg)
+                    local function End(at, x, y)
+                        if InScope(at) and Point(x, y) then
+                            Instant(seg.mapID, at, "moments", { kind = "road-end", t = at, mapID = seg.mapID,
+                                x = x, y = y, seg = seg })
+                        end
+                    end
+                    End(seg.from, points[1], points[2])
+                    End(seg.to, points[#points - 1], points[#points])
+                end
             elseif (kind == "stop" or kind == "dungeon") and Point(seg.x, seg.y) then
                 local field = kind == "stop" and "stops" or "dungeons"
                 if from < to then
@@ -750,8 +765,15 @@ function RouteMap.Build(journey, scope, moments)
             end
         end
     end
+    for _, record in ipairs(Journey.List(journey, "memorablePlaceVisits")) do
+        if InScope(record.t) and Point(record.x, record.y) and ns.MemorablePlaces.Known(record.mapID, record.placeID)
+            and ns.Custom.Read(record) == record and type(record.subZone) == "string" and record.subZone ~= "" then
+            Instant(record.mapID, record.t, "moments", { kind = "landmark-study", t = record.t, mapID = record.mapID,
+                x = record.x, y = record.y, seg = record })
+        end
+    end
     for _, moment in ipairs(moments or {}) do
-        if InScope(moment.t) and Point(moment.x, moment.y) then
+        if moment.kind ~= "road" and InScope(moment.t) and Point(moment.x, moment.y) then
             if moment.contextOnly and not moment.mapObservation then
                 context[#context + 1] = moment
             else
@@ -828,6 +850,25 @@ function RouteMap.DayVisits(journey, day, ctx)
     end
     return visits
 end
+
+Plate.RegisterMark("road-end", {
+    order = 71, radius = 4, halo = 10, hover = 12,
+    tip = function(moment, now) return L["Recorded road point"], { Text.When(moment.t, nil, now) } end,
+    draw = function(kit, x, y)
+        kit.Cartouche(x, y, 10)
+        kit.Dot(kit.ink, x, y, 5, kit.INK_STRONG, 1)
+    end,
+})
+
+Plate.RegisterMark("landmark-study", {
+    order = 72, radius = 5, halo = 12, hover = 14,
+    tip = function(moment, now) return Text.Written(moment.seg.subZone), { Text.When(moment.t, nil, now) } end,
+    draw = function(kit, x, y)
+        kit.Cartouche(x, y, 12)
+        kit.Dot(kit.ink, x, y, 8, kit.INK_STRONG, 1)
+        kit.Dot(kit.inner, x, y, 4, kit.P, 1)
+    end,
+})
 
 local function Source(moment)
     local spec = ns.JourneyRecap.MOMENTS[moment.sourceKind or moment.kind]

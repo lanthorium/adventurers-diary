@@ -17,6 +17,8 @@ local FILES = {
     "world_moments",
     "memorable_places",
     "landmark_returns",
+    "progressive_illustrations",
+    "dungeon_illustrations",
     "contextual_recall",
     "recall_ui",
     "reunion_recall_ui",

@@ -1,0 +1,108 @@
+local T = ...
+local ns = T.Boot()
+local Check, Eq, mock = T.Check, T.Eq, T.mock
+local Diary, Journey = ns.UI.YourDiary, ns.Journey
+local day = ns.DayStart(mock.now) - 4 * T.DAY
+local first = day + 11 * 3600
+local second = first + T.DAY
+local home = 1436
+local place = "Westfall Lighthouse"
+local me = ns.ownGUID
+mock.mapNames[home] = "Westfall"
+
+local j = Journey.Begin(me, first, 20, home)
+local function Stop(at, name)
+    return { kind = "stop", mapID = home, subZone = name, from = at, to = at + 240,
+        x = 0.3, y = 0.85, seconds = 240, levelFrom = 20, levelTo = 20, diaryRecordID = Journey.NewID(j) }
+end
+local arrival, away, back = Stop(first, place), Stop(second, "Moonbrook"), Stop(second + 300, place)
+away.x, away.y = 0.46, 0.68
+j.segments = { back, arrival, away }
+local function Sitting(from, to)
+    return { from = from, to = to, id = Journey.NewID(j), entryID = Journey.NewID(j) }
+end
+j.sittings = ns.Sittings.Lines({ Sitting(first, first + 240), Sitting(second, second + 540) })
+mock.now = first + 15
+local observation = Journey.Append(j, "memorablePlaceVisits", { t = first + 10, observedSince = first,
+    placeID = "loc.40.westfall-lighthouse", subZone = place }, { mapID = home, x = 0.3, y = 0.85, zone = "Westfall" })
+mock.now = second + 700
+Journey.Touch()
+ns.UI.ShowJournal(nil, "journey")
+ns.UI.RefreshJourneyPage(false)
+
+local function Studies(at)
+    Check(Diary.OpenOutingAt(at), "open the recorded outing")
+    local items = ns.UI.JourneyPage().items
+    local studies = {}
+    for _, item in ipairs(items) do
+        if item.study then studies[#studies + 1] = item.study end
+    end
+    return studies
+end
+
+T.Section("a normal outing displays its place study")
+local initial = Studies(first + 20)
+Eq(#initial, 1, "the route stop and the atlas observation supply one study")
+Check(initial[1].texture, "Westfall Lighthouse has a packaged place study")
+Eq(initial[1].kind, "place", "the earlier outing is a first study")
+Check(initial[1].record == arrival or initial[1].record == observation, "the study links to original evidence")
+
+T.Section("later returns and reopenings")
+local later = Studies(second + 350)
+Eq(#later, 1, "the return belongs to the later outing")
+Eq(later[1].kind, "return", "a named departure and a new stop support a return")
+Eq(later[1].earlierAt, initial[1].at, "the return points to the earlier study")
+Eq(Studies(first + 20)[1].key, initial[1].key, "later observations preserve the original study")
+
+T.Section("reopening and missing art preserve the study and its date")
+ns.UI.CloseJournal()
+ns.SetSetting("memorableMotion", false)
+ns.UI.ShowJournal(nil, "journey")
+Eq(Studies(first + 20)[1].key, initial[1].key, "the settled study is readable immediately after reopening")
+local page = ns.UI.JourneyPage()
+page.studyArtAvailable = {}
+page.studyProbe.IsObjectLoaded = function() return false end
+Studies(first + 20)
+for _, item in ipairs(page.items) do
+    Check(not item.studyTexture, "unloaded art leaves the ordinary place reading with no empty image")
+end
+page.studyProbe.IsObjectLoaded = nil
+
+T.Section("older labels and later samples cannot create a return without a departure")
+local locale, areaName = GetLocale, C_Map.GetAreaInfo
+GetLocale = function() return "deDE" end
+C_Map.GetAreaInfo = function(id) if id == 115 then return "Leuchtturm von Westfall" end end
+local localName = C_Map.GetAreaInfo(115)
+local oldLabel = Stop(second + 50, place)
+oldLabel.x, oldLabel.y = 0.3, 0.85
+j.segments = { oldLabel, arrival }
+Journey.Touch()
+local localSample = { t = second + 400, mapID = home, subZone = localName, zone = "Westfall", x = 0.3, y = 0.85 }
+Check(not ns.MemorablePlaces.Record(j, localSample, observation.placeID, second + 390),
+    "a stored stop under the earlier locale is still the same place")
+local window = { me = me, from = second, to = second + 550 }
+Eq(#ns.Illustrations.Outdoor(j, window), 0, "the same-place stop cannot add a dated return")
+GetLocale, C_Map.GetAreaInfo = locale, areaName
+
+T.Section("a confirmed new presentation is scoped to its owner and time")
+j.segments = { away, arrival }
+Journey.Touch()
+localSample.subZone = place
+local captured = ns.MemorablePlaces.Record(j, localSample, observation.placeID, second + 390)
+Check(captured, "a distinct recorded stop supports a short return observation")
+Check(not ns.MemorablePlaces.Record(j, localSample, observation.placeID, second + 390),
+    "the same departure cannot be used to record the visit twice")
+local recorded = ns.Illustrations.Outdoor(j, window)
+Eq(#recorded, 1, "the short return can be read without a full stop")
+Eq(recorded[1].record, captured, "the return retains the captured source")
+local other = { me = T.F.FRIEND.guid, from = window.from, to = window.to }
+Eq(#ns.Illustrations.Outdoor(j, other), 0, "another character cannot borrow this route")
+local visits = Diary.RouteMap.Build(j, window)
+local pin
+for _, visit in ipairs(visits) do
+    for _, moment in ipairs(visit.moments) do
+        if moment.kind == "landmark-study" then pin = moment end
+    end
+end
+Check(pin and pin.seg == captured, "the route map marks the same scoped source as the short return")
+Eq(pin.t, captured.t, "the mark stays at the recorded date and time")

@@ -855,12 +855,18 @@ function Recap.RunWorthy(visit)
     return false
 end
 
--- The runs begun in [a, b) that earned a page, oldest first.
-function Recap.Runs(ctx, a, b)
+-- A retained visit can be read even before it supplies an outcome story.
+function Recap.HasRunPage(visit)
+    return visit and visit.id and (Recap.RunWorthy(visit) or visit.startedAt and ns.Instances.Kept(visit))
+end
+
+-- The runs begun in [a, b), oldest first. Story selection still uses outcomes.
+function Recap.Runs(ctx, a, b, allPages)
     local list = {}
+    local eligible = allPages and Recap.HasRunPage or Recap.RunWorthy
     for _, visit in ipairs(ctx.visits or {}) do
         local t = visit.startedAt or 0
-        if t >= a and t < b and Recap.RunWorthy(visit) then list[#list + 1] = visit end
+        if t >= a and t < b and eligible(visit) then list[#list + 1] = visit end
     end
     table.sort(list, function(x, y)
         if x.startedAt ~= y.startedAt then return x.startedAt < y.startedAt end
@@ -876,7 +882,7 @@ function Recap.SittingDay(t)
 end
 
 local function Notable(p)
-    if #p.people > 0 or #p.fights > 0 or #p.notes > 0 or #p.deaths > 0 or #p.runs > 0
+    if #p.people > 0 or #p.fights > 0 or #p.notes > 0 or #p.deaths > 0 or #(p.runPages or p.runs) > 0
         or #p.hindsight > 0 or #(p.battlegrounds or {}) > 0 or #p.additions > 0 or #p.reunions > 0 then
         return true
     end
@@ -951,6 +957,8 @@ function Recap.Pieces(j, e, ctx)
             p.sitting, p.at = s, s and s.from or pa
             p.many = (perDay[Recap.SittingDay(p.at)] or 0) > 1 or nil
             p.runs = Recap.Runs(ctx, pa, pb)
+            local runPages = Recap.Runs(ctx, pa, pb, true)
+            if #runPages > #p.runs then p.runPages = runPages end
             -- The battleground sessions begun here (Core/Matches.lua): a
             -- session belongs to the piece it began in, whole (Jan, 9 Nov).
             p.battlegrounds = ctx.me and ns.Matches.Between(ctx.me, pa, pb) or {}
@@ -986,7 +994,7 @@ function Recap.Pieces(j, e, ctx)
     -- (a piece with a battleground session is never spliced either, as one
     -- with a run: its line under the sitting is the only way to its pages,
     -- UI/Journey/Left.lua, and an entry drawn whole has no sessions)
-    e.spliced = #pieces <= 1 and (not pieces[1] or (#pieces[1].runs == 0 and #pieces[1].battlegrounds == 0))
+    e.spliced = #pieces <= 1 and (not pieces[1] or (#(pieces[1].runPages or pieces[1].runs) == 0 and #pieces[1].battlegrounds == 0))
     return pieces
 end
 

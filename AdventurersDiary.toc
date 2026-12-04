@@ -197,6 +197,7 @@ Core/CreatureNames.lua
 Core/Custom.lua
 Core/JourneyRecap.lua
 Core/MemorablePlaces.lua
+Core/Illustrations.lua
 Core/ChapterPeriods.lua
 Core/JourneyDays.lua
 Core/DiaryRecall.lua

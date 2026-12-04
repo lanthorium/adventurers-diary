@@ -6,7 +6,7 @@
 -- members = { { guid, first, surname, class, role, level, joined, left } },
 -- with sharedEncounterAt on a member seen at both ends of a confirmed fight,
 -- bossesKilled = { name, ... }, bossTotal, deaths, wipes, sessionIds,
--- spans = { { from, to, ghost } }, pulls = { { id, name, start, stop,
+-- spans = { { from, to, ghost, exitObserved } }, pulls = { { id, name, start, stop,
 -- killed, outcome, signal, groupDown, secret } }, deathLog = { { guid, time, killer, pull, fight } },
 -- loot = { { guid, item, itemID, time } }, inferred = { [boss name] =
 -- "loot" } (a kill only its loot told of), rolls = { { key, hkey, item,
@@ -331,6 +331,7 @@ function Instances.Leave(now, ghost)
         return
     end
     span.to = now or ns.Now()
+    span.exitObserved = true
     span.ghost = ghost or nil
     visit.endedAt = span.to
     InterruptPull(visit, span.to)

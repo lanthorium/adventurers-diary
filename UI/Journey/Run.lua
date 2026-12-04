@@ -23,7 +23,7 @@
 -- tooltip; the slip, the rest in their inks; the fallen note, every death
 -- and what killed them; a signature opens that person's page.
 --
--- A run has a page where it earned one (a boss killed: Recap.RunWorthy),
+-- A retained dungeon visit has a page, including a recorded entry,
 -- as part of the sitting it began in: its line under that sitting on the
 -- left page opens it, and so does its row in the level's ledger
 -- (UI/Journey/Page.lua's OpenRun). A level is never opened on a run. While
@@ -44,6 +44,7 @@ local Style = ns.Style
 local FONT = Style.FONT
 local YourDiary = ns.UI.YourDiary
 local Text = ns.UI.JourneyText
+
 local Surface = ns.UI.Surface
 local RUN = ns.RunPage.RUN
 
@@ -85,7 +86,7 @@ local LOOK = {
     name = { big = 13, size = 12 },
     whose = { size = 14 },
     tape = { at = 0.5, w = 30, h = 11, slant = -8 },
-    floor = { inset = 6 },
+    floor = { inset = 6, caption = 15 },
     title = { under = 12, lead = 4, run = 10, sag = 3, width = 1.6, pieces = 14 },
     words = { slip = 14, bosses = 15, fell = 15, names = 14, lh = 16, quiet = 15, strangers = 13, sub = 15, add = 11, others = 11 },
     full = { under = 4, width = 1.4, sag = 1.5 },
@@ -149,15 +150,15 @@ local function Ink(q)
     return (q and q >= 2 and Style.QualityNameInk(q)) or Style.INK_STRONG
 end
 
--- The runs of `e` that earned a page (Recap.RunWorthy: a boss killed),
+-- The retained runs of `e` with their own page,
 -- each once, in the order they began: a piece's own (`runs`, those begun
 -- in it), else, for an entry drawn whole, those recorded in it.
 function YourDiary.RunsOf(e)
-    if e and e.runs then return e.runs end
+    if e and e.runs then return e.runPages or e.runs end
     local out, seen = {}, {}
     for _, d in ipairs(e and e.dungeons or {}) do
         local visit = d.visit
-        if visit and visit.id and not seen[visit.id] and ns.JourneyRecap.RunWorthy(visit) then
+        if visit and visit.id and not seen[visit.id] and ns.JourneyRecap.HasRunPage(visit) then
             seen[visit.id] = true
             out[#out + 1] = visit
         end
@@ -433,18 +434,40 @@ local function Keepsake(run, s, b, it, lines, whose, seed)
 end
 
 -- The map scrap on strip `s`: the run's main floor, as it was drawn.
-local function Scrap(run, s, b, visit, seed)
+local function MapPieces(run, floor)
+    local pieces = floor and ns.UI.DungeonMap.Pieces(floor)
+    if not pieces or #pieces == 0 then return end
+    if not run.mapProbe then
+        run.mapProbe = run.board:CreateTexture()
+        run.mapProbe:Hide()
+        if run.mapProbe.SetBlockingLoadsRequested then run.mapProbe:SetBlockingLoadsRequested(true) end
+        run.mapAssets = {}
+    end
+    local probe = run.mapProbe
+    for _, piece in ipairs(pieces) do
+        local file = piece.file
+        if run.mapAssets[file] == nil then
+            run.mapAssets[file] = probe:SetTexture(file) ~= false
+                and (not probe.IsObjectLoaded or probe:IsObjectLoaded())
+            probe:SetTexture(nil)
+        end
+        if not run.mapAssets[file] then return end
+    end
+    return pieces
+end
+
+local function Scrap(run, s, b, visit, seed, floor, pieces)
     local L = LOOK
     LayStrip(s, b, seed, L.paper.scrap)
     local p = s.run
     p.tiles = p.tiles or {}
-    local floor = ns.Dungeons.MainFloor(visit, visit.wing)
-    local n = 0
+    p.studyMarks = p.studyMarks or {}
+    local n, marks = 0, 0
     if floor then
         local DungeonMap = ns.UI.DungeonMap
-        local fw, fh, scale = DungeonMap.Fit(floor, b.w - 2 * L.floor.inset, b.h - 2 * L.floor.inset)
-        local ox, oy = -fw / 2, -fh / 2
-        for _, piece in ipairs(DungeonMap.Pieces(floor)) do
+        local fw, fh, scale = DungeonMap.Fit(floor, b.w - 2 * L.floor.inset, b.h - 2 * L.floor.inset - L.floor.caption)
+        local ox, oy = -fw / 2, -(fh + L.floor.caption) / 2
+        for _, piece in ipairs(pieces) do
             n = n + 1
             local t = p.tiles[n]
             if not t then
@@ -459,8 +482,52 @@ local function Scrap(run, s, b, visit, seed)
             s:Lay(t, x0 + w / 2, y0 + h / 2, w + 0.3, h + 0.3)
             t:Show()
         end
+        if n > 0 then
+            local place = DungeonMap.At(floor, ox, oy, fw, fh)
+            p.mapCaption = p.mapCaption or Style.Text(s, FONT.pencilSmall, "OVERLAY")
+            Font(p.mapCaption, Style.NEUTON_ITALIC, 12, Style.INK)
+            p.mapCaption:SetText(ns.L["Dungeon map study"])
+            p.mapCaption:SetJustifyH("CENTER")
+            s:Lay(p.mapCaption, 0, (b.h - L.floor.caption) / 2 - 4, b.w - 14, L.floor.caption)
+            local marked = {}
+            local function Mark(key, floorID, x, y, colour)
+                local px, py = place(floorID, x, y)
+                if not px or marked[key] then return end
+                marked[key], marks = true, marks + 1
+                local t = p.studyMarks[marks]
+                if not t then
+                    t = s:CreateTexture(nil, "ARTWORK", nil, 1)
+                    p.studyMarks[marks] = t
+                end
+                Style.Disc(t, colour[1], colour[2], colour[3], 1)
+                s:Lay(t, px, py, 11, 11)
+                t:Show()
+            end
+            local entry, floors = nil, ns.Dungeons.Floors(visit.instanceID)
+            if floors and #floors == 1 then
+                for _, marker in ipairs(ns.Dungeons.Markers(visit.instanceID, floor.uiMapID)) do
+                    if marker.kind == "entrance" then
+                        if entry then entry = nil; break end
+                        entry = marker
+                    end
+                end
+            end
+            if entry and run.study[1] and run.study[1].kind == "entry" then
+                Mark("entry", floor.uiMapID, entry.x, entry.y, Style.INK)
+            end
+            for _, observation in ipairs(run.study) do
+                if observation.kind == "encounter" then
+                    local pull = observation.source
+                    local boss = ns.Dungeons.Boss(visit.instanceID, pull.id) or ns.Dungeons.Boss(visit.instanceID, pull.name)
+                    if boss and boss.floor and boss.x and boss.y then
+                        Mark(boss.name, boss.floor, boss.x, boss.y, Style.INK_STRONG)
+                    end
+                end
+            end
+        end
     end
     for i = n + 1, #p.tiles do p.tiles[i]:Hide() end
+    for i = marks + 1, #p.studyMarks do p.studyMarks[i]:Hide() end
 end
 
 -- The words on a strip `s` of `b`, in the hand at `size`, from its left
@@ -758,6 +825,7 @@ function YourDiary.DrawRun(e, visit)
     Begin(run)
     run.waiting = nil
     run.visit = visit
+    run.study = ns.Illustrations.Dungeon(visit, page.now or ns.Now())
     local L = LOOK
     local DungeonRun = ns.DungeonRun
     local seed = Surface.Seed("run:" .. tostring(visit.id))
@@ -800,6 +868,8 @@ function YourDiary.DrawRun(e, visit)
     local keep = DungeonRun.Keepsakes(visit, ns.Diary.IsDiary)
     local n, more = #keep.shown, #keep.rest
     local floor = ns.Dungeons.MainFloor(visit, visit.wing)
+    local pieces = MapPieces(run, floor)
+    if not pieces then floor = nil end
 
     local sub = run.sub
     Font(sub, Style.NEUTON_ITALIC, L.words.sub, Style.INK)
@@ -817,9 +887,9 @@ function YourDiary.DrawRun(e, visit)
             ns.RunPage.Most(i, n, more, two))
         counts[i] = #wrapped[i]
     end
-    local bossWords = m and Text.RunBosses(k, m, full) or nil
+    local bossWords = m and k > 0 and Text.RunBosses(k, m, full) or nil
     local moreWords = more > 0 and Text.RunMore(more) or nil
-    local plan = ns.RunPage.Plan({ n = n, more = more, lines = counts, map = floor ~= nil, total = m ~= nil,
+    local plan = ns.RunPage.Plan({ n = n, more = more, lines = counts, map = floor ~= nil, total = bossWords ~= nil,
         twoLines = two, seed = seed,
         bossW = bossWords and Measure(run, bossWords, Style.NEUTON_ITALIC, L.words.bosses) or 0,
         moreW = moreWords and Measure(run, moreWords, Style.NEUTON_ITALIC, L.words.slip) or 0 })
@@ -866,7 +936,7 @@ function YourDiary.DrawRun(e, visit)
     -- The scrap, the boss strip pasted over its top edge.
     if plan.scrap then
         local s = Strip(run, "scrap", L.level.scrap)
-        Scrap(run, s, plan.scrap, visit, "run:" .. visit.id .. ":scrap")
+        Scrap(run, s, plan.scrap, visit, "run:" .. visit.id .. ":scrap", floor, pieces)
         local hit = Hit(run, plan.scrap, TitleTip, Open)
         hit:SetScript("OnLeave", TitleOff)
         hit.pad = { kind = "scrap", key = "scrap", strip = s }
@@ -916,14 +986,35 @@ function YourDiary.DrawRun(e, visit)
         end).pad = { kind = "slip", key = "slip", strip = s, heading = p.words }
     end
     if plan.quiet then
-        local fs = Next(run, "quiet", function() return Style.Text(run.board, FONT.noteWritten) end)
-        Font(fs, Style.NEUTON_ITALIC, L.words.quiet, Style.GRAPHITE)
-        fs:SetText(Text.RUN.nothing)
-        fs:SetSize(0, 0)
-        fs:SetJustifyH("CENTER")
-        if fs.SetRotation then fs:SetRotation(0) end
-        fs:ClearAllPoints()
-        fs:SetPoint("CENTER", run.board, "TOPLEFT", plan.quiet.x, -(plan.quiet.y - L.words.quiet * 0.32))
+        local first, last = run.study[1], run.study[#run.study]
+        local lines = {}
+        if first then
+            lines[#lines + 1] = Text.RunStudyLine(first)
+            for i = #run.study, 2, -1 do
+                local observation = run.study[i]
+                if observation.kind == "encounter" then
+                    lines[#lines + 1] = Text.RunStudyLine(observation)
+                    break
+                end
+            end
+            if last.kind == "exit" or last.kind == "boundary" then
+                lines[#lines + 1] = Text.RunStudyLine(last)
+            end
+        else
+            lines[1] = Text.RUN.nothing
+        end
+        for i, words in ipairs(lines) do
+            local fs = Next(run, "quiet", function() return Style.Text(run.board, FONT.noteWritten) end)
+            Font(fs, Style.NEUTON_ITALIC, L.words.quiet, Style.INK)
+            local width = RUN.sig.stop - RUN.sig.x - 24
+            fs:SetSize(width, 21)
+            fs:SetText(Style.FitText(fs, words, width, "…"))
+            fs:SetJustifyH("CENTER")
+            if fs.SetRotation then fs:SetRotation(0) end
+            fs:ClearAllPoints()
+            local y = (floor and plan.quiet.y or 212) + plan.shift + (i - 1) * 23
+            fs:SetPoint("CENTER", run.board, "TOPLEFT", plan.quiet.x, -(y - L.words.quiet * 0.32))
+        end
     end
 
     -- The fallen, and every death on hover.

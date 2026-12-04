@@ -740,6 +740,8 @@ local function Finish(e, ctx, meta)
     e.reached = meta.reached
     People(e, ctx)
     e.runs = Recap.Runs(ctx, e.from, e.to)
+    local runPages = Recap.Runs(ctx, e.from, e.to, true)
+    if #runPages > #e.runs then e.runPages = runPages end
     e.attempts = {}
     for _, visit in ipairs(ctx.visits or {}) do
         local at = visit.startedAt or 0

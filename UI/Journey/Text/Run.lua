@@ -50,6 +50,19 @@ function Text.RunBosses(k, m, full)
     return Fmt(L["%1$d out of %2$d bosses slain"], k or 0, m or 0)
 end
 
+-- An illustrated run note uses only the observation it is beside. Echo
+-- neither the route of a map nor the outcome of an unobserved encounter.
+function Text.RunStudyLine(observation)
+    local kind = observation.kind
+    if kind == "entry" then return L["I went inside."] end
+    if kind == "exit" then return L["I left.##dungeon visit"] end
+    if kind == "boundary" then return L["My notes from inside end here."] end
+    local name = Text.Written(observation.source.name)
+    if observation.outcome == "success" then return Fmt(L["I got through the encounter with %s."], name) end
+    if observation.outcome == "failure" then return Fmt(L["I faced %s, but the attempt failed."], name) end
+    return Fmt(L["I encountered %s."], name)
+end
+
 -- The slip pinned to the last keepsake: "and eleven more".
 function Text.RunMore(n)
     return ns.Plural(n, L["and one more|and %s more##plural"], Said(n))

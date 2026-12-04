@@ -161,10 +161,50 @@ function Places.ID(mapID, subZone)
     return match
 end
 
+-- Old observations retain the atlas identity even when the client locale changes.
+function Places.Known(mapID, id)
+    for _, site in ipairs(sites[mapID] or {}) do
+        if site[3] == id then return true end
+    end
+    return false
+end
+
+-- Old stops carry names in the locale of the recording. A different
+-- name on the same map alone cannot distinguish a return after relogging
+-- in another locale. Where an atlas match is unavailable, also require a
+-- recorded position outside the immediate area of both landmark samples.
+function Places.Departed(prior, stop, current, id, stopID)
+    if stop.mapID ~= current.mapID then return true end
+    if stopID then return stopID ~= id end
+    if stop.subZone == prior.subZone or stop.subZone == current.subZone then return false end
+    local function Away(a)
+        if type(a.x) ~= "number" or type(a.y) ~= "number"
+            or type(stop.x) ~= "number" or type(stop.y) ~= "number" then return false end
+        local dx, dy = a.x - stop.x, a.y - stop.y
+        return dx * dx + dy * dy >= 0.02 ^ 2
+    end
+    return Away(prior) and Away(current)
+end
+
 function Places.Record(journey, sample, id, firstAt)
     if ns.dbReadOnly or Journey.Kept() ~= journey then return end
+    local earlier
     for _, visit in ipairs(Journey.List(journey, VISITS)) do
-        if visit.placeID == id then return end
+        if visit.placeID == id and type(visit.t) == "number" and (not earlier or visit.t > earlier.t) then
+            earlier = visit
+        end
+    end
+    if earlier then
+        local departed
+        for _, stop in ipairs(Journey.All(journey)) do
+            if stop.kind == "stop" and not stop.open and stop.from > earlier.t and stop.to <= firstAt
+                and stop.mapID and stop.subZone and stop.subZone ~= ""
+                and Places.Departed(earlier, stop, sample, id, Places.ID(stop.mapID, stop.subZone)) then
+                departed = true
+                break
+            end
+        end
+        if not departed then return end
     end
     return Journey.Append(journey, VISITS, { t = sample.t, subZone = sample.subZone,
         placeID = id, observedSince = firstAt }, sample)
