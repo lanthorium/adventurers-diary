@@ -138,6 +138,35 @@ for _, variant in ipairs({ "progress", "handIn", "busy", "mixed", "lootOnly", "a
     end
 end
 
+T.Section("Separate outings follow recorded milestones of the same quest attempt")
+local attempt = Fixtures.QuestAttempt(root, T.mock, "milestones")
+local firstLink, nextLink, lastLink = attempt.opening.links[1] or {}, attempt.middle.links[1] or {}, attempt.closing.links[1] or {}
+Check(#attempt.before.links == 0 and not Contains(attempt.before.main, "turned in"),
+    "the first outing only knows the recorded progress before the later evidence arrives")
+Eq(firstLink.target, attempt.second, "progress links to the next recorded milestone before the later hand-in")
+Check(firstLink.opened and nextLink.opened and lastLink.opened, "the milestone links open their dated outings")
+Eq(nextLink.target, attempt.last, "the completion links forward to the hand-in")
+Eq(lastLink.target, attempt.second, "the hand-in recalls the latest recorded work on this attempt")
+Check(not Contains(attempt.opening.main, "were complete") and not Contains(attempt.middle.main, "turned in")
+    and Contains(attempt.closing.main, "I’d finished the work for “Report from the Old Road”"),
+    "the current prose follows the evidence available on each date")
+
+local partial = Fixtures.QuestAttempt(root, T.mock, "progressOnly")
+Eq((partial.closing.links[1] or {}).target, partial.first, "a hand-in can refer back to verified partial progress")
+Check(Contains(partial.closing.main, "I’d made progress on “Report from the Old Road”")
+    and not Contains(partial.closing.main, "finished the work"), "partial progress never becomes completed objectives")
+
+for _, variant in ipairs({ "differentAttempt", "missingCycle", "noCycle", "failed" }) do
+    local separate = Fixtures.QuestAttempt(root, T.mock, variant)
+    Check(#separate.opening.links == 0 and #separate.closing.links == 0,
+        variant .. " leaves the earlier work and later hand-in separate")
+    Check(Contains(separate.closing.main, "I handed in “Report from the Old Road” to Keeper Rowan")
+        and not Contains(separate.closing.main, "I’d "), "the standalone hand-in keeps its own evidence: " .. separate.closing.main)
+end
+local hidden = Fixtures.QuestAttempt(root, T.mock, "hidden")
+Check((hidden.closing.links[1] or {}).target == hidden.first and not Contains(hidden.closing.main, "finished the work"),
+    "a hidden completion cannot supply the link or the callback")
+
 T.Section("Fictional captures run through the production dated reader and Copy")
 local readings = Fixtures.Run(root, T.mock)
 Eq(#readings, 5, "the replay covers the quest trace and four Wetlands variants")

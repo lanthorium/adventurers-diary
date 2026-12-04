@@ -122,7 +122,8 @@ Eq(completed.cycle, accepted.cycle, "the removed notification is reconciled befo
 Eq(completed.acceptedAt, acceptedAt, "the confirmed ending references the observed opening")
 Eq(Recent(90002, "unknown"), nil, "turn-in cancels pending unknown removal")
 local earlierPlan = Text.PlanOuting(partialOuting, journey)
-Eq(earlierPlan.episodes[partialOuting].relatedAt, completed.t, "a later verified result makes the earlier quest tellable")
+Eq(earlierPlan.episodes[partialOuting].relatedAt, met.t,
+    "an earlier progress reading links to the first later milestone of the same attempt")
 
 T.Section("search, read, and return to the later chapter")
 journey.sittings = ns.Sittings.Lines({ { from = start, to = start + 1200 }, { from = finish, to = finish + 1200 } })

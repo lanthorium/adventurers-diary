@@ -317,6 +317,91 @@ function Fixtures.FerryChapter(root, mock, omitPrevious, note)
     return result.outings[1]
 end
 
+function Fixtures.QuestAttempt(root, mock, variant, addonRoot)
+    local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+    local F = dofile(root .. "/tests/fixtures.lua")
+    local first = os.time({ year = 2026, month = 11, day = 12, hour = 14 })
+    -- Keep the sittings outside the reader's same-attempt chapter window.
+    local middle, last = first + 16 * 86400, first + 32 * 86400
+    local result, readings = Capture(mock, function()
+        mock.Reset()
+        mock.now, mock.mapID, mock.zone, mock.subZone = first, 1412, "Mulgore", "Red Rocks"
+        mock.SetUnit("player", F.Like(F.SELF, { level = 12 }))
+        local ns = mock.LoadAddon(addonRoot or root)
+        mock.fire("ADDON_LOADED", ns.addonName)
+        ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
+        mock.fire("PLAYER_LOGIN")
+        local journey = ns.Journey.Begin(ns.ownGUID, first, 12, 1412)
+        local title = "Report from the Old Road"
+        local invalidAttempt = variant == "missingCycle" or variant == "noCycle"
+        local sawAcceptance = invalidAttempt or variant == "failed"
+        local function Record(at, state, cycle, place, hidden)
+            local objective = state == "progress" and { kind = "item", from = 1, to = 2, need = 3 } or nil
+            local saved = ns.Journey.Append(journey, "questEpisodes", { t = at + 30, state = state, title = title,
+                cycle = cycle, questID = 100021, subZone = place, objective = objective,
+                acceptedAt = sawAcceptance and first + 10 or nil,
+                handInNpcID = state == "turnedIn" and 10101 or nil,
+                handInNpcName = state == "turnedIn" and "Keeper Rowan" or nil }, { mapID = 1412, subZone = place })
+            journey.segments[#journey.segments + 1] = { kind = "stop", from = at, to = at + 150, seconds = 150,
+                mapID = 1412, subZone = place, x = 0.5, y = 0.5, r = 20, levelFrom = 12, levelTo = 12 }
+            if hidden then saved.custom = { hidden = true } end
+            return { from = at, to = at + 150, at = saved.t }
+        end
+        local function Read(at)
+            ns.Journey.Touch()
+            local main, page = Copy(ns, at, false)
+            local links = {}
+            for _, item in ipairs(page.items) do
+                if item.outingLink and (item.text == "Read how the quest ended"
+                    or item.text == "Read where you finished the objectives" or item.text == "Read the earlier progress"
+                    or item.text == "Read the quest’s beginning") then
+                    links[#links + 1] = { label = item.text, action = item.action }
+                end
+            end
+            for _, link in ipairs(links) do
+                local diary = ns.UI.YourDiary
+                assert(diary.OpenOutingAt(at))
+                local open = diary.OpenOutingDestination
+                diary.OpenOutingDestination = function(destination, ...)
+                    link.target = destination.at
+                    return open(destination, ...)
+                end
+                local ok, opened = pcall(link.action)
+                diary.OpenOutingDestination = open
+                assert(ok, opened)
+                link.opened = opened and page.recap.entries[page.open].day
+                link.action = nil
+            end
+            return { main = main, links = links }
+        end
+        local cycle = variant == "missingCycle" and 0 or 10
+        if variant == "noCycle" then cycle = nil end
+        if sawAcceptance then
+            ns.Journey.Append(journey, "questEpisodes", { t = first + 10, state = "accepted", title = title,
+                cycle = cycle, questID = 100021, acceptedAt = first + 10 }, { mapID = 1412, subZone = "Red Rocks" })
+        end
+        local opening = Record(first, "progress", cycle, "Red Rocks")
+        journey.sittings = ns.Sittings.Lines({ opening })
+        mock.now = first + 160
+        local before = Read(first)
+        local ranges = { opening }
+        if variant == "milestones" or variant == "differentAttempt" or variant == "hidden" then
+            ranges[#ranges + 1] = Record(middle, "objectivesMet", variant == "differentAttempt" and 11 or cycle,
+                "Winterhoof Water Well", variant == "hidden")
+        elseif variant == "failed" then
+            ranges[#ranges + 1] = Record(middle, "failed", cycle, "Winterhoof Water Well")
+        end
+        local closing = Record(last, "turnedIn", variant == "differentAttempt" and 12 or cycle, "Bloodhoof Village")
+        ranges[#ranges + 1] = closing
+        journey.sittings = ns.Sittings.Lines(ranges)
+        mock.now = last + 160
+        return { before = before, opening = Read(first), middle = #ranges == 3 and Read(middle) or nil,
+            closing = Read(last), first = opening.at, second = #ranges == 3 and ranges[2].at or nil, last = closing.at }
+    end)
+    result.readings = readings
+    return result
+end
+
 function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
     local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
     local F = dofile(root .. "/tests/fixtures.lua")

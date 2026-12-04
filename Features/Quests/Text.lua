@@ -71,11 +71,12 @@ end
 local function EpisodesOf(entry)
     local byCycle, episodes = {}, {}
     for _, record in ipairs(entry.questEpisodes or {}) do
-        local cycles = ns.ListFor(byCycle, record.questID)
-        local episode = cycles[record.cycle]
+        local cycle = ns.JourneyID(record.cycle)
+        local cycles = cycle and record.questID and ns.ListFor(byCycle, record.questID)
+        local episode = cycles and cycles[cycle]
         if not episode then
             episode = { records = {} }
-            cycles[record.cycle] = episode
+            if cycles then cycles[cycle] = episode end
             episodes[#episodes + 1] = episode
         end
         episode.records[#episode.records + 1] = record
@@ -469,40 +470,88 @@ local function PlayRange(entry, at)
     return entry.from, entry.to
 end
 
-local function LaterTurnIn(entry, journey, record)
-    if not journey or record.state == "turnedIn" then return end
-    local _, finish = PlayRange(entry, record.t)
-    for _, saved in ipairs(journey.questEpisodes or {}) do
-        if saved.t >= finish and saved.questID == record.questID
-            and saved.cycle == record.cycle and saved.state == "turnedIn" then return saved end
+local function RecordedProgress(record)
+    local objective = record.objective
+    return record.state == "progress" and type(objective) == "table" and type(objective.from) == "number"
+        and type(objective.to) == "number" and objective.to > objective.from
+end
+
+local function SameAttempt(record, other)
+    return record.questID == other.questID and record.cycle == other.cycle
+        and not (record.me and other.me and record.me ~= other.me)
+        and not (record.acceptedAt and other.acceptedAt and record.acceptedAt ~= other.acceptedAt)
+end
+
+local function EndsAttempt(state)
+    return state == "turnedIn" or state == "failed" or state == "unknown"
+end
+
+local function RecordedStart(journey, owner, record)
+    if not Quests.ObservedQuestStep(owner, record) then return end
+    local start = Quests.FindStart(journey, record.questID, record.cycle, record.acceptedAt)
+    if not (start and start.title and start.t < record.t and SameAttempt(record, start)
+        and Quests.ObservedQuestStep(owner, start)) then return end
+    for _, other in ipairs(ns.Journey.Range(journey, "questEpisodes", start.t, record.t)) do
+        if SameAttempt(record, other) and EndsAttempt(other.state) then return end
+    end
+    return start
+end
+
+local function QuestContinuation(journey, scope, record)
+    local owner = scope.me or ns.ownGUID
+    local state = record.state
+    if not (journey and record.questID and Quests.ObservedQuestStep(owner, record)) then return end
+    local from, to = PlayRange(scope, record.t)
+    if state == "turnedIn" and from then
+        local events = ns.Journey.Range(journey, "questEpisodes", 0, record.t)
+        for i = #events, 1, -1 do
+            local other = events[i]
+            if SameAttempt(record, other) then
+                if EndsAttempt(other.state) then return end
+                if (other.state == "objectivesMet" or RecordedProgress(other))
+                    and Quests.ObservedQuestStep(owner, other) then
+                    return other.t < from and other or nil
+                end
+            end
+        end
+    elseif to and (state == "accepted" or state == "objectivesMet" or RecordedProgress(record)) then
+        for _, other in ipairs(ns.Journey.Range(journey, "questEpisodes", record.t, math.huge)) do
+            if other.t > record.t and SameAttempt(record, other) then
+                if EndsAttempt(other.state) then
+                    if other.state == "turnedIn" and other.t > record.t and other.t >= to
+                        and Quests.ObservedQuestStep(owner, other) then return other end
+                    return
+                end
+                if state == "progress" and other.state == "objectivesMet" and other.t > record.t and other.t >= to
+                    and Quests.ObservedQuestStep(owner, other) then return other end
+            end
+        end
+    end
+end
+
+local function LinkQuestContinuation(beat, journey, scope, record, destination)
+    if not destination then return end
+    beat.relatedAt = destination.t
+    beat.automatic, beat.priority = true, math.max(52, beat.priority)
+    beat.detailsOnly = nil
+    if destination.state == "objectivesMet" then
+        beat.relatedLabel = L["Read where you finished the objectives"]
+    elseif destination.state == "progress" then
+        beat.relatedLabel = L["Read the earlier progress"]
+    else
+        beat.relatedLabel = L["Read how the quest ended"]
+    end
+    beat.relatedAvailable = function()
+        if journey ~= ns.Journey.Mine() or QuestContinuation(journey, scope, record) ~= destination then return false end
+        for _, saved in ipairs(ns.Journey.Range(journey, "questEpisodes", record.t, record.t + 1)) do
+            if saved == record then return true end
+        end
+        return false
     end
 end
 
 function Text.LinkQuestOutcome(beat, journey, scope, record)
-    if not journey then return end
-    local turnedIn = record.state == "turnedIn"
-    local from, to = PlayRange(scope, record.t)
-    local destination
-    for _, other in ipairs(journey.questEpisodes or {}) do
-        if other.questID == record.questID and other.cycle == record.cycle then
-            if turnedIn and other.state == "objectivesMet" and other.t < (from or -math.huge)
-                and (not destination or other.t > destination.t) then destination = other end
-            if not turnedIn and other.state == "turnedIn" and other.t >= (to or math.huge)
-                and (not destination or other.t < destination.t) then destination = other end
-        end
-    end
-    if not destination then return end
-    beat.relatedAt = destination.t
-    beat.automatic, beat.priority = true, math.max(52, beat.priority)
-    beat.relatedLabel = turnedIn and L["Read where you finished the objectives"] or L["Read how the quest ended"]
-    beat.relatedAvailable = function()
-        if journey ~= ns.Journey.Mine() then return false end
-        for _, saved in ipairs(journey.questEpisodes or {}) do
-            if saved == destination and ns.Custom.Read(saved) then return true end
-        end
-        return false
-    end
-    return destination
+    LinkQuestContinuation(beat, journey, scope, record, QuestContinuation(journey, scope, record))
 end
 
 local function CanJoin(first, next)
@@ -811,29 +860,40 @@ local function ContinueAfterItem(candidate, objective, item, acceptance, owner, 
 end
 
 local function RecordedDevelopment(owner, record)
-    local state, objective = record.state, record.objective
-    local progress = state == "progress" and type(objective) == "table" and type(objective.from) == "number"
-        and type(objective.to) == "number" and objective.to > objective.from
-    if (state == "turnedIn" or state == "objectivesMet" or progress) and Quests.ObservedQuestStep(owner, record) then
+    local state = record.state
+    if (state == "turnedIn" or state == "objectivesMet" or RecordedProgress(record)) and Quests.ObservedQuestStep(owner, record) then
         return state
     end
+end
+
+local function RecalledWork(prior, record, title)
+    local progress = prior.state == "progress"
+    if ns.DayStart(prior.t) == ns.DayStart(record.t) then
+        return Fmt(progress and L["I’d made progress on “%s” earlier that day."]
+            or L["I’d finished the work for “%s” earlier that day."], title)
+    end
+    local day = ns.UI.Format.DayMonth(prior.t, record.t)
+    return Fmt(progress and L["I’d made progress on “%1$s” on %2$s."]
+        or L["I’d finished the work for “%1$s” on %2$s."], title, day)
 end
 
 local function Episodes(entry, journey, add)
     for _, episode in ipairs(EpisodesOf(entry)) do
         local record = episode.current
+        local cycle = ns.JourneyID(record.cycle)
+        local owner = entry.me or ns.ownGUID
         local turnedIn = record.state == "turnedIn"
         local reward = Text.QuestReward(record)
         local start
         if turnedIn and record.acceptedAt then
             local from = PlayRange(entry, record.t)
             if record.acceptedAt < (from or -math.huge) then
-                start = Quests.FindStart(journey, record.questID, record.cycle, record.acceptedAt)
-                if start and start.title then episode.start = nil else start = nil end
+                start = RecordedStart(journey, owner, record)
+                if start then episode.start = nil end
             end
         end
-        local later = LaterTurnIn(entry, journey, record)
-        local owner = entry.me or ns.ownGUID
+        local continuation = QuestContinuation(journey, entry, record)
+        local later = continuation and continuation.t > record.t
         local accepted, nativePrior = start or episode.start
         if entry.kind == "day" and turnedIn and accepted and accepted.title == record.title and accepted.t < record.t
             and Quests.ObservedQuestStep(owner, record) then
@@ -980,10 +1040,7 @@ local function Episodes(entry, journey, add)
             if companionFact and not (statedCompanion or guests) then evidence[#evidence + 1] = companionFact end
             local function StillThere()
                 if ns.Journey.Mine() ~= journey then return false end
-                if start then return Quests.FindStart(journey, record.questID, record.cycle, start.t) end
-                for _, saved in ipairs(journey.questEpisodes or {}) do
-                    if saved == later then return true end
-                end
+                return RecordedStart(journey, owner, record) == start
             end
             local candidate = { text = line, at = record.t, records = records, title = title,
                 evidence = evidence, sources = sourceLines,
@@ -991,7 +1048,7 @@ local function Episodes(entry, journey, add)
                     and { { QuestClaim(statedStart, sourceLines[1], "recorded-quest-acceptance") } } or nil,
                 claims = finaleClaims, sharedOutcome = finale,
                 objectiveCompletion = record.state == "objectivesMet" and not (statedCompanion or finale) and record or nil,
-                id = ("quest:%s:%s"):format(record.questID, record.cycle),
+                id = cycle and ("quest:%s:%s"):format(record.questID, cycle) or nil,
                 chapterFrom = chapterFrom, chapterTo = chapterFrom and record.t,
                 person = statedCompanion and companionFact.guid or nil,
                 automatic = not not (standout or finale or turnedIn and witnessNames), detailsOnly = not standout and not turnedIn,
@@ -1001,10 +1058,9 @@ local function Episodes(entry, journey, add)
                 routineTurnIn = turnedIn and not (reward or recipient or finale or shared or earlierStep or finishedChain or retry),
                 supporting = turnedIn and not standout and not finale
                     and (beat.singleWitness and companionFact ~= nil or arc and arc.chapterID ~= nil),
-                relatedAt = chapterFrom or later and later.t,
-                relatedLabel = start and L["Read the quest’s beginning"] or earlierStep and L["Read the earlier chapter"]
-                    or later and L["Read how the quest ended"],
-                relatedAvailable = (start or later) and StillThere,
+                relatedAt = chapterFrom,
+                relatedLabel = start and L["Read the quest’s beginning"] or earlierStep and L["Read the earlier chapter"],
+                relatedAvailable = start and StillThere,
                 actors = shared and { [companionFact.guid] = true } or nil,
             }
             if witnessNames then
@@ -1051,10 +1107,8 @@ local function Episodes(entry, journey, add)
                 end
                 candidate.chainMilestone = not (resumedCompletion or itemCompletion or record.encounter or companionFact or witnessNames)
             end
-            local relatedOutcome
-            if turnedIn or record.state == "objectivesMet" then
-                relatedOutcome = Text.LinkQuestOutcome(candidate, journey, entry, record)
-            end
+            LinkQuestContinuation(candidate, journey, entry, record, continuation)
+            local relatedOutcome = turnedIn and continuation
             if turnedIn then
                 local accepted = statedStart and Fmt(WORDS.accepted, title)
                 local acceptance = accepted and statedStart.title == record.title
@@ -1090,7 +1144,7 @@ local function Episodes(entry, journey, add)
             if objectives and objectives.t < record.t and not finale and objectives.title == rawTitle and not objectives.encounter then
                 resumed, resumedClaims = ResumedLine(entry, journey, objectives)
             end
-            local objectivesID = ("quest-objectives:%s:%s"):format(record.questID, record.cycle)
+            local objectivesID = cycle and ("quest-objectives:%s:%s"):format(record.questID, cycle) or nil
             if resumed and candidate.text == line and not (statedCompanion or witnessNames or previousStep or finishedChain) then
                 local handIn = HandInContinuation(handInPlace, recipient)
                 beat.afterProgress = nil
@@ -1154,10 +1208,8 @@ local function Episodes(entry, journey, add)
                     or previousStep or finishedChain or candidate.follow or candidate.people) then
                 local reminder, proof, prior
                 if relatedOutcome and (not objectives or objectives.t == relatedOutcome.t)
-                    and relatedOutcome.title == record.title and ns.DayStart(relatedOutcome.t) < ns.DayStart(record.t)
-                    and Quests.ObservedQuestStep(owner, relatedOutcome) and Quests.ObservedQuestStep(owner, record) then
-                    reminder = Fmt(L["I’d finished the work for “%1$s” on %2$s."], title,
-                        ns.UI.Format.DayMonth(relatedOutcome.t, record.t))
+                    and relatedOutcome.title == record.title then
+                    reminder = RecalledWork(relatedOutcome, record, title)
                 elseif not relatedOutcome and nativePrior then
                     prior = nativePrior
                     if prior.title == record.title then
@@ -1178,7 +1230,13 @@ local function Episodes(entry, journey, add)
                         candidate.relatedAt, candidate.relatedLabel = prior.t, L["Read the earlier chapter"]
                         candidate.relatedAvailable = function() return Quests.PreviousHandIn(owner, accepted) ~= nil end
                     else
-                        proof = QuestClaim(relatedOutcome, words, "earlier-recorded-objectives", nil, unit)
+                        local progress = relatedOutcome.state == "progress"
+                        proof = QuestClaim(relatedOutcome, words,
+                            progress and "earlier-recorded-progress" or "earlier-recorded-objectives", nil, unit)
+                        if progress then
+                            local fields = proof.sources[1].fields
+                            fields[#fields + 1] = "objective"
+                        end
                     end
                     candidate.text = words
                     candidate.claims = { proof, QuestClaim(record, words, "recorded-quest-milestone", handInPlace, unit, recipient) }
@@ -1276,8 +1334,9 @@ end
 local function LastObjectiveEpisodes(entry, _, add)
     local completed = {}
     for _, record in ipairs(entry.questEpisodes or {}) do
-        if record.state ~= "accepted" and record.state ~= "progress" then
-            completed[record.cycle] = record.t
+        local cycle = ns.JourneyID(record.cycle)
+        if cycle and record.state ~= "accepted" and record.state ~= "progress" then
+            completed[cycle] = record.t
         end
     end
     for _, record in ipairs(entry.questObjectiveObservations or {}) do

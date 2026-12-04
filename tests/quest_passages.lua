@@ -39,9 +39,8 @@ local function Plan(record, asLead)
     if asLead then scope.passage = { kind = "quest", t = record.t, name = record.title, record = record } end
     local plan = Text.PlanOuting(scope, journey)
     if asLead then return plan.episodes[scope] end
-    local id = ("quest:%s:%s"):format(record.questID, record.cycle)
     for _, episode in ipairs(plan.options[scope]) do
-        if episode.id == id then return episode end
+        if episode.quest and episode.quest.record == record then return episode end
     end
 end
 
