@@ -337,8 +337,8 @@ local roadGap = Fixtures.ActivityScene(root, T.mock, "quietRoad", "gap")
 Eq(roadGap.main:match("\n\n(.*)$"), crossing, "a gap still supports the two recorded endpoints")
 CopyMatchesReading(roadGap.expanded, roadGap.readings[2], "the gap's expanded Copy matches the reading")
 local notedRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "roadNote")
-Check(Contains(notedRoad.main, crossing .. "\n\nYour note\nI marked the shallow bank."),
-    "the player's road note follows the arrival verbatim")
+Check(Contains(notedRoad.main, crossing .. "\n\n14:01\n\nYour note\nI marked the shallow bank."),
+    "the player's road note follows the arrival with its time and wording")
 local busyRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "busy")
 Eq(busyRoad.main:match("\n\n(.*)$"), "I landed the killing blow on Ashfang at Red Rocks.",
     "an independent deed carries the busy outing")
