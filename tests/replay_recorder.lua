@@ -587,6 +587,60 @@ local noSampler = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
 Eq(noSampler.ending.reason, "sampler-failed", "a failed sampler closes the recording explicitly")
 Eq(noSampler.questCoverage.QUEST_TURNED_IN.status, "unknown", "a sampler failure cannot establish absence")
 
+do
+    T.Section("standalone friend confirmation qualification")
+    local old = { guid = "Player-1-A100", name = "Mallow Reed" }
+    local new = { guid = "Player-1-B100", name = "Tansy Moss" }
+    local rows, reads, messages = {old}, 0, {}
+    slash = LoadCollector(function()
+        ERR_FRIEND_ADDED_S = "%s added to friends."
+        C_FriendList = {
+            GetNumFriends = function() reads = reads + 1; return #rows end,
+            GetFriendInfoByIndex = function(i) return rows[i] end,
+        }
+        DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) messages[#messages+1] = line end }
+    end)
+    local function last() return messages[#messages] or "" end
+    mock.fire("FRIENDLIST_UPDATE")
+    Eq(reads, 0, "ordinary recording never reads friends")
+    slash("friends start")
+    Check(last():find("baseline ready", 1, true), "a complete list arms one manual trial")
+    mock.fire("CHAT_MSG_SYSTEM", old.name .. " is online.")
+    mock.fire("CHAT_MSG_SYSTEM", mock.secret("private"))
+    rows = {new, old}
+    mock.fire("FRIENDLIST_UPDATE")
+    Check(not last():find("correlated", 1, true), "generic updates cannot confirm an add")
+    mock.fire("CHAT_MSG_SYSTEM", new.name .. " added to friends.")
+    Check(last():find("correlated", 1, true), "named confirmation matches the single new GUID")
+    rows = {old}
+    slash("friends start")
+    mock.fire("CHAT_MSG_SYSTEM", new.name .. " added to friends.")
+    rows = {old, new}
+    mock.fire("FRIENDLIST_UPDATE")
+    Check(last():find("correlated", 1, true), "confirmation can precede list update")
+    rows = {old}
+    slash("friends start")
+    rows = {new, false}
+    mock.fire("FRIENDLIST_UPDATE")
+    Check(last():find("incomplete", 1, true), "a partial read ends the trial")
+    local count = reads
+    mock.fire("CHAT_MSG_SYSTEM", new.name .. " added to friends.")
+    Eq(reads, count, "a closed trial cannot read again")
+    rows = {old}
+    slash("friends start")
+    rows = {new}
+    mock.fire("FRIENDLIST_UPDATE")
+    Check(last():find("baseline changed", 1, true), "a replacement cannot be a new friend confirmation")
+    rows = {old}
+    slash("friends start")
+    rows = {old, {guid = new.guid, name = old.name}}
+    mock.fire("FRIENDLIST_UPDATE")
+    mock.fire("CHAT_MSG_SYSTEM", old.name .. " added to friends.")
+    Check(last():find("ambiguity", 1, true), "the success name must identify a unique row")
+    Check(not table.concat(messages):find("Player-", 1, true) and not table.concat(messages):find("Tansy", 1, true),
+        "the report contains no character identifiers")
+    Eq(AdventurersDiaryRecorderTrace, nil, "the diagnostic never starts a gameplay trace")
+end
 T.Section("standalone personal parcel qualification")
 local afterSend, reads, messages = nil, 0, {}
 local cod, attachment, restricted = false, true, false

@@ -14,6 +14,10 @@ Function presence, an accepted subscription, a readable result, and evidence for
 
 Probe reads distinguish a returned nil, false, zero, a missing API, a secret value, an unexpected type, a call failure, and a title exceeding the size bound. The report uses relative timing and separately marks an unavailable clock, an unscheduled follow-up, or a follow-up missing when the window ended. It retains public game IDs and typed values, never callback error strings, quest title text from probes, item links, character names, or GUIDs.
 
+### Character friend confirmation
+
+The [build 71139 friend-list declarations](https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_APIDocumentationGenerated/FriendListDocumentation.lua) expose character GUIDs and a generic update. To test whether a deliberate add also produces a named confirmation, start with a loaded list, run `/sdrecord friends start`, then add one character in the usual WoW friends UI. The recorder reports whether a `CHAT_MSG_SYSTEM` line matching the client’s `ERR_FRIEND_ADDED_S` format names the single new GUID unambiguously. Note the build, locale, event order and result. Repeat with a refresh or an online-state change as a control. Each trial ends after 60 seconds or with `/sdrecord friends stop`. Only local status lines are printed. Character identifiers are never written to the replay.
+
 [quest]: https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_APIDocumentationGenerated/QuestLogDocumentation.lua
 [item]: https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua
 [frame]: https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/ItemTextFrame.lua

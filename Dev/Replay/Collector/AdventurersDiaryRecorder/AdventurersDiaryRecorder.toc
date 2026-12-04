@@ -8,5 +8,6 @@
 Recorder.lua
 Probes.lua
 ParcelProbe.lua
+FriendProbe.lua
 AnnouncementCopy.lua
 Announcements.lua
