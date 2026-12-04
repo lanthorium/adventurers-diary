@@ -175,8 +175,10 @@ for _, result in ipairs(readings) do
     Eq(#result.readings, 2, "the reader offers main and expanded Copy")
     CopyMatchesReading(result.main, result.readings[1], "main Copy follows the dated reading")
     CopyMatchesReading(result.expanded, result.readings[2], "expanded Copy follows the dated reading")
-    Eq(Contains(result.main, "turned in"), result.turnedIn, "only a retained turn-in appears in the main Copy")
-    Eq(Contains(result.expanded, "turned in"), result.turnedIn, "only a retained turn-in appears in expanded Copy")
+    Eq(Contains(result.main, "turned in") or Contains(result.main, "turned the quest in"), result.turnedIn,
+        "only a retained turn-in appears in the main Copy")
+    Eq(Contains(result.expanded, "turned in") or Contains(result.expanded, "turned the quest in"), result.turnedIn,
+        "only a retained turn-in appears in expanded Copy")
     if result.key == "quest" then
         Check(Contains(result.main, "At The Crossroads, I turned in “Surveying the Ridge”. A little later, I reached level 11."),
             "the hand-in and following level-up close the recorded stop together")
@@ -186,18 +188,22 @@ for _, result in ipairs(readings) do
         local linked = result.key == "inCombat" or result.key == "noHandIn"
         local joined = false
         for _, row in ipairs(result.readings[1].rows) do
-            if Contains(row, "Bram Ash") and Contains(row, "A Dispatch for Menethil") then joined = true; break end
+            if Contains(row, "Bram Ash") and Contains(row, "Dispatch") then joined = true; break end
         end
         Eq(joined, linked, "the named deed and quest item share a paragraph only inside the linked fight")
-        Eq(select(2, result.main:gsub("A Dispatch for Menethil", "")), 1,
-            "the main account names the undertaking once")
+        Eq(select(2, result.main:gsub("A Dispatch for Menethil", "")), result.turnedIn and 0 or 1,
+            "the resolved scene leads with the item and an open undertaking still has its name")
+        if result.turnedIn then
+            Check(Contains(result.expanded, "Turned in “A Dispatch for Menethil” at "),
+                "the named and timed hand-in remains available in Details")
+        end
         Eq(select(2, result.main:gsub("Saltspray Glen", "")), linked and 1 or 2,
             "the landmark is named once per independent paragraph")
         for _, reading in ipairs(result.readings) do
             local item, handIn
             for i, row in ipairs(reading.rows) do
-                if Contains(row, "I collected Dispatch") then item = i end
-                if Contains(row, "I turned in") then handIn = i end
+                if Contains(row, "I collected Dispatch") or Contains(row, "I picked up Dispatch") then item = i end
+                if Contains(row, "turned the quest in") then handIn = i end
             end
             Check(item and (result.turnedIn and handIn == item or not result.turnedIn and not handIn),
                 "only a recorded hand-in closes the item paragraph")
@@ -272,12 +278,14 @@ for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompa
 end
 
 T.Section("A final item and an unnamed hand-in join when adjacent in the main story")
-for _, example in ipairs({ { "unnamed", "I turned in the quest at Bloodhoof Village." }, { "unknownPlace", "I turned in the quest." },
-    { "withLoot", "I turned in the quest at Bloodhoof Village." } }) do
+local blooms = "I got the last Ridge Bloom I needed at Red Rocks and turned the quest in"
+for _, example in ipairs({ { "unnamed", blooms .. " at Bloodhoof Village." }, { "unknownPlace", blooms .. "." },
+    { "withLoot", blooms .. " at Bloodhoof Village." } }) do
     local result = Fixtures.QuestWithAnEnding(root, T.mock, example[1])
-    Check(Contains(result.main, pickup .. " " .. example[2]),
-        "observed completion and hand-in share a paragraph using available place evidence: " .. result.main)
-    Eq(select(2, result.main:gsub("Supplies for the Watch", "")), 1, "the joined story names the quest once")
+    Check(Contains(result.main, example[2]),
+        "the concrete pickup leads into the hand-in using the available place evidence: " .. result.main)
+    Check(not Contains(result.main, "Supplies for the Watch") and Contains(result.expanded, "Turned in “Supplies for the Watch” at "),
+        "the exact quest name is available in Details beside its hand-in evidence: " .. result.expanded)
     CopyMatchesReading(result.main, result.readings[1], "the joined quest reads the same in the journal and Copy")
     CopyMatchesReading(result.expanded, result.readings[2], "the expanded Copy keeps the journal's chronological account")
     if example[1] == "withLoot" then

@@ -1772,7 +1772,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     end
     local roadOpening = travel and travel.activityOpening and #roads > 0 and RoadOpening or nil
     local readingOwner = (e.kind == "day" or e.kind == "level" or e.kind == "week") and e.me
-    local paragraphs, routineDetails, routineClaims, receiptDetails = Narrative.Compose(beats, readingOwner, sceneContext,
+    local paragraphs, routineDetails, routineClaims, routineMetadata = Narrative.Compose(beats, readingOwner, sceneContext,
         e.kind == "day" and journey or nil, roadOpening)
     local previousAt = -math.huge
     for _, paragraph in ipairs(paragraphs) do
@@ -1826,9 +1826,8 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     end
     for _, login in ipairs(loginDetails) do AddDetail(login.text, "rested-login:" .. login.at, login.claims, nil, login.at) end
     for i, line in ipairs(routineDetails) do
-        local receipt = receiptDetails[i]
-        local key = receipt and ("background:story:" .. (receipt.id or receipt.order)) or ("routine-action:" .. i)
-        AddDetail(line, key, routineClaims[i], nil, receipt and receipt.at)
+        local metadata = routineMetadata[i]
+        AddDetail(line, metadata and metadata.key or ("routine-action:" .. i), routineClaims[i], nil, metadata and metadata.at)
     end
     for _, beat in ipairs(condensed) do
         local key = "routine:" .. (beat.id or beat.order)

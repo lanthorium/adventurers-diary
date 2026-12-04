@@ -200,7 +200,7 @@ function Text.FinalQuestItem(entry, journey, record)
     local stop = location and location.record
     local scene = stop and stop.kind == "stop"
         and { record = record, stop = stop, withoutPlace = Reading }
-    return words, claims, scene
+    return words, claims, scene, { item = item, place = place, last = last }
 end
 
 function Text.UnfinishedQuestClaim(proof, words)
@@ -799,7 +799,22 @@ local function DescribeCombat(candidate, entry, record)
     quest.handIn, quest.namedHandIn, quest.afterProgress, quest.stopLead, quest.withoutPlace = nil, nil, nil, nil, nil
 end
 
-local function ContinueAfterItem(candidate, objective, item, acceptance, owner, authoredHandIn)
+local function ItemHandInSentence(item, withPickupPlace, handInPlace, there)
+    local where = withPickupPlace and item.place
+    local pickup
+    if item.last then
+        pickup = where and Fmt(L["I got the last %1$s I needed %2$s##zone"], item.item, where)
+            or Fmt(L["I got the last %s I needed"], item.item)
+    else
+        pickup = where and Fmt(L["I picked up %1$s %2$s##zone"], item.item, where)
+            or Fmt(L["I picked up %s"], item.item)
+    end
+    if there then return Fmt(L["%s and turned the quest in there."], pickup) end
+    if handInPlace then return Fmt(L["%1$s and turned the quest in %2$s.##zone"], pickup, handInPlace) end
+    return Fmt(L["%s and turned the quest in."], pickup)
+end
+
+local function ContinueAfterItem(candidate, objective, item, itemWording, acceptance, owner, authoredHandIn)
     local quest = candidate.quest
     local handIn, place, recipient = quest.record, quest.place, quest.recipient
     if handIn.title ~= objective.title then return end
@@ -848,16 +863,23 @@ local function ContinueAfterItem(candidate, objective, item, acceptance, owner, 
             for i = 2, #candidate.claims do claims[#claims + 1] = candidate.claims[i] end
             return ending, nil, nil, accepted, claims, omitted
         end
-        -- A hand-in that uses a pronoun depends on the preceding quest name.
-        -- Give these sentences one evidence range so later repairs keep it intact.
-        local wording, unit = setup .. " " .. ending, {}
+        local wording = setup .. " " .. ending
+        local lookup
+        if not (recipient or guest) and itemWording then
+            wording = ItemHandInSentence(itemWording, collected.form ~= "final-item-at-established-place", place, there)
+            local label = Fmt(L["Turned in “%1$s” at %2$s"], quest.title, ns.UI.Format.Clock(handIn.t))
+            lookup = { text = label, claims = { QuestClaim(handIn, label, "recorded-quest-milestone") },
+                key = "quest-hand-in:" .. candidate.id, at = handIn.t }
+        end
+        -- Both actions support one wording so a factual repair keeps it intact.
+        local unit = {}
         local claims = {}
         for i, claim in ipairs(evidence) do
             claims[i] = i < index and claim or Text.Narrative.Claim(claim.predicate, claim.form, claim.at,
                 wording, claim.sources, claim.arguments, unit)
         end
         claims[#claims + 1] = Receipt(wording, there and "hand-in-at-established-place" or "hand-in-after-final-item", unit, recipient)
-        return previous.text .. " " .. ending, "", nil, accepted, claims, omitted
+        return previous.text:sub(1, #previous.text - #setup) .. wording, "", nil, accepted, claims, omitted, lookup
     end
 end
 
@@ -911,9 +933,9 @@ local function Episodes(entry, journey, add)
         local companionFact = Companion(journey, record, (start or episode.records[1]).t)
         local shared = companionFact and companionFact.state == "acceptedShare"
         local objectives = turnedIn and episode.metObjectives
-        local earlierItem, earlierItemClaims, itemScene
+        local earlierItem, earlierItemClaims, itemScene, itemWording
         if entry.kind == "day" and objectives and objectives.t < record.t and not finale then
-            earlierItem, earlierItemClaims, itemScene = Text.FinalQuestItem(entry, journey, objectives)
+            earlierItem, earlierItemClaims, itemScene, itemWording = Text.FinalQuestItem(entry, journey, objectives)
         end
         local passage, passageSources, researchedTitle, passageCombat
         if entry.kind == "day" then
@@ -1202,7 +1224,7 @@ local function Episodes(entry, journey, add)
                     or retry or record.custom or record.customOf or record.inserted) and (not statedStart or acceptance)
                 if passage or ordinary then
                     local detail = acceptance and not (sourceLines or candidate.people) and statedStart
-                    ContinueAfterItem(candidate, objectives, itemScene, detail, entry.me or ns.ownGUID, passage)
+                    ContinueAfterItem(candidate, objectives, itemScene, itemWording, detail, owner, passage)
                 end
             end
             if entry.kind == "day" and turnedIn and candidate.text == line

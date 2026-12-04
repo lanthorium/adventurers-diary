@@ -100,8 +100,8 @@ local separate = Replay.Run(Trace.Parse(delayed), root, root, T.mock)
 local separateCopy = Replay.Markdown(separate)
 Eq(separate.quests[3].state, "objectivesMet", "the later observation remains in the quest history")
 Eq(separate.quests[3].encounter, nil, "the later observation has no binding to the fatal fight")
-Check(separateCopy:find("I died at Thorn Hill.\n\n" .. itemAction
-    .. " I turned in the quest at The Crossroads. A little later, I reached level 11.", 1, true),
+Check(separateCopy:find("I died at Thorn Hill.\n\nI got the last Dry Rope I needed at Thorn Hill"
+    .. " and turned the quest in at The Crossroads. A little later, I reached level 11.", 1, true),
     "the later acquisition stays separate from the death and leads into the hand-in and level-up in order")
 
 T.Section("same observations with the final confirmation removed")
@@ -109,7 +109,8 @@ local noTurnIn = Trace.Parse(input:gsub("E|200100|QUEST_TURNED_IN[^\n]+\n", ""))
 local variant = Replay.Run(noTurnIn, root, root, T.mock)
 Eq(variant.quests[4].state, "unknown", "the removal timer expires without a verified turn-in")
 local noTurnInCopy = Replay.Markdown(variant, true)
-Check(not noTurnInCopy:find("turned it in", 1, true) and not noTurnInCopy:find("turned in", 1, true),
+Check(not noTurnInCopy:find("turned it in", 1, true) and not noTurnInCopy:find("turned in", 1, true)
+    and not noTurnInCopy:find("turned the quest in", 1, true),
     "no hand-in leaks into the output without its confirmation")
 
 T.Section("whole-quest readiness changes after the initial milestone")
@@ -270,10 +271,11 @@ end
 local wetlands = Wetlands.Run(T.mock, root, root)
 local scene = "A Dark Iron Saboteur went for Mira Reed at Saltspray Glen. Bram Ash brought it down. "
 local work = "I collected Dispatch for “A Dispatch for Menethil”."
-local workAtPlace = "I collected Dispatch for “A Dispatch for Menethil” at Saltspray Glen."
-local delivered = "I turned in the quest there."
+local pickup = "I picked up Dispatch"
+local pickupAtPlace = pickup .. " at Saltspray Glen"
+local delivered = " and turned the quest in there."
 local _, text = wetlands.main:match("^(.-)\n\n(.*)$")
-Eq(text, scene .. work .. " " .. delivered,
+Eq(text, scene .. pickup .. delivered,
     "the complete copied entry gives both actions and closes on the confirmed hand-in")
 local ownKill = "I brought down a Dark Iron Dwarf with Alder Moss in the party."
 Check(wetlands.expanded:find("Mira Reed brought down a Dark Iron Tunneler.", 1, true)
@@ -298,18 +300,18 @@ Eq(withoutHandIn, scene .. work, "without a hand-in, the scene ends with the rec
 
 local late = Wetlands.Run(T.mock, root, root, "lateObjective")
 local _, laterAccount = late.main:match("^(.-)\n\n(.*)$")
-Eq(laterAccount, scene:match("^(.-) $") .. "\n\n" .. workAtPlace .. " " .. delivered,
+Eq(laterAccount, scene:match("^(.-) $") .. "\n\n" .. pickupAtPlace .. delivered,
     "an acquisition observed outside the fight starts a separate quest paragraph")
 Check(late.expanded:find("I took on “A Dispatch for Menethil”.", 1, true)
     and late.expanded:find("I grouped with Alder Moss.", 1, true)
     and late.expanded:find(ownKill, 1, true), "the earlier acceptance, join and routine kill remain in expanded Copy")
 
 local moved = Wetlands.Run(T.mock, root, root, "movedHandIn")
-Check(moved.main:find(work .. " I turned in the quest at Greenwarden’s Grove.", 1, true)
+Check(moved.main:find(pickup .. " and turned the quest in at Greenwarden’s Grove.", 1, true)
     and not moved.main:find(delivered, 1, true),
     "an uninterrupted hand-in closes the quest at its own recorded stop: " .. moved.main)
 
-T.Section("The joined quest paragraph settles with evidence for both sentences")
+T.Section("The joined quest paragraph settles with evidence for both actions")
 local capture = Wetlands.Capture(T.mock, root, root, "lateObjective")
 local ns = capture.ns
 local owner = ns.ownGUID
@@ -325,7 +327,7 @@ for _, edition in pairs(ns.PublishedBook.Editions(owner)) do
 end
 Check(block ~= nil, "the joined paragraph settles")
 Check(block.claimsComplete and #block.claims == 2,
-    "both published sentences have evidence (claims: " .. #(block.claims or {}) .. ")")
+    "both actions in the published sentence have evidence (claims: " .. #(block.claims or {}) .. ")")
 if block and block.claims then
     local itemClaim, handInClaim = block.claims[1], block.claims[2]
     Eq(itemClaim.predicate, "quest.objectives-met", "the item keeps its objective evidence")
@@ -347,5 +349,5 @@ local target = { ref = ("quest-objectives:%s:%s"):format(objective.questID, obje
     at = objective.t, mapID = objective.mapID }
 Check(ns.JournalMemories.SetEncounterNote(owner, target, note), "the player can note the objective after publication")
 local annotated = Wetlands.Copy(ns, capture.start, false)
-Check(annotated:find(workAtPlace .. " " .. delivered, 1, true) and annotated:find(note, 1, true),
+Check(annotated:find(pickupAtPlace .. delivered, 1, true) and annotated:find(note, 1, true),
     "a later authored note preserves the item and its dependent conclusion together")

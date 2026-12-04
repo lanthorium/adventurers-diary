@@ -760,7 +760,7 @@ end
 
 function Narrative.Compose(beats, owner, context, journey, roadOpening)
     for i, beat in ipairs(beats) do beats[i] = Realized(beat, context and context[beat]) end
-    local routineDetails, detailClaims, receiptDetails = {}, {}, {}
+    local routineDetails, detailClaims, detailMetadata = {}, {}, {}
     beats = Scenes(beats, routineDetails, detailClaims, owner)
     local paragraphs, i, previousAt = {}, 1, -math.huge
     while i <= #beats do
@@ -813,7 +813,7 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
         local follower = followIndex and beats[followIndex]
         if #group == 1 and follower and follower.follow and not (HasNote(beat, owner) or HasNote(follower, owner)
             or HandInBatch(beats, followIndex, owner, journey)) then
-            local continuation, earlier, setupAt, omittedSetup, continuationClaims, omittedClaims = follower.follow(beat)
+            local continuation, earlier, setupAt, omittedSetup, continuationClaims, omittedClaims, lookup = follower.follow(beat)
             if continuation and (not setupAt or setupAt >= (opening and opening.at or previousAt)) then
                 local joined = {}
                 if earlier == nil or earlier == line then AddClaims(joined, claims) end
@@ -828,7 +828,12 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 for receiptIndex = i, followIndex - 1 do
                     local receipt = beats[receiptIndex]
                     local detail = #routineDetails + 1
-                    routineDetails[detail], detailClaims[detail], receiptDetails[detail] = receipt.text, receipt.claims, receipt
+                    routineDetails[detail], detailClaims[detail] = receipt.text, receipt.claims
+                    detailMetadata[detail] = { key = "background:story:" .. (receipt.id or receipt.order), at = receipt.at }
+                end
+                if lookup then
+                    local detail = #routineDetails + 1
+                    routineDetails[detail], detailClaims[detail], detailMetadata[detail] = lookup.text, lookup.claims, lookup
                 end
                 group[2], i = follower, followIndex + 1
                 if beat.questProgress and beat.questProgress.preferOutcome then primary = follower end
@@ -887,7 +892,7 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 routineCombat = #group == 1 and beat.routineCombat }
         end
     end
-    return paragraphs, routineDetails, detailClaims, receiptDetails
+    return paragraphs, routineDetails, detailClaims, detailMetadata
 end
 
 local BUSY_DATE, FOREGROUND_SCENES = 8, 6
