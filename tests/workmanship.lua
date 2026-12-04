@@ -564,13 +564,11 @@ local receipt = ns.UI.JourneyText.PlanOuting(receiptOuting, j).episodes[receiptO
 Check(receipt and receipt.person == F.STRANGER.guid and receipt.item == givenUpgrade
     and receipt.text == "I put on Given Blade. I’d received it from " .. ns.Characters.FullName(F.STRANGER.guid) .. ".",
     "the wear sentence names where that exact copy came from")
-Eq(receipt.claims[1].predicate, "item.received", "the transfer has its own receipt claim")
-Eq(receipt.claims[2].predicate, "item.worn", "the later wear keeps its separate evidence")
-Check(receipt.claims[1].unit and receipt.claims[1].unit == receipt.claims[2].unit,
-    "the new sentence needs both kinds of evidence")
+Eq(receipt.claims[1].predicate, "item.worn", "wear has its own sentence")
+Eq(receipt.claims[2].predicate, "item.received", "the transfer has a separate receipt claim")
 givenUpgrade.itemGUID = nil
-Eq(ns.UI.JourneyText.PlanOuting(receiptOuting, j).episodes[receiptOuting], nil,
-    "an ordinary trade for the same item type does not establish which copy went on")
+Eq(ns.UI.JourneyText.PlanOuting(receiptOuting, j).episodes[receiptOuting].text, "I put on Given Blade.",
+    "an unidentified copy still records the wear")
 givenUpgrade.itemGUID = giftID
 Step(1)
 local enchantedGift = Link(2501, "Given Blade", 33)

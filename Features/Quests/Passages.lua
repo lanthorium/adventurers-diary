@@ -169,7 +169,7 @@ function Passages.Research(kind, id)
     return subjects and subjects[id]
 end
 
-function Passages.Select(owner, anchor, from)
+function Passages.Select(owner, anchor, from, afterItem)
     local data = ns.QuestPassageData
     if not data or anchor.state ~= "turnedIn" then return end
     local options, quest = data.passages[anchor.questID], data.quests[anchor.questID]
@@ -179,7 +179,10 @@ function Passages.Select(owner, anchor, from)
     for _, passage in ipairs(options) do
         local sources = {}
         AddSource(sources, anchor, "title")
-        if Match(passage.required, true, owner, anchor, data.quests, cache, sources)
+        -- An arc may be anchored at this turn-in without telling its ending.
+        local role = passage.role or data.defaultRole
+        if (role == "questCompletion" or role == "arc" and not afterItem)
+            and Match(passage.required, true, owner, anchor, data.quests, cache, sources)
             and Match(passage.excluded, false, owner, anchor, data.quests, cache, sources)
             and Match(passage.knowledge, true, owner, anchor, data.quests, cache, sources) then
             local combat = from and quest.combat and passage.combatEnding

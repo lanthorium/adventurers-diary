@@ -86,6 +86,15 @@ Check(words:find("Item story", 1, true), "the item's tooltip has its own footer"
 Check(words:find("Mira Reed", 1, true) and words:lower():find("trad"), "the actual trade is the lead")
 Check(words:lower():find("worn") or words:lower():find("wore"), "first wear is a distinct second fact")
 Check(not words:find("Wayfarer's Belt", 1, true), "the footer does not repeat the item name")
+row.context.received[1].itemGUID = sameDesign
+ns.Journey.Touch()
+local contradicted = Words(Build("GetInventoryItem", { "player", 6 }, equipped))
+Check(not contradicted:find("Mira Reed", 1, true) and (contradicted:lower():find("worn") or contradicted:lower():find("wore")),
+    "the equipped tooltip keeps wear when the receipt describes another copy")
+Eq(ns.Upgrades.Heading(wear), "Newly worn", "the plate agrees with the item tooltip")
+Eq(ns.Upgrades.How(wear), nil, "the equipment mark cannot repeat the disputed source")
+row.context.received[1].itemGUID = nil
+ns.Journey.Touch()
 local count = 0
 for _, line in ipairs(lines) do
     if line.text ~= "" and line.text ~= " " and line.text ~= "Native item" and line.text ~= "Native stats" then

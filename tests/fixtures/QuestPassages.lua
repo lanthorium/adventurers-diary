@@ -13,7 +13,7 @@ do
         passages[990001][2] = { id = "quest:bell", variant = "keeper", excluded = { { fact = "hand_in_npc", value = 41 } }, prose = L["I gave the cracked bell to someone other than the ferryman."] }
         passages[990001][3] = { id = "quest:bell", variant = "base", prose = L["I carried the cracked bell back to the ferry."] }
         passages[990003] = {}
-        passages[990003][1] = { id = "arc:ferry:ending", variant = "ending", promote = true, required = { { fact = "quest_turned_in", quest = 990001 } }, knowledge = { { fact = "quest_turned_in", quest = 990002 } }, prose = L["I set the old bell beside its clapper.\n\nThere was enough left to ring it again."] }
+        passages[990003][1] = { id = "arc:ferry:ending", variant = "ending", role = "arc", promote = true, required = { { fact = "quest_turned_in", quest = 990001 } }, knowledge = { { fact = "quest_turned_in", quest = 990002 } }, prose = L["I set the old bell beside its clapper.\n\nThere was enough left to ring it again."] }
         passages[990003][2] = { id = "quest:clapper:base", variant = "base", prose = L["I returned the clapper to the ferry."] }
         passages[990004] = {}
         passages[990004][1] = { id = "quest:rope:worked", variant = "worked", required = { { fact = "quest_accepted" }, { fact = "objectives_met" } }, prose = L["I took on the work for the ferry and finished it before I brought the rope in."] }
@@ -22,4 +22,4 @@ do
     end
     loadBatch()
 end
-ns.QuestPassageData = { quests = quests, passages = passages }
+ns.QuestPassageData = { quests = quests, passages = passages, defaultRole = "questCompletion" }

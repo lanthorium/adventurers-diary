@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Save an outing</title>
+<style>
+    :root { color-scheme: light; font: 100%/1.5 system-ui, sans-serif; color: #302f26; background: #f5f2e9; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { margin: 3rem auto; width: min(42rem, calc(100% - 2.5rem)); }
+    h1 { margin: 0; font: 500 clamp(2rem, 6vw, 3rem)/1.15 Georgia, serif; }
+    p { margin: .6rem 0 1.4rem; }
+    label, legend { font-weight: 650; }
+    textarea, button, input { font: inherit; }
+    textarea { display: block; width: 100%; min-height: 12rem; margin-top: .45rem; padding: 1rem; resize: vertical;
+        color: #302f26; background: #fffdf6; border: 1px solid #827d6c; border-radius: .35rem; font: 1.06rem/1.55 Georgia, serif; }
+    fieldset { margin: 1.6rem 0 0; padding: 0; min-width: 0; border: 0; }
+    legend { padding: 0; }
+    input[type=file] { max-width: 100%; }
+    img { display: block; max-width: 100%; max-height: 24rem; margin: .9rem 0; border-radius: .25rem; }
+    button, ::file-selector-button { padding: .5rem .85rem; border: 1px solid #827d6c; border-radius: .35rem; background: #fffdf6; color: #302f26; cursor: pointer; }
+    #save { padding: .65rem 1.1rem; background: #315547; color: white; border-color: #315547; font-weight: 650; }
+    #save:disabled { background: #dfdfd6; border-color: #aaa99d; color: #5a5a51; cursor: default; }
+    #remove { margin: .6rem 0 0; }
+    #confirmLabel { display: flex; align-items: baseline; gap: .45rem; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 3px solid #245e8b; outline-offset: 3px; }
+    .hint { margin: .25rem 0 .65rem; color: #545448; font-size: .94rem; }
+    #textError, #imageError { color: #78350d; }
+    footer { border-top: 1px solid #c8c3b4; padding-top: 1rem; margin-top: 1.6rem; }
+    footer p { margin: .5rem 0; }
+    @media (max-width: 480px) { main { margin: 1.6rem auto; } }
+</style>
+</head>
+<body>
+<main>
+    <h1>Save an outing</h1>
+    <p>Paste the text you copied from the diary’s export preview. Save a page you can open offline or share.</p>
+    <label for="outing">Outing text</label>
+    <textarea id="outing" spellcheck="false" aria-describedby="textError"></textarea>
+    <p id="textError" class="hint" role="status"></p>
+    <fieldset>
+        <legend>Optional screenshot</legend>
+        <p id="imageHint" class="hint">Choose a PNG or JPEG up to 16 MiB. The page keeps the original image and its embedded metadata. Check for names, chat and places before sharing.</p>
+        <input id="file" type="file" aria-label="Choose a screenshot" aria-describedby="imageHint imageError" accept="image/png,image/jpeg,.png,.jpg,.jpeg">
+        <p id="imageError" class="hint" role="status"></p>
+        <div id="preview" hidden>
+            <img id="picture" alt="Selected screenshot">
+            <label id="confirmLabel"><input id="confirm" type="checkbox">Include this screenshot with this outing</label>
+        </div>
+        <button id="remove" type="button" hidden>Remove screenshot</button>
+    </fieldset>
+    <footer>
+        <button id="save" type="button" disabled>Save outing</button>
+        <p id="feedback" class="hint" role="status"></p>
+    </footer>
+</main>
+<script>
+"use strict";
+const element = id => document.getElementById(id);
+const outing = element("outing");
+const file = element("file");
+const confirmImage = element("confirm");
+const save = element("save");
+const maxText = 1024 * 1024;
+const maxImage = 16 * 1024 * 1024;
+let selection = 0;
+let attachment = "";
+
+function canSave() {
+    return outing.value.length <= maxText && outing.value.trim().length > 0
+        && (!file.files.length || (attachment && confirmImage.checked));
+}
+
+function refresh() {
+    element("textError").textContent = outing.value.length > maxText
+        ? "The outing is too long for this page. Keep it as a plain text file." : "";
+    save.disabled = !canSave();
+    element("feedback").textContent = "";
+}
+
+function clearPicture() {
+    selection++;
+    attachment = "";
+    confirmImage.checked = false;
+    element("preview").hidden = true;
+    element("picture").removeAttribute("src");
+    element("imageError").textContent = "";
+    element("remove").hidden = !file.files.length;
+    refresh();
+}
+
+async function previewPicture() {
+    clearPicture();
+    const selected = file.files[0];
+    if (!selected) return;
+    const current = selection;
+    if (selected.size > maxImage) {
+        element("imageError").textContent = "Choose a screenshot of 16 MiB or less.";
+        return;
+    }
+    element("imageError").textContent = "Opening screenshot…";
+    try {
+        const bytes = new Uint8Array(await selected.arrayBuffer());
+        if (current !== selection) return;
+        const png = [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte);
+        const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+        if (!png && !jpeg) throw new Error();
+        const reader = new FileReader();
+        const url = await new Promise((resolve, reject) => {
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(new Blob([bytes], { type: png ? "image/png" : "image/jpeg" }));
+        });
+        if (current !== selection) return;
+        const picture = element("picture");
+        picture.src = url;
+        await picture.decode();
+        if (current !== selection) return;
+        attachment = url;
+        element("preview").hidden = false;
+        element("imageError").textContent = "";
+        refresh();
+    } catch {
+        if (current !== selection) return;
+        element("imageError").textContent = "Choose a readable PNG or JPEG file.";
+    }
+}
+
+outing.addEventListener("input", () => { confirmImage.checked = false; refresh(); });
+file.addEventListener("change", previewPicture);
+confirmImage.addEventListener("change", refresh);
+element("remove").addEventListener("click", () => {
+    file.value = "";
+    clearPicture();
+    file.focus();
+});
+
+save.addEventListener("click", () => {
+    if (!canSave()) return;
+    const body = document.createElement("main");
+    const text = document.createElement("pre");
+    const content = document.createElement("span");
+    content.textContent = outing.value;
+    text.append(content);
+    body.append(text);
+    if (file.files.length && confirmImage.checked) {
+        const image = document.createElement("img");
+        image.src = attachment;
+        image.alt = "Outing screenshot";
+        body.append(image);
+    }
+    const html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        + '<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; img-src data:; style-src &apos;unsafe-inline&apos;; base-uri &apos;none&apos;">'
+        + '<title>Outing</title><style>body{margin:2rem auto;padding:0 1rem;max-width:48rem;color:#302f26;background:#fffdf6}'
+        + 'pre{white-space:pre-wrap;overflow-wrap:anywhere;font:1.12rem/1.6 Georgia,serif}img{display:block;max-width:100%;height:auto}</style></head><body>'
+        + body.outerHTML + '</body></html>';
+    const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "outing.html";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    element("feedback").textContent = "Check your browser’s downloads for outing.html.";
+});
+refresh();
+</script>
+</body>
+</html>

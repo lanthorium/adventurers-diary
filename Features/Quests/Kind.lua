@@ -188,10 +188,17 @@ function Quests.CloseUnknown(j, questID, cycle, now)
     return RememberRemoval(j, questID, cycle)
 end
 
+-- Only comparisons at or after this first eligible record can be recalled.
+-- An observed break retires the live reminder without changing the old outing.
+local function ForgetWork(j, id)
+    if j.questReturnSince then j.questReturnSince[id] = nil end
+end
+
 function Quests.Accept(j, questID, at, title, snapshot)
     local old = Open(j, questID)
     if old and old.acceptedAt and not (old.removedAt or old.failedAt)
         and at >= old.acceptedAt and at - old.acceptedAt <= DUPLICATE_WAIT then return end
+    ForgetWork(j, questID)
     local removedAt = old and old.removedAt
     if removedAt then RememberRemoval(j, questID, old) end
 
@@ -219,6 +226,7 @@ function Quests.Accept(j, questID, at, title, snapshot)
 end
 
 function Quests.Remove(j, questID, at)
+    ForgetWork(j, questID)
     local cycle = Open(j, questID)
     if not cycle or cycle.removedAt then return end
     if cycle.failedAt or cycle.needsRetryBaseline then
@@ -243,6 +251,7 @@ end
 -- In particular, a stale failed flag can outlast an immediate reacceptance.
 function Quests.ObserveFailure(j, questID, at, title, failed)
     local cycle = Open(j, questID)
+    if failed == true then ForgetWork(j, questID) end
     if failed == false then
         if not cycle or cycle.failedAt then
             -- A healthy entry after failure without a captured acceptance
@@ -263,6 +272,7 @@ function Quests.ObserveFailure(j, questID, at, title, failed)
 end
 
 function Quests.TurnIn(j, questID, at, title, xpReward, moneyReward, npc)
+    ForgetWork(j, questID)
     local cycle = Open(j, questID)
     if cycle and (cycle.failedAt or cycle.needsRetryBaseline) then cycle, npc = nil, nil end
     if cycle and cycle.removedAt and at >= cycle.removedAt + Quests.REMOVAL_WAIT then
@@ -321,25 +331,63 @@ local function Compare(before, after)
         end
     end
     local lastObjective = compatible and previouslyOpen > 1 and open == 1 and last or nil
-    return compatible and ready and not wasReady, compatible and improved, changes, lastObjective
+    return compatible and ready and not wasReady, compatible and improved, changes, lastObjective, compatible,
+        compatible and wasReady and not ready
 end
 
-function Quests.Observe(j, questID, at, title, snapshot)
+function Quests.Unambiguous(snapshot)
+    for i, current in ipairs(snapshot or {}) do
+        if not current.key then return false end
+        for k = 1, i - 1 do
+            local prior = snapshot[k]
+            if prior.kind == current.kind and prior.key == current.key and prior.need == current.need then return false end
+        end
+    end
+    return snapshot ~= nil
+end
+
+local function Partial(change)
+    return change.wasDone == false and change.done == false and type(change.from) == "number"
+        and type(change.to) == "number" and type(change.need) == "number"
+        and change.from >= 0 and change.from < change.to and change.to < change.need
+end
+
+function Quests.Observe(j, questID, at, title, snapshot, sameVisit)
     local cycle = Open(j, questID) or NewCycle(j, questID, at, title)
     if cycle.removedAt or cycle.failedAt or cycle.needsRetryBaseline then return end
     local from = cycle.seen
-    local ready, improved, changes, lastObjective
-    if from <= at then ready, improved, changes, lastObjective = Compare(cycle.snapshot, snapshot) end
+    local ready, improved, changes, lastObjective, compatible, reopened
+    if from <= at then
+        ready, improved, changes, lastObjective, compatible, reopened = Compare(cycle.snapshot, snapshot)
+    end
+    if not compatible or cycle.objectivesMet or sameVisit and not Quests.Unambiguous(snapshot) then sameVisit = nil end
     cycle.seen, cycle.snapshot = at, snapshot
     SupplyTitle(j, questID, cycle, title)
     local detail
     if changes and #changes > 0 then
         local remaining = lastObjective and lastObjective.kind == "item" and lastObjective.need and lastObjective.have
             and lastObjective.need - lastObjective.have
+        -- The first completion has its own lifecycle milestone. Later reversals
+        -- belong to the observation where both whole snapshots were readable.
+        local outcome = reopened and "reopened" or ready and cycle.objectivesMet and "readyAgain" or nil
+        local landmark = outcome and ns.Plain(GetSubZoneText and GetSubZoneText())
         detail = Journey.Append(j, OBSERVATIONS, { questID = questID, cycle = cycle.id,
-            t = at, from = from, changes = changes, lastObjective = lastObjective and lastObjective.key or nil,
+            t = at, from = from, changes = changes, settledMap = sameVisit, settledTitle = sameVisit and cycle.title or nil,
+            lastObjective = lastObjective and lastObjective.key or nil,
             lastObjectiveCount = remaining and remaining > 0 and remaining or nil,
-            title = lastObjective and cycle.title or nil })
+            outcome = outcome, subZone = type(landmark) == "string" and landmark ~= "" and landmark or nil,
+            title = (lastObjective or outcome) and cycle.title or nil })
+    end
+    if ready then
+        ForgetWork(j, questID)
+    elseif detail and sameVisit and detail.mapID == sameVisit and from < at then
+        for _, change in ipairs(changes) do
+            if Partial(change) then
+                j.questReturnSince = j.questReturnSince or {}
+                j.questReturnSince[questID] = j.questReturnSince[questID] or detail.diaryRecordID
+                break
+            end
+        end
     end
     if ready and not cycle.objectivesMet then
         cycle.objectivesMet = true
@@ -371,18 +419,55 @@ function Quests.BreakContinuity(j, discardRetries)
         end
     end
     j.openQuests = next(retryCycles) and retryCycles or nil
-    if discardRetries then j.questRetryPending = nil end
+    if discardRetries then j.questRetryPending, j.questReturnSince = nil, nil end
 end
 
 -- A settled readable log can break continuity if a tracked quest is no
 -- longer present. It cannot establish why it left.
 function Quests.Settle(j, now, present, complete)
+    if complete then
+        for id in pairs(j.questReturnSince or {}) do
+            if not present[id] then ForgetWork(j, id) end
+        end
+    end
     for id, cycle in pairs(j.openQuests or {}) do
         if cycle.removedAt then
             Quests.CloseUnknown(j, id, cycle, now)
         elseif present and not present[id] then
             if complete then Unlink(j, id)
             else cycle.snapshot = nil end
+        end
+    end
+end
+
+-- Find the newest comparable partial increase inside this dated outing.
+-- The live attempt may have a different cycle after a reload.
+function Quests.ReturnWork(j, active, mapID, from, to)
+    local observations = Journey.Range(j, OBSERVATIONS, from, to)
+    for i = #observations, 1, -1 do
+        local row = observations[i]
+        local live = active[row.questID]
+        if live and row.settledTitle == live.title and row.settledMap == mapID and row.mapID == mapID and not (row.custom or row.inserted)
+            and row.diaryRecordID and row.diaryRecordID >= j.questReturnSince[row.questID]
+            and type(row.from) == "number" and from <= row.from and row.from < row.t then
+            for _, change in ipairs(row.changes or {}) do
+                local objective = live.objectives[change.index]
+                if Partial(change) and objective and objective.kind == change.kind and objective.key == change.key
+                    and objective.need == change.need and objective.done == false and objective.have >= change.to then
+                    return { at = row.t, source = row.diaryRecordID, index = change.index, title = row.settledTitle,
+                        label = change.key, thenHave = change.to, nowHave = objective.have, need = change.need }
+                end
+            end
+        end
+    end
+end
+
+function Quests.ReturnSource(j, work)
+    for _, row in ipairs(Journey.Range(j, OBSERVATIONS, work.at, work.at + 1)) do
+        if row.diaryRecordID == work.source and not (row.custom or row.inserted) and row.settledTitle then
+            for _, change in ipairs(row.changes or {}) do
+                if change.index == work.index and Partial(change) then return row.settledTitle, change end
+            end
         end
     end
 end
@@ -491,10 +576,15 @@ ns.JourneyRecap.RegisterMoment("quest", { order = 51, list = HISTORY, readingOnl
         add(rec.handInNpcName)
     end })
 
-ns.JourneyRecap.RegisterMoment("lastQuestObjective", { order = 51.5, entry = OBSERVATIONS, readingOnly = true,
+local function ReadableObjective(record)
+    return record.title and (record.lastObjective or record.outcome == "reopened" or record.outcome == "readyAgain")
+end
+
+ns.JourneyRecap.RegisterMoment("lastQuestObjective", { order = 51.5, list = OBSERVATIONS, readingOnly = true,
+    contextOnly = function(record) return not ReadableObjective(record) end,
     gather = function(journey, from, to, entry)
         for _, observation in ipairs(Journey.Range(journey, OBSERVATIONS, from, to)) do
-            if observation.lastObjective and observation.title then
+            if ReadableObjective(observation) then
                 local record = ns.Custom.Read(observation)
                 if record then entry[OBSERVATIONS][#entry[OBSERVATIONS] + 1] = record end
             end

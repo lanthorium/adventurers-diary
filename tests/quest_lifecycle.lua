@@ -334,6 +334,48 @@ Check(not words:find(lastGoal, 1, true), "missing coverage does not establish th
 Update()
 Eq(select(2, LastObservation()), recorded + 4, "an unchanged sample creates no duplicate detail")
 
+T.Section("readiness requires compatible whole-quest snapshots")
+Eq(change.outcome, nil, "one readable regression alongside an unreadable objective proves no quest outcome")
+do
+    local function Observe(rope, plank, rename)
+        mock.now = mock.now + 5
+        Supplies(rope, plank)
+        if rename then mock.quests[1].objectives[1] = Objective(rope, 3, "New Rope") end
+        Update()
+    end
+    Observe(3, 3)
+    Observe(3, 2, true)
+    Eq(LastObservation().outcome, nil, "renamed objectives invalidate even a comparable sibling's regression")
+    Observe(2, 1, true)
+    Eq(LastObservation().outcome, nil, "progress between two incomplete states has no readiness transition")
+
+    ns.Quests.Rebaseline(journey)
+    local _, before = LastObservation()
+    Observe(3, 3)
+    Eq(select(2, LastObservation()), before, "the first readable post-gap snapshot establishes only a baseline")
+    local later = mock.now + T.DAY
+    mock.now = later
+    Observe(3, 1)
+    local observed = LastObservation()
+    Eq(observed.outcome, "reopened", "the subsequent comparable change has its own date")
+    ns.Journey.Touch()
+    ns.UI.RefreshJourneyPage()
+    Check(diary.OpenOutingAt(observed.t), "the lone readiness change on a later Date opens")
+    Eq(page.recap.entries[page.open].day, ns.DayStart(observed.t), "Date selects the day of the observation")
+    local day = Outing(later, mock.now + 1)
+    Check(table.concat(Text.OutingStory(day, mock.now).lines, " "):find("no longer ready", 1, true),
+        "the later Date reads the reversal on its own")
+    Observe(3, 3)
+    local quiet = { startedAt = observed.t, startLevel = 60,
+        questObjectiveObservations = { observed, (LastObservation()) } }
+    local weekContext = { now = mock.now + 1, level = 60, maxLevel = 60, sessions = {}, notes = {}, visits = {} }
+    local week = ns.JourneyRecap.Build(quiet, weekContext).entries[1]
+    Check(week and week.kind == "week", "quest observations alone keep a quiet week readable")
+    local prose = table.concat(Text.Lines(week, weekContext.now, nil, true), " ")
+    local loss, recovery = prose:find("no longer ready", 1, true), prose:find("ready once more", 1, true)
+    Check(loss and recovery and loss < recovery, "weekly prose follows the loss with the recovery")
+end
+
 T.Section("reloading starts a fresh unknown cycle for previously active work")
 title[90008] = "The Same Posted Errand"
 mock.now = mock.now + 60

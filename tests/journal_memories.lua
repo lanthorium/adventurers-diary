@@ -237,7 +237,7 @@ T.Section("Find a memory can browse, search and reopen exact personal marks")
 do
     local currentTime = mock.now
     mock.now, mock.mapID, mock.subZone = later + 120, MULGORE, "Bloodhoof Bridge"
-    SlashCmdList.ADVENTURERSDIARY("mark")
+    SlashCmdList.ADVENTURERSDIARY("mark photo")
     SlashCmdList.ADVENTURERSDIARY("mark")
     local marked = Memories.EncounterNotes(me, mock.now, mock.now + 1)
     Check(marked[1] and marked[2], "two quick marks can share a time and place")
@@ -259,6 +259,7 @@ do
     end
     Check(label and label:find(ns.UI.Format.Clock(marked[1].at), 1, true), "the blank mark shows its saved time")
     Check(label and label:find("Bloodhoof Bridge", 1, true), "the blank mark shows its saved place")
+    Check(label and label:find("Photo mark", 1, true), "the photo shortcut is recognisable among personal marks")
     if scope.focus:Focus(focusKey, "left") then
         Press("PAD1")
         Check(not book.readHistory, "controller A opens the marked outing")
@@ -323,7 +324,9 @@ do
     local rename = mock.popups[#mock.popups].EditBox
     Eq(rename:GetText(), "Willow Rest", "rename opens with the saved name")
     rename:SetText("Willow Bank")
+    mock.now = mock.now + 1
     Check(mock.AnswerPopup("accept"), "save the revised place name")
+    Eq(Memories.GetEncounterNote(me, mark.ref).writtenAt, atPlace, "renaming keeps the annotation's save time")
     Check(ClickRow("chapterKey", "related-back"), "return to ordinary personal marks")
     Check(book.memorySearch and book.memorySearch.marksOnly, "Back restores the personal marks filter")
     Search("river darkened")

@@ -36,7 +36,7 @@ Upgrades.WasName = WasName
 
 -- Who supplied an upgrade in a trade, while the diary still knows them.
 local function Trader(rec)
-    return rec and rec.from == "trade" and ns.Characters.Get(rec.guid) and rec.guid or nil
+    return rec and Upgrades.TradeSourceKnown(rec) and ns.Characters.Get(rec.guid) and rec.guid or nil
 end
 Upgrades.Trader = Trader
 
@@ -53,8 +53,8 @@ local HEADING = { loot = L["Looted"], quest = L["A quest's reward"], vendor = L[
 local HEADING_SHORT = { quest = L["From a quest"], craft = L["Made by hand"], mail = L["By mail"] }
 
 function Upgrades.Heading(rec, short)
-    if rec.from == "trade" then
-        local name = Who(Trader(rec))
+    if Upgrades.TradeSourceKnown(rec) then
+        local name = Who(rec.guid)
         if not name then return L["From a trade"] end
         return short and Fmt(L["From %s"], name) or Capital(Fmt(L["traded by %s"], name))
     end
@@ -110,8 +110,8 @@ local HOW = { loot = L["looted"], quest = L["a quest's reward"], vendor = L["bou
     mail = L["by mail"] }
 
 function Upgrades.How(rec)
-    if rec.from == "trade" then
-        local name = Who(Trader(rec))
+    if Upgrades.TradeSourceKnown(rec) then
+        local name = Who(rec.guid)
         return name and Fmt(L["traded by %s"], name) or L["from a trade"]
     end
     return HOW[rec.from]
@@ -360,47 +360,36 @@ local function WearEpisodes(e, j, add)
             if name and not (rec.custom or rec.customOf or rec.inserted) and rec.t >= e.from and rec.t < e.to then
                 local line, person, priority, receipt, claims
                 local automatic = true
-                local function Worn(words, unit)
-                    return Text.Narrative.Claim("item.worn", "recorded-wear-of-exact-copy", rec.t, words, {
-                        { record = rec, fields = { "t", "itemGUID", "link" } },
-                    }, { item = rec.itemGUID }, unit)
+                local function Worn(words)
+                    local exact = rec.itemGUID
+                    return Text.Narrative.Claim("item.worn", exact and "recorded-wear-of-exact-copy" or "recorded-equipment-change",
+                        rec.t, words, { { record = rec, fields = { "t", "itemGUID", "link" } } },
+                        { item = exact or rec.key })
                 end
-                if rec.from == "trade" and rec.tradeId and rec.itemGUID then
-                    local story = Upgrades.TradeStory(j, rec)
+                if rec.from == "trade" then
+                    local worn = Fmt(L["I put on %s."], name)
+                    line, claims = worn, { Worn(worn) }
+                    local story = rec.tradeId and rec.itemGUID and Upgrades.TradeStory(j, rec)
                     local trade = story and story.trade
-                    local trader = Trader(rec)
+                    local trader = trade and rec.guid
                     local who = trader and ns.Characters.FullName(trader)
-                    if trade and who and trade.time <= rec.t then
-                        receipt = trade
-                        person, priority = trader, 90
+                    if who and trade.time <= rec.t then
+                        receipt, person, priority = trade, trader, 90
+                        local context, received = trade.context
+                        local paid = next(context.given or {}) or (context.moneyGiven or 0) > 0
                         who = Text.Written(who)
-                        local earlier = trade.time < e.from
-                        local context = trade.context
-                        if not next(context.given or {}) and (context.moneyGiven or 0) == 0 then
-                            local function Received(words, unit)
-                                return Text.Narrative.Claim("item.received", "recorded-receipt-of-exact-copy", trade.time, words, {
-                                    { record = rec, fields = { "itemGUID", "link", "from", "guid", "tradeId" } },
-                                    { record = trade, fields = { "time", "context.tradeId", "context.received" } },
-                                }, { item = rec.itemGUID, person = trader }, unit)
-                            end
-                            if earlier then
-                                local worn = Fmt(L["I put on %s."], name)
-                                local received = Fmt(L["I’d received it from %1$s on %2$s."], who,
-                                    ns.UI.Format.DayMonth(trade.time, rec.t))
-                                line, claims = worn .. " " .. received, { Worn(worn), Received(received) }
-                            else
-                                local unit = {}
-                                line = Fmt(L["I put on %1$s. I’d received it from %2$s."], name, who)
-                                claims = { Received(line, unit), Worn(line, unit) }
-                            end
-                        elseif earlier then
-                            local worn = Fmt(L["I put on %s."], name)
-                            line = worn .. " " .. Fmt(L["I’d traded for it with %1$s on %2$s."], who,
-                                ns.UI.Format.DayMonth(trade.time, rec.t))
-                            claims = { Worn(worn) }
+                        if trade.time < e.from then
+                            received = Fmt(paid and L["I’d traded for it with %1$s on %2$s."] or L["I’d received it from %1$s on %2$s."],
+                                who, ns.UI.Format.DayMonth(trade.time, rec.t))
                         else
-                            line = Fmt(L["I traded with %1$s for %2$s and put it on."], who, name)
+                            received = Fmt(paid and L["I’d traded for it with %s."] or L["I’d received it from %s."], who)
                         end
+                        line = worn .. " " .. received
+                        claims[2] = Text.Narrative.Claim("item.received", "recorded-receipt-of-exact-copy", trade.time, received, {
+                            { record = rec, fields = { "t", "itemGUID", "link", "from", "guid", "tradeId", "tradeTypeOnly" } },
+                            { record = trade, fields = { "$counterpart", "time", "context.tradeId", "context.received.*.link",
+                                "context.received.*.count", "context.received.*.itemGUID", "context.given.*.link", "context.moneyGiven" } },
+                        }, { item = rec.itemGUID, person = trader })
                     end
                 elseif rec.soloOrigin and Upgrades.Story.OutingOrigin(rec) then
                     local origin = ReceivedStory(name, Upgrades.Provenance(j, rec))

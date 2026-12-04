@@ -100,6 +100,9 @@ function Memory.Commit(source, context)
         receipt.people, receipt.source, receipt.ref = decision.people, source, context.ref
     end
     state.claims[key] = receipt
+    -- Some firsts keep evidence that can only be read at the result. Take
+    -- that observation once, before coalescing, pacing or presenting a notice.
+    if spec.onClaim then spec.onClaim(owner, context.ref, view) end
     if interval then return true end
     -- Reasons that share a cause can compete during its original coalescing
     -- window. A later detector can consume its own claim but cannot replay it.
