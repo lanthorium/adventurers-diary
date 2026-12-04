@@ -166,14 +166,16 @@ local function Association(value)
     return { day = value.day, ref = value.ref, entryRef = type(key) == "string" and key or nil }
 end
 
-function Kit.Capture(owner, association)
+function Kit.Capture(owner, association, victory, confirmedAt)
     owner = ns.SafeGUID(owner)
     if not (owner and owner == ns.ownGUID and ns.history and Player(owner)) or ns.dbReadOnly then return end
-    local book, generation, zoneLoad, at = ns.db, ns.wipeGeneration, world, ns.Now()
-    local observed, requests = {}, {}
+    local book, generation, zoneLoad, at = ns.db, ns.wipeGeneration, world, confirmedAt or ns.Now()
+    local observed, requests, hasEvidence = {}, {}, false
     for _, slot in ipairs(Kit.Slots()) do
         observed[slot] = loading and { state = "unknown" } or Worn(slot)
+        if observed[slot].state ~= "unknown" then hasEvidence = true end
     end
+    if victory and not hasEvidence then return end
     for _, slot in ipairs(Kit.Slots()) do
         local item = observed[slot]
         if item.state == "partial" then
@@ -196,6 +198,7 @@ function Kit.Capture(owner, association)
     local kits = ns.history.kitKeepsakes or {}
     local own = kits[owner] or {}
     local kit = { id = id, at = at, day = Kit.Day(at), slots = observed, association = Association(association) }
+    if victory then kit.victory = { visitID = victory.visitID, recordID = victory.recordID } end
     own[id], kits[owner], ns.history.kitKeepsakes = kit, own, kits
     ns.Touch()
     -- Warm the cache for another capture. A late response never rewrites an

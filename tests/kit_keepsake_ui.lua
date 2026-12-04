@@ -214,3 +214,73 @@ Check(History.View().heading:GetText():find("kit 2", 1, true), "same-second read
 Key("ESCAPE")
 Check(History.View().heading:GetText():find("kit 1", 1, true), "keyboard Back restores the earlier observation")
 Eq(Sheet("slot:16").words, "Long Ironwood Blade of the Northern Watch", "the retry leaves the earlier evidence intact")
+
+T.Section("reading the kit from the outing of the first finale")
+while History.View() do Back() end
+local started = firstAt + 3 * 3600
+local nextMorning = started + 13 * 3600
+local route = ns.Journey.Mine()
+route.sittings = ns.Sittings.Lines({ { from = started, to = started + 300 },
+    { from = nextMorning, to = nextMorning + 300 }, { from = nextMorning + 3 * 3600, to = nextMorning + 3 * 3600 + 300 } })
+for _, at in ipairs({ started, nextMorning, nextMorning + 3 * 3600 }) do
+    route.segments[#route.segments + 1] = { kind = "stop", from = at, to = at + 300, seconds = 300,
+        mapID = 1436, x = 0.4, y = 0.4, levelFrom = 10, levelTo = 10 }
+end
+ns.Journey.Touch()
+mock.now = started
+mock.fire("PLAYER_ENTERING_WORLD")
+mock.inInstance, mock.instanceID, mock.instanceName = true, 36, "The Deadmines"
+mock.fire("ZONE_CHANGED_NEW_AREA")
+local function Win()
+    mock.now = mock.now + 10
+    mock.fire("ENCOUNTER_START", 2747, "Edwin VanCleef", 1, 5)
+    mock.now = mock.now + 30
+    mock.fire("ENCOUNTER_END", 2747, "Edwin VanCleef", 1, 5, 1)
+end
+mock.now = nextMorning
+Win()
+local kit = Kits.List(me)[1]
+Check(kit.victory and kit.at == mock.now, "the live finale produced a dated kit")
+mock.equipped[16] = { id = 1830, link = sword, words = bladeLine, guid = swordGUID }
+mock.fire("BOSS_KILL", 2747, "Edwin VanCleef")
+mock.inInstance = false
+mock.fire("ZONE_CHANGED_NEW_AREA")
+ns.Instances.Reset()
+mock.now = nextMorning + 3 * 3600
+mock.inInstance = true
+mock.fire("ZONE_CHANGED_NEW_AREA")
+local repeatAt = mock.now
+Win()
+mock.inInstance = false
+mock.fire("ZONE_CHANGED_NEW_AREA")
+ns.Instances.Reset()
+ns.InitDB()
+UI.RefreshJourneyPage(false)
+local kitKey = "kit:" .. kit.id
+Check(Diary.OpenOutingAt(repeatAt), "the later outing opens through the reader")
+Check(not DiaryRow(kitKey), "the repeat on the same day does not claim the first victory's kit")
+Check(Diary.OpenOutingAt(started), "the previous day's visit entrance opens through the reader")
+Check(not DiaryRow(kitKey), "the opening outing does not claim a victory recorded the next morning")
+Check(Diary.OpenOutingAt(kit.at), "the original finale outing opens through the reader")
+local row = DiaryRow(kitKey)
+Check(row and row.text:find("Edwin VanCleef", 1, true), "the original outing names the fight beside its kit")
+-- Level estimates can slice the same dated outing at the exact result second.
+local entry = page.recap.entries[page.open]
+local function StageHasKit(from, to)
+    local stage = setmetatable({ estimateLow = 9, from = from, to = to }, { __index = entry })
+    for _, item in ipairs(Diary.KitPages.Items(page, stage)) do
+        if item.key == kitKey then return true end
+    end
+    return false
+end
+Check(not StageHasKit(nextMorning, kit.at), "a level slice ending at the result does not claim it")
+Check(StageHasKit(kit.at, kit.at + 60), "the level slice beginning at the result contains its kit")
+mock.pad.ui = true
+mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+Pad.Opened(UI.JournalFrame())
+Check(Pad.Top().focus:Focus(kitKey, "left"), "the controller can reach the dated victory kit on its outing")
+Press("PAD1")
+Check(Sheet("slot:16").words:find("Stone-headed Mace", 1, true), "the original victory still shows the pre-swap weapon")
+ClickSheet("compare")
+ClickSheet("kit:" .. first.id)
+Check(Sheet("change:16").words:find("Different item types", 1, true), "the first victory can be compared with the manual kit")
