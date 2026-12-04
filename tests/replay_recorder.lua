@@ -60,7 +60,7 @@ mock.fire("PLAYER_LEVEL_UP", 11, -2, -3, 4)
 mock.monotonic = 1005
 command("stop")
 mock.fire("QUEST_REMOVED", 54321)
-Eq(rows[#rows], "END|5000", "normal stop is final")
+Eq(rows[#rows], "END|5000|manual|ok", "normal stop is final")
 
 local function SavedVariables(recordings)
     local save = { "AdventurersDiaryRecorderTrace = {" }
@@ -69,6 +69,15 @@ local function SavedVariables(recordings)
     return table.concat(save, "\n")
 end
 local trace = Trace.Parse(SavedVariables(rows))
+Eq(trace.version, "SDR5", "gameplay capture writes typed diagnostics")
+Eq(trace.capture, 1, "the capture reference is persisted")
+Eq(trace.registration.QUEST_TURNED_IN, "accepted", "nil-returning client registration is accepted")
+Eq(trace.ending.reason, "manual", "a manual end is explicit")
+Eq(trace.ending.integrity, "ok", "the recorder retained the in-scope observations")
+Eq(trace.questCoverage.QUEST_TURNED_IN.status, "unknown", "a loading gap cannot establish absence")
+local withoutEnd = Trace.Parse(table.concat(rows, "\n", 1, #rows - 1))
+Eq(withoutEnd.questCoverage.QUEST_TURNED_IN.status, "unknown", "a missing end cannot establish absence")
+
 Eq(trace.epoch, 1800000000, "recording starts on the native server clock")
 Eq(trace.duration, 5000, "recording keeps elapsed milliseconds")
 Check(trace.complete, "normal stop produces a complete trace")
@@ -102,8 +111,11 @@ for _ = 1, 30010 do
     tick()
 end
 Eq(#capped, 29999, "stop before the row bound without dropping earlier history")
-Eq(capped[2], rows[2], "retain the original recording metadata at capacity")
-Check(capped[#capped]:match("^S|") ~= nil, "capacity leaves a whole last row and no completion marker")
+Eq(capped[2], rows[2], "keep the starting metadata at capacity")
+local cappedTrace = Trace.Parse(table.concat(capped, "\n"))
+Eq(cappedTrace.ending.reason, "row-limit", "capacity reserves an explicit end reason")
+Check(not cappedTrace.complete, "a capacity end is incomplete")
+Eq(cappedTrace.questCoverage.QUEST_TURNED_IN.status, "unknown", "truncation cannot establish absence")
 Check(printed and printed:find("Capacity reached", 1, true), "capacity is reported")
 command("clear")
 command("start")
@@ -139,14 +151,17 @@ local function EnterWorld(epoch, isLogin, isReload)
     mock.now, mock.monotonic = epoch, 1000
     mock.SetUnit("player", T.F.SELF)
     DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) printed = line end }
-    dofile("Dev/Replay/Collector/AdventurersDiaryRecorder/Recorder.lua")
+    local ns = {}
+    local collector = "Dev/Replay/Collector/AdventurersDiaryRecorder/"
+    assert(loadfile(collector .. "Recorder.lua"))("AdventurersDiaryRecorder", ns)
+    assert(loadfile(collector .. "Probes.lua"))("AdventurersDiaryRecorder", ns)
     local slash = SlashCmdList.ADVENTURERSDIARYRECORDER
     mock.fire("PLAYER_ENTERING_WORLD", isLogin, isReload)
     return slash
 end
 
 local slash = EnterWorld(1800000100, true, false)
-Eq(archive[legacySize + 1], "SDR4", "login starts a fresh trace after the older saved one")
+Eq(archive[legacySize + 1], "SDR5", "login starts a fresh trace after the older saved one")
 mock.monotonic, mock.groupSize = 1001, 2
 mock.SetUnit("party1", T.F.STRANGER)
 mock.fire("GROUP_ROSTER_UPDATE")
@@ -158,7 +173,7 @@ mock.SetUnit("party1", T.F.STRANGER)
 mock.fire("GROUP_ROSTER_UPDATE")
 mock.monotonic = 1005
 mock.fire("PLAYER_LOGOUT")
-Eq(archive[#archive], "END|5000", "the automatically started trace is finalized when leaving")
+Eq(archive[#archive], "END|5000|logout|ok", "the automatically started trace is finalized when leaving")
 
 slash = EnterWorld(1800000200, false, true)
 mock.monotonic = 1003
@@ -198,27 +213,29 @@ archive = {}
 for session = 1, 3 do
     archive[#archive + 1] = "SDR1"
     archive[#archive + 1] = "META|1800000000|71139|enUS"
-    for _ = 1, 29994 do archive[#archive + 1] = state end
+    for _ = 1, 29983 do archive[#archive + 1] = state end
     archive[#archive + 1] = "END|0"
 end
 slash = EnterWorld(1800000300, false, true)
+slash("probes start quest")
 retained = #archive
 mock.monotonic = 1001
 mock.tickers[1].fn()
 Check(#archive > retained, "the newest recording still uses the remaining space")
-mock.monotonic = 1002
-mock.tickers[1].fn()
-mock.monotonic = 1003
-mock.tickers[1].fn()
-mock.monotonic = 1004
-mock.tickers[1].fn()
+for time = 1002, 1020 do
+    mock.monotonic = time
+    mock.tickers[1].fn()
+end
 Check(printed:find("Recording stopped because there is no more room", 1, true) ~= nil, "capture reports a full archive")
 retained = #archive
 slash = EnterWorld(1800000400, false, true)
 Eq(#archive, retained, "automatic start stops appending at the archive limit")
 local full = table.concat(archive, "\n")
-Eq(Trace.Parse(full).sessions, 4, "every existing recording is retained")
-Check(not Trace.Parse(full).complete and Trace.Parse(full, 1).complete,
+local fullTrace = Trace.Parse(full)
+Eq(fullTrace.sessions, 4, "every existing recording is retained")
+Eq(fullTrace.ending.reason, "archive-limit", "archive capacity leaves a terminal row")
+Eq(fullTrace.probes[1].ending, "capture-archive-limit", "archive capacity reserves room for a probe end")
+Check(not fullTrace.complete and Trace.Parse(full, 1).complete,
     "the capped recording and older completed trace are still readable")
 Check(printed:find("Recording could not start", 1, true) ~= nil, "capacity reports why no recording began")
 slash("clear all")
@@ -228,3 +245,344 @@ T.Section("automatic replay allows the world to settle")
 local settled = Replay.Run(firstAuto, ".", ".", mock)
 Eq(#settled.groups, 1, "a short-lived startup roster produces no false join or leave")
 Eq(settled.groups[1].time, firstAuto.epoch + 4, "the real roster join is captured after the settle delay")
+
+
+local collector = "Dev/Replay/Collector/AdventurersDiaryRecorder/"
+local function LoadCollector(prepare, saved)
+    mock.Reset()
+    mock.now, mock.monotonic = 1800000400, 1000
+    mock.mapID, mock.zone, mock.subZone = 1413, "The Barrens", "The Crossroads"
+    mock.position = { x = 0.5, y = 0.5 }
+    mock.world = { x = 100, y = 200, inst = 1 }
+    mock.SetUnit("player", T.F.SELF)
+    AdventurersDiaryRecorderTrace = saved
+    DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) printed = line end }
+    if prepare then prepare() end
+    local ns = {}
+    for line in io.lines(collector .. "AdventurersDiaryRecorder.toc") do
+        if line:match("^%w+%.lua$") then assert(loadfile(collector .. line))("AdventurersDiaryRecorder", ns) end
+    end
+    return SlashCmdList.ADVENTURERSDIARYRECORDER
+end
+
+local function Fire(at, event, ...)
+    mock.monotonic = 1000 + at / 1000
+    mock.fire(event, ...)
+end
+
+local function RunDelay(delay)
+    for index, timer in ipairs(mock.timers) do
+        if timer.delay == delay then
+            table.remove(mock.timers, index)
+            timer.fn()
+            return
+        end
+    end
+    error("no timer for " .. delay)
+end
+
+T.Section("registration and capture-window status")
+slash = LoadCollector(function()
+    local create = CreateFrame
+    CreateFrame = function(...)
+        local frame = create(...)
+        local register = frame.RegisterEvent
+        function frame:RegisterEvent(event)
+            if event == "QUEST_TURNED_IN" then return false end
+            if event == "QUEST_REMOVED" then error("private error detail") end
+            register(self, event)
+            if event == "QUEST_ACCEPTED" then return true end
+        end
+        return frame
+    end
+end)
+slash("start")
+slash("stop")
+local denied = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Eq(denied.registration.QUEST_ACCEPTED, "accepted", "accept explicit true")
+Eq(denied.registration.QUEST_LOG_UPDATE, "accepted", "accept a void return")
+Eq(denied.registration.QUEST_TURNED_IN, "rejected", "record explicit false")
+Eq(denied.registration.QUEST_REMOVED, "failed", "record a throw by type")
+Eq(denied.questCoverage.QUEST_TURNED_IN.status, "unavailable", "flag an unavailable event")
+Eq(denied.questCoverage.QUEST_ACCEPTED.status, "empty", "identify a clean empty window")
+Check(not Trace.Diagnostics(denied):find("private error detail", 1, true), "registration errors carry no raw text")
+
+slash = LoadCollector()
+slash("start")
+mock.monotonic = 1000 + 24 * 3600 + 1
+mock.tickers[1].fn()
+local outOfTime = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Eq(outOfTime.ending.reason, "time-limit", "persist the time limit")
+Eq(outOfTime.ending.at, 86400000, "terminal time stays within the trace bounds")
+Eq(outOfTime.duration, 0, "a limit marker cannot extend gameplay replay")
+Eq(outOfTime.questCoverage.QUEST_REMOVED.status, "unknown", "timeout cannot establish absence")
+
+T.Section("named quest attempts survive overlap and keep typed values")
+slash = LoadCollector()
+local index, flag, titleValue = nil, false, mock.secret("Player-SECRET-DIAGNOSTIC")
+C_QuestLog = setmetatable({
+    GetLogIndexForQuestID = function() return index end,
+    IsQuestFlaggedCompleted = function() return flag end,
+    GetTitleForQuestID = function(id)
+        if id == 90100 then return titleValue else return "Find the Camp" end
+    end,
+}, { __index = C_QuestLog })
+slash("start")
+Check(not mock.registered.QUEST_DATA_LOAD_RESULT, "normal gameplay recording leaves readiness probes inactive")
+slash("probes start quest 999")
+Check(printed:find("no retained evidence", 1, true) ~= nil, "refuse an ID outside the captured context")
+slash("probes start quest")
+slash("probes start quest")
+Check(printed:find("Stop the active probe", 1, true) ~= nil, "a second start preserves the active window")
+Fire(10000, "QUEST_ACCEPTED", 4, mock.secret(90100))
+Fire(10100, "QUEST_ACCEPTED", 4, 90100)
+index, flag, titleValue = 0, mock.secret(false), string.rep("x", 513)
+Fire(10200, "QUEST_LOG_UPDATE")
+mock.monotonic = 1010.9
+index, flag, titleValue = 1, false, "Surveying the Ridge"
+RunDelay(0.5)
+mock.monotonic = 1011.1
+RunDelay(0.5)
+Fire(11200, "QUEST_DATA_LOAD_RESULT", 90100, false)
+mock.monotonic = 1012
+RunDelay(0.5)
+Fire(40000, "QUEST_REMOVED", 90100, false)
+flag = true
+Fire(40100, "QUEST_TURNED_IN", 90100, 50, 0)
+slash("probes status")
+Check(printed:find("5 attempts", 1, true) ~= nil, "status shows independently triggered attempts")
+slash("probes stop")
+mock.monotonic = 1041
+mock.RunTimers()
+-- A deferred gameplay log refresh may still run. The old probe must stay closed.
+local stopped = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Eq(#stopped.probes[1].observations, 8, "stopped callbacks cannot add follow-ups")
+Fire(50000, "QUEST_ACCEPTED", 90101)
+Fire(60000, "QUEST_REMOVED", 90101, false)
+Fire(70000, "PLAYER_LEVEL_UP", 11)
+mock.monotonic = 1080
+slash("stop")
+local probeInput = SavedVariables(AdventurersDiaryRecorderTrace)
+local probed = Trace.Parse(probeInput)
+local questProbe = probed.probes[1]
+Eq(questProbe.id, 90100, "an unreadable ID cannot bind an armed probe to the log index")
+Eq(questProbe.ending, "manual", "explicitly stopping a probe leaves gameplay recording active")
+Eq(questProbe.attempts[1].immediate.index, "nil", "nil log index stays distinct")
+Eq(questProbe.attempts[1].immediate.completed, "0", "readable false stays distinct")
+Eq(questProbe.attempts[1].immediate.readiness, "secret", "a restricted title becomes a marker")
+Eq(questProbe.attempts[2].immediate.index, "0", "numeric zero remains a log result")
+Eq(questProbe.attempts[2].immediate.completed, "secret", "restricted false stays unreadable")
+Eq(questProbe.attempts[2].immediate.readiness, "truncated", "an oversized title produces only a marker")
+Eq(questProbe.attempts[1].followup.at, 10900, "record actual follow-up time")
+Eq(questProbe.attempts[2].followup.at, 11100, "overlapping callbacks retain their independent times")
+Eq(questProbe.attempts[3].immediate.signal, "0", "an unsuccessful load signal is retained")
+Check(not questProbe.attempts[4].followup and not questProbe.attempts[5].followup,
+    "stopping records an interruption instead of a fabricated follow-up")
+Eq(Trace.QuestCoverage(probed, 90100).QUEST_TURNED_IN.status, "observed", "the known quest has a retained hand-in")
+Eq(Trace.QuestCoverage(probed, 90101).QUEST_TURNED_IN.status, "empty", "another quest's hand-in is not a match")
+Check(not probeInput:find("Player-SECRET-DIAGNOSTIC", 1, true), "restricted values cannot enter the archive")
+local diagnosticReport = Trace.Diagnostics(probed, 90101)
+Check(diagnosticReport:find("Quest removal alone leaves the hand-in unresolved", 1, true)
+    and diagnosticReport:find("Attempt 5 follow-up missing (manual)", 1, true), "report explains the missing evidence")
+
+T.Section("diagnostics have no input to diary Copy")
+local inputRows = table.concat(AdventurersDiaryRecorderTrace, "\n")
+local gameplayOnly = inputRows:gsub("^SDR5", "SDR4"):gsub("(META|[^\n]+)|1\n", "%1\n", 1)
+    :gsub("REG|[^\n]*\n", ""):gsub("PROBE|[^\n]*\n", "")
+    :gsub("OBS|[^\n]*\n", ""):gsub("PROBEEND|[^\n]*\n", ""):gsub("(END|%d+)|manual|ok", "%1")
+local plainReplay = Replay.Run(Trace.Parse(gameplayOnly), ".", ".", mock)
+local probedReplay = Replay.Run(probed, ".", ".", mock)
+local details = Replay.Markdown(probedReplay, true)
+Eq(details, Replay.Markdown(plainReplay, true), "detail Copy is identical with the diagnostics stripped")
+Eq(Replay.Markdown(probedReplay), Replay.Markdown(plainReplay), "outing Copy is identical with the diagnostics stripped")
+Eq(Replay.Facts(probedReplay), Replay.Facts(plainReplay), "facts are identical with the diagnostics stripped")
+Check(details:find("turned in", 1, true) ~= nil, "actual Copy includes the retained hand-in")
+local states = {}
+for _, row in ipairs(probedReplay.quests) do states[row.questID] = row.state end
+Eq(states[90100], "turnedIn", "known hand-in reaches the quest lifecycle")
+Eq(states[90101], "unknown", "removal alone leaves an unresolved outcome")
+Check(not details:find("turned in “Find the Camp”", 1, true), "Copy makes no hand-in claim for the removed quest")
+
+local reviewed = Trace.Review(probeInput, 1)
+local reviewedTrace = Trace.Parse(reviewed)
+Eq(reviewedTrace.capture, probed.capture, "review keeps the capture reference")
+Eq(reviewedTrace.epoch, 1736942400, "review replaces the absolute date")
+Eq(reviewedTrace.build, probed.build, "the validated client build survives review")
+Eq(reviewedTrace.probes[1].attempts[2].immediate.index, "0", "typed diagnostics survive review")
+Check(not reviewed:find("Surveying", 1, true) and not reviewed:find("Player%-SECRET"), "review keeps only safe metadata")
+Check(not pcall(Trace.Parse, (inputRows:gsub("REG|0|QUEST_TURNED_IN|accepted",
+    "REG|0|QUEST_TURNED_IN|Player-Private", 1))), "reject arbitrary registration status text")
+Check(not pcall(Trace.Parse, (inputRows:gsub("|followup|", "|immediate|", 1))), "reject a duplicate attempt")
+Check(not pcall(Trace.Review, (inputRows:gsub("META|1800000400|69893", "META|1800000400|Player-Private", 1))),
+    "review rejects arbitrary client metadata")
+
+T.Section("item readiness, window interruption, and reload")
+slash = LoadCollector()
+LOOT_ITEM_SELF = "You receive loot: %s."
+local cache = false
+C_Item = setmetatable({ IsItemDataCachedByID = function(id)
+    assert(id == 4242, "wrong item")
+    if cache == "fail" then error("Item-Private") end
+    return cache
+end }, { __index = C_Item })
+slash("start")
+Fire(1000, "CHAT_MSG_LOOT", "You receive loot: |Hitem:4242|h[Compass]|h.")
+slash("probes start item 4242")
+cache = true
+Fire(1100, "ITEM_DATA_LOAD_RESULT", 1111, true)
+Fire(1200, "ITEM_DATA_LOAD_RESULT", 4242, true)
+mock.monotonic = 1001.8
+RunDelay(0.5)
+cache = "fail"
+mock.monotonic = 1001.9
+RunDelay(0.5)
+C_Item = {}
+slash("probes sample")
+Fire(2000, "PLAYER_LEAVING_WORLD")
+Fire(2100, "PLAYER_LOGOUT")
+local saved = AdventurersDiaryRecorderTrace
+local itemRun = Trace.Parse(SavedVariables(saved))
+local itemProbe = itemRun.probes[1]
+Eq(itemProbe.attempts[1].immediate.readiness, "0", "uncached is distinct from failure")
+Eq(itemProbe.attempts[1].followup.readiness, "1", "later data can become ready")
+Eq(itemProbe.attempts[2].immediate.trigger, "ITEM_DATA_LOAD_RESULT", "the load event triggers a separate attempt")
+Eq(itemProbe.attempts[2].followup.readiness, "failed", "a throwing getter leaves a type marker")
+Eq(itemProbe.attempts[3].immediate.readiness, "unavailable", "a missing getter is distinct")
+Eq(itemProbe.ending, "world-transition", "leaving the world interrupts the window")
+Eq(itemRun.ending.reason, "logout", "logout separately ends gameplay")
+Check(not mock.registered.ITEM_DATA_LOAD_RESULT and not itemProbe.attempts[3].followup,
+    "interruption drops the subscription and invalidates pending work")
+local endedSize = #saved
+mock.RunTimers()
+Eq(#saved, endedSize, "interrupted timers cannot append after closing")
+slash = LoadCollector(nil, saved)
+Fire(0, "PLAYER_ENTERING_WORLD", false, true)
+local afterProbeReload = Trace.Parse(SavedVariables(saved))
+Eq(afterProbeReload.capture, 2, "reloading starts a separate capture")
+Eq(#afterProbeReload.probes, 0, "reloading leaves probes inactive")
+Eq(Trace.Parse(SavedVariables(saved), 1).probes[1].ending, "world-transition", "prior probes survive SavedVariables")
+
+
+T.Section("lost timers, clock readings and probe bounds")
+slash = LoadCollector()
+slash("start")
+slash("probes start quest")
+local after = C_Timer.After
+C_Timer.After = function(delay, fn)
+    if delay == 0.5 then error("timer unready") end
+    after(delay, fn)
+end
+Fire(1000, "QUEST_ACCEPTED", 90100)
+local noTimer = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Eq(noTimer.probes[1].attempts[1].followup.phase, "timer-failed", "record a scheduling failure explicitly")
+Eq(noTimer.probes[1].attempts[1].followup.index, "-", "failed scheduling does not imply a read ran")
+C_Timer.After = after
+slash("probes sample")
+local clock = GetTime
+GetTime = function() return mock.secret(1001.8) end
+RunDelay(0.5)
+GetTime = clock
+for n = 3, 25 do
+    mock.monotonic = 1001 + n / 1000
+    slash("probes sample")
+end
+local bounded = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Eq(#bounded.probes[1].attempts, 24, "bound independent attempts per window")
+Eq(bounded.probes[1].ending, "attempt-limit", "persist the probe attempt cap")
+Check(not bounded.probes[1].attempts[2].followup.timed, "a lost clock does not pretend to time the sample")
+
+slash("probes start quest 90100")
+mock.monotonic = 1122
+RunDelay(120)
+RunDelay(120)
+local expired = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Eq(expired.probes[2].ending, "time-limit", "end quiet probe windows by timer")
+slash("probes start quest")
+slash("probes stop")
+slash("probes start quest")
+Fire(123000, "PLAYER_LOGOUT")
+local ended = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Eq(ended.ending.integrity, "clock-gap", "capture remembers a lost clock even after recovery")
+Eq(ended.probes[4].ending, "capture-logout", "logout reserves a terminal row for the active probe")
+Eq(ended.questCoverage.QUEST_TURNED_IN.status, "unknown", "a lost clock makes the window inconclusive")
+slash("clear")
+slash("probes status")
+Check(printed:find("No probes started", 1, true) ~= nil, "clearing a recording removes its live probe status")
+
+
+T.Section("world entry covers a missing departure subscription")
+slash = LoadCollector(function()
+    local create = CreateFrame
+    CreateFrame = function(...)
+        local frame = create(...)
+        local register = frame.RegisterEvent
+        function frame:RegisterEvent(event)
+            if event == "PLAYER_LEAVING_WORLD" then return false end
+            return register(self, event)
+        end
+        return frame
+    end
+end)
+slash("start")
+slash("probes start quest")
+Fire(1000, "QUEST_ACCEPTED", 90100)
+Fire(1100, "PLAYER_LEAVING_WORLD")
+Fire(1300, "PLAYER_ENTERING_WORLD")
+mock.monotonic = 1001.8
+RunDelay(0.5)
+slash("stop")
+local missedDeparture = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Eq(missedDeparture.worldGaps, 1, "an entry without a departure still shows a transition")
+Eq(missedDeparture.probes[1].ending, "world-transition", "re-entry stops a probe after a missed departure")
+Check(not missedDeparture.probes[1].attempts[1].followup, "a prior-world follow-up cannot sample after re-entry")
+Eq(missedDeparture.questCoverage.QUEST_TURNED_IN.status, "unknown", "a lost boundary is an evidence gap")
+
+
+T.Section("synchronous readiness signals retain their trigger order")
+slash = LoadCollector()
+slash("start")
+slash("probes start quest")
+Fire(1000, "QUEST_ACCEPTED", 90100)
+local reentered = false
+C_QuestLog = setmetatable({ GetTitleForQuestID = function(id)
+    if not reentered then
+        reentered = true
+        Fire(1210, "QUEST_DATA_LOAD_RESULT", id, true)
+        mock.monotonic = 1001.220
+    end
+    return "Surveying the Ridge"
+end }, { __index = C_QuestLog })
+mock.monotonic = 1001.200
+slash("probes sample")
+mock.monotonic = 1002
+slash("stop")
+local reentrant = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace)).probes[1]
+Eq(reentrant.attempts[2].immediate.trigger, "sample", "the current read commits before the nested attempt")
+Eq(reentrant.attempts[2].immediate.triggerAt, 1200, "the current attempt retains the manual trigger time")
+Eq(reentrant.attempts[3].immediate.trigger, "QUEST_DATA_LOAD_RESULT", "the nested signal still gets an attempt")
+Eq(reentrant.attempts[3].immediate.triggerAt, 1210, "the queued signal retains its own trigger time")
+Eq(reentrant.attempts[3].immediate.at, 1220, "the queued read records actual execution time")
+
+
+T.Section("byte capacity and sampler failure retain an end marker")
+slash = LoadCollector()
+mock.zone = string.rep("?", 512)
+mock.subZone = mock.zone
+mock.inInstance, mock.instanceType, mock.instanceID, mock.instanceName = true, "party", 36, mock.zone
+slash("start")
+local byteTick = mock.tickers[1].fn
+for n = 1, 3000 do
+    mock.monotonic = 1000 + n
+    byteTick()
+end
+local byteLimited = Trace.Parse(table.concat(AdventurersDiaryRecorderTrace, "\n"))
+Eq(byteLimited.ending.reason, "byte-limit", "the byte limit leaves a readable terminal row")
+Check(not byteLimited.complete and byteLimited.duration < byteLimited.ending.at,
+    "only gameplay rows accepted before the byte cap are replayed")
+
+slash = LoadCollector()
+C_Timer.NewTicker = function() error("private sampler failure") end
+slash("start")
+local noSampler = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Eq(noSampler.ending.reason, "sampler-failed", "a failed sampler closes the recording explicitly")
+Eq(noSampler.questCoverage.QUEST_TURNED_IN.status, "unknown", "a sampler failure cannot establish absence")

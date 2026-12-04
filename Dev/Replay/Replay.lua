@@ -148,7 +148,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
         companions[id] = guid
         return guid
     end
-    if trace.version == "SDR4" then
+    if trace.version == "SDR4" or trace.version == "SDR5" then
         -- Render synthetic chat with matching templates, independently from
         -- the recorder's client locale and any original chat wording.
         LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %s.", "You receive loot: %sx%d."

@@ -89,8 +89,20 @@ end
 
 local function Stamp(session)
     local now = Number(Read(GetTime))
-    if now then session.ms = math.max(session.ms, math.floor((now - session.started) * 1000 + 0.5)) end
-    return session.ms
+    local elapsed = now and math.floor((now - session.started) * 1000 + 0.5)
+    local timed = elapsed and elapsed >= session.ms
+    if timed then session.ms = elapsed
+    else session.clockGap = true end
+    return session.ms, timed == true
+end
+
+local function Register(watcher, event)
+    local ok, registered = pcall(watcher.RegisterEvent, watcher, event)
+    if not ok then return "failed" end
+    if isSecret and isSecret(registered) then return "unreadable" end
+    if registered == false then return "rejected" end
+    if registered == nil or registered == true then return "accepted" end
+    return "unreadable"
 end
 
 local function GetXY(position)
@@ -461,31 +473,46 @@ local function AddTrade(session, rows, ms, event, first, second)
     elseif event == "UI_INFO_MESSAGE" then session.trade, session.cursor, session.tradeClosed = nil, nil, nil end
 end
 
-local function Close(reason, complete)
+-- Leave room for the gameplay terminal row and an interrupted probe window.
+local TERMINAL_ROWS, TERMINAL_BYTES = 2, 160
+local endMessages = {
+    manual = "Stopped. Reload to save the trace.",
+    ["archive-limit"] = "Recording stopped because there is no more room. Reload to save, then copy your recording file.",
+    ["row-limit"] = "Capacity reached. The trace was kept. Reload to save it.",
+    ["byte-limit"] = "Capacity reached. The trace was kept. Reload to save it.",
+    ["time-limit"] = "Recording reached its time limit. Reload to save the trace.",
+    ["sampler-failed"] = "The periodic sampler did not start. Reload to save the trace.",
+}
+
+local function Close(reason)
     local session = active
     if not session then return end
     active = nil
-    for _, event in ipairs(session.events) do frame:UnregisterEvent(event) end
+    local ms = Stamp(session)
+    if ms > MAX_MS then reason, ms = "time-limit", MAX_MS end
+    local terminal = recorder and recorder.FinishProbe and recorder.FinishProbe(session, ms, "capture-" .. reason)
+    if terminal then session.rows[#session.rows + 1] = terminal end
+    session.rows[#session.rows + 1] = table.concat({ "END", Num(ms), reason,
+        session.clockGap and "clock-gap" or "ok" }, "|")
+    for _, event in ipairs(EVENTS) do pcall(frame.UnregisterEvent, frame, event) end
     if session.ticker then session.ticker:Cancel() end
-    if complete and Stamp(session) <= MAX_MS then session.rows[#session.rows + 1] = "END|" .. Num(session.ms) end
-    if reason then Print(reason) end
+    if endMessages[reason] then Print(endMessages[reason]) end
 end
 
 local function Append(session, rows)
     local bytes = 0
     for _, row in ipairs(rows) do bytes = bytes + #row end
     -- Commit each batch whole, including its snapshots and any event that
-    -- reads them. Reserve space for an explicit normal stop.
-    if #session.rows + #rows >= ARCHIVE_ROWS or session.archiveBytes + bytes + 32 > ARCHIVE_BYTES then
-        if active then
-            Close("Recording stopped because there is no more room. Reload to save, then copy your recording file.", false)
-        else
-            Print("Recording could not start. Copy your recording file, then use /sdrecord clear all to make room.")
-        end
-        return false
-    end
-    if session.ms > MAX_MS or session.count + #rows >= MAX_ROWS or session.bytes + bytes + 32 > MAX_BYTES then
-        Close("Capacity reached. The trace was kept. Reload to save it.", false)
+    -- reads them. The terminal rows can still be written after a rejection.
+    local reason
+    if session.ms > MAX_MS then reason = "time-limit"
+    elseif #session.rows + #rows + TERMINAL_ROWS > ARCHIVE_ROWS
+        or session.archiveBytes + bytes + TERMINAL_BYTES > ARCHIVE_BYTES then reason = "archive-limit"
+    elseif session.count + #rows + TERMINAL_ROWS > MAX_ROWS then reason = "row-limit"
+    elseif session.bytes + bytes + TERMINAL_BYTES > MAX_BYTES then reason = "byte-limit" end
+    if reason then
+        if active == session then Close(reason)
+        else Print("Recording could not start. Copy your recording file, then use /sdrecord clear all to make room.") end
         return false
     end
     for _, row in ipairs(rows) do session.rows[#session.rows + 1] = row end
@@ -495,19 +522,29 @@ local function Append(session, rows)
     return true
 end
 
+if recorder then
+    recorder.Stamp, recorder.Append, recorder.Register = Stamp, Append, Register
+end
+
+local function QuestEventID(event, ...)
+    if event == "QUEST_ACCEPTED" then
+        local n = select("#", ...)
+        if n == 1 or n == 2 then return Positive((select(n, ...))) end
+    elseif event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
+        return Positive((...))
+    end
+end
+
 local function EventRow(ms, event, ...)
     local first, second, third = ...
     local isLevel = event == "PLAYER_LEVEL_UP"
-    local id
+    local id = QuestEventID(event, ...)
     if event == "QUEST_ACCEPTED" then
         -- The diary reads the last argument. A readable legacy log index
         -- cannot stand in for an unreadable ID in the second argument.
-        local n = select("#", ...)
-        if n == 1 or n == 2 then id = Integer((select(n, ...))) end
-        if not id or id == 0 then first, second = nil, nil end
+        if not id then first, second = nil, nil end
         third = nil
     elseif event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
-        id = Integer(first)
         if event == "QUEST_REMOVED" then second, third = nil, nil end
     elseif not isLevel then
         first, second, third = nil, nil, nil
@@ -535,7 +572,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     local session = active
     if not session then return end
     if event == "PLAYER_LOGOUT" then
-        Close(nil, true)
+        Close("logout")
         return
     end
     if not session.world and (crafting[event] or trade[event] or event == "CHAT_MSG_LOOT") then return end
@@ -572,7 +609,15 @@ frame:SetScript("OnEvent", function(_, event, ...)
     elseif crafting[event] then AddCraft(session, rows, ms, event, ...)
     elseif trade[event] then AddTrade(session, rows, ms, event, ...)
     else rows[#rows + 1] = EventRow(ms, event, ...) end
-    if not Append(session, rows) or not session.world then return end
+    if not Append(session, rows) then return end
+    if session.probe then
+        if event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_ENTERING_WORLD" then
+            recorder.StopProbe(session, ms, "world-transition")
+        elseif event:match("^QUEST_") then
+            recorder.ProbeQuestEvent(session, event, QuestEventID(event, ...))
+        end
+    end
+    if active ~= session or not session.world then return end
     if event == "QUEST_LOG_UPDATE" then
         DeferredCheck(session, "questTicket", 0.15, AddQuestLog)
     elseif event == "GROUP_ROSTER_UPDATE" and Read(IsInRaid) == true then
@@ -581,7 +626,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     end
 end)
 
-local HEADERS = { SDR1 = true, SDR2 = true, SDR3 = true, SDR4 = true }
+local HEADERS = { SDR1 = true, SDR2 = true, SDR3 = true, SDR4 = true, SDR5 = true }
 
 local function Archive()
     local stored = AdventurersDiaryRecorderTrace
@@ -601,7 +646,7 @@ end
 
 local function Start(automatic)
     if active then Print("Recording is already active."); return end
-    local rows, archiveBytes = Archive()
+    local rows, archiveBytes, sessions = Archive()
     if not rows then
         Print("The saved recordings could not be read. Keep a copy of the recording file before making changes.")
         return
@@ -612,54 +657,68 @@ local function Start(automatic)
         return
     end
     local _, build = Read(GetBuildInfo)
-    local header = table.concat({ "META", Num(epoch), Text(build), Text(Read(GetLocale)), Flag(automatic == true) }, "|")
-    local session = { rows = rows, bytes = 0, count = 0, archiveBytes = archiveBytes, started = started,
-        epoch = epoch, ms = 0, world = true, events = {}, members = {}, memberCount = 0,
-        items = {}, itemCount = 0, creatures = {}, creatureCount = 0 }
-    local initial = { "SDR4", header, State(0) }
+    local locale = Read(GetLocale)
+    build = type(build) == "string" and #build <= 10 and build:match("^%d+$") or missing
+    locale = type(locale) == "string" and locale:match("^[a-z][a-z][A-Z][A-Z]$") or missing
+    local capture = sessions + 1
+    local header = table.concat({ "META", Num(epoch), build, locale, Flag(automatic == true), Num(capture) }, "|")
+    local session = { rows = rows, first = #rows + 1, bytes = 0, count = 0, archiveBytes = archiveBytes,
+        started = started, epoch = epoch, ms = 0, world = true, capture = capture,
+        members = {}, memberCount = 0, items = {}, itemCount = 0, creatures = {}, creatureCount = 0 }
+    local initial, unavailable = { "SDR5", header }, {}
+    for _, event in ipairs(EVENTS) do
+        local outcome = Register(frame, event)
+        initial[#initial + 1] = "REG|0|" .. event .. "|" .. outcome
+        if outcome ~= "accepted" then unavailable[#unavailable + 1] = event end
+    end
+    initial[#initial + 1] = State(0)
     AddQuestLog(session, initial, 0)
     AddGroup(session, initial, 0)
-    if not Append(session, initial) then return end
-    active, AdventurersDiaryRecorderTrace = session, rows
-    local unavailable = {}
-    for _, event in ipairs(EVENTS) do
-        local ok, registered = pcall(frame.RegisterEvent, frame, event)
-        if ok and registered ~= false then
-            session.events[#session.events + 1] = event
-        else
-            unavailable[#unavailable + 1] = event
-        end
+    if not Append(session, initial) then
+        for _, event in ipairs(EVENTS) do pcall(frame.UnregisterEvent, frame, event) end
+        return
     end
-    session.ticker = C_Timer.NewTicker(1, function()
-        if active ~= session or not session.world then return end
+    active, AdventurersDiaryRecorderTrace = session, rows
+    session.unavailable = #unavailable
+    local ok, ticker = pcall(C_Timer.NewTicker, 1, function()
+        if active ~= session then return end
         local ms = Stamp(session)
+        if ms > MAX_MS then Close("time-limit"); return end
+        if not session.world then return end
         local sample = { State(ms) }
         if ms - session.questAt >= QUEST_REFRESH then AddQuestLog(session, sample, ms) end
         AddGroup(session, sample, ms)
         AddRecap(session, sample, ms)
         Append(session, sample)
     end)
+    session.ticker = ok and Plain(ticker) or nil
+    if not session.ticker then Close("sampler-failed"); return end
     if not automatic then Print("Recording started. Use /sdrecord stop, then /reload to save the trace.") end
     if #unavailable > 0 then Print("Unavailable events: " .. table.concat(unavailable, ", ")) end
 end
 
 local startup = CreateFrame("Frame")
-startup:RegisterEvent("PLAYER_ENTERING_WORLD")
+local startupResult = Register(startup, "PLAYER_ENTERING_WORLD")
 startup:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_ENTERING_WORLD")
     if not active then Start(true) end
 end)
 
+if startupResult ~= "accepted" then Print("Automatic recording is unavailable. Use /sdrecord start.") end
+
 SLASH_ADVENTURERSDIARYRECORDER1 = "/sdrecord"
 SlashCmdList.ADVENTURERSDIARYRECORDER = function(message)
     local command = message:match("^%s*(.-)%s*$")
     local announcementCommand = command:match("^announcements%s+(.+)$")
+    local probeCommand = command:match("^probes%s+(.+)$")
     if recorder and recorder.AnnouncementCommand and (announcementCommand or command == "announcements") then
         recorder.AnnouncementCommand(announcementCommand or "status")
+    elseif recorder and recorder.ProbeCommand and (probeCommand or command == "probes") then
+        recorder.ProbeCommand(active, probeCommand or "status")
     elseif command == "start" then
         Start()
     elseif command == "stop" then
-        if active then Close("Stopped. Reload to save the trace.", true)
+        if active then Close("manual")
         else Print("No active recording.") end
     elseif command == "clear" or command == "clear all" then
         if active then Print("Stop recording before clearing it."); return end
@@ -671,11 +730,19 @@ SlashCmdList.ADVENTURERSDIARYRECORDER = function(message)
             end
         end
         AdventurersDiaryRecorderTrace = nil
+        if recorder and recorder.ClearProbeStatus then recorder.ClearProbeStatus() end
         Print("Recordings cleared. Reload to save the change.")
     elseif command == "status" or command == "" then
         local rows = AdventurersDiaryRecorderTrace
-        Print(("%s. %d rows kept."):format(active and "Recording" or "Idle", type(rows) == "table" and #rows or 0))
+        local count = type(rows) == "table" and #rows or 0
+        if active then
+            Print(("Recording capture #%d. %d rows kept in the archive. %d event registrations unconfirmed.")
+                :format(active.capture, count, active.unavailable))
+        else
+            local reason = count > 0 and type(rows[count]) == "string" and rows[count]:match("^END|%d+|([a-z-]+)|[a-z-]+$")
+            Print(("Idle. %d rows kept.%s"):format(count, reason and (" Last end: " .. reason .. ".") or ""))
+        end
     else
-        Print("Use /sdrecord start, stop, status, clear all, or announcements.")
+        Print("Use /sdrecord start, stop, status, clear all, announcements, or probes.")
     end
 end

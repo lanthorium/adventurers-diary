@@ -3,8 +3,9 @@
 local Trace = {}
 local MAX_ROWS, MAX_MS = 30000, 24 * 3600 * 1000
 local ARCHIVE_ROWS, ARCHIVE_BYTES = 90000, 32 * 1024 * 1024
-local META_WIDTH = { SDR1 = 4, SDR2 = 4, SDR3 = 5, SDR4 = 5 }
+local META_WIDTH = { SDR1 = 4, SDR2 = 4, SDR3 = 5, SDR4 = 5, SDR5 = 6 }
 local widths = { S = 21, Q = 3, G = 6, E = 7, W = 8, C = 9, T = 11, P = 7, D = 3, END = 2 }
+local diagnosticWidths = { REG = 4, PROBE = 6, OBS = 14, PROBEEND = 4 }
 
 local event = {
     QUEST_ACCEPTED = 2, QUEST_LOG_UPDATE = 0, QUEST_REMOVED = 1, QUEST_TURNED_IN = 3,
@@ -15,6 +16,8 @@ local event = {
     GROUP_ROSTER_UPDATE = 0,
     UPDATE_TRADESKILL_CAST_STOPPED = 0, TRADE_SKILL_CLOSE = 0,
 }
+local questEvents = { "QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "QUEST_REMOVED", "QUEST_TURNED_IN" }
+local questTitleEvents = { QUEST_ACCEPTED = true, QUEST_REMOVED = true, QUEST_TURNED_IN = true }
 local tradeEvents = { TRADE_SHOW = true, TRADE_CLOSED = true, TRADE_PLAYER_ITEM_CHANGED = true,
     TRADE_TARGET_ITEM_CHANGED = true, TRADE_MONEY_CHANGED = true, TRADE_ACCEPT_UPDATE = true,
     UI_INFO_MESSAGE = true }
@@ -111,6 +114,126 @@ local function state(f)
     }
 end
 
+local registrations = { accepted = true, rejected = true, failed = true, unreadable = true }
+local extraEvents = { PLAYER_LOGOUT = true, CHAT_MSG_LOOT = true,
+    TRADE_SKILL_CRAFT_BEGIN = true, TRADE_SKILL_ITEM_CRAFTED_RESULT = true }
+local watchedEvents = {}
+for _, category in ipairs({ event, tradeEvents, extraEvents }) do
+    for name in pairs(category) do watchedEvents[#watchedEvents + 1] = name end
+end
+table.sort(watchedEvents)
+local endings = { manual = true, logout = true, ["archive-limit"] = true, ["row-limit"] = true,
+    ["byte-limit"] = true, ["time-limit"] = true, ["sampler-failed"] = true }
+local probeEnds = { manual = true, ["time-limit"] = true, ["attempt-limit"] = true,
+    ["world-transition"] = true, ["timer-failed"] = true }
+local valueMarkers = { ["nil"] = true, secret = true, unreadable = true, unavailable = true, failed = true }
+local readyEvents = { quest = "QUEST_DATA_LOAD_RESULT", item = "ITEM_DATA_LOAD_RESULT" }
+
+local function diagnosticNumber(value, min, max)
+    assert(value:match("^%d+$") and #value <= 10, "invalid diagnostic number")
+    return assert(number(value, min, max, true))
+end
+
+local function flagToken(value)
+    return value == "0" or value == "1" or valueMarkers[value]
+end
+
+local function questID(frame)
+    if frame.event == "QUEST_ACCEPTED" then return frame.args[frame.n] end
+    return frame.args[1]
+end
+
+-- This only describes the retained event stream in the capture window.
+-- A registered event establishes neither delivery outside that window
+-- nor the underlying quest outcome.
+function Trace.QuestCoverage(trace, target)
+    local counts = {}
+    for _, name in ipairs(questEvents) do counts[name] = { matches = 0, unreadable = 0 } end
+    for _, frame in ipairs(trace.frames) do
+        local count = counts[frame.event]
+        if count then
+            local id = questID(frame)
+            if frame.event == "QUEST_LOG_UPDATE" or (id and id > 0 and (not target or id == target)) then
+                count.matches = count.matches + 1
+            elseif not id or id == 0 then
+                count.unreadable = count.unreadable + 1
+            end
+        end
+    end
+    local registered = trace.registration or {}
+    local watchesWorld = registered.PLAYER_ENTERING_WORLD == "accepted" and registered.PLAYER_LEAVING_WORLD == "accepted"
+    for name, count in pairs(counts) do
+        local registration = registered[name]
+        if count.matches > 0 then count.status = "observed"
+        elseif registration and registration ~= "accepted" and registration ~= "unreadable" then
+            count.status = "unavailable"
+        elseif not trace.complete or not registration or registration ~= "accepted"
+            or trace.ending.integrity ~= "ok" or not watchesWorld or trace.worldGaps > 0 or count.unreadable > 0 then
+            count.status = "unknown"
+        else count.status = "empty" end
+    end
+    return counts
+end
+
+local function ParseProbe(trace, active, kind, f, at)
+    local window = diagnosticNumber(f[3], 1, 4)
+    if kind == "PROBE" then
+        assert(not active and window == #trace.probes + 1 and readyEvents[f[4]] and registrations[f[6]],
+            "invalid probe start")
+        local id = f[5] ~= "~" and diagnosticNumber(f[5], 1, 2147483647) or nil
+        assert(id or f[4] == "quest", "item probe needs an ID")
+        local probe = { number = window, kind = f[4], id = id, started = at, registration = f[6],
+            attempts = {}, observations = {} }
+        trace.probes[window] = probe
+        return probe
+    end
+    assert(active and window == active.number, "diagnostic row has no active probe")
+    if kind == "PROBEEND" then
+        local captureReason = f[4]:match("^capture%-(.+)$")
+        assert(probeEnds[f[4]] or endings[captureReason], "invalid probe end")
+        active.ending, active.finished = f[4], at
+        return nil
+    end
+
+    local attempt = diagnosticNumber(f[4], 1, 24)
+    local trigger, phase = f[5], f[6]
+    local id = diagnosticNumber(f[7], 1, 2147483647)
+    local load = trigger == readyEvents[active.kind]
+    assert(trigger == "start" or trigger == "sample" or load
+        or (active.kind == "quest" and (questTitleEvents[trigger] or trigger == "QUEST_LOG_UPDATE")),
+        "invalid probe trigger")
+    assert((load and flagToken(f[8])) or (not load and f[8] == "-"), "invalid probe load result")
+    assert(f[12] == "0" or f[12] == "1", "invalid probe clock marker")
+    if phase == "timer-failed" then
+        assert(f[9] == "-" and f[10] == "-" and f[11] == "-" and f[13] == "-", "values on failed timer")
+    else
+        assert(flagToken(f[13]), "invalid probe lockdown result")
+        if active.kind == "quest" then
+            if not valueMarkers[f[9]] then diagnosticNumber(f[9], 0, 65535) end
+            assert(flagToken(f[10]) and (flagToken(f[11]) or f[11] == "truncated"), "invalid quest observation")
+        else
+            assert(f[9] == "-" and f[10] == "-" and flagToken(f[11]), "invalid item observation")
+        end
+    end
+    assert(active.id == id or (not active.id and questTitleEvents[trigger]), "probe ID changed")
+    active.id = id
+    local triggerAt = f[14] ~= "~" and diagnosticNumber(f[14], active.started, at) or nil
+    local observation = { at = at, attempt = attempt, trigger = trigger, triggerAt = triggerAt, phase = phase, signal = f[8],
+        index = f[9], completed = f[10], readiness = f[11], timed = f[12] == "1", lockdown = f[13] }
+    if phase == "immediate" then
+        assert(attempt == #active.attempts + 1, "invalid probe attempt order")
+        active.attempts[attempt] = { immediate = observation }
+    else
+        local prior = active.attempts[attempt]
+        assert((phase == "followup" or phase == "timer-failed") and prior and not prior.followup
+            and prior.immediate.trigger == trigger and prior.immediate.signal == f[8]
+            and prior.immediate.triggerAt == triggerAt, "unmatched probe follow-up")
+        prior.followup = observation
+    end
+    active.observations[#active.observations + 1] = observation
+    return active
+end
+
 local function readFile(path)
     local file = assert(io.open(path, "rb"))
     local input = file:read(ARCHIVE_BYTES + 1) or ""
@@ -121,7 +244,7 @@ end
 local function parse(input, session)
     assert(#input <= ARCHIVE_BYTES, "recording file size limit exceeded")
     local lines = rows(input)
-    assert(META_WIDTH[lines[1]], "expected an SDR1, SDR2, SDR3 or SDR4 trace")
+    assert(META_WIDTH[lines[1]], "expected an SDR1 through SDR5 trace")
     local starts = {}
     for index, line in ipairs(lines) do
         if META_WIDTH[line] then starts[#starts + 1] = index end
@@ -134,21 +257,45 @@ local function parse(input, session)
     local meta = split(lines[first + 1], META_WIDTH[version], first + 1)
     assert(meta[1] == "META", "expected trace metadata")
     local enteredWorld = false
-    if META_WIDTH[version] == 5 then
+    if META_WIDTH[version] >= 5 then
         enteredWorld = flag(meta[5])
         assert(enteredWorld ~= nil, "missing world-entry flag")
     end
     local trace = { version = version, epoch = assert(number(meta[2], 946684800, 4102444799, true)),
         build = text(meta[3]), locale = text(meta[4]), enteredWorld = enteredWorld,
         frames = {}, session = session, sessions = #starts }
-    local i, last, tradeOwner = first + 2, 0, nil
+    local diagnostics = version == "SDR5"
+    local mixed = diagnostics or version == "SDR4"
+    if diagnostics then
+        assert(meta[3] == "~" or (meta[3]:match("^%d+$") and #meta[3] <= 10), "invalid diagnostic build")
+        assert(meta[4] == "~" or meta[4]:match("^[a-z][a-z][A-Z][A-Z]$"), "invalid diagnostic locale")
+        trace.capture = diagnosticNumber(meta[6], 1, ARCHIVE_ROWS)
+        trace.registration, trace.probes = {}, {}
+    end
+    trace.ending = { reason = "unknown", integrity = "unknown" }
+    trace.worldGaps = 0
+    local i, last, tradeOwner, activeProbe = first + 2, 0, nil, nil
+    local replayAt, loading = 0, false
     while i <= finish do
         local kind = lines[i]:match("^([A-Z]+)|")
-        local f = split(lines[i], assert(widths[kind], "unknown trace row " .. i), i)
+        local diagnosticWidth = diagnostics and diagnosticWidths[kind]
+        local width = diagnosticWidth or (diagnostics and kind == "END" and 4) or widths[kind]
+        local f = split(lines[i], assert(width, "unknown trace row " .. i), i)
         local at = assert(number(f[2], last, MAX_MS, true), "missing trace timestamp")
         last = at
         local entry = { at = at, kind = kind }
-        if kind == "S" then
+        if diagnosticWidth then
+            entry = nil
+            if kind == "REG" then
+                assert(at == 0 and #trace.frames == 0 and #trace.probes == 0
+                    and (event[f[3]] or tradeEvents[f[3]] or extraEvents[f[3]])
+                    and registrations[f[4]] and not trace.registration[f[3]], "invalid event registration record")
+                trace.registration[f[3]] = f[4]
+            else
+                assert(#trace.frames > 0, "probe before initial state")
+                activeProbe = ParseProbe(trace, activeProbe, kind, f, at)
+            end
+        elseif kind == "S" then
             entry.state = state(f)
         elseif kind == "Q" then
             local count = number(f[3], 0, 128, true)
@@ -196,21 +343,21 @@ local function parse(input, session)
             end
             entry.group = group
         elseif kind == "W" then
-            assert(version == "SDR4", "craft snapshots require SDR4")
+            assert(mixed, "craft snapshots require SDR4 or later")
             entry.recipe = { id = assert(positive(f[3]), "missing recipe ID"), name = public(f[4]),
                 learned = flag(f[5]), itemID = positive(f[6]), profession = public(f[7]), skill = positive(f[8]) }
         elseif kind == "C" then
-            assert(version == "SDR4", "craft results require SDR4")
+            assert(mixed, "craft results require SDR4 or later")
             entry.craft = { itemID = assert(positive(f[3]), "missing crafted item ID"), name = public(f[4]),
                 quantity = positive(f[5]), copy = number(f[6], 1, MAX_ROWS, true), operationID = positive(f[7]),
                 maximum = positive(f[8]), equippable = flag(f[9]) }
         elseif kind == "P" then
-            assert(version == "SDR4", "loot receipts require SDR4")
+            assert(mixed, "loot receipts require SDR4 or later")
             entry.loot = { member = assert(number(f[3], 0, MAX_ROWS, true), "missing loot owner"),
                 itemID = assert(positive(f[4]), "missing loot item ID"), name = assert(public(f[5]), "missing loot item name"),
                 quantity = assert(positive(f[6]), "missing loot quantity"), quality = number(f[7], 0, 8, true) }
         elseif kind == "D" then
-            assert(version == "SDR4", "death recaps require SDR4")
+            assert(mixed, "death recaps require SDR4 or later")
             local hits = {}
             local n = assert(number(f[3], 0, 32, true), "missing recap hit count")
             for _ = 1, n do
@@ -231,7 +378,7 @@ local function parse(input, session)
             end
             entry.recap = hits
         elseif kind == "T" then
-            assert(version == "SDR4" and tradeEvents[f[3]], "invalid trade event")
+            assert(mixed and tradeEvents[f[3]], "invalid trade event")
             local trade = { event = f[3], partner = assert(number(f[4], 1, MAX_ROWS, true), "missing trade actor"),
                 moneyGiven = id(f[5]), moneyReceived = id(f[6]), accepted = flag(f[7]), otherAccepted = flag(f[8]),
                 slot = number(f[9], 1, 6, true), outcome = number(f[10], 0, 1, true), given = {}, received = {} }
@@ -256,7 +403,14 @@ local function parse(input, session)
             end
             entry.trade = trade
         elseif kind == "E" then
-            if f[3] == "PLAYER_LEAVING_WORLD" then tradeOwner = nil end
+            if f[3] == "PLAYER_LEAVING_WORLD" then
+                tradeOwner = nil
+                if not loading then trace.worldGaps = trace.worldGaps + 1 end
+                loading = true
+            elseif f[3] == "PLAYER_ENTERING_WORLD" then
+                if not loading and not (trace.enteredWorld and at == 0) then trace.worldGaps = trace.worldGaps + 1 end
+                loading = false
+            end
             assert(version ~= "SDR1" or f[3] ~= "GROUP_ROSTER_UPDATE", "group events require SDR2 or later")
             local n = assert(event[f[3]], "unsupported event: " .. f[3])
             entry.event, entry.title, entry.args, entry.n = f[3], text(f[7]), {}, 0
@@ -269,13 +423,27 @@ local function parse(input, session)
             end
         else
             assert(i == finish, "content after trace end")
-            trace.complete = true
+            if diagnostics then
+                assert(endings[f[3]] and (f[4] == "ok" or f[4] == "clock-gap"), "invalid capture end")
+                trace.ending = { reason = f[3], integrity = f[4], at = at }
+                trace.complete = f[3] == "manual" or f[3] == "logout"
+                -- A limit marker records when the recorder stopped. Replaying
+                -- timers past the last gameplay row would invent extra time.
+                if not trace.complete then entry = nil end
+            else
+                trace.complete = true
+                trace.ending = { reason = "legacy-end", integrity = "unknown", at = at }
+            end
         end
-        trace.frames[#trace.frames + 1] = entry
+        if entry then
+            trace.frames[#trace.frames + 1] = entry
+            replayAt = at
+        end
         i = i + 1
     end
     assert(trace.frames[1] and trace.frames[1].kind == "S" and trace.frames[1].at == 0, "trace needs initial player state")
-    trace.duration = last
+    trace.duration = replayAt
+    trace.questCoverage = Trace.QuestCoverage(trace)
     return trace, lines, first, finish
 end
 
@@ -286,6 +454,77 @@ end
 
 function Trace.Read(path, session)
     return Trace.Parse(readFile(path), session)
+end
+
+function Trace.Status(trace)
+    if not trace.capture then return end
+    local accepted = 0
+    for _, result in pairs(trace.registration) do
+        if result == "accepted" then accepted = accepted + 1 end
+    end
+    return ("Capture #%d | End %s | Integrity %s | %d/%d registrations accepted | %d world transitions | %d probe windows")
+        :format(trace.capture, trace.ending.reason, trace.ending.integrity, accepted, #watchedEvents,
+            trace.worldGaps, #trace.probes)
+end
+
+local function shown(value)
+    if value == "1" then return "true" end
+    if value == "0" then return "false" end
+    return value
+end
+
+function Trace.Diagnostics(trace, target)
+    local lines = {
+        ("Session %d/%d | %s | Client build %s | Locale %s | Start epoch %d")
+            :format(trace.session, trace.sessions, trace.version, trace.build or "unknown", trace.locale or "unknown", trace.epoch),
+        Trace.Status(trace) or ("End " .. trace.ending.reason .. " | Registration and probe metadata unavailable"),
+        ("Last gameplay replay time %d ms%s"):format(trace.duration,
+            trace.ending.at and (" | End recorded at %d ms"):format(trace.ending.at) or ""),
+    }
+    local function Coverage(id)
+        lines[#lines + 1] = id and ("Retained quest events for quest #" .. id) or "Retained quest events"
+        local coverage = id and Trace.QuestCoverage(trace, id) or trace.questCoverage
+        for _, name in ipairs(questEvents) do
+            local value = coverage[name]
+            if name == "QUEST_LOG_UPDATE" then
+                lines[#lines + 1] = ("  %s  %s (%d global log updates)"):format(name, value.status, value.matches)
+            else
+                lines[#lines + 1] = ("  %s  %s (%d matching, %d unreadable IDs)")
+                    :format(name, value.status, value.matches, value.unreadable)
+            end
+        end
+    end
+    Coverage(target)
+    lines[#lines + 1] = "Quest removal alone leaves the hand-in unresolved."
+    if trace.registration then
+        lines[#lines + 1] = "Gameplay registrations"
+        for _, name in ipairs(watchedEvents) do
+            lines[#lines + 1] = "  " .. name .. "  " .. (trace.registration[name] or "unknown")
+        end
+    end
+    for _, probe in ipairs(trace.probes or {}) do
+        lines[#lines + 1] = ("Probe %d | %s %s | %d ms | %s%s | %s %s")
+            :format(probe.number, probe.kind, probe.id or "awaiting ID", probe.started, probe.ending or "unknown end",
+                probe.finished and (" at %d ms"):format(probe.finished) or "",
+                readyEvents[probe.kind], probe.registration)
+        for _, sample in ipairs(probe.observations) do
+            local values = probe.kind == "quest"
+                and ("log-index=%s flagged-completed=%s title-present=%s")
+                    :format(sample.index, shown(sample.completed), shown(sample.readiness))
+                or ("item-cached=%s"):format(shown(sample.readiness))
+            lines[#lines + 1] = ("  %d ms%s | attempt %d %s | %s at %s | load-result=%s %s lockdown=%s")
+                :format(sample.at, sample.timed and "" or " (clock unavailable)", sample.attempt, sample.phase,
+                    sample.trigger, sample.triggerAt and (sample.triggerAt .. " ms") or "unknown time",
+                    shown(sample.signal), values, shown(sample.lockdown))
+        end
+        for n, attempt in ipairs(probe.attempts) do
+            if not attempt.followup then
+                lines[#lines + 1] = ("  Attempt %d follow-up missing (%s)"):format(n, probe.ending or "unknown end")
+            end
+        end
+        if probe.kind == "quest" and probe.id and target ~= probe.id then Coverage(probe.id) end
+    end
+    return table.concat(lines, "\n") .. "\n"
 end
 
 -- Only explicitly reviewed public labels survive. IDs and typed flags carry
@@ -302,7 +541,6 @@ local reviewLabels = {
     I = { [6] = "item" },
     H = { [8] = "spell" },
 }
-local questTitleEvents = { QUEST_ACCEPTED = true, QUEST_REMOVED = true, QUEST_TURNED_IN = true }
 local REVIEW_EPOCH = 1736942400
 
 function Trace.Review(input, session, approved)
@@ -320,8 +558,8 @@ function Trace.Review(input, session, approved)
     for i = first + 1, finish do
         local f = fieldsOf(lines[i])
         local kind = f[1]
-        for column, label in pairs(reviewLabels[kind] or {}) do
-            f[column] = keep(f[column], label)
+        if kind ~= "META" or trace.version ~= "SDR5" then
+            for column, label in pairs(reviewLabels[kind] or {}) do f[column] = keep(f[column], label) end
         end
         if kind == "META" then
             f[2] = tostring(REVIEW_EPOCH)

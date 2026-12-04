@@ -72,7 +72,7 @@ command("stop")
 
 local input = table.concat(AdventurersDiaryRecorderTrace, "\n")
 local trace = Trace.Parse(input)
-Eq(trace.version, "SDR4", "the current recorder carries the trace's starting context")
+Eq(trace.version, "SDR5", "the current recorder carries the trace's starting context")
 Eq(trace.enteredWorld, false, "manual start preserves the already-settled baseline")
 Check(trace.complete, "the scenario reaches a normal stop")
 for _, unit in ipairs({ F.SELF, F.STRANGER, F.GARRICK, F.PUG, F.STRANGER2 }) do
@@ -92,7 +92,8 @@ Eq(groups[50000].members[2].id, 0, "a raid token for the player has a distinct i
 Eq(groups[50500].members[4].id, 3, "the delayed read captures a raid member who resolved during the burst")
 Eq(groups[52000].members[4].id, 4, "the ticker captures a raid member who resolved later")
 Check(not groups[13000] and not groups[54000], "unchanged rosters take no extra trace rows")
-local v2 = input:gsub("^SDR4", "SDR2"):gsub("(META|[^\n]+)|0\n", "%1\n", 1)
+local v2 = input:gsub("^SDR5", "SDR2"):gsub("(META|[^\n]+)|0|1\n", "%1\n", 1)
+    :gsub("REG|[^\n]*\n", ""):gsub("(END|%d+)|manual|ok", "%1")
 Eq(Trace.Parse(v2).version, "SDR2", "an older group recording is still playable")
 Check(not pcall(Trace.Parse, (v2:gsub("^SDR2", "SDR1"))), "v1 cannot silently consume group snapshots")
 Check(not pcall(Trace.Parse, (input:gsub("M|2|2|", "M|1|2|", 1))), "a duplicate group slot is malformed input")
