@@ -20,6 +20,7 @@ local BINDINGS = {
     { action = "SOCIALDIARY_JOURNAL", label = L["Open the journal"] },
     { action = "SOCIALDIARY_REMEMBER", label = L["Remember this"] },
     { action = "SOCIALDIARY_MARK", label = L["Mark this moment"] },
+    { action = "SOCIALDIARY_MARK_PHOTO", label = L["Mark and take a screenshot"] },
 }
 local KEY_LABEL_W = 160
 

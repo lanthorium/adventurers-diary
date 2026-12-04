@@ -876,6 +876,29 @@ function scope.build(f)
         DetailLink("terrain", page.outingTerrain)
         DetailLink("overview-terrain", page.outingOverviewTerrain)
     end
+    local review = route and page.routeReview
+    if review and review:IsShown() then
+        if not (page.outingFit and page.outingFit:IsShown()) or #f.groups.full.items == 0 and not (page.adventure and page.adventure:IsShown()) then
+            f.groups.left.opts.right = "mapFoot"
+            f.groups.mapFoot.opts.up = "left"
+        end
+        f.groups.mapFoot.opts.left = "left"
+        for _, name in ipairs({ "start", "previous", "source", "next" }) do
+            local link = review[name]
+            if link:IsShown() then
+                f:Add("mapFoot", { key = "review-" .. name, frame = link, words = link.label,
+                    prompt = { "PAD1", link:GetText(), main = true },
+                    press = function()
+                        link:Click()
+                        if page.routeMap and review:IsShown() and not link:IsShown() then
+                            for _, target in ipairs({ "next", "previous", "source", "start" }) do
+                                if f:Focus("review-" .. target, "mapFoot") then break end
+                            end
+                        end
+                    end })
+            end
+        end
+    end
     local rubric = page.rubrics[page.open]
     local zones = 0
     if page.dayHistory:IsShown() then
