@@ -6,12 +6,36 @@ local events = { "QUEST_DETAIL", "QUEST_ACCEPTED", "QUEST_FINISHED", "QUEST_GREE
     "GOSSIP_SHOW", "GOSSIP_OPTIONS_REFRESHED", "GOSSIP_CLOSED", "GOSSIP_CONFIRM",
     "GOSSIP_CONFIRM_CANCEL", "GOSSIP_ENTER_CODE", "PLAYER_LEAVING_WORLD", "PLAYER_LOGOUT" }
 local hooked = setmetatable({}, { __mode = "k" })
+local questDispatches = {
+    { name = "SelectAvailableQuest", scope = "gossip", marker = "gossip available quest dispatch returned" },
+    { name = "SelectActiveQuest", scope = "gossip", marker = "gossip active quest dispatch returned" },
+    { name = "SelectAvailableQuest", scope = "greeting", marker = "greeting available quest dispatch returned" },
+    { name = "SelectActiveQuest", scope = "greeting", marker = "greeting active quest dispatch returned" },
+}
 local trial
+
+local function QuestSelector(dispatch)
+    local owner = _G
+    if dispatch.scope == "gossip" then owner = C_GossipInfo end
+    if issecretvalue(owner) or type(owner) ~= "table" then return end
+    local fn = owner[dispatch.name]
+    if not issecretvalue(fn) and type(fn) == "function" then return owner, fn end
+end
+
+local function CurrentHook(dispatch, owner, fn)
+    return owner and rawequal(owner, dispatch.owner) and rawequal(fn, dispatch.fn)
+end
 
 local function Finish(reason)
     local current = trial
     trial = nil
     for _, event in ipairs(events) do pcall(frame.UnregisterEvent, frame, event) end
+    for _, dispatch in ipairs(questDispatches) do
+        if not CurrentHook(dispatch, QuestSelector(dispatch)) then
+            reason = reason .. ", quest selection observation lost"
+            break
+        end
+    end
     local markers = table.concat(current.markers, " > ")
     recorder.Print("Gossip trial (" .. reason .. "): " .. (markers ~= "" and markers or "no callbacks or events"))
 end
@@ -20,6 +44,27 @@ local function Mark(marker)
     local markers = trial.markers
     markers[#markers + 1] = marker
     if #markers == 24 then Finish("event limit") end
+end
+
+local function WatchQuestDispatches()
+    for _, dispatch in ipairs(questDispatches) do
+        local owner, fn = QuestSelector(dispatch)
+        if not owner then return false end
+        if dispatch.owner then
+            if not CurrentHook(dispatch, owner, fn) then return false end
+        else
+            local marker = dispatch.marker
+            -- A synchronous detail can be delivered before the post-hook.
+            -- Ignore the API argument, and keep the result as an ordered marker.
+            if not pcall(hooksecurefunc, owner, dispatch.name, function()
+                if trial then Mark(marker) end
+            end) then return false end
+            -- The secure hook may have replaced the function with a wrapper.
+            dispatch.owner, dispatch.fn = QuestSelector(dispatch)
+            if not dispatch.owner then return false end
+        end
+    end
+    return true
 end
 
 local function Npc()
@@ -102,6 +147,9 @@ function recorder.GossipTrial(command)
     if current.npc then ok, observed = pcall(WatchRows, current) end
     if not current.npc or not ok or not observed then
         recorder.Print("Open a creature's stock gossip menu with a readable visible option first."); return
+    end
+    if not WatchQuestDispatches() then
+        recorder.Print("Gossip trial could not start: quest selection observation unavailable."); return
     end
     trial = current
     for _, event in ipairs(events) do

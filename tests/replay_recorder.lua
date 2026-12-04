@@ -284,7 +284,9 @@ end
 T.Section("controlled gossip callback trials")
 do
     local oldBuild, oldFrame, oldGuid, oldQuest = GetBuildInfo, GossipFrame, UnitGUID, GetQuestID
+    local oldGossip, oldHook, oldAvailable, oldActive = C_GossipInfo, hooksecurefunc, SelectAvailableQuest, SelectActiveQuest
     local build, npc, quest = "71139", "Creature-0-1-2-3-444-000001", 4141
+    local failHook, hooks = true, 0
     local function Row(kind)
         local data = { buttonType = kind }
         return { GetElementData = function() return data end, IsVisible = function() return true end,
@@ -296,8 +298,32 @@ do
         GetBuildInfo = function() return "1.60.1", build end
         UnitGUID = function(unit) if unit == "npc" then return npc end end
         GetQuestID = function() return quest end
+        C_GossipInfo = {
+            SelectAvailableQuest = function() Fire(62, "QUEST_DETAIL") end,
+            SelectActiveQuest = function() end,
+            SelectOptionByIndex = function() Fire(67, "QUEST_DETAIL") end,
+        }
+        SelectAvailableQuest, SelectActiveQuest = function() end, function() end
+        hooksecurefunc = function(owner, name, fn)
+            if name == "SelectActiveQuest" and failHook then error("synthetic hook failure") end
+            Check(name == "SelectActiveQuest" or name == "SelectAvailableQuest",
+                "gossip trial only hooks quest selection APIs")
+            local original = assert(owner[name])
+            owner[name] = function(...) original(...); fn(...) end
+            hooks = hooks + 1
+        end
         GossipFrame = { GreetingPanel = { ScrollBox = { GetFrames = function() return { offer, option } end } } }
     end)
+    local gossipAPI = C_GossipInfo
+    C_GossipInfo = nil
+    slash("gossip")
+    Check(printed:find("quest selection observation unavailable", 1, true) and hooks == 0,
+        "missing gossip API cannot fall back to the greeting globals")
+    C_GossipInfo = gossipAPI
+    slash("gossip")
+    Check(printed:find("quest selection observation unavailable", 1, true) and not mock.registered.QUEST_DETAIL,
+        "a partial hook install leaves the trial inactive")
+    failHook = false
     slash("gossip")
     Check(option.OnClick and not offer.OnClick, "trial observes only a rendered gossip option")
     if option.OnClick then option:OnClick() end
@@ -308,13 +334,35 @@ do
         "trial reports callback and identity checks in delivery order")
     Eq(AdventurersDiaryRecorderTrace, nil, "standalone trial produces no gameplay archive")
     slash("gossip")
+    option:OnClick()
+    C_GossipInfo.SelectAvailableQuest(quest) -- Detail can arrive before the secure post-hook.
+    Fire(63, "QUEST_ACCEPTED", quest)
+    slash("gossip stop")
+    Check(printed:find("option callback > detail: same NPC > gossip available quest dispatch returned > acceptance: matching ID", 1, true),
+        "a same-NPC ordinary quest button still leaves a marker when detail fires synchronously")
+    slash("gossip")
+    C_GossipInfo.SelectActiveQuest(quest)
+    SelectAvailableQuest(quest)
+    SelectActiveQuest(quest)
+    slash("gossip stop")
+    Check(printed:find("gossip active quest dispatch returned > greeting available quest dispatch returned > greeting active quest dispatch returned", 1, true),
+        "active and legacy quest-row dispatches are distinguishable")
+    Eq(hooks, 4, "failed and repeated starts do not accumulate duplicate post-hooks")
+    slash("gossip")
+    C_GossipInfo.SelectOptionByIndex(quest) -- Same API path as automatic lone-option dispatch.
+    Fire(68, "QUEST_ACCEPTED", quest)
+    slash("gossip stop")
+    Check(printed:find("(stopped): detail: same NPC > acceptance: matching ID", 1, true),
+        "an option API call without a rendered row callback supplies no player-choice marker")
+    slash("gossip")
+    option:OnClick()
     Fire(70, "GOSSIP_CONFIRM_CANCEL")
     npc = "Creature-0-1-2-3-444-000002"
     Fire(80, "QUEST_DETAIL")
     Fire(90, "QUEST_ACCEPTED", 2, mock.secret(quest))
     slash("gossip stop")
-    Check(printed:find("GOSSIP_CONFIRM_CANCEL > detail: different NPC > acceptance: unknown ID", 1, true),
-        "unobserved clicks, cancellation and unreadable IDs remain distinguishable")
+    Check(printed:find("option callback > GOSSIP_CONFIRM_CANCEL > detail: different NPC > acceptance: unknown ID", 1, true),
+        "cancellation is visible even after an observed option callback")
     slash("gossip")
     local getData = option.GetElementData
     option.GetElementData = function() return { buttonType = 3 } end
@@ -343,10 +391,19 @@ do
     Check(printed:find("registration failed: QUEST_GREETING", 1, true) and not mock.registered.QUEST_DETAIL,
         "an unavailable event closes the partial subscription and reports its name")
     C_EventUtils = oldEvents
+    slash("gossip")
+    C_GossipInfo.SelectAvailableQuest = function() end
+    slash("gossip stop")
+    Check(printed:find("quest selection observation lost", 1, true),
+        "replacing a quest selector during a trial marks its coverage incomplete")
+    slash("gossip")
+    Check(printed:find("quest selection observation unavailable", 1, true) and hooks == 4,
+        "a later trial cannot claim stale hook coverage")
     build = "71140"
     slash("gossip")
     Check(printed:find("71139", 1, true), "another build cannot arm the trial")
     GetBuildInfo, GossipFrame, UnitGUID, GetQuestID = oldBuild, oldFrame, oldGuid, oldQuest
+    C_GossipInfo, hooksecurefunc, SelectAvailableQuest, SelectActiveQuest = oldGossip, oldHook, oldAvailable, oldActive
 end
 T.Section("registration and capture-window status")
 slash = LoadCollector(function()
