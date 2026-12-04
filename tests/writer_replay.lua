@@ -232,10 +232,41 @@ Check(Contains(ferryCompany.main, "I flew to The Barrens.\n\n"
     .. "I took the ferry to Stranglethorn Vale, with Mira Reed alongside me for part of the crossing."),
     "company belongs to the ferry leg, even after an earlier flight: " .. ferryCompany.main)
 local quietRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "covered")
+local crossing = "I went from Red Rocks to Stonebrook Ford."
+Eq(quietRoad.main:match("\n\n(.*)$"), crossing, "the only main paragraph remembers the distinct arrival")
+Check(Contains(quietRoad.settled, crossing), "settlement and reopening keep the road sentence")
+local roadBlock = assert(quietRoad.roadBlock, "the published road paragraph is missing")
+Check(roadBlock.claimsComplete and #roadBlock.claims == 1, "the full published sentence has exact evidence")
+local roadClaim = roadBlock.claims[1]
+Eq(roadBlock.text:sub(roadClaim.first, roadClaim.last), crossing, "the claim spans both endpoints")
+Eq(roadClaim.sources[1].ref, assert(quietRoad.roadRef), "the sentence opens the recorded road")
+local legacyRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "legacyGap")
+Check(Contains(legacyRoad.settled, "I stopped at Red Rocks.") and not Contains(legacyRoad.settled, crossing),
+    "the older stop remains in print when a road becomes eligible")
+Check(Contains(legacyRoad.oldDetails, crossing .. " I passed near two hostile creatures on the way."),
+    "the road stays complete in Details under an older printed stop")
+Check(Contains(legacyRoad.rewritten, crossing .. "\n\nDetails") and select(2, legacyRoad.rewritten:gsub(crossing, "")) == 1,
+    "an accepted rewrite moves the endpoints into main once")
 CopyMatchesReading(quietRoad.expanded, quietRoad.readings[2], "road Details Copy follows the dated reading")
 Check(Contains(quietRoad.expanded, "I reached Stonebrook Ford without a fight, passing near two hostile creatures along the way."),
     "a covered road tells the arrival and nearby creatures in one sentence: " .. quietRoad.expanded)
 local roadGap = Fixtures.ActivityScene(root, T.mock, "quietRoad", "gap")
+Eq(roadGap.main:match("\n\n(.*)$"), crossing, "a gap still supports the two recorded endpoints")
+CopyMatchesReading(roadGap.expanded, roadGap.readings[2], "the gap's expanded Copy matches the reading")
+local notedRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "roadNote")
+Check(Contains(notedRoad.main, crossing .. "\n\nYour note\nI marked the shallow bank."),
+    "the player's road note follows the arrival verbatim")
+local busyRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "busy")
+Eq(busyRoad.main:match("\n\n(.*)$"), "I landed the killing blow on Ashfang at Red Rocks.",
+    "an independent deed carries the busy outing")
+Check(Contains(busyRoad.expanded, "I reached Stonebrook Ford without a fight"), "the busy outing keeps the road in Details")
+local twoRoads = Fixtures.ActivityScene(root, T.mock, "quietRoad", "laterRoad")
+Eq(twoRoads.main:match("\n\n(.*)$"), crossing, "a later road cannot supply or hide the endpoints of the departure")
+Check(Contains(twoRoads.expanded, "I reached West Gate without a fight"), "the independently selected later road stays in Details")
+for _, variant in ipairs({ "commute", "same" }) do
+    local routine = Fixtures.ActivityScene(root, T.mock, "quietRoad", variant)
+    Eq(routine.main:match("\n\n(.*)$"), "I stopped at Red Rocks.", "an ordinary or same-name road keeps its stop")
+end
 Check(Contains(roadGap.expanded, "I passed near two hostile creatures on the way.")
     and not Contains(roadGap.expanded, "without a fight"),
     "nearby creatures still belong to the road when combat coverage is incomplete: " .. roadGap.expanded)

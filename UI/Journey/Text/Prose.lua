@@ -1552,6 +1552,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local detailKeys, detailOrigins, detailClaims = {}, {}, {}
     local details = Text.Lines(rest, now, index, true, detailKeys, detailOrigins, detailClaims, true)
     local beats, condensed, fallback = {}, {}, nil
+    local travel = paragraphKinds:Get("travel")
     local function Context(line, key, at, arrival, records, people, claims)
         if not line then return end
         local beat = { text = line, key = key, at = at or e.from or 0, order = -1000 + #beats,
@@ -1659,6 +1660,15 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
                 claims = { Narrative.Claim(predicate, "recorded-route-place", at or e.from, line,
                     { { record = source, fields = fields } }, { map = source.mapID, subzone = source.subZone }) }
             end
+            if predicate == "route.stopped" and e.kind == "day" and #beats == 0 and not (company or hasStory or hiddenAccount)
+                and #(rest.restedLogins or {}) == 0 and e.stops and e.stops[1] and e.stops[1].seg == source
+                and travel and travel.fromStartingStop then
+                local words, road, claim = travel.fromStartingStop(rest, source)
+                if words then
+                    Context(words, "travel", road.t, nil, { road }, nil, { claim })
+                    line = nil
+                end
+            end
             Context(line, "place", at or e.to or e.from, nil, { source }, nil, claims)
         end
         local join = #(e.partyJoins or {}) == 1 and #(e.company or {}) == 0 and e.partyJoins[1]
@@ -1690,7 +1700,6 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
 
     local lines, keys, lineStories, lineGroups, lineEvidence, lineNotes = {}, {}, {}, {}, {}, {}
     local seenKeys, arrival = {}, nil
-    local travel = paragraphKinds:Get("travel")
     local roads, openedRoads = e.kind == "day" and rest.roadArrivals or {}, {}
     local function AddRoadOpening(paragraph, previousAt)
         local first = paragraph.group[1]

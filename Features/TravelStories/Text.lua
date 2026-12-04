@@ -191,7 +191,25 @@ local function Lines(e)
     return lines[1], sources
 end
 
-Text.RegisterLines("travel", { at = 80, lines = Lines, activityOpening = ActivityOpening, origin = function(e) return e.travels and e.travels[1] end,
+local function FromStartingStop(e, stop)
+    for _, road in ipairs(e.roadArrivals or {}) do
+        local from, to = road.origin, road.arrival
+        if road.firstArrival and not (road.custom or road.inserted or road.fought or road.leftCombat)
+            and from.name and from.name ~= "" and to.name and to.name ~= "" and to.name ~= from.name
+            and from.mapID == stop.mapID and from.name == stop.subZone and to.name == road.subZone
+            and road.from and road.from >= math.max(e.from, stop.from) and road.from <= stop.to + ns.Journey.T.roadSampleGap
+            and road.t > road.from and road.t >= stop.to then
+            local words = Fmt(L["I went from %1$s to %2$s."], Text.Written(from.name), Text.Written(to.name))
+            local claim = Text.Narrative.Claim("route.travelled", "recorded-road-endpoints", road.t, words, {
+                { record = road, fields = { "t", "origin.name", "arrival.name" } },
+            })
+            return words, road, claim
+        end
+    end
+end
+
+Text.RegisterLines("travel", { at = 80, lines = Lines, activityOpening = ActivityOpening, fromStartingStop = FromStartingStop,
+    origin = function(e) return e.travels and e.travels[1] end,
     episodes = function(e, journey, add)
     local fights = journey and ns.CombatStories.List(journey) or e.combatEncounters
     for _, rec in ipairs(e.travels or {}) do

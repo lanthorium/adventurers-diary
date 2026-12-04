@@ -282,12 +282,20 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
             if activity == "quietRoad" then
                 local origin = { t = start + 55, mapID = 1412, place = "Red Rocks", x = 0.5, y = 0.5, level = 12 }
                 local arrival = { t = start + 115, mapID = 1412, place = "Stonebrook Ford", x = 0.59, y = 0.5, level = 12 }
+                if variant == "same" then arrival.place = origin.place end
                 j.segments = { Stop(0, 55), { kind = "road", from = origin.t, to = arrival.t, mapID = 1412,
                     pts = { origin.x, origin.y, arrival.x, arrival.y }, levelFrom = 12, levelTo = 12,
                     diaryRecordID = ns.NewJourneyID() } }
-                local covered = variant ~= "gap"
+                local covered = variant ~= "gap" and variant ~= "legacyGap"
+                local firstArrival = variant ~= "commute" and variant ~= "legacyGap"
+                local foes = variant ~= "commute" and variant ~= "laterRoad" and { count = 2 } or nil
                 ns.TravelStories.Add(j, origin, arrival, { mode = "foot", covered = covered, continuous = covered,
-                    firstArrival = true, foes = { count = 2 } })
+                    firstArrival = firstArrival, foes = foes })
+                if variant == "busy" then ns.Rares.Add(j, "Ashfang", 97801, "rare", start + 35, where) end
+                if variant == "laterRoad" then
+                    local endPoint = { t = start + 145, mapID = 1412, place = "West Gate", level = 12 }
+                    ns.TravelStories.Add(j, arrival, endPoint, { mode = "foot", covered = true, foes = { count = 3 } })
+                end
             elseif activity == "dungeonReturn" then
                 local function Visit(at, outcome)
                     local defeated = outcome == "success"
@@ -411,7 +419,11 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
         end
         j.sittings = ns.Sittings.Lines({ { from = start, to = start + 149 } })
         mock.now = start + 150
-        if variant == "note" then
+        if activity == "quietRoad" and variant == "roadNote" then
+            local road = j.travels[1]
+            ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "travel:" .. road.diaryRecordID, at = road.t },
+                "I marked the shallow bank.")
+        elseif variant == "note" then
             ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "scene-fixture-note", at = start + 63 }, "I stopped to fix my boot.")
         elseif variant == "interleaved" then
             j.levels[13] = { at = start + 60 }
@@ -429,7 +441,32 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
         for _, item in ipairs(page.items) do
             if item.chapterKey == "outing-details" then expanded = Copy(ns, anchor, true); break end
         end
-        return { label = activity, main = main, expanded = expanded }
+        local result = { label = activity, main = main, expanded = expanded }
+        if activity == "quietRoad" and variant == "legacyGap" then
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            j.travels[1].firstArrival = true
+            ns.Journey.Touch()
+            result.settled, page = Copy(ns, anchor, false)
+            result.oldDetails = Copy(ns, anchor, true)
+            local diary = ns.UI.YourDiary
+            local proposal = assert(diary.BookRewritePreview(page, page.recap.entries[page.open]))
+            assert(diary.BookRewriteAccept(proposal))
+            result.rewritten = Copy(ns, anchor, true)
+        elseif activity == "quietRoad" and variant == "covered" then
+            result.roadRef = ns.History.Ref(j.travels[1])
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            result.settled = Copy(ns, anchor, false)
+            for _, edition in pairs(ns.PublishedBook.Editions(ns.ownGUID) or {}) do
+                for _, part in ipairs(edition.parts) do
+                    for _, block in ipairs(part.blocks) do
+                        if block.key == "travel" then result.roadBlock = block end
+                    end
+                end
+            end
+        end
+        return result
     end)
     result.readings = readings
     return result

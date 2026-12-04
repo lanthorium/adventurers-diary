@@ -1029,15 +1029,32 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             end
             if type(at) == "number" and at >= phase.from and at < phase.to then return at end
         end
+        local spokenRoads = {}
         local function Write(put, lines, keys, detail, claims, times, origins)
             local peopleHere = {}
-            for i, line in ipairs(lines) do
+            local function WriteLine(i, line)
                 local block = keys[i] or i
-                local linked, people = Linked(line, names)
                 local episode = not detail and story.lineStories and story.lineStories[i]
                 local group = not detail and story.lineGroups and story.lineGroups[i]
                 local paragraph = not detail and story.lineEvidence and story.lineEvidence[i]
                 local writtenBlock = not detail and story.lineBlocks and story.lineBlocks[i]
+                if block == "travel" then
+                    if detail then
+                        local told = spokenRoads[ns.History.Ref(origins and origins[i])]
+                        if told == line then return end
+                        if told and line:sub(1, #told + 1) == told .. " " then line = line:sub(#told + 2) end
+                    else
+                        local evidence = writtenBlock or paragraph
+                        for _, claim in ipairs(evidence and evidence.claims or {}) do
+                            if claim.form == "recorded-road-endpoints" then
+                                local binding = claim.sources[1]
+                                local ref = binding.ref or ns.History.Ref(binding.record)
+                                if ref then spokenRoads[ref] = line end
+                            end
+                        end
+                    end
+                end
+                local linked, people = Linked(line, names)
                 local questText, quests
                 if resolve then
                     if detail then
@@ -1098,6 +1115,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                     end
                 end
             end
+            for i, line in ipairs(lines) do WriteLine(i, line) end
             for _, person in ipairs(peopleHere) do
                 local guid = person.guid
                 local label = Fmt(L["Read about %s"], person.name)
