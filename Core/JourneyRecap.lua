@@ -92,6 +92,7 @@ Recap.DOOR_ONLY = DOOR_ONLY
 --   passage  optional function(record, authored): factual candidate for the outing's lead
 --   outingActivity  true when a change to this kind of work can start a passage
 --   chapterEvidence  optional function(record) returning a pursuit signal for chapters
+--   readingAnchor  optional function(record) admitting a details-only date anchor
 --   encounterName  optional function(record): a verified opponent name for encounter details
 --   contextOnly  optional function(record): a map observation that does not make a card or plate
 --   readingOnly  this feature contributes to the reader and search without map marks
@@ -168,7 +169,7 @@ end
 
 -- Dates and search read the retained cards, independently of how a feature
 -- selects a highlight for the page. Detected lists can also be keyed by kind.
-function Recap.VisitCards(j, visit, includeChapterEvidence, from, to, checkpoint)
+function Recap.VisitCards(j, visit, includeReadingEvidence, from, to, checkpoint)
     if not j then return false end
     for _, spec in ipairs(MOMENTS) do
         if spec.list then
@@ -182,7 +183,7 @@ function Recap.VisitCards(j, visit, includeChapterEvidence, from, to, checkpoint
                 local at = CardTime(visible, spec)
                 if at then
                     local context = spec.contextOnly and spec.contextOnly(visible)
-                    if (not context or (includeChapterEvidence and spec.chapterEvidence))
+                    if (not context or (includeReadingEvidence and (spec.chapterEvidence or spec.readingAnchor)))
                         and visit(visible, spec, nil, at, context) then return true end
                 end
             end

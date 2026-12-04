@@ -51,7 +51,9 @@ local function SittingAt(sittings, at)
 end
 
 function Days.HasCards(j)
-    return Recap.VisitCards(j, function(rec) return type(rec.t) == "number" end)
+    return Recap.VisitCards(j, function(rec, spec, _, at, context)
+        return type(at) == "number" and (not context or spec.readingAnchor and spec.readingAnchor(rec))
+    end, true)
 end
 
 local function CardPassage(record, spec, authored)
@@ -444,7 +446,7 @@ function Days.Build(j, ctx, recap)
         local passage = not context and CardPassage(rec, spec, authored) or nil
         if passage then passage.t = at end
         local pursuit = not authored and spec and spec.chapterEvidence and spec.chapterEvidence(rec)
-        if not context or (pursuit and rec.mapID) then
+        if not context or (pursuit and rec.mapID) or (spec.readingAnchor and spec.readingAnchor(rec)) then
             Observe(at, rec.mapID, nil, rec.subZone, passage, nil, Ref("card", source.diaryRecordID), nil, pursuit)
         end
     end, true, nil, nil, checkpoint)

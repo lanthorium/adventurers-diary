@@ -3,7 +3,7 @@
 -- attributable needs it. Delayed producers keep the original fight object.
 local _, ns = ...
 local Stories, Journey = ns.CombatStories, ns.Journey
-local active, last
+local active, last, openingCasts
 local road, seen, partyRoad = {}, {}, {}
 local aftermath = setmetatable({}, { __mode = "k" })
 local DEATH_GRACE = 2
@@ -11,6 +11,9 @@ local LINGER = 12
 local RETURN_WINDOW, REACH, LEAVE = 120, 18, 35
 local POINTS = { "target", "focus", "mouseover" }
 local NO_PARTY = {}
+local OPENING_CASTS = 3
+local MAX_CASTS, MAX_CASTERS, MAX_SPELLS = 2048, 12, 64
+local VISIBLE = { visible = true }
 
 local function Clock()
     return GetTime and GetTime() or ns.Now()
@@ -60,9 +63,11 @@ end
 local function Close(fight, at, outcome)
     fight.ended, fight.closedAt, fight.result = at, Clock(), outcome
     if fight.saved then
-        fight.saved.ended, fight.saved.result = at, outcome
-        Journey.Touch()
+        Stories.Finish(fight)
+    elseif fight.spellUses then
+        Stories.Reference(fight)
     end
+    fight.spellUses, fight.castLog = nil, nil
     if active == fight then
         active, last = nil, fight
     elseif last == nil or last == fight then
@@ -70,13 +75,8 @@ local function Close(fight, at, outcome)
     end
 end
 
-ns.On("PLAYER_REGEN_DISABLED", function()
-    if active or not Live() or ns.Duelling() or ns.Feigning("player")
-        or ns.Plain(UnitIsDeadOrGhost("player")) ~= false then return end
-    active, last = New(Live(), ns.Where()), nil
-end)
-
 ns.On("PLAYER_REGEN_ENABLED", function()
+    openingCasts = nil
     local fight = Stories.Current()
     if fight then
         local alive = ns.Plain(UnitIsDeadOrGhost("player")) == false
@@ -105,7 +105,7 @@ ns.On("PLAYER_DEAD", function()
     if not ns.InBattleground() or ns.Feigning("player") then return end
     local fight, at = Stories.Current() or last, ns.Now()
     ns.After(0, function()
-        if fight and not fight.discarded and fight.saved and fight.journey == Live()
+        if fight and not fight.discarded and (fight.saved or fight.spellUses) and fight.journey == Live()
             and (fight == active or (fight == last and fight.result == "unknown" and at - fight.ended <= DEATH_GRACE)) then
             Close(fight, at, "died")
         end
@@ -192,6 +192,89 @@ local function PartyAllowed(guid)
     return not ns.AutoAdd.Declined(guid) and not (C_FriendList and C_FriendList.IsIgnoredByGuid
         and ns.Plain(C_FriendList.IsIgnoredByGuid(guid)) == true)
 end
+
+local function CastActor(unit, fight)
+    if unit == "player" then return "player" end
+    if not unit:match("^party[1-4]$") or not IsInGroup or ns.Plain(IsInGroup()) ~= true
+        or not IsInRaid or ns.Plain(IsInRaid()) ~= false or not UnitIsVisible
+        or not UnitAffectingCombat or ns.Plain(UnitAffectingCombat(unit)) ~= true then return end
+    local guid = ns.PlayerGUIDFromUnit(unit, VISIBLE)
+    if guid and not fight.forgotten[guid] and PartyAllowed(guid) then return guid end
+end
+
+local function CountCast(fight, actor, unit, cast, spell)
+    -- Keep cast GUIDs in memory only. A successful cast counts once, even
+    -- when it hits more than one enemy or the same event arrives twice.
+    local log = fight.castLog or { seen = {}, spells = {}, count = 0, actors = 0 }
+    if log.seen[cast] then return end
+    local uses = fight.spellUses or {}
+    local entry = uses[actor]
+    if log.count >= MAX_CASTS or (not entry and log.actors >= MAX_CASTERS)
+        or (entry and not entry.counts[spell] and log.spells[actor] >= MAX_SPELLS) then
+        fight.spellUsesCapped = true
+        return
+    end
+    if not entry then
+        if actor ~= "player" and not ns.Characters.FullName(actor) and not ns.Characters.ObserveUnit(unit) then return end
+        entry = { counts = {}, opening = {} }
+        uses[actor], log.spells[actor], log.actors = entry, 0, log.actors + 1
+    end
+    if not entry.counts[spell] then log.spells[actor] = log.spells[actor] + 1 end
+    entry.counts[spell] = (entry.counts[spell] or 0) + 1
+    if #entry.opening < OPENING_CASTS then entry.opening[#entry.opening + 1] = spell end
+    log.seen[cast], log.count = true, log.count + 1
+    fight.spellUses, fight.castLog = uses, log
+end
+
+local function AutoAttack(spell)
+    if not C_Spell then return false end
+    return (C_Spell.IsAutoAttackSpell and ns.Plain(C_Spell.IsAutoAttackSpell(spell)) == true)
+        or (C_Spell.IsRangedAutoAttackSpell and ns.Plain(C_Spell.IsRangedAutoAttackSpell(spell)) == true)
+end
+
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, cast, spell)
+    unit, cast, spell = ns.Plain(unit), ns.Plain(cast), ns.Plain(spell)
+    if type(unit) ~= "string" or type(cast) ~= "string" or cast == "" or #cast > 128
+        or type(spell) ~= "number" or not (spell > 0 and spell <= 2147483647 and spell % 1 == 0) then return end
+    if active then
+        local actor = CastActor(unit, active)
+        local fight = actor and Stories.Current()
+        if fight and not AutoAttack(spell) then CountCast(fight, actor, unit, cast, spell) end
+    elseif unit == "player" and UnitAffectingCombat and ns.Plain(UnitAffectingCombat("player")) == true
+        and Live() and not AutoAttack(spell) then
+        -- A cast can arrive just before the combat notification. Buffer it
+        -- only while the client already shows combat, through this frame.
+        local pending = openingCasts
+        if not pending then
+            pending = { journey = Live(), place = Place(ns.Where()), seen = {} }
+            openingCasts = pending
+            ns.After(0, function() if openingCasts == pending then openingCasts = nil end end)
+        end
+        if #pending < OPENING_CASTS and not pending.seen[cast] then
+            pending[#pending + 1], pending.seen[cast] = { cast = cast, spell = spell }, true
+        end
+    end
+end)
+
+ns.On("PLAYER_REGEN_DISABLED", function()
+    local pending = openingCasts
+    openingCasts = nil
+    local journey = Live()
+    if active or not journey or ns.Duelling() or ns.Feigning("player")
+        or ns.Plain(UnitIsDeadOrGhost("player")) ~= false then return end
+    active, last = New(journey, ns.Where()), nil
+    local where = active.where
+    if where.instanceType == "pvp" then
+        local match = ns.Matches.Current()
+        if match and match.me == ns.ownGUID then active.matchID = match.id end
+    elseif where.instanceType == "party" or where.instanceType == "raid" then
+        local inside, visit = ns.Instances.Inside()
+        if inside and visit.instanceID == where.instanceID then active.visitID = visit.id end
+    end
+    if pending and pending.journey == journey and active.place and pending.place == active.place then
+        for _, cast in ipairs(pending) do CountCast(active, "player", "player", cast.cast, cast.spell) end
+    end
+end)
 
 local function SampleParty(sample)
     local units = Party()
@@ -355,7 +438,7 @@ end)
 local function Clear()
     if active then active.discarded = true end
     if last then last.discarded = true end
-    active, last, road, seen, partyRoad = nil, nil, {}, {}, {}
+    active, last, openingCasts, road, seen, partyRoad = nil, nil, nil, {}, {}, {}
     aftermath = setmetatable({}, { __mode = "k" })
 end
 
@@ -369,6 +452,12 @@ end)
 ns.RegisterStore("combat evidence in progress", function(guid)
     if not guid then Clear(); return end
     road[guid], seen[guid], partyRoad[guid] = nil, nil, nil
-    if active then active.forgotten[guid] = true end
+    if active then
+        active.forgotten[guid] = true
+        if active.spellUses then
+            active.spellUses[guid] = nil
+            if not next(active.spellUses) then active.spellUses = nil end
+        end
+    end
     if last then last.forgotten[guid] = true end
 end)

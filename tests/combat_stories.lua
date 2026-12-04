@@ -716,3 +716,187 @@ do
     ns.UI.RefreshJourneyPage(false)
     Check(not Find("text", "I handed in several quests."), "an authored note breaks the cluster of hand-ins")
 end
+
+Section("successful casts are counted once and stay in their own fights")
+do
+    T.BlankDiary()
+    ns.db.journey = {}
+    local start = ns.DayStart(mock.now) + T.DAY + 36000
+    mock.now, mock.mapID = start, 1436
+    mock.dead, mock.ghost, mock.inCombat = false, false, false
+    mock.groupSize, mock.inRaid = 2, false
+    mock.SetUnit("party1", F.FRIEND)
+    mock.SetUnit("party4", nil)
+    mock.SetUnit("target", F.STRANGER)
+    ns.Fire("SD_DIARY_CHANGED")
+    local j = Journey.Begin(ns.ownGUID, start, 12, mock.mapID)
+    j.sittings = ns.Sittings.Lines({ { from = start, to = start + 90 } })
+    local spells, spellAPI = { [101] = "Frostbolt", [102] = "Fire Blast", [201] = "Smite" }, C_Spell
+    _G.C_Spell = {
+        GetSpellName = function(id) return spells[id] end,
+        IsAutoAttackSpell = function(id) return id == 6603 end,
+    }
+    local function Cast(unit, id, spell)
+        mock.fire("UNIT_SPELLCAST_SUCCEEDED", unit, id, spell)
+    end
+    Cast("player", "before", 102)
+    mock.now = start + 10
+    mock.inCombat = true
+    Cast("player", "first", 101)
+    Start()
+    Cast("party1", "friend", 201)
+    Cast("player", "second", 101)
+    Cast("player", "second", 101)
+    mock.fire("UNIT_SPELLCAST_INTERRUPTED", "player", "interrupted", 102)
+    Cast("player", "third", 102)
+    Cast("player", "fourth", 101)
+    Cast("party1", "friend-again", 201)
+    Cast("target", "stranger", 201)
+    Cast("party4", "missing-member", 201)
+    Cast("player", mock.secret("hidden"), 102)
+    Cast("player", "hidden-spell", mock.secret(102))
+    Cast("player", "invalid-spell", 0)
+    Cast("player", "attack", 6603)
+    mock.now = start + 20
+    End()
+    Cast("player", "after", 102)
+    mock.now = start + 30
+    Start()
+    Cast("player", "next-fight", 102)
+    mock.now = start + 40
+    End()
+    mock.now = start + 95
+
+    local fights = Stories.List(j)
+    Eq(#fights, 2, "casts alone earn a record for each completed fight")
+    local first, second = fights[1].spellUses, fights[2].spellUses
+    Eq(first.player.counts[101], 3, "unique successful Frostbolt casts")
+    Eq(first.player.counts[102], 1, "only the successful in-combat Fire Blast")
+    Check(not first.player.counts[6603], "automatic attacks do not count as skill casts")
+    Eq(table.concat(first.player.opening, ","), "101,101,102", "the first three casts preserve order and repeats")
+    Eq(first[F.FRIEND.guid].counts[201], 2, "the party member has separate counts")
+    Check(not first[F.STRANGER.guid], "a target token does not establish a companion")
+    Eq(second.player.counts[102], 1, "a new fight starts its own count")
+    Eq(second.player.opening[1], 102, "a new fight starts its own opener")
+
+    ns.UI.ShowJournal(nil, "journey")
+    ns.UI.RefreshJourneyPage(false)
+    local Diary = ns.UI.YourDiary
+    Check(Diary.OpenOutingAt(start), "find the outing with the recorded fights")
+    local page = ns.UI.JourneyPage()
+    local expand
+    local function CastDetails()
+        local blocks = {}
+        for _, row in ipairs(page.items) do
+            if row.chapterKey == "outing-details" then expand = row.action end
+            if row.text and row.text:find("Frostbolt", 1, true) then blocks[#blocks + 1] = row end
+        end
+        return blocks
+    end
+    Eq(#CastDetails(), 0, "routine casts stay out of the diary account")
+    Check(expand, "Details is available for cast evidence")
+    expand()
+    local blocks = CastDetails()
+    Eq(#blocks, 1, "the first fight has one cast block")
+    local words = Diary.PlainOutingText(blocks[1].text)
+    Check(blocks[1].expandedDetail and words:find("Frostbolt, Frostbolt and Fire Blast", 1, true),
+        "Details shows the opening sequence")
+    Check(words:find("Frostbolt ×3", 1, true) and words:find("Fire Blast ×1", 1, true)
+        and words:find("Smite ×2", 1, true), "Details shows counts and keeps the companion with their casts")
+    local popupShow = StaticPopup_Show
+    StaticPopup_Show = function(...)
+        local dialog = popupShow(...)
+        dialog.EditBox = CreateFrame("EditBox")
+        return dialog
+    end
+    assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+    StaticPopup_Show = popupShow
+    local copied = mock.popups[#mock.popups].EditBox:GetText()
+    Check(copied:find(words, 1, true), "expanded Copy includes the same encounter breakdown")
+    Diary.ClearOutingCopy()
+    mock.now = mock.now + 10
+    Start()
+    Cast("player", "kept", 102)
+    Cast("party1", "pending", 201)
+    ns.Characters.Forget(F.FRIEND.guid)
+    Check(not first[F.FRIEND.guid] and first.player, "forgetting a companion keeps the owner's casts")
+    Cast("party1", "forgotten-during-fight", 201)
+    End()
+    local last = Stories.List(j)[3].spellUses
+    Check(not last[F.FRIEND.guid] and last.player, "a forgotten cast cannot return when the fight closes")
+
+    Section("cast details from separate visits to the same dungeon")
+    local Instances = ns.Instances
+    local function Visit(spell)
+        mock.now = mock.now + 2400
+        mock.inInstance = true
+        local visit = Instances.Enter({ instanceID = mock.instanceID, name = mock.instanceName, instanceType = "party" }, mock.now)
+        Instances.Roster({ [F.PUG.guid] = true }, true, mock.now)
+        mock.now = mock.now + 5
+        Start()
+        Cast("player", "in-dungeon", spell)
+        mock.now = mock.now + 5
+        End()
+        mock.now = mock.now + 5
+        Instances.Leave(mock.now)
+        mock.inInstance = false
+        Instances.Expire(mock.now + 2000)
+        return visit
+    end
+    local visit, later = Visit(102), Visit(201)
+    ns.UI.RefreshJourneyPage(false)
+    Check(Diary.OpenOutingAt(visit.startedAt), "open the outing with the first visit")
+    Check(Diary.OpenRun(visit.id), "open the recorded run where Fire Blast was cast")
+    local function ShowRunDetails(id)
+        for _, row in ipairs(page.items) do
+            if row.chapterKey == "specialist-details:run:" .. id then row.action(); return true end
+        end
+    end
+    Check(ShowRunDetails(visit.id), "open the first run's details")
+    local function RunCasts()
+        local lines = {}
+        for _, row in ipairs(page.items) do
+            if row.readKey and row.readKey:match("^combat%-casts:") then lines[#lines + 1] = row.text end
+        end
+        Eq(#lines, 1, "exactly one fight appears within this visit")
+        return lines[1]
+    end
+    Check(RunCasts():find("Fire Blast ×1", 1, true), "details shows only the first visit's spell")
+    Check(Diary.OpenOutingAt(later.startedAt) and Diary.OpenRun(later.id), "reopen the same dungeon's later visit")
+    Check(ShowRunDetails(later.id), "open the later run's details")
+    Check(RunCasts():find("Smite ×1", 1, true), "details shows only the later visit's spell")
+
+    Section("fighting in a battleground keeps casts with the match")
+    mock.now = mock.now + 2400
+    mock.inInstance, mock.instanceType, mock.instanceID = true, "pvp", 489
+    local match = ns.Matches.Enter({ map = 489, mapName = "Warsong Gulch", faction = "Alliance", level = 12 }, mock.now)
+    mock.now = mock.now + 5
+    Start()
+    Cast("player", "in-match", 101)
+    mock.now = mock.now + 5
+    Die()
+    mock.RunTimers()
+    local matchFight = Stories.List(j)[6]
+    Eq(matchFight.matchID, match.id, "the fight remembers its match")
+    Eq(matchFight.result, "died", "a fight with casts alone still closes on death")
+    mock.now = mock.now + 5
+    ns.Matches.Close(match, "left", mock.now)
+    mock.inInstance = false
+    ns.UI.RefreshJourneyPage(false)
+    Check(Diary.OpenOutingAt(match.startedAt), "open the outing with the match")
+    Diary.OpenMatch(match.id)
+    Eq(page.mode == "match" and page.matchId, match.id, "open the match from its date")
+    local expandMatch
+    for _, row in ipairs(page.items) do
+        if row.chapterKey == "outing-details" then expandMatch = row.action end
+    end
+    Check(expandMatch, "the match has a Details action")
+    expandMatch()
+    local matchCasts = ns.UI.JourneyText.CombatCastDetails({ matchFight })[1]
+    local find
+    for _, row in ipairs(page.items) do
+        if row.readKey and row.readKey:sub(-#matchCasts.key) == matchCasts.key then find = row end
+    end
+    Check(find and find.text:find("Frostbolt ×1", 1, true), "match Details renders the cast in that match")
+    _G.C_Spell = spellAPI
+end

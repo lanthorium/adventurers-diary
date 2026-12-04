@@ -15,9 +15,9 @@ local function Name(guid)
     return name and Text.Written(name) or nil
 end
 
-local function SpellName(fact)
-    local name = fact.spellID and C_Spell and C_Spell.GetSpellName
-        and ns.Plain(C_Spell.GetSpellName(fact.spellID))
+local function SpellName(spellID)
+    local name = spellID and C_Spell and C_Spell.GetSpellName
+        and ns.Plain(C_Spell.GetSpellName(spellID))
     if type(name) == "string" and name ~= "" then return Text.Written(name) end
 end
 
@@ -42,7 +42,7 @@ local function AidWords(fact, owner)
     end
     local deed = DEEDS[fact.action]
     if not deed then return end
-    local spell = deed.spell and SpellName(fact)
+    local spell = deed.spell and SpellName(fact.spellID)
     if spell then
         return Fmt(deed.spell, actor or ns.UI.Format.You(owner, L["{You}"]), target, spell)
     end
@@ -111,7 +111,7 @@ local function JournalAid(fact, returning)
     end
     local deed = JOURNAL_DEEDS[fact.action]
     if not deed then return end
-    local spell = SpellName(fact)
+    local spell = SpellName(fact.spellID)
     local detail = spell and (actor and Fmt(L["%1$s used %2$s on %3$s."], actor, spell, target)
         or Fmt(L["I used %1$s on %2$s."], spell, target))
     return actor and Fmt(deed[2], actor, target) or Fmt(returning and deed.returned or deed[1], target), detail
@@ -583,6 +583,78 @@ local function Details(scope, _, _, summary)
 end
 
 Text.RegisterLines("combat-story", { at = 68.5, outing = false, lines = Details, episodes = Stories.Episodes })
+
+local function CastName(spellID)
+    return SpellName(spellID) or Fmt(L["Spell %d"], spellID)
+end
+
+local function CastLines(fight, stamp)
+    local actors = {}
+    for actor, uses in pairs(fight.spellUses) do
+        local title = actor == "player" and L["My casts"] or Name(actor)
+        if title then actors[#actors + 1] = { key = actor, title = title, uses = uses } end
+    end
+    if #actors == 0 then return end
+    table.sort(actors, function(a, b)
+        if a.key == "player" or b.key == "player" then return a.key == "player" end
+        if a.title ~= b.title then return a.title < b.title end
+        return a.key < b.key
+    end)
+
+    local Format = ns.UI.Format
+    local lines = { Fmt(L["%s — Casts during combat"], stamp) }
+    for _, actor in ipairs(actors) do
+        local totals, ranked, labels, opening = {}, {}, {}, {}
+        -- Ranks usually have the same displayed name. Total by ability as
+        -- it appears in the book while keeping the observed spell IDs.
+        for spell, count in pairs(actor.uses.counts) do
+            local label = CastName(spell)
+            totals[label] = (totals[label] or 0) + count
+        end
+        for label in pairs(totals) do ranked[#ranked + 1] = label end
+        table.sort(ranked, function(a, b)
+            if totals[a] ~= totals[b] then return totals[a] > totals[b] end
+            return a < b
+        end)
+        for i, label in ipairs(ranked) do labels[i] = Fmt(L["%1$s ×%2$d##cast count"], label, totals[label]) end
+        for i, spell in ipairs(actor.uses.opening) do opening[i] = CastName(spell) end
+        local title = actor.key == "player" and actor.title or Fmt(L["%s’s casts"], actor.title)
+        lines[#lines + 1] = Fmt(L["%1$s — %2$s##cast list"], title, Format.List(labels))
+        lines[#lines + 1] = Fmt(L["First observed casts — %s"], Format.List(opening))
+    end
+    if fight.spellUsesCapped then lines[#lines + 1] = L["The cast list reached its limit."] end
+    return table.concat(lines, "\n")
+end
+
+function Text.CombatCastDetails(fights, now)
+    local blocks = {}
+    for order, fight in ipairs(fights or {}) do
+        if fight.spellUses then
+            local stamp = date("%H:%M:%S", fight.t)
+            if now then stamp = Fmt(L["%1$s, %2$s"], Text.Day(fight.t, now), stamp) end
+            local words = CastLines(fight, stamp)
+            if words then
+                local claim = Text.Narrative.Claim("combat.spell-casts", "observed-cast-summary", fight.t, words, {
+                    { record = fight, fields = { "t", "spellUses", "spellUsesCapped" } },
+                })
+                blocks[#blocks + 1] = { text = words, at = fight.t, order = order,
+                    key = "combat-casts:" .. (fight.diaryRecordID or order), claims = { claim } }
+            end
+        end
+    end
+    table.sort(blocks, Text.Narrative.Earlier)
+    return blocks
+end
+
+function Text.InstanceCastFights(kind, record, now)
+    local field = kind == "run" and "visitID" or "matchID"
+    local fights = Stories.Range(ns.Journey.For(record.me), record.startedAt, (record.endedAt or now) + 1)
+    local matched = {}
+    for _, fight in ipairs(fights) do
+        if fight.spellUses and fight[field] == record.id then matched[#matched + 1] = fight end
+    end
+    return matched
+end
 
 local function SharedAid(row, guid, owner, add)
     local c = row and row.me == owner and row.context

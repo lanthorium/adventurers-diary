@@ -634,7 +634,8 @@ local function SpecialistDetails(page, add, kind, record, chapter)
         if death[field] == record.id then deaths[#deaths + 1] = death end
     end
     local observations = kind == "run" and ns.Illustrations.Dungeon(record, page.now) or {}
-    if #deaths == 0 and #observations == 0 then return end
+    local castFights = Text.InstanceCastFights(kind, record, page.now)
+    if #deaths == 0 and #observations == 0 and #castFights == 0 then return end
     local key = "specialist-details:" .. ref
     local expanded = page.outingDetails == key
     local label = expanded and L["Hide details"] or L["Show details"]
@@ -642,6 +643,15 @@ local function SpecialistDetails(page, add, kind, record, chapter)
         action = function() YourDiary.ToggleOutingDetails(key) end })
     if expanded then
         local bind = YourDiary.BookText.DetailEvidence(owner, {})
+        local rows = {}
+        local function Detail(at, row, death)
+            rows[#rows + 1] = { at = at, order = #rows + 1, row = row, death = death }
+        end
+        for _, cast in ipairs(Text.CombatCastDetails(castFights, page.now)) do
+            Detail(cast.at, { text = cast.text, font = FONT.body, height = Measure(FONT.body, cast.text) + ENTRY.para,
+                readKey = cast.key, readBlock = cast.key, expandedDetail = true,
+                detailEvidence = bind(cast.text, cast.claims) })
+        end
         for i, observation in ipairs(observations) do
             local line = Text.RunStudyLine(observation)
             local words = Fmt(L["%1$s, %2$s — %3$s##run note"], Text.Day(observation.at, page.now),
@@ -658,16 +668,23 @@ local function SpecialistDetails(page, add, kind, record, chapter)
                 claim = { record = record, fields = { "startedAt", "endedAt" } }
             end
             local evidence = Text.Narrative.Claim("instance.study", observation.kind, observation.at, words, { claim })
-            add({ text = words, font = FONT.body, height = Measure(FONT.body, words) + ENTRY.para,
+            Detail(observation.at, { text = words, font = FONT.body, height = Measure(FONT.body, words) + ENTRY.para,
                 readKey = "run-observation:" .. observation.at .. ":" .. i, expandedDetail = true,
                 detailEvidence = bind(words, { evidence }) })
         end
         for _, death in ipairs(deaths) do
             local words, claims = DeathWords(death)
-            add({ text = words, font = FONT.body, height = Measure(FONT.body, words) + ENTRY.para,
+            Detail(death.t, { text = words, font = FONT.body, height = Measure(FONT.body, words) + ENTRY.para,
                 readKey = "encounter-detail:death:" .. death.id, expandedDetail = true,
-                detailEvidence = bind(words, claims) })
-            EncounterNote(add, owner, { ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true }, FONT.secondary)
+                detailEvidence = bind(words, claims) }, death)
+        end
+        table.sort(rows, Text.Narrative.Earlier)
+        for _, item in ipairs(rows) do
+            add(item.row)
+            local death = item.death
+            if death then
+                EncounterNote(add, owner, { ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true }, FONT.secondary)
+            end
         end
     end
 end
@@ -1235,6 +1252,11 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             return a.encounter.ref < b.encounter.ref
         end)
         hasDetails = hasDetails or #story.details > 0 or #sources > 0 or #moments > 0 or #detailActions > 0
+        if not hasDetails then
+            for _, fight in ipairs(phase.combatEncounters or {}) do
+                if fight.spellUses then hasDetails = true; break end
+            end
+        end
         if expanded then
             routine[#routine + 1] = function()
                 -- Each note stays with its own detail. Summaries spanning
@@ -1245,6 +1267,9 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 end
                 for _, detail in ipairs(studyDetails) do Detail(detail) end
                 Write(Detail, story.details, story.detailKeys, true, story.detailClaims, story.detailTimes, story.detailOrigins)
+                for _, cast in ipairs(Text.CombatCastDetails(phase.combatEncounters)) do
+                    Write(Detail, { cast.text }, { cast.key }, true, { cast.claims })
+                end
                 Write(Detail, sources, sourceKeys, true, sourceClaims)
                 for _, link in ipairs(detailActions) do
                     Detail({ text = link.text, font = FONT.secondary,
