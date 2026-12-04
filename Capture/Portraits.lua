@@ -5,6 +5,7 @@ local Portraits = {}
 ns.PersonPortraits = Portraits
 
 local SIZE, CAPACITY = 64, 128
+local LIVE_ATTEMPTS = 2
 local ARCHIVE = "Interface\\AddOns\\" .. addonName .. "\\Portraits\\"
 local VISIBLE = { visible = true }
 local DIRECT = { "target", "focus", "mouseover" }
@@ -14,33 +15,48 @@ local liveExport = build == "71139"
 local portraits, order, nextSlot = {}, {}, 1
 local bindings = setmetatable({}, { __mode = "k" })
 local live = setmetatable({}, { __mode = "k" })
-local liveSaved = setmetatable({}, { __mode = "k" })
 local camera, source
 local archiveProbe, exporting
 local available = {}
 
-local function ArchiveKey(entry)
-    local key = entry and entry.portraitKey
+local function ArchiveKey(key)
     if type(key) == "string" and #key == 16 and key:match("^[0-9a-f]+$") then return key end
 end
 
-local function DrawArchive(texture, key)
+local function ExportKeys(entry)
+    if type(entry.portraitExportKeys) == "table" then return entry.portraitExportKeys end
+end
+
+local function DrawArchive(texture, key, verify)
     texture:SetTexture(nil)
     texture:SetTexCoord(0, 1, 0, 1)
     if texture.SetBlockingLoadsRequested then texture:SetBlockingLoadsRequested(true) end
     local accepted = texture:SetTexture(ARCHIVE .. key .. ".tga")
     if texture.SetBlockingLoadsRequested then texture:SetBlockingLoadsRequested(false) end
-    local loaded = accepted ~= false and (not texture.IsObjectLoaded or ns.Plain(texture:IsObjectLoaded()) == true)
+    local loaded = accepted ~= false and (texture.IsObjectLoaded and ns.Plain(texture:IsObjectLoaded()) == true
+        or not texture.IsObjectLoaded and not verify)
     available[key] = loaded or nil
     return loaded
 end
 
+local function ShowArchive(texture, entry)
+    if not entry then return false end
+    local key = ArchiveKey(entry.portraitKey)
+    if key and DrawArchive(texture, key) then return true end
+    for _, candidate in ipairs(ExportKeys(entry) or {}) do
+        if ArchiveKey(candidate) and DrawArchive(texture, candidate, true) then
+            if not ns.dbReadOnly then entry.portraitKey, entry.portraitExportKeys = candidate, nil end
+            return true
+        end
+    end
+    return false
+end
+
 local function HasArchive(entry)
-    local key = ArchiveKey(entry)
-    if not key then return false end
-    if available[key] then return true end
+    if not entry or not (entry.portraitKey or entry.portraitExportKeys) then return false end
+    if available[ArchiveKey(entry.portraitKey)] then return true end
     archiveProbe = archiveProbe or CreateFrame("Frame"):CreateTexture()
-    return DrawArchive(archiveProbe, key)
+    return ShowArchive(archiveProbe, entry)
 end
 
 local function MakeCamera()
@@ -80,8 +96,7 @@ local function Draw(texture, unit)
 end
 
 local function Show(texture, id, unit)
-    local key = ArchiveKey(ns.Diary.Get(bindings[texture]))
-    local shown = key and DrawArchive(texture, key)
+    local shown = ShowArchive(texture, ns.Diary.Get(bindings[texture]))
     if not shown and id then
         texture:SetTexCoord(0, 1, 0, 1)
         local ok, applied = pcall(camera.ApplySnapshot, camera, texture, id)
@@ -161,11 +176,12 @@ local function VisibleCompanions()
     local function Add(unit)
         local guid = ns.PlayerGUIDFromUnit(unit, VISIBLE)
         local entry = guid and not seen[guid] and ns.Diary.Get(guid)
-        if not entry or liveSaved[entry] or not ModelReady(unit) or HasArchive(entry) then return end
+        if not entry or not ModelReady(unit) or HasArchive(entry) then return end
         seen[guid] = true
         -- Each live attempt needs a new key. An interrupted screenshot
         -- can remain on disk, even though its image was never linked.
-        ready[#ready + 1] = { entry = entry, unit = unit }
+        local keys = ExportKeys(entry)
+        ready[#ready + 1] = { entry = entry, unit = unit, replaceKey = keys and keys[LIVE_ATTEMPTS] }
     end
     ns.Units.Each(ns.Units.Group(), Add)
     ns.Units.Each(ns.Units.Plates, Add)
@@ -174,15 +190,15 @@ local function VisibleCompanions()
     return ready
 end
 
--- Take a stable list before the exporter displays anything. Keep pending
--- snapshot keys so the importer can reuse an earlier screenshot.
+-- Take a stable list before the exporter displays anything.
 function Portraits.Exportable()
     if liveExport then return VisibleCompanions(), true end
     local ready = {}
     for _, entry in ipairs(ns.Diary.List()) do
         local id = Snapshot(entry.guid)
         if id and not HasArchive(entry) then
-            ready[#ready + 1] = { entry = entry, id = id, key = ArchiveKey(entry) }
+            local keys = ExportKeys(entry)
+            ready[#ready + 1] = { entry = entry, id = id, key = keys and ArchiveKey(keys[1]) }
         end
     end
     return ready
@@ -192,13 +208,19 @@ function Portraits.SetExporting(on) exporting = on end
 
 function Portraits.ExportValid(item)
     local entry = item.entry
-    return ns.Diary.Get(entry.guid) == entry and (not item.unit or Ready(item.unit, entry.guid))
+    return not ns.dbReadOnly and ns.Diary.Get(entry.guid) == entry and (not item.unit or Ready(item.unit, entry.guid))
 end
 
-function Portraits.ExportSaved(item)
+function Portraits.RegisterExport(item)
     local entry = item.entry
-    entry.portraitKey = item.key
-    if item.unit then liveSaved[entry] = true end
+    local keys = ExportKeys(entry) or {}
+    for _, key in ipairs(keys) do if key == item.key then return end end
+    if #keys < LIVE_ATTEMPTS then
+        keys[#keys + 1] = item.key
+    elseif item.replaceKey == keys[LIVE_ATTEMPTS] then
+        keys[LIVE_ATTEMPTS] = item.key
+    end
+    entry.portraitExportKeys = keys
 end
 
 function Portraits.ExportImage(texture, item)

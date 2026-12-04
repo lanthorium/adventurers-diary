@@ -118,7 +118,7 @@ function YourDiary.MarkMoment(photo)
         -- deliberate mark, captured before this call, belongs to the outing.
         local status = ns.PersonPortraits.RequestDiaryPhoto()
         if status == "busy" then
-            ns.Print(L["moment marked in Your Diary. A portrait screenshot is still pending."])
+            ns.Print(L["moment marked in Your Diary. Close the portrait sheet to take a diary screenshot."])
         elseif status == "requested" then
             ns.Print(L["moment marked in Your Diary. Screenshot requested. Check your Screenshots folder."])
         else

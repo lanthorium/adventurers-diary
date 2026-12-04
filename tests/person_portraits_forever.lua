@@ -67,9 +67,15 @@ Eq(header.icon:IsShown(), true, "stock art returns when the unit leaves")
 local key = "0123456789abcdef"
 local imported = "Interface\\AddOns\\AdventurersDiary\\Portraits\\" .. key .. ".tga"
 mock.loadedTextures[imported] = true
-ns.Diary.Get(friend.guid).portraitKey = key
+local legacy = ns.Diary.Get(friend.guid)
+legacy.portraitKey = key
+legacy.portraitExportKeys = { "fedcba9876543210" }
+local loaded = header.face.IsObjectLoaded
+header.face.IsObjectLoaded = false
 ns.PersonPortraits.Bind(header.face, friend.guid)
 Eq(header.face:GetTexture(), imported, "an archived headshot still works when the unit is gone")
+Eq(legacy.portraitExportKeys[1], "fedcba9876543210", "the legacy display fallback preserves pending references")
+header.face.IsObjectLoaded = loaded
 
 local screenshots = 0
 local photographed, photoCount = {}, 0
@@ -88,7 +94,7 @@ SlashCmdList.ADVENTURERSDIARY("portraits")
 mock.RunTimers()
 Eq(screenshots, 0, "export takes no screenshot without captured portraits")
 
-T.Section("the export photographs visible companions and saves a key after success")
+T.Section("the sheet photographs visible companions and awaits explicit advance")
 UIParent:SetSize(1280, 720)
 local companion = T.F.Like(T.F.GARRICK, { face = "companion's face" })
 local stranger = T.F.Like(T.F.STRANGER, { face = "stranger's face" })
@@ -101,27 +107,35 @@ ns.Diary.Add(companion.guid, { unit = "target", quiet = true })
 local entry = ns.Diary.Get(companion.guid)
 
 SlashCmdList.ADVENTURERSDIARY("portraits")
+local sheet = AdventurersDiaryPortraitExport
+sheet.capture:Click()
 mock.RunTimers()
-Eq(screenshots, 1, "one screenshot is taken for the visible companion")
+Eq(screenshots, 1, "one screenshot is requested for the visible companion")
 Eq(photoCount, 1, "multiple tokens for the same companion produce one headshot")
 Eq(photographed[companion.face], true, "the sheet draws the companion's actual live face")
 Eq(photographed[friend.face], nil, "the sheet skips an existing imported headshot")
 Eq(photographed[stranger.face], nil, "the sheet skips someone outside the diary")
-Eq(entry.portraitKey, nil, "the screenshot must succeed before the diary links a headshot")
 mock.fire("SCREENSHOT_FAILED")
-Eq(entry.portraitKey, nil, "a failed screenshot leaves the portrait available for retry")
+Eq(sheet:IsShown(), true, "an anonymous failure leaves the sheet available")
+sheet.advance:Click()
+Eq(entry.portraitKey, nil, "advance associates a candidate without confirming the image")
+local first = entry.portraitExportKeys[1]
+T.Check(type(first) == "string" and #first == 16, "a completed sheet has a content key")
 
-T.Section("a recycled unit token cannot attach a different face")
+T.Section("a recycled token or combat or zone interruption leaves earlier candidates available")
 mock.SetUnit("nameplate1", nil)
 SlashCmdList.ADVENTURERSDIARY("portraits")
+sheet.capture:Click()
 mock.SetUnit("target", stranger)
 mock.fire("PLAYER_TARGET_CHANGED")
 mock.SetUnit("target", companion)
 mock.fire("PLAYER_TARGET_CHANGED")
 mock.RunTimers()
-Eq(screenshots, 1, "the sheet is discarded when a token changes before the screenshot")
+Eq(screenshots, 1, "a token change cancels a screenshot queued for rendering")
+Eq(sheet:IsShown(), false, "the invalid sheet closes")
 
 SlashCmdList.ADVENTURERSDIARY("portraits")
+sheet.capture:Click()
 mock.RunTimers()
 Eq(screenshots, 2, "the companion can be photographed again")
 mock.SetUnit("target", stranger)
@@ -129,33 +143,65 @@ mock.fire("PLAYER_TARGET_CHANGED")
 mock.SetUnit("target", companion)
 mock.fire("PLAYER_TARGET_CHANGED")
 mock.fire("SCREENSHOT_SUCCEEDED")
-Eq(entry.portraitKey, nil, "a token change during the screenshot cannot link a headshot")
+sheet.advance:Click()
+Eq(#entry.portraitExportKeys, 1, "a token change after a request cannot register the invalid sheet")
 
-T.Section("an expired screenshot cannot complete a later export")
-SlashCmdList.ADVENTURERSDIARY("portraits")
-mock.RunTimers()
-Eq(screenshots, 3, "a screenshot is waiting for its result")
-mock.RunTimers()
-SlashCmdList.ADVENTURERSDIARY("portraits")
-mock.RunTimers()
-Eq(screenshots, 3, "another export waits while the old screenshot is finishing")
-mock.fire("SCREENSHOT_SUCCEEDED")
-Eq(entry.portraitKey, nil, "the expired screenshot result is ignored")
+for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_LEAVING_WORLD", "ZONE_CHANGED_NEW_AREA", "DISPLAY_SIZE_CHANGED" }) do
+    SlashCmdList.ADVENTURERSDIARY("portraits")
+    sheet.capture:Click()
+    mock.fire(event)
+    mock.RunTimers()
+    Eq(sheet:IsShown(), false, "the interruption closes the sheet")
+    Eq(screenshots, 2, "the closed sheet's queued action cannot take a screenshot")
+    Eq(entry.portraitExportKeys[1], first, "interruption preserves the earlier candidate")
+end
 
+T.Section("an imported file confirms only its own candidate across retries")
 SlashCmdList.ADVENTURERSDIARY("portraits")
+sheet.capture:Click()
 mock.RunTimers()
-mock.fire("SCREENSHOT_SUCCEEDED")
-T.Check(type(entry.portraitKey) == "string" and #entry.portraitKey == 16, "a successful retry links the headshot")
-local saved = entry.portraitKey
+sheet.advance:Click()
+Eq(screenshots, 3, "a retry works with no event from the previous request")
+Eq(#entry.portraitExportKeys, 2, "a second valid attempt does not replace the first")
+Eq(entry.portraitKey, nil, "neither candidate is confirmed without an imported file")
+local second = entry.portraitExportKeys[2]
 SlashCmdList.ADVENTURERSDIARY("portraits")
+Eq(sheet:IsShown(), false, "another live attempt requires permission to replace a candidate")
+local confirm = mock.popups[#mock.popups]
+Eq(confirm.which, "ADVENTURERS_DIARY_CONFIRM", "the player can keep both references")
+mock.AnswerPopup("cancel")
+Eq(entry.portraitExportKeys[2], second, "cancel keeps the newer candidate")
+SlashCmdList.ADVENTURERSDIARY("portraits")
+T.Check(mock.AnswerPopup("accept"), "the player can explicitly retry")
+sheet.capture:Click()
 mock.RunTimers()
-Eq(screenshots, 4, "a later export leaves successfully photographed companions alone until import")
-Eq(entry.portraitKey, saved, "the companion keeps their first successfully linked headshot")
+sheet.advance:Click()
+Eq(#entry.portraitExportKeys, 2, "repeated live retries keep the lookup bounded")
+Eq(entry.portraitExportKeys[1], first, "replacement preserves the earlier recoverable attempt")
+T.Check(entry.portraitExportKeys[2] ~= second, "only the agreed candidate is replaced")
+
+mock.fire("PLAYER_LOGOUT")
+ns.InitDB()
+entry = ns.Diary.Get(companion.guid)
+Eq(entry.portraitExportKeys[1], first, "the candidate survives reopening SavedVariables for import")
 mock.SetUnit("target", nil)
 ns.UI.ShowJournal(companion.guid, "people")
 header = ns.UI.Journal.journal.profile.header
-local exported = "Interface\\AddOns\\" .. ns.addonName .. "\\Portraits\\" .. entry.portraitKey .. ".tga"
+local exported = "Interface\\AddOns\\" .. ns.addonName .. "\\Portraits\\" .. first .. ".tga"
 mock.loadedTextures[exported] = true
+local isLoaded = header.face.IsObjectLoaded
+header.face.IsObjectLoaded = false
 ns.PersonPortraits.Bind(header.face, companion.guid)
-Eq(header.face:GetTexture(), exported, "the imported headshot can be shown after the companion leaves")
+Eq(entry.portraitKey, nil, "SetTexture accepting the path is insufficient to confirm a candidate")
+header.face.IsObjectLoaded = isLoaded
+ns.dbReadOnly = true
+ns.PersonPortraits.Bind(header.face, companion.guid)
+Eq(header.face:GetTexture(), exported, "read-only diaries can still display an imported candidate")
+Eq(entry.portraitKey, nil, "read-only archive lookup leaves the confirmed key untouched")
+Eq(entry.portraitExportKeys[1], first, "read-only archive lookup preserves the candidate")
+ns.dbReadOnly = nil
+ns.PersonPortraits.Bind(header.face, companion.guid)
+Eq(header.face:GetTexture(), exported, "the earlier imported headshot is shown after the companion leaves")
+Eq(entry.portraitKey, first, "the loaded import confirms the earlier candidate")
+Eq(entry.portraitExportKeys, nil, "the now-confirmed archive retires unresolved candidates")
 Eq(forbidden, nil, "display and export never call the blocked off-screen methods")

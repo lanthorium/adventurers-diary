@@ -1,19 +1,23 @@
 -- /sd portraits makes local contact sheets. The marker under each photo
 -- identifies its file without putting names or GUIDs in the screenshot.
 local _, ns = ...
-local L, Portraits = ns.L, ns.PersonPortraits
+local L, Fmt, Portraits, Pad = ns.L, ns.Fmt, ns.PersonPortraits, ns.UI.Pad
 local COLS, ROWS = 8, 4
 local MARKER_COLS, MAGIC = 12, "ad71"
-local SCREENSHOT_WAIT = 8
-local frame, tiles, active, pending
-local diaryPhotoUntil = 0
+local frame, tiles, active
+local NextSheet, TakeScreenshot, Advance
+local lastRequest
+
+local function RequestScreenshot()
+    local ok, result = pcall(Screenshot)
+    if not ok or result == false then return false end
+    lastRequest = GetTime()
+    return true
+end
 
 function Portraits.RequestDiaryPhoto()
-    if active or pending then return "busy" end
-    local ok, result = pcall(Screenshot)
-    if not ok or result == false then return "unavailable" end
-    diaryPhotoUntil = GetTime() + SCREENSHOT_WAIT
-    return "requested"
+    if active then return "busy" end
+    return RequestScreenshot() and "requested" or "unavailable"
 end
 
 local function Key()
@@ -44,10 +48,6 @@ local function Interrupted()
     return L["portrait export stopped. Use /sd portraits to try again."]
 end
 
-local function ScreenshotPending()
-    return L["the previous screenshot is still pending. If it does not finish, use /reload before trying again."]
-end
-
 local function SheetReady(sheet, removed)
     for _, item in ipairs(sheet) do
         if (removed and item.unit == removed) or not Portraits.ExportValid(item) then return false end
@@ -63,6 +63,24 @@ local function MakeFrame()
     local background = frame:CreateTexture(nil, "BACKGROUND")
     background:SetAllPoints(frame)
     background:SetColorTexture(0.08, 0.07, 0.06, 1)
+    local footer = CreateFrame("Frame", nil, frame)
+    frame.footer = footer
+    footer.hint = footer:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    footer.hint:SetJustifyH("CENTER")
+    footer.hint:SetWordWrap(true)
+    footer.hint:Show()
+    footer:Show()
+    local function Button(action)
+        local button = CreateFrame("Button", nil, footer, "UIPanelButtonTemplate")
+        button:SetScript("OnClick", action)
+        button:Show()
+        return button
+    end
+    frame.capture = Button(function() TakeScreenshot() end)
+    frame.capture:SetText(L["Take screenshot"])
+    frame.advance = Button(function() Advance() end)
+    frame.close = Button(function() Stop() end)
+    frame.close:SetText(L["Close"])
     frame:Hide()
     frame:SetScript("OnHide", function()
         if active then
@@ -70,6 +88,7 @@ local function MakeFrame()
             Portraits.SetExporting(false)
             ns.Print(Interrupted())
         end
+        Pad.Refresh()
     end)
     UISpecialFrames[#UISpecialFrames + 1] = "AdventurersDiaryPortraitExport"
     tiles = {}
@@ -103,10 +122,17 @@ local function Tile(index, item, w, h)
     return true
 end
 
-local function NextSheet(run)
+local function SheetControls(run, message)
+    frame.footer.hint:SetText(message)
+    frame.advance:SetText(run.next <= #run.items and L["Next sheet"] or L["Done"])
+    if run.requested and not run.requesting then frame.advance:Enable() else frame.advance:Disable() end
+    Pad.Refresh()
+end
+
+NextSheet = function(run)
     if active ~= run then return end
     if run.next > #run.items then
-        Stop(run.saved > 0 and L["portrait screenshots saved. Import them before starting WoW again."]
+        Stop(run.prepared and L["check your Screenshots folder. Run Import-Portraits.ps1 after exiting WoW."]
             or run.emptyText)
         return
     end
@@ -121,7 +147,9 @@ local function NextSheet(run)
         Stop(Interrupted())
         return
     end
-    while run.next <= #run.items and #sheet < COLS * ROWS do
+    -- Keep the controls outside the image crops in the importer's grid.
+    local portraitRows = h >= 84 and ROWS - 1 or ROWS - 2
+    while run.next <= #run.items and #sheet < COLS * portraitRows do
         local item = run.items[run.next]
         run.next = run.next + 1
         if Tile(#sheet + 1, item, w, h) then sheet[#sheet + 1] = item end
@@ -133,78 +161,108 @@ local function NextSheet(run)
 
     if GameTooltip then GameTooltip:Hide() end
     run.sheet = sheet
+    run.requested = nil
+    local footer = frame.footer
+    local footerHeight = h * (ROWS - portraitRows)
+    footer:ClearAllPoints()
+    footer:SetPoint("BOTTOMLEFT")
+    footer:SetPoint("BOTTOMRIGHT")
+    footer:SetHeight(footerHeight)
+    local buttonWidth = math.min(200, (w * COLS - 48) / 3)
+    local buttonY = math.max(8, (footerHeight - 66) / 2)
+    for i, button in ipairs({ frame.capture, frame.advance, frame.close }) do
+        button:ClearAllPoints()
+        button:SetPoint("BOTTOM", footer, "BOTTOM", (i - 2) * (buttonWidth + 12), buttonY)
+        button:SetSize(buttonWidth, 32)
+    end
+    footer.hint:ClearAllPoints()
+    footer.hint:SetPoint("BOTTOMLEFT", footer, "BOTTOMLEFT", 12, buttonY + 40)
+    footer.hint:SetPoint("BOTTOMRIGHT", footer, "BOTTOMRIGHT", -12, buttonY + 40)
+    SheetControls(run, L["Take a screenshot of this sheet before continuing."])
     frame:Show()
-    -- Screenshot filenames have second-level timestamps. Give each sheet
-    -- a separate second even on clients that do not suffix duplicate names.
-    ns.After(run.saved > 0 and 1.2 or 0.2, function()
-        if active ~= run then return end
+end
+
+TakeScreenshot = function()
+    local run = active
+    if not run or run.requesting then return end
+    local sheet = run.sheet
+    run.requesting = true
+    frame.advance:Disable()
+    -- Let the sheet render. Space requests to protect second-resolution
+    -- filenames. Neither the delay nor any result event confirms a file.
+    local delay = lastRequest and math.max(0, lastRequest + 1.2 - GetTime()) or 0
+    ns.After(delay, function()
+        if active ~= run or run.sheet ~= sheet then return end
         if not SheetReady(sheet) then
             Stop(Interrupted())
             return
         end
-        pending = run
-        if not pcall(Screenshot) then
-            pending = nil
-            Stop(Interrupted())
+        local requested = RequestScreenshot()
+        if active ~= run then return end
+        run.requesting = nil
+        if not requested then
+            SheetControls(run, L["Couldn’t request a screenshot. Try again."])
             return
         end
-        ns.After(SCREENSHOT_WAIT, function()
-            -- The events have no request ID. Keep waiting for this result
-            -- even after the sheet closes, so it cannot complete a retry.
-            if pending == run and run.sheet == sheet and active == run then Stop(ScreenshotPending()) end
-        end)
+        run.requested = true
+        SheetControls(run, Fmt(L["Screenshot requested. Check your Screenshots folder, then choose %s to keep this sheet for import."],
+            frame.advance:GetText()))
     end)
 end
 
-ns.On("SCREENSHOT_SUCCEEDED", function()
-    local run = pending
-    pending = nil
-    if not run or active ~= run then return end
-    if run.invalid or not SheetReady(run.sheet) then
+Advance = function()
+    local run = active
+    if not run or not run.requested or run.requesting then return end
+    if not SheetReady(run.sheet) then
         Stop(Interrupted())
         return
     end
-    for _, item in ipairs(run.sheet) do Portraits.ExportSaved(item) end
-    run.saved = run.saved + #run.sheet
-    run.sheet = nil
+    -- Only queue the displayed keys for lookup. The archive is confirmed
+    -- when the imported texture itself loads.
+    for _, item in ipairs(run.sheet) do Portraits.RegisterExport(item) end
+    run.prepared = true
     NextSheet(run)
-end)
-ns.On("SCREENSHOT_FAILED", function()
-    local run = pending
-    pending = nil
-    if run and active == run then Stop(Interrupted()) end
-end)
-ns.On("PLAYER_REGEN_DISABLED", function() if active then Stop(Interrupted()) end end)
-ns.On("PLAYER_LEAVING_WORLD", function() if active then Stop(Interrupted()) end end)
+end
+
+Pad.RegisterScope("portraitExport", {
+    layer = 44, host = function() return frame end,
+    active = function() return active and Pad.Owns(frame) end,
+    build = function(f)
+        f:Group("controls", { mode = "spatial" })
+        f:Add("controls", { key = "capture", frame = frame.capture, plain = true })
+        f:Add("controls", { key = "advance", frame = frame.advance, plain = true,
+            available = function() return active and active.requested and not active.requesting end })
+        f:Add("controls", { key = "close", frame = frame.close, plain = true })
+    end,
+    back = function() Stop(); return true end,
+})
+
+for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_LEAVING_WORLD", "ZONE_CHANGED_NEW_AREA", "DISPLAY_SIZE_CHANGED" }) do
+    ns.On(event, function() if active then Stop(Interrupted()) end end)
+end
 
 local function UnitChanged(event, unit)
     local run = active
     if not (run and run.sheet and run.live) then return end
     local removed = event == "NAME_PLATE_UNIT_REMOVED" and ns.Plain(unit)
-    if SheetReady(run.sheet, removed) then return end
-    if pending == run then
-        run.invalid = true
-    else
-        Stop(Interrupted())
-    end
+    if not SheetReady(run.sheet, removed) then Stop(Interrupted()) end
 end
 
 for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "GROUP_ROSTER_UPDATE", "NAME_PLATE_UNIT_REMOVED" }) do
     ns.On(event, UnitChanged)
 end
 
+local function BeginExport(items, live, emptyText)
+    if active or ns.dbReadOnly or (InCombatLockdown and InCombatLockdown()) then return end
+    for _, item in ipairs(items) do item.key = item.key or Key() end
+    active = { items = items, next = 1, live = live, emptyText = emptyText }
+    Portraits.SetExporting(true)
+    NextSheet(active)
+    if active then Pad.Opened(frame) end
+end
+
 function Portraits.Export()
     if active or ns.dbReadOnly then return end
-    if pending then
-        ns.Print(ScreenshotPending())
-        return
-    end
-    -- Results have no source. Leave room for diary photos to finish without
-    -- treating any event or the end of this wait as proof that they did.
-    if GetTime() < diaryPhotoUntil then
-        ns.Print(L["wait a few seconds after requesting a diary screenshot, then try /sd portraits again."])
-        return
-    end
     if type(Screenshot) ~= "function" then
         ns.Print(L["screenshot unavailable."])
         return
@@ -224,8 +282,13 @@ function Portraits.Export()
         ns.Print(emptyText)
         return
     end
-    for _, item in ipairs(items) do item.key = item.key or Key() end
-    active = { items = items, next = 1, saved = 0, live = live, emptyText = emptyText }
-    Portraits.SetExporting(true)
-    NextSheet(active)
+    for _, item in ipairs(items) do
+        if item.replaceKey then
+            ns.UI.Dialog.Confirm(
+                L["Import your existing screenshots first to keep both attempts. Continuing will replace the newer unimported attempt for portraits you have tried twice."],
+                function() BeginExport(items, live, emptyText) end, L["Continue"])
+            return
+        end
+    end
+    BeginExport(items, live, emptyText)
 end

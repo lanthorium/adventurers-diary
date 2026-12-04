@@ -52,14 +52,16 @@ If someone's portrait isn't ready, target them nearby and try again. On builds
 that support storing headshots during play, the diary keeps up to 128 recent
 headshots until you log out.
 
-1. Before leaving WoW, type `/sd portraits`. This takes local screenshots of
-   the headshots ready to save. Leave the game open until the diary confirms
-   that the screenshots were saved.
+1. Before leaving WoW, type `/sd portraits` to open the ready headshots.
+   Choose **Take screenshot** and check the new image in your **Screenshots**
+   folder. You can try again on the same sheet. Choose **Next sheet** or
+   **Done** to make its portraits available for import.
 2. Exit WoW. Run the importer from your installed addon's `Tools` folder in
    PowerShell with `pwsh -NoProfile -File .\Import-Portraits.ps1`.
    From a development checkout, pass `-GameRoot` with the WoW Forever folder
    that contains `Interface` and `Screenshots`.
-3. Start WoW again. The saved headshot shows even when the person is away.
+3. Start WoW again. A headshot appears after its matching imported file
+   loads, even when the person is away.
 
 The importer reads JPG and PNG screenshots on your computer. It keeps your
 original screenshots and writes only the cropped portraits to `AdventurersDiary/Portraits`.

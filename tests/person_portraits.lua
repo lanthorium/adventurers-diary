@@ -89,34 +89,56 @@ header = Open(stranger)
 Eq(header.face:GetTexture(), "another face", "a nearby encounter works even when only their nameplate is available")
 Eq(header.face:IsShown(), true, "the face stays available when reading about the encounter later")
 
-T.Section("saved companions can keep their portrait beyond the session")
+T.Section("anonymous results cannot claim or cancel a sheet, even long after a diary photo")
 UIParent:SetSize(1280, 720)
 local screenshots = 0
-function Screenshot() screenshots = screenshots + 1 end
+local function Capture() screenshots = screenshots + 1 end
+Screenshot = Capture
 local entry = ns.Diary.Get(stranger.guid)
+AdventurersDiary_MarkPhoto()
+mock.monotonic = GetTime() + 60
 SlashCmdList.ADVENTURERSDIARY("portraits")
+local sheet = AdventurersDiaryPortraitExport
+Check(sheet:IsShown(), "the command opens the portrait sheet")
+sheet.advance:Click()
+Check(sheet:IsShown(), "advance before a request does nothing")
+sheet.capture:Click()
 mock.RunTimers()
-Eq(screenshots, 1, "the command captures a contact sheet of the ready portraits")
+Eq(screenshots, 2, "the diary shortcut and sheet each request one screenshot")
 SlashCmdList.ADVENTURERSDIARY("mark photo")
-Eq(screenshots, 1, "marking a photo during a portrait export does not capture the sheet again")
+Eq(screenshots, 2, "marking a photo with a sheet open does not photograph the sheet again")
 Check(ns.JournalMemories.EncounterNotes(ns.ownGUID, mock.now, mock.now + 1)[1].photoMark,
-    "the deliberate mark is available while the portrait is pending")
-Eq(entry.portraitKey, nil, "the entry has no archive reference until the screenshot succeeds")
-mock.fire("SCREENSHOT_FAILED")
-Eq(entry.portraitKey, nil, "a failed screenshot does not assign an archive reference")
-SlashCmdList.ADVENTURERSDIARY("portraits")
+    "the deliberate mark is available while the sheet is open")
+for _, event in ipairs({ "SCREENSHOT_SUCCEEDED", "SCREENSHOT_FAILED", "SCREENSHOT_FAILED", "SCREENSHOT_SUCCEEDED" }) do
+    mock.fire(event)
+    Eq(entry.portraitKey, nil, "an unidentified result cannot confirm the portrait sheet")
+    Eq(entry.portraitExportKeys, nil, "an unidentified result cannot advance the sheet")
+    Check(sheet:IsShown(), "an unidentified result cannot close the sheet")
+end
+sheet.capture:Click()
+sheet.capture:Click()
 mock.RunTimers()
-mock.fire("SCREENSHOT_SUCCEEDED")
-local key = entry.portraitKey
-Check(type(key) == "string" and #key == 16, "a successful screenshot assigns the entry an opaque portrait key")
+Eq(screenshots, 3, "rapid repeat input during the render deferral makes one request")
+sheet.advance:Click()
+Check(not sheet:IsShown(), "Done closes the sheet without any result")
+Eq(entry.portraitKey, nil, "advancing registers a candidate, not an archive")
+local key = entry.portraitExportKeys and entry.portraitExportKeys[1]
+Check(type(key) == "string" and #key == 16, "the sheet has a file lookup key")
+
+T.Section("a retry preserves earlier candidates and only the imported content confirms a portrait")
 SlashCmdList.ADVENTURERSDIARY("portraits")
+sheet.capture:Click()
 mock.RunTimers()
-mock.fire("SCREENSHOT_SUCCEEDED")
-Eq(entry.portraitKey, key, "retrying an unimported photo keeps the original key")
+sheet.advance:Click()
+Eq(entry.portraitExportKeys[1], key, "a frozen portrait reuses its candidate on retry")
+Eq(#entry.portraitExportKeys, 1, "repeated frozen exports need only one key")
+Eq(entry.portraitKey, nil, "requests alone do not confirm an archive")
 local imported = "Interface\\AddOns\\AdventurersDiary\\Portraits\\" .. key .. ".tga"
 mock.loadedTextures[imported] = true
 header = Open(stranger)
 Eq(header.face:GetTexture(), imported, "the archived portrait is preferred to the session snapshot")
+Eq(entry.portraitKey, key, "the loaded import confirms the earlier candidate")
+Eq(entry.portraitExportKeys, nil, "the confirmed archive clears its candidates")
 mock.loadedTextures[imported] = nil
 
 T.Section("the live face is available when the engine cannot store a snapshot")
@@ -150,21 +172,22 @@ Eq(header.icon:IsShown(), true, "the open page gets the stock portrait on evicti
 T.Section("one export covers more than one sheet of saved companions")
 local before = screenshots
 SlashCmdList.ADVENTURERSDIARY("portraits")
-for sheet = 1, 4 do
+for page = 1, 6 do
+    Eq(sheet.advance:GetText(), page <= 5 and ns.L["Next sheet"] or ns.L["Done"], "each sheet has the right advance action")
+    sheet.capture:Click()
     mock.RunTimers()
-    Eq(screenshots, before + sheet, "each group of 32 portraits gets a screenshot")
-    mock.fire("SCREENSHOT_SUCCEEDED")
+    Eq(screenshots, before + page, "each group of 24 portraits gets a screenshot on request")
+    sheet.advance:Click()
 end
-mock.RunTimers()
-Eq(screenshots, before + 4, "export stops after the last sheet")
+Check(not sheet:IsShown(), "export stops after the last sheet")
 local keys, count = {}, 0
 for guid, person in ns.Diary.Each() do
-    if guid ~= stranger.guid and person.portraitKey then
-        keys[person.portraitKey] = true
+    if guid ~= stranger.guid and person.portraitExportKeys then
+        keys[person.portraitExportKeys[1]] = true
         count = count + 1
     end
 end
-Eq(count, 128, "each person with a snapshot has an archive reference")
+Eq(count, 128, "each person with a snapshot has a candidate file reference")
 Eq(ns.CountKeys(keys), count, "entries do not share image files")
 
 T.Section("saved portrait references survive logout without a unit or session snapshot")
@@ -187,42 +210,40 @@ mock.SetUnit("target", nil)
 header = Open(newPerson)
 Eq(header.face:GetTexture(), "seen when added", "an entry added in person carries the first clear headshot")
 
-T.Section("late diary photo results during the handoff cannot complete or cancel a portrait export")
-local beforePhoto, at = screenshots, GetTime()
-local photoEntry = ns.Diary.Get(newPerson.guid)
-mock.monotonic = at
-SlashCmdList.ADVENTURERSDIARY("mark photo")
-AdventurersDiary_MarkPhoto()
-mock.monotonic = at + 7
-AdventurersDiary_MarkPhoto()
-mock.monotonic = at + 8
-SlashCmdList.ADVENTURERSDIARY("portraits")
-mock.RunTimers()
-mock.fire("SCREENSHOT_SUCCEEDED")
-Eq(photoEntry.portraitKey, nil, "the first delayed photo result cannot assign a portrait key")
-SlashCmdList.ADVENTURERSDIARY("portraits")
-mock.RunTimers()
-mock.fire("SCREENSHOT_FAILED")
-Eq(screenshots, beforePhoto + 3, "rapid photos are requested and no portrait request starts during the hold")
-
-mock.monotonic = at + 15
-SlashCmdList.ADVENTURERSDIARY("portraits")
-mock.RunTimers()
-Eq(screenshots, beforePhoto + 4, "the handoff expires without requiring a reload")
-mock.fire("SCREENSHOT_SUCCEEDED")
-Check(photoEntry.portraitKey, "the portrait's own result completes the export normally")
-
-T.Section("a missing photo result or rejected request does not lock portrait exports")
-local takeScreenshot = Screenshot
-SlashCmdList.ADVENTURERSDIARY("mark photo")
-mock.monotonic = mock.monotonic + 8
-Screenshot = function() return false end
-SlashCmdList.ADVENTURERSDIARY("mark photo")
-Screenshot = function() error("synthetic screenshot call failure") end
-SlashCmdList.ADVENTURERSDIARY("mark photo")
-Screenshot = takeScreenshot
+T.Section("the controller can retry a request and advance without a result")
 local beforeRetry = screenshots
+mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+sheet.capture.at, sheet.advance.at, sheet.close.at = { 100, 54, 30 }, { 640, 54, 30 }, { 1180, 54, 30 }
+mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
 SlashCmdList.ADVENTURERSDIARY("portraits")
+local pad = ns.UI.Pad
+local scope = pad.Top()
+Eq(scope and scope.key, "portraitExport", "the player-opened sheet owns controller navigation")
+local catcher = pad.Catcher(sheet)
+local function Press(keyName)
+    mock.PadPress(catcher, keyName, true)
+    mock.PadPress(catcher, keyName, false)
+end
+Eq(scope.focus:Current().key, "capture", "the first action is to request the screenshot")
+Screenshot = function() return false end
+Press("PAD1")
 mock.RunTimers()
-Eq(screenshots, beforeRetry + 1, "an expired hold and rejected calls allow an immediate portrait retry")
-mock.fire("SCREENSHOT_FAILED")
+Check(sheet:IsShown(), "an explicitly rejected request leaves the sheet open")
+Check(sheet.footer.hint:GetText():find("Try again", 1, true), "rejection offers a retry")
+Press("PADDRIGHT")
+Eq(scope.focus:Current().key, "close", "advance stays unavailable after a rejected request")
+Press("PADDLEFT")
+Screenshot = function() error("synthetic screenshot call failure") end
+Press("PAD1")
+mock.RunTimers()
+Check(sheet:IsShown(), "a thrown call also leaves the sheet open")
+Screenshot = Capture
+Press("PAD1")
+mock.RunTimers()
+Eq(screenshots, beforeRetry + 1, "the controller retries a screenshot")
+Eq(scope.focus:Current().key, "capture", "a request keeps focus on its control")
+Press("PADDRIGHT")
+Eq(scope.focus:Current().key, "advance", "the player can now advance")
+Press("PAD1")
+Press("PAD2")
+Check(not sheet:IsShown(), "the controller can advance and close")
