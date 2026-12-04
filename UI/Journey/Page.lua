@@ -595,12 +595,43 @@ local function PlaceRightPage(page)
     page.right:SetScale(scale)
 end
 
+local function RouteReviewBack(page, reading)
+    local trail = page.outingTrail
+    local active = reading and trail and trail[#trail].routeReview
+    local back = page.routeReviewBack
+    if active and not back then
+        back = CreateFrame("Frame", nil, page.parent)
+        page.routeReviewBack = back
+        local function Enable()
+            local enabled = back:IsVisible() and not (InCombatLockdown and InCombatLockdown())
+            back:EnableKeyboard(enabled)
+            if enabled then back:SetPropagateKeyboardInput(true) end
+        end
+        back:SetScript("OnShow", Enable)
+        back:SetScript("OnKeyDown", function(_, key)
+            if InCombatLockdown and InCombatLockdown() then return end
+            local pad, current = ns.UI.Pad, page.outingTrail
+            local take = (key == "BACKSPACE" or key == "ESCAPE") and not page.routeMap and not page.readHistory
+                and current and current[#current].routeReview and not pad.Input.Active() and pad.Top() == pad.Scope("yourdiary")
+                and not (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus())
+                and not (IsControlKeyDown() or IsAltKeyDown() or IsShiftKeyDown())
+            back:SetPropagateKeyboardInput(not take)
+            if take then YourDiary.ReturnToOuting() end
+        end)
+        ns.On("PLAYER_REGEN_DISABLED", Enable)
+        ns.On("PLAYER_REGEN_ENABLED", Enable)
+        Enable()
+    end
+    if back then back:SetShown(not not active) end
+end
+
 local function SyncReadingControls(page, items)
     local e = page.recap.entries[page.open]
     local history, route = page.readHistory, page.routeMap
     local daily = page.daily and e ~= nil
 
     local reading = e ~= nil and not history and not route
+    RouteReviewBack(page, reading)
     local showTabs = reading or route ~= nil
     local back = daily and L["Back to chapter"] or L["Back to the diary"]
     local historyLabel = history and (history.manage and L["Entries"] or back) or L["Entries"]
@@ -750,6 +781,7 @@ local function DrawRight()
     page.links = {}
     page.nothing:Hide()
     if page.adventure then page.adventure:Hide() end
+    if page.routeReview then page.routeReview:Hide() end
     if page.outingFit then
         page.outingFit:Hide()
         page.outingWorld:Hide()
@@ -1068,7 +1100,7 @@ local function CurrentMapView(page)
 end
 
 local function BuildRoute(scope)
-    return scope and RouteMap.Build(ns.Journey.Mine(), scope, YourDiary.MomentsOf(scope)) or {}
+    return scope and RouteMap.ScopeVisits(ns.Journey.Mine(), scope, YourDiary.page.ctx) or {}
 end
 
 local function PhaseRoute(page, phase)
@@ -1080,8 +1112,12 @@ local function PhaseRoute(page, phase)
     return visits
 end
 
+local function HasMapReview(visits)
+    return #visits > 0 or #RouteMap.ReviewSteps(visits, 1) > 0
+end
+
 function YourDiary.PassageHasRoute(phase)
-    return #PhaseRoute(YourDiary.page, phase) > 0
+    return HasMapReview(PhaseRoute(YourDiary.page, phase))
 end
 
 local function ChapterRoute(page, chapter)
@@ -1102,7 +1138,12 @@ local function SyncRoute(page)
         route.day, route.dayVisits = day, day and RouteMap.DayVisits(ns.Journey.Mine(), day, page.ctx) or nil
     end
     route.canScope = chapter ~= nil and (route.phase ~= nil or chapter.multiDate or #day.outings > 1)
-        and #ChapterRoute(page, chapter) > 0
+        and (#ChapterRoute(page, chapter) > 0 or route.chapterOnly and HasMapReview(ChapterRoute(page, chapter)))
+    -- Keep the whole-day atlas available from an unmapped chapter. Its
+    -- review still starts in the chapter the reader actually opened.
+    if route.scope == nil and day and chapter and not RouteMap.VisitForChapter(route.dayVisits, chapter) then
+        route.reviewFromChapter = true
+    end
     if not route.canScope then route.chapterOnly = nil end
     local scope = route.phase or (route.chapterOnly and chapter) or day or Shown(e)
     if route.scope == scope and route.visits and route.version == page.readVersion
@@ -1250,6 +1291,7 @@ ToggleRouteScope = function()
     local page = YourDiary.page
     local route = page and page.routeMap
     if not (route and route.canScope) then return false end
+    route.reviewFromChapter, route.reviewKey = nil, nil
     GameTooltip:Hide()
     local back = route.phase and route.beforePassage
     local at = route.phase and route.phase.from
@@ -1277,6 +1319,7 @@ function YourDiary.SelectRoutePassage(phase)
     local page = YourDiary.page
     local route = page and page.routeMap
     if not (route and not route.phase) then return false end
+    route.reviewFromChapter, route.reviewKey = nil, nil
     route.beforePassage = page.entries.pos
     route.phase, route.phaseRef = phase, phase.passageRef
     route.detail = nil
@@ -1381,7 +1424,24 @@ function YourDiary.SelectRouteVisit(index, moment)
     local view = route.drawn and index == route.index and moment and CurrentMapView(page) or nil
     route.detail = true
     route.index, route.moment, route.centre = index, moment, moment ~= nil
+    route.reviewFromChapter = nil
+    route.reviewKey = moment and RouteMap.ReviewKeyForMoment(page, moment)
     route.drawn, route.view = nil, view
+    Rebuild(true)
+    DrawRight()
+    return true
+end
+
+function YourDiary.SelectRouteStep(step)
+    local page = YourDiary.page
+    local route = page and page.routeMap
+    if not (route and step) then return false end
+    GameTooltip:Hide()
+    local index = step.visitIndex or route.index
+    route.view = route.drawn and route.index == index and CurrentMapView(page) or nil
+    route.drawn, route.reviewKey = nil, step.key
+    route.index, route.detail = index, true
+    route.moment, route.centre = step.x and step.moment or nil, step.x ~= nil
     Rebuild(true)
     DrawRight()
     return true
@@ -1391,7 +1451,8 @@ function YourDiary.FitOuting(keepView)
     local page = YourDiary.page
     local route = page.routeMap
     if not route then return end
-    if not page.outingFit.separate then route.detail, route.moment = nil, nil end
+    route.reviewKey = nil
+    if not page.outingFit or not page.outingFit.separate then route.detail, route.moment = nil, nil end
     route.drawn, route.view, route.centre = nil, nil, nil
     Rebuild(true)
     DrawRight()
@@ -1716,6 +1777,66 @@ function YourDiary.SourceDestination(owner, ref, source)
     end
 end
 
+function YourDiary.RouteReviewDestination(page, step)
+    if not (page and page == YourDiary.page and page.routeMap and step and step.outing and type(step.source) == "table"
+        and step.owner == ns.ownGUID and page.ctx and page.ctx.me == step.owner
+        and page.readVersion == ns.dataVersion and page.roadVersion == ns.Journey.version) then return end
+    local ref = ns.History.RefFor(step.owner, step.source)
+    local source = ref and ns.History.Resolve(step.owner, ref)
+    if not source or source.hidden then return end
+    -- A crossing has one source but two observed ends. Its arrival can
+    -- belong to another passage (or chapter) than its departure.
+    local destination
+    if source.domain == "route" and step.t == source.record.to then
+        destination = YourDiary.OutingDestination(step.t, true)
+    else
+        destination = YourDiary.SourceDestination(step.owner, ref, source)
+    end
+    if not destination then return end
+    local outingRef = step.outing.outingRef or Days.OutingRef(step.outing)
+    if outingRef and outingRef ~= destination.outingRef then return end
+    if not outingRef and (not step.outing.from or not step.outing.to
+        or destination.at < step.outing.from or destination.at >= step.outing.to) then return end
+    return destination
+end
+
+function YourDiary.OpenRouteReviewDestination(page, step)
+    if page ~= YourDiary.page or not page or not page.routeMap then return false end
+    local route = page.routeMap
+    if page.readVersion ~= ns.dataVersion or page.roadVersion ~= ns.Journey.version then
+        ns.UI.RefreshJourneyPage(false)
+        if route ~= page.routeMap then return false end
+    end
+    local destination = YourDiary.RouteReviewDestination(page, step)
+    if not destination then return false end
+    local position = ReadingPosition(page, true)
+    local scroll = ReadingOffset(page)
+    local view = route.drawn and CurrentMapView(page)
+    local chart = route.drawn and route.drawn.mapID
+    local function Resume()
+        if not ReadingScope(position) then return end
+        if route.phase and (route.phaseRef or route.version ~= page.readVersion or route.roadVersion ~= page.roadVersion) then
+            local entry = page.recap.entries[page.open]
+            local piece = entry and OpenPieceOf(entry)
+            route.phase = route.phaseRef and Days.ResolvePassage(piece, ns.Journey.Mine(), page.ctx, route.phaseRef)
+        end
+        route.drawn, route.centre = nil, nil
+        page.routeMap = route
+        Rebuild(false)
+        local visit = route.visits[route.index]
+        if visit and visit.mapID == chart then route.view = view end
+        DrawRight()
+        if page.entries.smooth then page.entries:SetPosition(scroll) else page.entries:SetOffset(scroll) end
+        local scope = ns.UI.Pad.Scope("yourdiary")
+        if ns.UI.Pad.Input.Active() and scope and scope.focus and position.focusKey then
+            scope.focus:Focus(position.focusKey, position.focusGroup)
+        end
+    end
+    return YourDiary.FollowOutingLink(function()
+        return YourDiary.OpenOutingDestination(destination, true)
+    end, L["Back to the map"], Resume)
+end
+
 function YourDiary.OpenOutingDestination(destination, dated)
     local page = YourDiary.page
     if not (page and page.recap and ReadingScope(destination)) then return false end
@@ -1781,6 +1902,7 @@ function YourDiary.FollowOutingLink(action, returnLabel, resume)
         end
     end
     from.returnLabel, from.history, from.resume = returnLabel, page.readHistory, resume
+    from.routeReview = page.routeMap ~= nil or nil
     if from.history and page.memorySearch then
         from.query, from.marksOnly = page.memorySearch.query, page.memorySearch.marksOnly
     end

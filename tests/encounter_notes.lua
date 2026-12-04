@@ -292,7 +292,7 @@ T.Section("a quick mark captures the current moment without opening an editor")
 mock.now = start + 720
 mock.mapID = where.mapID
 local lastPopup = #mock.popups
-SlashCmdList.ADVENTURERSDIARY("mark")
+SlashCmdList.ADVENTURERSDIARY("mark photo")
 local marks = Memories.EncounterNotes(me, mock.now, mock.now + 1)
 Eq(#marks, 1, "the slash action records one new marker")
 local mark = marks[1]
@@ -319,6 +319,7 @@ local saved = Memories.GetEncounterNote(me, mark.ref)
 Check(saved and saved.marker and saved.note == "We turned back at the bridge.", "the note stays on the original marker")
 Eq(saved.id, mark.id, "annotation keeps the marker's stable source")
 Eq(saved.writtenAt, mock.now, "annotation records when the marker's text was saved")
+Check(saved.photoMark, "captioning preserves the photo mark")
 Check(Copy():find("We turned back at the bridge.", 1, true), "Copy includes the marker's authored note")
 
 mock.now = mock.now + 8
@@ -328,8 +329,8 @@ Check(nextMark and nextMark.ref ~= mark.ref, "the key binding creates another in
 Check(Memories.GetEncounterNote(me, mark.ref) == saved, "another mark does not replace the earlier note")
 Check(Memories.SetEncounterNote(me, saved, ""), "clear the annotation without deleting the marker")
 local blank = Memories.GetEncounterNote(me, mark.ref)
-Check(blank and blank.id == mark.id and blank.at == mark.at and not blank.writtenAt and not blank.note,
-    "clearing the words leaves the original undated marker")
+Check(blank and blank.id == mark.id and blank.at == mark.at and blank.photoMark and not blank.writtenAt and not blank.note,
+    "clearing the words leaves the original undated photo mark")
 Check(Memories.SetEncounterNote(me, blank, saved.note), "annotate the same marker again before removing it")
 ns.SetSetting("keepRoute", false)
 mock.now = mock.now + 8

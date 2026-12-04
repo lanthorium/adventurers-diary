@@ -37,9 +37,7 @@ end
 ns.JourneyRecap.RegisterMoment("worldMoment", { order = 79, list = LIST, field = "worldMoment", rank = 5.5, light = true,
     moment = function(_, record)
         if record.kind == "announcement" and record.source ~= "nearby" then return end
-        if record.mapID and record.x and record.y then
-            return { kind = "worldMoment", t = record.t, worldMoment = record }, record.mapID, record.x, record.y
-        end
+        return { kind = "worldMoment", t = record.t, worldMoment = record }, record.mapID, record.x, record.y
     end,
     gather = function(j, from, to, e, ctx)
         local moments = e.worldMoments

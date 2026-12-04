@@ -12,6 +12,41 @@ local function Plain(text)
 end
 Diary.PlainOutingText = Plain
 
+local observed = setmetatable({}, { __mode = "k" })
+local function CopyShortcut(box, key)
+    if key ~= "C" and key ~= "INSERT" and key ~= "X" and key ~= "DELETE" then return end
+    local copy = openCopy
+    if copy and copy.box == box and copy.guard and not copy.guard(true) and openCopy == copy then
+        Diary.ClearOutingCopy()
+    end
+end
+
+-- Both readers use the same local selection box. The export sheet retains
+-- its guard only until this particular copy is dismissed or invalidated.
+function Diary.ShowOutingCopy(label, text, owner, refs, guard)
+    if openCopy and openCopy.guard then Diary.ClearOutingCopy() end
+    local dialog = StaticPopup_Show(COPY, label)
+    local box = dialog and EditBox(dialog)
+    if not box then return end
+    openCopy = { owner = owner, refs = refs or {}, box = box, dialog = dialog,
+        guard = guard, reviewed = guard and text }
+    -- The StaticPopup definition has a text-change callback, but no
+    -- key-down callback. Observe the shared box once. Other popups and
+    -- ordinary editable drafts never acquire an export guard.
+    if guard and not observed[box] then
+        observed[box] = true
+        box:HookScript("OnKeyDown", CopyShortcut)
+    end
+    box:SetMultiLine(true)
+    box:SetText(text)
+    box:SetFocus()
+    box:HighlightText()
+end
+
+function Diary.ClearExportCopy()
+    if openCopy and openCopy.guard then Diary.ClearOutingCopy() end
+end
+
 function Diary.ClearOutingCopy()
     local copy = openCopy
     openCopy = nil
@@ -28,6 +63,20 @@ StaticPopupDialogs[COPY] = {
     whileDead = true,
     hideOnEscape = true,
     OnShow = function(self) ns.UI.Pad.Aside(self, true) end,
+    OnUpdate = function(self)
+        if openCopy and openCopy.dialog == self and openCopy.guard and not openCopy.guard() then
+            Diary.ClearOutingCopy()
+        end
+    end,
+    EditBoxOnTextChanged = function(box)
+        local copy = openCopy
+        if not copy or copy.box ~= box or not copy.guard then return end
+        if not copy.guard() then return Diary.ClearOutingCopy() end
+        if copy.reviewed ~= box:GetText() then
+            box:SetText(copy.reviewed)
+            box:HighlightText()
+        end
+    end,
     OnHide = function(self)
         if openCopy and openCopy.dialog == self then openCopy = nil end
         local box = EditBox(self)
@@ -74,9 +123,9 @@ function Diary.OutingCopyItem(page, entry, letter)
         local lines = {}
         local refs = {}
         local account = Diary.EntryItems(page.recap, page.now, page.fights)
-        local details, detailDate
+        local details, detailDate, precedingPassage
         for _, item in ipairs(account) do
-            if (item.note or item.readBlock and not item.action or item.publishedHeading)
+            if (item.note or item.copyContext or item.readBlock and not item.action or item.publishedHeading)
                 and type(item.text) == "string" then
                 if item.expandedDetail then
                     if not details then
@@ -88,10 +137,26 @@ function Diary.OutingCopyItem(page, entry, letter)
                         detailDate = item.detailDate
                     end
                 end
+                local study = item.studyContext
+                if study then
+                    local name = study.name
+                    local anchored = precedingPassage and (precedingPassage:find(ns.Fmt(L["I stopped at %s."], name), 1, true)
+                        or precedingPassage:find(ns.Fmt(L["I was at %s."], name), 1, true)
+                        or precedingPassage:find(ns.Fmt(L["I came back to %s."], name), 1, true))
+                    if not anchored then
+                        lines[#lines + 1] = Plain(item.studyLabel)
+                    end
+                    for _, record in ipairs(study.sources) do
+                        local source = ns.History.RefFor(owner, record)
+                        if source then refs[source] = true end
+                    end
+                end
                 lines[#lines + 1] = Plain(item.text)
+                precedingPassage = item.readBlock and not item.note and lines[#lines]
                 local support = item.titleSupport or item.publishedBlock and item.publishedBlock.support
                     or item.detailEvidence and item.detailEvidence.support
                 for source in pairs(support or {}) do refs[source] = true end
+                if item.copySource then refs[item.copySource] = true end
             end
         end
         if #lines == 0 then return end
@@ -103,15 +168,7 @@ function Diary.OutingCopyItem(page, entry, letter)
         else
             table.insert(lines, 1, ns.Fmt(L["%1$s, %2$s"], date, Format.Clock(at)))
         end
-        local dialog = StaticPopup_Show(COPY, label)
-        local box = dialog and EditBox(dialog)
-        if box then
-            openCopy = { owner = owner, refs = refs, box = box, dialog = dialog }
-            box:SetMultiLine(true)
-            box:SetText(table.concat(lines, "\n\n"))
-            box:SetFocus()
-            box:HighlightText()
-        end
+        Diary.ShowOutingCopy(label, table.concat(lines, "\n\n"), owner, refs)
     end }
 end
 

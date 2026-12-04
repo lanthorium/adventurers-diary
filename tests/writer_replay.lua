@@ -374,7 +374,7 @@ local separateFavors = Fixtures.ActivityScene(root, T.mock, "favor", "separate")
 Check(Contains(separateFavors.main, "I gave Mira Reed Unending Breath.\n\nI gave Alder Moss Unending Breath."),
     "a break in the recorded stop keeps the two casts distinct: " .. separateFavors.main)
 local notedFavors = Fixtures.ActivityScene(root, T.mock, "favor", "note")
-Check(Contains(notedFavors.main, "I gave Mira Reed Unending Breath.\n\nYour note\nI stopped to fix my boot.\n\nI gave Alder Moss Unending Breath."),
+Check(Contains(notedFavors.main, "I gave Mira Reed Unending Breath.\n\n14:01\n\nYour note\nI stopped to fix my boot.\n\nI gave Alder Moss Unending Breath."),
     "a note between the casts keeps its place: " .. notedFavors.main)
 
 T.Section("Partial quest progress is linked only when read during combat")
