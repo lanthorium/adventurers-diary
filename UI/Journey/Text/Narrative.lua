@@ -714,8 +714,8 @@ local function CloseQuestStop(group, next, line, claims, owner, journey)
         end
     end
     local words = located and (level.at > record.t and milestone.later or milestone.words) or level.text
-    for _, claim in ipairs(level.claims) do joined[#joined + 1] = RewordClaim(claim, words, claim.unit) end
-    return line .. " " .. words, joined
+    -- Finish the hand-in (including its receipts) before this separate event.
+    return line, joined, words
 end
 
 local function WithQuestRewards(line, claims, members)
@@ -820,8 +820,10 @@ function Narrative.Compose(beats, owner, context, journey)
                 group[2], i = next, i + 1
             end
         end
+        local levelEnding
         if #group < MAX_GROUP then
-            local closing, closingClaims = CloseQuestStop(group, beats[i], line, claims, owner, journey)
+            local closing, closingClaims
+            closing, closingClaims, levelEnding = CloseQuestStop(group, beats[i], line, claims, owner, journey)
             if closing then
                 line, claims = closing, closingClaims
                 group[#group + 1], i = beats[i], i + 1
@@ -847,6 +849,12 @@ function Narrative.Compose(beats, owner, context, journey)
             end
             previousAt = group[#group].endAt or group[#group].at
             line, claims = WithQuestRewards(line, claims, members)
+            if levelEnding then
+                line = line .. " " .. levelEnding
+                for _, claim in ipairs(group[#group].claims) do
+                    claims[#claims + 1] = RewordClaim(claim, levelEnding, claim.unit)
+                end
+            end
             paragraphs[#paragraphs + 1] = { text = line, beat = primary or beat, group = members, opening = opening, claims = claims,
                 startAt = (opening or group[1]).at, endAt = previousAt, noteAnchor = beat.noteAnchor,
                 backgroundCombat = #group == 1 and beat.backgroundCombat,
