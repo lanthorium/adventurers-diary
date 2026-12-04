@@ -807,9 +807,11 @@ local function ContinueAfterItem(candidate, objective, item, acceptance, owner, 
     local sameStop = stop and place and handIn.mapID == stop.mapID and handIn.subZone == stop.subZone
         and handIn.t < stop.to
     local there = sameStop and not recipient and ns.Locale.Is("enUS")
-    if not (authoredHandIn or recipient or there) then return end
     local ending = authoredHandIn and candidate.text
-        or there and L["I turned in the quest there."] or HandInContinuation(place, recipient)
+        or recipient and HandInContinuation(place, recipient)
+        or there and L["I turned in the quest there."]
+        or place and Fmt(L["I turned in the quest %s.##zone"], place) or L["I turned in the quest."]
+    candidate.followsQuestItem = objective
     candidate.follow = function(previous)
         if previous.questItem ~= objective or candidate.manuallyChosen or previous.manuallyChosen or previous.authored
             or (previous.endAt or previous.at) >= handIn.t

@@ -417,6 +417,10 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         mock.fire("PLAYER_LOGIN")
         local recap = variant == "manuscriptRecap" or variant == "recapNote"
         local object = variant == "objectEnding"
+        local olderEdition = variant == "olderLootEdition"
+        local companionLoot = variant == "withLoot" or variant == "annotatedLoot" or olderEdition
+        local roadBetween = variant == "roadBetween"
+        local unnamed = variant == "unnamed" or variant == "unknownPlace" or variant == "intervening" or companionLoot or roadBetween
         local correctedRecipient = variant == "manuscript" or variant == "missingRecipient"
         local manuscript = correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or object or variant == "openManuscript"
         if manuscript or recap then
@@ -443,6 +447,15 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             local origin = { t = start + 10, mapID = 1413, place = "The Barrens", x = 0.4, y = 0.41, level = 12 }
             local arrival = { t = first.from, mapID = map, place = first.subZone, x = first.x, y = first.y, level = 12 }
             table.insert(j.segments, 1, { kind = "road", from = origin.t, to = arrival.t, mapID = map,
+                pts = { origin.x, origin.y, arrival.x, arrival.y }, levelFrom = 12, levelTo = 12,
+                diaryRecordID = ns.NewJourneyID() })
+            ns.TravelStories.Add(j, origin, arrival, { mode = "foot", covered = true, continuous = true })
+        elseif roadBetween then
+            last.mapID, last.subZone = 1413, "The Crossroads"
+            mock.mapNames[1413] = "The Barrens"
+            local origin = { t = first.to, mapID = map, place = first.subZone, x = first.x, y = first.y, level = 12 }
+            local arrival = { t = last.from, mapID = last.mapID, place = last.subZone, x = last.x, y = last.y, level = 12 }
+            table.insert(j.segments, 2, { kind = "road", from = origin.t, to = arrival.t, mapID = last.mapID,
                 pts = { origin.x, origin.y, arrival.x, arrival.y }, levelFrom = 12, levelTo = 12,
                 diaryRecordID = ns.NewJourneyID() })
             ns.TravelStories.Add(j, origin, arrival, { mode = "foot", covered = true, continuous = true })
@@ -479,7 +492,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             ns.Quests.Accept(j, quest, mock.now, title, Objective(2))
             mock.now = start + 340
             local step = assert(ns.Quests.Observe(j, quest, mock.now, title, Objective(3)))
-            if variant ~= "solo" and variant ~= "road" then
+            if variant ~= "solo" and variant ~= "road" and not unnamed then
                 ns.ChapterEvidence.Append(j, { kind = "partyQuest", state = "held", guid = "Player-4707-00000709", nearby = true,
                     me = ns.ownGUID, t = step.t, questID = quest, cycle = step.cycle, title = title }, first)
             end
@@ -487,11 +500,26 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "quest-objectives:" .. quest .. ":" .. step.cycle,
                     at = step.t, mapID = map }, "I kept the empty basket.")
             end
+            if companionLoot then
+                local opening
+                for i = 1, 3 do
+                    local record = ns.Journey.Append(j, "companionGathering", { t = start + 350 + i, guid = companion,
+                        skill = "mining", itemID = 2771, name = "Tin Ore", count = olderEdition and 8 or 2,
+                        subZone = first.subZone }, first)
+                    opening = opening or record
+                end
+                if variant == "annotatedLoot" then
+                    ns.JournalMemories.SetEncounterNote(ns.ownGUID,
+                        { ref = "companion-gathering:" .. opening.diaryRecordID, at = start + 353 }, "I marked the vein.")
+                end
+            end
             if variant ~= "open" and variant ~= "openManuscript" then
-                mock.now, mock.subZone = start + 430, last.subZone
+                mock.now, mock.subZone = start + 430, variant == "unknownPlace" and mock.zone or last.subZone
+                if roadBetween then mock.mapID, mock.zone = last.mapID, "The Barrens" end
+                if variant == "intervening" then j.levels[13] = { at = start + 400 } end
                 local npc = variant == "differentRecipient" and { id = 91901, name = "Alder Moss" }
                     or { id = 91900, name = "Sella Marsh" }
-                ns.Quests.TurnIn(j, quest, mock.now, title, 50, 0, not object and npc or nil)
+                ns.Quests.TurnIn(j, quest, mock.now, title, 50, 0, not (object or unnamed) and npc or nil)
                 ns.Quests.RecordItemReward(j, { questID = quest, link = "|Hitem:91986|h[Watchkeeper Boots]|h" }, mock.now, mock.now)
             end
         end
@@ -506,7 +534,19 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local main = Copy(ns, start, false)
         local expanded = variant ~= "quiet" and Copy(ns, start, true) or nil
         local settled, blocks, corrected
-        if variant == "guest" or correctedRecipient or recap then
+        if olderEdition then
+            local narrative = ns.UI.JourneyText.Narrative
+            local compose = narrative.Compose
+            narrative.Compose = function(beats, ...)
+                for _, beat in ipairs(beats) do beat.routineLoot = nil end
+                return compose(beats, ...)
+            end
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            narrative.Compose = compose
+            ns.Journey.Touch()
+            settled, corrected = Copy(ns, start, false), Copy(ns, start, true)
+        elseif variant == "guest" or correctedRecipient or recap then
             mock.now = mock.now + ns.Sittings.GAP + 120
             ns.UI.YourDiary.BookText.Settle(mock.now)
             settled, blocks = Copy(ns, start, false), {}

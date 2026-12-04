@@ -4718,6 +4718,8 @@ ns.Locale.Add("enUS", {
     ["I’d brought down %s for the quest."] = "I’d brought down %s for the quest.",
     ["My party had brought down %s for the quest."] = "My party had brought down %s for the quest.",
     ["I turned in the quest there."] = "I turned in the quest there.",
+    ["I turned in the quest %s.##zone"] = "I turned in the quest %s.",
+    ["I turned in the quest."] = "I turned in the quest.",
     ["I’d made progress on “%s” earlier that day."] = "I’d made progress on “%s” earlier that day.",
     ["I’d finished the work for “%s” earlier that day."] = "I’d finished the work for “%s” earlier that day.",
     ["I’d made progress on “%1$s” on %2$s."] = "I’d made progress on “%1$s” on %2$s.",

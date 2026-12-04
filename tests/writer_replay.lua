@@ -271,6 +271,42 @@ for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompa
     end
 end
 
+T.Section("A final item and an unnamed hand-in join when adjacent in the main story")
+for _, example in ipairs({ { "unnamed", "I turned in the quest at Bloodhoof Village." }, { "unknownPlace", "I turned in the quest." },
+    { "withLoot", "I turned in the quest at Bloodhoof Village." } }) do
+    local result = Fixtures.QuestWithAnEnding(root, T.mock, example[1])
+    Check(Contains(result.main, pickup .. " " .. example[2]),
+        "observed completion and hand-in share a paragraph using available place evidence: " .. result.main)
+    Eq(select(2, result.main:gsub("Supplies for the Watch", "")), 1, "the joined story names the quest once")
+    CopyMatchesReading(result.main, result.readings[1], "the joined quest reads the same in the journal and Copy")
+    CopyMatchesReading(result.expanded, result.readings[2], "the expanded Copy keeps the journal's chronological account")
+    if example[1] == "withLoot" then
+        Check(not Contains(result.main, "Tin Ore") and Contains(result.expanded, "I saw Mira Reed pick up 6"),
+            "the intervening routine loot remains attributed in Details: " .. result.expanded)
+    end
+end
+local interrupted = Fixtures.QuestWithAnEnding(root, T.mock, "intervening")
+local pickupAt = interrupted.main:find(pickup, 1, true)
+local levelAt = interrupted.main:find("I reached level 13", 1, true)
+local receiptAt = interrupted.main:find("I turned in “Supplies for the Watch”", 1, true)
+Check(pickupAt and levelAt and receiptAt and pickupAt < levelAt and levelAt < receiptAt,
+    "an intervening milestone stays between the recorded pickup and the independently named hand-in: " .. interrupted.main)
+local lootNote = Fixtures.QuestWithAnEnding(root, T.mock, "annotatedLoot")
+local itemAt = lootNote.main:find(pickup, 1, true)
+local noteAt = lootNote.main:find("I marked the vein.", 1, true)
+local handInAt = lootNote.main:find("I turned in “Supplies for the Watch”", 1, true)
+Check(itemAt and noteAt and handInAt and itemAt < noteAt and noteAt < handInAt,
+    "an authored intervening loot note keeps its place before the standalone hand-in: " .. lootNote.main)
+local crossing = Fixtures.QuestWithAnEnding(root, T.mock, "roadBetween")
+local crossingItem = crossing.main:find(pickup, 1, true)
+local crossingArrival = crossing.main:find("I reached The Barrens.", 1, true)
+local crossingHandIn = crossing.main:find("I turned in “Supplies for the Watch”", 1, true)
+Check(crossingItem and crossingArrival and crossingHandIn and crossingItem < crossingArrival and crossingArrival < crossingHandIn,
+    "a recorded road arrival keeps its place between the item and hand-in: " .. crossing.main)
+local older = Fixtures.QuestWithAnEnding(root, T.mock, "olderLootEdition")
+Check(Contains(older.settled, "Tin Ore") and select(2, older.corrected:gsub("Tin Ore", "")) == 1,
+    "a published loot line does not also appear in Details: " .. older.corrected)
+
 T.Section("The reviewed quest ending tells what happened at the hand-in")
 local ending = "I brought Sella Marsh the blooms she needed for the watch’s lamps."
 local tailored = Fixtures.QuestWithAnEnding(root, T.mock, "manuscript")
@@ -298,8 +334,8 @@ Check(Contains(tailored.corrected, pickup .. " Bram Ash was on it too. I handed 
     .. " My reward was Watchkeeper Boots.") and not Contains(tailored.corrected, ending),
     "repair replaces a contradicted manuscript and retains the other facts: " .. tailored.corrected)
 local missing = Fixtures.QuestWithAnEnding(root, T.mock, "missingRecipient")
-Check(Contains(missing.settled, passage) and Contains(missing.corrected, pickup .. " Bram Ash was on it too.\n\n"
-    .. "I turned in “Supplies for the Watch” at Bloodhoof Village. My reward was Watchkeeper Boots.")
+Check(Contains(missing.settled, passage) and Contains(missing.corrected, pickup .. " Bram Ash was on it too. "
+    .. "I turned in the quest at Bloodhoof Village. My reward was Watchkeeper Boots.")
     and not Contains(missing.corrected, ending), "repair keeps an unnamed hand-in and its reward: " .. missing.corrected)
 local noted = Fixtures.QuestWithAnEnding(root, T.mock, "manuscriptNote")
 Check(Contains(noted.main, pickup .. " Bram Ash was on it too.\n\nYour note\nI kept the empty basket.\n\n" .. ending),

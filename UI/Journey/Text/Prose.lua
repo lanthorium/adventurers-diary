@@ -1760,30 +1760,32 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local lines, keys, lineStories, lineGroups, lineEvidence, lineNotes = {}, {}, {}, {}, {}, {}
     local seenKeys, arrival = {}, nil
     local roads, openedRoads = e.kind == "day" and rest.roadArrivals or {}, {}
-    local function AddRoadOpening(paragraph, previousAt)
-        local first = paragraph.group[1]
-        if paragraph.opening or paragraph.noteAnchor or first.key or first.separateFromArrival then return end
+    local function RoadOpening(beat, previousAt)
+        if beat.key or beat.separateFromArrival then return end
         for i = #roads, 1, -1 do
             local road = roads[i]
             if not openedRoads[road] and road.t >= previousAt then
-                local line, claim = travel.activityOpening(road, rest, first)
-                if line then
-                    openedRoads[road] = true
-                    paragraph.roadOpening = true
-                    paragraph.text = line .. " " .. paragraph.text
-                    paragraph.claims = paragraph.claims or {}
-                    table.insert(paragraph.claims, 1, claim)
-                    return
-                end
+                local line, claim = travel.activityOpening(road, rest, beat)
+                if line then return line, claim, road end
             end
         end
     end
+    local roadOpening = travel and travel.activityOpening and #roads > 0 and RoadOpening or nil
     local readingOwner = (e.kind == "day" or e.kind == "level" or e.kind == "week") and e.me
-    local paragraphs, routineDetails, routineClaims = Narrative.Compose(beats, readingOwner, sceneContext,
-        e.kind == "day" and journey or nil)
+    local paragraphs, routineDetails, routineClaims, receiptDetails = Narrative.Compose(beats, readingOwner, sceneContext,
+        e.kind == "day" and journey or nil, roadOpening)
     local previousAt = -math.huge
     for _, paragraph in ipairs(paragraphs) do
-        if travel and travel.activityOpening and #roads > 0 then AddRoadOpening(paragraph, previousAt) end
+        if roadOpening and not (paragraph.opening or paragraph.noteAnchor) then
+            local line, claim, road = roadOpening(paragraph.group[1], previousAt)
+            if line then
+                openedRoads[road] = true
+                paragraph.roadOpening = true
+                paragraph.text = line .. " " .. paragraph.text
+                paragraph.claims = paragraph.claims or {}
+                table.insert(paragraph.claims, 1, claim)
+            end
+        end
         local last = paragraph.group[#paragraph.group]
         previousAt = math.max(previousAt, paragraph.endAt or last.endAt or last.at)
         local beat, i = paragraph.beat, #lines + 1
@@ -1823,7 +1825,11 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         end
     end
     for _, login in ipairs(loginDetails) do AddDetail(login.text, "rested-login:" .. login.at, login.claims, nil, login.at) end
-    for i, line in ipairs(routineDetails) do AddDetail(line, "routine-action:" .. i, routineClaims[i]) end
+    for i, line in ipairs(routineDetails) do
+        local receipt = receiptDetails[i]
+        local key = receipt and ("background:story:" .. (receipt.id or receipt.order)) or ("routine-action:" .. i)
+        AddDetail(line, key, routineClaims[i], nil, receipt and receipt.at)
+    end
     for _, beat in ipairs(condensed) do
         local key = "routine:" .. (beat.id or beat.order)
         if beat.events then

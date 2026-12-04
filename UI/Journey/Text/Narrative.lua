@@ -741,9 +741,26 @@ local function WithQuestRewards(line, claims, members)
     return line, joined
 end
 
-function Narrative.Compose(beats, owner, context, journey)
+local function QuestItemFollower(beats, index, item, owner, roadOpening)
+    if not (owner and item.questItem) then return index end
+    local following = index
+    while beats[following] and beats[following].routineLoot and not (beats[following].arrival
+        or Protected(beats[following], owner)) do
+        following = following + 1
+    end
+    local handIn = beats[following]
+    if not handIn or handIn.followsQuestItem ~= item.questItem then return index end
+    if roadOpening then
+        for i = index, following do
+            if roadOpening(beats[i], item.endAt or item.at) then return end
+        end
+    end
+    return following
+end
+
+function Narrative.Compose(beats, owner, context, journey, roadOpening)
     for i, beat in ipairs(beats) do beats[i] = Realized(beat, context and context[beat]) end
-    local routineDetails, detailClaims = {}, {}
+    local routineDetails, detailClaims, receiptDetails = {}, {}, {}
     beats = Scenes(beats, routineDetails, detailClaims, owner)
     local paragraphs, i, previousAt = {}, 1, -math.huge
     while i <= #beats do
@@ -791,9 +808,12 @@ function Narrative.Compose(beats, owner, context, journey)
             if not line then line, claims = beat.text, beat.claims end
         end
         local next = beats[i]
-        if #group == 1 and next and next.follow and not (HasNote(beat, owner) or HasNote(next, owner)
-            or HandInBatch(beats, i, owner, journey)) then
-            local continuation, earlier, setupAt, omittedSetup, continuationClaims, omittedClaims = next.follow(beat)
+        local followIndex
+        if #group == 1 then followIndex = QuestItemFollower(beats, i, beat, owner, roadOpening) end
+        local follower = followIndex and beats[followIndex]
+        if #group == 1 and follower and follower.follow and not (HasNote(beat, owner) or HasNote(follower, owner)
+            or HandInBatch(beats, followIndex, owner, journey)) then
+            local continuation, earlier, setupAt, omittedSetup, continuationClaims, omittedClaims = follower.follow(beat)
             if continuation and (not setupAt or setupAt >= (opening and opening.at or previousAt)) then
                 local joined = {}
                 if earlier == nil or earlier == line then AddClaims(joined, claims) end
@@ -804,8 +824,14 @@ function Narrative.Compose(beats, owner, context, journey)
                     routineDetails[#routineDetails + 1] = omittedSetup
                     detailClaims[#routineDetails] = omittedClaims
                 end
-                group[2], i = next, i + 1
-                if beat.questProgress and beat.questProgress.preferOutcome then primary = next end
+                -- Once the observed hand-in joins, the intervening loot remains in dated Details.
+                for receiptIndex = i, followIndex - 1 do
+                    local receipt = beats[receiptIndex]
+                    local detail = #routineDetails + 1
+                    routineDetails[detail], detailClaims[detail], receiptDetails[detail] = receipt.text, receipt.claims, receipt
+                end
+                group[2], i = follower, followIndex + 1
+                if beat.questProgress and beat.questProgress.preferOutcome then primary = follower end
             end
         end
         if #group == 1 and not opening and line == beat.text then
@@ -861,7 +887,7 @@ function Narrative.Compose(beats, owner, context, journey)
                 routineCombat = #group == 1 and beat.routineCombat }
         end
     end
-    return paragraphs, routineDetails, detailClaims
+    return paragraphs, routineDetails, detailClaims, receiptDetails
 end
 
 local BUSY_DATE, FOREGROUND_SCENES = 8, 6

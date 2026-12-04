@@ -100,14 +100,17 @@ local separate = Replay.Run(Trace.Parse(delayed), root, root, T.mock)
 local separateCopy = Replay.Markdown(separate)
 Eq(separate.quests[3].state, "objectivesMet", "the later observation remains in the quest history")
 Eq(separate.quests[3].encounter, nil, "the later observation has no binding to the fatal fight")
-Check(separateCopy:find("I died at Thorn Hill.\n\n" .. itemAction .. "\n\n" .. handIn, 1, true),
-    "the copied entry keeps the later acquisition observation separate from the death")
+Check(separateCopy:find("I died at Thorn Hill.\n\n" .. itemAction
+    .. " I turned in the quest at The Crossroads. A little later, I reached level 11.", 1, true),
+    "the later acquisition stays separate from the death and leads into the hand-in and level-up in order")
 
 T.Section("same observations with the final confirmation removed")
 local noTurnIn = Trace.Parse(input:gsub("E|200100|QUEST_TURNED_IN[^\n]+\n", ""))
 local variant = Replay.Run(noTurnIn, root, root, T.mock)
 Eq(variant.quests[4].state, "unknown", "the removal timer expires without a verified turn-in")
-Check(not Replay.Markdown(variant, true):find("turned it in", 1, true), "no authored turn-in leaks into the output")
+local noTurnInCopy = Replay.Markdown(variant, true)
+Check(not noTurnInCopy:find("turned it in", 1, true) and not noTurnInCopy:find("turned in", 1, true),
+    "no hand-in leaks into the output without its confirmation")
 
 T.Section("whole-quest readiness changes after the initial milestone")
 local function RopeRead(at, have)
@@ -302,9 +305,9 @@ Check(late.expanded:find("I took on “A Dispatch for Menethil”.", 1, true)
     and late.expanded:find(ownKill, 1, true), "the earlier acceptance, join and routine kill remain in expanded Copy")
 
 local moved = Wetlands.Run(T.mock, root, root, "movedHandIn")
-Check(moved.main:find("I turned in “A Dispatch for Menethil” at Greenwarden’s Grove.", 1, true)
+Check(moved.main:find(work .. " I turned in the quest at Greenwarden’s Grove.", 1, true)
     and not moved.main:find(delivered, 1, true),
-    "a turn-in at a different stop names its own recorded place")
+    "an uninterrupted hand-in closes the quest at its own recorded stop: " .. moved.main)
 
 T.Section("The joined quest paragraph settles with evidence for both sentences")
 local capture = Wetlands.Capture(T.mock, root, root, "lateObjective")
