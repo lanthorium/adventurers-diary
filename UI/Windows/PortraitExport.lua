@@ -6,6 +6,10 @@ local COLS, ROWS = 8, 4
 local MARKER_COLS, MAGIC = 12, "ad71"
 local frame, tiles, active, pending
 
+function Portraits.ScreenshotBusy()
+    return active ~= nil or pending ~= nil
+end
+
 local function Key()
     return ("%04x%04x%04x%04x"):format(math.random(0, 65535), math.random(0, 65535),
         math.random(0, 65535), math.random(0, 65535))
