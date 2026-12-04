@@ -586,3 +586,100 @@ slash("start")
 local noSampler = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
 Eq(noSampler.ending.reason, "sampler-failed", "a failed sampler closes the recording explicitly")
 Eq(noSampler.questCoverage.QUEST_TURNED_IN.status, "unknown", "a sampler failure cannot establish absence")
+
+T.Section("standalone personal parcel qualification")
+local afterSend, reads, messages = nil, 0, {}
+local cod, attachment, restricted = false, true, false
+slash = LoadCollector(function()
+    hooksecurefunc = function(name, callback)
+        assert(name == "SendMailFrame_SendMail")
+        afterSend = callback
+    end
+    SendMailFrame_SendMail = function() end
+    SendMailCODButton = { GetChecked = function() return cod end }
+    SendMailNameEditBox = { GetText = function() return "Fictional-Example" end }
+    SendMailSubjectEditBox = { GetText = function() error("private") end }
+    SendMailBodyEditBox = SendMailSubjectEditBox
+    GetSendMailItem = function(i)
+        reads = reads + 1
+        if attachment and i == 2 then
+            return "Synthetic", restricted and mock.secret(123) or 123, 44, 3
+        end
+    end
+    DEFAULT_CHAT_FRAME = { AddMessage = function(_, line) messages[#messages + 1] = line end }
+end)
+local function last() return messages[#messages] or "" end
+Eq(afterSend, nil, "no hook at recorder startup")
+slash("parcels start")
+Check(type(afterSend) == "function", "arming installs the zero-argument stock wrapper observer")
+if afterSend then
+    afterSend()
+    Eq(reads, 0, "ignore sends outside the armed visit")
+    mock.fire("MAIL_SHOW")
+    afterSend()
+    Check(last():find("123x3", 1, true), "wrapper return observes a bounded slot snapshot")
+    Eq(reads, 12, "one scan of stock attachment slots")
+    mock.fire("MAIL_SUCCESS")
+    mock.fire("MAIL_INBOX_UPDATE")
+    Eq(reads, 12, "inbox activity does not sample the composer")
+    mock.fire("MAIL_SEND_SUCCESS")
+    Check(last():find("success signal", 1, true), "success consumes the observed attempt")
+    afterSend()
+    mock.fire("MAIL_FAILED", 99)
+    Check(last():find("failure signal", 1, true), "failure discards the next attempt")
+    cod = true
+    afterSend()
+    mock.fire("MAIL_SEND_SUCCESS")
+    Eq(reads, 24, "COD excluded before scanning items")
+    cod, attachment = false, false
+    afterSend()
+    Check(last():find("no eligible snapshot", 1, true), "text-only attempt reveals no compose fields")
+    mock.fire("MAIL_SEND_SUCCESS")
+    attachment, restricted = true, true
+    afterSend()
+    Check(not last():find("123x3", 1, true), "restricted attachment is inconclusive")
+    restricted = false
+    -- A confirmation cancelled without a terminal event makes another send ambiguous.
+    afterSend()
+    afterSend()
+    Check(last():find("overlap", 1, true), "ambiguous overlap ends the window")
+    mock.fire("MAIL_CLOSED")
+    slash("parcels start")
+    mock.fire("MAIL_SHOW")
+    afterSend()
+    mock.fire("MAIL_CLOSED")
+    local count = #messages
+    mock.fire("MAIL_SEND_SUCCESS")
+    Eq(#messages, count, "late success cannot cross visits")
+    slash("parcels start")
+    mock.fire("MAIL_SHOW")
+    mock.fire("MAIL_SEND_SUCCESS")
+    Check(last():find("without outstanding return", 1, true), "surface a success delivered before wrapper return")
+    count = reads
+    afterSend()
+    Eq(reads, count, "an early or duplicate success disarms the visit")
+    Check(not table.concat(messages):find("Fictional", 1, true), "local report omits recipient text")
+    Eq(AdventurersDiaryRecorderTrace, nil, "standalone probe never started gameplay capture")
+end
+
+slash = LoadCollector(function()
+    hooksecurefunc = function(_, callback) afterSend = callback end
+    SendMailFrame_SendMail = function() end
+    local create = CreateFrame
+    CreateFrame = function(...)
+        local frame = create(...)
+        local register, unregister = frame.RegisterEvent, frame.UnregisterEvent
+        function frame:RegisterEvent(event)
+            if event == "MAIL_SEND_SUCCESS" then error("unsupported") end
+            return register(self, event)
+        end
+        function frame:UnregisterEvent(event)
+            if event == "MAIL_SEND_SUCCESS" then error("unsupported") end
+            return unregister(self, event)
+        end
+        return frame
+    end
+end)
+slash("parcels start")
+Check(printed:find("event registration unavailable", 1, true), "registration failure disarms cleanly")
+Check(not mock.registered.MAIL_SHOW, "partial registration is released")

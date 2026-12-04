@@ -7,5 +7,6 @@
 
 Recorder.lua
 Probes.lua
+ParcelProbe.lua
 AnnouncementCopy.lua
 Announcements.lua

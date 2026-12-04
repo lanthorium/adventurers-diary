@@ -713,6 +713,8 @@ SlashCmdList.ADVENTURERSDIARYRECORDER = function(message)
     local probeCommand = command:match("^probes%s+(.+)$")
     if recorder and recorder.AnnouncementCommand and (announcementCommand or command == "announcements") then
         recorder.AnnouncementCommand(announcementCommand or "status")
+    elseif recorder and recorder.ParcelCommand and (command == "parcels" or command:match("^parcels%s")) then
+        recorder.ParcelCommand(command:match("^parcels%s+(.+)$") or "")
     elseif recorder and recorder.ProbeCommand and (probeCommand or command == "probes") then
         recorder.ProbeCommand(active, probeCommand or "status")
     elseif command == "start" then
