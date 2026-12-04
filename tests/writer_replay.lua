@@ -298,6 +298,30 @@ do
     end
 end
 
+T.Section("A recorded source can add one fact to a specific outdoor scene")
+do
+    local detail = "Red Rocks once marked the southern edge of the old cattle road."
+    local page = Fixtures.QuestWithAnEnding(root, T.mock, "bookLore")
+    local passage = "“The Drover’s Ledger” says " .. detail
+    Check(Contains(page.main, "Watchkeeper Boots. " .. passage),
+        "the book contributes the one relevant sentence to the quest scene: " .. page.main)
+    Check(not Contains(page.main, "close the gate") and not Contains(page.main, "kept the key"),
+        "neighbouring sentences from the page stay in the source")
+    CopyMatchesReading(page.main, page.readings[1], "the reading and Copy weave the same book fact")
+    Check(Contains(page.settled, passage), "the source fact is still available on a settled outing")
+    Check(page.clearedCopy, "deleting the source clears the open Copy box that held its words")
+    Check(not Contains(page.removedLore, "old cattle road") and Contains(page.removedLore, "Watchkeeper Boots."),
+        "deleting the source removes its contribution from a settled outing while preserving the quest")
+
+    local dialogue = Fixtures.QuestWithAnEnding(root, T.mock, "dialogueLore")
+    Check(Contains(dialogue.main, "Keeper Rowan had said " .. detail), "the saved dialogue recalls the earlier speaker's words")
+    for _, variant in ipairs({ "unrelatedLore", "lateLore" }) do
+        local contrast = Fixtures.QuestWithAnEnding(root, T.mock, variant)
+        Check(Contains(contrast.main, "Ridge Bloom") and not Contains(contrast.main, "old cattle road"),
+            "an unrelated or later source stays out of the quest scene: " .. contrast.main)
+    end
+end
+
 T.Section("A final item and an unnamed hand-in join when adjacent in the main story")
 local blooms = "I got the last Ridge Bloom I needed at Red Rocks and turned the quest in"
 for _, example in ipairs({ { "unnamed", blooms .. " at Bloodhoof Village." }, { "unknownPlace", blooms .. "." },

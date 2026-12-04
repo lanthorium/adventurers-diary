@@ -850,6 +850,10 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
         end)
     end
     local nextStudy = 1
+    local entry = chapter and page.recap.entries[page.open]
+    local recorded = entry and entry.kind == "day" and entry.outings[page.piece]
+    local sceneSources = recorded and (ns.Locale.Is("enUS") or ns.Locale.Is("enGB"))
+        and ns.ReadingSources.ForOuting(page.ctx.me, Days.ChapterDate(entry, recorded))
     for _, phase in ipairs(phases) do
         local day = chapter and page.days and Days.DateOf(page.days, phase.from)
         local phaseRef = chapter and Days.PassageRef(chapter, phase)
@@ -877,6 +881,10 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
         elseif chapter and not chapter.estimateSlice then
             story = book.DraftStory(chapter, story, phase)
         end
+        -- Compose from the source after selecting the current reading. An
+        -- edition does not retain a second copy of an acquired document.
+        local sceneFact = Text.Narrative.SourceFact(story, journey, sceneSources)
+        if sceneFact then sceneSources = nil end
         local candidates = story.stories or (story.id and { story } or {})
         local datedNotes = story.datedNotes or {}
         local function Remember(encounter)
@@ -1101,8 +1109,15 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                     evidence = ReadingSources(paragraph, nil, resolveItem)
                 end
                 local itemText, itemLinks = ItemLinks.Render(questText or (chapter and line or linked), evidence)
+                local linkedText, copySource = itemText or questText, nil
+                if not detail and sceneFact and sceneFact.index == i then
+                    local suffix = " " .. sceneFact.text
+                    line = line .. suffix
+                    if linkedText then linkedText = linkedText .. suffix end
+                    copySource = ns.ReadingSources.Ref(sceneFact.id)
+                end
                 local row = { text = chapter and line or linked, font = storyFont,
-                    linked = itemText or questText, quests = quests, itemLinks = itemLinks,
+                    linked = linkedText, quests = quests, itemLinks = itemLinks, copySource = copySource,
                     readKey = (detail and "detail:" or "passage:") .. phase.from .. ":" .. block,
                     readBlock = block, readAt = phase.from, readPassage = phaseRef, readSourceAt = episode and episode.at,
                     expandedDetail = detail, detailEvidence = detail and claims and detailEvidence(line, claims[i]),

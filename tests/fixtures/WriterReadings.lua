@@ -424,8 +424,9 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local returnsToOrigin = variant == "flightReturnOrigin"
         local flightReturn = variant == "flightReturn" or returnsToOrigin
         local flightApproach = variant == "flightApproach" or flightDetour or flightReturn
+        local lore = variant == "bookLore" or variant == "dialogueLore" or variant == "unrelatedLore" or variant == "lateLore"
         local unnamed = variant == "unnamed" or variant == "unknownPlace" or variant == "intervening"
-            or companionLoot or roadBetween or flightApproach
+            or companionLoot or roadBetween or flightApproach or lore
         local correctedRecipient = variant == "manuscript" or variant == "missingRecipient"
         local manuscript = correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or object or variant == "openManuscript"
         if manuscript or recap then
@@ -490,7 +491,20 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         j.sittings = ns.Sittings.Lines({ { from = flightApproach and start - 1000 or start, to = start + 600,
             id = ns.NewJourneyID(), entryID = ns.NewJourneyID() } })
 
-        local companion
+        local function RecordLore(at)
+            local place = variant == "unrelatedLore" and "Winterhoof Water Well" or first.subZone
+            local line = place .. " once marked the southern edge of the old cattle road."
+            mock.now = start + at
+            local where = { mapID = map, zone = mock.zone, subZone = first.subZone }
+            if variant == "dialogueLore" then
+                return assert(ns.ReadingSources.CaptureDialogue({}, { speaker = "Keeper Rowan", text = line,
+                    locale = "enUS", where = where }))
+            end
+            return assert(ns.ReadingSources.CapturePage({}, { title = "The Drover’s Ledger", page = 1,
+                text = "Please close the gate.\n" .. line .. "\nThe steward kept the key.", locale = "enUS", where = where }))
+        end
+
+        local companion, sourceID
         if variant ~= "quiet" and not flightApproach then
             local function Party(firstName, surname, guid, from, to, where)
                 ns.Characters.Observe(guid, { first = firstName, surname = surname, fullName = true })
@@ -517,8 +531,10 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             end
             mock.now = start + 310
             ns.Quests.Accept(j, quest, mock.now, title, Objective(2))
+            if lore and variant ~= "lateLore" then sourceID = RecordLore(330) end
             mock.now = start + 340
             local step = assert(ns.Quests.Observe(j, quest, mock.now, title, Objective(3)))
+            if variant == "lateLore" then sourceID = RecordLore(345) end
             if variant ~= "solo" and variant ~= "road" and not unnamed then
                 ns.ChapterEvidence.Append(j, { kind = "partyQuest", state = "held", guid = "Player-4707-00000709", nearby = true,
                     me = ns.ownGUID, t = step.t, questID = quest, cycle = step.cycle, title = title }, first)
@@ -560,7 +576,16 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         ns.Journey.Touch()
         local main = Copy(ns, start, false)
         local expanded = variant ~= "quiet" and Copy(ns, start, true) or nil
-        local settled, blocks, corrected
+        local settled, blocks, corrected, removedLore, clearedCopy
+        if variant == "bookLore" then
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            local _, box
+            settled, _, box = Copy(ns, start, false)
+            assert(ns.ReadingSources.DeleteSource(ns.ownGUID, sourceID))
+            clearedCopy = box.text == ""
+            removedLore = Copy(ns, start, false)
+        end
         if olderEdition then
             local narrative = ns.UI.JourneyText.Narrative
             local compose = narrative.Compose
@@ -595,7 +620,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             end
         end
         return { label = "The watch's supplies (" .. variant .. ")", main = main, expanded = expanded,
-            settled = settled, blocks = blocks, corrected = corrected }
+            settled = settled, blocks = blocks, corrected = corrected, removedLore = removedLore, clearedCopy = clearedCopy }
     end)
     result.readings = readings
     return result

@@ -164,6 +164,8 @@ end
 function Sources.CapturePage(session, data) return Capture(session, data, "page") end
 function Sources.CaptureDialogue(session, data) return Capture(session, data, "dialogue") end
 
+function Sources.Ref(id) return "reading-source:" .. id end
+
 function Sources.Has(viewer, id)
     local home = Home(viewer)
     return Visible(home and home.fragments[Positive(id)], ns.Now()) and true or false
@@ -357,12 +359,17 @@ function Sources.DeleteSource(viewer, id)
     if not fragment then return false end
     local group = home.groups[fragment.group]
     if not group then return false end
-    for _, member in ipairs(group.ids) do home.fragments[member] = nil end
+    local removed = {}
+    for _, member in ipairs(group.ids) do
+        home.fragments[member] = nil
+        removed[Sources.Ref(member)] = true
+    end
     home.groups[fragment.group] = nil
     if group.edition then home.editions[group.edition] = nil end
     for _, note in pairs(home.notes) do
         if note.sourceID and not home.fragments[note.sourceID] then note.sourceID = nil end
     end
+    ns.Fire("SD_DIARY_FACTS_CHANGED", viewer, removed)
     Changed()
     return true
 end

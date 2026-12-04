@@ -6557,6 +6557,8 @@ ns.Locale.Add("enUS", {
     ["I flew %1$s, then took the boat %2$s.##zone"] = "I flew %1$s, then took the boat %2$s.",
     ["I took the boat %1$s, then flew %2$s.##zone"] = "I took the boat %1$s, then flew %2$s.",
     ["I went by boat %1$s and on %2$s.##zone"] = "I went by boat %1$s and on %2$s.",
+    ["“%1$s” says %2$s"] = "“%1$s” says %2$s",
+    ["%1$s had said %2$s"] = "%1$s had said %2$s",
     -- UI/Journey/Text/Notes.lua
     ["And one more note.|And %d more notes.##plural"] = "And one more note.|And %d more notes.",
     -- UI/Journey/Text/Prose.lua

@@ -1125,3 +1125,60 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, checkpo
     end
     return displaced
 end
+
+-- A standalone statement about a named place can survive outside its source.
+-- Take the whole statement and attribute it. A greeting, instruction or
+-- mention in passing does not explain the place.
+local LANDMARK_FACTS = {
+    "is named for", "was named for", "takes its name from", "was known as",
+    "was built", "was rebuilt", "was founded", "is home to", "was home to",
+    "stands on", "stood on", "marks", "marked", "served as", "serves as",
+}
+
+local function LandmarkFact(source, landmark)
+    if source.locale ~= "enUS" and source.locale ~= "enGB" then return end
+    local name = Text.Written(source.kind == "page" and source.title or source.speaker)
+    if name == "" or #name > 100 then return end
+    local subject = Text.Written(landmark) .. " "
+    for raw in source.text:gmatch("[^\r\n]+") do
+        local line = Text.Written(raw)
+        if #line <= 170 and line:sub(1, #subject) == subject and line:sub(-1) == "."
+            and not line:sub(1, -2):find("[.!?;:]") then
+            local description = line:sub(#subject + 1, -2):gsub("^once ", "")
+            for _, relation in ipairs(LANDMARK_FACTS) do
+                if description:sub(1, #relation + 1) == relation .. " " then
+                    return source.kind == "page" and ns.Fmt(L["“%1$s” says %2$s"], name, line)
+                        or ns.Fmt(L["%1$s had said %2$s"], name, line)
+                end
+            end
+        end
+    end
+end
+
+-- Only attach a fact to a visible scene from the very visit where the source
+-- was acquired. The source must already have been available at that scene.
+function Narrative.SourceFact(story, journey, sources)
+    if not (journey and sources and #sources > 0) then return end
+    for i, words in ipairs(story.lines) do
+        -- Both the draft and the settled passage keep the group's reading
+        -- order, even when the outcome supplies the draft's primary beat.
+        local group = story.lineGroups and story.lineGroups[i]
+        local beat = group and group[1]
+        if beat and not (beat.fallback or beat.authored or HasNote(beat, ns.ownGUID)
+            or story.lineNotes and story.lineNotes[i]) then
+            local stop = ns.Journey.At(journey, beat.at)
+            if stop and stop.kind == "stop" and stop.subZone and stop.subZone ~= ""
+                and Narrative.Location(beat) == stop.mapID and beat.at < stop.to
+                and words:find(Text.Written(stop.subZone), 1, true) then
+                for _, source in ipairs(sources) do
+                    local where = source.where
+                    if source.at < beat.at and source.at >= stop.from and not where.instanceID
+                        and where.mapID == stop.mapID and where.subZone == stop.subZone then
+                        local text = LandmarkFact(source, stop.subZone)
+                        if text then return { index = i, text = text, id = source.id } end
+                    end
+                end
+            end
+        end
+    end
+end
