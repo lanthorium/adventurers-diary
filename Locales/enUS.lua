@@ -5045,9 +5045,9 @@ ns.Locale.Add("enUS", {
     ["I won %1$s after %2$s fell."] = "I won %1$s after %2$s fell.",
     ["I won %1$s %2$s.##zone"] = "I won %1$s %2$s.",
     ["I’d received it from %1$s on %2$s."] = "I’d received it from %1$s on %2$s.",
-    ["I put on %1$s. I’d received it from %2$s."] = "I put on %1$s. I’d received it from %2$s.",
     ["I’d traded for it with %1$s on %2$s."] = "I’d traded for it with %1$s on %2$s.",
-    ["I traded with %1$s for %2$s and put it on."] = "I traded with %1$s for %2$s and put it on.",
+    ["I’d received it from %s."] = "I’d received it from %s.",
+    ["I’d traded for it with %s."] = "I’d traded for it with %s.",
     ["I wore the piece."] = "I wore the piece.",
     ["It was in my bags on %s."] = "It was in my bags on %s.",
     -- Features/Upgrades/Tooltip.lua

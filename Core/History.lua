@@ -381,6 +381,7 @@ local function SnapshotScalar(value, kind, key, suppressName)
     if kind == "boolean" then return value end
     if kind ~= "string" then return end
     if (key == "last" and duelLast[value]) or (key == "confirmation" and encounterConfirmation[value]) then return value end
+    if key == "from" and value == "trade" then return value end
     if key == "reason" and observedReasons[value] then return value end
     if key == "action" and combatActions[value] then return value end
     if (label[key] and not (suppressName and key == "name")) or key == "itemGUID" or key == "petIdentity" then
