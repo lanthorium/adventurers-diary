@@ -48,6 +48,23 @@ Eq(initial[1].kind, "place", "the earlier outing is a first study")
 Check(initial[1].record == arrival or initial[1].record == observation, "the study links to original evidence")
 
 T.Section("later returns and reopenings")
+local Copy = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+local study = initial[1]
+local encounter = { ref = ns.History.RefFor(me, study.record), at = study.at, mapID = home }
+local note = "I sketched the lantern."
+Check(ns.JournalMemories.SetEncounterNote(me, encounter, note), "annotate the study")
+local reading, _, box = Copy(ns, first, false)
+Check(reading:find("I stopped at Westfall Lighthouse.\n\nYour note\n" .. note, 1, true),
+    "the existing account anchors the note without a redundant caption: " .. reading)
+ns.Fire("SD_DIARY_FACTS_CHANGED", me, { [encounter.ref] = true })
+Eq(box.text, "", "changing the study source clears its open Copy")
+ns.Campfire.Add(j, first + 80, { mapID = home, subZone = "Moonbrook" })
+Journey.Touch()
+for _, letter in ipairs({ false, true }) do
+    reading = Copy(ns, first, false, letter)
+    Check(reading:find(place .. "\n\nYour note\n" .. note, 1, true) and not reading:find("Place study", 1, true),
+        "the study identifies the note when the day's story follows a different stop: " .. reading)
+end
 local later = Studies(second + 350)
 Eq(#later, 1, "the return belongs to the later outing")
 Eq(later[1].kind, "return", "a named departure and a new stop support a return")

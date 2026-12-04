@@ -259,6 +259,12 @@ stories = Read(route, from)
 Eq(#stories, 1)
 Eq(stories[1].text, "I died after a Field Ghoul fell.")
 Eq(stories[1].sources[1], "A Field Ghoul killed me with Lingering Rot.", "the death spell stays in Details")
+route.sittings = ns.Sittings.Lines({ { from = from, to = mock.now + 1 } })
+mock.now = mock.now + 2
+Journey.Touch()
+local copiedDeath = dofile("tests/fixtures/WetlandsCopy.lua").Copy(ns, announced.record.t, true)
+local _, fatalSpells = copiedDeath:gsub("Lingering Rot", "")
+Eq(fatalSpells, 1, "the fight and its death share the fatal spell in expanded Copy: " .. copiedDeath)
 
 Section("the same named player was observed before a return and bandage")
 T.BlankDiary()

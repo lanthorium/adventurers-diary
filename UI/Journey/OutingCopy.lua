@@ -74,9 +74,9 @@ function Diary.OutingCopyItem(page, entry, letter)
         local lines = {}
         local refs = {}
         local account = Diary.EntryItems(page.recap, page.now, page.fights)
-        local details, detailDate
+        local details, detailDate, precedingPassage
         for _, item in ipairs(account) do
-            if (item.note or item.readBlock and not item.action or item.publishedHeading)
+            if (item.note or item.copyContext or item.readBlock and not item.action or item.publishedHeading)
                 and type(item.text) == "string" then
                 if item.expandedDetail then
                     if not details then
@@ -88,10 +88,26 @@ function Diary.OutingCopyItem(page, entry, letter)
                         detailDate = item.detailDate
                     end
                 end
+                local study = item.studyContext
+                if study then
+                    local name = study.name
+                    local anchored = precedingPassage and (precedingPassage:find(ns.Fmt(L["I stopped at %s."], name), 1, true)
+                        or precedingPassage:find(ns.Fmt(L["I was at %s."], name), 1, true)
+                        or precedingPassage:find(ns.Fmt(L["I came back to %s."], name), 1, true))
+                    if not anchored then
+                        lines[#lines + 1] = Plain(item.studyLabel)
+                    end
+                    for _, record in ipairs(study.sources) do
+                        local source = ns.History.RefFor(owner, record)
+                        if source then refs[source] = true end
+                    end
+                end
                 lines[#lines + 1] = Plain(item.text)
+                precedingPassage = item.readBlock and not item.note and lines[#lines]
                 local support = item.titleSupport or item.publishedBlock and item.publishedBlock.support
                     or item.detailEvidence and item.detailEvidence.support
                 for source in pairs(support or {}) do refs[source] = true end
+                if item.copySource then refs[item.copySource] = true end
             end
         end
         if #lines == 0 then return end
