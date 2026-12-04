@@ -4727,6 +4727,10 @@ ns.Locale.Add("enUS", {
     ["I took on “%s” earlier that day."] = "I took on “%s” earlier that day.",
     ["%1$s, I turned in “%2$s”.##zone"] = "%1$s, I turned in “%2$s”.",
     ["I’d finished the work for “%1$s” on %2$s."] = "I’d finished the work for “%1$s” on %2$s.",
+    ["%1$s, I was no longer ready to turn in “%2$s”.##zone"] = "%1$s, I was no longer ready to turn in “%2$s”.",
+    ["I was no longer ready to turn in “%s”."] = "I was no longer ready to turn in “%s”.",
+    ["I was %1$s, ready once more to turn in “%2$s”.##zone"] = "I was %1$s, ready once more to turn in “%2$s”.",
+    ["I was ready once more to turn in “%s”."] = "I was ready once more to turn in “%s”.",
     ["I still needed %1$s more for the “%2$s” objective in “%3$s”."] = "I still needed %1$s more for the “%2$s” objective in “%3$s”.",
     ["I still had to finish the “%2$s” objective for “%1$s”."] = "I still had to finish the “%2$s” objective for “%1$s”.",
     -- Features/Rares/Memorable.lua

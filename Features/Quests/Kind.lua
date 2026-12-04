@@ -331,7 +331,8 @@ local function Compare(before, after)
         end
     end
     local lastObjective = compatible and previouslyOpen > 1 and open == 1 and last or nil
-    return compatible and ready and not wasReady, compatible and improved, changes, lastObjective, compatible
+    return compatible and ready and not wasReady, compatible and improved, changes, lastObjective, compatible,
+        compatible and wasReady and not ready
 end
 
 function Quests.Unambiguous(snapshot)
@@ -355,8 +356,10 @@ function Quests.Observe(j, questID, at, title, snapshot, sameVisit)
     local cycle = Open(j, questID) or NewCycle(j, questID, at, title)
     if cycle.removedAt or cycle.failedAt or cycle.needsRetryBaseline then return end
     local from = cycle.seen
-    local ready, improved, changes, lastObjective, compatible
-    if from <= at then ready, improved, changes, lastObjective, compatible = Compare(cycle.snapshot, snapshot) end
+    local ready, improved, changes, lastObjective, compatible, reopened
+    if from <= at then
+        ready, improved, changes, lastObjective, compatible, reopened = Compare(cycle.snapshot, snapshot)
+    end
     if not compatible or cycle.objectivesMet or sameVisit and not Quests.Unambiguous(snapshot) then sameVisit = nil end
     cycle.seen, cycle.snapshot = at, snapshot
     SupplyTitle(j, questID, cycle, title)
@@ -364,11 +367,16 @@ function Quests.Observe(j, questID, at, title, snapshot, sameVisit)
     if changes and #changes > 0 then
         local remaining = lastObjective and lastObjective.kind == "item" and lastObjective.need and lastObjective.have
             and lastObjective.need - lastObjective.have
+        -- The first completion has its own lifecycle milestone. Later reversals
+        -- belong to the observation where both whole snapshots were readable.
+        local outcome = reopened and "reopened" or ready and cycle.objectivesMet and "readyAgain" or nil
+        local landmark = outcome and ns.Plain(GetSubZoneText and GetSubZoneText())
         detail = Journey.Append(j, OBSERVATIONS, { questID = questID, cycle = cycle.id,
             t = at, from = from, changes = changes, settledMap = sameVisit, settledTitle = sameVisit and cycle.title or nil,
             lastObjective = lastObjective and lastObjective.key or nil,
             lastObjectiveCount = remaining and remaining > 0 and remaining or nil,
-            title = lastObjective and cycle.title or nil })
+            outcome = outcome, subZone = type(landmark) == "string" and landmark ~= "" and landmark or nil,
+            title = (lastObjective or outcome) and cycle.title or nil })
     end
     if ready then
         ForgetWork(j, questID)
@@ -568,10 +576,15 @@ ns.JourneyRecap.RegisterMoment("quest", { order = 51, list = HISTORY, readingOnl
         add(rec.handInNpcName)
     end })
 
-ns.JourneyRecap.RegisterMoment("lastQuestObjective", { order = 51.5, entry = OBSERVATIONS, readingOnly = true,
+local function ReadableObjective(record)
+    return record.title and (record.lastObjective or record.outcome == "reopened" or record.outcome == "readyAgain")
+end
+
+ns.JourneyRecap.RegisterMoment("lastQuestObjective", { order = 51.5, list = OBSERVATIONS, readingOnly = true,
+    contextOnly = function(record) return not ReadableObjective(record) end,
     gather = function(journey, from, to, entry)
         for _, observation in ipairs(Journey.Range(journey, OBSERVATIONS, from, to)) do
-            if observation.lastObjective and observation.title then
+            if ReadableObjective(observation) then
                 local record = ns.Custom.Read(observation)
                 if record then entry[OBSERVATIONS][#entry[OBSERVATIONS] + 1] = record end
             end
