@@ -108,6 +108,10 @@ local handIn = j.questEpisodes and j.questEpisodes[#j.questEpisodes]
 local confirmed = {}
 for _, item in ipairs(handIn and handIn.itemRewards or {}) do confirmed[ns.Upgrades.Key(item.link)] = item.quantity end
 Eq(confirmed[ns.Upgrades.Key(reward)], 1, "the landed guaranteed reward is recorded on the exact quest hand-in")
+local acquisition = ns.KitKeepsakes.Source(ns.ownGUID, { guid = Copy(2) }, mock.now)
+Eq(acquisition and acquisition.kind, "acquisition", "the physical reward can link to its captured hand-in")
+Eq(acquisition and acquisition.ref, ns.History.Ref(handIn, "questEpisodes"), "the kept item points to the exact hand-in")
+Eq(ns.KitKeepsakes.Source(ns.ownGUID, { guid = Copy(2) }, handIn.t - 1), nil, "a kit predating the hand-in cannot link it")
 Eq(confirmed[ns.Upgrades.Key(choice)], 1, "the landed selected reward is recorded on that hand-in")
 Eq(confirmed[ns.Upgrades.Key(rejected)], nil, "the earlier unclaimed choice does not enter the hand-in")
 Put(5, native)

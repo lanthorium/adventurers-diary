@@ -23,11 +23,12 @@ function Quests.RecordItemReward(journey, receipt, from, to)
     if not handIn then return end
     local rewards = handIn.itemRewards or {}
     for _, reward in ipairs(rewards) do
-        if ns.Upgrades.Key(reward.link) == item then return end
+        if ns.Upgrades.Key(reward.link) == item then return handIn end
     end
     rewards[#rewards + 1] = { link = link, quantity = quantity }
     handIn.itemRewards = rewards
     Journey.Revise(journey, "questEpisodes", handIn)
+    return handIn
 end
 
 function Text.QuestReward(record)

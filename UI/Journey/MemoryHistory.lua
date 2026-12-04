@@ -8,11 +8,12 @@ local Font = Style.FONT
 local History = {}
 Diary.MemoryHistory = History
 
-local WIDTH, INSET, LIST_HEIGHT = 356, 22, 226
+local WIDTH, INSET, LIST_HEIGHT, KIT_LIST_HEIGHT = 356, 22, 226, 318
 local ROW, LIMIT = 24, 8
 local SHEET_TOP, HEADER_TOP, RULE_GAP, LIST_GAP, FOOTER = 66, 16, 8, 7, 38
 local CONTENT = WIDTH - 2 * INSET
 local TEXT_WIDTH = CONTENT - UI.SCROLLBAR_WIDTH - 4
+local ITEM_ICON, ITEM_INSET = 18, 24
 local view, state, copy
 local COPY = "ADVENTURERS_DIARY_COPY_SUBJECT"
 
@@ -44,6 +45,7 @@ local function Close()
     if not state then return false end
     state = nil
     ClearCopy()
+    view:EnableKeyboard(false)
     view:Hide()
     view.heading:SetText("")
     view.rows:SetData({}, false)
@@ -68,8 +70,16 @@ local function Current()
     end
 end
 
-local function RestoreRow(key, position)
+local function MarkKeyboardRow(key)
+    state.keyboardKey = key
+    for _, row in ipairs(view.rows.rows) do
+        row.selected:SetShown(key ~= nil and row.item ~= nil and row.item.key == key)
+    end
+end
+
+local function RestoreRow(key, position, keyboardKey)
     view.rows:SetPosition(position or 0)
+    if keyboardKey then MarkKeyboardRow(keyboardKey) end
     local scope = Pad.Input.Active() and Pad.Scope("memoryHistory")
     if scope and scope.focus then scope.focus:Focus(key, "pages") end
 end
@@ -83,11 +93,13 @@ local function Follow(key)
             if not row.open then return end
             local resolve, beforeOpen = state.resolve, state.beforeOpen
             local back, position, questExpanded = state.back, view.rows.pos, state.questExpanded
+            local keyboardKey = state.keyboardKey
             Close()
             if beforeOpen then beforeOpen() end
-            local label = (data.subject or data.index) and L["Back to history"] or L["Back to earlier pages"]
+            local label = data.kit and L["Back to my kit"]
+                or (data.subject or data.index) and L["Back to history"] or L["Back to earlier pages"]
             local function Resume()
-                if History.Open(resolve, beforeOpen, back, questExpanded) then RestoreRow(key, position) end
+                if History.Open(resolve, beforeOpen, back, questExpanded) then RestoreRow(key, position, keyboardKey) end
             end
             local opened = Diary.FollowOutingLink(row.open, label, Resume)
             if opened == false then
@@ -99,6 +111,41 @@ local function Follow(key)
     end
     History.Refresh()
     ns.Print(L["This diary entry is no longer available."])
+end
+
+local function Keyboard(_, key)
+    if InCombatLockdown and InCombatLockdown() then return end
+    local active = state and state.keyboard and not Pad.Input.Active() and Pad.Top() == Pad.Scope("memoryHistory")
+        and not (IsControlKeyDown() or IsAltKeyDown())
+    local pressed = active and (key == "ENTER" or key == "NUMPADENTER" or key == "SPACE")
+    local moved = active and (key == "TAB" or key == "UP" or key == "DOWN")
+    local back = active and key == "ESCAPE"
+    view:SetPropagateKeyboardInput(not (pressed or moved or back))
+    if back then return Back() end
+    if not (pressed or moved) then return end
+    local rows, index = view.rows.data, nil
+    for i, row in ipairs(rows) do if row.key == state.keyboardKey then index = i; break end end
+    if pressed then
+        if index and not rows[index].readOnly then return Follow(rows[index].key) end
+        return
+    end
+    local reverse = key == "UP" or (key == "TAB" and IsShiftKeyDown())
+    local step = reverse and -1 or 1
+    local first = index and index + step or (reverse and #rows or 1)
+    for i = first, reverse and 1 or #rows, step do
+        if key ~= "TAB" or not rows[i].readOnly then
+            view.rows:Reveal(i)
+            MarkKeyboardRow(rows[i].key)
+            return
+        end
+    end
+end
+
+local function EnableKeyboard()
+    if not view then return end
+    local enabled = state and state.keyboard and not (InCombatLockdown and InCombatLockdown())
+    view:EnableKeyboard(not not enabled)
+    if enabled then view:SetPropagateKeyboardInput(true) end
 end
 
 local function Words(parent, font, width)
@@ -113,6 +160,8 @@ local function MakeRow(list)
         button.date = Words(button, Font.heading, TEXT_WIDTH)
         button.date:SetPoint("TOPLEFT", 0, -5)
         button.words = Words(button, Font.reading, TEXT_WIDTH)
+        button.icon = button:CreateTexture(nil, "ARTWORK")
+        button.icon:SetSize(ITEM_ICON, ITEM_ICON)
         return { button.date, button.words }
     end)
     -- The same fine underline as the book's links, on the existing row
@@ -142,12 +191,18 @@ end
 local function RowText(row, item)
     row:SetHeading(item)
     if item.readOnly then row.highlight:SetAlpha(0) end
-    row.selected:Hide()
+    row.selected:SetShown(state ~= nil and state.keyboardKey == item.key)
     row.date:SetText(item.date)
     row.date:SetShown(item.date ~= "")
     row.words:ClearAllPoints()
-    if item.date ~= "" then row.words:SetPoint("TOPLEFT", row.date, "BOTTOMLEFT", 0, -3)
-    else row.words:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -4) end
+    local inset = item.icon and ITEM_INSET or 0
+    row.words:SetWidth(TEXT_WIDTH - inset)
+    if item.date ~= "" then row.words:SetPoint("TOPLEFT", row.date, "BOTTOMLEFT", inset, -3)
+    else row.words:SetPoint("TOPLEFT", row, "TOPLEFT", inset, -4) end
+    row.icon:ClearAllPoints()
+    row.icon:SetPoint("TOPRIGHT", row.words, "TOPLEFT", -6, 0)
+    row.icon:SetTexture(item.icon)
+    row.icon:SetShown(item.icon ~= nil)
     row.words:SetFontObject(item.font)
     if row.itemWords ~= item.linked then ItemLinks.Hide(row) end
     row.itemWords = item.linked
@@ -172,7 +227,7 @@ local function Build(journal)
     sheet.wordsMeasure = Words(surface, Font.reading, TEXT_WIDTH)
     sheet.dateMeasure:Hide()
     sheet.wordsMeasure:Hide()
-    sheet.rows = UI.Journal.List(surface, ROW, math.ceil(LIST_HEIGHT / ROW) + 1, MakeRow, RowText,
+    sheet.rows = UI.Journal.List(surface, ROW, math.ceil(KIT_LIST_HEIGHT / ROW) + 1, MakeRow, RowText,
         CONTENT, "TOPLEFT", rule, "BOTTOMLEFT", 0, -LIST_GAP)
     sheet.rows:SetSmooth(LIST_HEIGHT)
     sheet.rows:Show()
@@ -182,6 +237,7 @@ local function Build(journal)
     sheet.back:SetText(L["Close"])
     sheet.back:Show()
     sheet:EnableMouse(true)
+    sheet:SetScript("OnKeyDown", Keyboard)
     sheet:SetScript("OnMouseDown", function(_, button) if button == "LeftButton" then Close() end end)
     sheet.left = book.RIGHT_X + (book.RIGHT_W - WIDTH) / 2
     sheet:Hide()
@@ -191,22 +247,25 @@ end
 local function AddRow(rows, source, day, words, font, key, minimumWordsHeight)
     view.dateMeasure:SetText(day)
     view.wordsMeasure:SetFontObject(font)
+    view.wordsMeasure:SetWidth(TEXT_WIDTH - (source.icon and ITEM_INSET or 0))
     view.wordsMeasure:SetText(words)
     local headingHeight = day ~= "" and view.dateMeasure:GetStringHeight() + 4 or 0
-    local height = headingHeight + math.max(view.wordsMeasure:GetStringHeight(), minimumWordsHeight or 0) + 9
+    local height = headingHeight + math.max(view.wordsMeasure:GetStringHeight(), minimumWordsHeight or 0,
+        source.icon and ITEM_ICON or 0) + 9
     rows[#rows + 1] = { key = key or source.key, date = day, words = words, linked = source.linked,
         itemLinks = source.itemLinks, open = source.open, readOnly = source.readOnly,
-        tool = source.tool, font = font, height = math.max(ROW, math.ceil(height)) }
+        tool = source.tool, icon = source.icon, font = font, height = math.max(ROW, math.ceil(height)) }
 end
 
 -- Controller reading moves a row at a time. Keep every piece of a long
 -- description within the same viewport used by the existing scroll list.
-local function AddQuestText(rows, source, day, words, font)
+local function AddReadingText(rows, source, day, words, font, listHeight)
+    if words == "" then return AddRow(rows, source, day, words, font) end
     view.wordsMeasure:SetFontObject(font)
     view.wordsMeasure:SetText("Ag")
     local lineHeight = math.ceil(view.wordsMeasure:GetStringHeight())
-    local limit = math.max(1, math.floor((LIST_HEIGHT - ROW) / (lineHeight + 4)))
-    local lines = Style.WrapLines(view.wordsMeasure, words, TEXT_WIDTH)
+    local limit = math.max(1, math.floor((listHeight - ROW) / (lineHeight + 4)))
+    local lines = Style.WrapLines(view.wordsMeasure, words, TEXT_WIDTH - (source.icon and ITEM_INSET or 0))
     for i = 1, #lines, limit do
         local last = math.min(i + limit - 1, #lines)
         local key = i == 1 and source.key or (source.key .. ":" .. i)
@@ -216,7 +275,7 @@ end
 
 local function Draw(data, keep)
     view.heading:SetText(data.name:gsub("|", "||"))
-    local rubric = data.subject and L["History"] or data.index and "" or L["Earlier pages"]
+    local rubric = data.rubric or (data.subject and L["History"] or data.index and "" or L["Earlier pages"])
     view.rubric:SetText(Style.Upper(rubric))
     view.rubric:SetShown(rubric ~= "")
     local titleTop = HEADER_TOP + (rubric ~= "" and view.rubric:GetStringHeight() + 4 or 0)
@@ -226,20 +285,21 @@ local function Draw(data, keep)
     local rows, now, previousDay = {}, ns.Now(), nil
     local reading = not data.index and Style.FontVariant(Font.reading, ns.Setting("largeStoryText") and 18 or 16) or Font.body
     local sourceRows = History.Rows(data)
-    local first = (data.subject or data.index) and 1 or math.max(1, #sourceRows - LIMIT + 1)
+    local first = (data.subject or data.index or data.kit) and 1 or math.max(1, #sourceRows - LIMIT + 1)
+    local listHeight = data.kit and KIT_LIST_HEIGHT or LIST_HEIGHT
     for i = first, #sourceRows do
         local source = sourceRows[i]
         local dated = source.at and date("%Y-%m-%d", source.at)
         local day = source.section or (dated and dated ~= previousDay and Format.DayMonth(source.at, now)) or ""
         previousDay = not source.section and dated or nil
         local words = source.words:gsub("|", "||")
-        local font = source.tool and Font.strong or reading
-        if source.readOnly then AddQuestText(rows, source, day, words, font)
+        local font = source.authored and Font.noteWritten or source.tool and Font.strong or reading
+        if source.readOnly then AddReadingText(rows, source, day, words, font, listHeight)
         else AddRow(rows, source, day, words, font) end
     end
     local contentHeight = 0
     for _, row in ipairs(rows) do contentHeight = contentHeight + row.height end
-    local viewport = math.min(LIST_HEIGHT, math.max(ROW, contentHeight))
+    local viewport = math.min(listHeight, math.max(ROW, contentHeight))
     view.rows:SetSmooth(viewport)
     view.rows:SetData(rows, keep)
     local height = math.ceil(titleTop + view.heading:GetStringHeight() + RULE_GAP + 1 + LIST_GAP + viewport + FOOTER)
@@ -257,9 +317,11 @@ function History.Open(resolve, beforeOpen, back, questExpanded)
     if copy then ClearCopy() end
     state = { resolve = resolve, beforeOpen = beforeOpen, back = back, questExpanded = questExpanded,
         questID = data.subject and data.subject.kind == "quest" and data.subject.id or nil,
-        owner = ns.ownGUID, book = ns.db, generation = ns.wipeGeneration }
+        owner = ns.ownGUID, book = ns.db, generation = ns.wipeGeneration,
+        keyboard = data.kit }
     Draw(data)
     view:Show()
+    EnableKeyboard()
     Pad.Refresh()
     return true
 end
@@ -274,6 +336,21 @@ function History.Refresh()
 end
 
 function History.View() return state and view end
+
+-- Nested readings use the same inset and restore the row that opened them.
+function History.OpenChild(key, resolve)
+    local previous, position = state, state and view.rows.pos
+    local function Return()
+        if not History.Open(previous.resolve, previous.beforeOpen, previous.back, previous.questExpanded) then
+            return Close()
+        end
+        RestoreRow(key, position, previous.keyboardKey)
+        return true
+    end
+    return History.Open(resolve, nil, previous and Return or nil)
+end
+
+function History.Back() return Back() end
 
 local function SubjectOwner()
     return Diary.page and Diary.page.ctx and Diary.page.ctx.me or ns.ownGUID
@@ -317,6 +394,7 @@ function History.OpenIndex()
         if SubjectOwner() == owner then
             local data = Diary.SubjectHistory.Index(owner)
             data.index = true
+            data.owner = owner
             data.kept = KeptOuting(owner)
             return data
         end
@@ -398,6 +476,10 @@ function History.Rows(data)
             previous = row.section
         end
         if data.kept then table.insert(rows, 1, data.kept) end
+        if data.owner == ns.ownGUID then
+            table.insert(rows, 1, { key = "kits", words = L["My kit then"], tool = true,
+                action = function() return Diary.KitPages.OpenIndex("kits") end })
+        end
         if #rows == 0 then rows[1] = { key = "empty", words = L["No histories yet."] } end
         return rows
     end
@@ -695,6 +777,11 @@ ns.On("SD_JOURNAL_BUILT", function(_, journal) journal:HookScript("OnHide", Clos
 ns.On("SD_MEMORABLE_JOURNAL_TURNED", function(_, page) if page ~= "journey" then Close() end end)
 ns.On("SD_DIARY_CHANGED", History.Refresh)
 ns.On("SD_MEMORABLE_INVALIDATED", History.Refresh)
+ns.On("PLAYER_REGEN_DISABLED", EnableKeyboard)
+ns.On("PLAYER_REGEN_ENABLED", EnableKeyboard)
+Pad.Input.OnChange(function(active)
+    if active and state and state.keyboardKey then MarkKeyboardRow(nil) end
+end)
 ns.On("SD_QUEST_BRIEF_CHANGED", function(_, id)
     if state and state.questID == id then History.Refresh() end
 end)

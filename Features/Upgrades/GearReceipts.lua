@@ -135,7 +135,7 @@ end
 local function SavedOrigin(source)
     local origin = {}
     for _, field in ipairs({ "kind", "time", "questID", "title", "price", "mapID", "zone", "subZone", "name",
-        "instanceID", "instanceName", "won" }) do
+        "instanceID", "instanceName", "won", "questRef" }) do
         origin[field] = source[field]
     end
     return origin
@@ -158,7 +158,8 @@ local function Resolve(j, guid, copy)
         if not source.used then
             source.used = true
             if source.kind == "quest" then
-                ns.Quests.RecordItemReward(j, source, firstQuestAt - SLACK, lastQuestAt + SLACK)
+                local handIn = ns.Quests.RecordItemReward(j, source, firstQuestAt - SLACK, lastQuestAt + SLACK)
+                source.questRef = ns.History.Ref(handIn, "questEpisodes")
             end
             if copy.quantity then
                 Upgrades.SaveInventoryOrigin(guid, SavedOrigin(source))

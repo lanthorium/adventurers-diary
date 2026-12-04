@@ -136,6 +136,19 @@ function YourDiary.WriteItemNote(me, day, ref, exact, changed)
     Input(L["Note for this item"], text, L["Save"], Set, text and function() Set("") end)
 end
 
+function YourDiary.WriteKitNote(me, id, changed)
+    local kits = ns.KitKeepsakes
+    local kit = kits.Get(me, id)
+    if not kit or me ~= ns.ownGUID or ns.dbReadOnly then return end
+    local book, generation, text = ns.db, ns.wipeGeneration, kit.note
+    local function Set(value)
+        if me ~= ns.ownGUID or book ~= ns.db or generation ~= ns.wipeGeneration
+            or kits.Get(me, id) ~= kit or kit.note ~= text then return end
+        if kits.SetNote(me, id, value) then changed() end
+    end
+    Input(L["Note for this kit"], text, L["Save"], Set, text and function() Set("") end)
+end
+
 local function KeepEncounterEditor(me, ref, existing)
     local book, generation = ns.db, ns.wipeGeneration
     return function()

@@ -207,6 +207,7 @@ Core/FamiliarFaces.lua
 Core/PersonPlate.lua
 Core/Glimpse.lua
 Core/Events.lua
+Features/Upgrades/KitKeepsakes.lua
 Core/HistoryArchive.lua
 Core/HistoryPostings.lua
 Core/HistoryRevisions.lua
@@ -315,6 +316,7 @@ UI/Map/Adventure.lua
 UI/Map/OpenMap.lua
 UI/Journey/Memories.lua
 UI/Journey/MemoryHistory.lua
+UI/Journey/KitKeepsakes.lua
 UI/Journey/OutingCopy.lua
 UI/Journey/SubjectHistory.lua
 UI/Journey/BookText.lua

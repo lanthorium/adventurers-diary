@@ -16,7 +16,7 @@ local PARTITIONS = {
     },
     annotations = {
         notes = true, journalMemories = true, journalOutings = true,
-        journalEncounterNotes = false, journalItemNotes = false,
+        journalEncounterNotes = false, journalItemNotes = false, kitKeepsakes = false,
     },
     revisions = { historyRevisions = true },
 }

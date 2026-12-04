@@ -23,7 +23,7 @@ ns.On("SD_CONFIRMED_ENCOUNTER", function(_, visit, pull)
             j.gearStories = j.gearStories or {}
             local story = j.gearStories[guid] or {}
             if not story.boss then
-                story.boss = { name = pull.name, instanceID = visit.instanceID, instanceName = visit.name,
+                story.boss = { name = pull.name, visitID = visit.id, instanceID = visit.instanceID, instanceName = visit.name,
                     t = pull.confirmedAt }
                 j.gearStories[guid] = story
                 changed = true

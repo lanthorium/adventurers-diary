@@ -107,7 +107,7 @@ local oldBook = Book(260)
 local own, shared = { data = Copy(oldBook) }, { settings = { shareDiary = false }, shared = Book(2) }
 local inactive = Copy(shared.shared)
 local ns = Open(shared, own, api)
-Eq(ns.db.schema, 18, "the previous schema migrates on load")
+Eq(ns.db.schema, 19, "the previous schema migrates on load")
 Check(Same(ns.db.characters, oldBook.characters) and Same(ns.db.sightings, oldBook.sightings),
     "migration keeps old records unchanged")
 
@@ -177,7 +177,7 @@ Check(legacyPacked.data.peopleStorage.characters and legacyPacked.data.peopleSto
     and legacyPacked.data.characters == nil and legacyPacked.data.sightings == nil,
     "the legacy fixture has compressed sections and no plain copy")
 ns = Open({}, legacyPacked, api)
-Check(not ns.dbReadOnly and ns.db.schema == 18, "the compressed diary opens at the new schema")
+Check(not ns.dbReadOnly and ns.db.schema == 19, "the compressed diary opens at the new schema")
 Check(Same(ns.db.characters, liveCharacters) and Same(ns.db.sightings, liveSightings),
     "legacy compressed entities and sighting relationships survive migration")
 mock.fire("PLAYER_LOGOUT")
@@ -406,7 +406,7 @@ Check(AdventurersDiaryDB == inactiveAccount and AdventurersDiaryCharDB == earlyO
     and Same(earlyOwn, untouchedCharacter), "a late error preserves packed bytes, user choices, notes and both envelopes")
 
 local retried = Open(inactiveAccount, earlyOwn, api)
-Check(not retried.dbReadOnly and retried.db.schema == 18, "a fresh load can commit after the fault is gone")
+Check(not retried.dbReadOnly and retried.db.schema == 19, "a fresh load can commit after the fault is gone")
 Eq(retried.db.historyFormat, "social-diary.forever-history.v1", "the schema identifies its own history format")
 Check(Same(retried.db.characters, liveCharacters) and Same(retried.db.sightings, liveSightings)
     and inactiveAccount.shared == inactiveBook, "retry recovers the exact decoded data and leaves the other book alone")
@@ -423,14 +423,14 @@ Eq(retried.PublishedBook.Get(SELF.guid, anchor).parts[1].blocks[1].text, exactTe
 local tagged = Copy(earlyOwn)
 LegacyLayout(tagged.data, 12)
 local fromTagged = Open(Copy(inactiveAccount), tagged, api)
-Check(not fromTagged.dbReadOnly and fromTagged.db.schema == 18, "the exact previous history lineage upgrades")
+Check(not fromTagged.dbReadOnly and fromTagged.db.schema == 19, "the exact previous history lineage upgrades")
 Eq(fromTagged.PublishedBook.Get(SELF.guid, anchor).parts[1].blocks[1].text, exactText,
     "upgrading the tagged book preserves its published dating and words")
 
 local previous = Copy(earlyOwn)
 LegacyLayout(previous.data, 13)
 local converted = Open(Copy(inactiveAccount), previous, api)
-Check(not converted.dbReadOnly and converted.db.schema == 18, "schema 13 installs an empty revision store")
+Check(not converted.dbReadOnly and converted.db.schema == 19, "schema 13 installs an empty revision store")
 Eq(next(converted.db.historyRevisions), nil, "migration does not manufacture a pre-upgrade checkpoint")
 Eq(converted.PublishedBook.Get(SELF.guid, anchor).parts[1].blocks[1].text, exactText,
     "an existing literal paragraph does not gain inferred claims during migration")
@@ -439,7 +439,7 @@ local schema14 = Copy(previous)
 LegacyLayout(schema14.data, 14)
 local preserved = Copy(schema14.data.publishedBook)
 local upgraded = Open(Copy(inactiveAccount), schema14, api)
-Check(not upgraded.dbReadOnly and upgraded.db.schema == 18, "a valid schema 14 diary accepts the new claim selectors")
+Check(not upgraded.dbReadOnly and upgraded.db.schema == 19, "a valid schema 14 diary accepts the new claim selectors")
 Check(Same(upgraded.db.publishedBook, preserved), "the capability migration preserves the previous editions and undo")
 
 Section("combined rewrite needs a reader that can undo every perspective")
@@ -453,7 +453,7 @@ local previousBook = Copy(schema15.data.publishedBook)
 local inactiveShared = Copy(inactiveAccount)
 local sharedBefore = Copy(inactiveShared.shared)
 local beforeCombinedUndo = Open(inactiveShared, schema15, api)
-Check(not beforeCombinedUndo.dbReadOnly and beforeCombinedUndo.db.schema == 18,
+Check(not beforeCombinedUndo.dbReadOnly and beforeCombinedUndo.db.schema == 19,
     "the diary uses a new schema before the old writer could apply dated-only undo to a combined rewrite")
 Check(Same(beforeCombinedUndo.db.publishedBook, previousBook), "the migration preserves dated and subject words and dated undo")
 mock.fire("PLAYER_LOGOUT")

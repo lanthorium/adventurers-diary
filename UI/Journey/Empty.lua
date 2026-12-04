@@ -195,6 +195,9 @@ local function BuildEmptyLeft(e)
     e.only:SetText(L["Only your own position, never anyone else's."])
     e.write = Style.Link(e, FONT.body, YourDiary.WriteToday)
     e.write:SetText(L["Write about today"])
+    e.kit = Style.Link(e, FONT.body, function() YourDiary.KitPages.OpenIndex() end)
+    e.kit:SetText(L["My kit then"])
+    e.kit:SetPoint("TOPLEFT", e.write, "BOTTOMLEFT", 0, -EMPTY.gap)
 
     -- The sample entry, under whichever of the two ends lower.
     e.sampleLede = Paragraph(e, FONT.faded, LEFT_W)
@@ -269,8 +272,9 @@ local function FillEmpty(e, on)
     e.write:ClearAllPoints()
     e.write:SetPoint("TOPLEFT", on and e.why or e.only, "BOTTOMLEFT", 0, -EMPTY.under)
     e.write:Show()
+    e.kit:SetShown(not ns.dbReadOnly or #ns.KitKeepsakes.List(ns.ownGUID) > 0)
     e.sampleLede:ClearAllPoints()
-    e.sampleLede:SetPoint("TOPLEFT", e.write, "BOTTOMLEFT", 0, -EMPTY.gap - 4)
+    e.sampleLede:SetPoint("TOPLEFT", e.kit:IsShown() and e.kit or e.write, "BOTTOMLEFT", 0, -EMPTY.gap - 4)
 end
 
 YourDiary.BuildEmpty, YourDiary.FillEmpty = BuildEmpty, FillEmpty
@@ -287,6 +291,7 @@ ns.UI.Pad.RegisterScope("journeyEmpty", {
         local e = YourDiary.page.empty
         f:Group("empty", { mode = "list" })
         f:Add("empty", { key = "write-today", frame = e.write, words = e.write.label })
+        if e.kit:IsShown() then f:Add("empty", { key = "kits", frame = e.kit, words = e.kit.label }) end
         if e.keep:IsShown() then f:Add("empty", { key = "keep-road", frame = e.keep, words = e.keep.label }) end
     end,
     legend = function() return { { "PAD1", L["Open"], main = true } } end,

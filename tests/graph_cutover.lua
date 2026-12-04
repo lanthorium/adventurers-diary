@@ -64,7 +64,7 @@ local account, character = { schema = 2, settings = {}, shared = inactive }, { s
 Section("schema 16 opens as the canonical graph without changing history identities")
 ns = Open(account, character)
 Check(not ns.dbReadOnly, "a valid previous diary opens")
-Eq(character.data.schema, 18, "the old diary has passed through the graph migration")
+Eq(character.data.schema, 19, "the old diary has passed through the graph migration")
 local graph = assert(character.data.graph)
 Eq(account.shared, inactive, "the inactive shared book waits for its own load")
 Check(not inactive.graph and inactive.interactions, "the inactive book stays in its own original format")
@@ -106,7 +106,7 @@ Eq(ns.History.ResolveAt(owner, questRef, oldPoint).record.title, "The first titl
 Eq(savedCharacter.data.interactions, nil, "a save never recreates the legacy records")
 savedAccount.settings.shareDiary = true
 ns = Open(savedAccount, savedCharacter)
-Check(ns.diaryShared and savedAccount.shared.schema == 18, "the shared book migrates when selected")
+Check(ns.diaryShared and savedAccount.shared.schema == 19, "the shared book migrates when selected")
 Eq(ns.History.Resolve(owner, newReceipt), nil, "private capture is absent from the shared graph")
 local sharedRef = ns.History.Query(owner, q).rows[1].ref
 Eq(sharedRef, mine[1].ref, "the shared book preserves its own original records")

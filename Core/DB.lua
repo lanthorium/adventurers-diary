@@ -26,7 +26,8 @@ local Store = ns.HistoryStore
 local PEOPLE_STORAGE_SCHEMA = 9
 local GRAPH_SCHEMA = 17
 local ARCHIVE_SCHEMA = 18
-local SCHEMA_VERSION = ARCHIVE_SCHEMA -- a diary
+local KIT_SCHEMA = 19
+local SCHEMA_VERSION = KIT_SCHEMA -- a diary
 local HISTORY_SCHEMA = 12 -- first diary with an explicit lineage marker
 local REVISION_SCHEMA = 14 -- first diary with a required revision store
 local HISTORY_FORMAT = "social-diary.forever-history.v1"  -- Existing saves use this format marker.
@@ -447,6 +448,13 @@ STEPS.diary[GRAPH_SCHEMA] = Store.Migrate
 STEPS.diary[ARCHIVE_SCHEMA] = function(t)
     local graph = t.graph.revisions
     graph.historyRevisions = ns.HistoryRevisions.Prepare(graph.historyRevisions, true)
+end
+
+-- A kit is kept in its own annotation collection. Existing day and outing
+-- notes keep their original dates, text and scope.
+STEPS.diary[KIT_SCHEMA] = function(t)
+    local annotations = t.graph.annotations
+    annotations.kitKeepsakes = annotations.kitKeepsakes or {}
 end
 
 -- Feature-owned record layouts register their historical conversion before

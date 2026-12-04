@@ -65,6 +65,8 @@ local FILES = {
     "upgrades",
     "item_tooltip",
     "gear_receipts",
+    "kit_keepsakes",
+    "kit_keepsake_ui",
     "inventory_origins",
     "gear_boss_story",
     "upgrades_ui",

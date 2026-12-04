@@ -387,6 +387,9 @@ function Memories.Dates(me)
     for ref, memory in pairs(ItemNoteStore(me) or {}) do
         if Memories.ItemRef(ref) and type(memory) == "table" and type(memory.note) == "string" then Add(memory.day) end
     end
+    for _, kit in ipairs(ns.KitKeepsakes.List(me)) do
+        Add(date("%Y-%m-%d", kit.day))
+    end
     return dates
 end
 

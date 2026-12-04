@@ -1432,6 +1432,9 @@ function YourDiary.ManagementItems(page, entry)
         Add({ text = item.text, font = font, height = Measure(font, item.text) + ENTRY.para,
             memoryKey = item.key, action = item.action, bookPreview = item.preview })
     end
+    for _, kit in ipairs(YourDiary.KitPages.Items(page, entry, true)) do
+        Line(kit.text, FONT.body, kit.key, kit.action)
+    end
     if YourDiary.PublishedBookItems(page, entry, Published, true) then return items end
     for _, memory in ipairs(YourDiary.MemoryItems(page, entry, CurrentPlaceRecall(page))) do
         if memory.action then Line(memory.text, FONT.body, memory.key, memory.action) end
@@ -1597,6 +1600,10 @@ local function EntryItems(recap, now, fights)
                 local label = from.returnLabel or L["Back to chapter"]
                 Add({ text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
                     chapterKey = "related-back", action = YourDiary.ReturnToOuting })
+            end
+            for _, kit in ipairs(YourDiary.KitPages.Items(page, e)) do
+                Add({ text = kit.text, font = FONT.body, height = Measure(FONT.body, kit.text) + ENTRY.para,
+                    chapterKey = kit.key, action = kit.action })
             end
             if chapter then
                 local publishedTitle, titleSupport
