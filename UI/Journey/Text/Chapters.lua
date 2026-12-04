@@ -62,6 +62,7 @@ local function AddChronicle(scope, journey, add, retold, anchors)
             local quest = fact.kind == "quest"
             add("chronicle", Text.Story({ id = fact.id, at = fact.t, text = line,
                 priority = anchors and anchors[fact] or (quest and 44 or 24), automatic = quest or fact.kind == "place",
+                questDevelopment = quest and "turnedIn" or nil,
                 detailText = quest and source or nil,
                 title = Text.Written(fact.title or fact.subZone or fact.zone), records = { fact }, sources = details,
                 sourceRecords = quest and { fact } or nil,
@@ -232,6 +233,7 @@ local function ChronicleChains(scope, journey, add, retold)
                 local previousAt = prior and prior.t < scope.from and prior.t or nil
                 add("chronicle-chain", Text.Story({ id = chain and ("chain:" .. fact.id) or fact.id,
                     at = fact.t, priority = 56, automatic = true,
+                    questDevelopment = "turnedIn",
                     text = words, title = Text.Written(earlierChapter and arc.chapterTitle or fact.title),
                     records = { fact },
                     evidence = prior and { Repeat(prior, scope, journey) or prior } or nil,
@@ -250,6 +252,7 @@ local function ChronicleChains(scope, journey, add, retold)
                     end
                 end
                 add("chronicle-chain", Text.Story({ id = "chain:" .. fact.id, at = fact.t, priority = 55,
+                    questDevelopment = "turnedIn",
                     text = QuestLine(fact) .. " " .. Chapters.EarlierHandIn(before, fact),
                     title = Text.Written(arc.chapterTitle or fact.title), records = { fact },
                     evidence = { Repeat(before, scope, journey) or before }, sources = details, sourceRecords = { before, fact },
@@ -257,6 +260,7 @@ local function ChronicleChains(scope, journey, add, retold)
                     relatedAt = before.t, relatedLabel = L["Read the earlier chapter"] }))
             elseif laterChapter then
                 add("chronicle-chain", Text.Story({ id = "chain:" .. fact.id, at = fact.t, priority = 45,
+                    questDevelopment = "turnedIn",
                     text = QuestLine(fact), title = Text.Written(fact.title), records = { fact },
                     sources = { Source(fact) }, sourceRecords = { fact },
                     relatedAt = after.t, relatedLabel = L["Read the later hand-in"] }))

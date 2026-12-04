@@ -786,7 +786,7 @@ local function CompanionGathering(e, add)
                 end
                 local annotated = covered and ns.JournalMemories.GetEncounterNote(e.me or ns.ownGUID, storyID)
                 add(Text.Story({ text = words, title = G.Title(first), at = last.t, priority = 51, person = first.guid,
-                    incidental = not quantity or quantity < 20,
+                    incidental = not quantity or quantity < 20, routineLoot = first.itemID ~= nil,
                     records = group, automatic = not covered or annotated ~= nil, id = storyID }))
             end
         end

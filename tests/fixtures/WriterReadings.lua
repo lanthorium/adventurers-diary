@@ -516,6 +516,37 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                 end
                 Visit(start - ns.DAY, "unknown")
                 Visit(start + 35, "success")
+            elseif activity == "questAndLoot" then
+                local companions = variant == "busy" and { "Mira", "Alder", "Bram", "Sella", "Kora", "Vela", "Una", "Nera", "Tala" }
+                    or { "Mira" }
+                local loot
+                for index, name in ipairs(companions) do
+                    local guid = ("Player-4707-%08X"):format(1800 + index)
+                    ns.Characters.Observe(guid, { first = name, surname = "Reed", fullName = true })
+                    for i = 1, 3 do
+                        local record = ns.Journey.Append(j, "companionGathering", { t = start + index * 6 + i, guid = guid,
+                            skill = "mining", itemID = 2771, name = "Tin Ore", count = index <= 6 and 8 or 2,
+                            subZone = where.subZone }, where)
+                        loot = loot or record
+                    end
+                end
+                if variant == "lootNote" then
+                    ns.JournalMemories.SetEncounterNote(ns.ownGUID,
+                        { ref = "companion-gathering:" .. loot.diaryRecordID, at = start + 9 }, "I kept a piece as a sample.")
+                end
+                local state = (variant == "handIn" or variant == "mixed") and "turnedIn"
+                    or variant == "accepted" and "accepted" or "progress"
+                if variant ~= "lootOnly" then
+                    local progress = state == "progress" and variant ~= "unverified"
+                        and { kind = "item", from = 1, to = 2, need = 4 } or nil
+                    ns.Journey.Append(j, "questEpisodes", { t = start + 70, questID = 100010, cycle = 1, state = state,
+                        title = "Supplies for the Crossing", objective = progress, subZone = where.subZone }, where)
+                end
+                if variant == "mixed" then
+                    ns.Journey.Append(j, "questEpisodes", { t = start + 75, questID = 100011, cycle = 2,
+                        state = "progress", title = "Read the Road Signs", subZone = where.subZone,
+                        objective = { kind = "object", from = 1, to = 2, need = 4 } }, where)
+                end
             elseif activity == "gathering" then
                 for i, subject in ipairs({ "Peacebloom", "Silverleaf" }) do
                     local at = start + i * 40

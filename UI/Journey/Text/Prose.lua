@@ -988,9 +988,50 @@ local function Interlude(stories, options, background, owner)
     end
 end
 
+local QUEST_DEVELOPMENT_RANK = { progress = 1, objectivesMet = 2, turnedIn = 3 }
+
+local function PreferQuestDevelopment(visible, choose)
+    local dates, ordered = {}, {}
+    for _, episode in ipairs(visible) do
+        local rank = QUEST_DEVELOPMENT_RANK[episode.questDevelopment]
+        if rank or episode.routineLoot and episode.chosen and not episode.manuallyChosen then
+            local day = ns.DayStart(episode.at)
+            local date = dates[day]
+            if not date then
+                date = { choices = {}, chosenRank = 0 }
+                dates[day], ordered[#ordered + 1] = date, date
+            end
+            if rank then
+                if episode.chosen then date.chosenRank = math.max(rank, date.chosenRank)
+                else date.choices[#date.choices + 1] = episode end
+            else
+                date.routineLoot = true
+            end
+        end
+    end
+    for _, date in ipairs(ordered) do
+        if date.routineLoot then
+            table.sort(date.choices, function(a, b)
+                local first, second = QUEST_DEVELOPMENT_RANK[a.questDevelopment], QUEST_DEVELOPMENT_RANK[b.questDevelopment]
+                if first ~= second then return first > second end
+                if a.interestScore ~= b.interestScore then return a.interestScore > b.interestScore end
+                if a.at ~= b.at then return a.at > b.at end
+                return a.order < b.order
+            end)
+            for _, episode in ipairs(date.choices) do
+                if QUEST_DEVELOPMENT_RANK[episode.questDevelopment] <= date.chosenRank then break end
+                choose(episode, false, true)
+                if episode.chosen then break end
+            end
+        end
+    end
+end
+
 function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkpoint)
     phases = phases or { scope }
     local candidates, selected, hidden, inferences = {}, {}, {}, {}
+    local questDetails, lootDates = {}, {}
+    local compareQuestAndLoot = scope.kind == "day" and not scope.forRepair
     if preferences then
         selected, hidden, inferences = preferences.selected or {}, preferences.hidden or {}, preferences.inferences or {}
     end
@@ -1003,7 +1044,8 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         episode.order, episode.kind = #candidates + 1, kind
         episode.id = StoryID(episode)
         episode.interestScore, episode.authored = Interest.Score(episode)
-        if episode.detailsOnly and not (saved[episode.id] or hidden[episode.id]) then return end
+        local detail = episode.detailsOnly and not (saved[episode.id] or hidden[episode.id])
+        if detail and not (compareQuestAndLoot and episode.questDevelopment) then return end
         local quest = episode.quest
         if quest and quest.afterProgress and not episode.follow then
             episode.follow = function(previous)
@@ -1026,7 +1068,15 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             end
         end
         episode.title = episode.title or L["Story"]
-        candidates[#candidates + 1] = episode
+        if detail then
+            questDetails[#questDetails + 1] = episode
+        else
+            candidates[#candidates + 1] = episode
+            if compareQuestAndLoot and episode.routineLoot and Interest.Automatic(episode)
+                and not (hidden[episode.id] or saved[episode.id]) then
+                lootDates[ns.DayStart(episode.at)] = true
+            end
+        end
     end
     for _, spec in ipairs(writers) do
         if checkpoint then checkpoint() end
@@ -1049,6 +1099,12 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         end
     end
     if ns.StoryChapters.AddCandidates then ns.StoryChapters.AddCandidates(scope, journey, Add) end
+    for _, episode in ipairs(questDetails) do
+        if lootDates[ns.DayStart(episode.at)] then
+            episode.order = #candidates + 1
+            candidates[#candidates + 1] = episode
+        end
+    end
     table.sort(candidates, function(a, b)
         if a.interestScore ~= b.interestScore then return a.interestScore > b.interestScore end
         if a.priority ~= b.priority then return a.priority > b.priority end
@@ -1197,6 +1253,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         for _, episode in ipairs(visible) do
             if episode.outingMilestone then Choose(episode, false, true) end
         end
+        if compareQuestAndLoot then PreferQuestDevelopment(visible, Choose) end
     end
     PlaceEvents(plan, phases)
     local levelLog = scope.kind == "level" or scope.kind == "week"

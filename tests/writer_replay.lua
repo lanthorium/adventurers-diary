@@ -111,6 +111,33 @@ Check(Contains(ferryWithNote.main, noteAtLanding), "the author's own note stays 
 Check(Contains(ferryWithNote.expanded, "Mend the Landing at 14:01\n\nYour note\n" .. noteAtLanding),
     "expanded Copy keeps the note verbatim beside the hand-in: " .. ferryWithNote.expanded)
 
+T.Section("Recorded quest developments outrank routine loot for the main reading")
+for _, variant in ipairs({ "progress", "handIn", "busy", "mixed", "lootOnly", "accepted", "unverified", "lootNote" }) do
+    local result = Fixtures.ActivityScene(root, T.mock, "questAndLoot", variant)
+    local ore = "I saw Mira Reed pick up"
+    local progress = "I made progress on “Supplies for the Crossing”."
+    local turnedIn = "I turned in “Supplies for the Crossing”"
+    CopyMatchesReading(result.main, result.readings[1], variant .. " main Copy follows the journal")
+    if variant == "progress" or variant == "handIn" or variant == "busy" or variant == "mixed" then
+        local expected = (variant == "progress" or variant == "busy") and progress or turnedIn
+        Check(Contains(result.main, expected) and not Contains(result.main, "Tin Ore"),
+            "the confirmed quest development leads the outing: " .. result.main)
+        Check(Contains(result.expanded, ore) and Contains(result.expanded, "Tin Ore"),
+            "the companion loot and its details remain in expanded Copy")
+        CopyMatchesReading(result.expanded, result.readings[2], variant .. " expanded Copy follows the journal")
+        if variant == "mixed" then
+            Check(not Contains(result.main, "Read the Road Signs") and Contains(result.expanded, "Read the Road Signs"),
+                "the hand-in has priority over another quest's partial progress: " .. result.expanded)
+        end
+    elseif variant == "lootNote" then
+        Check(Contains(result.main, ore) and Contains(result.main, "I kept a piece as a sample."),
+            "an authored note keeps its loot passage in the main reading: " .. result.main)
+    else
+        Check(Contains(result.main, ore) and not (Contains(result.main, progress) or Contains(result.main, turnedIn)),
+            "the observed loot can carry an outing without verified quest development: " .. result.main)
+    end
+end
+
 T.Section("Fictional captures run through the production dated reader and Copy")
 local readings = Fixtures.Run(root, T.mock)
 Eq(#readings, 5, "the replay covers the quest trace and four Wetlands variants")

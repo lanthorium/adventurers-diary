@@ -939,6 +939,7 @@ function Narrative.OutingForeground(phases, readings, owner, checkpoint)
             local date = ns.DayStart(paragraph.startAt)
             local scenes = ns.ListFor(dates, date)
             local protected, incidental, opening = paragraph.noteAnchor ~= nil, true, false
+            local routineLoot, questDevelopment = true, false
             for _, beat in ipairs(paragraph.group) do
                 if Protected(beat, owner) or beat.arcPassage then protected = true end
                 if beat.key and beat.records and not protected then
@@ -946,20 +947,33 @@ function Narrative.OutingForeground(phases, readings, owner, checkpoint)
                     protected = authored
                 end
                 incidental = incidental and beat.incidental == true
+                routineLoot = routineLoot and beat.routineLoot == true
+                questDevelopment = questDevelopment or beat.questDevelopment ~= nil
                 opening = opening or beat.regularCompany or beat.companyOpening
             end
-            if (incidental or paragraph.routineCombat) and (paragraph.opening or paragraph.roadOpening) then
+            if (incidental or routineLoot or paragraph.routineCombat) and (paragraph.opening or paragraph.roadOpening) then
                 protected = true
             end
             scenes[#scenes + 1] = { paragraph = paragraph, order = #scenes + 1,
-                protected = protected, incidental = incidental, companyOpening = opening }
+                protected = protected, incidental = incidental, companyOpening = opening,
+                routineLoot = routineLoot, questDevelopment = questDevelopment }
         end
     end
     for _, scenes in pairs(dates) do
         if checkpoint then checkpoint() end
+        local hasLoot, hasQuest = false, false
+        for _, scene in ipairs(scenes) do
+            hasLoot = hasLoot or scene.routineLoot and not scene.protected
+            hasQuest = hasQuest or scene.questDevelopment
+        end
         local background, orientation = 0, nil
         for _, scene in ipairs(scenes) do
             scene.rank = ForegroundRank(scene.paragraph)
+            -- Apply the preference before a busy date limits its scenes.
+            if hasLoot and hasQuest then
+                if scene.routineLoot then scene.rank = 30
+                elseif scene.questDevelopment then scene.rank = math.max(ns.StoryInterest.main, scene.rank) end
+            end
             if not scene.protected and scene.rank < 50 then background = background + 1 end
             if scene.companyOpening and not orientation then orientation = scene end
         end
@@ -986,18 +1000,19 @@ function Narrative.OutingForeground(phases, readings, owner, checkpoint)
                 end
             end
         end
-        local hasScene
+        local hasScene, hasQuestDevelopment
         for _, scene in ipairs(scenes) do
             local paragraph = scene.paragraph
             if not (displaced[paragraph] or scene.incidental or scene.companyOpening or paragraph.beat.key == "company")
                 and scene.rank >= 55 then
                 hasScene = true
-                break
             end
+            if not displaced[paragraph] and scene.questDevelopment then hasQuestDevelopment = true end
         end
         for _, scene in ipairs(scenes) do
             local paragraph = scene.paragraph
-            if not scene.protected and (hasScene and scene.incidental or resolved and paragraph.routineCombat) then
+            if not scene.protected and (hasScene and scene.incidental or resolved and paragraph.routineCombat
+                or hasQuestDevelopment and scene.routineLoot) then
                 displaced[paragraph] = true
             end
             if not displaced[scene.paragraph] then

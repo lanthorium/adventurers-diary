@@ -810,6 +810,15 @@ local function ContinueAfterItem(candidate, objective, item, acceptance, owner, 
     end
 end
 
+local function RecordedDevelopment(owner, record)
+    local state, objective = record.state, record.objective
+    local progress = state == "progress" and type(objective) == "table" and type(objective.from) == "number"
+        and type(objective.to) == "number" and objective.to > objective.from
+    if (state == "turnedIn" or state == "objectivesMet" or progress) and Quests.ObservedQuestStep(owner, record) then
+        return state
+    end
+end
+
 local function Episodes(entry, journey, add)
     for _, episode in ipairs(EpisodesOf(entry)) do
         local record = episode.current
@@ -988,6 +997,7 @@ local function Episodes(entry, journey, add)
                 automatic = not not (standout or finale or turnedIn and witnessNames), detailsOnly = not standout and not turnedIn,
                 priority = finale and 61 or start and 57 or standout and 52 or witnessNames and 50 or 46,
                 quest = beat, join = CanJoin, compose = Compose, questClimax = finishedChain,
+                questDevelopment = RecordedDevelopment(owner, record),
                 routineTurnIn = turnedIn and not (reward or recipient or finale or shared or earlierStep or finishedChain or retry),
                 supporting = turnedIn and not standout and not finale
                     and (beat.singleWitness and companionFact ~= nil or arc and arc.chapterID ~= nil),
@@ -1183,13 +1193,15 @@ local function Episodes(entry, journey, add)
             add(Text.Story(candidate))
             if syncedEarlier then
                 local completion = { id = objectivesID, at = earlierObjectives.t, title = title,
-                    priority = 52, records = { earlierObjectives }, followsStory = candidate.id }
+                    priority = 52, records = { earlierObjectives }, followsStory = candidate.id,
+                    questDevelopment = RecordedDevelopment(owner, earlierObjectives) }
                 ApplySyncedObjectives(completion, syncedEarlier)
                 add(Text.Story(completion))
             elseif objectives and objectives.t < record.t and not finale then
                 local words = resumed or earlierItem or ObjectivesLine(title, objectivePlace)
                 local completion = { id = objectivesID,
                     at = objectives.t, title = title, text = words, priority = 52, objectiveCompletion = objectives,
+                    questDevelopment = RecordedDevelopment(owner, objectives),
                     questItem = not resumed and earlierItem and objectives or nil,
                     chainMilestone = not (resumed or earlierItem or companionFact or witnessNames),
                     claims = resumedClaims or earlierItemClaims or objectives.title == rawTitle
