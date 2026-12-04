@@ -419,7 +419,7 @@ local function KeptStory(kept)
     return out
 end
 
-function YourDiary.MemoryItems(page, entry)
+function YourDiary.MemoryItems(page, entry, recall)
     local items = {}
     if entry.kind ~= "day" then return items end
     local me, day = page.ctx.me, entry.day
@@ -484,7 +484,7 @@ function YourDiary.MemoryItems(page, entry)
                 function() Write(me, day, id, nil, true) end, true)
         elseif id and offer then
             local older = Memories.PreviousNextNote(me, day, id)
-            if older then
+            if older and not (recall and recall.reason == "nextNote" and recall.mapID == id and recall.day == older) then
                 Add(L["Read your note for next time"], key .. ":earlier-note", function() Write(me, older, id, nil, true) end)
             end
             Add(L["Write a note for next time"], key .. ":next-note", function() Write(me, day, id, nil, true) end)

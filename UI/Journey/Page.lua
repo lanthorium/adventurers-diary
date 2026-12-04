@@ -1431,6 +1431,24 @@ DayIndex = function(page)
     return page.days
 end
 
+local recallIndex
+function YourDiary.RecallIndex()
+    local page = YourDiary.page
+    local version, road, day = ns.dataVersion, ns.Journey.version, ns.DayStart(ns.Now())
+    if page and page.ctx and page.levelRecap and page.readVersion == version
+        and page.roadVersion == road and page.day == day then
+        local index = DayIndex(page)
+        if OwningIndex(index) then return index end
+    end
+    if not recallIndex or not OwningIndex(recallIndex.index) or recallIndex.version ~= version
+        or recallIndex.road ~= road or recallIndex.day ~= day then
+        local recap, ctx = ns.JourneyRecap.For(ns.ownGUID)
+        recallIndex = { version = version, road = road, day = day,
+            index = Days.Build(ns.Journey.Mine(), ctx or ns.JourneyRecap.Context(ns.ownGUID), recap) }
+    end
+    return recallIndex.index
+end
+
 local function EstimatedStages(page, day, spans, route, finish, opening)
     local singleLevels = true
     for _, span in ipairs(spans) do
@@ -1573,6 +1591,19 @@ local function OpenOuting(e, k, at, top, selectionAt)
     return true
 end
 
+function YourDiary.OpenRecallDay(day)
+    local page = YourDiary.page
+    if not (page and page.recap) then return false end
+    if page.readVersion ~= ns.dataVersion or page.roadVersion ~= ns.Journey.version then
+        ns.UI.RefreshJourneyPage(false)
+    end
+    local index = page.recap and DayIndex(page)
+    local entry = OwningIndex(index) and index.dates[day]
+    if not entry then return false end
+    SetOrder(page, true)
+    return OpenOuting(entry, 0, nil, true)
+end
+
 function YourDiary.OpenOutingAt(at)
     local e, k = YourDiary.OutingAt(at)
     return not not e and OpenOuting(e, k, e.outings[k].multiDate and at, nil, at)
@@ -1682,7 +1713,7 @@ function YourDiary.SourceDestination(owner, ref, source)
     end
 end
 
-function YourDiary.OpenOutingDestination(destination)
+function YourDiary.OpenOutingDestination(destination, dated)
     local page = YourDiary.page
     if not (page and page.recap and ReadingScope(destination)) then return false end
     if page.readVersion ~= ns.dataVersion or page.roadVersion ~= ns.Journey.version then
@@ -1717,6 +1748,7 @@ function YourDiary.OpenOutingDestination(destination)
         local observed, i = YourDiary.OutingAt(at)
         if observed ~= e or i ~= k then return false end
     end
+    if dated then SetOrder(page, true) end
     return OpenOuting(e, k, at)
 end
 

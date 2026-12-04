@@ -428,22 +428,32 @@ function Memories.SetNextNote(me, at, mapID, text)
     return Set(me, at, mapID, "nextNote", ns.Diary.Clean(text, Memories.NOTE_BYTES))
 end
 
-function Memories.PreviousNextNote(me, at, mapID)
+local function PreviousPlace(me, at, mapID, nextNote)
     local key = DayKey(at)
     if not (mapID and key) then return end
-    local previous, note
+    local previous, memory
     local book = ns.history.journalMemories
     for day, scopes in pairs(book and book[ns.SafeGUID(me)] or {}) do
         local place = type(scopes) == "table" and scopes[mapID]
         if type(day) == "string" and day < key and (not previous or day > previous)
-            and type(place) == "table" and type(place.nextNote) == "string" then
-            previous, note = day, place.nextNote
+            and type(place) == "table" and ((nextNote and type(place.nextNote) == "string")
+                or (not nextNote and (type(place.note) == "string" or type(place.kept) == "table"))) then
+            previous, memory = day, place
         end
     end
     if previous then
         local y, m, d = previous:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
-        if y then return LocalTime({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 0 }), note end
+        if y then return LocalTime({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 0 }), memory end
     end
+end
+
+function Memories.PreviousNextNote(me, at, mapID)
+    local day, memory = PreviousPlace(me, at, mapID, true)
+    return day, memory and memory.nextNote
+end
+
+function Memories.PreviousPlaceMemory(me, at, mapID)
+    return PreviousPlace(me, at, mapID, false)
 end
 
 local function SetOuting(me, at, ref, id, field, value)

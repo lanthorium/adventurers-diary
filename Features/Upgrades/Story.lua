@@ -12,7 +12,13 @@ Upgrades.Story = Story
 local Memories = ns.JournalMemories
 
 local WIDTH, INSET, GAP = 420, 26, 12
+local RECENT_WEAR = 128
 local view, paper
+
+local function SameBook(j, owner)
+    return j == view.journey and owner == view.owner and ns.db == view.book
+        and ns.wipeGeneration == view.generation
+end
 
 local function Solo(rec)
     rec = rec and (rec.customOf or rec)
@@ -154,7 +160,8 @@ Diary.RegisterOutingLinks(OutingLinks)
 local function Close(quiet)
     if not (view and view:IsShown()) then return false end
     view:Hide(quiet)
-    view.stories, view.sourcePerson, view.journey = nil, nil, nil
+    view.stories, view.sourcePerson, view.journey, view.recallCandidate = nil, nil, nil, nil
+    view.owner, view.book, view.generation = nil, nil, nil
     Pad.Refresh()
     return true
 end
@@ -198,6 +205,47 @@ local function Annotation(story)
     return ref, entry and entry.day or ns.DayStart(rec.t)
 end
 
+local function Checkpoints(j, story, rec)
+    local checkpoints = {}
+    local function Add(key, at, words, record)
+        if type(at) == "number" then
+            checkpoints[#checkpoints + 1] = { key = key, at = at, words = words, record = record }
+        end
+    end
+    if story.work then
+        local work = story.work
+        Add("made", work.t, work.kind == "enchant" and L["You enchanted it."] or L["You made it."], work)
+        if work.wear then Add("worn", work.wear.t, L["You first wore it."]) end
+        local recipient = story.person and ns.Characters.FullName(story.person)
+        if story.trade and recipient then
+            Add("traded", story.trade.time,
+                Fmt(story.oneWayTrade and L["You gave it to %s."] or L["You traded it to %s."], recipient))
+        end
+        local sight = story.seenWearing
+        if sight and recipient then
+            Add("seenWearing", sight.t, Fmt(sight.certainty == "exact" and L["You saw %s wearing it."]
+                or L["You saw %s wearing similar gear."], recipient))
+        end
+    else
+        if rec.tradeId and story.trade and story.trade.context and story.trade.context.tradeId == rec.tradeId then
+            Add("received", story.trade.time, L["You received this in a trade."], story.trade)
+        elseif story.source and not story.source.inferred then
+            Add("found", story.source.time, Upgrades.ProvenanceLine(story.source))
+        elseif rec.soloOrigin == true and rec.found then
+            Add("found", rec.found, L["It was in your bags."])
+        end
+        if rec.kind ~= "enchant" then Add("worn", rec.t, L["You first wore it."], rec) end
+    end
+    local exact = j.gearStories and j.gearStories[rec.itemGUID]
+    local boss = exact and exact.boss
+    local victory = Upgrades.BossWords(boss)
+    if victory then Add("victory", boss.t, victory) end
+    if story.replacement and ns.Custom.Read(story.replacement) then
+        Add("replaced", story.replacement.t, L["You replaced it."])
+    end
+    return checkpoints
+end
+
 local function Related(source)
     local j = ns.Journey.Mine()
     local story = source and Resolve(source.record, source.old, source.detail, source.firstWear)
@@ -212,42 +260,71 @@ local function Related(source)
         end
         if not saved then return end
     end
+    return Diary.MemoryHistory.Item(Upgrades.Name(visible), Checkpoints(j, story, rec))
+end
+
+local function LiveRef(owner, record)
+    local ref = record and ns.History.RefFor(owner, record)
+    local row = ref and ns.History.Resolve(owner, ref)
+    if row and row.record == record and not row.hidden and not row.test then return ref end
+end
+
+local function RecallReason(point, story)
+    if point.key == "found" then
+        local source = story.source
+        if source and (source.kind == "quest" or source.won) then return "received" end
+        return source and source.boss and "found" or "had"
+    end
+    if point.key == "received" or point.key == "worn"
+        or (point.key == "made" and story.work and story.work.kind == "craft") then return point.key end
+end
+
+local function FindRecall(story)
+    local source = view.stories and view.stories[view.index]
+    local j, owner = ns.Journey.Mine(), ns.ownGUID
+    if not (source and j and owner and SameBook(j, owner)) or j.test or view.readingTrade then return end
+    story = story or Current()
+    local rec = story and (story.item or story.gift)
+    rec = rec and (rec.customOf or rec)
+    local origin = source.record.customOf or source.record
+    local ref = LiveRef(owner, rec)
+    if not ref or not LiveRef(owner, origin) or type(origin.t) ~= "number" then return end
+    local visible = ns.Custom.Read(rec)
+    local _, itemID = Upgrades.Key(visible and visible.link)
+    itemID = itemID or ns.JourneyID(visible and visible.itemID)
+    if not itemID then return end
+    local _, recordedID = Upgrades.Key(rec.link)
+    if itemID ~= (recordedID or ns.JourneyID(rec.itemID)) then return end
     local checkpoints = {}
-    local function Add(key, at, words)
-        if type(at) == "number" then checkpoints[#checkpoints + 1] = { key = key, at = at, words = words } end
+    local function Keep(reason, at, from, copy, evidence)
+        checkpoints[#checkpoints + 1] = { reason = reason, at = at, key = from,
+            itemID = itemID, itemGUID = copy, ref = evidence }
     end
-    if story.work then
-        local work = story.work
-        Add("made", work.t, work.kind == "enchant" and L["You enchanted it."] or L["You made it."])
-        if work.wear then Add("worn", work.wear.t, L["You first wore it."]) end
-        local recipient = story.person and ns.Characters.FullName(story.person)
-        if story.trade and recipient then
-            Add("traded", story.trade.time,
-                Fmt(story.oneWayTrade and L["You gave it to %s."] or L["You traded it to %s."], recipient))
+    for _, point in ipairs(Checkpoints(j, story, rec)) do
+        local reason = RecallReason(point, story)
+        if reason then
+            local evidence = LiveRef(owner, point.record)
+            if not point.record or evidence then
+                Keep(reason, point.at, ref .. ":" .. reason, rec.itemGUID, evidence)
+            end
         end
-        local sight = story.seenWearing
-        if sight and recipient then
-            Add("seenWearing", sight.t, Fmt(sight.certainty == "exact" and L["You saw %s wearing it."]
-                or L["You saw %s wearing similar gear."], recipient))
-        end
-    else
-        if rec.tradeId and story.trade and story.trade.context and story.trade.context.tradeId == rec.tradeId then
-            Add("received", story.trade.time, L["You received this in a trade."])
-        elseif story.source and not story.source.inferred then
-            Add("found", story.source.time, Upgrades.ProvenanceLine(story.source))
-        elseif rec.soloOrigin == true and rec.found then
-            Add("found", rec.found, L["It was in your bags."])
-        end
-        if rec.kind ~= "enchant" then Add("worn", rec.t, L["You first wore it."]) end
     end
-    local exact = j.gearStories and j.gearStories[rec.itemGUID]
-    local boss = exact and exact.boss
-    local victory = Upgrades.BossWords(boss)
-    if victory then Add("victory", boss.t, victory) end
-    if story.replacement and ns.Custom.Read(story.replacement) then
-        Add("replaced", story.replacement.t, L["You replaced it."])
+    local index = Diary.RecallIndex()
+    if not index then return end
+    local context = { owner = owner, at = origin.t, itemID = itemID,
+        itemGUID = rec.itemGUID, checkpoints = checkpoints }
+    -- Older equipment entries can describe an item type without acquiring
+    -- a physical identity. Start at the most recent wear before this card.
+    for _, record in ipairs(ns.Journey.Range(j, "upgrades", 0, origin.t, RECENT_WEAR)) do
+        local _, id = Upgrades.Key(record.link)
+        local visible = id == itemID and ns.Custom.Read(record)
+        local _, visibleID = Upgrades.Key(visible and visible.link)
+        if visibleID == id and id == itemID and visible.t == record.t and visible.kind ~= "enchant" then
+            local evidence = LiveRef(owner, record)
+            if evidence then Keep("worn", record.t, evidence .. ":worn", record.itemGUID, evidence) end
+        end
     end
-    return Diary.MemoryHistory.Item(Upgrades.Name(visible), checkpoints)
+    return ns.DiaryRecall.Item(index, context)
 end
 
 local function Draw()
@@ -268,6 +345,12 @@ local function Draw()
         button:ClearAllPoints()
         button:SetPoint("TOPLEFT", view.sheet, "TOPLEFT", INSET, -y)
         button:SetText(words)
+        if button == view.recall then
+            local w = math.min(math.ceil(button.label:GetUnboundedStringWidth()), WIDTH - 2 * INSET - 2)
+            button.label:SetWidth(w)
+            button:SetWidth(w + 2)
+            button:SetHeight(math.max(18, math.ceil(button.label:GetStringHeight()) + 2))
+        end
         y = y + button:GetHeight() + 6
     end
 
@@ -307,9 +390,17 @@ local function Draw()
     local source = view.stories[view.index]
     local related = Related(source)
     local pages = not view.readingTrade and related and #related.rows > 1
+    local recall = FindRecall(story)
+    local recallAt = recall and recall.at
+    view.recallCandidate = recall
+    Link(view.recall, recall and Diary.MemoryHistory.RecallWords(recall, ns.Now()))
+    Link(view.hideRecall, recall and not ns.dbReadOnly and L["Hide suggestion"] or nil)
     Link(view.history, pages and L["Related pages"] or nil)
-    Link(view.found, not pages and story.found and L["Read the earlier outing"] or nil)
-    Link(view.worn, not pages and story.worn and L["Read the outing when you wore it"] or nil)
+    local rec = story.item
+    Link(view.found, not pages and story.found and (not recallAt or recallAt ~= rec.found)
+        and L["Read the earlier outing"] or nil)
+    Link(view.worn, not pages and story.worn and (not recallAt or recallAt ~= rec.t)
+        and L["Read the outing when you wore it"] or nil)
     local ref = not view.readingTrade and Annotation(story)
     local note = ref and Memories.GetItemNote(ns.ownGUID, ref)
     if note then
@@ -330,6 +421,32 @@ local function Draw()
     paper.Reshape(WIDTH, y + INSET - 6)
     paper.Fall("item-story:" .. tostring((story.item or story.gift).t))
     paper.Lay()
+end
+
+local function FollowRecall()
+    local recall = view.recallCandidate
+    if not recall then return end
+    local stories, index, journey = view.stories, view.index, view.journey
+    local owner, book, generation = ns.ownGUID, ns.db, ns.wipeGeneration
+    local function Resume()
+        if owner ~= ns.ownGUID or book ~= ns.db or generation ~= ns.wipeGeneration
+            or journey ~= ns.Journey.Mine() or not ns.UI.JournalShowing("journey") then return end
+        local origin = stories[index].record
+        if not LiveRef(owner, origin.customOf or origin) then return end
+        view.stories, view.index, view.journey, view.readingTrade = stories, index, journey, false
+        view.owner, view.book, view.generation = owner, book, generation
+        view:Show()
+        Draw()
+        Pad.Refresh()
+        local scope = Pad.Scope("item-story")
+        if scope and scope.focus then scope.focus:Focus("recall", "story") end
+    end
+    if Diary.MemoryHistory.FollowRecall(recall, FindRecall, L["Back to the item"], Resume) then
+        Close(true)
+    else
+        Draw()
+        Pad.Refresh()
+    end
 end
 
 local function ToggleTrade()
@@ -382,6 +499,15 @@ local function Build(page)
     end
     view.found = Style.Link(sheet, Font.body, function() Outing("found") end)
     view.worn = Style.Link(sheet, Font.body, function() Outing("worn") end)
+    view.recall = Style.Link(sheet, Font.body, FollowRecall)
+    view.recall.label:SetWordWrap(true)
+    view.hideRecall = Style.Link(sheet, Font.body, function()
+        if view.recallCandidate then
+            Diary.MemoryHistory.HideRecall(view.recallCandidate, FindRecall)
+            Draw()
+            Pad.Refresh()
+        end
+    end)
     view.history = Style.Link(sheet, Font.body, function()
         local source = view.stories and view.stories[view.index]
         if source then Diary.MemoryHistory.Open(function() return Related(source) end, function() Close(true) end) end
@@ -437,6 +563,7 @@ function Story.Open(list, exact)
     if not view then Build(page) end
     GameTooltip:Hide()
     view.stories, view.index, view.readingTrade, view.journey = stories, 1, false, ns.Journey.Mine()
+    view.owner, view.book, view.generation = ns.ownGUID, ns.db, ns.wipeGeneration
     Draw()
     view:Show()
     Pad.Refresh()
@@ -449,7 +576,7 @@ end
 
 ns.On("SD_DIARY_CHANGED", function()
     if view and view:IsShown() then
-        if view.journey == ns.Journey.Mine() then
+        if SameBook(ns.Journey.Mine(), ns.ownGUID) then
             Draw()
             Pad.Refresh()
         else
@@ -473,7 +600,7 @@ local scope = {
 
 function scope.build(focus)
     focus:Group("story", { mode = "list" })
-    for _, key in ipairs({ "trade", "person", "history", "found", "worn", "note", "copy", "nextItem", "back" }) do
+    for _, key in ipairs({ "trade", "person", "recall", "hideRecall", "history", "found", "worn", "note", "copy", "nextItem", "back" }) do
         local link = view[key]
         if link:IsShown() then focus:Add("story", { key = key, frame = link, words = link.label }) end
     end
@@ -487,7 +614,8 @@ end
 function scope.legend()
     local at = scope.focus and scope.focus:Current()
     local away = view.readingTrade and L["Back to the item"] or L["Put the card away"]
-    return at and { { "PAD1", at.frame:GetText(), main = true }, { "PAD2", away } } or { { "PAD2", away } }
+    local action = at and (at.key == "recall" and L["Read earlier entry"] or at.frame:GetText())
+    return action and { { "PAD1", action, main = true }, { "PAD2", away } } or { { "PAD2", away } }
 end
 
 Pad.RegisterScope("item-story", scope)

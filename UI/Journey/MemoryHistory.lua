@@ -575,6 +575,88 @@ function History.Item(name, checkpoints)
     return { name = name, rows = Ordered(rows) }
 end
 
+local RECALL_WORDS = {
+    nextNote = L["Read your note for next time (%1$s, %2$s)"],
+    placeNote = L["Read your place note (%1$s, %2$s)"],
+    placeKept = L["Read your keepsake (%1$s, %2$s)"],
+    outingNote = L["Read your outing note (%1$s, %2$s)"],
+    outingKept = L["Read your kept outing (%1$s, %2$s)"],
+    visit = L["Read an earlier visit (%1$s, %2$s)"],
+    grouped = L["Read when you grouped, %s"],
+    together = L["Read when you were together, %s"],
+    traded = L["Read when you traded, %s"],
+    itemNote = L["Read your item note, %s"],
+    found = L["Read when you found this item, %s"],
+    had = L["Read when you had this item, %s"],
+    received = L["Read when you received this item, %s"],
+    worn = L["Read when you wore this item, %s"],
+    made = L["Read when you made this item, %s"],
+}
+local TYPE_WORDS = {
+    found = L["Read when you found an item of this type, %s"],
+    had = L["Read when you had an item of this type, %s"],
+    received = L["Read when you received an item of this type, %s"],
+    worn = L["Read when you wore an item of this type, %s"],
+    made = L["Read when you made an item of this type, %s"],
+}
+
+function History.RecallWords(candidate)
+    local key = candidate.reason
+    local day = Format.DayMonth(candidate.day, ns.Now())
+    if candidate.kind == "place" then
+        local place = candidate.scope == "landmark" and candidate.subZone or ns.MapName(candidate.mapID)
+        return place and Fmt(RECALL_WORDS[key], place:gsub("|", "||"), day)
+    end
+    return Fmt(candidate.scope == "type" and TYPE_WORDS[key] or RECALL_WORDS[key], day)
+end
+
+local function RevealMemory(key)
+    if not key then return end
+    local page = Diary.page
+    for i, item in ipairs(page.items or {}) do
+        if item.memoryKey == key then
+            page.entries:Reveal(i)
+            local scope = Pad.Input.Active() and Pad.Scope("yourdiary")
+            if scope and scope.focus then scope.focus:Focus("memory:" .. key, "left") end
+            return
+        end
+    end
+end
+
+function History.OpenRecall(candidate, recompute)
+    local fresh = recompute()
+    if not ns.DiaryRecall.Same(candidate, fresh) then
+        ns.Print(L["This diary entry is no longer available."])
+        return false
+    end
+    local key, opened
+    if fresh.ref then
+        local destination = Diary.OutingDestination(fresh.at)
+        opened = destination and destination.outingRef == fresh.ref and Diary.OpenOutingDestination(destination, true)
+        if fresh.attachment then
+            key = "outing:" .. fresh.attachment .. (fresh.reason == "outingNote" and ":note" or ":kept:1")
+        end
+    else
+        opened = Diary.OpenRecallDay(fresh.day)
+        if fresh.reason == "itemNote" then key = "item:" .. fresh.itemGUID .. ":note"
+        elseif fresh.reason == "nextNote" then key = fresh.mapID .. ":next-note"
+        elseif fresh.reason == "placeNote" then key = fresh.mapID .. ":note"
+        elseif fresh.reason == "placeKept" then key = fresh.mapID .. ":kept:1" end
+    end
+    if opened then RevealMemory(key); return true end
+    ns.Print(L["This diary entry is no longer available."])
+    return false
+end
+
+function History.FollowRecall(candidate, recompute, returnLabel, resume)
+    return Diary.FollowOutingLink(function() return History.OpenRecall(candidate, recompute) end, returnLabel, resume)
+end
+
+function History.HideRecall(candidate, recompute)
+    local fresh = recompute()
+    return ns.DiaryRecall.Same(candidate, fresh) and ns.DiaryRecall.Hide(fresh) or false
+end
+
 local function Reveal(item)
     view.rows:Reveal(item.index)
     local row = view.rows:RowOf(item.index)

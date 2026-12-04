@@ -49,6 +49,7 @@ local GHOST_LAG = 3
 -- A known site can count before it becomes a full stop on the route.
 local PLACE_DWELL = 2 * T.tick
 local placeStop
+local recallPlace
 -- Seconds after entering the world before what the character holds (its
 -- bags, its skills) is read: SD_WORLD_SETTLED.
 local SETTLE = 3
@@ -100,6 +101,7 @@ Capture.status = status
 
 local function Skip(reason)
     placeStop = nil
+    recallPlace = nil
     status.skip = reason
     ns.Fire("SD_ROAD_PAUSE", reason)
 end
@@ -122,6 +124,39 @@ local function RememberPlace(j, sample)
     end
     local id = ns.MemorablePlaces.ID(sample.mapID, sample.subZone)
     placeStop = id and { journey = j, anchor = sample, last = sample.t, id = id } or nil
+end
+
+-- Keep only the current uninterrupted zone observation. This makes an
+-- opening of the diary independent of the order in which login and zone
+-- changes deliver their first map samples.
+local function RememberRecallPlace(j, sample)
+    local prior = recallPlace and recallPlace.last
+    if not (prior and recallPlace.journey == j and prior.mapID == sample.mapID and prior.inst == sample.inst
+        and sample.t >= prior.t and sample.t - prior.t <= T.roadSampleGap) then
+        recallPlace = { journey = j, since = sample.t }
+    end
+    recallPlace.last = sample
+end
+
+function Capture.RecallPlace()
+    local place = recallPlace
+    local last = place and place.last
+    if not last or Journey.Kept() ~= place.journey or ns.dbReadOnly or last.t - place.since < PLACE_DWELL then return end
+    local age = ns.Now() - last.t
+    if age < 0 or age > T.roadSampleGap then return end
+    local mapID, x, y = ns.ZoneWhere()
+    local wx, wy, instance = ns.WorldWhere()
+    if mapID ~= last.mapID or not wx or instance ~= last.inst then return end
+    local result = { owner = ns.ownGUID, mapID = mapID, at = last.t, x = x, y = y }
+    local stop = placeStop
+    if stop and stop.checked and stop.last == last.t and stop.anchor.t >= place.since then
+        local subZone = SubZone()
+        if subZone == last.subZone then
+            local dx, dy = wx - stop.anchor.wx, wy - stop.anchor.wy
+            if dx * dx + dy * dy <= T.step * T.step then result.placeID, result.subZone = stop.id, subZone end
+        end
+    end
+    return result
 end
 
 local function KeepSample(j, s, replayed)
@@ -211,6 +246,7 @@ local function Tick()
     end
     KeepSample(j, s)
     RememberPlace(j, s)
+    RememberRecallPlace(j, s)
 end
 ns._test.JourneyTick = Tick
 
@@ -232,6 +268,7 @@ end
 
 local function Halt()
     placeStop = nil
+    recallPlace = nil
     if ticker then
         ticker:Cancel()
         ticker = nil
@@ -347,12 +384,15 @@ end)
 -- The features' first reading of what the character holds
 -- (SD_WORLD_SETTLED), SETTLE seconds after entering the world.
 local worldGeneration = 0
+ns.On("ZONE_CHANGED_NEW_AREA", function() recallPlace = nil end)
 ns.On("PLAYER_LEAVING_WORLD", function()
     placeStop = nil
+    recallPlace = nil
     worldGeneration = worldGeneration + 1
 end)
 ns.On("PLAYER_ENTERING_WORLD", function(_, isLogin, isReload)
     placeStop = nil
+    recallPlace = nil
     local j = Start()
     if j and not j.test and isLogin == true and not isReload and Flag(IsResting) then
         local at, where = ns.Now(), ns.Where()

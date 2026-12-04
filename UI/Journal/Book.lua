@@ -290,7 +290,7 @@ local function Build()
         ns.UI.Tour.Closed()
         -- A glimpse is the open page's, not the book's: a book opened
         -- again opens as it would have before.
-        J.glimpse, J.meeting = nil, nil
+        J.glimpse, J.meeting, J.reunionRecall = nil, nil, nil
     end)
 
     ns.On("SD_PAPER_CHANGED", function()
@@ -345,7 +345,7 @@ end
 function J.Edit(guid, focusNote)
     if not J.journal or not J.journal:IsShown() then return false end
     J.selected = ns.SafeGUID(guid)
-    J.glimpse, J.meeting = nil, nil
+    J.glimpse, J.meeting, J.reunionRecall = nil, nil, nil
     J.editing = true
     J.view = "people"
     ShowView()
@@ -379,12 +379,13 @@ end
 -- Sets whose page the People page shows for `guid`, as J.Route says: their
 -- page (the glimpse put away), their glimpse (nobody selected), or nobody.
 -- Returns which.
-local function Choose(guid)
-    J.meeting = nil
+local function Choose(guid, before)
+    J.meeting, J.reunionRecall = nil, nil
     local route = J.Route(guid)
     guid = ns.SafeGUID(guid)
     if route == "page" then
         J.selected, J.glimpse = guid, nil
+        if before then J.reunionRecall = { guid = guid, before = before } end
     elseif route == "glimpse" then
         J.selected, J.glimpse = nil, guid
     else
@@ -502,7 +503,7 @@ end)
 -- (UI/Windows/Intro/Tour.lua); after, on whichever page was open last, Your
 -- Diary to begin with (JRN-16). Opened on someone, it opens on them, and
 -- the parcel keeps offering the introduction until it has been seen.
-function ns.UI.ShowJournal(guid, view)
+function ns.UI.ShowJournal(guid, view, reunionAt)
     if ns.DiaryUnavailable() then return end
     J.journal = J.journal or Build()
     -- A book opened afresh is leafed through from the start again, and
@@ -514,7 +515,7 @@ function ns.UI.ShowJournal(guid, view)
     local unseen = false
     if guid then
         -- Their page, or their glimpse (SelectPerson's routing).
-        Choose(guid)
+        Choose(guid, reunionAt)
         J.view = "people"
     elseif view and J.Page(view) then
         if view ~= "people" then

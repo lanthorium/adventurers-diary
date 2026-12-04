@@ -725,7 +725,11 @@ local function EstimatedLabel(low, high)
     return low == high and Fmt(L["Estimated level %d"], low) or Fmt(L["Estimated level %1$d–%2$d"], low, high)
 end
 
-local function ReadOuting(scope, chapter, now, fights, add, storyFont)
+local function SameRecallOuting(recall, day, ref)
+    return recall and recall.ref and recall.ref == ref and recall.day == day
+end
+
+local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
     local page = YourDiary.page
     local outing = chapter or scope
     local Days = ns.JourneyDays
@@ -966,10 +970,12 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont)
             local label, destination = EarlierStop(page.days, phase, day, now)
             if destination then
                 placeLinked = true
-                AddRelated({ text = label, readAt = phase.from, readPassage = phaseRef,
-                    outingLink = "earlier-place:" .. phase.from, action = function()
-                        return YourDiary.OpenOutingDestination(destination)
-                    end })
+                if not SameRecallOuting(recall, destination.day, destination.outingRef) then
+                    AddRelated({ text = label, readAt = phase.from, readPassage = phaseRef,
+                        outingLink = "earlier-place:" .. phase.from, action = function()
+                            return YourDiary.OpenOutingDestination(destination)
+                        end })
+                end
             end
         end
         local sources, sourceKeys, sourceClaims, shown = {}, {}, {}, {}
@@ -1235,6 +1241,23 @@ function YourDiary.HistoryItems(page, index, current, currentChapter)
     return items
 end
 
+local function CurrentPlaceRecall(page)
+    if page.tourReading or page.history or (page.mode ~= "plates" and page.mode ~= "full") then return end
+    local place = ns.JourneyCapture.RecallPlace()
+    local e = place and page.recap.entries[page.open]
+    if not e or place.at < e.from or place.at > e.to
+        or (page.mode == "full" and page.fullMap ~= place.mapID) then return end
+    local scope = OpenPieceOf(e)
+    if scope and (place.at < scope.from or place.at > scope.to) then return end
+    local index = YourDiary.RecallIndex()
+    if not index then return end
+    local Days = ns.JourneyDays
+    local entry, k = Days.OutingAt(index, place.at)
+    place.day = entry and entry.day or Days.DateOf(index, place.at)
+    place.excludeRef = entry and Days.OutingRef(entry.outings[k])
+    return ns.DiaryRecall.Place(index, place)
+end
+
 -- History opens the tools for the page the reader left. Reuse the same
 -- chapter plan and memory callbacks as the reading and writing surfaces.
 function YourDiary.ManagementItems(page, entry)
@@ -1249,13 +1272,18 @@ function YourDiary.ManagementItems(page, entry)
     local place = page.mode == "full" and page.fullMap and ns.MapName(page.fullMap)
     local title = place or chapter and ChapterLabel(chapter) or ns.UI.Format.DayLabel(entry.day, page.now)
     Line(title, FONT.strong)
+    if not ns.dbReadOnly and ns.DiaryRecall.HasHidden() then
+        Line(L["Restore hidden suggestions"], FONT.body, "restore-suggestions", function()
+            if ns.DiaryRecall.Restore() then YourDiary.RefreshMemoryItems() end
+        end)
+    end
     local function Published(item)
         local font = item.heading and FONT.strong or FONT.body
         Add({ text = item.text, font = font, height = Measure(font, item.text) + ENTRY.para,
             memoryKey = item.key, action = item.action, bookPreview = item.preview })
     end
     if YourDiary.PublishedBookItems(page, entry, Published, true) then return items end
-    for _, memory in ipairs(YourDiary.MemoryItems(page, entry)) do
+    for _, memory in ipairs(YourDiary.MemoryItems(page, entry, CurrentPlaceRecall(page))) do
         if memory.action then Line(memory.text, FONT.body, memory.key, memory.action) end
     end
     for _, memory in ipairs(YourDiary.OutingKeepsakeItems(page, entry)) do
@@ -1283,6 +1311,29 @@ function YourDiary.ManagementItems(page, entry)
         end
     end
     return items
+end
+
+local function AddPlaceRecall(page, add)
+    local function Find() return CurrentPlaceRecall(page) end
+    local recall = Find()
+    if not recall then return end
+    local history = YourDiary.MemoryHistory
+    local words = history.RecallWords(recall)
+    if not words then return end
+    local function Link(words, key, font, action)
+        add({ text = words, chapterKey = key, font = font, action = action,
+            height = math.max(18, Measure(font, words) + ENTRY.para) })
+    end
+    Link(words, "recall-place", FONT.secondary, function()
+        return history.FollowRecall(recall, Find, L["Back to the diary"])
+    end)
+    if not ns.dbReadOnly then
+        Link(L["Hide suggestion"], "recall-place-hide", FONT.secondary, function()
+            history.HideRecall(recall, Find)
+            YourDiary.Rebuild(true)
+        end)
+    end
+    return recall
 end
 
 -- The recap as list items: the prologue, then per entry its rubric. Only
@@ -1423,6 +1474,7 @@ local function EntryItems(recap, now, fights)
                     end
                 end
             end
+            local placeRecall = AddPlaceRecall(page, Add)
             if dayOverview then
                 for _, link in ipairs(e.continuations or {}) do
                     local label = Fmt(L["Continued from %s"], ns.UI.Format.DayLabel(link.day, now))
@@ -1436,7 +1488,9 @@ local function EntryItems(recap, now, fights)
                 local earlier = YourDiary.EarlierPlace()
                 local label
                 if page.history then label = L["Back to the place you were reading"] end
-                if earlier then label = Text.EarlierVisit(earlier, page.fullMap, now) end
+                if earlier and not SameRecallOuting(placeRecall, earlier.entry.day, earlier.outingRef) then
+                    label = Text.EarlierVisit(earlier, page.fullMap, now)
+                end
                 if label then
                     local source = ReadingSources(nil, nil, nil, nil, earlier and earlier.fact and earlier.fact.record)
                     local linked, itemLinks = ItemLinks.Render(label, source)
@@ -1524,7 +1578,7 @@ local function EntryItems(recap, now, fights)
                 SpecialistDetails(page, Add, visit and "run" or "match", specialist)
             end
             if chapter or e.kind ~= "day" then
-                addOutingDetails = ReadOuting(scope, chapter, now, fights, Add, storyFont)
+                addOutingDetails = ReadOuting(scope, chapter, now, fights, Add, storyFont, placeRecall)
             elseif not specialist and not dayOverview then
                 local names = NamesOf(scope)
                 for _, line in ipairs(Text.Lines(scope, now, fights, true)) do

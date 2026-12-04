@@ -199,6 +199,7 @@ Core/JourneyRecap.lua
 Core/MemorablePlaces.lua
 Core/ChapterPeriods.lua
 Core/JourneyDays.lua
+Core/DiaryRecall.lua
 Core/StoryChapters.lua
 Core/PublishedBook.lua
 Core/FamiliarFaces.lua

@@ -217,7 +217,7 @@ local function Build()
         if Toast.placing then return end
         local snap = Toast.showing
         Toast.Dismiss()
-        if which ~= "RightButton" and snap then ns.UI.ShowJournal(snap.guid) end
+        if which ~= "RightButton" and snap then ns.UI.ShowJournal(snap.guid, nil, snap.at) end
     end)
     button:SetScript("OnDragStart", function()
         if Toast.placing then host:StartMoving() end

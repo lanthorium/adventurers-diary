@@ -16,6 +16,7 @@
 
 local addonName, ns = ...
 
+local L = ns.L
 local Style = ns.Style
 local FONT = Style.FONT
 local J = ns.UI.Journal
@@ -43,11 +44,6 @@ local function Who(s)
     return ns.UI.Format.WhoLine(s.record, s.entry.guildAtAdd, "always")
 end
 
-local function GearHeight(lines, gear)
-    local second = lines[2]
-    return gear and second and second.clippings == gear and second.height or 0
-end
-
 local linkedEntryProviders = {}
 
 -- Feature links belong on the person's date, with the source opened by the
@@ -65,6 +61,39 @@ function J.PersonEntries(guid)
     return entries
 end
 
+local function AddRecall(lines, guid)
+    if not ns.UI.JournalShowing("people") then return end
+    local diary = ns.UI.YourDiary
+    local history = diary.MemoryHistory
+    local context = J.reunionRecall
+    local function Recompute()
+        if J.selected ~= guid or J.reunionRecall ~= context then return end
+        return ns.DiaryRecall.Person(diary.RecallIndex(), { owner = ns.ownGUID, guid = guid,
+            before = context and context.guid == guid and context.before or nil })
+    end
+    local candidate = Recompute()
+    if not candidate then return end
+
+    local item = { key = "person-recall:" .. candidate.key, time = candidate.at,
+        open = function() return history.OpenRecall(candidate, Recompute) end }
+    lines[#lines + 1] = { item = item, actionKey = "recall-open", text = history.RecallWords(candidate),
+        font = FONT.body, uncut = true, actionPrompt = L["Read earlier entry"], action = function()
+            if ns.DiaryRecall.Same(candidate, Recompute()) then
+                if J.FollowPersonEntry(item) then return end
+            else
+                ns.Print(L["This diary entry is no longer available."])
+            end
+            ns.UI.RefreshTimeline()
+        end }
+    if not ns.dbReadOnly then
+        lines[#lines + 1] = { item = item, actionKey = "recall-hide", text = L["Hide suggestion"],
+            font = FONT.small, uncut = true, depth = 1, action = function()
+                history.HideRecall(candidate, Recompute)
+                ns.UI.RefreshTimeline()
+            end }
+    end
+end
+
 -- The list: the page's own line (the plate, the facts, your note), then
 -- the timeline, each sized to fit. `keep` holds where it scrolled to (an
 -- episode opened or folded).
@@ -72,21 +101,26 @@ local function FillTimeline(p, s, keep)
     local list = p.timeline
     local preserve = keep and p.readingGuid == s.guid
     local position = list.pos
-    local oldGearHeight = GearHeight(list.data, p.gear)
-    local oldEnd = (list.data[1] and list.data[1].height or 0) + oldGearHeight
+    local oldEnd = p.timelineIntroHeight or 0
     local lines = { { clippings = p.clippings, height = p.clippings:Fill(s) } }
+    AddRecall(lines, s.guid)
     local history = ns.GearHistory.ForPerson(s.guid)
     if history and not p.gear then p.gear = J.NewGearClipping(p.timeline, J.RefreshTimelineList) end
     if p.gear then
         local height = p.gear:Fill(s.guid, history)
         if height then lines[#lines + 1] = { clippings = p.gear, height = height } end
     end
+    local firstDate = #lines + 1
     for _, line in ipairs(TimelineLines(ns.Timeline.For(s.guid), s.guid, J.PersonEntries(s.guid))) do
         lines[#lines + 1] = line
     end
     list:SetData(FitTimelineLines(lines, list), preserve)
-    -- The clippings can change height while the reader is in the story below.
-    local shift = lines[1].height + GearHeight(lines, p.gear) - oldEnd
+    -- The profile can change height while the reader is in the story below.
+    p.timelineIntroHeight = 0
+    for i = 1, firstDate - 1 do
+        p.timelineIntroHeight = p.timelineIntroHeight + (lines[i].height or TIMELINE_ROW_HEIGHT)
+    end
+    local shift = p.timelineIntroHeight - oldEnd
     if preserve and position >= oldEnd and shift ~= 0 then list:SetPosition(position + shift) end
     p.readingGuid = s.guid
 end
@@ -305,7 +339,7 @@ local function Draw()
         -- buffer forgets them, and the page is its own undo (the user's
         -- decision 3, 5 Nov 2026). Deleted outright, there is none.
         if J.selected then J.glimpse = J.selected end
-        J.selected = nil
+        J.selected, J.reunionRecall = nil, nil
         p:Hide()
         p.map:Hide()
         local glimpsed = ShowGlimpse()

@@ -168,6 +168,7 @@ function ns.UI.Reunion(guid, reason, request)
     if not guid or AlreadyQueued(guid) then return end
     local snap = Toast.Snapshot(guid, reason)
     if not snap then return end
+    snap.at = now
     if request and request.defer then
         request.release = function()
             if ns.Diary.IsDiary(guid) and ns.Reunions.Due(guid, reason) then Enqueue(snap, now) end

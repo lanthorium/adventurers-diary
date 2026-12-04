@@ -356,11 +356,8 @@ local function BuildBlock(f, p)
     end
 end
 
-local function BuildGear(f, p)
+local function BuildGear(f, p, index)
     local gear = p.gear
-    local index = 2  -- the gear clipping follows the profile's top block
-    local line = p.timeline.data[index]
-    if not (gear and line and line.clippings == gear) then return false end
     f:Add("page", {
         key = "gear", kind = "gearHeading", index = index, words = gear.heading, clip = p.timeline,
         available = Reading, press = function() f:EnterGroup("gear") end,
@@ -386,13 +383,16 @@ local function BuildGear(f, p)
     end
     AddLink(gear.earlier, "earlier", "later")
     AddLink(gear.later, "later", "earlier")
-    return true
 end
 
 local function BuildTimeline(f, p)
     local list = p.timeline
+    local gearShown
     for index, line in ipairs(list.data or {}) do
-        if index > 1 and Walked(line) then
+        if line.clippings and line.clippings == p.gear then
+            BuildGear(f, p, index)
+            gearShown = true
+        elseif index > 1 and Walked(line) then
             local key = LineKey(line)
             local item
             item = { key = key, kind = "line", index = index, line = line, clip = list, available = Reading }
@@ -422,6 +422,7 @@ local function BuildTimeline(f, p)
             f:Add("page", item)
         end
     end
+    return gearShown
 end
 
 local function BuildTabs(f, p)
@@ -696,8 +697,7 @@ function scope.build(f)
     local gearShown
     if Reading() then
         BuildBlock(f, p)
-        gearShown = BuildGear(f, p)
-        BuildTimeline(f, p)
+        gearShown = BuildTimeline(f, p)
         BuildTabs(f, p)
         local plate = scope.inPlate and p.clippings.plated and p.clippings.plate
         if plate and plate:IsShown() then BuildMarks(f, plate) else scope.inPlate = nil end
@@ -889,7 +889,7 @@ function scope.legend()
         if line.itemLinks then
             out[1] = PROMPT.choose
         elseif line.action then
-            out[1] = { "PAD1", line.text, main = true }
+            out[1] = { "PAD1", line.actionPrompt or line.text, main = true }
         elseif line.visit then
             local floors = ns.Dungeons.Floors(line.visit.visit.instanceID)
             out[1] = floors and PROMPT.run or PROMPT.runSheet

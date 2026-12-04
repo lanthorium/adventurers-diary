@@ -1265,12 +1265,15 @@ end
 
 -- Exact, owner-scoped point occurrences in [from, to). Equal timestamps
 -- keep source order for display without asserting an in-game sequence.
-function Journey.Range(j, name, from, to)
+-- A recent limit keeps only the last records in that range.
+function Journey.Range(j, name, from, to, recentLimit)
     local records = Journey.List(j, name)
     local out = {}
     if type(from) ~= "number" or type(to) ~= "number" or not (from < to) or next(records) == nil then return out end
     local rows = IndexedRows(records)
-    for i = LowerBound(rows, from), LowerBound(rows, to) - 1 do
+    local first, last = LowerBound(rows, from), LowerBound(rows, to) - 1
+    if recentLimit then first = math.max(first, last - recentLimit + 1) end
+    for i = first, last do
         out[#out + 1] = rows[i]
     end
     return out

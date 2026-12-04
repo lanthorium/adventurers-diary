@@ -80,7 +80,7 @@ local function Remember(place, at, fact)
     end
 end
 
-local function Place(outing, at, zone, subZone, fact)
+local function Place(outing, at, zone, subZone, fact, settled)
     if not zone then return end
     local place = outing.observed[zone]
     if not place then
@@ -88,6 +88,7 @@ local function Place(outing, at, zone, subZone, fact)
         outing.observed[zone] = place
     end
     Remember(place, at, fact)
+    if settled then place.settledAt = math.min(place.settledAt or at, at) end
     if subZone and subZone ~= "" and subZone ~= ns.MapName(zone) then
         place.subZones = place.subZones or {}
         local named = place.subZones[subZone] or {}
@@ -246,8 +247,9 @@ local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
                 if event.at < to and event.to > from then
                     local at = math.max(event.at, from)
                     local fact = event.at >= from and event.fact or nil
-                    Place(outing, at, event.zone, event.subZone, fact)
-                    Place(slice, at, event.zone, event.subZone, fact)
+                    local settled = fact or event.chronicle or (event.stop and math.min(to, event.to) - at >= 120)
+                    Place(outing, at, event.zone, event.subZone, fact, settled)
+                    Place(slice, at, event.zone, event.subZone, fact, settled)
                     if event.at >= from then
                         Reach(outing, at, fact, event.reached)
                         Reach(slice, at, fact, event.reached)
@@ -394,6 +396,7 @@ function Days.Build(j, ctx, recap)
             Route(Observe(seg.to, seg.mapID2, nil, nil, nil, nil, Ref("arrival", seg.diaryRecordID)), seg.to, seg.mapID2)
         else
             local base = Observe(seg.from, seg.mapID, seg.to, seg.subZone, nil, nil, Ref("route", seg.diaryRecordID))
+            if base and seg.kind == "stop" then base.events[#base.events].stop = true end
             local land = seg.kind == "road" or seg.kind == "stop"
             Route(base, seg.from, land and seg.mapID)
         end
@@ -640,6 +643,11 @@ end
 function Days.PlaceAt(outing, mapID, subZone)
     local place = Observed(outing, mapID, subZone)
     return place and (place.fact and place.fact.t or place.at)
+end
+
+function Days.SettledPlaceAt(outing, mapID)
+    local place = Observed(outing, mapID)
+    return place and place.settledAt
 end
 
 function Days.VisitAt(entry, mapID, from, subZone)

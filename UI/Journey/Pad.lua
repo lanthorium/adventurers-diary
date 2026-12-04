@@ -1028,7 +1028,7 @@ function scope.Cross(data)
         if f then f:Focus("title", "match") end
         return
     end
-    if data.personLink or data.itemStory or data.chapterKey == "person-story-return" then
+    if data.personLink or data.itemStory or data.chapterKey == "person-story-return" or data.chapterKey == "recall-place" then
         YourDiary.OpenItem(data)
         return
     end
