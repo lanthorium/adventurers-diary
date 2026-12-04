@@ -249,6 +249,16 @@ function Sources.OutingItems(page, entry)
     local function Add(key, text, action, authored)
         rows[#rows + 1] = { key = key, text = text, action = action, authored = authored }
     end
+    local trail = page.outingTrail
+    local recall = trail and trail[#trail] and trail[#trail].placeSource
+    if recall and recall.ref == outing.ref and recall.day == entry.day and recall.owner == viewer
+        and recall.book == ns.db and recall.generation == ns.wipeGeneration then
+        local title, change = ns.Quests.ReturnSource(ns.Journey.For(viewer), recall.work)
+        if title then
+            Add("recall-quest-source", Fmt(L["I marked “%1$s” at %2$d/%3$d in my log for “%4$s”, up from %5$d/%3$d."],
+                change.key, change.to, change.need, title, change.from))
+        end
+    end
     if #Store.ForOuting(viewer, outing) > 0 then
         Add("outing-sources", L["Sources from this outing"], function() return Collection(page, outing) end)
     end

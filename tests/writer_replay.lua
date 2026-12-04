@@ -389,12 +389,17 @@ local received = Fixtures.ActivityScene(root, T.mock, "wearTrade")
 CopyMatchesReading(received.main, received.readings[1], "the item copy follows the dated reading")
 Check(Contains(received.main, "I put on Given Blade. I’d received it from Mira Reed."),
     "wear has its own sentence, with the receipt as earlier context: " .. received.main)
+for _, variant in ipairs({ "contradiction", "unidentifiedWear", "correctedReceipt", "correctedQuantity", "correctedWear" }) do
+    local wear = Fixtures.ActivityScene(root, T.mock, "wearTrade", variant)
+    Check(Contains(wear.main, "I put on Given Blade.") and not Contains(wear.main, "I’d received it from"),
+        variant .. " leaves the observed wear independent of the trade: " .. wear.main)
+end
 local interruptedWear = Fixtures.ActivityScene(root, T.mock, "wearTrade", "interleaved")
 Check(Contains(interruptedWear.main,
     "I reached level 13.\n\nI put on Given Blade. I’d received it from Mira Reed."),
     "the later wear does not move the receipt after an intervening level: " .. interruptedWear.main)
 local paid = Fixtures.ActivityScene(root, T.mock, "wearTrade", "exchange")
-Check(Contains(paid.main, "I traded with Mira Reed for Given Blade and put it on."),
+Check(Contains(paid.main, "I put on Given Blade. I’d traded for it with Mira Reed."),
     "a payment keeps the exchange wording: " .. paid.main)
 local earlier = Fixtures.ActivityScene(root, T.mock, "wearTrade", "earlier")
 Check(Contains(earlier.main, "I put on Given Blade. I’d received it from Mira Reed on 24 November."),
@@ -442,7 +447,7 @@ local separateFavors = Fixtures.ActivityScene(root, T.mock, "favor", "separate")
 Check(Contains(separateFavors.main, "I gave Mira Reed Unending Breath.\n\nI gave Alder Moss Unending Breath."),
     "a break in the recorded stop keeps the two casts distinct: " .. separateFavors.main)
 local notedFavors = Fixtures.ActivityScene(root, T.mock, "favor", "note")
-Check(Contains(notedFavors.main, "I gave Mira Reed Unending Breath.\n\nYour note\nI stopped to fix my boot.\n\nI gave Alder Moss Unending Breath."),
+Check(Contains(notedFavors.main, "I gave Mira Reed Unending Breath.\n\n14:01\n\nYour note\nI stopped to fix my boot.\n\nI gave Alder Moss Unending Breath."),
     "a note between the casts keeps its place: " .. notedFavors.main)
 
 T.Section("Partial quest progress is linked only when read during combat")

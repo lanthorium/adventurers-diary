@@ -6,19 +6,22 @@ local MAP = 1437
 local QUEST = 90120
 local TITLE = "A Dispatch for Menethil"
 
-function Wetlands.Copy(ns, start, expanded)
+function Wetlands.Copy(ns, start, expanded, letter)
     local diary = ns.UI.YourDiary
     ns.UI.ShowJournal(nil, "journey")
     ns.UI.RefreshJourneyPage()
     local page = ns.UI.JourneyPage()
     if not page.daily then diary.ToggleOrder() end
     assert(diary.OpenOutingAt(start), "the Wetlands outing did not open")
-    if (page.outingDetails ~= nil) ~= expanded then
-        for _, item in ipairs(page.items) do
-            if item.chapterKey == "outing-details" then item.action(); break end
+    local detailScope
+    for _, item in ipairs(page.items) do
+        if item.chapterKey == "outing-details" then
+            detailScope = item.detailScope
+            if (page.outingDetails == detailScope) ~= expanded then item.action() end
+            break
         end
     end
-    assert((page.outingDetails ~= nil) == expanded, "the requested Copy view did not open")
+    assert((detailScope ~= nil and page.outingDetails == detailScope) == expanded, "the requested Copy view did not open")
 
     local previous = StaticPopup_Show
     local box = {
@@ -32,7 +35,7 @@ function Wetlands.Copy(ns, start, expanded)
         return { EditBox = box }
     end
     local ok, err = pcall(function()
-        local action = assert(diary.OutingCopyItem(page, page.recap.entries[page.open]), "the outing has no Copy action")
+        local action = assert(diary.OutingCopyItem(page, page.recap.entries[page.open], letter), "the outing has no Copy action")
         action.action()
     end)
     StaticPopup_Show = previous

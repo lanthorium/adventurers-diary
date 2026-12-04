@@ -280,6 +280,8 @@ local function Receipt(formatString, message)
     return values
 end
 
+if recorder then recorder.Receipt = Receipt end
+
 local function ReadLoot(session, message, ...)
     message = Plain(message)
     if type(message) ~= "string" or #message > 1024 then return end
@@ -713,6 +715,12 @@ SlashCmdList.ADVENTURERSDIARYRECORDER = function(message)
     local probeCommand = command:match("^probes%s+(.+)$")
     if recorder and recorder.AnnouncementCommand and (announcementCommand or command == "announcements") then
         recorder.AnnouncementCommand(announcementCommand or "status")
+    elseif recorder and recorder.FriendCommand and (command == "friends" or command:match("^friends%s")) then
+        recorder.FriendCommand(command:match("^friends%s+(.+)$") or "")
+    elseif recorder and recorder.ParcelCommand and (command == "parcels" or command:match("^parcels%s")) then
+        recorder.ParcelCommand(command:match("^parcels%s+(.+)$") or "")
+    elseif recorder and recorder.GossipTrial and (command == "gossip" or command == "gossip stop") then
+        recorder.GossipTrial(command)
     elseif recorder and recorder.ProbeCommand and (probeCommand or command == "probes") then
         recorder.ProbeCommand(active, probeCommand or "status")
     elseif command == "start" then
@@ -743,6 +751,6 @@ SlashCmdList.ADVENTURERSDIARYRECORDER = function(message)
             Print(("Idle. %d rows kept.%s"):format(count, reason and (" Last end: " .. reason .. ".") or ""))
         end
     else
-        Print("Use /sdrecord start, stop, status, clear all, announcements, or probes.")
+        Print("Use /sdrecord start, stop, status, clear all, announcements, gossip, parcels, probes, or friends.")
     end
 end

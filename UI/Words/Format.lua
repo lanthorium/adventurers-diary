@@ -157,6 +157,15 @@ function Format.DayMonth(time, now)
     return Fmt(L["%1$s %2$s##date"], day, Format.Month(time))
 end
 
+-- A later annotation stays beside its event, with its own calendar date.
+function Format.DatedNote(text, writtenAt, eventAt, now)
+    if type(writtenAt) == "number" and type(eventAt) == "number" and writtenAt > eventAt and writtenAt < math.huge
+        and date("%Y-%m-%d", writtenAt) > date("%Y-%m-%d", eventAt) then
+        return text .. "\n" .. Fmt(L["Note dated %s"], Format.DayMonth(writtenAt, now or ns.Now()))
+    end
+    return text
+end
+
 -- A heading for the day `time` falls on: "Today", "Yesterday", else
 -- "Monday, 6 October" (with the year once it is not now's).
 function Format.DayLabel(time, now)

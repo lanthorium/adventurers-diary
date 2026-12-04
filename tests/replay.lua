@@ -82,6 +82,32 @@ local variant = Replay.Run(noTurnIn, root, root, T.mock)
 Eq(variant.quests[4].state, "unknown", "the removal timer expires without a verified turn-in")
 Check(not Replay.Markdown(variant, true):find("turned it in", 1, true), "no authored turn-in leaks into the output")
 
+T.Section("whole-quest readiness changes after the initial milestone")
+local function RopeRead(at, have)
+    return ("Q|%d|1\nL|90100|Surveying%%20the%%20Ridge|1\nO|item|Dry%%20Rope%%3A%%20%d%%2F2|%d|2|%d\nE|%d|QUEST_LOG_UPDATE|~|~|~|~\n")
+        :format(at, have, have, have == 2 and 1 or 0, at)
+end
+local reversal = input:gsub("E|200100|QUEST_TURNED_IN[^\n]+\n", "")
+local function WithReads(traceText, reads)
+    return Replay.Run(Trace.Parse((traceText:gsub("S|200000", function() return reads .. "S|200000" end))), root, root, T.mock)
+end
+local lost = WithReads(reversal, RopeRead(150000, 0))
+local lostCopy = Replay.Markdown(lost)
+local lostWords = "At The Crossroads, I was no longer ready to turn in “Surveying the Ridge”."
+Check(lostCopy:find(itemAction .. " Then I died there.\n\n" .. lostWords, 1, true)
+    and Replay.Markdown(lost, true):find("gone from my quest log", 1, true),
+    "Copy separates the observed reversal from the earlier milestone, death and later removal")
+local repeated = WithReads(input, RopeRead(150000, 0) .. RopeRead(155000, 0) .. RopeRead(160000, 2))
+local recoveredCopy = Replay.Markdown(repeated)
+local readyWords = "ready once more to turn in “Surveying the Ridge”."
+local _, reversals = recoveredCopy:gsub(lostWords, "")
+Eq(reversals, 1, "an identical snapshot does not repeat the loss of readiness")
+local lossAt, recoveryAt, handAt = recoveredCopy:find(lostWords, 1, true),
+    recoveredCopy:find(readyWords, 1, true), recoveredCopy:find("I turned in", 1, true)
+Check(lossAt and recoveryAt and handAt and lossAt < recoveryAt and recoveryAt < handAt,
+    "the recovery and confirmed turn-in keep their own places in the account: " .. recoveredCopy)
+Eq(repeated.quests[#repeated.quests].xpReward, 500, "the reward belongs to the confirmed hand-in")
+
 T.Section("baseline and the native event shapes")
 local early = Trace.Parse(input:gsub("|10000|", "|0|"):gsub("LEVEL_UP|11|~|~", "LEVEL_UP|11|24|7"))
 local restored = Replay.Run(early, root, root, T.mock)
@@ -165,6 +191,52 @@ Check(not itemCopy:find(unfinished, 1, true) and not itemCopy:find(resumed, 1, t
 
 T.Section("dense Wetlands outing through Copy")
 local Wetlands = dofile(root .. "/tests/fixtures/WetlandsCopy.lua")
+do
+    local fixture = Wetlands.Capture(T.mock, root, root, "lateNoHandIn")
+    local ns, j, at = fixture.ns, fixture.journey, fixture.start
+    local met = j.questEpisodes[#j.questEpisodes]
+    local objective = { key = "Dispatch", kind = "item", need = 1, have = 0, done = false }
+    local _, lost = ns.Quests.Observe(j, met.questID, at + 180, met.title, { objective })
+    objective = { key = "Dispatch", kind = "item", need = 1, have = 1, done = true }
+    local _, regained = ns.Quests.Observe(j, met.questID, at + 190, met.title, { objective })
+    Eq(lost.outcome, "reopened", "the comparison retains the lost readiness")
+    Eq(regained.outcome, "readyAgain", "the later observation retains the new readiness")
+
+    -- Seal with the older observation shape. Objective deltas alone cannot
+    -- establish whether every objective was complete.
+    lost.outcome, regained.outcome = nil, nil
+    T.mock.now = at + 230 + ns.Sittings.GAP + 120
+    local diary = ns.UI.YourDiary
+    diary.BookText.Settle(T.mock.now)
+    local before = Wetlands.Copy(ns, at, false)
+    Check(not before:find("ready to turn in", 1, true), "old-shaped changes cannot establish readiness")
+    lost.outcome, regained.outcome = "reopened", "readyAgain"
+    ns.Journey.Revise(j, "questObjectiveObservations", lost)
+    ns.Journey.Revise(j, "questObjectiveObservations", regained)
+    local ordinary, page = Wetlands.Copy(ns, at, false)
+    Eq(ordinary, before, "the ordinary sealed reading stays stable")
+    local proposal = assert(diary.BookRewritePreview(page, page.recap.entries[page.open]))
+    Check(proposal.after:find("no longer ready", 1, true) and proposal.after:find("ready once more", 1, true),
+        "the explicit rewrite offers both supported changes")
+    Check(diary.BookRewriteAccept(proposal), "accept the revised reading")
+    local revised = Wetlands.Copy(ns, at, false)
+    Check(revised:find("no longer ready", 1, true), "the accepted reading appears in normal Copy")
+    local supported = {}
+    for _, edition in pairs(ns.PublishedBook.Editions(ns.ownGUID)) do
+        for _, part in ipairs(edition.parts) do
+            for _, block in ipairs(part.blocks) do
+                for _, claim in ipairs(block.claims or {}) do
+                    local source = claim.sources[1]
+                    supported[claim.predicate] = source and source.ref
+                end
+            end
+        end
+    end
+    Eq(supported["quest.objectives-reopened"], assert(ns.History.RefFor(ns.ownGUID, lost)),
+        "the reversal binds to the whole-quest observation")
+    Eq(supported["quest.ready-again"], assert(ns.History.RefFor(ns.ownGUID, regained)),
+        "the recovery binds to its later observation")
+end
 local wetlands = Wetlands.Run(T.mock, root, root)
 local scene = "A Dark Iron Saboteur went for Mira Reed at Saltspray Glen. Bram Ash brought it down. "
 local work = "I collected Dispatch for “A Dispatch for Menethil”."

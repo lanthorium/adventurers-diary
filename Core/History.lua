@@ -381,6 +381,7 @@ local function SnapshotScalar(value, kind, key, suppressName)
     if kind == "boolean" then return value end
     if kind ~= "string" then return end
     if (key == "last" and duelLast[value]) or (key == "confirmation" and encounterConfirmation[value]) then return value end
+    if key == "from" and value == "trade" then return value end
     if key == "reason" and observedReasons[value] then return value end
     if key == "action" and combatActions[value] then return value end
     if (label[key] and not (suppressName and key == "name")) or key == "itemGUID" or key == "petIdentity" then
@@ -1408,6 +1409,7 @@ function History.Query(owner, options)
     if historical then result.revision = index.revision
     elseif not interactive then result.revision = Checkpoint(owner, index) end
     result.scope = historical and "durable" or "live"
+    if interactive then result.expires = index.expires end
     start = start or ((historical or interactive) and 1 or StartAt(index, rows, from))
     for i = start, #rows do
         local row = rows[i]

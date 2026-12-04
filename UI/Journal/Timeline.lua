@@ -346,7 +346,8 @@ local function TimelineLines(items, guid, links)
                     mapID = (shared and shared.mapID) or (anchor and anchor.mapID) }
                 local note = ns.JournalMemories.GetEncounterNote(owner, ref)
                 if note then
-                    lines[#lines + 1] = { item = item, text = L["Your note"] .. "\n" .. note.note:gsub("|", "||"),
+                    local words = ns.UI.Format.DatedNote(note.note:gsub("|", "||"), note.writtenAt, note.at, now)
+                    lines[#lines + 1] = { item = item, text = L["Your note"] .. "\n" .. words,
                         font = FONT.noteWritten, depth = depth + 1, uncut = true }
                 end
                 if owner == ns.ownGUID and not ns.dbReadOnly then
