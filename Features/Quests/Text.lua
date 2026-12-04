@@ -505,13 +505,6 @@ function Text.LinkQuestOutcome(beat, journey, scope, record)
     return destination
 end
 
-local function ObservedQuestStep(owner, record)
-    if not ns.JourneyID(record.cycle) or record.me and record.me ~= owner
-        or record.custom or record.customOf or record.inserted then return end
-    local ref = ns.History.Ref(record, "questEpisodes")
-    return ref and not ns.History.IsErased(owner, ref)
-end
-
 local function CanJoin(first, next)
     local a, b = first.quest, next.quest
     if first.finaleStory or next.finaleStory or not (a and b and a.turnedIn and b.turnedIn) or a.id == b.id or b.shared
@@ -831,7 +824,14 @@ local function Episodes(entry, journey, add)
             end
         end
         local later = LaterTurnIn(entry, journey, record)
-        local previousStep = turnedIn and ns.StoryChapters.EarlierQuestStep(entry, record)
+        local owner = entry.me or ns.ownGUID
+        local accepted, nativePrior = start or episode.start
+        if entry.kind == "day" and turnedIn and accepted and accepted.title == record.title and accepted.t < record.t
+            and Quests.ObservedQuestStep(owner, record) then
+            local prior = Quests.PreviousHandIn(owner, accepted)
+            if prior and prior.title and prior.t < PlayRange(entry, record.t) then nativePrior = prior end
+        end
+        local previousStep = turnedIn and not nativePrior and ns.StoryChapters.EarlierQuestStep(entry, record)
         local earlierStep = not start and previousStep
         local earlierLine = earlierStep and ns.StoryChapters.EarlierHandIn(earlierStep, record)
         local finale = Curated(entry, record)
@@ -864,6 +864,7 @@ local function Episodes(entry, journey, add)
             or record.state == "failed" or retry and (turnedIn or record.state == "accepted")
             or turnedIn and (start or episode.metObjectives)
         local line, beat, statedStart, statedCompanion, sourceLines, finaleClaims, namedLine
+        local handInWords, acceptanceWords
         if title then
             beat = { id = record.questID, cycle = record.cycle, arc = arc,
                 turnedIn = turnedIn, shared = shared, companion = companionFact, title = title, quoted = quoted,
@@ -929,12 +930,14 @@ local function Episodes(entry, journey, add)
                 end
             end
             if start and not finale then
+                handInWords = line
                 if ns.DayStart(start.t) == ns.DayStart(record.t) then
-                    line = line .. " " .. L["I’d taken it on earlier that day."]
+                    acceptanceWords = L["I’d taken it on earlier that day."]
                 else
-                    line = line .. " " .. Fmt(L["I’d taken it on %s."],
+                    acceptanceWords = Fmt(L["I’d taken it on %s."],
                         ns.UI.Format.DayMonth(start.t, record.t))
                 end
+                line = handInWords .. " " .. acceptanceWords
             end
             if companionFact then
                 if shared then
@@ -1004,7 +1007,10 @@ local function Episodes(entry, journey, add)
                 candidate.sources = candidate.sources or {}
                 candidate.sources[#candidate.sources + 1] = ns.StoryChapters.EarlierHandIn(previousStep, record)
             end
-            if beat.handIn and not earlierLine then
+            if acceptanceWords and start.title == record.title and line == handInWords .. " " .. acceptanceWords then
+                candidate.claims = { QuestClaim(record, handInWords, "recorded-quest-milestone", handInPlace, nil, recipient),
+                    QuestClaim(start, acceptanceWords, "recorded-quest-acceptance") }
+            elseif beat.handIn and not earlierLine then
                 candidate.claims = { QuestClaim(record, line, "hand-in-at-recorded-place", handInPlace, nil, recipient) }
             elseif not (statedCompanion or finale or start or statedStart or earlierStep or finishedChain) then
                 candidate.claims = { QuestClaim(record, line, record.state == "objectivesMet" and "recorded-objective-state"
@@ -1133,20 +1139,43 @@ local function Episodes(entry, journey, add)
                     ContinueAfterItem(candidate, objectives, itemScene, detail, entry.me or ns.ownGUID, passage)
                 end
             end
-            if entry.kind == "day" and turnedIn and relatedOutcome and candidate.text == line
-                and (not objectives or objectives.t == relatedOutcome.t)
+            if entry.kind == "day" and turnedIn and candidate.text == line
                 and not (finale or passage or retry or statedCompanion or witnessNames or guests
-                    or previousStep or finishedChain or candidate.follow or candidate.people)
-                and relatedOutcome.title == record.title and ns.DayStart(relatedOutcome.t) < ns.DayStart(record.t) then
-                local owner = entry.me or ns.ownGUID
-                if ObservedQuestStep(owner, relatedOutcome) and ObservedQuestStep(owner, record) then
-                    local reminder = Fmt(L["I’d finished the work for “%1$s” on %2$s."], title,
+                    or previousStep or finishedChain or candidate.follow or candidate.people) then
+                local reminder, proof, prior
+                if relatedOutcome and (not objectives or objectives.t == relatedOutcome.t)
+                    and relatedOutcome.title == record.title and ns.DayStart(relatedOutcome.t) < ns.DayStart(record.t)
+                    and Quests.ObservedQuestStep(owner, relatedOutcome) and Quests.ObservedQuestStep(owner, record) then
+                    reminder = Fmt(L["I’d finished the work for “%1$s” on %2$s."], title,
                         ns.UI.Format.DayMonth(relatedOutcome.t, record.t))
+                elseif not relatedOutcome and nativePrior then
+                    prior = nativePrior
+                    if prior.title == record.title then
+                        reminder = Fmt(L["I’d finished the previous part of “%s” before taking on the next."], title)
+                    else
+                        reminder = Fmt(L["I’d finished “%1$s” before taking on “%2$s”."], Text.Written(prior.title), title)
+                    end
+                end
+                if reminder then
                     local words = reminder .. " " .. HandInContinuation(handInPlace, recipient)
                     local unit = {}
+                    if prior then
+                        proof = Text.Narrative.Claim("quest.accepted", "recorded-prerequisite-continuation", accepted.t, words, {
+                            { record = accepted, fields = { "questID", "cycle", "state", "title", "t", "prerequisiteQuestID", "prerequisiteHandIn" } },
+                            { record = prior, fields = { "questID", "cycle", "state", "title", "t" } },
+                        }, { quest = accepted.questID, cycle = accepted.cycle }, unit)
+                        candidate.automatic, candidate.priority = true, math.max(55, candidate.priority)
+                        candidate.relatedAt, candidate.relatedLabel = prior.t, L["Read the earlier chapter"]
+                        candidate.relatedAvailable = function() return Quests.PreviousHandIn(owner, accepted) ~= nil end
+                    else
+                        proof = QuestClaim(relatedOutcome, words, "earlier-recorded-objectives", nil, unit)
+                    end
                     candidate.text = words
-                    candidate.claims = { QuestClaim(relatedOutcome, words, "earlier-recorded-objectives", nil, unit),
-                        QuestClaim(record, words, "recorded-quest-milestone", handInPlace, unit, recipient) }
+                    candidate.claims = { proof, QuestClaim(record, words, "recorded-quest-milestone", handInPlace, unit, recipient) }
+                    if prior then
+                        -- Keep the ordinary acceptance proof available if the earlier link is erased.
+                        candidate.claims[#candidate.claims + 1] = QuestClaim(accepted, words, "recorded-quest-acceptance", nil, unit)
+                    end
                     candidate.join, candidate.compose, candidate.routineTurnIn = nil, nil, nil
                     beat.handIn, beat.namedHandIn, beat.stopLead, beat.withoutPlace = nil, nil, nil, nil
                 end

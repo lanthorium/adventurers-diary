@@ -566,3 +566,92 @@ do
         end
     end
 end
+
+T.Section("fresh native quest chains retain the earlier hand-in at acceptance")
+do
+    local first = { id = 990101, title = "Repair the Ferry" }
+    local nextQuest = { id = 990102, title = "The Crossing Ledger" }
+    local unrelated = { id = 990103, title = "Another Errand" }
+    local firstDate = ns.DayStart(mock.now) + T.DAY + 10 * 3600
+    local secondDate = firstDate + T.DAY
+    local visits = ns.Sittings.List(journey)
+    for _, at in ipairs({ firstDate, secondDate }) do
+        journey.segments[#journey.segments + 1] = Stop(at)
+        visits[#visits + 1] = { from = at, to = at + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    end
+    journey.sittings = ns.Sittings.Lines(visits)
+    local previousDB = _G.LibQuestieDB
+    _G.LibQuestieDB = { RequireContract = function(version) return version == 3 end,
+        Quest = { Get = function(id, field)
+            if id == nextQuest.id and field == "preQuestSingle" then return { first.id } end
+        end } }
+    mock.now, mock.mapID, mock.zone, mock.subZone = firstDate, spot.mapID, spot.zone, spot.subZone
+    mock.quests = {}
+    local prior = HandIn(first, "71139", report)
+    selectedQuest = nextQuest
+    local work = { text = "Inspect the ledger", type = "event", numFulfilled = 0, numRequired = 1, finished = false }
+    mock.quests = { { questID = nextQuest.id, title = nextQuest.title, objectives = { work } } }
+    mock.fire("QUEST_ACCEPTED", 1, nextQuest.id)
+    local accepted = journey.questEpisodes[#journey.questEpisodes]
+    Eq(accepted.t, prior.t, "two native events can share a timestamp")
+    _G.LibQuestieDB = nil
+
+    local beforeEnding = Copy(firstDate)
+    Check(Has(beforeEnding, "I handed in “Repair the Ferry” to Marshal McBride"),
+        "the earlier date tells its own hand-in")
+    Check(not Has(beforeEnding, "I handed in “The Crossing Ledger”"), "the first outing cannot tell the later result")
+    mock.now = secondDate
+    work.numFulfilled, work.finished = 1, true
+    mock.fire("QUEST_LOG_UPDATE")
+    mock.RunTimers()
+    Eq(journey.questEpisodes[#journey.questEpisodes].state, "objectivesMet", "the follow-up has normal objective capture")
+    local laterHandIn = HandIn(nextQuest, "71139", report)
+    local expected = "I’d finished “Repair the Ferry” before taking on “The Crossing Ledger”. I handed it in to Marshal McBride at Sentinel Hill."
+    local laterReading = Copy(laterHandIn.t)
+    Check(Has(laterReading, expected), "the next outing advances the native chain: " .. laterReading)
+    Eq(accepted.prerequisiteHandIn, prior.diaryRecordID, "acceptance retains the exact earlier occurrence")
+    local importedStep = ns.StoryChapters.EarlierQuestStep
+    ns.StoryChapters.EarlierQuestStep = function(_, record)
+        if record.questID == laterHandIn.questID then return prior end
+    end
+    Check(Has(Copy(laterHandIn.t), expected), "a simultaneous import does not displace the verified native relation")
+    ns.StoryChapters.EarlierQuestStep = importedStep
+    mock.now = secondDate + 600 + ns.Sittings.GAP + 121
+    Diary.BookText.Settle(mock.now)
+    local proof
+    for _, edition in pairs(Book.Editions(owner) or {}) do
+        for _, part in ipairs(edition.parts) do
+            for _, block in ipairs(part.blocks) do
+                for _, claim in ipairs(block.claims or {}) do
+                    if claim.form == "recorded-prerequisite-continuation" then proof = claim end
+                end
+            end
+        end
+    end
+    Check(proof and #proof.sources == 2, "the settled callback retains both recorded sources")
+    Eq(proof.sources[1].ref, ns.History.Ref(accepted, "questEpisodes"), "the callback binds the captured acceptance edge")
+    Eq(proof.sources[2].ref, ns.History.Ref(prior, "questEpisodes"), "the callback binds the exact earlier hand-in")
+    Check(Has(Copy(laterHandIn.t), expected), "the future reading survives ordinary settled rereading")
+
+    selectedQuest = unrelated
+    mock.quests = { { questID = unrelated.id, title = unrelated.title } }
+    mock.fire("QUEST_ACCEPTED", 1, unrelated.id)
+    local noLink = journey.questEpisodes[#journey.questEpisodes]
+    Eq(noLink.prerequisiteHandIn, nil, "missing metadata leaves a normal acceptance")
+    _G.LibQuestieDB = { RequireContract = function(version) return version == 3 end,
+        Quest = { Get = function(id, field)
+            if id == unrelated.id and field == "preQuestSingle" then return { first.id } end
+        end } }
+    local noObservation = HandIn(unrelated, "71139", report)
+    local neutral = assert(Plan(noObservation)).text
+    Check(Has(neutral, "Another Errand") and not Has(neutral, "Repair the Ferry"),
+        "metadata arriving after acceptance cannot retrofit a connection")
+    Check(ns.History.EraseRevision(owner, ns.History.Ref(prior, "questEpisodes")), "the prerequisite source can be erased")
+    local repaired = assert(Plan(laterHandIn)).text
+    Check(not Has(repaired, "Repair the Ferry") and Has(repaired, "The Crossing Ledger"),
+        "erasing the earlier proof preserves the later standalone hand-in: " .. repaired)
+    local reread = Copy(laterHandIn.t)
+    Check(Has(reread, "I handed in “The Crossing Ledger”") and not Has(reread, "I’d finished “Repair the Ferry”"),
+        "settled Copy also removes the unsupported callback and keeps the later hand-in: " .. reread)
+    _G.LibQuestieDB = previousDB
+end

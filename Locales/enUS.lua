@@ -4727,6 +4727,8 @@ ns.Locale.Add("enUS", {
     ["I took on “%s” earlier that day."] = "I took on “%s” earlier that day.",
     ["%1$s, I turned in “%2$s”.##zone"] = "%1$s, I turned in “%2$s”.",
     ["I’d finished the work for “%1$s” on %2$s."] = "I’d finished the work for “%1$s” on %2$s.",
+    ["I’d finished the previous part of “%s” before taking on the next."] = "I’d finished the previous part of “%s” before taking on the next.",
+    ["I’d finished “%1$s” before taking on “%2$s”."] = "I’d finished “%1$s” before taking on “%2$s”.",
     ["%1$s, I was no longer ready to turn in “%2$s”.##zone"] = "%1$s, I was no longer ready to turn in “%2$s”.",
     ["I was no longer ready to turn in “%s”."] = "I was no longer ready to turn in “%s”.",
     ["I was %1$s, ready once more to turn in “%2$s”.##zone"] = "I was %1$s, ready once more to turn in “%2$s”.",

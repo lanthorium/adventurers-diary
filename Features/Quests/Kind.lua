@@ -92,9 +92,37 @@ local function Open(j, questID)
     return j.openQuests and j.openQuests[questID]
 end
 
+function Quests.ObservedQuestStep(owner, record)
+    if not ns.JourneyID(record.cycle) or record.me and record.me ~= owner
+        or record.custom or record.customOf or record.inserted then return end
+    local ref = ns.History.Ref(record, HISTORY)
+    return ref and not ns.History.IsErased(owner, ref)
+end
+
+local function PrerequisiteHandIn(j, questID, at)
+    local owner = ns.ownGUID
+    if not owner or j ~= Journey.Mine() or j.test then return end
+    local prerequisite = ns.QuestieBridge.QuestPrerequisite(questID)
+    if not prerequisite then return end
+    local prior
+    for _, entry in ipairs(Journey.Range(j, HISTORY, 0, at + 1)) do
+        if entry.questID == prerequisite and entry.state == "turnedIn" and entry.t <= at
+            and Quests.ObservedQuestStep(owner, entry) then
+            if prior then return end
+            prior = entry
+        end
+    end
+    return prior
+end
+
 local function Record(j, questID, cycle, state, at, where, objective, outcome)
     local record = { questID = questID, cycle = cycle.id, state = state, t = at,
         title = cycle.title, acceptedAt = cycle.acceptedAt, objective = objective, retryCount = cycle.retryCount }
+    if state == "accepted" then
+        -- Only a hand-in already observed at this acceptance can explain it.
+        local prior = PrerequisiteHandIn(j, questID, at)
+        if prior then record.prerequisiteQuestID, record.prerequisiteHandIn = prior.questID, prior.diaryRecordID end
+    end
     if outcome then
         record.curated, record.xpReward, record.moneyReward = outcome.curated, outcome.xp, outcome.money
         local build = GetBuildInfo and select(2, GetBuildInfo())
@@ -131,6 +159,16 @@ function Quests.FindStart(j, questID, cycleID, at)
             return ns.Custom.Read(record)
         end
     end
+end
+
+function Quests.PreviousHandIn(owner, accepted)
+    local id = ns.JourneyID(accepted.prerequisiteHandIn)
+    if not id or accepted.state ~= "accepted" or not Quests.ObservedQuestStep(owner, accepted) then return end
+    local row = ns.History.Resolve(owner, ("r:%.0f"):format(id))
+    local prior = row and row.domain == HISTORY and not row.hidden and row.record
+    if prior and prior.state == "turnedIn" and prior.questID == accepted.prerequisiteQuestID
+        and prior.questID ~= accepted.questID and Quests.ObservedQuestStep(owner, prior)
+        and (prior.t < accepted.t or prior.t == accepted.t and id < accepted.diaryRecordID) then return prior end
 end
 
 -- The comparable reading identifies the acquisition even when no hunt is
