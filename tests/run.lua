@@ -144,6 +144,8 @@ local FILES = {
     "life_history_transfer",
     "life_history_dungeon",
     "outing_copy",
+    "outing_export",
+    "pad_outing_export",
     "replay",
     "replay_recorder",
     "replay_announcements",

@@ -1501,6 +1501,8 @@ function YourDiary.ManagementItems(page, entry)
     end
     local copy = YourDiary.OutingCopyItem(page, entry)
     if copy then Line(copy.text, FONT.body, copy.key, copy.action) end
+    local export = YourDiary.OutingExportItem(page, entry)
+    if export then Line(export.text, FONT.body, export.key, export.action) end
     local letter = YourDiary.OutingCopyItem(page, entry, true)
     if letter then Line(letter.text, FONT.body, letter.key, letter.action) end
     YourDiary.PublishedBookItems(page, entry, Published)

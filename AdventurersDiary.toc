@@ -321,6 +321,8 @@ UI/Journey/MemoryHistory.lua
 UI/Journey/Sources.lua
 UI/Journey/KitKeepsakes.lua
 UI/Journey/OutingCopy.lua
+UI/Journey/OutingExport.lua
+UI/Journey/OutingExportSheet.lua
 UI/Journey/SubjectHistory.lua
 UI/Journey/BookText.lua
 UI/Journey/PublishedBook.lua
