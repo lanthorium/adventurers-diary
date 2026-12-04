@@ -22,7 +22,8 @@ local function Capture(mock, run, beforeReading)
                 item.action = function()
                     local reading = { rows = {} }
                     for _, row in ipairs(page.items) do
-                        if row.text and (row.note or row.readBlock and not row.action or row.publishedHeading) then
+                        local deathDetail = row.expandedDetail and row.encounter and row.encounter.death and not row.action
+                        if row.text and (row.note or row.readBlock and not row.action or row.publishedHeading or deathDetail) then
                             if row.expandedDetail and not reading.detailsStart then
                                 reading.detailsStart = #reading.rows + 1
                             end

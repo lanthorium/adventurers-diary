@@ -522,6 +522,9 @@ local function Authored(owner, subject, from, to, pause)
                 for _, field in ipairs(NOTE_FIELDS) do
                     local words = Word(row.record[field])
                     if words then
+                        if row.domain == "encounterNotes" then
+                            words = ns.UI.Format.DatedNote(words, row.record.writtenAt, row.at)
+                        end
                         notes[#notes + 1] = { key = (row.ref or row.key) .. ":" .. field, source = row.ref,
                             at = row.at, words = words, authored = true, nextNote = field == "nextNote" }
                     end

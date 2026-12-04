@@ -447,12 +447,7 @@ function YourDiary.MemoryItems(page, entry, recall)
     local me, day = page.ctx.me, entry.day
     local mapID = page.mode == "full" and page.fullMap or nil
     local function NoteDate(label, writtenAt, eventAt)
-        if type(writtenAt) == "number" and writtenAt > eventAt and writtenAt < math.huge
-            and date("%Y-%m-%d", writtenAt) > date("%Y-%m-%d", eventAt) then
-            local day = ns.UI.Format.DayMonth(writtenAt, page.now or page.ctx.now or ns.Now())
-            return label .. "\n" .. Fmt(L["Note dated %s"], day)
-        end
-        return label
+        return ns.UI.Format.DatedNote(label, writtenAt, eventAt, page.now or page.ctx.now)
     end
     local function Add(text, key, action, note, card)
         items[#items + 1] = { text = text, key = key, action = action, note = note, card = card }

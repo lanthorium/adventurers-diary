@@ -324,7 +324,9 @@ do
     local rename = mock.popups[#mock.popups].EditBox
     Eq(rename:GetText(), "Willow Rest", "rename opens with the saved name")
     rename:SetText("Willow Bank")
+    mock.now = mock.now + 1
     Check(mock.AnswerPopup("accept"), "save the revised place name")
+    Eq(Memories.GetEncounterNote(me, mark.ref).writtenAt, atPlace, "renaming keeps the annotation's save time")
     Check(ClickRow("chapterKey", "related-back"), "return to ordinary personal marks")
     Check(book.memorySearch and book.memorySearch.marksOnly, "Back restores the personal marks filter")
     Search("river darkened")
