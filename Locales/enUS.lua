@@ -4681,6 +4681,8 @@ ns.Locale.Add("enUS", {
     ["I collected %1$s for “%2$s” %3$s.##zone"] = "I collected %1$s for “%2$s” %3$s.",
     ["I collected %1$s for “%2$s”."] = "I collected %1$s for “%2$s”.",
     ["I collected the last %1$s I needed for “%2$s”."] = "I collected the last %1$s I needed for “%2$s”.",
+    ["%1$s, I finished hunting %2$s for “%3$s”.##zone"] = "%1$s, I finished hunting %2$s for “%3$s”.",
+    ["I finished hunting %1$s for “%2$s”."] = "I finished hunting %1$s for “%2$s”.",
     ["After I was back on my feet, I finished the objectives for “%s”."] = "After I was back on my feet, I finished the objectives for “%s”.",
     ["I went back to “%s” and finished the objectives."] = "I went back to “%s” and finished the objectives.",
     ["%1$s, I had %2$s for company when I made headway on “%3$s”.##zone"] = "%1$s, I had %2$s for company when I made headway on “%3$s”.",

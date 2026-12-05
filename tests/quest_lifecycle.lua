@@ -641,8 +641,24 @@ do
     Outing(separated, "Camp Narache")
     Record(separated + 30, 92204, "News from the Ridge", "objectivesMet", "Red Rocks")
     Record(separated + 70, 92204, "News from the Ridge", "turnedIn", "Camp Narache")
+    local hunt, finishHunt, unknownHunt = first + 64 * T.DAY, first + 64 * T.DAY + 300, first + 80 * T.DAY
+    local function HuntCredit(at, id, index, label, place)
+        diary.Journey.Append(route, "questObjectiveObservations", {
+            questID = id, cycle = id, t = at, from = at - 8,
+            changes = { { index = index, kind = "monster", key = label, from = 2, to = 3, need = 3,
+                wasDone = false, done = true } },
+        }, { mapID = mapID, subZone = place })
+    end
+    Outing(hunt, "Red Rocks")
+    HuntCredit(hunt + 30, 92206, 1, "Flatland Cougar slain", "Red Rocks")
+    Outing(finishHunt, "Camp Narache")
+    HuntCredit(finishHunt + 40, 92206, 2, "Battleboar slain", "Camp Narache")
+    Record(finishHunt + 40, 92206, "Tracks in the Grass", "objectivesMet", "Camp Narache")
+    Outing(unknownHunt, "Red Rocks")
+    HuntCredit(unknownHunt + 40, 92207, 1, "Unrecognisable objective", "Red Rocks")
+    Record(unknownHunt + 40, 92207, "A Look at the Ridge", "objectivesMet", "Red Rocks")
     route.sittings = diary.Sittings.Lines(sittings)
-    mock.now = separated + 245
+    mock.now = unknownHunt + 245
     diary.Journey.Touch()
 
     local function ReadingContains(reading, words, why)
@@ -663,4 +679,10 @@ do
     local contrast = Copy(diary, separated, false)
     ReadingContains(contrast, "I finished the work for “News from the Ridge” at Red Rocks. I turned it in at Camp Narache.",
         "different recorded places keep the work and delivery distinct")
+    local huntReading = Copy(diary, finishHunt, false)
+    ReadingContains(huntReading, "At Camp Narache, I finished hunting Battleboars for “Tracks in the Grass”.",
+        "the last recorded deed can carry the completion before a hand-in")
+    Check(not huntReading:find("Flatland Cougar", 1, true), "earlier credit at another stop is not moved to the finish")
+    ReadingContains(Copy(diary, unknownHunt, false), "At Red Rocks, I was ready to turn in “A Look at the Ridge”.",
+        "a label the client’s kill template cannot identify leaves the recorded outcome")
 end

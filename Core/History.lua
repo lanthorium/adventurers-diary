@@ -547,11 +547,13 @@ local function Durable(row, ref, listed, previous)
     local record = SnapshotValue(raw, nil, row.owner, people, 10, unnamed)
     if domain == "questEpisodes" and record then record.handInNpcName = handInNpcName end
     if domain == "sessions" and record then KeepSessionCreatureLabels(raw, record) end
-    -- Only quest item observations use "key" as a known in-game item label.
+    -- Matching item and monster objectives use "key" for the client's label.
+    -- Keep it here so other tables' untyped keys stay out of the archive.
     if domain == "questObjectiveObservations" and type(record.changes) == "table" then
         for i, change in ipairs(record.changes) do
-            if type(change) == "table" and change.kind == "item" and type(raw.changes[i].key) == "string" then
-                change.key = SnapshotValue(raw.changes[i].key, "item", row.owner, people, 1, unnamed)
+            if type(change) == "table" and (change.kind == "item" or change.kind == "monster")
+                and type(raw.changes[i].key) == "string" then
+                change.key = SnapshotValue(raw.changes[i].key, change.kind == "item" and "item" or "name", row.owner, people, 1, unnamed)
             end
         end
     end

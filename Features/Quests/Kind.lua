@@ -171,9 +171,7 @@ function Quests.PreviousHandIn(owner, accepted)
         and (prior.t < accepted.t or prior.t == accepted.t and id < accepted.diaryRecordID) then return prior end
 end
 
--- The comparable reading identifies the acquisition even when no hunt is
--- surfaced. It supplies an item and amount independently of its provenance.
-function Quests.FinalItem(j, completion)
+function Quests.CompletionObservation(j, completion)
     if not (j and completion.state == "objectivesMet" and completion.cycle)
         or completion.custom or completion.customOf or completion.inserted then return end
     local observation
@@ -183,6 +181,13 @@ function Quests.FinalItem(j, completion)
             observation = record
         end
     end
+    return observation
+end
+
+-- The comparable reading identifies the acquisition even when no hunt is
+-- surfaced. It supplies an item and amount independently of its provenance.
+function Quests.FinalItem(j, completion)
+    local observation = Quests.CompletionObservation(j, completion)
     local changes = observation and observation.changes
     local change = changes and #changes == 1 and changes[1]
     if change and change.kind == "item" and type(change.key) == "string" and change.key ~= ""
@@ -191,6 +196,18 @@ function Quests.FinalItem(j, completion)
         and change.to == change.need and change.from == change.to - 1 then
         return change, observation
     end
+end
+
+function Quests.ObjectiveKey(label, have, need)
+    local counter = have .. "%s*/%s*" .. need
+    return (label:gsub("%s*:?%s*" .. counter .. "%s*$", ""):gsub("^%s*" .. counter .. "%s*:?%s*", ""))
+end
+
+function Quests.MonsterTemplate()
+    local template = ns.Plain(QUEST_MONSTERS_KILLED)
+    if type(template) == "string" and template ~= "" then return template end
+    local locale = GetLocale and GetLocale() or "enUS"
+    if locale == "enUS" or locale == "enGB" then return "%s slain: %d/%d" end
 end
 
 -- The hunt can add its own details when it names the same final acquisition.

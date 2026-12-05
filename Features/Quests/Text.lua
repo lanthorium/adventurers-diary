@@ -207,6 +207,73 @@ function Text.FinalQuestItem(entry, journey, record)
     return words, claims, scene, { item = item, place = place, last = last }
 end
 
+local function HuntTarget(template, change)
+    if not (type(change) == "table" and type(change.index) == "number" and change.kind == "monster"
+        and change.wasDone == false and change.done == true
+        and type(change.key) == "string" and type(change.from) == "number" and type(change.need) == "number"
+        and change.from >= 0 and change.from < change.need and change.to == change.need) then return end
+    -- Read the creature out of the same client wording used to make the
+    -- saved key. The log credits the objective, even when the actor is unknown.
+    local ok, label = pcall(Fmt, template, "%s", change.to, change.need)
+    if not ok then return end
+    local args = ns.ReadString(Quests.ObjectiveKey(label, change.to, change.need), change.key)
+    local name = args and Text.Written(args[1])
+    if name and name ~= "" then return change.need > 1 and Text.Plural(name) or name end
+end
+
+local function FinalQuestHunt(entry, journey, record)
+    if entry.kind ~= "day" or not record.title then return end
+    local final = Quests.CompletionObservation(journey, record)
+    local template = final and Quests.MonsterTemplate()
+    if not template or final.custom or final.customOf or final.inserted or not final.changes or #final.changes == 0 then return end
+    for _, change in ipairs(final.changes) do
+        if not HuntTarget(template, change) then return end
+    end
+
+    local place, location = ItemPlace(entry, journey, record, final)
+    local stop = location and location.record
+    local latest, ordered = {}, {}
+    local function Observe(observation, eligible)
+        for _, change in ipairs(observation.changes or {}) do
+            if type(change) == "table" and type(change.index) == "number" then
+                local name = eligible and HuntTarget(template, change)
+                local occurrence = name and { name = name, record = observation, change = change }
+                latest[change.index] = occurrence
+                if occurrence then ordered[#ordered + 1] = occurrence end
+            end
+        end
+    end
+    if stop and stop.kind == "stop" then
+        for _, observation in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", stop.from, final.t)) do
+            if observation.questID == record.questID and observation.cycle == record.cycle then
+                Observe(observation, not (observation.custom or observation.customOf or observation.inserted)
+                    and observation.mapID == stop.mapID and (not observation.subZone or observation.subZone == stop.subZone)
+                    and type(observation.from) == "number" and stop.from <= observation.from and observation.from < observation.t)
+            end
+        end
+    end
+    Observe(final, true)
+    local names, seen = {}, {}
+    local title = Text.Written(record.title)
+    local claim = QuestClaim(record, nil, "recorded-hunt-completion", place)
+    for _, occurrence in ipairs(ordered) do
+        if latest[occurrence.change.index] == occurrence then
+            local name = occurrence.name
+            if not seen[name] then names[#names + 1], seen[name] = name, true end
+            claim.sources[#claim.sources + 1] = { record = occurrence.record, collection = "changes",
+                match = { index = occurrence.change.index }, fields = { "$record.questID", "$record.cycle",
+                    "$record.from", "$record.t", "$record.mapID", "$record.subZone", "kind", "key",
+                    "from", "to", "need", "done", "wasDone" } }
+        end
+    end
+    if #names == 0 or title == "" then return end
+    if location then claim.sources[#claim.sources + 1] = location end
+    local words = place and Text.Capital(Fmt(L["%1$s, I finished hunting %2$s for “%3$s”.##zone"], place, Text.List(names), title))
+        or Fmt(L["I finished hunting %1$s for “%2$s”."], Text.List(names), title)
+    claim.words = words
+    return words, { claim }
+end
+
 function Text.UnfinishedQuestClaim(proof, words)
     local function Reading(record)
         return { record = record, collection = "changes", match = { index = proof.objective.index },
@@ -1132,17 +1199,18 @@ local function Episodes(entry, journey, add)
                 end
             end
             local resumedCompletion
-            local itemCompletion
+            local objectiveDeed
             if record.state == "objectivesMet" and not (finale or statedCompanion) then
                 local claims
                 if not record.encounter then resumedCompletion, claims = ResumedLine(entry, journey, record) end
                 if resumedCompletion then
                     candidate.text, candidate.claims = resumedCompletion, claims
                 elseif entry.kind == "day" then
-                    itemCompletion, claims = Text.FinalQuestItem(entry, journey, record)
-                    if itemCompletion then candidate.text, candidate.claims = itemCompletion, claims end
+                    objectiveDeed, claims = Text.FinalQuestItem(entry, journey, record)
+                    if not objectiveDeed then objectiveDeed, claims = FinalQuestHunt(entry, journey, record) end
+                    if objectiveDeed then candidate.text, candidate.claims = objectiveDeed, claims end
                 end
-                candidate.chainMilestone = not (resumedCompletion or itemCompletion or record.encounter or companionFact or witnessNames)
+                candidate.chainMilestone = not (resumedCompletion or objectiveDeed or record.encounter or companionFact or witnessNames)
             end
             LinkQuestContinuation(candidate, journey, entry, record, continuation)
             local relatedOutcome = turnedIn and continuation
@@ -1203,7 +1271,7 @@ local function Episodes(entry, journey, add)
                 and objectives.t < record.t and objectives.title == rawTitle and not resumed
             if describeGuests and not guestsAtEarlierCompletion then
                 local completionScope = guestStep == record and record.state == "objectivesMet"
-                    and not (resumedCompletion or itemCompletion) and entry
+                    and not (resumedCompletion or objectiveDeed) and entry
                 DescribeGuests(candidate, guestStep, guests, guestNames, entry, completionScope)
             end
             if synced then ApplySyncedObjectives(candidate, synced) end
@@ -1293,19 +1361,21 @@ local function Episodes(entry, journey, add)
                 ApplySyncedObjectives(completion, syncedEarlier)
                 add(Text.Story(completion))
             elseif objectives and objectives.t < record.t and not finale then
-                local words = resumed or earlierItem or ObjectivesLine(title, objectivePlace, true)
+                local hunt, huntClaims
+                if not (resumed or earlierItem) then hunt, huntClaims = FinalQuestHunt(entry, journey, objectives) end
+                local words = resumed or earlierItem or hunt or ObjectivesLine(title, objectivePlace, true)
                 local completion = { id = objectivesID,
                     at = objectives.t, title = title, text = words, priority = 52, objectiveCompletion = objectives,
                     questDevelopment = RecordedDevelopment(owner, objectives),
                     questItem = not resumed and earlierItem and objectives or nil,
-                    chainMilestone = not (resumed or earlierItem or companionFact or witnessNames),
-                    claims = resumedClaims or earlierItemClaims or objectives.title == rawTitle
+                    chainMilestone = not (resumed or earlierItem or hunt or companionFact or witnessNames),
+                    claims = resumedClaims or earlierItemClaims or huntClaims or objectives.title == rawTitle
                         and { QuestClaim(objectives, words, "recorded-objective-state", objectivePlace) } or nil,
                     records = { objectives }, followsStory = candidate.id,
-                    questProgress = not (resumed or earlierItem) and { id = record.questID, cycle = record.cycle,
+                    questProgress = not (resumed or earlierItem or hunt) and { id = record.questID, cycle = record.cycle,
                         started = objectives.t, afterSetup = words, preferOutcome = true } }
                 if guestsAtEarlierCompletion then
-                    DescribeGuests(completion, guestStep, guests, guestNames, entry, not earlierItem and entry)
+                    DescribeGuests(completion, guestStep, guests, guestNames, entry, not (earlierItem or hunt) and entry)
                 end
                 add(Text.Story(completion))
             end

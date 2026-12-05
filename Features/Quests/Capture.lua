@@ -44,8 +44,7 @@ local function Objective(value)
         if done ~= (have == need) then return end
         -- Only strip a displayed counter agreeing with the structured
         -- values. A changed objective label breaks the comparison.
-        local counter = have .. "%s*/%s*" .. need
-        label = label:gsub("%s*:?%s*" .. counter .. "%s*$", ""):gsub("^%s*" .. counter .. "%s*:?%s*", "")
+        label = Quests.ObjectiveKey(label, have, need)
     end
     if label == "" then return end
     return { kind = kind, key = label, have = have, need = need, done = done }, display
@@ -225,13 +224,6 @@ local function Caption(text)
     return (text:gsub(" ", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
 end
 
-local function MonsterTemplate()
-    local template = ns.Plain(QUEST_MONSTERS_KILLED)
-    if type(template) == "string" and template ~= "" then return template end
-    local locale = GetLocale and GetLocale() or "enUS"
-    if locale == "enUS" or locale == "enGB" then return "%s slain: %d/%d" end
-end
-
 local function MatchMonster(template, display, current, name)
     local ok, words = pcall(ns.Fmt, template, name, current.have, current.need)
     return ok and Caption(words) == Caption(display)
@@ -241,7 +233,7 @@ local function MatchCombat(j, id, fight, first, detail, snapshot, displays)
     local build = tonumber(GetBuildInfo and select(2, GetBuildInfo()))
     if not build then return end
 
-    local proofs, template = {}, MonsterTemplate()
+    local proofs, template = {}, Quests.MonsterTemplate()
     local objective = ns.QuestPassages.CombatObjective(id, build)
     for _, change in ipairs(detail.changes) do
         if template and change.kind == "monster" and change.from and change.to and change.to > change.from then

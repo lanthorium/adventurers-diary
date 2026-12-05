@@ -57,6 +57,7 @@ try {
         "--hand-in", "--wipe", "--level-up", "--seed", "71");
     const story = read("story-first", "diary.txt");
     const detail = read("story-first", "outing-02-details.txt");
+    assert.match(story, /At The Molsen Farm, I finished hunting Defias Trappers and Defias Smugglers for “The People's Militia”\./);
     assert.match(story, /returned to Gryan Stoutmantle[^\n]+Defias trappers and smugglers/);
     const comeback = read("story-first", "outing-03-diary.txt").split("\n\n").slice(1);
     assert.deepEqual(comeback, [
@@ -94,14 +95,34 @@ try {
 
     run("full-first-run", "generate", ...westfall,
         "--activities", "questing,dungeon,loot,gathering,crafting,travel", "--prior-outings", "1",
-        "--hand-in", "--wipe", "--level-up", "--seed", "71", "--full-run");
-    const firstRun = json("full-first-run", "evidence.json").retained.instances[0];
-    assert.equal(firstRun.successes, 7);
-    assert.equal(firstRun.defeats, 1);
-    const firstReading = read("full-first-run", "diary.txt");
+        "--hand-in", "--wipe", "--level-up", "--seed", "71", "--full-run", "--input-only");
+    run("return-run", "generate", "--level", "19", "--zone", "Westfall",
+        "--activities", "dungeon,loot", "--seed", "77", "--full-run", "--input-only");
+    // Continue the same character's diary after logout, so the first day's
+    // quest copy is settled when the party returns to the dungeon.
+    const firstRows = read("full-first-run", "trace.sdr").trimEnd().split("\n");
+    const lastFirst = Number(firstRows.pop().split("|")[1]);
+    const restart = 18 * 3600_000;
+    assert.ok(lastFirst < restart);
+    const [opening, ...returnRows] = read("return-run", "trace.sdr").trimEnd().split("\n").slice(2)
+        .filter(row => !/^X\|\d+\|identity\|/.test(row))
+        .map(row => row.replace(/^((?:S|Q|G|E|X|W|P|C|D|T|END)\|)(\d+)\|/,
+            (_, tag, at) => `${tag}${Number(at) + restart}|`));
+    const bothVisits = join(root, "both-visits.sdr");
+    writeFileSync(bothVisits, [...firstRows, `E|${lastFirst}|PLAYER_LEAVING_WORLD|~|~|~|~`, opening,
+        `E|${restart}|PLAYER_ENTERING_WORLD|~|~|~|~`, ...returnRows].join("\n") + "\n");
+    run("both-visits", "replay", bothVisits);
+    const bothEvidence = json("both-visits", "evidence.json");
+    assert.deepEqual(bothEvidence.retained.instances.map(row => [row.name, row.successes, row.defeats]),
+        [["The Deadmines", 7, 1], ["The Deadmines", 7, 0]]);
+    const mainClaims = bothEvidence.outings[1].mainClaims.flatMap(block => block.claims);
+    assert.ok(mainClaims.some(claim => claim.bound && claim.predicate === "quest.objectives-met"
+        && claim.words.includes("Defias Trappers and Defias Smugglers")),
+        "the named hunt remains bound to the archived objective evidence");
+    const firstReading = read("both-visits", "diary.txt");
     assert.match(firstReading, /We got back on our feet, and this time Rhahk'Zor fell\. I got Rhahk'Zor's Hammer before going on to face Sneed, who fell too\./);
     assert.match(firstReading, /I made it past Gilnid, Mr\. Smite, Captain Greenskin and Cookie\./);
-    assert.match(firstReading, /Edwin VanCleef was the last boss to fall\.[\s\S]*After leaving The Deadmines, I reached level 19 at Moonbrook\./);
+    assert.match(firstReading, /Edwin VanCleef was the last boss to fall\.[\s\S]*After leaving The Deadmines, I reached level 19 at Moonbrook\.[\s\S]*We ran The Deadmines again\./);
     assert.doesNotMatch(firstReading, /The encounter with .* ended in victory|Taskmaster Axe/);
 
     run("quiet-work", "generate", "--level", "18", "--zone", "Westfall", "--activities", "crafting");
