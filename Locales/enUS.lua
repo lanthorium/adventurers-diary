@@ -6629,6 +6629,7 @@ ns.Locale.Add("enUS", {
     ["I spent almost the whole outing with %s."] = "I spent almost the whole outing with %s.",
     ["I spent most of the outing with %s."] = "I spent most of the outing with %s.",
     ["I spent some time with %s."] = "I spent some time with %s.",
+    ["I was with %1$s again. We’d been together when %2$s fell."] = "I was with %1$s again. We’d been together when %2$s fell.",
     ["I rested %s.##zone"] = "I rested %s.",
     ["I fought %s.##zone"] = "I fought %s.",
     ["I fought briefly %s.##zone"] = "I fought briefly %s.",

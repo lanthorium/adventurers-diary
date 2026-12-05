@@ -697,6 +697,11 @@ local function InOuting(e, at)
     return type(at) == "number" and at >= e.from and at < e.to
 end
 
+local function ReunionIn(piece, phase)
+    local recall = piece.reunionRecall
+    if recall and InOuting(phase, recall.at) then phase.reunionRecall = recall end
+end
+
 -- A named party join also survives when no Together session was opened.
 -- Only the join itself is dated, so it never supplies company to another outing.
 local function PartyJoins(e, ctx)
@@ -985,6 +990,7 @@ function Days.ReadingSlice(piece, phase, j, ctx, from, to, scope)
     sliced.kind, sliced.at, sliced.level, sliced.known = "day", from, piece.level, true
     sliced.outingRef, sliced.passageRef = piece.outingRef, phase.passageRef
     sliced.outingFrom, sliced.outingTo = piece.outingFrom or piece.from, piece.outingTo or piece.to
+    ReunionIn(piece, sliced)
     sliced.attempts = {}
     for _, visit in ipairs(phase.attempts or {}) do
         if InOuting(sliced, visit.startedAt) then sliced.attempts[#sliced.attempts + 1] = visit end
@@ -1065,6 +1071,7 @@ function Days.Passages(piece, j, ctx, preview)
         if ranges[ri] then to = math.min(to, ranges[ri].to) end
         local phase = Recap.Gather(j, from, to, ctx, nil, true)
         phase.kind, phase.at, phase.level, phase.known = "day", from, piece.level, true
+        ReunionIn(piece, phase)
         local anchor, opening = start.anchor, anchors.opening
         -- The old opening may be bookmarked at the start of the work. Keep
         -- its reference there if the newly included arrival has its own passage.
@@ -1171,6 +1178,7 @@ function Days.Prepare(index, entry, j, ctx)
             piece.chapterRanges, piece.multiDate = outing.ranges, outing.multiDate
             piece.focusZone, piece.focusName, piece.focusSource = outing.focusZone, outing.focusName, outing.focusSource
             piece.chapterArrival = outing.chapterArrival
+            piece.reunionRecall = ns.DiaryRecall.Reunion(index, outing, ctx)
             local current = index.dates[Days.DateOf(index, ctx.now)]
             piece.current = current ~= nil and current.outings[#current.outings] == outing
             piece.passageCards = {}

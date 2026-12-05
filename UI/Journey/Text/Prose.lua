@@ -1733,6 +1733,16 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         local key = fallback and detailKeys[fallback]
         local visit = key and key:match("^visit:")
         local named = Narrative.Mentioned(stories)
+        local recall = e.reunionRecall
+        local companion = recall and Who(recall.guid)
+        if companion then
+            local words = Fmt(L["I was with %1$s again. We’d been together when %2$s fell."],
+                Text.Written(companion), Text.Written(recall.name))
+            local beat = Context(words, "reunion", recall.at, nil, recall.sources, { recall.guid })
+            beat.priority = 62
+            named[recall.guid], companyInScene[recall.guid] = true, true
+            companyPeople[#companyPeople + 1] = recall.guid
+        end
         local function TellReunion(line, reunion)
             local beat = Context(line, "reunion", reunion.time, nil, reunion.sources, { reunion.guid })
             beat.priority = 56

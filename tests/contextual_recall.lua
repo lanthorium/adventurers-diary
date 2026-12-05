@@ -244,3 +244,111 @@ local function ReturnCase(control)
 end
 ReturnCase()
 for _, control in ipairs({ "travel", "hand-in", "removal", "failure", "absence" }) do ReturnCase(control) end
+
+T.Section("a confirmed return recalls an exact earlier deed in the diary and Copy")
+do
+    ns.UI.CloseJournal()
+    ns.WipeData()
+    local returned = ns.DayStart(mock.now) + T.DAY + 36000
+    local first, hunt, quiet = returned - 26 * T.DAY, returned - 20 * T.DAY, returned - T.DAY
+    mock.now = returned + 601
+    ns.Characters.Observe(friend, { first = "Mira", surname = "Reed" })
+    ns.Diary.Add(friend, { quiet = true })
+    local journey = ns.Journey.Begin(me, first, 20, map)
+    local ranges = {}
+    for _, at in ipairs({ first, hunt, quiet, returned }) do
+        local stop = Stop(at, 600, "Ferry Landing")
+        journey.segments[#journey.segments + 1] = stop
+        ranges[#ranges + 1] = { from = at, to = at + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    end
+    journey.sittings = ns.Sittings.Lines(ranges)
+
+    local function Group(at, guid)
+        local p = { since = at + 10, last = at + 310, seconds = 300, near = { { at + 10, at + 310 } } }
+        local session = ns.Sessions.New({ source = "group", startedAt = p.since, endedAt = p.last,
+            participants = { [guid] = p } })
+        return session, p
+    end
+    local established = Group(first, friend)
+    local before, p = Group(hunt, friend)
+    local returnedSession, rejoined = Group(returned, friend)
+    local rare = { name = "Ashfang", npcID = 97801, kind = "rare", time = p.last, actorGUID = friend,
+        role = "actor", confirmation = "PARTY_KILL" }
+    p.rares = { rare }
+    local reunion = { time = rejoined.since + 120, joinedAt = rejoined.since, priorAt = rare.time,
+        seconds = 120, companionSessions = { established.id, before.id } }
+    rejoined.reunion = reunion
+
+    local Copy = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+    local callback = "I was with Mira Reed again. We’d been together when Ashfang fell."
+    local function Read(at, expanded)
+        ns.Touch()
+        ns.Journey.Touch()
+        local copied, page = Copy(ns, at, expanded == true)
+        local lines = {}
+        for _, row in ipairs(page.items) do
+            if row.text and row.readBlock and not row.action then lines[#lines + 1] = row.text end
+        end
+        return copied, table.concat(lines, "\n")
+    end
+    local opening = Read(hunt)
+    Check(opening:find("Mira Reed brought down Ashfang.", 1, true), "the earlier outing credits the recorded killer")
+    Check(not Read(quiet):find("Ashfang", 1, true), "the intervening outing leaves the earlier hunt alone")
+    local copied, reading = Read(returned)
+    Check(reading:find(callback, 1, true), "the dated reading recalls the deed at the reunion: " .. reading)
+    Check(copied:find(callback, 1, true), "the native Copy includes that same reminder: " .. copied)
+    Eq(select(2, copied:gsub("Mira Reed", "")), 1, "the reminder replaces the ordinary company sentence")
+    Eq(Read(hunt), opening, "the later reunion leaves the earlier outing's reading alone")
+    local expanded = Read(returned, true)
+    local _, mentions = expanded:gsub("Ashfang", "")
+    Eq(mentions, 1, "expanded Copy recalls the earlier creature once")
+
+    rare.actorGUID, rare.role = me, "nearby"
+    Check(Read(returned):find(callback, 1, true), "a confirmed kill with the companion observed nearby also supports recall")
+    rare.time = reunion.priorAt - 30
+    Check(not Read(returned):find("Ashfang", 1, true), "a named kill at another time is not the remembered deed")
+    rare.time = reunion.priorAt
+    rare.confirmation = nil
+    Check(not Read(returned):find("Ashfang", 1, true), "a legacy rare on the same party row does not establish a shared encounter")
+    rare.confirmation = "PARTY_KILL"
+    rejoined.reunion = nil
+    Check(not Read(returned):find("Ashfang", 1, true), "reappearing in the same group alone does not recall a deed")
+    rejoined.reunion = reunion
+    p.rares = {}
+    local _, stranger = Group(hunt, T.F.STRANGER.guid)
+    stranger.rares = { rare }
+    local control = Read(returned)
+    Check(control:find("Mira Reed", 1, true), "the confirmed return still reads with the recorded companion: " .. control)
+    Check(not control:find("Ashfang", 1, true), "another participant's same named kill cannot supply the reminder")
+
+    p.rares, stranger.rares = { rare }, nil
+    journey.segments[#journey.segments] = nil
+    for i = 0, 9 do
+        local at = returned + i * 240
+        local stop = Stop(at, 240, "Landing " .. i)
+        stop.act = i % 2 == 0 and { resting = 220 } or { combat = 220 }
+        journey.segments[#journey.segments + 1] = stop
+    end
+    ranges[#ranges].to = returned + 2400
+    journey.sittings = ns.Sittings.Lines(ranges)
+    mock.now = returned + 2401
+    ns.Rares.Add(journey, "Thornback", 97802, "rare", returned + 540, { mapID = map, subZone = "Landing 2" })
+    ns.Rares.Add(journey, "Saltclaw", 97803, "rare", returned + 1260, { mapID = map, subZone = "Landing 5" })
+    local busy = Read(returned)
+    Check(busy:find(callback, 1, true), "a confirmed reminder earns room in the busy main reading: " .. busy)
+
+    mock.now = returned + 2400 + ns.Sittings.GAP + 121
+    Diary.BookText.Settle(mock.now)
+    local written
+    for _, edition in pairs(ns.PublishedBook.Editions(me) or {}) do
+        for _, part in ipairs(edition.parts) do
+            for _, block in ipairs(part.blocks) do
+                if block.text:find(callback, 1, true) then written = block end
+            end
+        end
+    end
+    Check(written and written.support[ns.History.Ref(before, "sessions")]
+        and written.support[ns.History.Ref(returnedSession, "sessions")] and written.people[friend],
+        "the settled account ties the reminder to both sessions and the companion")
+    Check(Read(returned):find(callback, 1, true), "Copy retains the reminder after settlement")
+end

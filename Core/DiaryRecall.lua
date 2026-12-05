@@ -205,6 +205,39 @@ function Recall.Person(index, context)
     return Offer(best, owner)
 end
 
+-- The confirmed return remembers the exact time of the last shared adventure.
+-- Only an identified deed for that person and time can supply a reminder.
+function Recall.Reunion(index, outing, context)
+    local owner = context.me
+    local readDeed = Recall.ReadReunionDeed
+    if not readDeed or not Owned(index, owner) then return end
+    local best
+    for _, session in ipairs(context.sessions or {}) do
+        if session.startedAt >= outing.to then break end
+        if context.checkpoint then context.checkpoint() end
+        if session.me == owner and session.source == "group" then
+            for guid, participant in pairs(session.participants or {}) do
+                local reunion = participant.reunion
+                if reunion and type(reunion.time) == "number" and type(reunion.joinedAt) == "number"
+                    and reunion.time < outing.to and reunion.joinedAt >= outing.from and reunion.joinedAt <= reunion.time
+                    and reunion.time <= context.now
+                    and (not best or reunion.time < best.at or (reunion.time == best.at and guid < best.guid))
+                    and ns.Diary.IsDiary(guid) then
+                    local date, k = Days.OutingAt(index, reunion.time)
+                    local _, earlier = Earlier(index, reunion.priorAt, reunion.joinedAt)
+                    if date and date.outings[k] == outing and earlier and earlier ~= outing then
+                        local name, source = readDeed(owner, session, guid, reunion, context.checkpoint)
+                        if name then
+                            best = { at = reunion.time, guid = guid, name = name, sources = { session, source } }
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
 local ITEM_REASON = { found = true, had = true, received = true, worn = true, made = true }
 
 function Recall.Item(index, context)
