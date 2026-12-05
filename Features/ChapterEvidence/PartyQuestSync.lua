@@ -56,7 +56,7 @@ local function CurrentParty()
 end
 
 local function Active(sync)
-    return ns.ownGUID and ns.db and not ns.dbReadOnly and ns.PartyQuestSharingEnabled(sync.setting)
+    return ns.ownGUID and ns.db and not ns.dbReadOnly and ns.SharingEnabled(sync.setting)
         and (sync == HAND_IN or Read(IsInInstance) == false and Journey.Kept())
 end
 
@@ -352,7 +352,7 @@ ns.On("SD_CLEAR_PARTY_QUESTS", function()
     if not ns.dbReadOnly and ns.ownGUID then ns.Interactions.ClearPartyHandIns(ns.ownGUID) end
 end)
 ns.On("SD_SETTING_CHANGED", function(_, key)
-    if key == "keepRoute" or key == "sharePartyQuestProgress" then Clear()
+    if key == "keepRoute" or key == "shareWithPlayers" then Clear()
     elseif key == HAND_IN.setting then
         ClearChannel(HAND_IN)
         pendingStory = nil

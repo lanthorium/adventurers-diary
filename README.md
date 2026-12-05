@@ -97,9 +97,15 @@ when recording your route outdoors with a nearby companion. Hand-in sharing
 is on by default and works with route recording off. Objective sharing is
 off by default and requires route recording and a nearby companion.
 
-In **Settings → Recording → Party sharing**, turn off **Share quest progress
-with party members** to stop both sending and receiving on every character.
-You can also turn off either milestone individually. **Settings → Memory**
+**Share item stories when trading** is off by default. When both traders
+enable it, a completed trade can carry the giver's own recorded history
+of a non-stackable item, such as a piece of equipment. The received story
+appears in the trade's Details and item history. Your diary writes the trade
+from your point of view and credits the giver for their part of the story.
+
+In **Settings → Recording → Sharing**, turn off **Share with other players**
+to stop sending and receiving quest progress and item stories on every
+character. Each kind of sharing has its own switch there. **Settings → Memory**
 can delete party quest reports already received by the current character.
 
 ## Contributing

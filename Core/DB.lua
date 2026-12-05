@@ -31,7 +31,7 @@ local SCHEMA_VERSION = KIT_SCHEMA -- a diary
 local HISTORY_SCHEMA = 12 -- first diary with an explicit lineage marker
 local REVISION_SCHEMA = 14 -- first diary with a required revision store
 local HISTORY_FORMAT = "social-diary.forever-history.v1"  -- Existing saves use this format marker.
-local ACCOUNT_SCHEMA = 2     -- AdventurersDiaryDB, apart from the shared diary
+local ACCOUNT_SCHEMA = 3     -- AdventurersDiaryDB, apart from the shared diary
 local CHARACTER_SCHEMA = 2   -- AdventurersDiaryCharDB, apart from its own diary
 
 -- One diary: everything recorded about other players, and the roads of the
@@ -138,8 +138,9 @@ local ACCOUNT_SETTINGS = {
     -- ("deDE"). Read as the files load, before InitDB, straight from the
     -- saved table (Locales/Locale.lua); a change applies after a reload.
     language = "auto",
-    sharePartyQuestProgress = true,
+    shareWithPlayers = true,
     sharePartyQuestHandIns = true,
+    shareTradeItemStories = false,
     debug = false,
 }
 
@@ -474,6 +475,16 @@ STEPS.account[2] = function(t)
     end
 end
 
+-- Account 3: extend the existing account-wide sharing switch to trading.
+STEPS.account[3] = function(t)
+    if type(t.settings) ~= "table" then return end
+    local settings = t.settings
+    if settings.shareWithPlayers == nil then
+        settings.shareWithPlayers = settings.sharePartyQuestProgress
+    end
+    settings.sharePartyQuestProgress = nil
+end
+
 -- 2 (29 Oct 2026): the session gap is no longer a setting
 -- (Core/Sessions.lua), so its saved value goes.
 STEPS.character[2] = function(t)
@@ -753,8 +764,8 @@ function ns.Setting(key)
     return ns.db.settings[key]
 end
 
-function ns.PartyQuestSharingEnabled(key)
-    return ns.Setting("sharePartyQuestProgress") == true and ns.Setting(key) == true
+function ns.SharingEnabled(key)
+    return ns.Setting("shareWithPlayers") == true and ns.Setting(key) == true
 end
 
 -- SetSetting says so (SD_SETTING_CHANGED, Core/Events.lua), once the value

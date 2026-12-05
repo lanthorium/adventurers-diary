@@ -4,6 +4,14 @@
 local T = ...
 local mock, F = T.mock, T.F
 local Section, Check, Eq = T.Section, T.Check, T.Eq
+local sent = {}
+_G.C_ChatInfo = {
+    RegisterAddonMessagePrefix = function() return 0 end,
+    SendAddonMessage = function(prefix, payload, channel, target)
+        sent[#sent + 1] = { prefix, payload, channel, target }
+        return 0
+    end,
+}
 local ns = T.Boot()
 local Latest, Pending = ns._test.LatestInteraction, ns._test.TradeCapturePending
 
@@ -151,3 +159,148 @@ local _, incoming = ns.UI.DescribeItem({ kind = "row", row = gift, time = gift.t
 Eq(incoming, "You received " .. gift.context.received[1].link, "a gift to the reader credits their part of the receipt")
 ns.Characters.Forget(GUID)
 Check(not Read(context):find("Trail Staff", 1, true), "erasing a receipt also removes its derived outing line")
+
+Section("consenting trade partners exchange exact, non-stackable item stories")
+do
+    local friend = F.Like(F.FRIEND, { name = { "Alda", "Reed" } })
+    local staff = { name = "Trail Staff", link = "|Hitem:90015|h[Trail Staff]|h", count = 1 }
+    local herb = { name = "Riverleaf", link = "|Hitem:90018|h[Riverleaf]|h", count = 1 }
+    local copy = "Item-1-STAFF"
+    local prefix, peer = "SDTradeStory1", "Alda Reed"
+    local route = ns.Journey.For(own) or ns.Journey.Begin(own, mock.now, 12, 1412)
+    route.gearStories = {
+        [copy] = { origin = { kind = "quest", time = mock.now - 60, mapID = 1412, questID = 110 } },
+        ["Item-1-HERB"] = { origin = { kind = "loot", time = mock.now - 60, mapID = 1412 } },
+    }
+    _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+    C_Item.GetItemGUID = function(loc) return mock.bags[loc.bag][loc.slot].itemGUID end
+    C_Item.GetItemMaxStackSizeByID = function(id) return id == 90018 and 20 or 1 end
+    local function Bag(slot, item, id)
+        mock.bags[0][slot] = item and { link = item.link, quality = 2, itemGUID = id }
+    end
+    local function Exchange(given, received, up, result)
+        mock.SetUnit("NPC", friend)
+        mock.trade = { given = given, received = received }
+        mock.fire("TRADE_SHOW")
+        mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+        if up then up() end
+        mock.fire("TRADE_CLOSED")
+        mock.fire("UI_INFO_MESSAGE", result or 251)
+        mock.RunTimers()
+        return Latest(friend.guid, "trade")
+    end
+    local function Receive(payload, name, channel)
+        mock.fire("CHAT_MSG_ADDON", prefix, payload, channel or "WHISPER", name or peer)
+    end
+    local function StaffInBag()
+        Bag(1, staff, copy)
+        Bag(2, herb, "Item-1-HERB")
+    end
+    local function EmptyBags() Bag(1); Bag(2) end
+    StaffInBag()
+    Exchange({ staff, herb }, {}, EmptyBags)
+    Eq(#sent, 0, "item sharing starts off")
+    ns.SetSetting("shareTradeItemStories", true)
+    StaffInBag()
+    Exchange({ staff, herb }, {}, EmptyBags, 250)
+    Eq(#sent, 0, "a cancelled trade exchanges nothing")
+    StaffInBag()
+    mock.now = mock.now + 30
+    Exchange({ staff, herb }, {}, EmptyBags)
+    local offer = sent[1]
+    Check(offer and offer[1] == prefix and offer[3] == "WHISPER" and offer[4] == peer,
+        "a successful trade privately offers the item story to its partner")
+    local token, stamp, receipt = assert(offer[2]:match("^Q|(%d+)|(%d+)|(%d+)$"))
+    local before = #sent
+    Receive("A|" .. token .. "|72", "Other Person")
+    Receive("A|" .. token .. "|72", peer, "PARTY")
+    Eq(#sent, before, "only the partner can consent to this trade")
+    Receive("A|" .. token .. "|72")
+    Eq(#sent, before + 1, "only the staff story is shared, even though a single herb had an origin")
+    Check(sent[#sent][2]:match("^D|" .. token .. "|72|1|"), "consent unlocks the facts for the matching slot")
+    local facts = assert(sent[#sent][2]:match("^D|%d+|%d+|%d+|(.+)$"))
+    before = #sent
+    Receive("A|" .. token .. "|72")
+    Eq(#sent, before, "repeat grants do not resend a completed story")
+
+    mock.now = tonumber(stamp) + 35
+    local incoming = Exchange({}, { staff, herb }, function() Bag(1, staff, "Item-1-NEW") end)
+    local request = ("Q|82|%d|%s"):format(mock.now, receipt)
+    Receive(request, "Other Person")
+    Receive("D|82|13|1|" .. facts)
+    Eq(#sent, before, "outsiders and unsolicited reports are ignored")
+    Receive(request)
+    local challenge = assert(sent[#sent][2]:match("^A|82|(%d+)$"))
+    Receive("D|82|" .. challenge .. "|2|" .. facts)
+    Eq(incoming.context.received[2].itemStory, nil, "a story cannot be attached to a stackable receipt leg")
+    Receive("D|82|" .. challenge .. "|1|" .. facts)
+    local first = incoming.context.received[1].itemStory
+    Check(first and first[1] and first[1].kind == "quest" and first[1].questID == 110,
+        "the recipient's actual trade leg keeps the attributed typed fact")
+    Eq(incoming.context.received[1].itemGUID, "Item-1-NEW", "an unambiguous bag arrival links the recipient's copy")
+    Receive("D|82|" .. challenge .. "|1|" .. facts)
+    Eq(incoming.context.received[1].itemStory, first, "duplicate reports do not rewrite history")
+
+    mock.now = mock.now + 35
+    EmptyBags()
+    local later = Exchange({}, { staff, herb })
+    Receive(("Q|83|%d|%s"):format(mock.now, receipt))
+    local stale = assert(sent[#sent][2]:match("^A|83|(%d+)$"))
+    ns.SetSetting("shareWithPlayers", false)
+    before = #sent
+    Receive(("Q|84|%d|%s"):format(mock.now, receipt))
+    Receive("D|83|" .. stale .. "|1|" .. facts)
+    Eq(#sent, before, "the account opt-out sends no consent")
+    ns.SetSetting("shareWithPlayers", true)
+    Receive("D|83|" .. stale .. "|1|" .. facts)
+    Eq(later.context.received[1].itemStory, nil, "re-enabling cannot revive an earlier grant")
+
+    mock.now = mock.now + 35
+    EmptyBags()
+    local noArrival = Exchange({}, { staff, herb })
+    mock.now = mock.now + 3
+    Bag(1, staff, "Item-1-LATER")
+    Receive(("Q|85|%d|%s"):format(noArrival.time, receipt))
+    local due = assert(sent[#sent][2]:match("^A|85|(%d+)$"))
+    Receive("D|85|" .. due .. "|1|note,1,0,0")
+    Eq(noArrival.context.received[1].itemStory, nil, "private text is not an allowed fact")
+    Receive(("D|85|%s|1|wear,%d,0,0"):format(due, mock.now))
+    Eq(noArrival.context.received[1].itemStory, nil, "a reported event cannot happen after the recipient's trade")
+    Receive("D|85|" .. due .. "|1|" .. facts)
+    Check(noArrival.context.received[1].itemStory, "the story can be read from its receipt alone")
+    Eq(noArrival.context.received[1].itemGUID, nil, "late bag changes do not attach the receipt to another copy")
+
+    Section("non-equipment with an exact past can travel, while duplicate copies cannot")
+    local relic = { name = "Carved Totem", link = "|Hitem:90019|h[Carved Totem]|h", count = 1 }
+    local relicGUID = "Item-1-TOTEM"
+    local origins = ns.InventoryOriginsSaved()
+    origins[relicGUID] = { key = "90019:0", count = 1,
+        source = { kind = "quest", questID = 110, time = mock.now - 60 } }
+    mock.now = mock.now + 35
+    EmptyBags()
+    Bag(1, relic, relicGUID)
+    Bag(2, relic, "Item-1-SECOND-TOTEM")
+    before = #sent
+    Exchange({ relic }, {}, function() Bag(1) end)
+    Eq(#sent, before, "the bag fallback cannot select between otherwise identical copies")
+    mock.now = mock.now + 35
+    EmptyBags()
+    Bag(1, relic, relicGUID)
+    Exchange({ relic }, {}, EmptyBags)
+    local relicOffer = assert(sent[before + 1][2]:match("^Q|(%d+)|"))
+    Receive("A|" .. relicOffer .. "|96")
+    Check(sent[#sent][2]:find("|1|quest,", 1, true), "a non-stackable non-equipment item's exact origin is shared")
+
+    mock.now = mock.now + 35
+    StaffInBag()
+    local stack = C_Item.GetItemMaxStackSizeByID
+    before = #sent
+    Exchange({ staff }, {}, function() C_Item.GetItemMaxStackSizeByID = function() return nil end end)
+    Eq(#sent, before, "a still-held copy with uncached stack metadata cannot be mistaken for a departure")
+    C_Item.GetItemMaxStackSizeByID = stack
+    _G.C_FriendList = { IsIgnoredByGuid = function(guid) return guid == friend.guid end }
+    mock.now = mock.now + 35
+    Exchange({ staff }, {}, EmptyBags)
+    Eq(#sent, before, "an ignored partner gets no offers")
+    Eq(incoming.context.received[1].itemStory, first, "sharing preferences leave already received history readable")
+end

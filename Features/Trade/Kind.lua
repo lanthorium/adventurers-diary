@@ -53,11 +53,68 @@ ns.Trade = Trade
 
 local Items = ns.UI.TimelineText.Items
 local L, Fmt = ns.L, ns.Fmt
+local Text = ns.UI.JourneyText
 
 local function ItemName(item)
     local link = item and item.link
     if type(link) ~= "string" or link == "" then return nil end
     return link:match("|h%[(.-)%]|h") or link:match("^%[(.-)%]$") or link
+end
+
+local priorWords = {
+    craft = { L["They made it %s.##zone"], L["They made it on %s."] },
+    quest = { L["They earned it as a quest reward %s.##zone"], L["They earned it as a quest reward on %s."] },
+    vendor = { L["They bought it %s.##zone"], L["They bought it on %s."] },
+    loot = { L["They found it %s.##zone"], L["They found it on %s."] },
+    wear = { L["They wore it %s.##zone"], L["They wore it on %s."] },
+    victory = { L["They were wearing it when a fight %s ended in victory.##zone"],
+        L["They were wearing it when a fight ended in victory."] },
+}
+
+local function PriorWords(event, receivedAt)
+    if type(event) ~= "table" or not ns.JourneyID(event.time) or event.time > receivedAt then return end
+    local templates = priorWords[event.kind]
+    if not templates then return end
+    if event.kind == "quest" and ns.JourneyID(event.questID) then
+        local api = C_QuestLog
+        local title = api and api.GetTitleForQuestID and ns.Plain(api.GetTitleForQuestID(event.questID))
+        if type(title) == "string" and title ~= "" then
+            return Fmt(L["They earned it for completing “%s”."], Text.Written(title))
+        end
+    end
+    local map = ns.JourneyID(event.mapID)
+    local zone = map and ns.MapName(map)
+    if zone then
+        local where = ns.ZoneIn(map, zone)
+        if where then return Fmt(templates[1], where) end
+    end
+    if event.kind == "victory" then return templates[2] end
+    return Fmt(templates[2], ns.UI.Format.DayMonth(event.time, receivedAt))
+end
+
+local function ItemHistories(row, guid, selected)
+    local name = ns.Characters.FullName(guid)
+    if not (name and ns.JourneyID(row.time)) then return end
+    local lines = {}
+    for _, leg in ipairs(row.context and row.context.received or {}) do
+        local ref = ns.History.TradeLineRef(row, "received", leg.slot)
+        local item = ItemName(leg)
+        if ref and item and leg.count == 1 and (not selected or selected == leg) and type(leg.itemStory) == "table" then
+            local words = { Fmt(L["I received %1$s from %2$s, along with its history."], Text.Written(item), Text.Written(name)) }
+            for _, event in ipairs(leg.itemStory) do
+                local previous = PriorWords(event, row.time)
+                if previous then words[#words + 1] = previous end
+            end
+            if #words > 1 then
+                local text = table.concat(words, " ")
+                local claim = Text.Narrative.Claim("item.history-shared", "received-trade-history", row.time, text, {
+                    { ref = ref, fields = { "$counterpart", "$transaction", "$kind", "slot", "link", "count", "itemStory" } },
+                }, { counterpart = guid, transaction = row.context.tradeId, slot = leg.slot })
+                lines[#lines + 1] = { key = ref, text = text, claims = { claim } }
+            end
+        end
+    end
+    return #lines > 0 and lines or nil
 end
 
 -- The search result names just the item the reader remembers. Direction
@@ -83,6 +140,7 @@ ns.Rows.Register("trade", { proximity = true, plate = 7, opens = true, meeting =
     activity = "trade", storyOpening = true, pastEncounter = function() return true end,
     anchorID = function(row) return row.context and row.context.tradeId end,
     searchClues = SearchClues,
+    itemHistories = ItemHistories,
     moment = function(row) return ns.Timeline.TradeQuality(row) >= ns.Timeline.UNCOMMON end,
     text = function(row)
         local c = row.context or {}
@@ -129,7 +187,11 @@ local function ConfirmedTrades(ctx)
                 local outgoing = SingleItemTransfer(c, c.given, c.received)
                 -- A single outgoing item can lead a quiet day even at ordinary quality.
                 local standalone = quality < 3 and outgoing == true
-                if quality >= ns.Timeline.UNCOMMON or standalone then
+                local hasHistory
+                for _, leg in ipairs(c.received or {}) do
+                    if type(leg.itemStory) == "table" and #leg.itemStory > 0 then hasHistory = true; break end
+                end
+                if quality >= ns.Timeline.UNCOMMON or standalone or hasHistory then
                     local gift = quality >= ns.Timeline.UNCOMMON
                         and (outgoing or SingleItemTransfer(c, c.received, c.given))
                     rows[#rows + 1] = { row = row, guid = guid, quality = quality, standalone = standalone, gift = gift }
@@ -218,3 +280,11 @@ ns.UI.JourneyText.RegisterLines("local-trade", { at = 48, outing = false,
         end
     end,
 })
+
+Text.RegisterLines("received-item-history", { at = 48.1, onlyInDetails = true, lines = function(entry, _, _, _, original)
+    local lines = {}
+    for _, trade in ipairs((original or entry).confirmedTrades or {}) do
+        for _, line in ipairs(ItemHistories(trade.row, trade.guid) or {}) do lines[#lines + 1] = line end
+    end
+    return #lines > 0 and lines or nil
+end })

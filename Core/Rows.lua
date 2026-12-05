@@ -77,6 +77,8 @@
 --               the type itself
 --   searchClues function(row): short searchable descriptions, one per
 --               distinct clue in the encounter. People adds its place.
+--   itemHistories function(row, guid, leg): shared item history paragraphs
+--                 with source claims, optionally for a single receipt leg.
 --   icon        its Style.ART key on the timeline; without one, no icon
 --
 -- Unknown kinds: activity "other" (chatter, "N other interactions"), not a

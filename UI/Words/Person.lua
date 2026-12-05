@@ -187,7 +187,7 @@ function PersonText.PartyActivity(guid, owner)
             Add(total.peerHandIns, L["%d quest they handed in|%d quests they handed in##plural"])
         end
     elseif total.handIns > 0 then
-        if ns.PartyQuestSharingEnabled("sharePartyQuestHandIns") then
+        if ns.SharingEnabled("sharePartyQuestHandIns") then
             lines[#lines + 1] = name and Fmt(L["No quest hand-ins shared by %s yet"], name)
                 or L["No quest hand-ins shared yet"]
         else

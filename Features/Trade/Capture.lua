@@ -23,6 +23,7 @@
 -- English text ("Trade complete."), which would break in any other locale.
 
 local addonName, ns = ...
+local Trade = ns.Trade
 
 -- Prefer the client's own constants; fall back to what Session 1 observed.
 local TRADE_COMPLETE = LE_GAME_ERR_TRADE_COMPLETE or 251
@@ -143,6 +144,7 @@ local function Open()
         started = ns.Now(),
         cursor = {},
         offered = {},
+        sharing = Trade.OpenItemSharing(record.guid),
     }
     WatchOfferButtons()
     Snapshot()
@@ -181,6 +183,7 @@ local function Commit()
     -- For whoever cares what was received from whom (SD_TRADE_COMPLETED,
     -- Core/Events.lua), as the trade is stored.
     ns.Fire("SD_TRADE_COMPLETED", guid, c.received, row, next(accepted) and accepted or nil)
+    Trade.CompleteItemSharing(pending.sharing, pending.agreed, row)
     ns.AutoAdd.Traded(guid, row)
     ns.Debug("trade completed with %s: gave %d item(s) and %dc, got %d item(s) and %dc (%s)",
         ns.Characters.FullName(guid) or guid, c.given and #c.given or 0, c.moneyGiven or 0,
@@ -201,6 +204,7 @@ ns.On("TRADE_ACCEPT_UPDATE", function(_, player, target)
     Snapshot()
     if Accepted(player) or Accepted(target) then
         pending.agreed = pending.contents
+        pending.agreed.itemStoryOffers = Trade.AcceptItemSharing(pending.sharing, pending.agreed)
     else
         pending.agreed = nil
     end

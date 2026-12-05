@@ -956,7 +956,15 @@ function ns.UI.DescribeItem(item, guid)
     end
 
     local kind = ns.Rows.Get(item.row.type)
-    return when, kind.text and kind.text(item.row, guid) or item.row.type, nil, kind.icon
+    local words = kind.text and kind.text(item.row, guid) or item.row.type
+    local full
+    local shared = kind.itemHistories and kind.itemHistories(item.row, guid)
+    if shared then
+        local lines = { words }
+        for _, story in ipairs(shared) do lines[#lines + 1] = story.text end
+        full = table.concat(lines, "\n")
+    end
+    return when, words, nil, kind.icon, full
 end
 
 -- For the page lines, which lay episodes and visits out, and a note's

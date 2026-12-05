@@ -356,6 +356,9 @@ local function SubjectWords(row, subject, cutoff, priorForm)
             local leg, direction = given, "given"
             if not leg then leg, direction = name and item and ItemDirection(context.received, subject), "received" end
             if leg then
+                local itemHistories = ns.Rows.Get(kind).itemHistories
+                local shared = direction == "received" and itemHistories and itemHistories(record, guid, leg)
+                if shared then return shared[1].text, nil, guid, nil, nil, shared[1].claims end
                 local words = Fmt(given and L["I gave %1$s to %2$s in a trade."] or L["I got %1$s from %2$s in a trade."], item, name)
                 local ref = ns.History.TradeLineRef(record, direction, leg.slot)
                 local claim = ref and ItemName(leg) == item and ns.UI.JourneyText.Narrative.Claim("item.transferred",

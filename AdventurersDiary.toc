@@ -480,6 +480,8 @@ Features/LevelUps/Kind.lua
 Features/LevelUps/Text.lua
 Features/LevelUps/Capture.lua
 Features/Trade/Kind.lua
+Features/Trade/ItemStoryFacts.lua
+Features/Trade/ItemStorySharing.lua
 Features/Trade/Capture.lua
 Features/Chat/Kind.lua
 Features/Chat/Capture.lua

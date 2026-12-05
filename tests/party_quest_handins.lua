@@ -619,7 +619,7 @@ do
     local handInReport = ("D|501|%d|%d|%d"):format(firstQuest, mock.now, map)
     local objectiveReport = ("D|502|%d|%d|%d"):format(firstQuest + 1, mock.now, map)
 
-    ns.SetSetting("sharePartyQuestProgress", false)
+    ns.SetSetting("shareWithPlayers", false)
     count = #sent
     Receive("A|" .. handInOffer)
     ObjectiveMessage("A|" .. objectiveOffer)
@@ -633,7 +633,7 @@ do
     Eq(FriendHandIns(), handInsBefore, "no hand-in arrives while paused")
     Eq(#ObjectiveEvidence(), objectivesBefore, "no joint objective report arrives while paused")
 
-    ns.SetSetting("sharePartyQuestProgress", true)
+    ns.SetSetting("shareWithPlayers", true)
     Receive("A|" .. handInOffer)
     ObjectiveMessage("A|" .. objectiveOffer)
     Receive(handInReport)

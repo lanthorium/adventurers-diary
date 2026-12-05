@@ -83,7 +83,7 @@ function Clippings.New(list, open)
     function block:Fill(s, now)
         now = now or ns.Now()
         local key = table.concat({ s.guid, ns.dataVersion or 0, ns.Journey.version or 0, ns.seenVersion or 0,
-            tostring(ns.Setting("flatSheets") == true), tostring(ns.PartyQuestSharingEnabled("sharePartyQuestHandIns")),
+            tostring(ns.Setting("flatSheets") == true), tostring(ns.SharingEnabled("sharePartyQuestHandIns")),
             ns.DayStart(now) }, ":")
         if self.key == key and self.height then return self.height end
         self.key = key

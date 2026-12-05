@@ -97,3 +97,68 @@ local competed = History.Build(owner)
 Eq(#Adventure(competed, "trade", claimed.context.tradeId).blocks, 1, "conflicting copy claims do not attach to the receipt")
 Check(Adventure(competed, "equipment", firstCopy.diaryRecordID)
     and Adventure(competed, "equipment", secondCopy.diaryRecordID), "both independent wear records remain readable")
+
+Section("a shared item history is read from the recipient's side")
+local mantleID = 90019
+local mantle = "|cff1eff00|Hitem:90019|h[Ember Mantle]|h|r"
+mock.now = mock.now + 30
+mock.mapNames[map] = "Mulgore"
+ns.Diary.Add(guid, { quiet = true })
+local received = Trade({ received = {
+    { name = "Ember Mantle", link = mantle, count = 1 },
+    { name = "Spring Grain", link = grain, count = 1 },
+} })
+local storyLeg = received.context.received[1]
+storyLeg.itemStory = {
+    { kind = "craft", time = mock.now - 7200, mapID = map },
+    { kind = "victory", time = mock.now - 600 },
+}
+ns.History.RecordRevision(owner, received, "interactions", { counterpart = guid })
+ns.Touch()
+local sought = "I received Ember Mantle from " .. partner .. ", along with its history."
+local previous = "They made it in Mulgore."
+local victory = "They were wearing it when a fight ended in victory."
+local Text = ns.UI.JourneyText
+local recap = ns.JourneyRecap
+local entry = recap.Gather(journey, mock.now, mock.now + 1, recap.Context(owner, mock.now + 1))
+local details = table.concat(Text.Lines(entry, mock.now, nil, true, nil, nil, nil, true), " ")
+Check(details:find(sought, 1, true) and details:find(previous, 1, true) and details:find(victory, 1, true),
+    "trade Details keeps the recipient's transfer and the previous owner's reported deeds")
+Check(not details:find("I made Ember Mantle", 1, true), "a previous owner’s deed is never attributed to the recipient")
+Check(not table.concat(Text.Lines(entry, mock.now), " "):find(previous, 1, true),
+    "the old owner's chapters stay beside the trade in Details")
+
+local Subject = ns.UI.YourDiary.SubjectHistory
+local subject = { kind = "item", id = mantleID, label = "Ember Mantle" }
+local reading = Subject.Reading(owner, subject)
+local itemWords = reading and reading.rows[1] and reading.rows[1].words
+Check(itemWords and itemWords:find(sought, 1, true) and itemWords:find(previous, 1, true),
+    "the item history shows the exact received leg even if the player never wears it")
+ns.UI.ShowJournal(nil, "journey")
+local view = ns.UI.YourDiary.MemoryHistory
+Check(view.OpenSubject(subject), "the existing item history reader opens the shared story")
+local shown = false
+for _, item in ipairs(view.View().rows.data) do
+    if item.words and item.words:find(sought, 1, true) then shown = true; break end
+end
+Check(shown, "the reader lays out the recipient's paragraph")
+Check(Subject.Write(owner, subject), "the recipient can write this item history")
+local written = Subject.Reading(owner, subject)
+local block = written.edition.parts[1].blocks[1]
+local claim = block.claims and block.claims[1]
+Check(claim and claim.sources[1].ref == ns.History.TradeLineRef(received, "received", storyLeg.slot),
+    "the kept writing links the previous history to the received slot")
+local copy = Subject.Copy(written)
+Check(copy and copy:find(sought, 1, true) and copy:find(victory, 1, true),
+    "native item history Copy keeps the recipient's perspective and the prior chapters")
+local ordinary = { kind = "item", id = 90016, label = "Spring Grain" }
+local ordinaryReading = Subject.Reading(owner, ordinary)
+Check(ordinaryReading and #ordinaryReading.rows > 0, "the other item can be read in its own history")
+for _, item in ipairs(ordinaryReading.rows) do
+    Check(not item.words:find(previous, 1, true), "a different leg inherits none of the provenance")
+end
+
+ns.SetSetting("keepRoute", false)
+local _, _, _, _, receiptTip = ns.UI.DescribeItem({ kind = "row", row = received, time = received.time }, guid)
+Check(receiptTip and receiptTip:find(sought, 1, true) and receiptTip:find(previous, 1, true),
+    "the People trade receipt can show the history with route recording off")
