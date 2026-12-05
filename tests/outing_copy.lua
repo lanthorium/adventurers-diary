@@ -1029,14 +1029,17 @@ do
 
     local function Replay(kind)
         if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+        local busy = kind == "busy gift" or kind == "busy reunion" or kind == "busy loot"
+        local reunion = kind == "reunion" or kind == "busy reunion"
         date = date + 5 * ns.DAY
         local at = date + 9 * 3600
-        local first = kind == "reunion" and at - 3 * ns.DAY or at
+        local finished = at + (busy and 2640 or 240)
+        local first = reunion and at - 3 * ns.DAY or at
         local route = ns.Journey.Begin(ns.ownGUID, first, 20, site.mapID)
-        local sittings = { { from = at, to = at + 240 } }
+        local sittings = { { from = at, to = finished } }
         local person = T.F.STRANGER2.guid
         ns.Characters.Observe(person, { first = "Tessa", surname = "Willow" })
-        if kind == "reunion" then
+        if reunion then
             ns.Diary.Add(person, { source = "test" })
             table.insert(sittings, 1, { from = first + ns.DAY, to = first + ns.DAY + 120 })
             table.insert(sittings, 1, { from = first, to = first + 120 })
@@ -1068,7 +1071,7 @@ do
         if kind == "close call" then
             ns.Journey.Append(route, "closeCalls", { t = at + 130, pct = 5, seconds = 25,
                 name = "Prairie Wolf", npcID = 2958 }, site)
-        elseif kind ~= "reunion" then
+        elseif not reunion and kind ~= "busy loot" then
             ns.Interactions.Add(person, "trade", { time = kind == "after" and at + 225 or at + 130, where = site,
                 context = { tradeId = at, moneyGiven = kind == "paid" and 125 or nil,
                     received = { { link = "|cff1eff00|Hitem:99502|h[Willow Staff]|h|r", count = 1, slot = 1 } } } })
@@ -1079,7 +1082,20 @@ do
         end
         mock.now, mock.subZone = at + 198, village.subZone
         ns.Quests.TurnIn(route, quest, mock.now, name, 0, 0)
-        mock.now = at + 241
+        if busy then
+            for i = 1, 10 do
+                local from = at + i * 240
+                local place = { mapID = site.mapID, zone = site.zone, subZone = "Landing " .. i }
+                route.segments[#route.segments + 1] = { kind = "stop", from = from, to = from + 240,
+                    seconds = 240, mapID = place.mapID, subZone = place.subZone, levelFrom = 20, levelTo = 20,
+                    act = i % 2 == 0 and { resting = 220 } or { combat = 220 } }
+                if i % 2 == 0 then
+                    ns.Journey.Append(route, "closeCalls", { t = from + 80, pct = 5, seconds = 25,
+                        name = "Ridge Stalker " .. i, npcID = 99840 + i, rank = "rare", result = "survived" }, place)
+                end
+            end
+        end
+        mock.now = finished + 1
         ns.Journey.Touch()
         local main = CopyBody(at)
         local rows = {}
@@ -1093,23 +1109,31 @@ do
     end
 
     for _, example in ipairs({ { "gift", "I received Willow Staff from Tessa Willow." },
+        { "busy gift", "I received Willow Staff from Tessa Willow." },
         { "gift after combat", "I received Willow Staff from Tessa Willow." },
         { "reunion", "I grouped with Tessa Willow again after three\194\160days." },
+        { "busy reunion", "I grouped with Tessa Willow again after three\194\160days." },
         { "close call", "I survived the fight against a Prairie Wolf." } }) do
         local main, expanded, reading = Replay(example[1])
         local passage = item .. "\n\n" .. example[2] .. "\n\n" .. handIn
         Check(main:find(passage, 1, true), example[1] .. " has its own paragraph in recorded order: " .. main)
-        Check(reading:find(passage, 1, true), example[1] .. " has the same order in the journal: " .. reading)
+        Check(reading:find(passage, 1, true) and expanded:find(passage, 1, true),
+            example[1] .. " has the same order in the journal and expanded Copy: " .. expanded)
         Check(not main:find("Tin Ore", 1, true) and expanded:find("Tin Ore", 1, true),
             "companion loot remains in Details: " .. expanded)
-        if example[1] == "reunion" then
+        if example[1] == "reunion" or example[1] == "busy reunion" then
             Eq(select(2, expanded:gsub("again after three", "")), 1, "expanded Copy tells the recorded reunion once")
         end
     end
-    for _, kind in ipairs({ "paid", "after" }) do
+    for _, kind in ipairs({ "busy loot", "paid", "after" }) do
         local main, expanded = Replay(kind)
         Check(main:find(joined, 1, true) and not main:find("Willow Staff", 1, true),
             kind .. " leaves the quest pickup and hand-in together: " .. main)
-        Check(expanded:find("Willow Staff", 1, true), kind .. " keeps the receipt in Details: " .. expanded)
+        if kind == "busy loot" then
+            Check(not main:find("Tin Ore", 1, true) and expanded:find("Tin Ore", 1, true),
+                "the routine loot is still available in Details: " .. expanded)
+        else
+            Check(expanded:find("Willow Staff", 1, true), kind .. " keeps the receipt in Details: " .. expanded)
+        end
     end
 end

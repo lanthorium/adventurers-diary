@@ -930,12 +930,12 @@ local function ForegroundRank(paragraph)
     return best
 end
 
-local function LinkQuestResult(scenes)
-    local items, first, last, strength, resolved = {}, nil, nil, 0, false
+local function PlanQuestResult(scenes)
+    local items, plan, strength, resolved = {}, nil, 0, false
     for _, scene in ipairs(scenes) do
         for _, claim in ipairs(scene.paragraph.claims or {}) do
             local facts = claim.arguments
-            if facts and facts.quest and facts.cycle then
+            if facts and facts.quest and ns.JourneyID(facts.cycle) then
                 local key = facts.quest .. ":" .. facts.cycle
                 if claim.predicate == "quest.objectives-met" and facts.item then
                     items[key] = { scene = scene, claim = claim }
@@ -947,16 +947,27 @@ local function LinkQuestResult(scenes)
                             scene.rank = math.max(88, scene.rank)
                         else
                             local value = 1 + (earlier.claim.arguments.subzone and 2 or 0) + (facts.subzone and 1 or 0)
-                            if value > strength then first, last, strength = earlier.scene, scene, value end
+                            if value > strength then
+                                strength = value
+                                plan = { pickup = earlier.scene, handIn = scene, from = earlier.claim.at, to = claim.at }
+                            end
                         end
                     end
                 end
             end
         end
     end
-    if first and last then
+    if plan then
+        local first, last = plan.pickup, plan.handIn
         first.rank, last.rank = math.max(88, first.rank), math.max(88, last.rank)
-        first.companion, last.companion = last, first
+        for i = first.order + 1, last.order - 1 do
+            local scene = scenes[i]
+            local paragraph = scene.paragraph
+            if scene.questInterlude and not (scene.incidental or scene.routineLoot) and scene.rank >= ns.StoryInterest.main
+                and paragraph.startAt > plan.from and paragraph.endAt < plan.to
+                and (not plan.interlude or scene.rank > plan.interlude.rank) then plan.interlude = scene end
+        end
+        first.questPlan, last.questPlan = plan, plan
     end
     return resolved
 end
@@ -1027,7 +1038,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, checkpo
             local date = ns.DayStart(paragraph.startAt)
             local scenes = ns.ListFor(dates, date)
             local protected, incidental, opening = paragraph.noteAnchor ~= nil, true, false
-            local routineLoot, questDevelopment = true, false
+            local routineLoot, questDevelopment, questInterlude = true, false, false
             for _, beat in ipairs(paragraph.group) do
                 if Protected(beat, owner) or beat.arcPassage then protected = true end
                 if beat.key and beat.records and not protected then
@@ -1037,6 +1048,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, checkpo
                 incidental = incidental and beat.incidental == true
                 routineLoot = routineLoot and beat.routineLoot == true
                 questDevelopment = questDevelopment or beat.questDevelopment ~= nil
+                questInterlude = questInterlude or beat.questInterlude == true
                 opening = opening or beat.regularCompany or beat.companyOpening
             end
             if (incidental or routineLoot or paragraph.routineCombat) and (paragraph.opening or paragraph.roadOpening) then
@@ -1044,7 +1056,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, checkpo
             end
             scenes[#scenes + 1] = { paragraph = paragraph, order = #scenes + 1,
                 protected = protected, incidental = incidental, companyOpening = opening,
-                routineLoot = routineLoot, questDevelopment = questDevelopment }
+                routineLoot = routineLoot, questDevelopment = questDevelopment, questInterlude = questInterlude }
         end
     end
     for _, scenes in pairs(dates) do
@@ -1065,7 +1077,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, checkpo
             if not scene.protected and scene.rank < 50 then background = background + 1 end
             if scene.companyOpening and not orientation then orientation = scene end
         end
-        local resolved = LinkQuestResult(scenes)
+        local resolved = PlanQuestResult(scenes)
         if #scenes > BUSY_DATE and background >= 3 then
             table.sort(scenes, function(a, b)
                 if a.rank ~= b.rank then return a.rank > b.rank end
@@ -1075,16 +1087,25 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, checkpo
             for _, scene in ipairs(scenes) do
                 local paragraph = scene.paragraph
                 local roster = scene.companyOpening or paragraph.beat.key == "company"
+                local quest = scene.questPlan
                 if not (scene.protected or scene == orientation or scene.kept) then
-                    local linked = scene.companion
+                    local linked = quest and (scene == quest.pickup and quest.handIn or quest.pickup)
                     local cost = linked and not (linked.protected or linked.kept) and 2 or 1
                     if selected + cost <= FOREGROUND_SCENES and (scene.rank >= 50 or selected < 2)
                         and not (roster and company) then
                         selected, company = selected + cost, company or roster
+                        scene.kept = true
                         if linked then linked.kept = true end
                     else
                         displaced[paragraph] = true
                     end
+                end
+                -- Reserve one available place for the interlude once both
+                -- actions are in. The paragraphs keep their reading order.
+                local side = quest and quest.interlude
+                if side and not (side.protected or side.kept) and selected < FOREGROUND_SCENES
+                    and (quest.pickup.protected or quest.pickup.kept) and (quest.handIn.protected or quest.handIn.kept) then
+                    side.kept, selected = true, selected + 1
                 end
             end
             table.sort(scenes, function(a, b) return a.order < b.order end)
