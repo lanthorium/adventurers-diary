@@ -389,15 +389,39 @@ local function ProjectNotes(block, group, phase, datedNotes, emit)
     emit(BlockSlice(block, segment, first, #block.text), segment)
 end
 
+local function SameScenePlan(owner, paragraph, block)
+    if not (paragraph and paragraph.text == block.text and block.claimsComplete) then return end
+    local plan = paragraph.scenePlan
+    for _, action in ipairs(plan.actions) do
+        local ref = RecordRef(owner, Text.Narrative.Source(action.record))
+        local found
+        if not ref then return end
+        for _, claim in ipairs(block.claims or {}) do
+            if claim.predicate == action.predicate and claim.at == action.at then
+                for _, source in ipairs(claim.sources) do
+                    if source.ref == ref then found = true; break end
+                end
+            end
+            if found then break end
+        end
+        if not found then return end
+    end
+    return plan
+end
+
 function Reading.Project(story, part, phase, options)
     if not part then return story end
     local view = Copy(story)
     view.lines, view.keys, view.lineStories, view.lineGroups, view.lineBlocks = {}, {}, {}, {}, {}
-    view.lineNotes = {}
+    view.lineNotes, view.lineScenePlans = {}, {}
     view.stories, view.id, view.datedNotes = {}, nil, {}
     view.chapterFrom, view.chapterTo = part.chapterFrom, part.chapterTo
     local episodes, seen = {}, {}
     local owner = phase.me or ns.ownGUID
+    local planned = {}
+    for i, paragraph in ipairs(story.lineEvidence or {}) do
+        if paragraph.scenePlan then planned[story.keys[i]] = paragraph end
+    end
     for _, episode in ipairs(options or {}) do episodes[episode.id] = episode end
     for _, episode in ipairs(story.stories or {}) do episodes[episode.id] = episode end
     for _, block in ipairs(part.blocks) do
@@ -420,7 +444,10 @@ function Reading.Project(story, part, phase, options)
                 local i = #view.lines + 1
                 view.lines[i], view.keys[i], view.lineBlocks[i] = line.text, line.key, line
                 view.lineStories[i], view.lineGroups[i] = members[1], members
-                if line == block then view.lineNotes[i] = anchor end
+                if line == block then
+                    view.lineNotes[i] = anchor
+                    view.lineScenePlans[i] = SameScenePlan(owner, planned[block.key], block)
+                end
             end)
         end
     end

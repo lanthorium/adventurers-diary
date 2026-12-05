@@ -1096,7 +1096,10 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 -- Keep the source out of name and item matching, while carrying
                 -- its position through any links added to the surrounding prose.
                 local sourceMarker = "\003"
-                if fact then line = line:sub(1, fact.at - 1) .. sourceMarker .. line:sub(fact.at) end
+                if fact then
+                    line = fact.line or line
+                    line = line:sub(1, fact.at - 1) .. sourceMarker .. line:sub(fact.at)
+                end
                 local linked, people = Linked(line, names)
                 local questText, quests
                 if resolve then

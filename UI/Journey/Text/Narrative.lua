@@ -765,7 +765,7 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
     local paragraphs, i, previousAt = {}, 1, -math.huge
     while i <= #beats do
         local opening, beat = nil, beats[i]
-        local primary
+        local primary, scenePlan
         i = i + 1
         if beat.arrival and beats[i] and not (beats[i].key or beats[i].separateFromArrival
             or HasNote(beat, owner) or HasNote(beats[i], owner)) and SameArrival(beats[i], beat.arrival) then
@@ -813,13 +813,14 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
         local follower = followIndex and beats[followIndex]
         if #group == 1 and follower and follower.follow and not (HasNote(beat, owner) or HasNote(follower, owner)
             or HandInBatch(beats, followIndex, owner, journey)) then
-            local continuation, earlier, setupAt, omittedSetup, continuationClaims, omittedClaims, lookup = follower.follow(beat)
+            local continuation, earlier, setupAt, omittedSetup, continuationClaims, omittedClaims, lookup, plan = follower.follow(beat)
             if continuation and (not setupAt or setupAt >= (opening and opening.at or previousAt)) then
                 local joined = {}
                 if earlier == nil or earlier == line then AddClaims(joined, claims) end
                 AddClaims(joined, continuationClaims)
                 claims = joined
                 line = earlier == "" and continuation or (earlier or line) .. " " .. continuation
+                scenePlan = plan
                 if omittedSetup then
                     routineDetails[#routineDetails + 1] = omittedSetup
                     detailClaims[#routineDetails] = omittedClaims
@@ -886,7 +887,8 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                     claims[#claims + 1] = RewordClaim(claim, levelEnding, claim.unit)
                 end
             end
-            paragraphs[#paragraphs + 1] = { text = line, beat = primary or beat, group = members, opening = opening, claims = claims,
+            paragraphs[#paragraphs + 1] = { text = line, beat = primary or beat, group = members, opening = opening,
+                claims = claims, scenePlan = scenePlan,
                 startAt = (opening or group[1]).at, endAt = previousAt, noteAnchor = beat.noteAnchor,
                 backgroundCombat = #group == 1 and beat.backgroundCombat,
                 routineCombat = #group == 1 and beat.routineCombat }
@@ -1185,6 +1187,15 @@ local function SourceBreak(words, at, block, paragraph)
         and words:find("%S", earlierEnd + 1) == laterStart then return laterStart end
 end
 
+-- The feature supplies timed sentence units for a joined action. The joined
+-- wording marks only the range to replace within the surrounding paragraph.
+local function SourceInPlan(words, plan)
+    local first, last = words:find(plan.joined, 1, true)
+    if not first or words:find(plan.joined, last + 1, true) then return end
+    local before = words:sub(1, first - 1) .. Sentence(plan.actions[1]) .. " "
+    return before .. Sentence(plan.actions[2]) .. words:sub(last + 1), #before + 1
+end
+
 -- Only attach a fact to a visible scene from the very visit where the source
 -- was acquired. The source must already have been available at that scene.
 function Narrative.SourceFact(story, journey, sources)
@@ -1196,19 +1207,28 @@ function Narrative.SourceFact(story, journey, sources)
         local beat = group and group[1]
         if beat and not (beat.fallback or beat.authored or HasNote(beat, ns.ownGUID)
             or story.lineNotes and story.lineNotes[i]) then
-            local stop = ns.Journey.At(journey, beat.at)
+            local block = story.lineBlocks and story.lineBlocks[i]
+            local paragraph = story.lineEvidence and story.lineEvidence[i]
+            local plan
+            if story.lineScenePlans then plan = story.lineScenePlans[i]
+            elseif paragraph then plan = paragraph.scenePlan end
+            local anchor = plan and plan.actions[1] or beat
+            local map = anchor.record and anchor.record.mapID or Narrative.Location(beat)
+            local stop = ns.Journey.At(journey, anchor.at)
             if stop and stop.kind == "stop" and stop.subZone and stop.subZone ~= ""
-                and Narrative.Location(beat) == stop.mapID and beat.at < stop.to
+                and map == stop.mapID and anchor.at < stop.to
+                and (not plan or anchor.record.subZone == stop.subZone)
                 and words:find(Text.Written(stop.subZone), 1, true) then
                 for _, source in ipairs(sources) do
                     local where = source.where
-                    if source.at < beat.at and source.at >= stop.from and not where.instanceID
+                    if source.at < anchor.at and source.at >= stop.from and not where.instanceID
                         and where.mapID == stop.mapID and where.subZone == stop.subZone then
                         local text = LandmarkFact(source, stop.subZone)
                         if text then
-                            local at = SourceBreak(words, source.at, story.lineBlocks and story.lineBlocks[i],
-                                story.lineEvidence and story.lineEvidence[i])
-                            if at then return { index = i, at = at, text = text, id = source.id } end
+                            local line, at
+                            if plan then line, at = SourceInPlan(words, plan)
+                            else at = SourceBreak(words, source.at, block, paragraph) end
+                            if at then return { index = i, at = at, text = text, id = source.id, line = line } end
                         end
                     end
                 end

@@ -311,6 +311,15 @@ Check(moved.main:find(pickup .. " and turned the quest in at Greenwarden’s Gro
     and not moved.main:find(delivered, 1, true),
     "an uninterrupted hand-in closes the quest at its own recorded stop: " .. moved.main)
 
+T.Section("The outdoor scene plans the source between pickup and hand-in")
+do
+    local replay = Wetlands.Run(T.mock, root, root, "sourcePlan")
+    local aside = "Keeper Maren had said Saltspray Glen once served as a watch post for boats headed to Menethil."
+    local story = pickupAtPlace .. ". " .. aside .. " I turned in the quest at Saltspray Glen."
+    Check(replay.main:find(story, 1, true) and replay.expanded:find(story, 1, true),
+        "the recorded pickup, local source and outcome stay in order after the fight: " .. replay.main)
+end
+
 T.Section("The joined quest paragraph settles with evidence for both actions")
 local capture = Wetlands.Capture(T.mock, root, root, "lateObjective")
 local ns = capture.ns

@@ -143,8 +143,15 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
     mock.RunTimers()
     Kill(106, sapper, bram, mira)
     Kill(109, dwarf, player, alder)
-    local lateObjective = variant == "lateObjective" or variant == "lateNoHandIn"
+    local sourcePlan = variant == "sourcePlan"
+    local lateObjective = variant == "lateObjective" or variant == "lateNoHandIn" or sourcePlan
     if lateObjective then Finish(115) end
+    if sourcePlan then
+        At(118)
+        assert(ns.ReadingSources.CaptureDialogue({}, { speaker = "Keeper Maren", locale = "enUS",
+            where = { mapID = MAP, subZone = mock.subZone },
+            text = "Saltspray Glen once served as a watch post for boats headed to Menethil." }))
+    end
     At(lateObjective and 120 or 111)
     objective.text, objective.numFulfilled, objective.finished = "Dispatch: 1/1", 1, true
     mock.fire("QUEST_LOG_UPDATE")

@@ -813,9 +813,10 @@ local function ItemHandInSentence(item, withPickupPlace, handInPlace, there)
         pickup = where and Fmt(L["I picked up %1$s %2$s##zone"], item.item, where)
             or Fmt(L["I picked up %s"], item.item)
     end
-    if there then return Fmt(L["%s and turned the quest in there."], pickup) end
-    if handInPlace then return Fmt(L["%1$s and turned the quest in %2$s.##zone"], pickup, handInPlace) end
-    return Fmt(L["%s and turned the quest in."], pickup)
+    local joined = there and Fmt(L["%s and turned the quest in there."], pickup)
+        or handInPlace and Fmt(L["%1$s and turned the quest in %2$s.##zone"], pickup, handInPlace)
+        or Fmt(L["%s and turned the quest in."], pickup)
+    return joined, pickup
 end
 
 local function ContinueAfterItem(candidate, objective, item, itemWording, acceptance, owner, authoredHandIn)
@@ -868,9 +869,17 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
             return ending, nil, nil, accepted, claims, omitted
         end
         local wording = setup .. " " .. ending
-        local lookup
+        local lookup, scenePlan
         if not (recipient or guest) and itemWording then
-            wording = ItemHandInSentence(itemWording, collected.form ~= "final-item-at-established-place", place, there)
+            local pickup
+            wording, pickup = ItemHandInSentence(itemWording, collected.form ~= "final-item-at-established-place", place, there)
+            scenePlan = { joined = wording, actions = {
+                { record = objective, at = objective.t, predicate = collected.predicate,
+                    write = function() return Fmt(L["%s."], pickup) end },
+                { record = handIn, at = handIn.t, predicate = "quest.turned-in", write = function()
+                    return place and Fmt(L["I turned in the quest %s.##zone"], place) or L["I turned in the quest."]
+                end },
+            } }
             local label = Fmt(L["Turned in “%1$s” at %2$s"], quest.title, ns.UI.Format.Clock(handIn.t))
             lookup = { text = label, claims = { QuestClaim(handIn, label, "recorded-quest-milestone") },
                 key = "quest-hand-in:" .. candidate.id, at = handIn.t }
@@ -883,7 +892,7 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
                 wording, claim.sources, claim.arguments, unit)
         end
         claims[#claims + 1] = Receipt(wording, there and "hand-in-at-established-place" or "hand-in-after-final-item", unit, recipient)
-        return previous.text:sub(1, #previous.text - #setup) .. wording, "", nil, accepted, claims, omitted, lookup
+        return previous.text:sub(1, #previous.text - #setup) .. wording, "", nil, accepted, claims, omitted, lookup, scenePlan
     end
 end
 

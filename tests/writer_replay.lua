@@ -305,8 +305,10 @@ do
     local passage = "“The Drover’s Ledger” says " .. detail
     local action = "I got the last Ridge Bloom I needed at Red Rocks and turned the quest in at Bloodhoof Village."
     local ending = action .. " My reward was Watchkeeper Boots."
-    local scene = passage .. " " .. ending
-    Check(Contains(page.main, scene), "the book leads into the joined scene and the quest closes it: " .. page.main)
+    local pickup = "I got the last Ridge Bloom I needed at Red Rocks."
+    local handIn = "I turned in the quest at Bloodhoof Village."
+    local scene = pickup .. " " .. passage .. " " .. handIn .. " My reward was Watchkeeper Boots."
+    Check(Contains(page.main, scene), "the book sits between the recorded pickup and hand-in: " .. page.main)
     Check(not Contains(page.main, "close the gate") and not Contains(page.main, "kept the key"),
         "neighbouring sentences from the page stay in the source")
     CopyMatchesReading(page.main, page.readings[1], "the reading and Copy weave the same book fact")
@@ -318,17 +320,17 @@ do
         "deleting the source removes its contribution from a settled outing while preserving the quest")
 
     local dialogue = Fixtures.QuestWithAnEnding(root, T.mock, "dialogueLore")
-    Check(Contains(dialogue.main, "Keeper Rowan had said " .. detail .. " " .. action),
-        "the dialogue recalls the earlier speaker's exact words at the opening of the action")
+    Check(Contains(dialogue.main, pickup .. " Keeper Rowan had said " .. detail .. " " .. handIn),
+        "the dialogue recalls the earlier speaker's words beside the pickup")
     local road = Fixtures.QuestWithAnEnding(root, T.mock, "roadLore")
     local arrival = "I reached Mulgore."
-    Check(Contains(road.main, arrival .. " " .. passage .. " I "),
-        "the source follows the already narrated arrival and leads into the next action: " .. road.main)
-    Check(Contains(road.settled, arrival .. " " .. passage .. " I "),
-        "an arrival's proven sentence boundary survives settlement: " .. road.settled)
+    Check(Contains(road.main, arrival .. " " .. scene),
+        "the arrival stays before the pickup, source and hand-in: " .. road.main)
+    Check(Contains(road.settled, arrival .. " " .. scene),
+        "the same scene order survives settlement: " .. road.settled)
     CopyMatchesReading(road.main, road.readings[1], "the source at an interior break survives Copy")
     local legacy = Fixtures.QuestWithAnEnding(root, T.mock, "legacyLore")
-    Check(Contains(legacy.main, arrival .. " " .. passage) and Contains(legacy.settled, arrival .. " " .. ending)
+    Check(Contains(legacy.main, arrival .. " " .. scene) and Contains(legacy.settled, arrival .. " " .. ending)
         and not Contains(legacy.settled, passage),
         "an older settled reading with no claims preserves the arrival and quest in order: " .. legacy.settled)
     local foraging = Fixtures.ActivityScene(root, T.mock, "gathering", "bookLore")
