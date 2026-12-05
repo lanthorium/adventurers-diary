@@ -56,8 +56,19 @@ function Get-LocalPath([string]$Value, $Option) {
 }
 
 function Assert-OutsideGame($Path) {
-    foreach ($sub in 'WTF','Interface') {
+    $protected = foreach ($sub in 'WTF','Interface','Interface\AddOns') {
         $reserved = [IO.Path]::Combine($GameRoot,$sub)
+        $reserved
+        $attributes = Get-Attributes $reserved
+        if ($null -eq $attributes -or !($attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        $item = Get-Item -LiteralPath $reserved -Force
+        foreach ($target in $item.Target) {
+            if ($target) {
+                [IO.Path]::GetFullPath([IO.Path]::Combine($item.Parent.FullName,$target)).TrimEnd('\')
+            }
+        }
+    }
+    foreach ($reserved in $protected) {
         if ($Path -ieq $reserved -or $Path.StartsWith($reserved + '\',[StringComparison]::OrdinalIgnoreCase)) {
             throw "Choose a backup directory outside the game's WTF and Interface folders."
         }

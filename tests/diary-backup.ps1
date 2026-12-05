@@ -68,6 +68,27 @@ try {
     Assert ((Read $target $main) -eq 'changed after preview') 'Stale preview wrote a file.'
     Fails { & $tool Restore -GameRoot $target -Generation $gen } 'preview is missing or out of date'
     Fails { & $tool Backup -GameRoot $game -BackupRoot (Join-Path $game 'WTF/Backup') } 'outside'
+
+    $shared = Join-Path $scratch 'shared Interface'
+    $sharedGame = Join-Path $scratch 'game with shared Interface'
+    Put $sharedGame $main 'save in a shared Interface setup'
+    [void][IO.Directory]::CreateDirectory((Join-Path $shared 'AddOns'))
+    $interfaceLink = New-Item -ItemType Junction -Path (Join-Path $sharedGame 'Interface') -Target $shared
+    try {
+        $inside = Join-Path $shared 'AddOns/Private backup'
+        Fails { & $tool Backup -GameRoot $sharedGame -BackupRoot $inside } 'outside'
+        Assert (!(Test-Path -LiteralPath $inside)) 'Backup wrote into the shared AddOns folder.'
+        $null = & $tool Backup -GameRoot $sharedGame -BackupRoot $vault
+    } finally { [IO.Directory]::Delete($interfaceLink.FullName) }
+
+    [void][IO.Directory]::CreateDirectory((Join-Path $sharedGame 'Interface'))
+    $sharedAddons = Join-Path $shared 'AddOns'
+    $addonsLink = New-Item -ItemType Junction -Path (Join-Path $sharedGame 'Interface/AddOns') -Target $sharedAddons
+    try {
+        Fails { & $tool Backup -GameRoot $sharedGame -BackupRoot $inside } 'outside'
+        Assert (!(Test-Path -LiteralPath $inside)) 'Backup wrote into the linked AddOns folder.'
+    } finally { [IO.Directory]::Delete($addonsLink.FullName) }
+
     Fails { & $tool Backup -GameRoot $game -BackupRoot $vault -Asset 'Portraits/absent.tga' } 'asset is missing'
     Fails { & $tool Preview -GameRoot $target -Generation $gen -Asset 'Portraits/absent.tga' } 'absent from'
     Fails { & $tool Backup -GameRoot $game -BackupRoot $vault -Asset 'Art/Cartography/../bad.tga' } 'Unsupported'
