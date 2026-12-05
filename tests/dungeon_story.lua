@@ -384,3 +384,32 @@ Check(early:find("I entered the raid at The Ember Vault. Ember Guard fell.", 1, 
 Check(late:find("Marrow Keeper fell", 1, true) and not late:find("Ember Guard", 1, true)
     and not late:find("Vault Warden", 1, true) and not late:find("I entered", 1, true),
     "a result can land in the later slice without repeating entry or inferring the unknown result: " .. late)
+
+T.Section("the first substantive dungeon visit gets the fuller account")
+local cavernAt = retryAt + T.DAY
+local function Caverns(at, me, substantive)
+    local finish = at + (substantive and 200 or 10)
+    local boss = "Lady Anacondra"
+    return ns.Instances.New({ me = me, instanceID = 43, instanceType = "party", name = "Wailing Caverns",
+        startedAt = at, endedAt = finish, spans = { { from = at, to = finish } },
+        members = { { joined = at, guid = T.F.FRIEND.guid, first = "Mira" } },
+        bossesKilled = substantive and { boss } or {},
+        pulls = substantive and { { id = 585, name = boss, start = at + 50, stop = at + 85,
+            outcome = "success", startObserved = true, confirmation = "ENCOUNTER_END", confirmedAt = at + 85 } } or {} })
+end
+Caverns(cavernAt - 600, T.F.STRANGER.guid, true)
+Caverns(cavernAt - 300, owner, false)
+local firstCaverns = Caverns(cavernAt, owner, true)
+local againCaverns = Caverns(cavernAt + T.DAY, owner, true)
+local function CavernsReading(run)
+    local at, finish = run.startedAt, run.endedAt
+    local date = ns.JourneyRecap.Gather(journey, at, finish + 1, ns.JourneyRecap.Context(owner), nil, true)
+    date.kind, date.runs = "day", { run }
+    return CleanStory(date)
+end
+mock.now = againCaverns.endedAt + 1
+local firstReading, returnReading = CavernsReading(firstCaverns), CavernsReading(againCaverns)
+Check(firstReading:find("I was in a group with Mira. Lady Anacondra fell.", 1, true),
+    "another character and a doorway do not displace the first substantive account: " .. firstReading)
+Check(returnReading:find("Lady Anacondra fell.", 1, true) and not returnReading:find("I was in a group with Mira.", 1, true),
+    "an actual earlier attempt makes the later visit a return even if the earlier one never cleared the dungeon: " .. returnReading)

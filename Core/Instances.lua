@@ -240,6 +240,20 @@ function Instances.Substantive(visit, now)
         or SecondsInside(visit, now or ns.Now()) >= KEEP_SECONDS
 end
 
+-- The first substantive visit retained for this character and dungeon.
+function Instances.IsFirstDungeonRun(visit)
+    if not (visit.instanceType == "party" and ns.JourneyID(visit.instanceID) and ns.SafeGUID(visit.me)
+        and type(visit.startedAt) == "number" and ns.JourneyID(visit.id)
+        and (Instances.Substantive(visit) or #(visit.bossesKilled or {}) > 0)) then return false end
+    for _, prior in pairs(ns.history.instances) do
+        if prior.me == visit.me and prior.instanceID == visit.instanceID and prior.instanceType == "party"
+            and type(prior.startedAt) == "number" and (prior.startedAt < visit.startedAt
+                or (prior.startedAt == visit.startedAt and ns.JourneyID(prior.id) and prior.id < visit.id))
+            and (Instances.Substantive(prior, visit.startedAt) or #(prior.bossesKilled or {}) > 0) then return false end
+    end
+    return true
+end
+
 -- Whether a run is worth keeping (INS-10). Membership still allows a
 -- ledger entry, even when it cannot support a substantive outing passage.
 local function Kept(visit, now)

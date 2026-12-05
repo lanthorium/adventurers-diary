@@ -6706,6 +6706,7 @@ ns.Locale.Add("enUS", {
     ["Someone in my group received %s.##instance loot"] = "Someone in my group received %s.",
     ["%1$s fell %2$s.##dungeon"] = "%1$s fell %2$s.",
     ["%s fell.##dungeon"] = "%s fell.",
+    ["I made it past %s.##dungeon"] = "I made it past %s.",
     -- UI/Journey/Text/Time.lua
     ["%d h %02d"] = "%d h %02d",
     ["six"] = "six",

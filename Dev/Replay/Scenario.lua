@@ -91,6 +91,7 @@ local function resolve(raw)
     config.priorOutings = integer(raw.priorOutings, 0, 0, 1, "--prior-outings")
     config.quest, config.dungeon, config.raid = raw.quest, raw.dungeon, raw.raid
     config.wipe, config.allowUnreleased = raw.wipe == "true", raw.allowUnreleased == "true"
+    config.fullRun = raw.fullRun == "true" or nil
     local requested = {}
     for activity in assert(raw.activities, "supply --activities, for example questing,dungeon"):gmatch("[^,]+") do
         local key = activity:match("^%s*(.-)%s*$"):lower()
@@ -105,6 +106,7 @@ local function resolve(raw)
     assert(not config.quest or requested.questing, "--quest requires questing in --activities")
     assert(not raw.questOutcome or requested.questing, "--quest-outcome requires questing in --activities")
     assert(not config.dungeon or requested.dungeon, "--dungeon requires dungeon in --activities")
+    assert(not config.fullRun or requested.dungeon, "--full-run requires dungeon in --activities")
     assert(not config.raid or requested.raid, "--raid requires raid in --activities")
     assert(not config.wipe or requested.dungeon or requested.raid, "--wipe requires dungeon or raid")
     config.questOutcome = raw.questOutcome and enum(raw.questOutcome, outcomes, "--quest-outcome")

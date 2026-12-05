@@ -34,7 +34,7 @@ local function Inside(visit, at)
 end
 
 local function Party(visit)
-    local names, guids, seen = {}, {}, {}
+    local names, guids, seen, members = {}, {}, {}, {}
     for _, member in ipairs(visit.members or {}) do
         local guid = member.guid
         if guid and guid ~= visit.me and member.joined == visit.startedAt and not seen[guid]
@@ -43,9 +43,10 @@ local function Party(visit)
             names[#names + 1] = member.surname and member.surname ~= "" and
                 (member.first .. " " .. member.surname) or member.first
             guids[#guids + 1] = guid
+            members[#members + 1] = member
         end
     end
-    return names, guids
+    return names, guids, members
 end
 
 local function Deaths(visit, events)
@@ -182,7 +183,7 @@ end
 
 -- Tell the victories that resolved in this passage. A visit can outlast a
 -- passage or an edition, and its roster need not account for a full clear.
-function Text.DungeonVictories(visit, phase, retry)
+function Text.DungeonVictories(visit, phase, retry, first)
     local from = visit.startedAt
     if not (from and ns.JourneyID(visit.id) and (visit.instanceType == "party" or visit.instanceType == "raid")
         and type(visit.name) == "string" and visit.name ~= "") then return end
@@ -207,15 +208,16 @@ function Text.DungeonVictories(visit, phase, retry)
     end)
     local entered = from >= phase.from
     local title = Text.Written(visit.name)
-    local sentences, records = {}, {}
+    local sentences, records, facts = {}, {}, {}
     if entered then
         sentences[1] = { kind = "recordedOpening" }
         records[1] = visit
+        if first then facts.names, facts.people, facts.members = Party(visit) end
     end
     sentences[#sentences + 1] = { kind = "recordedBosses", group = group, place = not entered and title or nil }
     for _, event in ipairs(group) do records[#records + 1] = visit.pulls[event.ref] end
-    local words, claims = Text.WriteDungeonScene(visit, title, {}, { sentences })
+    local words, claims = Text.WriteDungeonScene(visit, title, facts, { sentences })
     return { id = ("dungeon-victories:%d:%d"):format(visit.id, group[1].ref), title = title,
         at = entered and from or group[1].at, endAt = group[#group].at, text = words, claims = claims,
-        records = records, evidence = not entered and { visit } or nil, priority = 79, outcome = "success" }
+        records = records, people = facts.people, evidence = not entered and { visit } or nil, priority = 79, outcome = "success" }
 end

@@ -354,7 +354,7 @@ local function AfterComeback(visit, turn, scope, next)
     return words, claims
 end
 
-local function RetryContinuation(visit, turn, scope, journey, episode)
+local function RetryContinuation(visit, turn, scope, journey, episode, first, full)
     local death = RetryDeath(visit, turn, scope)
     if not death or death.name or death.killerGUID or death.environment then return end
     local routeDeath
@@ -368,8 +368,12 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
     local owner = scope.me or ns.ownGUID
     local notes = ns.JournalMemories.GetEncounterNote
     if routeDeath then episode.evidence[#episode.evidence + 1] = routeDeath end
-    if turn.wipe and not select(3, ns.DungeonRun.Bosses(visit)) then
-        episode.sceneEnding = function(next) return AfterComeback(visit, turn, scope, next) end
+    if turn.wipe and (first or not full) then
+        episode.sceneEnding = function(next)
+            if not next.dungeonFinale then return AfterComeback(visit, turn, scope, next) end
+        end
+    end
+    if turn.wipe and not (first or full) then
         episode.backgroundAfter = function(next) return RoutineVictoryAfterRetry(visit, turn, scope, next) end
     end
     return function(previous)
@@ -449,6 +453,53 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
     end
 end
 
+-- Later encounters on a first run can share a passage while each keeps its
+-- own dated record, story choice and note. A clear ends on its own result.
+local function FirstRunFinale(visit, scope, turns, total)
+    local tally = visit.bossesKilled or {}
+    if #tally ~= total or next(visit.inferred or {}) or type(visit.endedAt) ~= "number"
+        or scope.from > visit.startedAt or visit.endedAt >= scope.to then return end
+    local counted, confirmedAt, last = 0, visit.startedAt
+    for _, turn in ipairs(turns) do
+        if turn.outcome == "success" then
+            counted = counted + 1
+            if not ConfirmedVictory(turn, scope) or type(turn.pull.start) ~= "number" or turn.pull.start < confirmedAt
+                or turn.pull.confirmedAt <= confirmedAt or turn.pull.confirmedAt > visit.endedAt
+                or tally[counted] ~= turn.pull.name then return end
+            confirmedAt, last = turn.pull.confirmedAt, turn
+        end
+    end
+    if counted == total and last == turns[#turns] then return last end
+end
+
+local function FirstRunProgress(visit, scope, turns, total, full)
+    local finale = full and FirstRunFinale(visit, scope, turns, total)
+    local function Compose(group)
+        local events = {}
+        for i, episode in ipairs(group) do
+            local turn = episode.runTurn
+            events[i] = { at = turn.pull.confirmedAt, ref = turn.order, name = turn.pull.name }
+        end
+        local lastEpisode = group[#group]
+        local closing = lastEpisode.dungeonFinale
+        local kind = closing and "recordedFinale" or #group > 1 and "recordedProgress" or "recordedBosses"
+        return Text.WriteDungeonScene(visit, nil, {}, { { { kind = kind, group = events } } })
+    end
+    local function Join(previous, following)
+        return not (previous.dungeonFinale or following.dungeonFinale or previous.manuallyChosen
+            or following.manuallyChosen or previous.authored or following.authored)
+            and previous.runTurn.pull.confirmedAt < following.runTurn.pull.start
+            and #ns.JournalMemories.EncounterNotes(visit.me, previous.at, following.at + 1) == 0
+    end
+    return function(episode, turn)
+        if #turn.failures > 0 or not ConfirmedVictory(turn, scope) or type(turn.pull.start) ~= "number"
+            or turn.pull.start < scope.from or not ns.JourneyID(turn.pull.id) then return end
+        episode.compose, episode.join = Compose, Join
+        episode.dungeonFinale = turn == finale or nil
+        episode.text, episode.claims = Compose({ episode })
+    end
+end
+
 local function RunReceipts(visits, scope, add)
     for _, visit in ipairs(visits or {}) do
         for _, detail in ipairs(Text.RunLootDetails(visit, scope)) do
@@ -489,7 +540,15 @@ local function SpecialistStories(scope, journey, add, phases)
         local story = not older and Text.DungeonStory(visit, scope, journey)
         if story then add("dungeon-story", Text.Story(story)) end
         local turns = Text.RunTurningPoints and Text.RunTurningPoints(visit) or {}
-        if story or #turns > 0 then storied[visit] = true end
+        local first, full, progress
+        if #turns > 0 then
+            local _, total, cleared = ns.DungeonRun.Bosses(visit)
+            first, full = ns.Instances.IsFirstDungeonRun(visit), cleared
+            if first then progress = FirstRunProgress(visit, scope, turns, total, full) end
+            storied[visit] = true
+        elseif story then
+            storied[visit] = true
+        end
         local related
         if older and pull and pull.name then
             for _, turn in ipairs(turns) do
@@ -515,16 +574,18 @@ local function SpecialistStories(scope, journey, add, phases)
                 chapterFrom = turn == related and at or nil, chapterTo = turn == related and turn.at or nil,
                 relatedAt = turn == related and at or nil, relatedLabel = turn == related and L["Read the earlier attempt"] or nil }
             if turn ~= related then
-                episode.follow = RetryContinuation(visit, turn, scope, journey, episode)
+                episode.follow = RetryContinuation(visit, turn, scope, journey, episode, first, full)
             end
+            if progress then progress(episode, turn) end
             add("run-turn", Text.Story(episode))
         end
     end
     for _, visits in ipairs({ source.runs or {}, source.attempts or {} }) do
         for _, visit in ipairs(visits) do
             if not storied[visit] and visit.me == (scope.me or ns.ownGUID) then
+                local first = ns.Instances.IsFirstDungeonRun(visit)
                 for _, phase in ipairs(phases) do
-                    local story = Text.DungeonVictories(visit, phase, retries[visit])
+                    local story = Text.DungeonVictories(visit, phase, retries[visit], first)
                     if story then add("dungeon-story", Text.Story(story)) end
                 end
                 storied[visit] = true

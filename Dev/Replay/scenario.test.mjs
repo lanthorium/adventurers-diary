@@ -92,6 +92,18 @@ try {
     assert.match(caverns, /in Wailing Caverns during the fight with [^\n]+\. None of us was left standing\. We got back on our feet, and this time [^\n]+ fell\./);
     assert.match(caverns, /I reached level 19 once I was outside Wailing Caverns\./);
 
+    run("full-first-run", "generate", ...westfall,
+        "--activities", "questing,dungeon,loot,gathering,crafting,travel", "--prior-outings", "1",
+        "--hand-in", "--wipe", "--level-up", "--seed", "71", "--full-run");
+    const firstRun = json("full-first-run", "evidence.json").retained.instances[0];
+    assert.equal(firstRun.successes, 7);
+    assert.equal(firstRun.defeats, 1);
+    const firstReading = read("full-first-run", "diary.txt");
+    assert.match(firstReading, /We got back on our feet, and this time Rhahk'Zor fell\. I got Rhahk'Zor's Hammer before going on to face Sneed, who fell too\./);
+    assert.match(firstReading, /I made it past Gilnid, Mr\. Smite, Captain Greenskin and Cookie\./);
+    assert.match(firstReading, /Edwin VanCleef was the last boss to fall\.[\s\S]*After leaving The Deadmines, I reached level 19 at Moonbrook\./);
+    assert.doesNotMatch(firstReading, /The encounter with .* ended in victory|Taskmaster Axe/);
+
     run("quiet-work", "generate", "--level", "18", "--zone", "Westfall", "--activities", "crafting");
     assert.match(read("quiet-work", "diary.txt"), /I made[^\n]+Rough Sharpening Stone/,
         "ordinary work can carry its own outing");

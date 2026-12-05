@@ -8,6 +8,7 @@ local profiles = {
     {
         id = 36, name = "The Deadmines", zone = "Westfall", entrance = "Moonbrook",
         map = 291, entry = { 0.2991, 0.1329 }, bossIDs = { 2741, 2742 },
+        fullBossIDs = { 2741, 2742, 2743, 2745, 2744, 2746, 2747 }, floors = { [292] = true },
         faction = "Alliance", outdoor = { 1436, 0.42, 0.72 },
         lootNames = { [5187] = { "Rhahk'Zor's Hammer", 2 }, [5194] = { "Taskmaster Axe", 3 } },
     },
@@ -86,13 +87,18 @@ function Instance.Resolve(config, root, kind)
             :format(profile.name), 0)
     end
 
+    local full = kind == "dungeon" and config.fullRun
+    assert(not full or profile.fullBossIDs, "No full scenario is available for " .. profile.name)
     local bosses = {}
-    for _, encounterID in ipairs(profile.bossIDs) do
+    for index, encounterID in ipairs(full and profile.fullBossIDs or profile.bossIDs) do
         local boss
         for _, row in ipairs(record.bosses) do
             if row.id == encounterID then
                 boss = { id = row.id, name = row.name }
                 if row.floor == profile.map then boss.x, boss.y = row.x, row.y end
+                if full and profile.floors and profile.floors[row.floor] then
+                    boss.mapID, boss.x, boss.y = row.floor, row.x, row.y
+                end
                 for _, item in ipairs((dcf.Loot[profile.id] or {})[row.name] or {}) do
                     local label = profile.lootNames and profile.lootNames[item[1]]
                     if label then
@@ -104,19 +110,19 @@ function Instance.Resolve(config, root, kind)
             end
         end
         assert(boss, "Missing Forever encounter " .. encounterID .. " in " .. profile.name)
-        assert(not config.loot or boss.loot, "Missing Forever loot match for " .. boss.name)
+        assert(not config.loot or index > #profile.bossIDs or boss.loot, "Missing Forever loot match for " .. boss.name)
         bosses[#bosses + 1] = boss
     end
     return {
         name = profile.name, id = profile.id, zone = config.zone, entrance = profile.entrance,
-        map = profile.map, entry = profile.entry, outdoor = profile.outdoor, bosses = bosses,
+        map = profile.map, entry = profile.entry, outdoor = profile.outdoor, bosses = bosses, full = full,
         raid = profile.raid == true, fictionalAvailability = profile.raid == true,
     }
 end
 
 local function inside(plan, point)
     return {
-        mapID = plan.map, zone = plan.name, x = point and point.x, y = point and point.y,
+        mapID = point and point.mapID or plan.map, zone = plan.name, x = point and point.x, y = point and point.y,
         instanceType = plan.raid and "raid" or "party", instanceID = plan.id, instanceName = plan.name,
         difficultyID = not plan.raid and 1 or nil, difficultyName = not plan.raid and "Normal" or nil,
     }
@@ -147,7 +153,7 @@ function Instance.Play(sim, plan, kind)
     sim:wait(sim:random(8, 15))
     local entry = plan.entry and { x = plan.entry[1], y = plan.entry[2] }
     sim:location(inside(plan, entry), "ZONE_CHANGED_NEW_AREA")
-    local count = sim.config.loot and #plan.bosses or sim:random(1, #plan.bosses)
+    local count = (plan.full or sim.config.loot) and #plan.bosses or sim:random(1, #plan.bosses)
     local wiped = false
     for i = 1, count do
         local boss = plan.bosses[i]
@@ -174,8 +180,9 @@ function Instance.Play(sim, plan, kind)
     sim:wait(sim:random(18, 38))
     sim:location(entrance, "ZONE_CHANGED_NEW_AREA")
     sim:group(sim.config.group, false)
-    sim:mark(kind, ("Entered %s with %d players, observed %d named boss kills%s, and left during the run.")
-        :format(plan.name, size, count, wiped and " and a failed pull with the group down" or ""))
+    sim:mark(kind, ("Entered %s with %d players, observed %d named boss kills%s, and left %s.")
+        :format(plan.name, size, count, wiped and " and a failed pull with the group down" or "",
+            plan.full and "after the clear" or "during the run"))
     if plan.fictionalAvailability then
         sim:mark(kind, "Fictional availability override. The raid was formed before entry; no release or lockout is inferred.")
     end

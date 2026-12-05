@@ -45,6 +45,9 @@ node Dev/Replay/scenario.mjs generate --level 18 --zone Westfall --activities qu
 # Yesterday's unfinished quest, today's hand-in and a Deadmines wipe
 node Dev/Replay/scenario.mjs generate --level 18 --zone Westfall --activities questing,dungeon --quest 12 --prior-outings 1 --hand-in --wipe --seed 71
 
+# A complete Deadmines visit with the wipe, loot and the later level-up
+node Dev/Replay/scenario.mjs generate --level 18 --zone Westfall --activities questing,dungeon,loot,leveling --quest 12 --prior-outings 1 --hand-in --wipe --full-run --seed 71
+
 # Walking, a zone crossing, mining, blacksmithing and a level-up
 node Dev/Replay/scenario.mjs generate --level 18 --zone Westfall --activities travel,zone-changes,gathering,crafting --level-up --group 2
 
@@ -78,7 +81,8 @@ break the addon's quest continuity. Reading across dates can cause native
 Copy to include passages from both dates.
 
 Dungeon routes cover the Deadmines, Wailing Caverns and Ragefire Chasm.
-They cover one or two encounters and leave after the excerpt. Zul'Gurub
+By default they cover one or two encounters. `--full-run` supplies a
+complete Deadmines run. Zul'Gurub
 at level 60 in Stranglethorn Vale requires --allow-unreleased. That run
 exercises the catalogued boss mechanics with fictional availability for
 this build snapshot. --wipe supplies the observed group-down state, a

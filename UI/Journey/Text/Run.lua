@@ -399,8 +399,12 @@ local function ClosingClaims(visit, sentence, words, full)
         claims[#claims + 1], at = claim, event.at
     end
     if full then
+        local fields = { "instanceID", "difficultyID", "wing", "bossTotal", "bossesKilled", "pulls" }
+        if sentence.kind == "recordedFinale" then
+            fields[#fields + 1], fields[#fields + 2] = "endedAt", "inferred"
+        end
         claims[#claims + 1] = Text.Narrative.Claim("encounter.last-boss", "counted-visit-encounters", at, words, {
-            { record = visit, fields = { "instanceID", "difficultyID", "wing", "bossTotal", "bossesKilled", "pulls" } },
+            { record = visit, fields = fields },
         }, { visit = visit.id }, unit)
     elseif not sentence.returned then
         claims[#claims + 1] = Text.Narrative.Claim("encounter.before-exit", "recorded-visit-exit", visit.endedAt, words, {
@@ -442,6 +446,10 @@ local function WriteDungeonSentence(visit, facts, sentence)
         words = DungeonWords.close(words, #sentence.group == 1, facts.full)
         return words, ClosingClaims(visit, sentence, words, facts.full)
     end
+    if kind == "recordedFinale" then
+        words = DungeonWords.close(words, true, true)
+        return words, ClosingClaims(visit, sentence, words, true)
+    end
     if kind == "returnBoss" then
         words = DungeonWords.returnBoss(words, sentence.last and facts.full)
         return words, ClosingClaims(visit, sentence, words, sentence.last and facts.full)
@@ -449,9 +457,10 @@ local function WriteDungeonSentence(visit, facts, sentence)
     if kind == "afterBoss" then return DungeonWords.afterBoss(words, killer, sentence.shortly) end
     if kind == "firstBoss" then return DungeonWords.firstBoss(words) end
     if kind == "boss" then return DungeonWords.bosses(words) end
-    if kind == "recordedBosses" then
+    if kind == "recordedBosses" or kind == "recordedProgress" then
         local place = sentence.place and ns.DungeonIn(visit.instanceID, sentence.place, "in")
-        words = place and Fmt(L["%1$s fell %2$s.##dungeon"], words, place) or Fmt(L["%s fell.##dungeon"], words)
+        words = place and Fmt(L["%1$s fell %2$s.##dungeon"], words, place)
+            or Fmt(kind == "recordedProgress" and L["I made it past %s.##dungeon"] or L["%s fell.##dungeon"], words)
         local claims, unit = {}, {}
         for _, event in ipairs(sentence.group) do
             claims[#claims + 1] = Text.EncounterClaim(visit, visit.pulls[event.ref], "success", words,
@@ -483,7 +492,15 @@ function Text.WriteDungeonScene(visit, title, facts, paragraphs)
                 for j, name in ipairs(facts.names or {}) do names[j] = Text.Written(name) end
                 if #names > 0 then
                     sentences[#sentences + 1] = { write = function()
-                        return Fmt(L["I was in a group with %s."], ns.UI.Format.List(names))
+                        local words = Fmt(L["I was in a group with %s."], ns.UI.Format.List(names))
+                        if not facts.members then return words end
+                        local sources = {}
+                        for _, member in ipairs(facts.members) do
+                            sources[#sources + 1] = { record = visit, collection = "members",
+                                match = { guid = member.guid, joined = member.joined }, fields = { "first", "surname" } }
+                        end
+                        return words, { Text.Narrative.Claim("instance.entry-party", "recorded-visit-roster", visit.startedAt,
+                            words, sources, { visit = visit.id }) }
                     end }
                 end
             else
