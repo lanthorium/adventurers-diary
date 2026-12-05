@@ -6302,6 +6302,9 @@ ns.Locale.Add("enUS", {
     ["Party invitation at %s"] = "Party invitation at %s",
     ["Seen together at %s"] = "Seen together at %s",
     ["Read where you set out"] = "Read where you set out",
+    -- UI/Journey/Text/DungeonStory.lua
+    ["I ran %s again.##dungeon"] = "I ran %s again.",
+    ["We ran %s again.##dungeon"] = "We ran %s again.",
     -- UI/Journey/Text/Grammar.lua
     ["a##one"] = "a",
     ["five"] = "five",

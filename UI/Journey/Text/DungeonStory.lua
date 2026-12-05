@@ -1,6 +1,7 @@
 -- Compose completed runs whose saved encounter order and outcomes agree.
 local _, ns = ...
 local Text = ns.UI.JourneyText
+local L, Fmt = ns.L, ns.Fmt
 
 local function Pulls(visit)
     local total = visit.bossTotal or ns.Dungeons.BossTotal(visit.instanceID, visit.difficultyID, visit.wing)
@@ -179,6 +180,65 @@ function Text.DungeonStory(visit, scope, journey)
     return { id = ("dungeon-story:%d"):format(visit.id), title = title, at = visit.startedAt, endAt = visit.endedAt,
         text = words, claims = claims,
         people = facts.people, records = facts.records, priority = 82, outcome = "success" }
+end
+
+local function SharedParty(visit, prior)
+    local function ObservedTogether(run, member)
+        local at = member.sharedEncounterAt
+        if type(at) ~= "number" or not Inside(run, at) then return end
+        for _, pull in ipairs(run.pulls or {}) do
+            if not pull.secret and pull.stop == at and ns.Instances.PullOutcome(pull) == "success"
+                and ns.Instances.SharedEncounter(run, member, pull) then return true end
+        end
+    end
+    local previous, priorEncounter, returnEncounter = {}
+    for _, former in ipairs(prior.members or {}) do
+        if former.guid ~= visit.me then
+            if not (ns.SafeGUID(former.guid) and ObservedTogether(prior, former))
+                or (priorEncounter and priorEncounter ~= former.sharedEncounterAt) then return false end
+            previous[former.guid], priorEncounter = true, former.sharedEncounterAt
+        end
+    end
+    for _, member in ipairs(visit.members or {}) do
+        if member.guid ~= visit.me then
+            if not (previous[member.guid] and ObservedTogether(visit, member))
+                or (returnEncounter and returnEncounter ~= member.sharedEncounterAt) then return false end
+            previous[member.guid], returnEncounter = nil, member.sharedEncounterAt
+        end
+    end
+    return returnEncounter ~= nil and not next(previous)
+end
+
+function Text.DungeonReturn(visit, prior, scope)
+    local from, to = visit.startedAt, visit.endedAt
+    if not (prior and visit.me == (scope.me or ns.ownGUID) and type(to) == "number" and from < to
+        and scope.from <= from and to < scope.to and type(visit.name) == "string" and visit.name ~= ""
+        and #(visit.bossesKilled or {}) > 0 and (visit.deaths or 0) == 0
+        and #ns.JournalMemories.EncounterNotes(visit.me, from, to + 1) == 0) then return end
+    for _, pull in ipairs(visit.pulls or {}) do
+        if ns.Instances.PullOutcome(pull) == "failure" then return end
+    end
+    for _, death in ipairs(visit.deathLog or {}) do
+        if death.guid == visit.me then return end
+    end
+
+    local title = Text.Written(visit.name)
+    local shared = SharedParty(visit, prior)
+    local words = Fmt(shared and L["We ran %s again.##dungeon"] or L["I ran %s again.##dungeon"], title)
+    local sources = {
+        { record = prior, fields = { "me", "instanceID", "instanceType", "startedAt", "endedAt",
+            "spans", "pulls", "deaths", "deathLog", "loot", "bossesKilled" } },
+        { record = visit, fields = { "me", "instanceID", "instanceType", "startedAt", "endedAt", "name",
+            "bossesKilled", "pulls", "deaths", "deathLog" } },
+    }
+    if shared then
+        sources[#sources + 1] = { record = prior, fields = { "members" } }
+        sources[#sources + 1] = { record = visit, fields = { "members", "spans" } }
+    end
+    local claim = Text.Narrative.Claim("instance.visited", "recorded-dungeon-return", from, words, sources,
+        { visit = visit.id, previousVisit = prior.id, shared = shared })
+    return { id = "dungeon-return:" .. visit.id, title = title, at = from, endAt = to, text = words,
+        claims = { claim }, records = { visit }, priority = 79 }
 end
 
 -- Tell the victories that resolved in this passage. A visit can outlast a

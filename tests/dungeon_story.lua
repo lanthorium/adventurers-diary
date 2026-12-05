@@ -376,7 +376,8 @@ raid.pulls[3].outcome = "unknown"
 local function CleanStory(slice)
     local index = ns.Journey.FightIndex()
     local plan = Text.PlanOuting(slice, journey, { slice }, nil, mock.now, index)
-    return Diary.PlainOutingText(table.concat(Text.OutingStory(slice, mock.now, index, plan).lines, "\n"))
+    local reading = Text.OutingStory(slice, mock.now, index, plan)
+    return Diary.PlainOutingText(table.concat(reading.lines, "\n")), Diary.PlainOutingText(table.concat(reading.details, "\n"))
 end
 local early, late = CleanStory(earlyScope), CleanStory(laterScope)
 Check(early:find("I entered the raid at The Ember Vault. Ember Guard fell.", 1, true)
@@ -408,8 +409,27 @@ local function CavernsReading(run)
     return CleanStory(date)
 end
 mock.now = againCaverns.endedAt + 1
-local firstReading, returnReading = CavernsReading(firstCaverns), CavernsReading(againCaverns)
+local firstReading = CavernsReading(firstCaverns)
+local returnReading, returnDetails = CavernsReading(againCaverns)
 Check(firstReading:find("I was in a group with Mira. Lady Anacondra fell.", 1, true),
     "another character and a doorway do not displace the first substantive account: " .. firstReading)
-Check(returnReading:find("Lady Anacondra fell.", 1, true) and not returnReading:find("I was in a group with Mira.", 1, true),
-    "an actual earlier attempt makes the later visit a return even if the earlier one never cleared the dungeon: " .. returnReading)
+Check(returnReading:find("I ran Wailing Caverns again.", 1, true) and not returnReading:find("Lady Anacondra", 1, true),
+    "an actual earlier attempt makes the later visit a short return even if the earlier one never cleared: " .. returnReading)
+Check(returnDetails:find("Lady Anacondra fell.", 1, true), "the repeat encounter remains available in Details")
+
+againCaverns.members[1].sharedEncounterAt = againCaverns.pulls[1].stop
+Check(CavernsReading(againCaverns):find("I ran Wailing Caverns again.", 1, true),
+    "a companion recorded only on the current fight does not establish a shared return")
+firstCaverns.members[1].sharedEncounterAt = firstCaverns.pulls[1].stop
+Check(CavernsReading(againCaverns):find("We ran Wailing Caverns again.", 1, true),
+    "the recorded shared encounters support a shared return")
+againCaverns.members[2] = { guid = T.F.PUG.guid, joined = againCaverns.startedAt, sharedEncounterAt = againCaverns.pulls[1].stop }
+Check(CavernsReading(againCaverns):find("I ran Wailing Caverns again.", 1, true),
+    "a changed party keeps the narrator's own return")
+againCaverns.members[2] = nil
+
+local notedCaverns = { ref = "fixture:return-caverns", at = againCaverns.pulls[1].stop }
+Check(ns.JournalMemories.SetEncounterNote(owner, notedCaverns, "I remembered this fight."), "save an encounter note")
+local notedReturn = CavernsReading(againCaverns)
+Check(notedReturn:find("Lady Anacondra fell.", 1, true) and not notedReturn:find("ran Wailing Caverns again", 1, true),
+    "a noted encounter can still carry the return's fuller story")

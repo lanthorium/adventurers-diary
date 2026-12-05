@@ -534,16 +534,25 @@ local function SpecialistStories(scope, journey, add, phases)
     local source = scope.specialistSource or scope
     RunReceipts(source.runs, scope, add)
     RunReceipts(source.attempts, scope, add)
-    local storied, retries = {}, {}
+    local storied, retries, shortened = {}, {}, {}
     for _, visit in ipairs(scope.runs or {}) do
         local older, pull, at = ns.Instances.EarlierUnresolved(visit, scope.from, scope.to)
+        local first, prior = ns.Instances.IsFirstDungeonRun(visit)
+        local short = not older and Text.DungeonReturn(visit, prior, scope)
+        if short then
+            add("dungeon-return", Text.Story(short))
+            shortened[visit] = true
+        end
         local story = not older and Text.DungeonStory(visit, scope, journey)
-        if story then add("dungeon-story", Text.Story(story)) end
+        if story then
+            if short then story.automatic, story.detail = false, true end
+            add("dungeon-story", Text.Story(story))
+        end
         local turns = Text.RunTurningPoints and Text.RunTurningPoints(visit) or {}
-        local first, full, progress
+        local full, progress
         if #turns > 0 then
             local _, total, cleared = ns.DungeonRun.Bosses(visit)
-            first, full = ns.Instances.IsFirstDungeonRun(visit), cleared
+            full = cleared
             if first then progress = FirstRunProgress(visit, scope, turns, total, full) end
             storied[visit] = true
         elseif story then
@@ -586,7 +595,10 @@ local function SpecialistStories(scope, journey, add, phases)
                 local first = ns.Instances.IsFirstDungeonRun(visit)
                 for _, phase in ipairs(phases) do
                     local story = Text.DungeonVictories(visit, phase, retries[visit], first)
-                    if story then add("dungeon-story", Text.Story(story)) end
+                    if story then
+                        if shortened[visit] then story.automatic, story.detail = false, true end
+                        add("dungeon-story", Text.Story(story))
+                    end
                 end
                 storied[visit] = true
             end
