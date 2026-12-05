@@ -131,6 +131,16 @@ function Narrative.Place(record, english)
     if zone and zone ~= "" then return ns.ZoneIn(record.mapID, Text.Written(zone), "in", english) end
 end
 
+-- A landmark picked up from the route is a separate observation. Bind the
+-- action and its wording to the same recorded interval that located it.
+function Narrative.PlaceClaim(predicate, form, record, place, segment, at, words, unit)
+    local sources = { { record = record, fields = { "mapID", "subZone", "t" } } }
+    if segment then
+        sources[2] = { record = segment, fields = { "mapID", "subZone", "from", "to" } }
+    end
+    return Narrative.Claim(predicate, form, at, words, sources, { map = place.mapID, subzone = place.subZone }, unit)
+end
+
 local function SameArrival(beat, arrival)
     local map = Narrative.Location(beat)
     if not map or not arrival.t or beat.at < arrival.t or beat.at - arrival.t > 5 * 60 then return false end

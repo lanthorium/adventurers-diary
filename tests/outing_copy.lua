@@ -1223,3 +1223,27 @@ do
     Check(sealedLater:find(laterText, 1, true) and not sealedLater:find(firstText, 1, true),
         "the later date copies its sealed paragraph verbatim")
 end
+
+T.Section("a quiet quest and the route share one place in the reading")
+do
+    ns.WipeData()
+    local at = ns.DayStart(mock.now) + 2 * T.DAY + 9 * 3600
+    local site = { mapID = 1413, zone = "The Barrens", subZone = "The Dry Hills" }
+    mock.now = at + 601
+    local route = ns.Journey.Begin(ns.ownGUID, at, 20, site.mapID)
+    route.sittings = ns.Sittings.Lines({ { from = at, to = at + 600 } })
+    route.segments = { { kind = "stop", from = at, to = at + 600, seconds = 600,
+        mapID = site.mapID, subZone = site.subZone } }
+    ns.Journey.Append(route, "questEpisodes", { t = at + 120, questID = 99859, cycle = 1,
+        state = "progress", title = "Search for the Watch", subZone = site.zone,
+        objective = { index = 1, from = 0, to = 1, need = 3 } },
+        { mapID = site.mapID, x = 0.41, y = 0.17 })
+    ns.Journey.Touch()
+    Eq(CopyBody(at), "I made progress on “Search for the Watch” at The Dry Hills.",
+        "a recorded stop supplies a landmark when the quest only names the zone")
+
+    ns.Journey.Append(route, "restedLogins", { t = at, zone = site.zone, subZone = site.subZone }, site)
+    ns.Journey.Touch()
+    Eq(CopyBody(at), "I began in The Dry Hills.\n\nI made progress on “Search for the Watch”.",
+        "the earlier sentence has already supplied the quest's place")
+end

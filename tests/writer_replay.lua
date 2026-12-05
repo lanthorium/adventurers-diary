@@ -116,11 +116,11 @@ T.Section("Recorded quest developments outrank routine loot for the main reading
 for _, variant in ipairs({ "progress", "handIn", "busy", "mixed", "lootOnly", "accepted", "unverified", "lootNote" }) do
     local result = Fixtures.ActivityScene(root, T.mock, "questAndLoot", variant)
     local ore = "I saw Mira Reed pick up"
-    local progress = "I made progress on “Supplies for the Crossing”."
+    local progress = "I made progress on “Supplies for the Crossing”"
     local turnedIn = "I turned in “Supplies for the Crossing”"
     CopyMatchesReading(result.main, result.readings[1], variant .. " main Copy follows the journal")
     if variant == "progress" or variant == "handIn" or variant == "busy" or variant == "mixed" then
-        local expected = (variant == "progress" or variant == "busy") and progress or turnedIn
+        local expected = (variant == "progress" or variant == "busy") and (progress .. " at Red Rocks.") or turnedIn
         Check(Contains(result.main, expected) and not Contains(result.main, "Tin Ore"),
             "the confirmed quest development leads the outing: " .. result.main)
         Check(Contains(result.expanded, ore) and Contains(result.expanded, "Tin Ore"),
