@@ -1614,11 +1614,7 @@ function Journey.Any(j)
     return #Journey.All(j) > 0 or next(j.levels or {}) ~= nil or #(j.marks or {}) > 0
 end
 
--- Where the route was at `t`: the segment, its zone map and a position on
--- it -- a stop's centre, a road's point nearest in time, a dungeon's or a
--- flight's spot. Segments are in time order, so it is a binary search.
-function Journey.At(j, t)
-    local list = Journey.All(j)
+local function SegmentIndex(list, t)
     local lo, hi = 1, #list
     while lo <= hi do
         local mid = math.floor((lo + hi) / 2)
@@ -1628,10 +1624,29 @@ function Journey.At(j, t)
         elseif t > seg.to then
             lo = mid + 1
         else
-            return seg, Journey.PointIn(seg, t)
+            return mid
         end
     end
+end
+
+-- Where the route was at `t`: the segment, its zone map and a position on
+-- it -- a stop's centre, a road's point nearest in time, a dungeon's or a
+-- flight's spot.
+function Journey.At(j, t)
+    local list = Journey.All(j)
+    local index = SegmentIndex(list, t)
+    if index then
+        local seg = list[index]
+        return seg, Journey.PointIn(seg, t)
+    end
     return nil
+end
+
+-- The segment at `t` and its immediate predecessor in the recorded route.
+function Journey.AdjacentAt(j, t)
+    local list = Journey.All(j)
+    local index = SegmentIndex(list, t)
+    if index then return list[index], list[index - 1] end
 end
 
 -- A position on `seg` at `t`: mapID, x, y.

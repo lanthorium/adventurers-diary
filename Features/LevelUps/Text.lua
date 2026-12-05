@@ -4,6 +4,19 @@ local _, ns = ...
 local Text = ns.UI.JourneyText
 local L, Fmt = ns.L, ns.Fmt
 local Story, Format = ns.UI.StoryText, ns.UI.Format
+local Journey = ns.Journey
+local DUNGEON_STOP_WINDOW = 90
+
+-- The first outdoor stop must follow the dungeon within one route reading.
+local function DungeonBeforeLevel(journey, pin)
+    local stop, dungeon = Journey.AdjacentAt(journey, pin.at)
+    if not (stop and stop.kind == "stop" and pin.mapID and stop.mapID == pin.mapID and stop.subZone == pin.subZone
+        and pin.at - stop.from <= DUNGEON_STOP_WINDOW and dungeon and dungeon.kind == "dungeon" and not dungeon.open
+        and type(dungeon.name) == "string" and dungeon.name ~= "" and dungeon.to < pin.at
+        and dungeon.to <= stop.from and stop.from - dungeon.to <= Journey.T.roadSampleGap
+        and ns.DayStart(dungeon.to) == ns.DayStart(pin.at)) then return end
+    return dungeon
+end
 
 Text.RegisterLines("level-milestone", { at = 31, lines = function() end,
     episodes = function(entry, journey, add)
@@ -22,12 +35,23 @@ Text.RegisterLines("level-milestone", { at = 31, lines = function() end,
                 or Fmt(L["I reached level %d."], level)
             local fields = { "at", "$level" }
             if place then fields[#fields + 1], fields[#fields + 2] = "mapID", "subZone" end
+            local sources = { { record = pin, fields = fields } }
+            local dungeon = place and DungeonBeforeLevel(journey, pin)
+            if dungeon then
+                local name = Text.Written(dungeon.name)
+                if dungeon.name == pin.subZone then
+                    line = Fmt(L["I reached level %1$d once I was outside %2$s."], level, name)
+                else
+                    line = Fmt(L["After leaving %1$s, I reached level %2$d %3$s.##zone"], name, level, place)
+                end
+                sources[#sources + 1] = { record = dungeon, fields = { "kind", "to", "name" } }
+            end
             add(Text.Story({ at = pin.at, id = "level-milestone:" .. level, title = Fmt(L["Level %d"], level),
                 text = line, priority = 55, automatic = false, outingMilestone = true, records = { pin },
                 levelMilestone = place and { pin = pin, level = level, place = place, words = Fmt(L["I reached level %d."], level),
                     later = Fmt(L["A little later, I reached level %d."], level) },
                 claims = { Text.Narrative.Claim("character.leveled", "recorded-level-milestone", pin.at, line,
-                    { { record = pin, fields = fields } }, { level = level, map = place and pin.mapID or nil,
+                    sources, { level = level, map = place and pin.mapID or nil,
                         subzone = place and pin.subZone or nil }) } }))
         end
     end })

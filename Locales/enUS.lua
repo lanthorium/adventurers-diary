@@ -863,6 +863,8 @@ ns.Locale.Add("enUS", {
     ["%1$s is now level %2$s"] = "%1$s is now level %2$s",
     ["Now level %s"] = "Now level %s",
     -- Features/LevelUps/Text.lua
+    ["I reached level %1$d once I was outside %2$s."] = "I reached level %1$d once I was outside %2$s.",
+    ["After leaving %1$s, I reached level %2$d %3$s.##zone"] = "After leaving %1$s, I reached level %2$d %3$s.",
     ["A little later, I reached level %d."] = "A little later, I reached level %d.",
     ["I reached level %1$d %3$s while %2$s and I were grouped.##zone"] = "I reached level %1$d %3$s while %2$s and I were grouped.",
     ["I reached level %1$d while %2$s and I were grouped."] = "I reached level %1$d while %2$s and I were grouped.",

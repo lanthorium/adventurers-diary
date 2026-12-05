@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,7 +67,7 @@ try {
     assert.match(read("story-first", "outing-03-details.txt"), /The encounter with Sneed ended in victory\./);
     assert.match(read("story-first", "outing-03-details.txt"), /Marelca received Taskmaster Axe/);
     assert.deepEqual(read("story-first", "outing-04-diary.txt").split("\n\n").slice(1),
-        ["I reached level 19 at Moonbrook."]);
+        ["After leaving The Deadmines, I reached level 19 at Moonbrook."]);
     assert.match(read("story-first", "outing-04-details.txt"), /I fought briefly there/);
     assert.doesNotMatch(story, /I mined|Rough Sharpening Stone|I grouped with Marelaa, Marelba/,
         "unrelated work should not follow the militia hand-in in the main diary");
@@ -75,10 +75,21 @@ try {
     assert.match(detail, /4 × Rough Sharpening Stone/);
     assert.match(detail, /I grouped with Marelaa\./, "the arrival of the group remains available in Details");
 
+    // Keep the dungeon and Moonbrook stop, but reach the level five minutes later.
+    const trace = read("story-first", "trace.sdr");
+    const levelTime = trace.match(/^E\|(\d+)\|PLAYER_LEVEL_UP\|/m)[1];
+    const later = String(Number(levelTime) + 300_000);
+    const delayed = join(root, "delayed-level.sdr");
+    writeFileSync(delayed, trace.replace(new RegExp(`^([SEX]\\|)${levelTime}\\|`, "gm"), (_, kind) => `${kind}${later}|`));
+    run("delayed-level", "replay", delayed);
+    assert.deepEqual(read("delayed-level", "outing-04-diary.txt").split("\n\n").slice(1),
+        ["I reached level 19 at Moonbrook."]);
+
     run("caverns-comeback", "generate", "--level", "18", "--zone", "The Barrens",
-        "--activities", "dungeon", "--wipe", "--seed", "71");
+        "--activities", "dungeon,leveling", "--wipe", "--seed", "71");
     const caverns = read("caverns-comeback", "diary.txt");
     assert.match(caverns, /in Wailing Caverns during the fight with [^\n]+\. None of us was left standing\. We got back on our feet, and this time [^\n]+ fell\./);
+    assert.match(caverns, /I reached level 19 once I was outside Wailing Caverns\./);
 
     run("quiet-work", "generate", "--level", "18", "--zone", "Westfall", "--activities", "crafting");
     assert.match(read("quiet-work", "diary.txt"), /I made[^\n]+Rough Sharpening Stone/,
