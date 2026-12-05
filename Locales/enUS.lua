@@ -7177,6 +7177,9 @@ ns.Locale.Add("enUS", {
     -- UI/Settings/Sections/Recording.lua
     ["Off"] = "Off",
     ["Data needed for the 'Your Diary' Page: Where you go and what you do."] = "Data needed for the 'Your Diary' Page: Where you go and what you do.",
+    ["Party sharing"] = "Party sharing",
+    ["Share quest progress with party members"] = "Share quest progress with party members",
+    ["Turn this off to stop sending and receiving quest progress. Applies to every character."] = "Turn this off to stop sending and receiving quest progress. Applies to every character.",
     ["Share quest hand-ins with party members"] = "Share quest hand-ins with party members",
     ["Exchange quest hand-ins with party members who also have sharing on, even with route recording off. Applies to every character."] = "Exchange quest hand-ins with party members who also have sharing on, even with route recording off. Applies to every character.",
     ["Share when I finish a quest’s objectives"] = "Share when I finish a quest’s objectives",

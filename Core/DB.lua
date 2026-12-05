@@ -138,6 +138,7 @@ local ACCOUNT_SETTINGS = {
     -- ("deDE"). Read as the files load, before InitDB, straight from the
     -- saved table (Locales/Locale.lua); a change applies after a reload.
     language = "auto",
+    sharePartyQuestProgress = true,
     sharePartyQuestHandIns = true,
     debug = false,
 }
@@ -750,6 +751,10 @@ end
 -- reader that has to fall back on it.
 function ns.Setting(key)
     return ns.db.settings[key]
+end
+
+function ns.PartyQuestSharingEnabled(key)
+    return ns.Setting("sharePartyQuestProgress") == true and ns.Setting(key) == true
 end
 
 -- SetSetting says so (SD_SETTING_CHANGED, Core/Events.lua), once the value

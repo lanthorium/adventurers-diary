@@ -30,11 +30,17 @@ local function BuildRecording(pane, c)
     page.keepRoute = Switch(c, L["Keep my own route"], "keepRoute", nil,
         function(on) ns.JourneyCapture.SetEnabled(on) end,
         L["Data needed for the 'Your Diary' Page: Where you go and what you do."])
-    page.sharePartyQuestHandIns = Switch(c, L["Share quest hand-ins with party members"], "sharePartyQuestHandIns", nil, nil,
+    c:Heading(L["Party sharing"])
+    page.sharePartyQuestProgress = Switch(c, L["Share quest progress with party members"], "sharePartyQuestProgress", nil, nil,
+        L["Turn this off to stop sending and receiving quest progress. Applies to every character."])
+    page.sharePartyQuestHandIns = Switch(c, L["Share quest hand-ins with party members"], "sharePartyQuestHandIns", INDENT, nil,
         L["Exchange quest hand-ins with party members who also have sharing on, even with route recording off. Applies to every character."])
-    page.sharePartyQuestObjectives = Switch(c, L["Share when I finish a quest’s objectives"], "sharePartyQuestObjectives", nil, nil,
+    DependsOn(page.sharePartyQuestHandIns, "sharePartyQuestProgress")
+    page.sharePartyQuestObjectives = Switch(c, L["Share when I finish a quest’s objectives"], "sharePartyQuestObjectives", INDENT, nil,
         L["Exchange objective completions with nearby party members in the open world. Both players need this setting and “Keep my own route” turned on."])
-    DependsOn(page.sharePartyQuestObjectives, "keepRoute")
+    DependsOn(page.sharePartyQuestObjectives, function()
+        return Saved().sharePartyQuestProgress and Saved().keepRoute
+    end)
 
     c:Heading(L["Chat"])
     -- INT-4 asks for the hint to be said in the settings.

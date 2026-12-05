@@ -580,3 +580,70 @@ Receive(("D|93|%d|%d|0"):format(recoveryQuest + 1, mock.now))
 Receive("Q|94", "PARTY")
 Eq(PartyTotals().peerHandIns, peerBefore + 2, "an already granted report can still be received")
 Eq(#sent, count, "no new grant is sent while outgoing chat is restricted")
+
+T.Section("the account-wide opt-out stops both exchanges with a friend")
+do
+    restricted = false
+    ns.SetSetting("keepRoute", true)
+    mock.now = mock.now + 100
+    mock.SetUnit("party1", T.F.Like(T.F.FRIEND, { name = { "Alda", "Reed" }, visible = true }))
+    mock.fire("GROUP_ROSTER_UPDATE")
+    _G.C_FriendList = { IsFriend = function(guid) return guid == T.F.FRIEND.guid end }
+    local function FinishObjectives(id)
+        mock.quests = { { questID = id, title = "Oil for a Friend", objectives = { Objective(1) } } }
+        ns.Fire("SD_WORLD_SETTLED")
+        mock.RunTimers()
+        mock.now = mock.now + 1
+        mock.quests[1].objectives[1] = Objective(2)
+        mock.fire("QUEST_LOG_UPDATE")
+        mock.RunTimers()
+    end
+    local function LastOffer(prefix)
+        Eq(sent[#sent][1], prefix, "the expected exchange starts while sharing is on")
+        return assert(sent[#sent][2]:match("^Q|(%d+)$"))
+    end
+    local firstQuest = quest + 50
+    mock.fire("QUEST_TURNED_IN", firstQuest, 100, 0)
+    local handInOffer = LastOffer("SDQuest1")
+    FinishObjectives(firstQuest + 1)
+    local objectiveOffer = LastOffer(objectivePrefix)
+    Receive("Q|501", "PARTY")
+    Eq(sent[#sent][2], "A|501", "the friend's hand-in is granted before opting out")
+    ObjectiveMessage("Q|502", "PARTY")
+    Eq(sent[#sent][2], "A|502", "the friend's objective report is granted before opting out")
+    local objectivesBefore = #ObjectiveEvidence()
+    local function FriendHandIns()
+        return ns.Relationships.PartyActivity(T.F.FRIEND.guid, ns.ownGUID).peerHandIns
+    end
+    local handInsBefore = FriendHandIns()
+    local handInReport = ("D|501|%d|%d|%d"):format(firstQuest, mock.now, map)
+    local objectiveReport = ("D|502|%d|%d|%d"):format(firstQuest + 1, mock.now, map)
+
+    ns.SetSetting("sharePartyQuestProgress", false)
+    count = #sent
+    Receive("A|" .. handInOffer)
+    ObjectiveMessage("A|" .. objectiveOffer)
+    Receive(handInReport)
+    ObjectiveMessage(objectiveReport)
+    Receive("Q|503", "PARTY")
+    ObjectiveMessage("Q|504", "PARTY")
+    mock.fire("QUEST_TURNED_IN", firstQuest + 2, 100, 0)
+    FinishObjectives(firstQuest + 3)
+    Eq(#sent, count, "neither exchange sends offers, grants, or reports while paused")
+    Eq(FriendHandIns(), handInsBefore, "no hand-in arrives while paused")
+    Eq(#ObjectiveEvidence(), objectivesBefore, "no joint objective report arrives while paused")
+
+    ns.SetSetting("sharePartyQuestProgress", true)
+    Receive("A|" .. handInOffer)
+    ObjectiveMessage("A|" .. objectiveOffer)
+    Receive(handInReport)
+    ObjectiveMessage(objectiveReport)
+    Eq(#sent, count, "re-enabling cannot revive old offers")
+    Eq(FriendHandIns(), handInsBefore, "re-enabling cannot revive old hand-in grants")
+    Eq(#ObjectiveEvidence(), objectivesBefore, "re-enabling cannot revive old objective grants")
+    mock.fire("QUEST_TURNED_IN", firstQuest + 4, 100, 0)
+    LastOffer("SDQuest1")
+    FinishObjectives(firstQuest + 5)
+    LastOffer(objectivePrefix)
+    _G.C_FriendList = nil
+end

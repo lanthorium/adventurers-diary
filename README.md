@@ -89,14 +89,18 @@ QuestieDB are installed, the diary reads their data as well:
 
 ## Privacy
 
-Your diary is stored on your computer. By default, Adventurers Diary can send your
-quest ID and hand-in time through WoW to current party members who also have
-hand-in sharing enabled. Hand-ins can be exchanged with route recording off.
-When recording your route outdoors, a report can include the map for a visible
-companion so the diary can link the hand-ins to an outing. Disable **Share quest
-hand-ins with party members** in **Settings → Recording** to stop sending and
-receiving on all characters. **Settings → Memory** can delete hand-ins already
-received by the current character. Deleting them affects this computer's diary.
+Your diary is stored on your computer. Adventurers Diary can exchange quest
+hand-ins and objective completions through WoW with current party members,
+including friends. Both players need sharing enabled for the milestone.
+Reports include the quest ID and completion time, and can include the map
+when recording your route outdoors with a nearby companion. Hand-in sharing
+is on by default and works with route recording off. Objective sharing is
+off by default and requires route recording and a nearby companion.
+
+In **Settings → Recording → Party sharing**, turn off **Share quest progress
+with party members** to stop both sending and receiving on every character.
+You can also turn off either milestone individually. **Settings → Memory**
+can delete party quest reports already received by the current character.
 
 ## Contributing
 
