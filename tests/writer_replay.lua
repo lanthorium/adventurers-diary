@@ -32,7 +32,7 @@ for _, result in ipairs({ withRecipient, withoutRecipient }) do
         CopyMatchesReading(outing.main, result.readings[index * 2 - 1], "main Copy follows the dated reading")
         CopyMatchesReading(outing.expanded, result.readings[index * 2], "expanded Copy follows the dated reading")
     end
-    Check(Contains(result.outings[1].main, "objectives for “The Jasperlode Mine” were complete")
+    Check(Contains(result.outings[1].main, "I was ready to turn in “The Jasperlode Mine”.")
         and not Contains(result.outings[1].main, questPassage),
         "the first outing tells the objective without the later hand-in")
 end
@@ -147,7 +147,7 @@ Eq(firstLink.target, attempt.second, "progress links to the next recorded milest
 Check(firstLink.opened and nextLink.opened and lastLink.opened, "the milestone links open their dated outings")
 Eq(nextLink.target, attempt.last, "the completion links forward to the hand-in")
 Eq(lastLink.target, attempt.second, "the hand-in recalls the latest recorded work on this attempt")
-Check(not Contains(attempt.opening.main, "were complete") and not Contains(attempt.middle.main, "turned in")
+Check(not Contains(attempt.opening.main, "ready to turn in") and not Contains(attempt.middle.main, "turned in")
     and Contains(attempt.closing.main, "I’d finished the work for “Report from the Old Road”"),
     "the current prose follows the evidence available on each date")
 

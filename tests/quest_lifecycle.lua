@@ -606,3 +606,61 @@ do
     mock.fire("QUEST_TURNED_IN", 90100, 500, 0)
     Eq(route.open.loose.questsOut, 2, "both attempts count even with the same ID, rewards and time")
 end
+
+T.Section("quiet and busy quest endings through dated Copy")
+do
+    local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+    local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+    mock.Reset()
+    local diary = T.Boot()
+    local first = diary.DayStart(mock.now) + 10 * 3600
+    local route = diary.Journey.Begin(diary.ownGUID, first, 10, mapID)
+    local sittings = {}
+    local function Outing(at, place)
+        route.segments[#route.segments + 1] = {
+            kind = "stop", from = at, to = at + 240, seconds = 240, mapID = mapID,
+            subZone = place, x = 0.5, y = 0.5, r = 20, levelFrom = 10, levelTo = 10,
+        }
+        sittings[#sittings + 1] = { from = at, to = at + 240 }
+    end
+    local function Record(at, id, label, state, place)
+        diary.Journey.Append(route, "questEpisodes", {
+            t = at, questID = id, cycle = id, title = label, state = state, subZone = place,
+        }, { mapID = mapID, subZone = place, x = 0.5, y = 0.5 })
+    end
+    local quiet, busy, localHandIn, separated = first, first + 16 * T.DAY, first + 32 * T.DAY, first + 48 * T.DAY
+    Outing(quiet, "Red Rocks")
+    Record(quiet + 30, 92201, "Oil for the Lantern", "objectivesMet", "Red Rocks")
+    Outing(busy, "Bloodhoof Village")
+    Record(busy + 30, 92202, "The Miller’s Bag", "objectivesMet")
+    Record(busy + 70, 92202, "The Miller’s Bag", "turnedIn")
+    Record(busy + 110, 92203, "Rope for the Crossing", "objectivesMet")
+    Outing(localHandIn, "Bloodhoof Village")
+    Record(localHandIn + 30, 92205, "Tools for the Smith", "objectivesMet", "Bloodhoof Village")
+    Record(localHandIn + 70, 92205, "Tools for the Smith", "turnedIn", "Bloodhoof Village")
+    Outing(separated, "Camp Narache")
+    Record(separated + 30, 92204, "News from the Ridge", "objectivesMet", "Red Rocks")
+    Record(separated + 70, 92204, "News from the Ridge", "turnedIn", "Camp Narache")
+    route.sittings = diary.Sittings.Lines(sittings)
+    mock.now = separated + 245
+    diary.Journey.Touch()
+
+    local function ReadingContains(reading, words, why)
+        Check(reading:find(words, 1, true), why .. ": " .. reading)
+    end
+    local ready = Copy(diary, quiet, false)
+    ReadingContains(ready, "At Red Rocks, I was ready to turn in “Oil for the Lantern”.",
+        "with objectives met and no hand-in, Copy ends on readiness at the recorded place")
+    Check(not ready:find("I turned", 1, true), "readiness does not claim delivery")
+    local delivered = Copy(diary, busy, false)
+    local doneAt = delivered:find("I finished the work for “The Miller’s Bag” and turned it in.", 1, true)
+    local openAt = delivered:find("I was ready to turn in “Rope for the Crossing”.", 1, true)
+    Check(doneAt and openAt and doneAt < openAt,
+        "the earlier completed quest and later open quest keep different endings in order: " .. delivered)
+    ReadingContains(Copy(diary, localHandIn, false),
+        "At Bloodhoof Village, I finished the work for “Tools for the Smith” and turned it in.",
+        "the shared landmark can lead when both actions happened there")
+    local contrast = Copy(diary, separated, false)
+    ReadingContains(contrast, "I finished the work for “News from the Ridge” at Red Rocks. I turned it in at Camp Narache.",
+        "different recorded places keep the work and delivery distinct")
+end

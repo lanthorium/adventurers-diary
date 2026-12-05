@@ -318,7 +318,6 @@ local ADVERB = {
     ["%1$s, I handed in %2$s to %3$s and %4$s to %5$s.##zone"] = true,
     ["I turned it in %s.##zone"] = true,
     ["%1$s and turned the quest in %2$s.##zone"] = true,
-    ["I finished the objectives for “%1$s”, then turned it in %2$s.##zone"] = true,
     ["I took on “%1$s” and turned it in %2$s.##zone"] = true,
     ["I finished the objectives for “%1$s” during that fight and later turned it in %2$s.##zone"] = true,
 }

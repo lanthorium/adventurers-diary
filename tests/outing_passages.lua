@@ -686,8 +686,8 @@ local function ReadBatch(preferences)
 end
 local joined = ReadBatch()
 local closing = "I turned in “Bread for the Road” and “A Basket of Apples” at Red Rocks."
-Eq(joined.lines[1], "At Palemane Rock, my objectives for “A Basket of Apples” were complete. "
-    .. "I finished the objectives for “Bread for the Road”. " .. closing,
+Eq(joined.lines[1], "I finished the work for “A Basket of Apples” at Palemane Rock. "
+    .. "I finished the work for “Bread for the Road”. " .. closing,
     "the paragraph keeps the two completions in order and ends with their shared hand-in stop")
 Eq(#joined.lineGroups[1], 4, "all underlying actions keep separate story controls")
 local apple, bread = batched.questEpisodes[1], batched.questEpisodes[2]
@@ -715,7 +715,7 @@ Check(not table.concat(ReadBatch().lines, " "):find("“Bread for the Road” an
 local broadCompletion, locatedHandIn = batched.questEpisodes[2], batched.questEpisodes[3]
 broadCompletion.mapID = other
 batched.questEpisodes = { broadCompletion, locatedHandIn }
-Eq(ReadBatch().lines[1], "I finished the objectives for “Bread for the Road”. I turned it in at Red Rocks.",
+Eq(ReadBatch().lines[1], "I finished the work for “Bread for the Road”. I turned it in at Red Rocks.",
     "the hand-in landmark does not imply the objectives were completed there")
 
 Section("witnessed hand-ins share a location only when the records agree")
@@ -760,7 +760,7 @@ local mixedRoute = {
 local mixedOuting = Read(mixedRoute)[1]
 local mixedPlan = Text.PlanOuting(mixedOuting, mixedRoute)
 local mixedStory = Text.OutingStory(mixedOuting, mock.now, {}, mixedPlan)
-Eq(mixedStory.lines[1], "I flew to Mulgore. I finished the objectives for “Salt for the Road” and turned it in.",
+Eq(mixedStory.lines[1], "I flew to Mulgore. I finished the work for “Salt for the Road” and turned it in.",
     "a documented arrival can orient a local quest without supplying a motive")
 Check(mixedStory.lines[2]:find("Copper Ore", 1, true), "the separate mining outcome has its own paragraph")
 local routeDetails = table.concat(mixedStory.details, " ")

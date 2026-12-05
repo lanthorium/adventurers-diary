@@ -137,9 +137,13 @@ local function Landmark(entry, record)
     end
 end
 
-local function ObjectivesLine(title, place)
-    return place and Text.Capital(Fmt(L["%1$s, my objectives for “%2$s” were complete.##zone"], place, title))
-        or Fmt(WORDS.objectivesMet, title)
+local function ObjectivesLine(title, place, handInFollows)
+    if handInFollows then
+        return place and Fmt(L["I finished the work for %1$s %2$s.##zone"], Fmt(L["“%s”"], title), place)
+            or Fmt(L["I finished the work for “%s”."], title)
+    end
+    return place and Text.Capital(Fmt(L["%1$s, I was ready to turn in “%2$s”.##zone"], place, title))
+        or Fmt(L["I was ready to turn in “%s”."], title)
 end
 
 function Text.LastQuestItem(item, need)
@@ -1000,8 +1004,8 @@ local function Episodes(entry, journey, add)
                     beat.afterProgress = function(progress)
                         if progress.preferOutcome and not (witnessNames or beat.beforeProgress)
                             and (samePlace or not (objectivePlace or handInPlace)) then
-                            local result = handInPlace and Fmt(L["I finished the objectives for “%1$s”, then turned it in %2$s.##zone"], title, handInPlace)
-                                or Fmt(L["I finished the objectives for “%s” and turned it in."], title)
+                            local result = handInPlace and Text.Capital(Fmt(L["%1$s, I finished the work for “%2$s” and turned it in.##zone"], handInPlace, title))
+                                or Fmt(L["I finished the work for “%s” and turned it in."], title)
                             return earlierLine and (result .. " " .. earlierLine) or result, ""
                         end
                         local handIn = HandInContinuation(handInPlace)
@@ -1280,7 +1284,7 @@ local function Episodes(entry, journey, add)
                 ApplySyncedObjectives(completion, syncedEarlier)
                 add(Text.Story(completion))
             elseif objectives and objectives.t < record.t and not finale then
-                local words = resumed or earlierItem or ObjectivesLine(title, objectivePlace)
+                local words = resumed or earlierItem or ObjectivesLine(title, objectivePlace, true)
                 local completion = { id = objectivesID,
                     at = objectives.t, title = title, text = words, priority = 52, objectiveCompletion = objectives,
                     questDevelopment = RecordedDevelopment(owner, objectives),
