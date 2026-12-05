@@ -312,20 +312,12 @@ local function RetryReturn(visit, death, failed, won)
     end
 end
 
-local function AfterComeback(visit, turn, scope, next)
+local function RoutineVictoryAfterRetry(visit, turn, scope, next)
     local following = next.runVisit == visit and next.runTurn
-    if not following or #following.failures > 0 or not ConfirmedVictory(following, scope)
-        or type(following.pull.start) ~= "number" or following.pull.start < turn.at
-        or following.pull.start >= following.at
-        or not ns.JourneyID(following.pull.id) or following.pull.id == turn.pull.id then return end
-    local words = Fmt(L["%s fell after that."], following.title)
-    local form = "recorded-victory-after-retry"
-    local victory = Text.EncounterClaim(visit, following.pull, "success", words, form)
-    local comeback = Text.EncounterClaim(visit, turn.pull, "success", words, form)
-    if victory and comeback then
-        victory.sources[#victory.sources + 1] = comeback.sources[1]
-        return words, { victory }
-    end
+    return following and #following.failures == 0 and ConfirmedVictory(following, scope)
+        and type(following.pull.start) == "number" and following.pull.start >= turn.at
+        and following.pull.start < following.at and ns.JourneyID(following.pull.id)
+        and following.pull.id ~= turn.pull.id
 end
 
 local function RetryContinuation(visit, turn, scope, journey, episode)
@@ -342,8 +334,8 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
     local owner = scope.me or ns.ownGUID
     local notes = ns.JournalMemories.GetEncounterNote
     if routeDeath then episode.evidence[#episode.evidence + 1] = routeDeath end
-    if turn.wipe then
-        episode.sceneEnding = function(next) return AfterComeback(visit, turn, scope, next) end
+    if turn.wipe and not select(3, ns.DungeonRun.Bosses(visit)) then
+        episode.backgroundAfter = function(next) return RoutineVictoryAfterRetry(visit, turn, scope, next) end
     end
     return function(previous)
         local events = previous.events
@@ -363,11 +355,11 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
                 place = type(visit.name) == "string" and visit.name ~= ""
                     and ns.DungeonIn(visit.instanceID, Text.Written(visit.name), "in")
                 local opening = place
-                    and Fmt(L["By the time the fight with %1$s ended %2$s, my whole group was dead.##dungeon"], turn.title, place)
-                    or Fmt(L["By the time the fight with %s ended, my whole group was dead."], turn.title)
-                local closing = after and L["I made it back inside before %s fell on a later attempt."]
-                    or alive and L["I was back on my feet before %s fell on a later attempt."]
-                    or L["%s fell on a later attempt."]
+                    and Fmt(L["I died %1$s during the fight with %2$s. None of us was left standing.##dungeon"], place, turn.title)
+                    or Fmt(L["I died in the fight with %s. None of us was left standing."], turn.title)
+                local closing = after and L["I made it back inside, and this time %s fell."]
+                    or alive and L["I got back on my feet, and this time %s fell."]
+                    or L["%s fell on the retry."]
                 words = opening .. " " .. Fmt(closing, turn.title)
             else
                 local wording = after and L["I died during a failed attempt against %s. I made it back inside. A later attempt ended in victory."]

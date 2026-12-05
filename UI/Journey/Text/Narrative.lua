@@ -870,15 +870,15 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 end
                 group[2], i = follower, followIndex + 1
                 if beat.questProgress and beat.questProgress.preferOutcome then primary = follower end
-                local ending = beats[i]
-                if owner and follower.sceneEnding and ending and not Protected(ending, owner)
-                    and #ns.JournalMemories.EncounterNotes(owner, follower.at, ending.at + 1) == 0 then
-                    local words, endingClaims = follower.sceneEnding(ending)
-                    if words then
-                        line = line .. " " .. words
-                        AddClaims(claims, endingClaims)
-                        group[3], i = ending, i + 1
-                    end
+                local ending, from = beats[i], follower.at
+                while owner and follower.backgroundAfter and ending and not Protected(ending, owner)
+                    and follower.backgroundAfter(ending)
+                    and #ns.JournalMemories.EncounterNotes(owner, from, ending.at + 1) == 0 do
+                    local detail = #routineDetails + 1
+                    routineDetails[detail], detailClaims[detail] = ending.text, ending.claims
+                    detailMetadata[detail] = { key = "background:story:" .. (ending.id or ending.order), at = ending.at }
+                    from, i = ending.at, i + 1
+                    ending = beats[i]
                 end
             end
         end

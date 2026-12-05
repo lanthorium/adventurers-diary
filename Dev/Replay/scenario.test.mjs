@@ -60,10 +60,11 @@ try {
     assert.match(story, /returned to Gryan Stoutmantle[^\n]+Defias trappers and smugglers/);
     const comeback = read("story-first", "outing-03-diary.txt").split("\n\n").slice(1);
     assert.deepEqual(comeback, [
-        "By the time the fight with Rhahk'Zor ended in The Deadmines, my whole group was dead. "
-        + "I was back on my feet before Rhahk'Zor fell on a later attempt. Sneed fell after that.",
+        "I died in The Deadmines during the fight with Rhahk'Zor. None of us was left standing. "
+        + "I got back on my feet, and this time Rhahk'Zor fell.",
     ]);
     assert.match(read("story-first", "outing-03-details.txt"), /I was alive again at 06:25/);
+    assert.match(read("story-first", "outing-03-details.txt"), /The encounter with Sneed ended in victory\./);
     assert.match(read("story-first", "outing-03-details.txt"), /Marelca received Taskmaster Axe/);
     assert.deepEqual(read("story-first", "outing-04-diary.txt").split("\n\n").slice(1),
         ["I reached level 19 at Moonbrook."]);
@@ -77,7 +78,7 @@ try {
     run("caverns-comeback", "generate", "--level", "18", "--zone", "The Barrens",
         "--activities", "dungeon", "--wipe", "--seed", "71");
     const caverns = read("caverns-comeback", "diary.txt");
-    assert.match(caverns, /ended in Wailing Caverns, my whole group was dead\. I was back on my feet before [^\n]+ fell on a later attempt\./);
+    assert.match(caverns, /in Wailing Caverns during the fight with [^\n]+\. None of us was left standing\. I got back on my feet, and this time [^\n]+ fell\./);
 
     run("quiet-work", "generate", "--level", "18", "--zone", "Westfall", "--activities", "crafting");
     assert.match(read("quiet-work", "diary.txt"), /I made[^\n]+Rough Sharpening Stone/,

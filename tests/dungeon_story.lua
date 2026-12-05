@@ -249,9 +249,9 @@ win.confirmation = nil
 Check(RetryCopy():find(apart, 1, true), "legacy success without a confirming signal keeps the old account")
 win.confirmation = "ENCOUNTER_END"
 loss.groupDown = true
-local wipe = "By the time the fight with Rhahk'Zor ended in The Deadmines, my whole group was dead."
-local recovered = wipe .. " I was back on my feet before Rhahk'Zor fell on a later attempt."
-local noRecovery = wipe .. " Rhahk'Zor fell on a later attempt."
+local wipe = "I died in The Deadmines during the fight with Rhahk'Zor. None of us was left standing."
+local recovered = wipe .. " I got back on my feet, and this time Rhahk'Zor fell."
+local noRecovery = wipe .. " Rhahk'Zor fell on the retry."
 local combinedWipe = RetryCopy()
 Eq(combinedWipe:sub(-#noRecovery), noRecovery,
     "the wipe accounts for the exact linked death and joins the later victory")
@@ -292,13 +292,19 @@ retry.spans[2].from = retryAt + 155
 loss.groupDown, death.aliveAt = true, win.start - 10
 retry.pulls[3] = { id = 2742, name = "Sneed", start = victoryAt + 10, stop = victoryAt + 40, outcome = "success",
     startObserved = true, confirmation = "ENCOUNTER_END", confirmedAt = victoryAt + 40 }
-local ending = " Sneed fell after that."
-local wipeReturned = wipe .. " I made it back inside before Rhahk'Zor fell on a later attempt." .. ending
+local laterVictory = "The encounter with Sneed ended in victory."
+local wipeReturned = wipe .. " I made it back inside, and this time Rhahk'Zor fell."
+local sneedTurn = { ref = ("run-turn:%s:2742:%s"):format(retry.id, retry.pulls[3].stop),
+    at = retry.pulls[3].stop, mapID = where.mapID }
+local sneedNote = "We stopped to mend our gear."
+Check(ns.JournalMemories.SetEncounterNote(owner, sneedTurn, sneedNote), "attach a note to a later victory")
+Check(RetryCopy():find(laterVictory, 1, true), "a noted victory keeps its place in the main diary")
+Check(ns.JournalMemories.SetEncounterNote(owner, sneedTurn, ""), "clear the fixture's later note")
 mock.now = endAt + ns.Sittings.GAP + 121
 ns.Journey.Touch()
 Diary.BookText.Settle(mock.now)
 local sealed = RetryCopy()
-Eq(sealed:sub(-#wipeReturned), wipeReturned, "published main Copy connects the wipe, return and later victories")
+Eq(sealed:sub(-#wipeReturned), wipeReturned, "published main Copy ends the scene with the comeback")
 local entry = page.recap.entries[page.open].outings[page.piece]
 local edition = assert(ns.PublishedBook.Get(owner, ns.JourneyDays.OutingRef(entry)))
 local block = edition.parts[1].blocks[1]
@@ -306,7 +312,7 @@ Check(block.support["v:" .. retry.id] and block.support[Diary.BookText.Source(fa
     "the sealed wording depends on both the visit and the fatal fight")
 Check(block.support[Diary.BookText.Source(routeDeath.diaryRecordID)],
     "the associated death edit can invalidate the sealed combined paragraph")
-RetryCopy(true)
+Check(RetryCopy(true):find(laterVictory, 1, true), "an unrelated later victory stays in Details")
 local timedDeath
 for _, row in ipairs(page.items) do
     if row.readKey == "encounter-detail:death:" .. death.id then timedDeath = row.text; break end
@@ -316,14 +322,14 @@ Check(timedDeath and timedDeath:find(ns.UI.Format.Clock(deathAt), 1, true),
 
 retry.spans[1].ghost = nil
 local corrected = RetryCopy()
-Check(corrected:find(recovered .. ending, 1, true) and not corrected:find("back inside", 1, true),
-    "correcting the visit's span preserves recovery and the later victories: " .. corrected)
+Check(corrected:find(recovered, 1, true) and not corrected:find("back inside", 1, true),
+    "correcting the visit's span keeps the established recovery: " .. corrected)
 
 local sneed = retry.pulls[3]
 sneed.outcome = "unknown"
 local withoutEnding = RetryCopy()
-Check(withoutEnding:find(recovered, 1, true) and not withoutEnding:find("Sneed fell", 1, true),
-    "correcting the later result removes the ending and leaves the comeback: " .. withoutEnding)
+Check(withoutEnding:find(recovered, 1, true) and not withoutEnding:find(laterVictory, 1, true),
+    "correcting the later result preserves the comeback: " .. withoutEnding)
 
 runDeath.pull = nil
 local repaired = RetryCopy()
