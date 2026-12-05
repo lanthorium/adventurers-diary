@@ -272,13 +272,17 @@ end
 
 -- One recorded personal death can give a failed attempt its consequence.
 -- A confirmed result supplies the second half, not the death or its cause.
+local function ConfirmedVictory(turn, scope)
+    local pull = turn.pull
+    return turn.outcome == "success" and pull.startObserved and type(pull.confirmedAt) == "number"
+        and pull.confirmedAt >= turn.at and pull.confirmedAt < scope.to
+        and (pull.confirmation == "ENCOUNTER_END" or pull.confirmation == "BOSS_KILL")
+end
+
 local function RetryDeath(visit, turn, scope)
-    local won, failed = turn.pull, turn.failures[1]
-    local confirmedAt = won.confirmedAt
+    local failed = turn.failures[1]
     if visit.instanceType ~= "party" or visit.me ~= (scope.me or ns.ownGUID)
-        or turn.outcome ~= "success" or not failed or #turn.failures ~= 1 or turn.wipe
-        or not won.startObserved or type(confirmedAt) ~= "number" or confirmedAt < turn.at or confirmedAt >= scope.to
-        or (won.confirmation ~= "ENCOUNTER_END" and won.confirmation ~= "BOSS_KILL")
+        or not ConfirmedVictory(turn, scope) or #turn.failures ~= 1
         or type(failed.start) ~= "number" or failed.start < scope.from then return end
     local linked
     for _, death in ipairs(visit.deathLog or {}) do
@@ -308,6 +312,22 @@ local function RetryReturn(visit, death, failed, won)
     end
 end
 
+local function AfterComeback(visit, turn, scope, next)
+    local following = next.runVisit == visit and next.runTurn
+    if not following or #following.failures > 0 or not ConfirmedVictory(following, scope)
+        or type(following.pull.start) ~= "number" or following.pull.start < turn.at
+        or following.pull.start >= following.at
+        or not ns.JourneyID(following.pull.id) or following.pull.id == turn.pull.id then return end
+    local words = Fmt(L["%s fell after that."], following.title)
+    local form = "recorded-victory-after-retry"
+    local victory = Text.EncounterClaim(visit, following.pull, "success", words, form)
+    local comeback = Text.EncounterClaim(visit, turn.pull, "success", words, form)
+    if victory and comeback then
+        victory.sources[#victory.sources + 1] = comeback.sources[1]
+        return words, { victory }
+    end
+end
+
 local function RetryContinuation(visit, turn, scope, journey, episode)
     local death = RetryDeath(visit, turn, scope)
     if not death or death.name or death.killerGUID or death.environment then return end
@@ -322,9 +342,13 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
     local owner = scope.me or ns.ownGUID
     local notes = ns.JournalMemories.GetEncounterNote
     if routeDeath then episode.evidence[#episode.evidence + 1] = routeDeath end
+    if turn.wipe then
+        episode.sceneEnding = function(next) return AfterComeback(visit, turn, scope, next) end
+    end
     return function(previous)
         local events = previous.events
         local source = events and #events == 1 and events[1].record
+        if turn.wipe and #ns.JournalMemories.EncounterNotes(owner, death.t, turn.at + 1) > 0 then return end
         if previous.kind == "combat-story" and (source == death or (routeDeath and source == routeDeath))
             and (not previous.members or #previous.members == 1)
             and not (previous.manuallyChosen or previous.authored or notes(owner, previous.id)
@@ -332,9 +356,24 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
                 or notes(owner, "death:" .. death.id)) then
             local failed, unit = turn.failures[1], {}
             local before, after = RetryReturn(visit, death, failed, turn.pull)
-            local wording = after and L["I died during a failed attempt against %s. I made it back inside. A later attempt ended in victory."]
-                or L["I died during a failed attempt against %s. A later attempt ended in victory."]
-            local words = Fmt(wording, turn.title)
+            local alive = turn.wipe and type(death.aliveAt) == "number" and death.aliveAt > death.t
+                and death.aliveAt >= failed.stop and death.aliveAt < turn.pull.start and death.aliveAt or nil
+            local words, place
+            if turn.wipe then
+                place = type(visit.name) == "string" and visit.name ~= ""
+                    and ns.DungeonIn(visit.instanceID, Text.Written(visit.name), "in")
+                local opening = place
+                    and Fmt(L["By the time the fight with %1$s ended %2$s, my whole group was dead.##dungeon"], turn.title, place)
+                    or Fmt(L["By the time the fight with %s ended, my whole group was dead."], turn.title)
+                local closing = after and L["I made it back inside before %s fell on a later attempt."]
+                    or alive and L["I was back on my feet before %s fell on a later attempt."]
+                    or L["%s fell on a later attempt."]
+                words = opening .. " " .. Fmt(closing, turn.title)
+            else
+                local wording = after and L["I died during a failed attempt against %s. I made it back inside. A later attempt ended in victory."]
+                    or L["I died during a failed attempt against %s. A later attempt ended in victory."]
+                words = Fmt(wording, turn.title)
+            end
             local form = after and "recorded-death-return-and-distinct-retry" or "recorded-death-and-distinct-retry"
             local defeat = Text.EncounterClaim(visit, failed, "failure", words, form, unit)
             local victory = Text.EncounterClaim(visit, turn.pull, "success", words, form, unit)
@@ -347,11 +386,22 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
                     defeat.sources[1],
                 }, { encounter = failed.id, attempt = failed.start, visit = visit.id, death = death.id }, unit),
                     defeat }
+                if place then
+                    claims[#claims + 1] = Text.Narrative.Claim("encounter.place", form, death.t, words, {
+                        { record = visit, fields = { "name", "instanceID" } },
+                    }, { visit = visit.id }, unit)
+                end
                 if after then
                     claims[#claims + 1] = Text.Narrative.Claim("encounter.ghost-return", form, after.from, words, {
                         { record = visit, collection = "spans", match = { from = before.from }, fields = { "to", "ghost" } },
                         { record = visit, collection = "spans", match = { from = after.from }, fields = { "to" } },
                     }, { visit = visit.id, death = death.id, returned = after.from }, unit)
+                end
+                -- A repair can still use the recorded recovery if the ghost return loses its support.
+                if alive then
+                    claims[#claims + 1] = Text.Narrative.Claim("death.alive", form, alive, words, {
+                        { record = death, fields = { "id", "t", "aliveAt" } },
+                    }, { death = death.id }, unit)
                 end
                 claims[#claims + 1] = victory
             end
@@ -417,6 +467,7 @@ local function SpecialistStories(scope, journey, add, phases)
             for _, failure in ipairs(turn.failures or {}) do records[#records + 1] = failure end
             local episode = { id = ("run-turn:%s:%s:%s"):format(visit.id, turn.pull.id or turn.pull.name, turn.at),
                 title = turn.title, text = turn.text, at = turn.at, records = records, priority = 77, claims = turn.claims,
+                runVisit = visit, runTurn = turn,
                 evidence = turn.outcome == "success" and #turn.failures > 0 and { visit } or nil,
                 chapterFrom = turn == related and at or nil, chapterTo = turn == related and turn.at or nil,
                 relatedAt = turn == related and at or nil, relatedLabel = turn == related and L["Read the earlier attempt"] or nil }

@@ -1751,6 +1751,15 @@ local function Transport(e, add, told, hasStory)
     return arrival
 end
 
+local function LevelAtStop(stories, stop)
+    for _, story in ipairs(stories) do
+        local level = story.levelMilestone
+        local pin = level and level.pin
+        if pin and stop.mapID == pin.mapID and stop.subZone == pin.subZone
+            and stop.from <= pin.at and pin.at <= stop.to then return true end
+    end
+end
+
 ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossing, removed, hiddenAccount, options,
     background, earlierCompany, companyScope, journey, deferredJoins)
     local companions = companyScope and companyScope.companions
@@ -1881,8 +1890,12 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
                         if where and activity == "resting" then
                             line, predicate = Fmt(L["I rested %s.##zone"], where), "route.rested"
                         elseif where and activity == "fighting" then
-                            local words = source.act.combat < 120 and L["I fought briefly %s.##zone"] or L["I fought %s.##zone"]
-                            line, predicate = Fmt(words, where), "route.fought"
+                            if source.act.combat < 120 and LevelAtStop(stories, source) then
+                                line, mainStop = nil, nil
+                            else
+                                local words = source.act.combat < 120 and L["I fought briefly %s.##zone"] or L["I fought %s.##zone"]
+                                line, predicate = Fmt(words, where), "route.fought"
+                            end
                         end
                         if predicate ~= "route.stopped" then
                             fields[#fields + 1] = "to"
@@ -1891,8 +1904,10 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
                     end
                 end
                 if predicate == "route.questing" then fields[#fields + 1] = "act" end
-                claims = { Narrative.Claim(predicate, "recorded-route-place", at or e.from, line,
-                    { { record = source, fields = fields } }, { map = source.mapID, subzone = source.subZone }) }
+                if line then
+                    claims = { Narrative.Claim(predicate, "recorded-route-place", at or e.from, line,
+                        { { record = source, fields = fields } }, { map = source.mapID, subzone = source.subZone }) }
+                end
             end
             if predicate == "route.stopped" and e.kind == "day" and #beats == 0 and not (company or hasStory or hiddenAccount)
                 and #(rest.restedLogins or {}) == 0 and e.stops and e.stops[1] and e.stops[1].seg == source

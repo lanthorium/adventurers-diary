@@ -36,13 +36,26 @@ try {
     const story = read("story-first", "diary.txt");
     const detail = read("story-first", "outing-02-details.txt");
     assert.match(story, /returned to Gryan Stoutmantle[^\n]+Defias trappers and smugglers/);
-    assert.match(story, /Rhahk'Zor[\s\S]+victory/);
-    assert.match(story, /reached level 19/);
+    const comeback = read("story-first", "outing-03-diary.txt").split("\n\n").slice(1);
+    assert.deepEqual(comeback, [
+        "By the time the fight with Rhahk'Zor ended in The Deadmines, my whole group was dead. "
+        + "I was back on my feet before Rhahk'Zor fell on a later attempt. Sneed fell after that.",
+    ]);
+    assert.match(read("story-first", "outing-03-details.txt"), /I was alive again at 06:25/);
+    assert.match(read("story-first", "outing-03-details.txt"), /Marelca received Taskmaster Axe/);
+    assert.deepEqual(read("story-first", "outing-04-diary.txt").split("\n\n").slice(1),
+        ["I reached level 19 at Moonbrook."]);
+    assert.match(read("story-first", "outing-04-details.txt"), /I fought briefly there/);
     assert.doesNotMatch(story, /I mined|Rough Sharpening Stone|I grouped with Marelaa, Marelba/,
         "unrelated work should not follow the militia hand-in in the main diary");
     assert.equal((detail.match(/3 × Copper Ore/g) || []).length, 2, "Details retains both recorded mining receipts exactly once");
     assert.match(detail, /4 × Rough Sharpening Stone/);
     assert.match(detail, /I grouped with Marelaa\./, "the arrival of the group remains available in Details");
+
+    run("caverns-comeback", "generate", "--level", "18", "--zone", "The Barrens",
+        "--activities", "dungeon", "--wipe", "--seed", "71");
+    const caverns = read("caverns-comeback", "diary.txt");
+    assert.match(caverns, /ended in Wailing Caverns, my whole group was dead\. I was back on my feet before [^\n]+ fell on a later attempt\./);
 
     run("quiet-work", "generate", "--level", "18", "--zone", "Westfall", "--activities", "crafting");
     assert.match(read("quiet-work", "diary.txt"), /I made[^\n]+Rough Sharpening Stone/,

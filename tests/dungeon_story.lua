@@ -249,8 +249,30 @@ win.confirmation = nil
 Check(RetryCopy():find(apart, 1, true), "legacy success without a confirming signal keeps the old account")
 win.confirmation = "ENCOUNTER_END"
 loss.groupDown = true
-Check(RetryCopy():find("My whole group was dead when the fight with Rhahk'Zor ended. The encounter ended in victory on a later attempt.", 1, true),
-    "the diary explains the group death and the later victory")
+local wipe = "By the time the fight with Rhahk'Zor ended in The Deadmines, my whole group was dead."
+local recovered = wipe .. " I was back on my feet before Rhahk'Zor fell on a later attempt."
+local noRecovery = wipe .. " Rhahk'Zor fell on a later attempt."
+local combinedWipe = RetryCopy()
+Eq(combinedWipe:sub(-#noRecovery), noRecovery,
+    "the wipe accounts for the exact linked death and joins the later victory")
+Check(not combinedWipe:find("I died at The Deadmines.", 1, true), "the linked death is told once")
+death.aliveAt = win.start - 10
+Check(RetryCopy():find(recovered, 1, true), "recorded recovery before the new pull connects the wipe to the retry")
+local noteAtRecovery = { ref = "fixture:between-attempts", at = death.aliveAt, mapID = where.mapID }
+local noteText = "I checked my bags before we tried again."
+Check(ns.JournalMemories.SetEncounterNote(owner, noteAtRecovery, noteText), "record a note within the retry interval")
+local notedWipe = RetryCopy()
+local noteAt = notedWipe:find(noteText, 1, true)
+local resultAt = notedWipe:find("The encounter ended in victory on a later attempt.", 1, true)
+Check(noteAt and resultAt and noteAt < resultAt, "the note stays before the later outcome: " .. notedWipe)
+Check(ns.JournalMemories.SetEncounterNote(owner, noteAtRecovery, ""), "remove the fixture note")
+death.aliveAt = win.start + 1
+Check(not RetryCopy():find("back on my feet", 1, true), "a recovery during the retry cannot establish a recovery beforehand")
+death.aliveAt, runDeath.pull = nil, nil
+local unlinkedWipe = RetryCopy()
+Check(unlinkedWipe:find("I died at The Deadmines.", 1, true)
+    and not unlinkedWipe:find(wipe, 1, true), "the separate death stays visible when its recorded pull is missing")
+runDeath.pull = 1
 loss.groupDown = nil
 win.confirmation, win.confirmedAt = "BOSS_KILL", victoryAt + 2
 Check(RetryCopy():find(together, 1, true), "a second signal can confirm an already stopped pull")
@@ -267,11 +289,16 @@ retry.spans[2].from = win.start + 1
 Check(RetryCopy():find(together, 1, true), "re-entry after the later pull starts cannot connect to that retry")
 retry.spans[2].from = retryAt + 155
 
+loss.groupDown, death.aliveAt = true, win.start - 10
+retry.pulls[3] = { id = 2742, name = "Sneed", start = victoryAt + 10, stop = victoryAt + 40, outcome = "success",
+    startObserved = true, confirmation = "ENCOUNTER_END", confirmedAt = victoryAt + 40 }
+local ending = " Sneed fell after that."
+local wipeReturned = wipe .. " I made it back inside before Rhahk'Zor fell on a later attempt." .. ending
 mock.now = endAt + ns.Sittings.GAP + 121
 ns.Journey.Touch()
 Diary.BookText.Settle(mock.now)
 local sealed = RetryCopy()
-Eq(sealed:match("\n\n[^\n]+\n\n(.*)$"), returned, "published main Copy has one paragraph for the three events")
+Eq(sealed:sub(-#wipeReturned), wipeReturned, "published main Copy connects the wipe, return and later victories")
 local entry = page.recap.entries[page.open].outings[page.piece]
 local edition = assert(ns.PublishedBook.Get(owner, ns.JourneyDays.OutingRef(entry)))
 local block = edition.parts[1].blocks[1]
@@ -289,10 +316,16 @@ Check(timedDeath and timedDeath:find(ns.UI.Format.Clock(deathAt), 1, true),
 
 retry.spans[1].ghost = nil
 local corrected = RetryCopy()
-Check(corrected:find(together, 1, true) and not corrected:find("I made it back inside.", 1, true),
-    "correcting the visit's span removes the return and preserves the established death and victory")
+Check(corrected:find(recovered .. ending, 1, true) and not corrected:find("back inside", 1, true),
+    "correcting the visit's span preserves recovery and the later victories: " .. corrected)
+
+local sneed = retry.pulls[3]
+sneed.outcome = "unknown"
+local withoutEnding = RetryCopy()
+Check(withoutEnding:find(recovered, 1, true) and not withoutEnding:find("Sneed fell", 1, true),
+    "correcting the later result removes the ending and leaves the comeback: " .. withoutEnding)
 
 runDeath.pull = nil
 local repaired = RetryCopy()
-Check(repaired:find(apart, 1, true) and not repaired:find(together, 1, true),
+Check(repaired:find("The encounter ended in victory on a later attempt.", 1, true) and not repaired:find(recovered, 1, true),
     "correcting the link repairs the sealed passage and keeps the independent retry")
