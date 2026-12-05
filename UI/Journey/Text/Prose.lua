@@ -715,7 +715,7 @@ local function RestedLogin(record, entry, journey)
         or L["I started again somewhere I could rest."])
     local claim = Narrative.Claim("route.rested-login", "recorded-resting-at-login", record.t, line,
         { { record = record, fields = { "t", "mapID", "zone", "subZone" } } })
-    return line, { claim }
+    return line, { claim }, where and { mapID = record.mapID, name = name and name ~= "" and name or zone, t = record.t }
 end
 
 function Text.DayPassage(e, now, index)
@@ -878,7 +878,7 @@ local function ReadPlannedPassage(plan, phase, now, index)
     local active = episode and (not episode.fallback or #stories > 1) and stories or {}
     return ComposePassage(phase, now, index, active, plan.claimed, plan.priorArrivals[phase], plan.crossing,
         plan.hidden[phase] and #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
-        plan.companyIntroduced, plan.companyScope, plan.journey, plan.deferredJoins[phase])
+        plan.companyIntroduced, plan.companyScope, plan.journey, plan.deferredJoins[phase], plan.priorPlaces[phase])
 end
 
 local function RouteInDetails(paragraph, reading)
@@ -1055,12 +1055,45 @@ end
 
 local QUEST_DEVELOPMENT_RANK = { progress = 1, objectivesMet = 2, turnedIn = 3 }
 
+local function FightReading(mark, opponent, title, grouped, row)
+    return function(place, segment)
+        local words, english
+        if place then
+            words = grouped and L["My group beat %1$s %2$s.##zone"]
+                or title and L["I beat %1$s %2$s.##zone"] or L["I was on the winning side of a fight %s.##zone"]
+            english = words == "My group beat %1$s %2$s." or words == "I beat %1$s %2$s."
+                or words == "I was on the winning side of a fight %s."
+        end
+        local where = place and Narrative.Place(place, english)
+        if where then
+            words = title and Fmt(words, title, where) or Fmt(words, where)
+        elseif title then
+            words = grouped and Fmt(L["My group beat %s."], title) or Fmt(L["I %s."], Fmt(L["beat %s"], title))
+        else
+            words = L["I was on the winning side of a fight."]
+        end
+        local unit = {}
+        local sources = { { record = mark, fields = { "outcome", "t" } } }
+        if row then sources[2] = { record = row, fields = { "fightMarkID", "context.by" } } end
+        local claims = { Narrative.Claim("pvp.victory", "recorded-player-fight", mark.t, words, sources,
+            { opponent = opponent }, unit) }
+        if where then
+            local placeSources = { { record = mark, fields = { "mapID", "subZone" } } }
+            if segment then
+                placeSources[2] = { record = segment, fields = { "mapID", "subZone", "from", "to" } }
+            end
+            claims[2] = Narrative.Claim("pvp.place", "recorded-fight-place", mark.t, words, placeSources,
+                { map = place.mapID, subzone = place.subZone }, unit)
+        end
+        return words, claims
+    end
+end
+
 local function QuietFights(scope, index, add)
     for _, mark in ipairs(scope.fights or {}) do
         if mark.outcome == "won" and ns.JourneyID(mark.diaryRecordID) then
             local guid = ns.Journey.FightWho(mark, index)
-            local title, words, opponent
-            local sources = { { record = mark, fields = { "outcome", "t" } } }
+            local title, opponent, credited
             -- A stranger's name can be read from the buffer while it is
             -- available. Only a kept person's name can enter an edition.
             local name = guid and (not scope.forEdition or ns.Diary.IsDiary(guid)) and Who(guid)
@@ -1068,19 +1101,16 @@ local function QuietFights(scope, index, add)
                 for _, row in ipairs(ns.Interactions.For(guid) or {}) do
                     if row.fightMarkID == mark.diaryRecordID and row.me == (scope.me or ns.ownGUID)
                         and ns.Rows.Get(row.type).fight == "kill" then
-                        title, opponent = Text.Written(name), guid
-                        words = row.context and row.context.by and Fmt(L["My group beat %s."], title)
-                            or Fmt(L["I %s."], Text.Fight(mark, index))
-                        sources[2] = { record = row, fields = { "fightMarkID", "context.by" } }
+                        title, opponent, credited = Text.Written(name), guid, row
                         break
                     end
                 end
             end
-            words = words or L["I was on the winning side of a fight."]
-            add("quiet-fight", Text.Story({ text = words, at = mark.t, title = title or L["A fight in the open world"],
-                records = { mark }, person = opponent, priority = 39, quietFight = true,
-                claims = { Narrative.Claim("pvp.victory", "recorded-player-fight", mark.t, words, sources,
-                    { opponent = opponent }) } }))
+            local reading = FightReading(mark, opponent, title, credited and credited.context and credited.context.by, credited)
+            local words, claims = reading()
+            add("quiet-fight", Text.Story({ text = words, claims = claims, at = mark.t,
+                title = title or L["A fight in the open world"], records = { mark }, person = opponent,
+                priority = 39, quietFight = reading }))
         end
     end
 end
@@ -1315,7 +1345,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             or (scope.outingTo and scope.outingTo ~= scope.to),
     }
     local plan = { episodes = {}, stories = {}, claimed = {}, options = {}, hidden = {},
-        phaseKeys = {}, priorArrivals = {}, companyIntroduced = {}, companyScope = companyScope, journey = journey,
+        phaseKeys = {}, priorArrivals = {}, priorPlaces = {}, companyIntroduced = {}, companyScope = companyScope, journey = journey,
         hiddenAccounts = {}, readings = {}, deferredJoins = {}, now = now, index = index }
     local visible, available, hiddenRecords, hiddenOutcomes = {}, {}, {}, {}
     for _, phase in ipairs(phases) do
@@ -1503,12 +1533,13 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             end
         end
     end
-    local arrival
+    local arrival, placeShown
     for _, phase in ipairs(phases) do
         if checkpoint then checkpoint() end
         local stories = plan.stories[phase]
         table.sort(stories, InTime)
         plan.priorArrivals[phase] = arrival
+        plan.priorPlaces[phase] = placeShown
         local key = plan.phaseKeys[phase]
         local id = key and ("account:" .. key)
         plan.hiddenAccounts[phase] = id and hidden[id]
@@ -1518,7 +1549,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             if id and (hidden[id] or ((not primary or primary.outingMilestone) and #plan.hidden[phase] == 0)) then
                 reading = ComposePassage(phase, now, index, {}, plan.claimed, arrival, plan.crossing,
                     false, false, plan.options[phase], nil, plan.companyIntroduced, plan.companyScope, journey,
-                    plan.deferredJoins[phase])
+                    plan.deferredJoins[phase], placeShown)
                 if #reading.lines > 0 then
                     local same
                     if not hidden[id] and reading.origin then
@@ -1557,13 +1588,14 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             if not reading or #active > 0 or #plan.hidden[phase] > 0 or plan.hiddenAccounts[phase] then
                 reading = ComposePassage(phase, now, index, active, plan.claimed, arrival, plan.crossing,
                     #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
-                    plan.companyIntroduced, plan.companyScope, journey, plan.deferredJoins[phase])
+                    plan.companyIntroduced, plan.companyScope, journey, plan.deferredJoins[phase], placeShown)
             end
             plan.readings[phase] = reading
             for _, guid in ipairs(reading.companyPeople or {}) do
                 if not plan.companyIntroduced[guid] then plan.companyIntroduced[guid] = phase.from end
             end
             arrival = UninterruptedArrival(phase, reading.arrival or arrival and arrival.transport and arrival)
+            placeShown = UninterruptedArrival(phase, reading.placeShown)
         else
             local last = stories[#stories]
             arrival = last and UninterruptedArrival(phase, last.arrival)
@@ -1718,6 +1750,30 @@ local function PlaceAlreadyTold(e, arrival, told, mapID, name, at)
     end
 end
 
+local function FightPlace(e, mark)
+    if not mark.mapID then return end
+    if not mark.subZone or mark.subZone == "" then
+        for _, stop in ipairs(e.stops or {}) do
+            local seg = stop.seg
+            if seg.mapID == mark.mapID and seg.subZone and seg.subZone ~= ""
+                and seg.from <= mark.t and mark.t < seg.to then return seg, seg end
+        end
+    end
+    return mark
+end
+
+local function FightPlaceAlreadyTold(e, place, at, previous, roadClaim)
+    local zone = ns.ZoneOf(place.mapID) or place.mapID
+    local zoneName = MapName(zone)
+    local landmark = place.subZone and place.subZone ~= "" and place.subZone ~= zoneName and place.subZone
+    if not landmark and roadClaim and roadClaim.arguments.map == zone then return true end
+    if not (previous and previous.t and previous.t <= at and ns.DayStart(previous.t) == ns.DayStart(at)) then return end
+    local sameZone = previous.mapID and (ns.ZoneOf(previous.mapID) or previous.mapID) == zone
+        or previous.zone and previous.zone == zoneName
+    return sameZone and (not landmark or (previous.subZone or previous.name) == landmark)
+        and UninterruptedArrival(e, previous, at)
+end
+
 -- A passage boundary inside a recorded visit does not create another stop.
 -- The opening passage can still locate an outing that began mid-visit.
 local function EarlierStop(e, record)
@@ -1814,7 +1870,7 @@ local function LevelAtStop(stories, stop)
 end
 
 ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossing, removed, hiddenAccount, options,
-    background, earlierCompany, companyScope, journey, deferredJoins)
+    background, earlierCompany, companyScope, journey, deferredJoins, priorPlace)
     local companions = companyScope and companyScope.companions
     local hasStory = false
     for _, beat in ipairs(stories) do
@@ -1971,7 +2027,10 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
                     line = nil
                 end
             end
-            Context(line, "place", at or e.to or e.from, nil, { source }, nil, claims)
+            local place = Context(line, "place", at or e.to or e.from, nil, { source }, nil, claims)
+            if place and source then
+                place.placeShown = { mapID = source.mapID, name = source.subZone or MapName(source.mapID), t = place.at }
+            end
         end
         local join = #(e.partyJoins or {}) == 1 and #(e.company or {}) == 0 and e.partyJoins[1]
         local companyAt = not reunions and join and join.t or (not hasStory and e.from or e.to)
@@ -1988,14 +2047,15 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     if not hiddenAccount then
         local landing = transportArrival or priorArrival
         for _, login in ipairs(rest.restedLogins or {}) do
-            local line, claims = RestedLogin(login, e, journey)
+            local line, claims, place = RestedLogin(login, e, journey)
             if landing and landing.transport and login.t >= landing.t and UninterruptedArrival(rest, landing, login.t)
                 and (not login.mapID or login.mapID == landing.mapID)
                 and (not login.zone or login.zone == "" or login.zone == landing.name)
                 and (not login.subZone or login.subZone == "" or login.subZone == landing.name) then
                 loginDetails[#loginDetails + 1] = { text = line, claims = claims, at = login.t }
             else
-                Context(line, "rested-login", login.t, nil, { login }, nil, claims)
+                local beat = Context(line, "rested-login", login.t, nil, { login }, nil, claims)
+                beat.placeShown = place
             end
         end
     end
@@ -2017,27 +2077,42 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local readingOwner = (e.kind == "day" or e.kind == "level" or e.kind == "week") and e.me
     local paragraphs, routineDetails, routineClaims, routineMetadata = Narrative.Compose(beats, readingOwner, sceneContext,
         e.kind == "day" and journey or nil, roadOpening)
-    local previousAt = -math.huge
+    local previousAt, previousPlace = -math.huge, priorPlace or priorArrival
     for _, paragraph in ipairs(paragraphs) do
+        local roadLine, roadClaim, road
         if roadOpening and not (paragraph.opening or paragraph.noteAnchor) then
-            local line, claim, road = roadOpening(paragraph.group[1], previousAt)
-            if line then
-                openedRoads[road] = true
-                paragraph.roadOpening = true
-                paragraph.text = line .. " " .. paragraph.text
-                paragraph.claims = paragraph.claims or {}
-                table.insert(paragraph.claims, 1, claim)
-            end
+            roadLine, roadClaim, road = roadOpening(paragraph.group[1], previousAt)
         end
         local last = paragraph.group[#paragraph.group]
+        local opening = paragraph.opening
+        if last.quietFight then
+            local place, segment = FightPlace(e, last.records[1])
+            local prefix = opening and opening.text .. " " or ""
+            if place and paragraph.text == prefix .. last.text
+                and not FightPlaceAlreadyTold(e, place, last.at, opening and opening.arrival or previousPlace, roadClaim) then
+                local words, claims = last.quietFight(place, segment)
+                for i = #(opening and opening.claims or {}), 1, -1 do table.insert(claims, 1, opening.claims[i]) end
+                paragraph.text, paragraph.claims = prefix .. words, claims
+            end
+        end
+        if roadLine then
+            openedRoads[road] = true
+            paragraph.roadOpening = true
+            paragraph.text = roadLine .. " " .. paragraph.text
+            paragraph.claims = paragraph.claims or {}
+            table.insert(paragraph.claims, 1, roadClaim)
+            local mapID = roadClaim.arguments.map
+            previousPlace = { mapID = mapID, name = MapName(mapID), t = roadClaim.at }
+        end
         previousAt = math.max(previousAt, paragraph.endAt or last.endAt or last.at)
         local beat, i = paragraph.beat, #lines + 1
         lines[i] = paragraph.text
         lineEvidence[i] = paragraph
         lineNotes[i] = paragraph.noteAnchor
-        if paragraph.opening then arrival = paragraph.opening.arrival end
+        if opening then arrival, previousPlace = opening.arrival, opening.arrival end
         for _, member in ipairs(paragraph.group) do
             if member.arrival then arrival = member.arrival end
+            previousPlace = member.placeShown or member.arrival or previousPlace
         end
         if beat.key then
             local used = seenKeys[beat.key]
@@ -2123,7 +2198,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     return { lines = lines, keys = keys, details = extra, detailKeys = extraKeys, detailClaims = extraClaims,
         detailOrigins = extraOrigins, detailTimes = extraTimes,
         lineStories = lineStories, lineGroups = lineGroups, lineEvidence = lineEvidence, lineNotes = lineNotes,
-        origin = origin, arrival = arrival, companyPeople = companyPeople }
+        origin = origin, arrival = arrival, companyPeople = companyPeople, placeShown = previousPlace }
 end
 
 function Text.OutingStory(e, now, index, plan)

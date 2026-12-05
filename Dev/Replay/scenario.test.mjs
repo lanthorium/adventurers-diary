@@ -28,9 +28,9 @@ try {
     run("quiet-fight", "generate", "--level", "19", "--zone", "Westfall",
         "--activities", "travel,world-pvp", "--seed", "42709");
     const quietFight = read("quiet-fight", "diary.txt");
-    assert.match(quietFight, /I beat Rivalthornm\./);
+    assert.match(quietFight, /I beat Rivalthornm at Sentinel Hill\./);
     assert.doesNotMatch(quietFight, /I fought briefly/);
-    assert.equal((read("quiet-fight", "details.txt").match(/I beat Rivalthornm\./g) || []).length, 1);
+    assert.equal((read("quiet-fight", "details.txt").match(/I beat Rivalthornm at Sentinel Hill\./g) || []).length, 1);
 
     run("quiet-quest", "generate", "--level", "19", "--zone", "The Barrens", "--quest", "867",
         "--activities", "questing,world-pvp,gathering", "--quest-outcome", "unreadable", "--seed", "20507");

@@ -981,13 +981,14 @@ local function Foe(guid)
 end
 Journey.Foe = Foe
 
--- `outcome` is "won" or "lost". `where` is { mapID, x, y } on the zone map,
+-- `outcome` is "won" or "lost". `where` is { mapID, x, y, subZone } on the zone map,
 -- or nil to place it by time.
 function Journey.Fight(j, outcome, guid, now, where)
     if not j then return nil end
     guid = ns.SafeGUID(guid)
     where = where or {}
     local mark = { t = now, kind = "fight", outcome = outcome, mapID = where.mapID, x = where.x, y = where.y,
+        subZone = where.mapID and ns.Plain(where.subZone) or nil,
         guid = guid and ns.Diary.IsDiary(guid) and guid or nil, foe = Foe(guid), diaryRecordID = Journey.NewID(j) }
     local marks = j.marks
     marks[#marks + 1] = mark
@@ -1289,7 +1290,10 @@ end
 function Journey.Fought(outcome, guid, row, where)
     local j = Kept()
     if not j then return nil end
-    local mark = Journey.Fight(j, outcome, guid, row.time, Spot(where))
+    local victory = outcome == "won" and where
+    local spot = Spot(where, victory)
+    if victory then spot.subZone = where.subZone end
+    local mark = Journey.Fight(j, outcome, guid, row.time, spot)
     row.fightMarkID = mark.diaryRecordID
     return mark
 end

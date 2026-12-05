@@ -313,15 +313,54 @@ Eq(first.guid, nil, "the stranger's identity stays in the interaction buffer")
 local route = J.Mine()
 local scope = ns.JourneyRecap.Gather(route, first.t, first.t + 1, ns.JourneyRecap.Context(SELF.guid, mock.now), nil, true)
 scope.kind, scope.fights = "day", { first }
-local function QuietCopy()
-    local plan = Text.PlanOuting(scope, route, { scope }, nil, mock.now, index)
-    return table.concat(Text.OutingStory(scope, mock.now, index, plan).lines, "\n")
+local function QuietCopy(phases)
+    phases = phases or { scope }
+    local plan = Text.PlanOuting(scope, route, phases, nil, mock.now, index)
+    local lines = {}
+    for _, phase in ipairs(phases) do
+        for _, line in ipairs(Text.OutingStory(phase, mock.now, index, plan).lines) do lines[#lines + 1] = line end
+    end
+    return table.concat(lines, "\n")
 end
-Check(QuietCopy():find("I beat Romulus Lupa.", 1, true), "a quiet live passage leads with its linked opponent")
+Check(QuietCopy():find("I beat Romulus Lupa", 1, true), "a quiet live passage leads with its linked opponent")
 scope.forEdition = true
 local sealable = QuietCopy()
-Check(sealable:find("I was on the winning side of a fight.", 1, true) and not sealable:find("Romulus", 1, true),
+Check(sealable:find("I was on the winning side of a fight", 1, true) and not sealable:find("Romulus", 1, true),
     "the sealed account can keep the result without extending the stranger's name retention")
+
+mock.now = mock.now + 30
+mock.mapID, mock.zone, mock.subZone = 1436, "Westfall", "Sentinel Hill"
+mock.mapNames[1436] = "Westfall"
+local located = Kill(HOSTILE)
+scope = ns.JourneyRecap.Gather(route, located.t - 20, located.t + 1,
+    ns.JourneyRecap.Context(SELF.guid, mock.now), nil, true)
+scope.kind, scope.fights = "day", { located }
+index = J.FightIndex()
+local placed = QuietCopy()
+Check(placed:find("I beat Romulus Lupa at Sentinel Hill.", 1, true),
+    "the reader learns where a quiet fight happened without needing its Details: " .. placed)
+scope.restedLogins = { { t = scope.from, mapID = 1436, zone = "Westfall", subZone = "Sentinel Hill" } }
+local alreadyPlaced = QuietCopy()
+Check(alreadyPlaced:find("I beat Romulus Lupa.", 1, true) and select(2, alreadyPlaced:gsub("Sentinel Hill", "")) == 1,
+    "the fight reuses the place established by the preceding prose: " .. alreadyPlaced)
+local ctx = ns.JourneyRecap.Context(SELF.guid, mock.now)
+local opening = ns.JourneyRecap.Gather(route, scope.from, located.t, ctx, nil, true)
+local combat = ns.JourneyRecap.Gather(route, located.t, scope.to, ctx, nil, true)
+opening.kind, opening.restedLogins, combat.kind = "day", scope.restedLogins, "day"
+local twoPassages = QuietCopy({ opening, combat })
+Check(twoPassages:find("I beat Romulus Lupa.", 1, true) and select(2, twoPassages:gsub("Sentinel Hill", "")) == 1,
+    "a preceding passage can establish the same place: " .. twoPassages)
+scope.restedLogins[1].subZone = "Moonbrook"
+Check(QuietCopy():find("I beat Romulus Lupa at Sentinel Hill.", 1, true),
+    "a different named stop does not establish the fight's landmark")
+located.subZone = nil
+scope.restedLogins, scope.stops = {}, { { seconds = 21, seg = { kind = "stop", mapID = 1436, subZone = "Sentinel Hill",
+    from = scope.from, to = scope.to, seconds = scope.to - scope.from, act = {} } } }
+Check(QuietCopy():find("I beat Romulus Lupa at Sentinel Hill.", 1, true),
+    "an older fight can use a matching stop that actually covers it")
+scope.stops[1].seg.from = located.t + 1
+Check(QuietCopy():find("I beat Romulus Lupa in Westfall.", 1, true),
+    "a subsequent stop cannot supply a landmark for the earlier fight")
 
 ns.Characters.Forget(FOE)
 ns.InitDB()

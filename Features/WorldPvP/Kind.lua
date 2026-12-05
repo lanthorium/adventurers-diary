@@ -173,8 +173,9 @@ ns.Rows.Register(DEATH, { fight = "death", plate = 1, moment = Always, reason = 
 -- Each fight is also a mark on the user's own route (JRN-10), which keeps
 -- the outcome after a stranger's row has gone.
 function WorldPvP.Kill(victim, by)
-    local row = ns.Interactions.Add(victim, KILL, { hostile = true, context = { by = ns.SafeGUID(by) } })
-    if row then ns.Journey.Fought("won", victim, row) end
+    local where = ns.Where()
+    local row = ns.Interactions.Add(victim, KILL, { hostile = true, where = where, context = { by = ns.SafeGUID(by) } })
+    if row then ns.Journey.Fought("won", victim, row, where) end
     return row
 end
 
