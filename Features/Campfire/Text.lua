@@ -43,7 +43,7 @@ end, episodes = Text.RecordEpisodes("campfires", 12, function(fire, entry)
     local titleClaim = Text.Narrative.Claim("campfire.rested", "recorded-campfire-caption", fire.t, title,
         { { record = fire, fields = { "$domain", "t" } } })
     return { text = words, title = title, titleClaims = { titleClaim },
-        automatic = entry.kind == "day", interlude = true, claims = { RestClaim(fire, words) } }
+        automatic = entry.kind == "day", interlude = true, routineActivity = true, claims = { RestClaim(fire, words) } }
 end) })
 
 local function SiteClaim(record, words, unit)

@@ -225,7 +225,8 @@ end
 Check(gathered:find("I gathered herbs at Red Rocks.", 1, true), "the gathering story uses the recorded place")
 local crafted = Copy(craftDay + 35)
 for _, recipe in ipairs(recipes) do
-    Check(crafted:find(recipe[3], 1, true), "completed work remains in main Copy for " .. recipe[4] .. " | " .. crafted)
+    local product = recipe[4] == "Tailoring" and "Bolts of Linen Cloth" or recipe[3]
+    Check(crafted:find(product, 1, true), "completed work remains in main Copy for " .. recipe[4] .. " | " .. crafted)
 end
 Check(not crafted:find(incidental[3], 1, true), "one routine recipe stays out of the main account")
 Check(crafted:find("I made Charred Wolf Meat at Red Rocks.", 1, true), "the batch is told with its place")

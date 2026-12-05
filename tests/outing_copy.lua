@@ -964,7 +964,10 @@ do
     Check(not reading:find("I mined Copper Vein.", 1, true),
         "the main account leaves individual veins to Details: " .. reading)
     Expand()
-    Check(CopyBody(day):find("Copper Vein", 1, true), "expanded Copy still gives the recorded vein")
+    local miningDetails = CopyBody(day)
+    Check(miningDetails:find("Copper Vein", 1, true), "expanded Copy still gives the recorded vein")
+    Eq(select(2, miningDetails:gsub("I came away with 10 × Copper Ore%.", "")), 5,
+        "the accumulated story shows each receipt once, on the passage that recorded it")
     if page.outingDetails then Diary.ToggleOutingDetails(page.outingDetails) end
 
     mock.now = day + 5000 + ns.Sittings.GAP + 121
@@ -992,6 +995,11 @@ do
     local later = Read(quiet)
     Check(later:find("Copper Vein", 1, true) and not later:find("50", 1, true) and not later:find("\n\n", 1, true),
         "a quiet return keeps one observation without inheriting the previous yield: " .. later)
+    Mine(quiet + 145, 8, 10)
+    Read(quiet)
+    Expand()
+    Eq(select(2, CopyBody(quiet):gsub("I came away with 10 × Copper Ore%.", "")), 2,
+        "two indistinguishable display lines retain both receipts from that minute")
 
     ns.WipeData()
     local errands = quiet + T.DAY

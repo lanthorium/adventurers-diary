@@ -266,15 +266,22 @@ local function FishingHighlight(rec, name)
     end
 end
 
+local function PluralCraftProduct(name)
+    local head, rest = name:match("^(.-)( of .+)$")
+    return head and Text.ItemWord(2, head) .. rest or Text.ItemWord(2, name)
+end
+
+local function CraftGoods(name, quantity)
+    if not ns.Locale.Is("enUS") then return name end
+    local plural = PluralCraftProduct(name)
+    return quantity > 1 and plural or (plural ~= name and Text.IndefiniteItem(name) or name)
+end
+
 local function StandaloneStory(rec, name, batch)
     if rec.kind == "craft" and (rec.first or batch) then
         if batch then
             local place = CraftPlace(rec, "at")
-            local goods = name
-            if ns.Locale.Is("enUS") then
-                local plural = Text.ItemWord(2, name)
-                goods = rec.quantity > 1 and plural or (plural ~= name and Text.IndefiniteItem(name) or name)
-            end
+            local goods = CraftGoods(name, rec.quantity)
             return place and Fmt(L["I made %1$s %2$s.##zone"], goods, place) or Fmt(JOURNAL_WORDS.made, goods)
         end
         if not ns.Locale.Is("enUS") then return Words(rec, JOURNAL_WORDS) end
@@ -401,14 +408,11 @@ local function BatchClaim(rec, words, unit)
     }, { item = rec.itemID }, unit)
 end
 
-local function PluralCraftProduct(name)
-    local head, rest = name:match("^(.-)( of .+)$")
-    return head and Text.ItemWord(2, head) .. rest or Text.ItemWord(2, name)
-end
-
 local function CraftedTogether(group)
     local products, byItem, claims, unit = {}, {}, {}, {}
+    local routine = true
     for _, beat in ipairs(group) do
+        routine = routine and beat.routineActivity
         local rec = beat.records[1]
         local product = byItem[rec.itemID]
         if not product then
@@ -427,7 +431,9 @@ local function CraftedTogether(group)
     local goods = {}
     for i, product in ipairs(products) do
         local n = product.quantity
-        if product.plural == product.name then
+        if routine then
+            goods[i] = CraftGoods(product.name, n)
+        elseif product.plural == product.name then
             goods[i] = n > 1 and Fmt(L["%1$d × %2$s"], n, product.name) or product.name
         else
             local count = spoken and (n == 1 and L["one"] or Text.WORDS[n]) or n
@@ -561,10 +567,14 @@ local function WorkEpisodes(e, j, add)
         local leadsFishing = eligible and fishing and rec.kind == "fish" and fishing[FishingPlaceKey(rec)] == rec
         local batch = rec.kind == "craft" and crafts[CraftProfession(rec)] == rec
         local repeatedBatch = batch and BatchCompletions(rec) > 1
+        local learned = title and rec.kind == "craft" and rec.first and Work.Learned(j, rec.recipeID, rec.t, rec)
+        local routineCraft = e.kind == "day" and rec.kind == "craft" and not (rec.itemGUID or learned)
+            and (rec.quality or 0) < 3
+        local shortCraft = batch or routineCraft and rec.first and (rec.quantity or 0) > 0
         local enchant = title and e.kind == "day" and rec.kind == "enchant" and rec.itemGUID
         local text, firstCatchClaim
         if not highlight and title and rec.kind == "fish" and rec.first then text, firstCatchClaim = FirstCatch(rec, title) end
-        text = text or highlight or (title and StandaloneStory(rec, title, batch)) or (enchant and Words(rec, JOURNAL_WORDS))
+        text = text or highlight or (title and StandaloneStory(rec, title, shortCraft)) or (enchant and Words(rec, JOURNAL_WORDS))
         local ordinaryFishing = leadsFishing and not text
         local fishingActivity
         if ordinaryFishing or (leadsFishing and not (highlight or firstCatchClaim or rec.returned)) then
@@ -578,7 +588,6 @@ local function WorkEpisodes(e, j, add)
             local records, priority = { rec }, highlight and (rec.fishingContest and 65 or 55)
                 or (leadsFishing or repeatedBatch) and 50 or (enchant or batch) and 36 or 25
             local claims
-            local learned = rec.kind == "craft" and rec.first and Work.Learned(j, rec.recipeID, rec.t, rec)
             if learned and not (learned.custom or learned.inserted or learned.customOf) then
                 records[#records + 1] = learned
                 local goods = Quantity(rec, title)
@@ -596,20 +605,21 @@ local function WorkEpisodes(e, j, add)
                 claims = { LearnedClaim(learned, text, nil, unit), BatchClaim(rec, text, unit) }
             end
             local thread = rec.itemGUID and ("item:" .. rec.itemGUID) or rec.recipeID and ("recipe:" .. rec.recipeID)
-            local claim = fishingClaim or firstCatchClaim or fishingActivity or (batch and BatchClaim(rec, text))
+            local claim = fishingClaim or firstCatchClaim or fishingActivity or (shortCraft and BatchClaim(rec, text))
                 or (enchant and DetailClaim(rec, text))
             local beat = { text = text, at = rec.t, title = highlight and rec.fishingContest and L["Fishing contest"]
                     or ordinaryFishing and L["Fishing"] or title,
                 thread = thread, records = records,
                 claims = claims or claim and { claim },
-                priority = priority, detailsOnly = routine,
+                priority = priority, detailsOnly = routine, routineActivity = routineCraft,
                 automatic = not routine and (leadsFishing or highlight ~= nil or rec.kind ~= "fish"
                     or rec.first == true or rec.returned == "moved" or (rec.quality or 0) >= 3) }
             if e.kind == "day" and rec.kind == "craft" and rec.first and rec.skillLine and rec.itemID
                 and (rec.quantity or 0) > 0 and not (rec.itemGUID or learned) and ns.Locale.Is("enUS") then
                 AddCraftScene(beat, e, j, rec)
             end
-            if ordinaryFishing or (batch or rec.first and (rec.kind ~= "craft" or e.kind ~= "day")) and (rec.quantity or 0) > 1 then
+            if ordinaryFishing or (shortCraft or rec.first and (rec.kind ~= "craft" or e.kind ~= "day"))
+                and (rec.quantity or 0) > 1 then
                 local words = Words(rec, JOURNAL_WORDS)
                 beat.sources, beat.sourceClaims = { words }, { { DetailClaim(rec, words) } }
             end

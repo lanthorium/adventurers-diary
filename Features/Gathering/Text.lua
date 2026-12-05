@@ -287,7 +287,23 @@ local function IncludeOtherStops(summary, lead, records)
     return details
 end
 
-local function Lines(entry)
+local function HarvestReceipt(record, amount)
+    local words = Fmt(L["%1$s, %2$s"], Format.Clock(record.gatheredAt), Result(record, true))
+    if amount then words = words .. " " .. Fmt(L["I came away with %s."], amount) end
+    local claim = Text.Narrative.Claim("gathering.harvested", "recorded-harvest-receipt", record.gatheredAt, words,
+        { { record = record, fields = { "gatheredAt", "skill", "outcome", "subject", "yield" } } })
+    return words, { claim }
+end
+
+local function OrdinaryYield(record)
+    if record.skill ~= "loot" and record.outcome == "gathered" and type(record.gatheredAt) == "number"
+        and G.RecoveryScore(record) == 0 then
+        local amount, notable, first = Harvest(record)
+        if not (notable or first) then return amount end
+    end
+end
+
+local function GatheringSummary(entry)
     local records = entry.gathering or {}
     local lead, special = entry.gatheringStory or G.Lead(records), nil
     local counts, seen = {}, {}
@@ -331,6 +347,32 @@ local function Lines(entry)
         return summary
     end
     return summary and (summary .. " " .. otherSkills) or otherSkills
+end
+
+local function Lines(entry, _, _, _, passage)
+    local summary = GatheringSummary(entry)
+    if not passage or entry.kind ~= "day" then return summary end
+    local rows, covered = {}, {}
+    for _, record in ipairs(passage.gathering or {}) do
+        local amount = OrdinaryYield(record)
+        if amount then
+            local words, claims = HarvestReceipt(record, amount)
+            rows[#rows + 1] = { key = "receipt:" .. (record.diaryRecordID or #rows + 1), text = words, claims = claims }
+            covered[record] = true
+        end
+    end
+    if #rows == 0 then return summary end
+    local keepSummary
+    for _, record in ipairs(entry.gathering or {}) do
+        if not covered[record] then keepSummary = true; break end
+    end
+    if not keepSummary then return rows end
+    if type(summary) == "table" then
+        for _, block in ipairs(summary) do rows[#rows + 1] = block end
+    elseif summary then
+        rows[#rows + 1] = { key = "summary", text = summary }
+    end
+    return rows
 end
 
 local function BeforeReturn(lead, records)
@@ -550,26 +592,18 @@ local function AccumulatedGathering(e, journey, add)
             words = Fmt(RUN[first.skill][1], place)
         end
         if not words then return end
-        local sources, receipts, receiptClaims = {}, {}, {}
+        local sources = {}
         for _, record in ipairs(run.records) do
             sources[#sources + 1] = { record = record, fields = { "t", "gatheredAt", "skill", "outcome", "mapID", "zone", "site", "yield" } }
-            local receipt = Fmt(L["%1$s, %2$s"], Format.Clock(record.gatheredAt), Result(record, true))
-            local yield = Harvest(record)
-            if yield then receipt = receipt .. " " .. Fmt(L["I came away with %s."], yield) end
-            receipts[#receipts + 1] = receipt
-            receiptClaims[#receiptClaims + 1] = { Text.Narrative.Claim("gathering.harvested",
-                "recorded-harvest-receipt", record.gatheredAt, receipt,
-                { { record = record, fields = { "gatheredAt", "skill", "outcome", "subject", "yield" } } }) }
         end
         local claim = Text.Narrative.Claim("gathering.activity", "recorded-gathering-total", last.gatheredAt, words,
             sources, { from = run.first, skill = first.skill, map = run.zone,
                 item = best and best.id, quantity = best and best.count })
-        -- Supporting receipts stay individually available. Their timestamps and
-        -- quantities support the summary at the last observation in the run.
+        -- Details offers receipts in their own passages. Their timestamps and
+        -- quantities support this summary at the last observation in the run.
         add(Text.Story({ id = "gathering-total:" .. first.diaryRecordID, title = G.Title(first),
             at = last.gatheredAt, priority = best and 72 + math.min(8, math.floor(best.count / 10)) or 56, mapID = run.zone,
-            text = words, claims = { claim }, evidence = run.records, accumulation = run.seen,
-            sources = receipts, sourceClaims = receiptClaims }))
+            text = words, claims = { claim }, evidence = run.records, accumulation = run.seen }))
     end
 
     local current = {}
@@ -690,7 +724,10 @@ local function Episode(e, lead, fights, add, run, journey)
     local notes = condensed and Danger(lead, true, true) or nil
     local id = ns.JourneyID(lead.diaryRecordID)
     local _, notable, first = Harvest(lead)
-    add(Text.Story({ backgroundGathering = condensed and not (notable or first), text = words, at = at,
+    local ordinaryGathering = condensed and not (notable or first)
+    add(Text.Story({ backgroundGathering = ordinaryGathering,
+        routineActivity = ordinaryGathering and not (encounter or lead.encounter or link),
+        text = words, at = at,
         priority = math.max(priority, 32), automatic = priority > 0 or run ~= nil, claims = claims,
         title = subject or G.Title(lead), encounter = encounter, events = events, records = records, evidence = evidence, sources = sources,
         words = encounter and not afterHarvest and function(introduced, later)

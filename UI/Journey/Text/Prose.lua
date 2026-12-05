@@ -459,6 +459,8 @@ end
 --           by a space), or nil where it has nothing to say: e the entry
 --           (its gathered lists, by the recap moment's `entry`), now and
 --           index as Text.Lines has them. The day overview passes summary=true.
+--           Detail writers can use the original passage in their fifth
+--           argument, before records are claimed by the narrative.
 --   run     optional: the name of a paragraph several kinds write
 --           together ("combat": the fights' paragraph, which more than
 --           one feature writes). The first of them with something to
@@ -475,6 +477,8 @@ end
 --            that can join it.
 --            questInterlude allows an independent deed between selected
 --            stages of the same outdoor quest attempt.
+--            routineActivity can lead a quiet passage or support a subject
+--            through join/compose. Otherwise its records feed Details.
 --            records are the facts told. evidence is optional evidence
 --            that the story uses without taking it out of another account.
 --            sharedOutcome lets alternate accounts of one outcome hide together.
@@ -619,12 +623,12 @@ end
 -- already been written. All remaining paragraphs are asked of the same
 -- selected sitting as its plates; registered kinds and shared runs keep
 -- their full account, including events that have no map position.
-function Text.Lines(e, now, index, withoutOpening, keys, origins, evidence, includeDetails)
+function Text.Lines(e, now, index, withoutOpening, keys, origins, evidence, includeDetails, passage)
     local lines, runs, opening = {}, {}, false
     for _, p in ipairs(Text.Paragraphs()) do
         local text, _, claims
         if (includeDetails or not p.onlyInDetails) and not (withoutOpening and p.key == "opening") then
-            text, _, claims = p.lines(e, now, index)
+            text, _, claims = p.lines(e, now, index, nil, passage)
         end
         if text and p.key == "opening" then opening = true end
         local at = text and p.run and runs[p.run]
@@ -874,7 +878,7 @@ local function ReadPlannedPassage(plan, phase, now, index)
     local active = episode and (not episode.fallback or #stories > 1) and stories or {}
     return ComposePassage(phase, now, index, active, plan.claimed, plan.priorArrivals[phase], plan.crossing,
         plan.hidden[phase] and #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
-        plan.companyIntroduced, plan.companyScope, plan.journey)
+        plan.companyIntroduced, plan.companyScope, plan.journey, plan.deferredJoins[phase])
 end
 
 local function RouteInDetails(paragraph, reading)
@@ -1125,11 +1129,53 @@ local function SelectQuestInterludes(visible, choose)
     end
 end
 
+local function PlaceRoutineActivity(plan, phases, routine, owner, choose)
+    if #routine == 0 then return end
+    local subjects, dates = {}, {}
+    for _, phase in ipairs(phases) do
+        for _, story in ipairs(plan.stories[phase]) do
+            if story.manuallyChosen or story.authored
+                or not (Narrative.IsRoutineActivity(story, owner) or story.incidental or story.routineLoot or story.partyJoin
+                    or story.outingMilestone or story.interlude)
+                    and (story.interestScore >= Interest.main or story.questDevelopment) then
+                local day = ns.DayStart(story.at)
+                local daySubjects = ns.ListFor(subjects, phase)
+                local subject = daySubjects[day]
+                if not subject or story.manuallyChosen or not subject.manuallyChosen
+                    and story.interestScore > subject.interestScore then daySubjects[day] = story end
+                dates[day] = true
+            end
+        end
+    end
+    -- Candidates arrive in interest order. A dated passage without a stronger
+    -- subject can be about ordinary work, with other facts admitted by its writer.
+    for _, episode in ipairs(routine) do
+        local day, phase = ns.DayStart(episode.at), episode.phase
+        local daySubjects = ns.ListFor(subjects, phase)
+        local subject = daySubjects[day]
+        if not subject and not dates[day] and CanLead(phase, episode) then
+            choose(episode, false, true)
+            if episode.chosen then daySubjects[day] = episode end
+        elseif subject then
+            local first, second = subject, episode
+            if Narrative.Earlier(second, first) then first, second = second, first end
+            if Narrative.CanJoin(first, second) then
+                choose(episode, false, true)
+            elseif not dates[day] then
+                choose(episode, false)
+            end
+        elseif dates[day] then
+            ns.ListFor(plan.deferredJoins, phase)[day] = true
+        end
+    end
+end
+
 function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkpoint)
     phases = phases or { scope }
     local candidates, selected, hidden, inferences = {}, {}, {}, {}
     local questDetails, lootDates = {}, {}
-    local compareQuestAndLoot = scope.kind == "day" and not scope.forRepair
+    local planDatedStory = scope.kind == "day" and not scope.forRepair
+    local owner = scope.me or ns.ownGUID
     if preferences then
         selected, hidden, inferences = preferences.selected or {}, preferences.hidden or {}, preferences.inferences or {}
     end
@@ -1143,7 +1189,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         episode.id = StoryID(episode)
         episode.interestScore, episode.authored = Interest.Score(episode)
         local detail = episode.detailsOnly and not (saved[episode.id] or hidden[episode.id])
-        if detail and not (compareQuestAndLoot and episode.questDevelopment) then return end
+        if detail and not (planDatedStory and episode.questDevelopment) then return end
         local quest = episode.quest
         if quest and quest.afterProgress and not episode.follow then
             episode.follow = function(previous)
@@ -1170,7 +1216,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             questDetails[#questDetails + 1] = episode
         else
             candidates[#candidates + 1] = episode
-            if compareQuestAndLoot and episode.routineLoot and Interest.Automatic(episode)
+            if planDatedStory and episode.routineLoot and Interest.Automatic(episode)
                 and not (hidden[episode.id] or saved[episode.id]) then
                 lootDates[ns.DayStart(episode.at)] = true
             end
@@ -1217,7 +1263,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     }
     local plan = { episodes = {}, stories = {}, claimed = {}, options = {}, hidden = {},
         phaseKeys = {}, priorArrivals = {}, companyIntroduced = {}, companyScope = companyScope, journey = journey,
-        hiddenAccounts = {}, readings = {}, now = now, index = index }
+        hiddenAccounts = {}, readings = {}, deferredJoins = {}, now = now, index = index }
     local visible, available, hiddenRecords, hiddenOutcomes = {}, {}, {}, {}
     for _, phase in ipairs(phases) do
         plan.options[phase], plan.hidden[phase] = {}, {}
@@ -1290,7 +1336,14 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         return a.order < b.order
     end)
     for _, episode in ipairs(manual) do Choose(episode, true) end
-    for _, episode in ipairs(visible) do Choose(episode, false) end
+    local routine = {}
+    for _, episode in ipairs(visible) do
+        if planDatedStory and Narrative.IsRoutineActivity(episode, owner) then
+            routine[#routine + 1] = episode
+        else
+            Choose(episode, false)
+        end
+    end
     local InTime = Narrative.Earlier
     table.sort(visible, InTime)
     -- Deeds introduce their actors. The separate roster receipt remains in
@@ -1318,7 +1371,10 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     for _, phase in ipairs(phases) do
         if #plan.hidden[phase] > 0 and not plan.episodes[phase] then
             for _, option in ipairs(plan.options[phase]) do
-                if Interest.Automatic(option) and option.interestScore >= Interest.main then Choose(option, false, true) end
+                if Interest.Automatic(option) and option.interestScore >= Interest.main
+                    and not (planDatedStory and Narrative.IsRoutineActivity(option, owner)) then
+                    Choose(option, false, true)
+                end
                 if plan.episodes[phase] then break end
             end
         end
@@ -1351,9 +1407,10 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         for _, episode in ipairs(visible) do
             if episode.outingMilestone then Choose(episode, false, true) end
         end
-        if compareQuestAndLoot then PreferQuestDevelopment(visible, Choose) end
+        if planDatedStory then PreferQuestDevelopment(visible, Choose) end
         SelectQuestInterludes(visible, Choose)
     end
+    PlaceRoutineActivity(plan, phases, routine, owner, Choose)
     PlaceEvents(plan, phases)
     local levelLog = scope.kind == "level" or scope.kind == "week"
     if levelLog then
@@ -1407,7 +1464,8 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             local primary = plan.episodes[phase]
             if id and (hidden[id] or ((not primary or primary.outingMilestone) and #plan.hidden[phase] == 0)) then
                 reading = ComposePassage(phase, now, index, {}, plan.claimed, arrival, plan.crossing,
-                    false, false, plan.options[phase], nil, plan.companyIntroduced, plan.companyScope, journey)
+                    false, false, plan.options[phase], nil, plan.companyIntroduced, plan.companyScope, journey,
+                    plan.deferredJoins[phase])
                 if #reading.lines > 0 then
                     local same
                     if not hidden[id] and reading.origin then
@@ -1446,7 +1504,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             if not reading or #active > 0 or #plan.hidden[phase] > 0 or plan.hiddenAccounts[phase] then
                 reading = ComposePassage(phase, now, index, active, plan.claimed, arrival, plan.crossing,
                     #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
-                    plan.companyIntroduced, plan.companyScope, journey)
+                    plan.companyIntroduced, plan.companyScope, journey, plan.deferredJoins[phase])
             end
             plan.readings[phase] = reading
             for _, guid in ipairs(reading.companyPeople or {}) do
@@ -1551,12 +1609,12 @@ local function RegularCompany(e, scope, earlier, inScene, add)
     return people
 end
 
-local function OutingCompany(e, crossing, named, tellJoins, earlier, companions)
+local function OutingCompany(e, crossing, named, tellJoins, earlier, companions, deferredJoins)
     local party, company, nearby, sources, people = {}, {}, {}, {}, {}
     named = named or {}
     if crossing and crossing.person then named[crossing.person] = true end
     for _, join in ipairs(e.partyJoins or {}) do
-        local name = tellJoins and not named[join.guid]
+        local name = tellJoins and not named[join.guid] and not (deferredJoins and deferredJoins[ns.DayStart(join.t)])
             and (not EarlierCompany(earlier, join.guid, e) or ObservedJoin(join.row)) and Who(join.guid)
         if name then
             party[#party + 1], named[join.guid] = Text.Written(name), true
@@ -1694,7 +1752,7 @@ local function Transport(e, add, told, hasStory)
 end
 
 ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossing, removed, hiddenAccount, options,
-    background, earlierCompany, companyScope, journey)
+    background, earlierCompany, companyScope, journey, deferredJoins)
     local companions = companyScope and companyScope.companions
     local hasStory = false
     for _, beat in ipairs(stories) do
@@ -1708,7 +1766,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         if origin then rest = Unclaimed(rest, { [origin] = true }) end
     end
     local detailKeys, detailOrigins, detailClaims = {}, {}, {}
-    local details = Text.Lines(rest, now, index, true, detailKeys, detailOrigins, detailClaims, true)
+    local details = Text.Lines(rest, now, index, true, detailKeys, detailOrigins, detailClaims, true, e)
     local beats, condensed, fallback = {}, {}, nil
     local travel = paragraphKinds:Get("travel")
     local function Context(line, key, at, arrival, records, people, claims, outline)
@@ -1796,7 +1854,8 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
                     companyPeople[#companyPeople + 1] = guid
                 end
             end
-            company, sources, people = OutingCompany(e, crossing, named, not (hasStory or companions), earlierCompany, companions)
+            company, sources, people = OutingCompany(e, crossing, named, not (hasStory or companions), earlierCompany,
+                companions, deferredJoins)
         elseif not (lead or visit) then
             if reunions then
                 company, sources, people = reunions, reunionSources, {}
@@ -1961,7 +2020,8 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local detailsByTime, joined = {}, {}
     for _, join in ipairs(e.partyJoins or {}) do joined[join.guid] = true end
     for _, option in ipairs(options or {}) do
-        if option.detail and not option.chosen and (not option.partyJoin or hasStory or companions or RepeatedRoster(option)) then
+        if option.detail and not option.chosen and (not option.partyJoin or hasStory or companions
+            or RepeatedRoster(option) or deferredJoins and deferredJoins[ns.DayStart(option.at)]) then
             detailsByTime[#detailsByTime + 1] = option
         end
     end

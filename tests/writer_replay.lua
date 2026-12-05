@@ -685,16 +685,18 @@ Check(Contains(newRecipe.main, "I made 3 × Linen Bandage from my new recipe."),
     "the diary leads with what was made and keeps the amount: " .. newRecipe.main)
 local craftPair = Fixtures.ActivityScene(root, T.mock, "craftPair")
 CopyMatchesReading(craftPair.main, craftPair.readings[1], "same-stop craft Copy follows the dated reading")
-Check(Contains(craftPair.main:gsub("\194\160", " "), "I made three Linen Bandages and two Heavy Linen Bandages at Red Rocks."),
-    "distinct first crafts at the same stop share one action and keep their quantities: " .. craftPair.main)
+Check(Contains(craftPair.main, "I made Linen Bandages and Heavy Linen Bandages at Red Rocks.")
+    and Contains(craftPair.expanded, "I made 3 × Linen Bandage.")
+    and Contains(craftPair.expanded, "I made 2 × Heavy Linen Bandage."),
+    "one stop connects the two crafts and their quantities stay in Details: " .. craftPair.expanded)
 local tailoring = Fixtures.ActivityScene(root, T.mock, "craftPair", "tailoring")
-Check(Contains(tailoring.main:gsub("\194\160", " "), "I made three Bolts of Linen Cloth and two Linen Bags at Red Rocks."),
-    "tailoring counts the bolts rather than their cloth: " .. tailoring.main)
+Check(Contains(tailoring.main, "I made Bolts of Linen Cloth and Linen Bags at Red Rocks."),
+    "tailoring names the bolts: " .. tailoring.main)
 local largeBatch = Fixtures.ActivityScene(root, T.mock, "craftPair", "largeBatch")
-Check(Contains(largeBatch.main:gsub("\194\160", " "), "I made 11 Linen Bandages and 2 Heavy Linen Bandages at Red Rocks."),
-    "a larger batch keeps both quantities in figures: " .. largeBatch.main)
+Eq(largeBatch.main, craftPair.main, "batch size leaves the same story in the diary")
+Check(Contains(largeBatch.expanded, "I made 11 × Linen Bandage."), "Details keeps the larger batch")
 local differentStops = Fixtures.ActivityScene(root, T.mock, "craftPair", "separate")
-Check(Contains(differentStops.main, "I made 3 × Linen Bandage at Red Rocks.")
+Check(Contains(differentStops.main, "I made Linen Bandages at Red Rocks.")
     and not Contains(differentStops.main, "Heavy Linen Bandage")
     and Contains(differentStops.expanded, "I made 2 × Heavy Linen Bandage."),
     "two visits to the same named place keep the second craft in Details: " .. differentStops.expanded)

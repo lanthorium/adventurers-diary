@@ -30,6 +30,26 @@ try {
     assert.ok(!read("mixed", "diary.txt").includes(recovery), "another outing's Details state must not open dungeon Details");
     assert.ok(read("mixed", "details.txt").includes(recovery), "expanded dungeon Copy includes the recovery time");
 
+    run("story-first", "generate", ...westfall,
+        "--activities", "questing,dungeon,loot,gathering,crafting,travel", "--prior-outings", "1",
+        "--hand-in", "--wipe", "--level-up", "--seed", "71");
+    const story = read("story-first", "diary.txt");
+    const detail = read("story-first", "outing-02-details.txt");
+    assert.match(story, /returned to Gryan Stoutmantle[^\n]+Defias trappers and smugglers/);
+    assert.match(story, /Rhahk'Zor[\s\S]+victory/);
+    assert.match(story, /reached level 19/);
+    assert.doesNotMatch(story, /I mined|Rough Sharpening Stone|I grouped with Marelaa, Marelba/,
+        "unrelated work should not follow the militia hand-in in the main diary");
+    assert.equal((detail.match(/3 × Copper Ore/g) || []).length, 2, "Details retains both recorded mining receipts exactly once");
+    assert.match(detail, /4 × Rough Sharpening Stone/);
+    assert.match(detail, /I grouped with Marelaa\./, "the arrival of the group remains available in Details");
+
+    run("quiet-work", "generate", "--level", "18", "--zone", "Westfall", "--activities", "crafting");
+    assert.match(read("quiet-work", "diary.txt"), /I made[^\n]+Rough Sharpening Stone/,
+        "ordinary work can carry its own outing");
+    assert.doesNotMatch(read("quiet-work", "diary.txt"), /\d+ × Rough Sharpening Stone/);
+    assert.match(read("quiet-work", "details.txt"), /\d+ × Rough Sharpening Stone/);
+
     run("unfinished-handin", "generate", ...westfall, "--activities", "questing", "--quest-outcome", "complete");
     const complete = json("unfinished-handin", "evidence.json");
     assert.ok(complete.retained.quests.some(row => row.state === "objectivesMet"));
@@ -63,6 +83,9 @@ try {
     assert.ok(outdoors.retained.workmanship.length && outdoors.retained.worldPvP.length);
     assert.ok(outdoors.retained.matches.some(row => row.id === 489 && row.state === "noboard" && row.winner !== undefined));
     assert.ok(outdoors.retained.creatures.some(row => row.receipts > 0) && outdoors.retained.levels.some(row => row.level === 19));
+    assert.match(read("outdoors", "diary.txt"), /My side won in Warsong Gulch\./);
+    assert.doesNotMatch(read("outdoors", "diary.txt"), /I mined|Rough Sharpening Stone/);
+    assert.match(read("outdoors", "details.txt"), /× Rough Sharpening Stone/);
 
     const customOut = mkdtempSync(fileURLToPath(new URL("../../Core/scenario-test-", import.meta.url)));
     try {

@@ -172,6 +172,10 @@ local function Protected(beat, owner)
     return beat.manuallyChosen or beat.authored or HasNote(beat, owner)
 end
 
+function Narrative.IsRoutineActivity(beat, owner)
+    return beat.routineActivity and not Protected(beat, owner)
+end
+
 function Narrative.RecordedStop(journey, first, from, last, to)
     if not (journey and first.mapID and first.subZone and first.subZone ~= ""
         and first.mapID == last.mapID and first.subZone == last.subZone) then return end
