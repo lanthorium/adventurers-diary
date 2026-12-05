@@ -311,6 +311,47 @@ local function RunLink(ref, name)
     return "|H" .. ref .. "|h|cff" .. ns.Style.HEX.accent .. Text.Written(name) .. "|r|h"
 end
 
+-- An item receipt says who received it. Equipment and the encounter that
+-- supplied an item have their own evidence.
+function Text.RunLootDetails(visit, scope)
+    local details, copies = {}, {}
+    if visit.me ~= (scope.me or ns.ownGUID) or not ns.JourneyID(visit.id) then return details end
+    for _, loot in ipairs(visit.loot or {}) do
+        local at, guid = loot.time, ns.SafeGUID(loot.guid)
+        if guid and type(at) == "number" and scope.from <= at and at < scope.to and type(loot.item) == "string" then
+            local ref, name = loot.item:match("|H(item:%d+[%d:%-]*)|h%[(.-)%]|h")
+            if name and name ~= "" then
+                local item = RunLink("sditem:" .. ref, name)
+                local sources = { { record = visit, collection = "loot", match = { guid = guid, time = at, item = loot.item },
+                    fields = { "itemID" } } }
+                local words
+                if guid == visit.me then
+                    words = Fmt(L["I received %s.##instance loot"], item)
+                else
+                    for _, member in ipairs(visit.members or {}) do
+                        if member.guid == guid and type(member.first) == "string" and member.first ~= "" then
+                            local who = Text.Written(ns.JoinName(member.first, member.surname))
+                            words = Fmt(L["%1$s received %2$s.##instance loot"], who, item)
+                            break
+                        end
+                    end
+                    words = words or Fmt(L["Someone in my group received %s.##instance loot"], item)
+                end
+                local claim = Text.Narrative.Claim("instance.loot-received", "recorded-visit-loot", at, words, sources,
+                    { visit = visit.id, item = loot.itemID, recipient = guid })
+                local itemID = tonumber(ref:match("^item:(%d+)"))
+                local key = ("%s:%s:%s"):format(at, itemID, guid)
+                copies[key] = (copies[key] or 0) + 1
+                local id = ("run-loot:%d:%s:%s:%d:%s"):format(visit.id, at, itemID, copies[key], guid)
+                details[#details + 1] = Text.Story({ id = id, title = Text.Written(name),
+                    text = words, at = at, claims = { claim }, records = { loot },
+                    priority = 25, automatic = false, detail = true })
+            end
+        end
+    end
+    return details
+end
+
 local function EnemyLink(visitID, kind, ref, name)
     return RunLink(("sdrunenemy:%d:%s:%d"):format(visitID, kind, ref), name)
 end

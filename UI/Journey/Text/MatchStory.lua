@@ -261,15 +261,22 @@ end
 function Text.MatchTurningPoint(match, through)
     if not match or type(match.startedAt) ~= "number" or (match.faction ~= 0 and match.faction ~= 1) then return end
     local board = ns.MatchStory.Build(match)
-    if not board then return end
-    local gates = match.startedAt + board.t0
-    local capture, recovery = PersonalObjectives(board, through and through - gates or math.huge)
-    if not (capture or recovery) then return end
+    local gates, capture, recovery
+    if board then
+        gates = match.startedAt + board.t0
+        capture, recovery = PersonalObjectives(board, through and through - gates or math.huge)
+    end
+    local objective = capture or recovery
+    local endedAt = match.completeAt
+        or ((match.state == "complete" or match.state == "noboard") and match.endedAt)
+    local result = match.state ~= "left" and (match.winner == 0 or match.winner == 1)
+        and type(endedAt) == "number" and endedAt >= match.startedAt and (not through or endedAt < through)
+    if not (objective or result) then return end
     local broughtHome, returned = L["I brought the enemy flag home."], L["I brought our flag back."]
     local paragraph = {}
     local objectiveFields = { "map", "flags", "faction", "startedAt", "t0", "completeAt", "endedAt", "duration" }
     local function Add(words, predicate, at, fields)
-        local claim = at and Text.Narrative.Claim(predicate, "recorded-match-sequence", at, words,
+        local claim = at and Text.Narrative.Claim(predicate, objective and "recorded-match-sequence" or "recorded-match-result", at, words,
             { { record = match, fields = fields } }, { match = match.id })
         paragraph[#paragraph + 1] = { text = words, claims = claim and { claim } }
     end
@@ -292,11 +299,17 @@ function Text.MatchTurningPoint(match, through)
         if capture then Objective(broughtHome, "battleground.captured-flag", capture) end
         if recovery then Objective(returned, "battleground.returned-flag", recovery) end
     end
-    local endedAt = match.completeAt or match.endedAt
-    if (match.winner == 0 or match.winner == 1) and (not through or endedAt and endedAt < through) then
-        local words = ns.Matches.Won(match) and L["My side won the match."] or L["My side lost the match."]
-        Add(words, "battleground.result", endedAt, { "winner", "faction", "completeAt", "endedAt" })
+    if result then
+        local won = ns.Matches.Won(match)
+        local fields = { "winner", "faction", "completeAt", "endedAt", "state" }
+        local words = won and L["My side won the match."] or L["My side lost the match."]
+        if not objective and (ns.Matches.MAPS[match.map] or match.mapName and match.mapName ~= "") then
+            local name = Text.Written(Text.MatchMap(match))
+            words = Fmt(won and L["My side won in %s."] or L["My side lost in %s."], name)
+            fields[#fields + 1], fields[#fields + 2] = "map", "mapName"
+        end
+        Add(words, "battleground.result", endedAt, fields)
     end
     local lines, claims = Text.Narrative.Write({ paragraph })
-    return lines[1], match.startedAt, claims[1]
+    return lines[1], objective and match.startedAt or endedAt, claims[1]
 end

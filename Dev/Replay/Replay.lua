@@ -113,7 +113,8 @@ local function reading(ns, scenario)
         assert(diary.OpenOutingAt(at), "cannot open outing at " .. at)
         local closeDetails
         for _, row in ipairs(page.items) do
-            if row.chapterKey == "outing-details" and page.outingDetails then
+            if row.chapterKey == "outing-details" and page.outingDetails
+                and (not row.detailScope or page.outingDetails == row.detailScope) then
                 closeDetails = row.action
                 break
             end

@@ -360,7 +360,17 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
     end
 end
 
+local function RunReceipts(visits, scope, add)
+    for _, visit in ipairs(visits or {}) do
+        for _, detail in ipairs(Text.RunLootDetails(visit, scope)) do
+            add("run-loot", detail)
+        end
+    end
+end
+
 local function SpecialistStories(scope, journey, add)
+    RunReceipts(scope.runs, scope, add)
+    RunReceipts(scope.attempts, scope, add)
     for _, visit in ipairs(scope.runs or {}) do
         local older, pull, at = ns.Instances.EarlierUnresolved(visit, scope.from, scope.to)
         local story = not older and Text.DungeonStory(visit, scope, journey)

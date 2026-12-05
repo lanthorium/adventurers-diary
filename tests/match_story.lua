@@ -236,6 +236,34 @@ do
     Matches.Remove(split.id)
 end
 
+Section("a battleground result can lead the outing without a scoreboard")
+do
+    local Text = ns.UI.JourneyText
+    local won = Matches.New({ map = 489, startedAt = 9000, faction = 0, state = "noboard" })
+    Matches.Complete(won, 0, 360, 9360)
+    local candidate
+    ns.StoryChapters.AddCandidates({ kind = "day", me = ns.ownGUID, from = 8950, to = 9400,
+        battlegrounds = { { matches = { won } } } }, nil,
+        function(kind, story) if kind == "match" then candidate = story end end)
+    Check(candidate and candidate.text == "My side won in Warsong Gulch.",
+        "the regular outing passes a confirmed result through without inventing flag play")
+    Eq(candidate.at, 9360, "the result-only account belongs at the end of the match")
+    Check(candidate.claims and #candidate.claims == 1 and candidate.claims[1].predicate == "battleground.result"
+        and candidate.claims[1].at == 9360, "the story's only claim is the recorded result")
+    Eq(Text.MatchTurningPoint(won, 9360), nil, "the dated reading excludes a result at its end boundary")
+    Matches.Remove(won.id)
+
+    local lost = Matches.New({ map = 529, startedAt = 10000, endedAt = 10300,
+        faction = 1, winner = 0, rolled = true, state = "complete" })
+    Eq(Text.MatchTurningPoint(lost), "My side lost in Arathi Basin.",
+        "a legacy match still has a named outcome after its board fades")
+    lost.winner = nil
+    Eq(Text.MatchTurningPoint(lost), nil, "an unread winner cannot become a result story")
+    lost.winner, lost.state = 0, "left"
+    Eq(Text.MatchTurningPoint(lost), nil, "an incomplete header cannot lend its end time to a result")
+    Matches.Remove(lost.id)
+end
+
 Section("the match words distinguish a local departure from a match result")
 do
     local Text = ns.UI.JourneyText

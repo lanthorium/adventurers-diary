@@ -17,6 +17,10 @@ local visit = ns.Instances.New({ me = owner, instanceID = 36, instanceType = "pa
     pulls = { { id = 171, name = "First Warden", start = start + 70, stop = start + 170, killed = true },
         { id = 172, name = "Old Shade", start = start + 350, stop = start + 440, killed = true },
         { id = 173, name = "Ash Keeper", start = start + 1200, stop = start + 1560, killed = true } },
+    loot = {
+        { guid = owner, item = "|Hitem:5187|h[Warden's Hammer]|h", itemID = 5187, time = start + 174 },
+        { guid = T.F.FRIEND.guid, item = "|Hitem:5194|h[Weathered Axe]|h", itemID = 5194, time = start + 444 },
+    },
     deathLog = { { guid = owner, time = start + 570, deathID = 1,
         killer = { source = "recap", name = "Goblin Guard", npcID = 84 } } } })
 journey.segments = { { kind = "dungeon", from = visit.startedAt, to = visit.endedAt,
@@ -101,6 +105,44 @@ for _, part in ipairs(firstEdition.parts) do
 end
 Check(sealedReturn and sealedVictory and sealedReturn.first == sealedVictory.first and sealedReturn.last == sealedVictory.last,
     "the published visit binds both claims to the same sentence")
+
+T.Section("run receipts stay in attributed, chronologically ordered Details")
+local ownLoot, companionLoot = "I received Warden's Hammer.", "Asha Vale received Weathered Axe."
+Check(not words:find(ownLoot, 1, true) and not words:find(companionLoot, 1, true),
+    "ordinary receipts stay outside the main dungeon account")
+local function ToggleRunDetails()
+    for _, row in ipairs(page.items) do
+        if row.chapterKey == "outing-details" then row.action(); return end
+    end
+    error("missing outing Details toggle")
+end
+ToggleRunDetails()
+assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+local receiptCopy = mock.popups[#mock.popups].EditBox.text
+local ownAt, companionAt = receiptCopy:find(ownLoot, 1, true), receiptCopy:find(companionLoot, 1, true)
+Check(ownAt and companionAt and ownAt < companionAt, "Copy gives both recorded recipients in order: " .. receiptCopy)
+local boundReceipts = 0
+for _, row in ipairs(page.items) do
+    for _, claim in ipairs(row.detailEvidence and row.detailEvidence.claims or {}) do
+        if claim.predicate == "instance.loot-received" then boundReceipts = boundReceipts + 1 end
+    end
+end
+Eq(boundReceipts, 1, "the owner receipt binds without archiving a companion's identity")
+local receiptScope = { me = owner, from = start, to = visit.endedAt }
+local receiptChoices = ns.UI.JourneyText.RunLootDetails(visit, receiptScope)
+local remainingVisit = T.F.Like(visit, { loot = { visit.loot[2] } })
+local remainingChoice = ns.UI.JourneyText.RunLootDetails(remainingVisit, receiptScope)[1]
+Check(remainingChoice and remainingChoice.id == receiptChoices[2].id,
+    "removing another player's receipt cannot redirect a saved story choice")
+Eq(remainingChoice.title, "Weathered Axe", "the passage editor labels the receipt by item")
+local attemptReceipt
+ns.StoryChapters.AddCandidates({ kind = "day", me = owner, from = start, to = visit.endedAt,
+    attempts = { remainingVisit } }, journey, function(kind, option)
+    if kind == "run-loot" then attemptReceipt = option end
+end)
+Check(attemptReceipt and attemptReceipt.id == remainingChoice.id,
+    "a retained receipt remains eligible even when the visit has no confirmed run outcome")
+ToggleRunDetails()
 
 local other = T.F.FRIEND.guid
 local otherJourney = ns.Journey.Begin(other, start, 26, 1436)

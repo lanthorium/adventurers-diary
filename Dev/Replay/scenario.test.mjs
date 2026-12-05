@@ -26,6 +26,9 @@ try {
     assert.ok(mixed.retained.quests.some(row => row.questID === 12 && row.state === "turnedIn"));
     assert.ok(mixed.retained.instances.some(row => row.name === "The Deadmines" && row.defeats > 0 && row.successes > 0));
     assert.ok(mixed.retained.groups.length && mixed.outings.some(row => row.main && row.expanded));
+    const recovery = "I was alive again";
+    assert.ok(!read("mixed", "diary.txt").includes(recovery), "another outing's Details state must not open dungeon Details");
+    assert.ok(read("mixed", "details.txt").includes(recovery), "expanded dungeon Copy includes the recovery time");
 
     run("unfinished-handin", "generate", ...westfall, "--activities", "questing", "--quest-outcome", "complete");
     const complete = json("unfinished-handin", "evidence.json");

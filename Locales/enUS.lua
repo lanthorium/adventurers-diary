@@ -6546,6 +6546,8 @@ ns.Locale.Add("enUS", {
     ["I brought the enemy flag home."] = "I brought the enemy flag home.",
     ["The other side captured it before I brought theirs home."] = "The other side captured it before I brought theirs home.",
     ["I brought our flag back, then carried theirs home."] = "I brought our flag back, then carried theirs home.",
+    ["My side lost in %s."] = "My side lost in %s.",
+    ["My side won in %s."] = "My side won in %s.",
     -- UI/Journey/Text/Narrative.lua
     ["I grouped with %s again."] = "I grouped with %s again.",
     ["%1$s had brought down %2$s on an earlier outing."] = "%1$s had brought down %2$s on an earlier outing.",
@@ -6720,6 +6722,9 @@ ns.Locale.Add("enUS", {
     ["After %1$s went down, %2$s killed me."] = "After %1$s went down, %2$s killed me.",
     ["After %s went down, I died just before the run ended."] = "After %s went down, I died just before the run ended.",
     ["After %s went down, I died."] = "After %s went down, I died.",
+    ["I received %s.##instance loot"] = "I received %s.",
+    ["%1$s received %2$s.##instance loot"] = "%1$s received %2$s.",
+    ["Someone in my group received %s.##instance loot"] = "Someone in my group received %s.",
     -- UI/Journey/Text/Time.lua
     ["%d h %02d"] = "%d h %02d",
     ["six"] = "six",
