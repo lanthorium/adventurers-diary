@@ -420,17 +420,19 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local olderEdition = variant == "olderLootEdition"
         local companionLoot = variant == "withLoot" or variant == "annotatedLoot" or olderEdition
         local roadBetween = variant == "roadBetween"
-        local flightDetour = variant == "flightDetour"
+        local flightLater = variant == "flightLater" or variant == "flightAside" or variant == "flightLaterDetour"
+        local locatedMilestone = variant == "locatedMilestone" or variant == "notedMilestone" or variant == "studyMilestone"
+        local flightDetour = variant == "flightDetour" or variant == "flightLaterDetour"
         local returnsToOrigin = variant == "flightReturnOrigin"
         local flightReturn = variant == "flightReturn" or returnsToOrigin
-        local flightApproach = variant == "flightApproach" or flightDetour or flightReturn
+        local flightApproach = variant == "flightApproach" or flightLater or flightDetour or flightReturn
         local legacyLore, notedLore = variant == "legacyLore", variant == "notedLore"
         local roadLore = legacyLore or variant == "roadLore"
         local roadArrival = roadLore or variant == "road"
         local lore = variant == "bookLore" or variant == "dialogueLore" or variant == "unrelatedLore" or variant == "lateLore"
             or roadLore or notedLore
         local unnamed = variant == "unnamed" or variant == "unknownPlace" or variant == "intervening"
-            or companionLoot or roadBetween or flightApproach or lore
+            or locatedMilestone or companionLoot or roadBetween or flightApproach or lore
         local correctedRecipient = variant == "manuscript" or variant == "missingRecipient"
         local manuscript = correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or object or variant == "openManuscript"
         if manuscript or recap then
@@ -450,7 +452,9 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 mapID = map, subZone = landmark, x = x, y = 0.5, r = 20,
                 levelFrom = 12, levelTo = 12, diaryRecordID = ns.NewJourneyID() }
         end
-        local first = Stop(flightApproach and 210 or roadArrival and 80 or 0, 360, "Red Rocks", 0.5)
+        local first = Stop(flightApproach and 210 or roadArrival and 80 or 0, 360,
+            flightLater and "Owl Ridge" or "Red Rocks", 0.5)
+        if flightLater then mock.subZone = first.subZone end
         local last = Stop(380, 600, "Bloodhoof Village", 0.57)
         j.segments = { first, last }
         if flightApproach then
@@ -460,12 +464,16 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 return { kind = "flight", from = start + from, to = start + to, mapID1 = origin, mapID2 = destination,
                     levelFrom = 12, levelTo = 12, diaryRecordID = ns.NewJourneyID() }
             end
-            local camp = Stop(-1000, -180, "Old Camp", 0.45)
+            local camp = Stop(-1000, flightLater and -560 or -180, "Old Camp", 0.45)
             camp.mapID = 1413
-            local flight = Flight(-180, 120, camp.mapID, flightDetour and 1437 or first.mapID)
-            local errands = Stop(120, 200, "The Landing", 0.46)
+            local flight = Flight(flightLater and -560 or -180, flightLater and -260 or 120,
+                camp.mapID, flightDetour and 1437 or first.mapID)
+            local errands = Stop(flightLater and -260 or 120, 200, "The Landing", 0.46)
             errands.mapID, errands.act = flight.mapID2, { questsOut = 2 }
             j.segments = { camp, flight, errands, first, last }
+            if flightLater then
+                for _, segment in ipairs(j.segments) do segment.x, segment.y = nil, nil end
+            end
             if flightReturn then
                 camp.mapID, camp.to, camp.seconds = returnsToOrigin and camp.mapID or first.mapID, start - 650, 350
                 local outward = Flight(-650, -440, camp.mapID, 1437)
@@ -540,6 +548,22 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             if lore and variant ~= "lateLore" then sourceID = RecordLore(330) end
             mock.now = start + 340
             local step = assert(ns.Quests.Observe(j, quest, mock.now, title, Objective(3)))
+            if variant == "flightAside" then
+                ns.Journey.Append(j, "closeCalls", { t = start + 295, pct = 4, seconds = 15,
+                    name = "Prairie Wolf", npcID = 2958 }, first)
+            end
+            if locatedMilestone then
+                ns.Journey.Level(j, 13, start + 370, first)
+                last.levelFrom, last.levelTo = 13, 13
+                if variant == "notedMilestone" then
+                    ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "level-milestone:13",
+                        at = start + 370, mapID = map }, "I kept the empty basket.")
+                elseif variant == "studyMilestone" then
+                    first.to, first.seconds = start + 350, 350
+                    local well = { mapID = map, zone = mock.zone, subZone = "Winterhoof Water Well", t = start + 358 }
+                    assert(ns.MemorablePlaces.Record(j, well, "loc.215.winterhoof-well", well.t))
+                end
+            end
             if variant == "lateLore" then sourceID = RecordLore(345) end
             if variant ~= "solo" and variant ~= "road" and not unnamed then
                 ns.ChapterEvidence.Append(j, { kind = "partyQuest", state = "held", guid = "Player-4707-00000709", nearby = true,
@@ -583,7 +607,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local main = Copy(ns, start, false)
         local expanded = variant ~= "quiet" and Copy(ns, start, true) or nil
         local settled, blocks, corrected, removedLore, clearedCopy
-        if variant == "bookLore" or roadLore then
+        if variant == "bookLore" or roadLore or flightLater or locatedMilestone then
             mock.now = mock.now + ns.Sittings.GAP + 120
             local claims = ns.PublishedBook.Claims
             if legacyLore then ns.PublishedBook.Claims = function() end end

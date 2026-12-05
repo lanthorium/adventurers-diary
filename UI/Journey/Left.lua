@@ -849,7 +849,9 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             return AvailableStudyArt(page, path), name
         end)
     end
-    local nextStudy = 1
+    local nextStudy, previousScene = 1, nil
+    local transitions = chapter and chapter.kind == "day" and not chapter.estimateSlice
+        and (ns.Locale.Is("enUS") or ns.Locale.Is("enGB"))
     local entry = chapter and page.recap.entries[page.open]
     local recorded = entry and entry.kind == "day" and entry.outings[page.piece]
     local sceneSources = recorded and (ns.Locale.Is("enUS") or ns.Locale.Is("enGB"))
@@ -915,6 +917,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
         local names = NamesOf(phase, story)
         local first = true
         local function AddPassage(item)
+            previousScene = nil
             if chapter and first and hasPassage then
                 item.topPad = PASSAGE_GAP
                 item.height = item.height + item.topPad
@@ -1092,7 +1095,15 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                         end
                     end
                 end
+                if episode then
+                    WriteStudiesThrough(episode.at)
+                    WriteNotesThrough(episode.at)
+                end
                 local fact = not detail and sceneFact and sceneFact.index == i and sceneFact
+                local scene
+                if transitions and not (detail or fact or story.lineNotes and story.lineNotes[i]) then
+                    line, scene = Text.Narrative.SceneTransition(line, paragraph, writtenBlock, group, previousScene, outing, owner)
+                end
                 -- Keep the source out of name and item matching, while carrying
                 -- its position through any links added to the surrounding prose.
                 local sourceMarker = "\003"
@@ -1136,12 +1147,9 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 if not detail and #people > 0 then
                     row.readingPeople, row.readingSources = people, ReadingSources(paragraph, writtenBlock, resolve)
                 end
-                if episode then
-                    WriteStudiesThrough(episode.at)
-                    WriteNotesThrough(episode.at)
-                end
                 put(row)
                 if not detail then
+                    previousScene = scene
                     local anchor = story.lineNotes and story.lineNotes[i]
                     if anchor and not displayed[anchor.ref] then
                         displayed[anchor.ref] = true

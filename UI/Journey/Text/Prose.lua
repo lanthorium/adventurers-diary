@@ -864,6 +864,7 @@ local function UninterruptedArrival(phase, arrival, through)
     end
     return arrival
 end
+Text.UninterruptedArrival = UninterruptedArrival
 
 local ComposePassage
 

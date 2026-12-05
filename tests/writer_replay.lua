@@ -370,6 +370,40 @@ local levelAt = interrupted.main:find("I reached level 13", 1, true)
 local receiptAt = interrupted.main:find("I turned in “Supplies for the Watch”", 1, true)
 Check(pickupAt and levelAt and receiptAt and pickupAt < levelAt and levelAt < receiptAt,
     "an intervening milestone stays between the recorded pickup and the independently named hand-in: " .. interrupted.main)
+
+T.Section("timed transitions between independently recorded outing scenes")
+local localMilestone = Fixtures.QuestWithAnEnding(root, T.mock, "locatedMilestone")
+local laterLevel = "A little later, I reached level 13 there."
+for _, view in ipairs({ localMilestone.main, localMilestone.settled }) do
+    Check(Contains(view, pickup .. "\n\n" .. laterLevel .. "\n\nI turned in “Supplies for the Watch”"),
+        "the recorded pickup, local level and hand-in stay distinct and in order: " .. view)
+end
+CopyMatchesReading(localMilestone.main, localMilestone.readings[1], "the timed milestone reads the same in the diary and Copy")
+local notedMilestone = Fixtures.QuestWithAnEnding(root, T.mock, "notedMilestone")
+Check(Contains(notedMilestone.main, "I reached level 13 at Red Rocks.") and Contains(notedMilestone.main, "I kept the empty basket.")
+    and not Contains(notedMilestone.main, laterLevel), "an authored beat keeps its own wording and place: " .. notedMilestone.main)
+local studyMilestone = Fixtures.QuestWithAnEnding(root, T.mock, "studyMilestone")
+Check(Contains(studyMilestone.main, pickup .. "\n\nI visited Winterhoof Water Well.\n\nI reached level 13 at Red Rocks."),
+    "an intervening place study leaves the milestone's location explicit: " .. studyMilestone.main)
+
+local delayedFlight = Fixtures.QuestWithAnEnding(root, T.mock, "flightLater")
+local flightPickup = "I got the last Ridge Bloom I needed at Owl Ridge and turned the quest in at Bloodhoof Village."
+local laterPickup = "Later, " .. flightPickup
+for _, view in ipairs({ delayedFlight.main, delayedFlight.settled }) do
+    Check(Contains(view, "I flew to Mulgore.\n\n" .. laterPickup),
+        "later work starts after the recorded arrival without assigning a purpose to the trip: " .. view)
+end
+CopyMatchesReading(delayedFlight.main, delayedFlight.readings[1], "the timed travel transition is shared by the diary and Copy")
+local flightAside = Fixtures.QuestWithAnEnding(root, T.mock, "flightAside")
+local flightAt = flightAside.main:find("I flew to Mulgore.", 1, true)
+local sideAt = flightAside.main:find("Prairie Wolf", 1, true)
+local delayedItemAt = flightAside.main:find(flightPickup, 1, true)
+Check(flightAt and sideAt and delayedItemAt and flightAt < sideAt and sideAt < delayedItemAt
+    and not Contains(flightAside.main, laterPickup), "the travel cue does not skip a visible close call: " .. flightAside.main)
+local differentArrival = Fixtures.QuestWithAnEnding(root, T.mock, "flightLaterDetour")
+Check(Contains(differentArrival.main, "I flew to Wetlands.\n\n"
+    .. "I collected the last Ridge Bloom I needed for “Supplies for the Watch” at Owl Ridge."),
+    "an equally long gap after a flight to another region keeps both scenes independent: " .. differentArrival.main)
 local lootNote = Fixtures.QuestWithAnEnding(root, T.mock, "annotatedLoot")
 local itemAt = lootNote.main:find(pickup, 1, true)
 local noteAt = lootNote.main:find("I marked the vein.", 1, true)

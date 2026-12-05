@@ -1215,6 +1215,43 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
     return displaced, quiet
 end
 
+-- Give the current reading a cue from its actual neighbour. The manuscript
+-- keeps the independent sentences so either can still be read on its own.
+function Narrative.SceneTransition(words, paragraph, block, group, previous, outing, owner)
+    if block and not block.claimsComplete then return words end
+    for _, beat in ipairs(group or paragraph and paragraph.group or {}) do
+        if Protected(beat, owner) or beat.researchPassage then return words end
+    end
+    local claims = block and block.claims or paragraph and paragraph.claims
+    local first = claims and claims[1]
+    if not (first and first.arguments and first.at) then return words end
+    if block then
+        if first.first ~= 1 then return words end
+    elseif not first.words or words:sub(1, #first.words) ~= first.words then
+        return words
+    end
+    local wholeSentence = block and first.last == #words or not block and first.words == words
+    local anchor = #claims == 1 and wholeSentence and first or nil
+    if not (previous and previous.at < first.at and ns.DayStart(previous.at) == ns.DayStart(first.at)) then
+        return words, anchor
+    end
+    local prior, here = previous.arguments, first.arguments
+    local elapsed = first.at - previous.at
+    local cue
+    if previous.predicate == "quest.objectives-met" and prior.item and anchor
+        and first.predicate == "character.leveled" and here.level and prior.map and prior.map == here.map
+        and prior.subzone and prior.subzone ~= "" and prior.subzone == here.subzone and elapsed <= 10 * 60 then
+        cue = ns.Fmt(L["A little later, I reached level %d there."], here.level)
+    elseif previous.predicate == "route.travelled" and prior.destination and elapsed > 5 * 60
+        and first.predicate == "quest.objectives-met" and here.item and words:sub(1, 2) == "I "
+        and here.map and Zone(prior.destination) == Zone(here.map)
+        and Text.UninterruptedArrival(outing, { mapID = prior.destination, t = previous.at, transport = true }, first.at) then
+        cue = ns.Fmt(L["Later, %s"], words)
+    end
+    if cue and #ns.JournalMemories.EncounterNotes(owner, previous.at, first.at + 1) == 0 then return cue, anchor end
+    return words, anchor
+end
+
 -- A standalone statement about a named place can survive outside its source.
 -- Take the whole statement and attribute it. A greeting, instruction or
 -- mention in passing does not explain the place.
