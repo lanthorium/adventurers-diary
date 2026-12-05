@@ -45,7 +45,8 @@ local function TooltipItem(info, data)
     local shownGUID = ItemGUID(data.guid)
     if not guid or (data.guid ~= nil and shownGUID ~= guid) then return end
 
-    local key, id = Upgrades.Key(ItemRead(C_Item.GetItemLink, location))
+    local link = ItemRead(C_Item.GetItemLink, location)
+    local key, id = Upgrades.Key(link)
     id = id or ItemRead(C_Item.GetItemID, location)
     local shownKey, shownLinkID = Upgrades.Key(ns.Plain(data.hyperlink))
     local shownID = ns.Plain(data.id)
@@ -53,7 +54,7 @@ local function TooltipItem(info, data)
         or (id and shownLinkID and id ~= shownLinkID)
         or (id and shownID ~= nil and id ~= shownID) then return end
     if shownGUID == guid or (key and key == shownKey) or (id and (id == shownID or id == shownLinkID)) then
-        return guid, key, id, bag, slot
+        return guid, key, id, bag, slot, link
     end
 end
 
@@ -277,7 +278,91 @@ local function EarlierWords(j, key)
     return wear, nil, true
 end
 
-local function Words(j, guid, key, id, bag, slot)
+local SUPPLY_WORDS = {
+    craft = { L["You made %1$s %2$s.##zone"], L["You made %1$s on %2$s."] },
+    fish = { L["You caught %1$s %2$s.##zone"], L["You caught %1$s on %2$s."] },
+    gather = { L["You gathered %1$s %2$s.##zone"], L["You gathered %1$s on %2$s."] },
+    loot = { L["You looted %1$s %2$s.##zone"], L["You looted %1$s on %2$s."] },
+}
+
+local supplyIndex
+local function SupplyIndex(j)
+    local owner = ns.ownGUID
+    if supplyIndex and supplyIndex.journey == j and supplyIndex.owner == owner
+        and supplyIndex.routeVersion == Journey.version and supplyIndex.dataVersion == ns.dataVersion then
+        return supplyIndex.items
+    end
+
+    -- Index what the character obtained, regardless of which copies still exist.
+    -- This is a read of the diary, so it remains valid after stacks are mixed.
+    local items, now = {}, ns.Now()
+    local function Offer(kind, rec, at, id, link)
+        local _, linkedID = Upgrades.Key(link)
+        if id and linkedID and id ~= linkedID then return end
+        id = id or linkedID
+        if not (ns.JourneyID(id) and type(at) == "number" and at > 0 and at <= now) then return end
+        local prior = items[id]
+        if not prior or at > prior.at
+            or (at == prior.at and kind == "visit" and prior.kind == kind and rec.id > prior.record.id) then
+            items[id] = { kind = kind, record = rec, at = at, link = link }
+        end
+    end
+
+    for _, rec in ipairs(ns.Workmanship.List(j)) do
+        if Recorded(rec) and (rec.kind == "craft" or rec.kind == "fish") then
+            Offer(rec.kind, rec, rec.endedAt or rec.t, rec.itemID, rec.link)
+        end
+    end
+    for _, rec in ipairs(ns.Gathering.List(j)) do
+        if Recorded(rec) and (rec.outcome == "gathered" or rec.skill == "loot") then
+            for _, item in ipairs(rec.yield or {}) do
+                Offer(rec.skill == "loot" and "loot" or "gather", rec, rec.gatheredAt or rec.t, item.itemID, item.link)
+            end
+        end
+    end
+    for _, rec in ipairs(Journey.List(j, "questEpisodes")) do
+        if Recorded(rec) and rec.state == "turnedIn" then
+            for _, item in ipairs(rec.itemRewards or {}) do Offer("quest", rec, rec.t, nil, item.link) end
+        end
+    end
+    for _, visit in ipairs(ns.Instances.All()) do
+        if visit.me == owner and not (visit.custom or visit.customOf or visit.inserted) then
+            for _, item in ipairs(visit.loot or {}) do
+                if item.guid == owner then Offer("visit", visit, item.time, item.itemID, item.item) end
+            end
+        end
+    end
+    supplyIndex = { journey = j, owner = owner, routeVersion = Journey.version, dataVersion = ns.dataVersion, items = items }
+    return items
+end
+
+local function SupplyWords(j, id, link)
+    if not id or ItemRead(C_Item.IsEquippableItem, id) ~= false then return end
+    local memory = SupplyIndex(j)[id]
+    if not memory then return end
+    local name = Name(Upgrades.ItemName(link)) or Name(ItemRead(C_Item.GetItemNameByID, id))
+        or Name(Upgrades.ItemName(memory.link))
+    if not name then return end
+
+    local rec, kind = memory.record, memory.kind
+    local day = Format.DayMonth(memory.at, ns.Now())
+    if kind == "quest" then
+        local title = Name(rec.title)
+        return title and Fmt(L["You received %1$s for “%2$s”."], name, title)
+            or Fmt(L["You received %1$s as a quest reward on %2$s."], name, day)
+    end
+    local place
+    if kind == "visit" then
+        place = Name(rec.name) and ns.DungeonIn(rec.instanceID, rec.name)
+        kind = "loot"
+    else
+        place = PlacePhrase(rec.mapID, Name(rec.zone) or ns.MapName(rec.mapID), rec.subZone)
+    end
+    local words = SUPPLY_WORDS[kind]
+    return place and Fmt(words[1], name, place) or Fmt(words[2], name, day)
+end
+
+local function Words(j, guid, key, id, bag, slot, link)
     local item, wear, arrived, edited = Equipment(j, guid)
     if edited then return end
 
@@ -326,7 +411,12 @@ local function Words(j, guid, key, id, bag, slot)
         line = L["You enchanted it."]
     end
     if line then return WithBoss(boss, line) end
-    if not item then return WithBoss(boss, EarlierWords(j, key)) end
+    if not item then
+        local previous, secondLine, earlier = EarlierWords(j, key)
+        if previous then return WithBoss(boss, previous, secondLine, earlier) end
+        local supply = not boss and bag and SupplyWords(j, id, link)
+        if supply then return supply, nil, true end
+    end
     return boss
 end
 
@@ -349,9 +439,9 @@ local function OnItemTooltip(tooltip, data)
 
     local j = Journey.Mine()
     if not j or j.test then return end
-    local guid, key, id, bag, slot = TooltipItem(info, data)
+    local guid, key, id, bag, slot, link = TooltipItem(info, data)
     if not guid then return end
-    local first, second, earlier = Words(j, guid, key, id, bag, slot)
+    local first, second, earlier = Words(j, guid, key, id, bag, slot, link)
     if not first then return end
     tooltip:AddLine(" ")
     tooltip:AddLine(earlier and L["Earlier diary entry"] or L["Item story"], 1, 0.82, 0.45, true)

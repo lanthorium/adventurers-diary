@@ -447,6 +447,78 @@ earlier.custom = { hidden = true }
 Eq(Words(Build("GetBagItem", { 0, 7 }, staffData)), "", "hidden exact diary history cannot resurface as a new footer")
 earlier.custom, earlier.confirmedCopy = nil, nil
 
+Section("owned supplies can recall how the character obtained that kind of item before")
+local potion = Link(68401, "Healing Potion")
+local ore = Link(68402, "Copper Ore")
+local fish = Link(68403, "Raw Brilliant Smallfish")
+local ration = Link(68404, "Scout's Ration")
+local cloth = Link(68405, "Linen Cloth")
+local supplies = { potion, ore, fish, ration, cloth }
+local function SupplyTooltip(which, getter)
+    local link = supplies[which]
+    local _, id = ns.Upgrades.Key(link)
+    local slot = 10 + which
+    bags[0][slot] = { link = link, id = id, guid = "Item-1-0-" .. id }
+    return Build(getter or "GetBagItem", { 0, slot }, { id = id, hyperlink = link }, { repeatCall = true })
+end
+itemAPI.IsEquippableItem = function(id) return id < 68401 end
+local function EarlierSupply(which, expected)
+    local result = SupplyTooltip(which)
+    Eq(result[4] and result[4].text, "Earlier diary entry", "the footer labels the item-type memory")
+    Eq(result[5] and result[5].text, expected, "the footer describes a recorded event")
+    Eq(result[5] and result[5].wrap, true, "the entry can wrap")
+    Eq(#result, 5, "one short fact follows the native lines")
+end
+
+Eq(Words(SupplyTooltip(1)), "", "supplies without diary evidence have no footer")
+local made = ns.Workmanship.Add(j, { kind = "craft", t = now - 480, link = potion, itemID = 68401, quantity = 5 },
+    { mapID = 1412, zone = "Mulgore" })
+ns.Workmanship.Add(j, { kind = "learn", t = now - 60, link = potion, itemID = 68401, recipeID = 42 })
+ns.Workmanship.Add(j, { kind = "fish", t = now - 450, link = fish, quantity = 2 },
+    { mapID = 1412, subZone = "Stonebull Lake" })
+local mined = ns.Journey.Append(j, "gathering", { t = now - 420, skill = "mining", outcome = "gathered", yield = {},
+    subZone = "The Venture Co. Mine" }, { mapID = 1412 })
+ns.Gathering.Yield(j, mined, 68402, "Copper Ore", ore, 3, 1)
+ns.Journey.Append(j, "questEpisodes", { t = now - 300, state = "turnedIn", title = "Watch the Road",
+    itemRewards = { { link = ration, quantity = 4 } } })
+ns.Instances.New({ me = me, name = "Deadmines", instanceID = 36, loot = {
+    { guid = me, item = cloth, time = now - 240 },
+} })
+EarlierSupply(1, "You made Healing Potion in Mulgore.")
+EarlierSupply(2, "You gathered Copper Ore in The Venture Co. Mine.")
+EarlierSupply(3, "You caught Raw Brilliant Smallfish in Stonebull Lake.")
+EarlierSupply(4, "You received Scout's Ration for “Watch the Road”.")
+EarlierSupply(5, "You looted Linen Cloth in Deadmines.")
+Eq(Words(SupplyTooltip(1, "GetHyperlink")), "", "a link does not show a private diary entry")
+itemAPI.IsEquippableItem = function() return true end
+Eq(Words(SupplyTooltip(1)), "", "equipment does not use supply memories")
+itemAPI.IsEquippableItem = function() return false end
+
+ns.Instances.New({ me = me, name = "Sunken Wharf", loot = { { guid = trader, item = potion, time = now - 10 } } })
+ns.Instances.New({ me = trader, name = "Sunken Wharf", loot = { { guid = me, item = potion, time = now - 9 } } })
+ns.Touch()
+EarlierSupply(1, "You made Healing Potion in Mulgore.")
+local later = ns.Workmanship.Add(j, { kind = "craft", t = now - 8, link = potion, itemID = 68401, quantity = 2 })
+EarlierSupply(1, "You made Healing Potion on " .. ns.UI.Format.DayMonth(later.t, now) .. ".")
+ns.Custom.Hide(later)
+EarlierSupply(1, "You made Healing Potion in Mulgore.")
+
+local satchel = ns.InventoryOriginsSaved()
+local key = ns.Upgrades.Key(potion)
+local supply = bags[0][11]
+satchel[supply.guid] = { key = key, count = 5, source = { kind = "vendor", time = now - 60, title = "The Quartermaster" } }
+local itemInfo = C_Container.GetContainerItemInfo
+local amount = 5
+C_Container.GetContainerItemInfo = function() return { stackCount = amount } end
+local stackResult = SupplyTooltip(1)
+Eq(stackResult[4] and stackResult[4].text, "Item story", "a confirmed receipt gets the exact-item heading")
+Eq(stackResult[5] and stackResult[5].text, "You bought it from The Quartermaster.", "the exact stack receipt wins")
+amount = 6
+EarlierSupply(1, "You made Healing Potion in Mulgore.")
+C_Container.GetContainerItemInfo = itemInfo
+ns.Custom.Hide(made)
+Eq(Words(SupplyTooltip(1)), "", "no footer remains when all matching evidence is hidden")
+
 Section("routine exact wear stays available without opening an outing story")
 local ordinaryWear = { t = now - T.DAY, found = now - 3 * T.DAY, link = staffLink, itemGUID = staff.guid,
     soloOrigin = true, quality = 2, diaryRecordID = ns.NewJourneyID() }
