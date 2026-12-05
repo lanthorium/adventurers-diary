@@ -16,6 +16,28 @@ function run(dir, ...args) {
 const westfall = ["--level", "18", "--zone", "Westfall", "--quest", "12"];
 
 try {
+    run("clean-run", "generate", "--level", "18", "--zone", "Westfall", "--quest", "102",
+        "--activities", "questing,dungeon,loot,leveling", "--seed", "109");
+    const clean = read("clean-run", "outing-02-diary.txt");
+    const cleanDetails = read("clean-run", "outing-02-details.txt");
+    assert.match(clean, /The Deadmines[^\n]*[\s\S]*Rhahk'Zor[^\n]*Sneed/);
+    assert.doesNotMatch(clean, /last boss|every boss|received/);
+    assert.equal((cleanDetails.match(/Sneed/g) || []).length, 1);
+    assert.match(cleanDetails, /I received Rhahk'Zor's Hammer\.\s+Marelda received Taskmaster Axe\./);
+
+    run("quiet-fight", "generate", "--level", "19", "--zone", "Westfall",
+        "--activities", "travel,world-pvp", "--seed", "42709");
+    const quietFight = read("quiet-fight", "diary.txt");
+    assert.match(quietFight, /I beat Rivalthornm\./);
+    assert.doesNotMatch(quietFight, /I fought briefly/);
+    assert.equal((read("quiet-fight", "details.txt").match(/I beat Rivalthornm\./g) || []).length, 1);
+
+    run("quiet-quest", "generate", "--level", "19", "--zone", "The Barrens", "--quest", "867",
+        "--activities", "questing,world-pvp,gathering", "--quest-outcome", "unreadable", "--seed", "20507");
+    const quietQuest = read("quiet-quest", "diary.txt");
+    assert.match(quietQuest, /I made progress on “Harpy Raiders”\./);
+    assert.doesNotMatch(quietQuest, /I grouped with|I fought briefly|I beat|I turned in|I handed/);
+
     run("mixed", "generate", ...westfall, "--activities", "questing,dungeon", "--seed", "71", "--wipe");
     run("repeat", "generate", ...westfall, "--activities", "questing,dungeon", "--seed", "71", "--wipe", "--input-only");
     run("varied", "generate", ...westfall, "--activities", "questing,dungeon", "--seed", "101", "--wipe", "--input-only");
@@ -68,7 +90,12 @@ try {
     // A real world gap breaks the addon's quest continuity. The same fictional
     // quest still carries across the two dates without a second acceptance.
     assert.notEqual(handIn.cycle, start[0].cycle);
-    assert.match(read("history", "outing-02-diary.txt"), /29 November[\s\S]+30 November/);
+    const firstDay = read("history", "outing-01-diary.txt");
+    const secondDay = read("history", "outing-02-diary.txt");
+    assert.match(firstDay, /^29 Nov 2026, 18:00/);
+    assert.doesNotMatch(firstDay, /Gryan Stoutmantle|30 November/);
+    assert.match(secondDay, /^30 Nov 2026, 06:00[\s\S]+Gryan Stoutmantle/);
+    assert.doesNotMatch(secondDay, /29 November/);
 
     run("revision", "replay", join(root, "repeat", "trace.sdr"));
     assert.equal(read("mixed", "diary.txt"), read("revision", "diary.txt"));

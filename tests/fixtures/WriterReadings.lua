@@ -21,6 +21,9 @@ local function Capture(mock, run, beforeReading)
                 local copy = item.action
                 item.action = function()
                     local reading = { rows = {} }
+                    local outing = entry.outings[page.piece]
+                    local dated = outing and outing.multiDate and { rows = {} }
+                    reading.dated = dated
                     local detailDate
                     for _, row in ipairs(page.items) do
                         local deathDetail = row.expandedDetail and row.encounter and row.encounter.death and not row.action
@@ -33,6 +36,14 @@ local function Capture(mock, run, beforeReading)
                                 reading.rows[#reading.rows + 1] = detailDate
                             end
                             reading.rows[#reading.rows + 1] = row.text
+                            if dated and row.readBlock ~= "chapter-date" then
+                                local at = row.publishedHeading and outing.from
+                                    or row.detailAt or row.readAt or row.copyAt or row.encounter and row.encounter.at
+                                if at and ns.JourneyDays.DateOf(page.days, at) == entry.day then
+                                    if row.expandedDetail and not dated.detailsStart then dated.detailsStart = #dated.rows + 1 end
+                                    dated.rows[#dated.rows + 1] = row.text
+                                end
+                            end
                         end
                     end
                     readings[#readings + 1] = reading

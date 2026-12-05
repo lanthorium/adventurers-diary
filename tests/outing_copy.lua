@@ -1145,3 +1145,81 @@ do
         end
     end
 end
+
+T.Section("Copy uses the selected date of a shared chapter")
+do
+    ns.WipeData()
+    local first = ns.DayStart(mock.now) + 5 * T.DAY + 9 * 3600
+    local later = first + T.DAY + 2 * 3600
+    local area = { mapID = 1413, zone = "The Barrens", subZone = "The Dry Hills", x = 0.41, y = 0.17 }
+    mock.now = later + 650
+    local story = ns.Journey.Begin(ns.ownGUID, first, 20, area.mapID)
+    story.sittings = ns.Sittings.Lines({ { from = first, to = first + 600 }, { from = later, to = later + 600 } })
+    story.segments = {
+        { kind = "stop", from = first, to = first + 600, seconds = 600, mapID = area.mapID, subZone = area.subZone },
+        { kind = "stop", from = later, to = later + 600, seconds = 600, mapID = area.mapID, subZone = area.subZone },
+    }
+    local id = 99798
+    ns.Journey.Append(story, "questEpisodes", { t = first + 50, questID = id, cycle = 1,
+        state = "progress", title = "A Letter for the Watch", objective = { index = 1, from = 0, to = 1, need = 2 } }, area)
+    ns.Journey.Append(story, "questEpisodes", { t = later + 100, questID = id, cycle = 1,
+        state = "turnedIn", title = "A Letter for the Watch", handInNpcID = 99799, handInNpcName = "Scout Ash" }, area)
+    local firstNote, laterNote = "The wind bent the dry grass.", "A quieter walk back."
+    ns.JournalMemories.SetEncounterNote(ns.ownGUID, { at = first + 60, ref = "test:dated-first", mapID = area.mapID }, firstNote)
+    ns.JournalMemories.SetEncounterNote(ns.ownGUID, { at = later + 60, ref = "test:dated-later", mapID = area.mapID }, laterNote)
+    ns.Journey.Touch()
+
+    local function CopyAt(at, expanded)
+        ns.UI.ShowJournal(nil, "journey")
+        ns.UI.RefreshJourneyPage(false)
+        Check(ns.UI.YourDiary.OpenOutingAt(at), "open one date of the same chapter")
+        local entry = page.recap.entries[page.open]
+        local chapter = entry.outings[page.piece]
+        Check(chapter.multiDate, "the story spans both dates")
+        if expanded then
+            for _, item in ipairs(ns.UI.YourDiary.EntryItems(page.recap, page.now, page.fights)) do
+                if item.chapterKey == "outing-details" and page.outingDetails ~= item.detailScope then item.action(); break end
+            end
+        end
+        local beforeCopy = #mock.popups
+        assert(ns.UI.YourDiary.OutingCopyItem(page, entry)).action()
+        Check(#mock.popups > beforeCopy, "copy the selected dated passage")
+        if #mock.popups <= beforeCopy then return "" end
+        return mock.popups[#mock.popups].EditBox.text
+    end
+    local earlier = CopyAt(first)
+    local closing = CopyAt(later)
+    Check(earlier:find(firstNote, 1, true) and not earlier:find(laterNote, 1, true)
+        and not earlier:find("Scout Ash", 1, true), "earlier Copy keeps its own note and leaves the later hand-in to the later date")
+    Check(closing:find(laterNote, 1, true) and closing:find("Scout Ash", 1, true)
+        and not closing:find(firstNote, 1, true), "later Copy keeps the later note and hand-in")
+    Eq(closing:match("^.-\n"), ns.UI.Format.ShortDate(ns.DayStart(later), true) .. ", "
+        .. ns.UI.Format.Clock(later) .. "\n", "the later header uses the later session time")
+    local earlierDetails = CopyAt(first, true)
+    local laterDetails = CopyAt(later, true)
+    Check(earlierDetails:find("\n\nDetails\n\n", 1, true) and earlierDetails:find("I made progress", 1, true)
+        and not earlierDetails:find("Scout Ash", 1, true), "earlier Details keep the earlier quest progress")
+    Check(laterDetails:find("\n\nDetails\n\n", 1, true) and not laterDetails:find("I made progress", 1, true)
+        and not laterDetails:find(firstNote, 1, true), "later Details leave earlier records and notes out")
+    if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+
+    local entry = page.recap.entries[page.open]
+    local chapter = entry.outings[page.piece]
+    local earlierDate = ns.JourneyDays.ChapterDate(page.recap.dates[ns.DayStart(first)], chapter)
+    local laterDate = ns.JourneyDays.ChapterDate(entry, chapter)
+    local firstText, laterText = "I crossed the hills before dawn.", "I found Scout Ash waiting by the road."
+    local function Part(slice, line)
+        return { from = slice.from, to = slice.to, blocks = {
+            { at = slice.from, text = line, key = "story", support = {}, people = {}, stories = {} },
+        } }
+    end
+    Check(ns.PublishedBook.Write(ns.ownGUID, ns.JourneyDays.OutingRef(chapter), {
+        title = "Two walks through The Barrens",
+        through = laterDate.to, parts = { Part(earlierDate, firstText), Part(laterDate, laterText) },
+    }), "seal a literal paragraph for each date")
+    local sealedEarlier, sealedLater = CopyAt(first), CopyAt(later)
+    Check(sealedEarlier:find(firstText, 1, true) and not sealedEarlier:find(laterText, 1, true),
+        "the first date copies its sealed paragraph verbatim")
+    Check(sealedLater:find(laterText, 1, true) and not sealedLater:find(firstText, 1, true),
+        "the later date copies its sealed paragraph verbatim")
+end

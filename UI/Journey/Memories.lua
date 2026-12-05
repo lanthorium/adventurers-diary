@@ -449,12 +449,12 @@ function YourDiary.MemoryItems(page, entry, recall)
     local function NoteDate(label, writtenAt, eventAt)
         return ns.UI.Format.DatedNote(label, writtenAt, eventAt, page.now or page.ctx.now)
     end
-    local function Add(text, key, action, note, card)
-        items[#items + 1] = { text = text, key = key, action = action, note = note, card = card }
+    local function Add(text, key, action, note, card, copyAt)
+        items[#items + 1] = { text = text, key = key, action = action, note = note, card = card, copyAt = copyAt }
     end
     local function AddAuthored(label, key, memory, edit, map, outing, id)
         local card, note = memory.card == true, memory.note
-        Add(label, key, edit, true, card)
+        Add(label, key, edit, true, card, outing or day)
         if me ~= ns.ownGUID or ns.dbReadOnly then return end
         local book, generation = ns.db, ns.wipeGeneration
         Add(card and L["Show as a note"] or L["Keep as a card"], key .. ":card", function()

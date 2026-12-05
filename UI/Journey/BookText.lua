@@ -209,10 +209,8 @@ local function Compose(chapter, ctx, fights, from, to, passages, repair)
     end
     -- Imported hand-ins currently lack durable History refs. Their richer
     -- reading is available in the live view and Copy without sealing it.
-    if scope.chronicleHistory or repair then
-        scope = Copy(scope)
-        scope.forEdition, scope.forRepair = scope.chronicleHistory ~= nil, repair
-    end
+    scope = Copy(scope)
+    scope.forEdition, scope.forRepair = true, repair
     local plan = Text.PlanOuting(scope, journey, phases, preferences, ctx.now, fights, ctx.checkpoint)
     local parts = {}
     for i, phase in ipairs(phases) do

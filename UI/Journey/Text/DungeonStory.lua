@@ -179,3 +179,43 @@ function Text.DungeonStory(visit, scope, journey)
         text = words, claims = claims,
         people = facts.people, records = facts.records, priority = 82, outcome = "success" }
 end
+
+-- Tell the victories that resolved in this passage. A visit can outlast a
+-- passage or an edition, and its roster need not account for a full clear.
+function Text.DungeonVictories(visit, phase, retry)
+    local from = visit.startedAt
+    if not (from and ns.JourneyID(visit.id) and (visit.instanceType == "party" or visit.instanceType == "raid")
+        and type(visit.name) == "string" and visit.name ~= "") then return end
+    local group, seen = {}, {}
+    for ref, pull in ipairs(visit.pulls or {}) do
+        local outcome = not pull.secret and ns.Instances.PullOutcome(pull)
+        if outcome == "failure" then return end -- the retry writer owns setbacks
+        local at = pull.confirmedAt or pull.stop
+        if outcome == "success" and pull ~= retry and ns.JourneyID(pull.id) and not seen[pull.id]
+            and type(pull.name) == "string" and pull.name ~= ""
+            and type(pull.start) == "number" and type(pull.stop) == "number"
+            and from <= pull.start and pull.start <= pull.stop
+            and type(at) == "number" and pull.stop <= at and phase.from <= at and at < phase.to then
+            group[#group + 1] = { at = at, name = pull.name, ref = ref }
+            seen[pull.id] = true
+        end
+    end
+    if #group == 0 then return end
+    table.sort(group, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end
+        return a.ref < b.ref
+    end)
+    local entered = from >= phase.from
+    local title = Text.Written(visit.name)
+    local sentences, records = {}, {}
+    if entered then
+        sentences[1] = { kind = "recordedOpening" }
+        records[1] = visit
+    end
+    sentences[#sentences + 1] = { kind = "recordedBosses", group = group, place = not entered and title or nil }
+    for _, event in ipairs(group) do records[#records + 1] = visit.pulls[event.ref] end
+    local words, claims = Text.WriteDungeonScene(visit, title, {}, { sentences })
+    return { id = ("dungeon-victories:%d:%d"):format(visit.id, group[1].ref), title = title,
+        at = entered and from or group[1].at, endAt = group[#group].at, text = words, claims = claims,
+        records = records, evidence = not entered and { visit } or nil, priority = 79, outcome = "success" }
+end
