@@ -171,12 +171,12 @@ function Quests.PreviousHandIn(owner, accepted)
         and (prior.t < accepted.t or prior.t == accepted.t and id < accepted.diaryRecordID) then return prior end
 end
 
-function Quests.CompletionObservation(j, completion)
-    if not (j and completion.state == "objectivesMet" and completion.cycle)
-        or completion.custom or completion.customOf or completion.inserted then return end
+function Quests.ObjectiveObservation(j, milestone)
+    if not (j and (milestone.state == "objectivesMet" or milestone.state == "progress") and milestone.cycle)
+        or milestone.custom or milestone.customOf or milestone.inserted then return end
     local observation
-    for _, record in ipairs(Journey.Range(j, OBSERVATIONS, completion.t, completion.t + 1)) do
-        if record.t == completion.t and record.questID == completion.questID and record.cycle == completion.cycle then
+    for _, record in ipairs(Journey.Range(j, OBSERVATIONS, milestone.t, milestone.t + 1)) do
+        if record.t == milestone.t and record.questID == milestone.questID and record.cycle == milestone.cycle then
             if observation then return end
             observation = record
         end
@@ -187,7 +187,7 @@ end
 -- The comparable reading identifies the acquisition even when no hunt is
 -- surfaced. It supplies an item and amount independently of its provenance.
 function Quests.FinalItem(j, completion)
-    local observation = Quests.CompletionObservation(j, completion)
+    local observation = completion.state == "objectivesMet" and Quests.ObjectiveObservation(j, completion)
     local changes = observation and observation.changes
     local change = changes and #changes == 1 and changes[1]
     if change and change.kind == "item" and type(change.key) == "string" and change.key ~= ""

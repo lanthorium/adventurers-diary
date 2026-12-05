@@ -4731,6 +4731,8 @@ ns.Locale.Add("enUS", {
     ["I turned in the quest %s.##zone"] = "I turned in the quest %s.",
     ["I turned in the quest."] = "I turned in the quest.",
     ["Turned in “%1$s” at %2$s"] = "Turned in “%1$s” at %2$s",
+    ["%1$s, I hunted %2$s for “%3$s”.##zone"] = "%1$s, I hunted %2$s for “%3$s”.",
+    ["I hunted %1$s for “%2$s”."] = "I hunted %1$s for “%2$s”.",
     ["I made progress on “%1$s” %2$s.##zone"] = "I made progress on “%1$s” %2$s.",
     ["I’d made progress on “%s” earlier that day."] = "I’d made progress on “%s” earlier that day.",
     ["I’d finished the work for “%s” earlier that day."] = "I’d finished the work for “%s” earlier that day.",

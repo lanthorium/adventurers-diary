@@ -120,6 +120,10 @@ try {
         && claim.words.includes("Defias Trappers and Defias Smugglers")),
         "the named hunt remains bound to the archived objective evidence");
     const firstReading = read("both-visits", "diary.txt");
+    assert.match(firstReading, /At Jangolode Mine, I hunted Defias Trappers and Defias Smugglers for “The People's Militia”\./);
+    const progressClaims = bothEvidence.outings[0].mainClaims.flatMap(block => block.claims);
+    assert.ok(progressClaims.some(claim => claim.bound && claim.predicate === "quest.progressed"
+        && claim.words.includes("At Jangolode Mine, I hunted")), "the first outing binds the named hunt to retained evidence");
     assert.match(firstReading, /We got back on our feet, and this time Rhahk'Zor fell\. I got Rhahk'Zor's Hammer before going on to face Sneed, who fell too\./);
     assert.match(firstReading, /I made it past Gilnid, Mr\. Smite, Captain Greenskin and Cookie\./);
     assert.match(firstReading, /Edwin VanCleef was the last boss to fall\.[\s\S]*After leaving The Deadmines, I reached level 19 at Moonbrook\.[\s\S]*We ran The Deadmines again\./);

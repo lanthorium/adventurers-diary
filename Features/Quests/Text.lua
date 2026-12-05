@@ -209,9 +209,10 @@ end
 
 local function HuntTarget(template, change)
     if not (type(change) == "table" and type(change.index) == "number" and change.kind == "monster"
-        and change.wasDone == false and change.done == true
+        and change.wasDone == false and type(change.done) == "boolean"
         and type(change.key) == "string" and type(change.from) == "number" and type(change.need) == "number"
-        and change.from >= 0 and change.from < change.need and change.to == change.need) then return end
+        and type(change.to) == "number" and change.from >= 0 and change.from < change.to and change.to <= change.need
+        and change.done == (change.to == change.need)) then return end
     -- Read the creature out of the same client wording used to make the
     -- saved key. The log credits the objective, even when the actor is unknown.
     local ok, label = pcall(Fmt, template, "%s", change.to, change.need)
@@ -222,13 +223,19 @@ local function HuntTarget(template, change)
     if name and name ~= "" then return Text.ItemWord(change.need, name) end
 end
 
+local function HuntSource(observation, change)
+    return { record = observation, collection = "changes", match = { index = change.index },
+        fields = { "$record.questID", "$record.cycle", "$record.from", "$record.t", "$record.mapID", "$record.subZone",
+            "kind", "key", "from", "to", "need", "done", "wasDone" } }
+end
+
 local function FinalQuestHunt(entry, journey, record)
-    if entry.kind ~= "day" or not record.title then return end
-    local final = Quests.CompletionObservation(journey, record)
+    if entry.kind ~= "day" or record.state ~= "objectivesMet" or not record.title then return end
+    local final = Quests.ObjectiveObservation(journey, record)
     local template = final and Quests.MonsterTemplate()
     if not template or final.custom or final.customOf or final.inserted or not final.changes or #final.changes == 0 then return end
     for _, change in ipairs(final.changes) do
-        if not HuntTarget(template, change) then return end
+        if not HuntTarget(template, change) or not change.done then return end
     end
 
     local place, location = ItemPlace(entry, journey, record, final)
@@ -237,7 +244,7 @@ local function FinalQuestHunt(entry, journey, record)
     local function Observe(observation, eligible)
         for _, change in ipairs(observation.changes or {}) do
             if type(change) == "table" and type(change.index) == "number" then
-                local name = eligible and HuntTarget(template, change)
+                local name = eligible and change.done and HuntTarget(template, change)
                 local occurrence = name and { name = name, record = observation, change = change }
                 latest[change.index] = occurrence
                 if occurrence then ordered[#ordered + 1] = occurrence end
@@ -261,10 +268,7 @@ local function FinalQuestHunt(entry, journey, record)
         if latest[occurrence.change.index] == occurrence then
             local name = occurrence.name
             if not seen[name] then names[#names + 1], seen[name] = name, true end
-            claim.sources[#claim.sources + 1] = { record = occurrence.record, collection = "changes",
-                match = { index = occurrence.change.index }, fields = { "$record.questID", "$record.cycle",
-                    "$record.from", "$record.t", "$record.mapID", "$record.subZone", "kind", "key",
-                    "from", "to", "need", "done", "wasDone" } }
+            claim.sources[#claim.sources + 1] = HuntSource(occurrence.record, occurrence.change)
         end
     end
     if #names == 0 or title == "" then return end
@@ -971,6 +975,67 @@ local function RecordedDevelopment(owner, record)
     end
 end
 
+-- Tell what happened within one observed stop. A counter sampled at the
+-- stop can include earlier work, so both reads must belong to that stop.
+local function ProgressHunt(entry, journey, record, title)
+    local template = Quests.MonsterTemplate()
+    if entry.kind ~= "day" or not template or record.encounter then return end
+    local names, seen, sources = {}, {}, {}
+    local last = record.t
+    local function Include(observation)
+        if not observation or observation.custom or observation.customOf or observation.inserted then return end
+        for _, change in ipairs(observation.changes or {}) do
+            local combat = type(change) == "table" and change.combat
+            local partyOnly = type(combat) == "table" and combat.own == 0 and type(combat.party) == "number" and combat.party > 0
+            local name = not partyOnly and HuntTarget(template, change)
+            if name and not seen[name] then
+                names[#names + 1], seen[name] = name, true
+                local source = HuntSource(observation, change)
+                local fields = source.fields
+                fields[#fields + 1], fields[#fields + 2] = "combat.own", "combat.party"
+                sources[#sources + 1] = source
+                last = observation.t
+            end
+        end
+    end
+
+    local stop = ns.Journey.At(journey, record.t)
+    local placed = L["%1$s, I hunted %2$s for “%3$s”.##zone"]
+    local where
+    if stop and stop.kind == "stop" and stop.mapID == record.mapID and (not record.subZone or record.subZone == stop.subZone) then
+        where = Text.Narrative.Place(stop, placed == "%1$s, I hunted %2$s for “%3$s”.")
+        local from, through = PlayRange(entry, record.t)
+        from, through = from or record.t, through or (record.t + 1)
+        through = math.min(through, stop.to + 1)
+        local notes = ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, record.t, through)
+        if notes[1] then through = notes[1].at end
+        for _, observation in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", record.t, through)) do
+            if observation.questID == record.questID and observation.cycle == record.cycle and observation.mapID == stop.mapID
+                and (not observation.subZone or observation.subZone == stop.subZone) and type(observation.from) == "number"
+                and math.max(from, stop.from) <= observation.from and observation.from < observation.t then Include(observation) end
+        end
+    end
+    if #names == 0 then
+        where = nil
+        Include(Quests.ObjectiveObservation(journey, record))
+    end
+    if #names == 0 then return end
+
+    local words = where and Text.Capital(Fmt(placed, where, Text.List(names), title))
+        or Fmt(L["I hunted %1$s for “%2$s”."], Text.List(names), title)
+    local unit = {}
+    local claim = QuestClaim(record, words, "recorded-hunt-progress", nil, unit)
+    local fields = claim.sources[1].fields
+    fields[#fields + 1] = "objective"
+    claim.at = last
+    for _, source in ipairs(sources) do claim.sources[#claim.sources + 1] = source end
+    if where then
+        claim.sources[#claim.sources + 1] = { record = stop, fields = { "kind", "from", "to", "mapID", "subZone" } }
+        return words, { claim, Text.Narrative.PlaceClaim("quest.place", "recorded-hunt-place", record, stop, stop, last, words, unit) }, last
+    end
+    return words, { claim }, last
+end
+
 local function ProgressAt(record, title)
     return function(place, segment)
         local template = L["I made progress on “%1$s” %2$s.##zone"]
@@ -1370,7 +1435,12 @@ local function Episodes(entry, journey, add)
             end
             if candidate.questDevelopment == "progress" and not (candidate.outline or candidate.people)
                 and candidate.text == Fmt(WORDS.progress, title) and candidate.claims and #candidate.claims == 1 then
-                candidate.placeReading = { record = record, write = ProgressAt(record, title) }
+                local hunt, claims, ended = ProgressHunt(entry, journey, record, title)
+                if hunt then
+                    candidate.text, candidate.claims, candidate.at = hunt, claims, ended
+                else
+                    candidate.placeReading = { record = record, write = ProgressAt(record, title) }
+                end
             end
             add(Text.Story(candidate))
             if syncedEarlier then

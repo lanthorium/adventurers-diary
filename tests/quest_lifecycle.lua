@@ -623,9 +623,9 @@ do
         }
         sittings[#sittings + 1] = { from = at, to = at + 240 }
     end
-    local function Record(at, id, label, state, place)
+    local function Record(at, id, label, state, place, objective)
         diary.Journey.Append(route, "questEpisodes", {
-            t = at, questID = id, cycle = id, title = label, state = state, subZone = place,
+            t = at, questID = id, cycle = id, title = label, state = state, subZone = place, objective = objective,
         }, { mapID = mapID, subZone = place, x = 0.5, y = 0.5 })
     end
     local quiet, busy, localHandIn, separated = first, first + 16 * T.DAY, first + 32 * T.DAY, first + 48 * T.DAY
@@ -657,8 +657,27 @@ do
     Outing(unknownHunt, "Red Rocks")
     HuntCredit(unknownHunt + 40, 92207, 1, "Unrecognisable objective", "Red Rocks")
     Record(unknownHunt + 40, 92207, "A Look at the Ridge", "objectivesMet", "Red Rocks")
+    local progress, nextStop, crossed = first + 96 * T.DAY, first + 96 * T.DAY + 300, first + 112 * T.DAY
+    local function PartialHunt(at, before, id, index, label, place, combat)
+        diary.Journey.Append(route, "questObjectiveObservations", {
+            questID = id, cycle = id, t = at, from = before,
+            changes = { { index = index, kind = "monster", key = label, from = 0, to = 1, need = 3,
+                wasDone = false, done = false, combat = combat } },
+        }, { mapID = mapID, subZone = place })
+    end
+    Outing(progress, "Red Rocks")
+    Record(progress + 30, 92208, "Keeping the Paths Clear", "progress", "Red Rocks", { index = 1, from = 0, to = 1, need = 3 })
+    PartialHunt(progress + 30, progress - 5, 92208, 1, "Plainstrider slain", "Red Rocks")
+    PartialHunt(progress + 45, progress + 30, 92208, 2, "Battleboar slain", "Red Rocks")
+    PartialHunt(progress + 60, progress + 45, 92208, 3, "Flatland Cougar slain", "Red Rocks")
+    PartialHunt(progress + 80, progress + 60, 92208, 4, "Swoop slain", "Red Rocks", { own = 0, party = 1 })
+    Outing(nextStop, "Camp Narache")
+    PartialHunt(nextStop + 30, nextStop + 15, 92208, 5, "Prairie Wolf slain", "Camp Narache")
+    Outing(crossed, "Red Rocks")
+    Record(crossed + 30, 92209, "A Trail in the Grass", "progress", "Red Rocks", { index = 1, from = 0, to = 1, need = 3 })
+    PartialHunt(crossed + 30, crossed - 5, 92209, 1, "Ridge scouts slain", "Red Rocks")
     route.sittings = diary.Sittings.Lines(sittings)
-    mock.now = unknownHunt + 245
+    mock.now = crossed + 245
     diary.Journey.Touch()
 
     local function ReadingContains(reading, words, why)
@@ -685,4 +704,13 @@ do
     Check(not huntReading:find("Flatland Cougar", 1, true), "earlier credit at another stop is not moved to the finish")
     ReadingContains(Copy(diary, unknownHunt, false), "At Red Rocks, I was ready to turn in “A Look at the Ridge”.",
         "a label the client’s kill template cannot identify leaves the recorded outcome")
+    local progressReading = Copy(diary, progress, false)
+    ReadingContains(progressReading, "At Red Rocks, I hunted Battleboars and Flatland Cougars for “Keeping the Paths Clear”.",
+        "unfinished hunting carries the observed activity at the stop")
+    Check(not progressReading:find("Plainstrider", 1, true) and not progressReading:find("Prairie Wolf", 1, true)
+        and not progressReading:find("Swoop", 1, true),
+        "the personal hunt keeps out credit crossing the arrival, at the next stop, or attributed solely to the party")
+    local unplaced = Copy(diary, crossed, false)
+    ReadingContains(unplaced, "I hunted Ridge scouts for “A Trail in the Grass”.", "exact quest progress can name the target without a place")
+    Check(not unplaced:find("At Red Rocks, I hunted", 1, true), "a reading across the arrival cannot establish where the hunt happened")
 end
