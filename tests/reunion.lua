@@ -33,12 +33,9 @@ ns.db.sessions[201] = {
 
 -- REU-4: tooltip lines.
 local lines = mock.UnitTooltip(A)
-Eq(#lines, 4, "tooltip line count")
+Eq(#lines, 2, "the older session supplies no person-specific detail for a memory")
 Check(lines[1]:find("friend") and lines[1]:find("questing buddy"), "tags line: " .. tostring(lines[1]))
 Eq(lines[2], "helped me with Nagas", "the note's first line only")
-Eq(lines[3], ns.Fmt("We spent %s together.", ns.UI.Format.Duration(600)),
-    "the older session has a duration and no companion-specific place")
-Eq(lines[4], "Met 1 time, last 3 days ago", "times met and last met")
 Eq(#mock.UnitTooltip(C), 0, "tooltip lines for somebody outside the diary")
 Eq(#mock.UnitTooltip(mock.secret(A)), 0, "tooltip lines for a secret GUID")
 Eq(#mock.UnitTooltip(nil), 0, "tooltip lines with no GUID")
@@ -76,7 +73,7 @@ do
     Whisper("CHAT_MSG_SAY", "Just passing through", "Quinn", 1920, overheard)
     Check(ns.Sessions.Current(), "live overheard chat opened a nearby session")
     local overheardLines = mock.UnitTooltip(overheard)
-    Eq(#overheardLines, 2, "nearby chat adds no memory to the existing diary heading and meeting count")
+    Eq(#overheardLines, 1, "nearby chat adds no memory to the existing diary heading")
     ns.Sessions.Close(ns.Sessions.Current(), t)
     ns.Sessions.Forget(overheard)
 
@@ -111,8 +108,8 @@ do
             { title = "A Distant Errand", t = t - 250, participants = { [guid] = "grouped" } },
         },
     })
-    Eq(mock.UnitTooltip(guid)[1], "We grouped up.",
-        "a local turn-in with proximity alone does not displace a real shared memory")
+    Eq(mock.UnitTooltip(guid)[1], "I saw them in Hillsbrad Foothills.",
+        "the recorded shared zone is usable without inferring a grouped quest hand-in")
 
     local visit = ns.Instances.New({ name = "The Stockade", instanceID = 34, startedAt = t - 1800, endedAt = t - 900,
         members = { { guid = ns.ownGUID }, { guid = dungeonCompanion } }, bossesKilled = { "Bazil Thredd" } })

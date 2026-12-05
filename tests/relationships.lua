@@ -42,7 +42,8 @@ Party(true)
 mock.fire("QUEST_TURNED_IN", 123457, 10, 0)
 local questing = Tooltip()
 Has(questing, "Questing buddy", "distinct quests over time establish a questing relationship")
-Has(questing, "I handed in 2 different quests while we were grouped.", "the evidence says whose quests they were")
+Eq(questing, "Questing buddy\nI handed in “A Bundle of Reed” while we were grouped.",
+    "an established role leaves room for one named quest instead of an aggregate")
 Check(not ns.Diary.IsDiary(guid), "a relationship does not add an entry")
 
 T.Section("dungeon history distinguishes grouping and confirmed encounters")
@@ -57,10 +58,9 @@ local roster = RosterVisit(ns.ownGUID, "party", t - 100)
 Check(not Tooltip():find("2 of my dungeon visits", 1, true), "own raids and another owner's runs do not count as dungeons")
 ns.Instances.Remove(unrelatedRaid.id)
 RosterVisit(ns.ownGUID, "party", t - 50)
-Has(Tooltip(), "We were grouped during 2 of my dungeon visits.", "two rosters accumulate without proving presence")
+Eq(Tooltip(), questing, "roster entries leave the more specific quest memory in place")
 Check(not Tooltip():find("dungeon companion", 1, true), "rosters alone do not earn the label")
 ns.Instances.Remove(roster.id)
-Check(not Tooltip():find("2 of my dungeon visits", 1, true), "removed visits stop contributing immediately")
 
 local function Dungeon(at)
     mock.now = at
@@ -79,12 +79,11 @@ end
 Dungeon(t + 3 * 60 * 60)
 Check(not Tooltip():lower():find("dungeon companion", 1, true), "one observed dungeon is a memory, not a pattern")
 Has(Tooltip(), "We were together for a boss fight in The Deadmines.", "a confirmed visit supplies a specific memory")
-Has(Tooltip(), "We were also grouped during another dungeon visit of mine.", "roster-only visits remain distinct from confirmed presence")
 local last = Dungeon(t + 4 * 60 * 60)
 local both = Tooltip()
 Has(both, "Questing buddy and dungeon companion", "the same person can have more than one role")
-Has(both, "We were together for boss fights in 2 dungeon runs.", "separate confirmed visits are counted once each")
-Has(both, "I handed in 2 different quests while we were grouped.", "dungeons do not erase questing history")
+Eq(both, "Questing buddy and dungeon companion\nWe were together for a boss fight in The Deadmines.",
+    "two roles share one remembered boss fight")
 Check(not Tooltip(remote.guid):lower():find("dungeon companion", 1, true), "a remote roster member earns no shared encounter credit")
 
 ns.Diary.Add(guid, { quiet = true, tags = { "friend" }, note = "Saved me a seat" })
@@ -92,13 +91,16 @@ local native = { AddLine = GameTooltip.AddLine }
 ns.UI.OnUnitTooltip(native, { guid = guid })
 Has(native.lines[1][1], "Questing buddy and dungeon companion", "the diary heading can carry the inferred roles")
 Eq(native.lines[1][5], true, "the native tooltip may wrap the longer heading")
+Eq(native.lines[3][5], true, "the remembered sentence can wrap in the unit tooltip")
 ns.Diary.SetRelationship(guid, "Old friend")
 local pinned = mock.UnitTooltip(guid)
 Has(pinned[1], "Old friend", "the player's relationship stays in the heading")
 Eq(pinned[2], "Saved me a seat", "the player's own note stays ahead of the generated evidence")
-Has(table.concat(pinned, "\n"), "We were together for boss fights in 2 dungeon runs.", "manual wording still has evidence below it")
+Eq(#pinned, 3, "the manual heading and note have just one memory below them")
+Eq(pinned[3], "We were together for a boss fight in The Deadmines.", "manual wording still has evidence below it")
 ns.Instances.Remove(last.id)
-Check(not Tooltip():find("boss fights in 2 dungeon runs.", 1, true), "forgetting a run updates the evidence")
+ns.Diary.SetRelationship(guid, nil)
+Check(not Tooltip():find("dungeon companion", 1, true), "forgetting a run updates the inferred relationship")
 ns.SetSetting("tooltips", false)
 Eq(#mock.UnitTooltip(guid), 0, "the tooltip setting also hides generated relationship notes")
 
@@ -110,7 +112,7 @@ for _, day in ipairs({ 1, 1, 2, 3 }) do
 end
 local regular = Tooltip(party)
 Has(regular, "Regular party companion", "repeated grouping earns a neutral label")
-Has(regular, "We grouped up on 3 different days.", "rejoining on the same day only counts once")
+Eq(regular, "Regular party companion\nWe grouped up.", "a bare group join is the only supported memory")
 
 T.Section("another outing can strengthen earlier quest evidence")
 Party(false)
@@ -124,7 +126,7 @@ Check(not Tooltip(party):find("Questing buddy", 1, true), "a batch of turn-ins d
 mock.now = t + 8 * 60 * 60
 mock.fire("QUEST_TURNED_IN", 123456, 10, 0)
 Has(Tooltip(party), "Questing buddy", "later evidence can establish a pattern without inventing a third quest")
-Has(Tooltip(party), "I handed in 2 different quests while we were grouped.", "repeatable quests count as one quest title")
+Has(Tooltip(party), "I handed in “A Letter from the Mill” while we were grouped.", "the latest recorded hand-in is remembered")
 C_QuestLog.GetTitleForQuestID = lookupTitle
 
 T.Section("an older diary can establish a relationship from its own records")
@@ -145,7 +147,7 @@ OlderOuting(123459, t - T.DAY, "grouped")
 Check(not Tooltip(legacy):find("Questing buddy", 1, true), "a grouped-only milestone establishes no nearby proof")
 OlderOuting(123460, t - 3 * T.DAY, "nearby")
 Has(Tooltip(legacy), "Questing buddy", "older group and nearby records can support the label together")
-Has(Tooltip(legacy), "I handed in 2 different quests while we were grouped.", "only the two nearby milestones count")
+Has(Tooltip(legacy), "I handed in “A Message for the Crossroads” while we were grouped.", "the older nearby milestones support a memory")
 
 T.Section("mixed histories keep distinct activities and both sides of a rivalry")
 local mixed = "Player-1-0000A409"
@@ -164,11 +166,10 @@ conflict.players[#conflict.players + 1] = ns.Matches.Pack({ guid = mixed, side =
 ns.Interactions.Add(mixed, "trade", { time = t - 500, where = { zone = "Mulgore" } })
 local crossed = Tooltip(mixed)
 Has(crossed, "Battleground teammate", "repeated same-side matches support a role")
-Has(crossed, "We were on the same side in 2 battleground matches.", "a duplicate board row does not count twice")
-Has(crossed, "We were on opposing sides in Arathi Basin.", "the opposing encounter is also remembered")
-Has(crossed, "We traded in Mulgore.", "a separate trade can share the note")
+Eq(crossed, "Battleground teammate\nWe were on opposing sides in Arathi Basin.",
+    "the latest valid match keeps its own map and side")
 ns.Matches.Remove(enemy.id)
-Check(not Tooltip(mixed):find("opposing sides", 1, true), "the opposing memory disappears with the match")
+Has(Tooltip(mixed), "We were on the same side in Warsong Gulch.", "the earlier recorded match replaces the removed one")
 
 local function Raid(at, present)
     ns.Instances.New({ instanceType = "raid", instanceID = 409, name = "Molten Core",
@@ -183,7 +184,7 @@ Check(not Tooltip(mixed):find("Raid companion", 1, true), "roster-only raids do 
 Raid(t - 900, true)
 local raiding = Tooltip(mixed)
 Has(raiding, "Raid companion and battleground teammate", "unrelated roles can be composed without a fixed pair")
-Has(raiding, "We were together for boss fights in 2 raids.", "confirmed raids are counted apart from dungeons")
+Eq(#mock.UnitTooltip(mixed), 2, "raid and battleground records supply one recent memory")
 
 T.Section("independent stories are selected across features")
 local social = "Player-1-0000A410"
@@ -193,14 +194,10 @@ ns.Interactions.Add(social, "shared_drink", { time = t - 300, where = { zone = "
 ns.Interactions.Add(social, "resurrection", { time = t - 250, context = { recovered = true, recoveredAt = t - 240 } })
 local memories = Tooltip(social)
 Has(memories, "Ash brought me back to life.", "resurrection credit follows the confirmed outcome")
-Has(memories, "I had a drink with Ash in Mulgore.", "a social memory supplements the rescue")
-Has(memories, "I shared part of the ferry crossing with Ash.", "travel evidence adds an independent memory")
 ns.Interactions.Add(social, "resurrection", { time = t - 220, context = { given = true } })
 ns.Interactions.Add(social, "resurrection", { time = t - 200, context = {} })
 local bothDirections = Tooltip(social)
-Has(bothDirections, "I cast a resurrection spell for Ash.", "help given can be recalled alongside help received")
-Has(bothDirections, "Ash brought me back to life.", "a new offer does not displace a confirmed rescue")
-Eq(#mock.UnitTooltip(social), 3, "busy histories keep a compact tooltip")
+Eq(bothDirections, "I cast a resurrection spell for Ash.", "a recorded cast does not claim a recovery on Ash's behalf")
 
 T.Section("different kinds of repeated activity combine from their own records")
 local traveller = "Player-1-0000A411"
@@ -214,9 +211,56 @@ end
 ns.Interactions.Add(traveller, "shared_travel", { time = t - 150, context = { kind = "boat", source = 1 } })
 local recurring = Tooltip(traveller)
 Has(recurring, "Travel companion, duelling partner and trading partner", "three independently supported roles can appear together")
-Has(recurring, "We shared part of 2 journeys.", "copied travel evidence only counts once")
-Has(recurring, "We duelled on 2 separate occasions.", "three duels in each series still represent two occasions")
-Has(recurring, "We traded 2 times.", "trades across different days establish a pattern")
+Eq(#mock.UnitTooltip(traveller), 2, "three roles still have just one remembered moment")
+
+T.Section("the person's Details retain the exact totals below the relationship summary")
+for i, id in ipairs({ 123456, 123457, 123456 }) do
+    ns.Interactions.Add(traveller, "group_quest", { time = t - i * T.DAY,
+        context = { questID = id, title = "A Letter from the Mill" } })
+end
+ns.Diary.Add(traveller, { quiet = true })
+ns.UI.ShowJournal(traveller, "people")
+local journal = ns.UI.Journal
+local list = journal.journal.profile.timeline
+local function StatsToggle()
+    for i, line in ipairs(list.data) do
+        if line.actionKey == "relationship-details" then return line, i end
+    end
+end
+local function DetailWords()
+    local lines = {}
+    for _, line in ipairs(list.data) do lines[#lines + 1] = line.text or "" end
+    return table.concat(lines, "\n")
+end
+local details, index = StatsToggle()
+Check(details and details.text == "Show details", "the person's exact totals can be opened")
+Check(not DetailWords():find("We traded 2 times.", 1, true), "the totals are folded initially")
+list:Reveal(index)
+local row = list:RowOf(index)
+row:GetScript("OnMouseUp")(row, "LeftButton")
+local exact = DetailWords()
+Has(exact, "I handed in 2 different quests while we were grouped.", "Details count distinct quests despite a repeat hand-in")
+Has(exact, "We shared part of 2 journeys.", "copied travel evidence only counts once in Details")
+Has(exact, "We duelled on 2 separate occasions.", "each recorded series counts as one occasion")
+Has(exact, "We traded 2 times.", "the exact trade count is in Details")
+for i, line in ipairs(list.data) do
+    if line.text == "We traded 2 times." then
+        list:Reveal(i)
+        Eq(list:RowOf(i).text:GetText(), line.text, "the expanded trade count is drawn on the person page")
+        break
+    end
+end
+mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+local focus = ns.UI.Pad.Scope("people").focus
+local target
+for _, item in ipairs(focus.groups.page.items) do
+    if item.line and item.line.actionKey == "relationship-details" then target = item end
+end
+Check(target and focus:Focus(target.key, "page"), "Details can be focused by the controller")
+focus:Current().press()
+Eq(StatsToggle().text, "Show details", "the controller folds the Details")
+Eq(focus:Current().key, target.key, "focus stays on the toggle after folding")
 
 T.Section("route evidence supplies attributed shared quests")
 local peer = "Player-1-0000A412"
@@ -244,9 +288,8 @@ ns.Interactions.Add(milestone, "gift_worn", { time = at + 20, context = { link =
 ns.Interactions.Add(milestone, "watched_death", { time = at + 30,
     context = { evidence = 1, method = "target_streak", action = "witness" } })
 local mixedMilestones = Tooltip(milestone)
-Has(mixedMilestones, "Birch and I reached level 33 together in Mulgore.", "the established story writer can pair both levelling events")
-Has(mixedMilestones, "I wore Woven Sash from our trade.", "a gift can be recalled after wearing it")
-Has(mixedMilestones, "I saw them nearby around the time I fell.", "a verified witness remains a witness")
+Eq(#mock.UnitTooltip(milestone), 1, "distinct forms of evidence give one moment")
+Check(mixedMilestones ~= "", "one of the evidenced milestones is shown")
 ns.Interactions.Add(peer, "watched_death", { time = at + 30, context = {} })
 Check(not Tooltip(peer):find("I fell", 1, true), "an unverified witness does not supply a memory")
 
@@ -258,6 +301,5 @@ ns.Interactions.Add(correspondent, "whisper_in", { time = t - 999, excerpt = "A 
 Check(not Tooltip(correspondent):find("whispered", 1, true), "a one-way greeting stays a fallback")
 ns.Interactions.Add(correspondent, "whisper_out", { time = t - 990 })
 local correspondence = Tooltip(correspondent)
-Has(correspondence, "We exchanged whispers.", "both directions of direct contact are remembered alongside a trade")
-Has(correspondence, "We traded in Mulgore.", "the trade can still be recalled")
+Eq(correspondence, "We traded in Mulgore.", "individual whispers stay a fallback behind a concrete trade")
 Check(not correspondence:find("private", 1, true), "message contents stay out of the tooltip")

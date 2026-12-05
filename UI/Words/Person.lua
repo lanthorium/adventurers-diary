@@ -95,6 +95,82 @@ function PersonText.Tally(s)
     return Capital(Fmt(L["Met %s"], Format.Times(n))), math.min(n, PersonText.GATES * 5), together
 end
 
+local INSTANCES = {
+    { key = "dungeons", role = L["dungeon companion##relationship"],
+        shared = L["We were together for a boss fight in %d dungeon run.|We were together for boss fights in %d dungeon runs.##plural"],
+        roster = L["We were grouped during %d dungeon visit of mine.|We were grouped during %d of my dungeon visits.##plural"],
+        other = L["We were also grouped during another dungeon visit of mine.|We were also grouped during %d other dungeon visits of mine.##plural"] },
+    { key = "raids", role = L["raid companion##relationship"],
+        shared = L["We were together for a boss fight in %d raid.|We were together for boss fights in %d raids.##plural"],
+        roster = L["We were grouped during %d raid I joined.|We were grouped during %d of my raids.##plural"],
+        other = L["We were also grouped during another raid I joined.|We were also grouped during %d other raids I joined.##plural"] },
+}
+
+local ACTIVITIES = {
+    { key = "travel", role = L["travel companion##relationship"],
+        count = L["We shared part of %d journey.|We shared part of %d journeys.##plural"] },
+    { key = "duel", role = L["duelling partner##relationship"],
+        count = L["We duelled on %d occasion.|We duelled on %d separate occasions.##plural"] },
+    { key = "trade", role = L["trading partner##relationship"], spread = true,
+        count = L["We traded %d time.|We traded %d times.##plural"] },
+}
+
+function PersonText.Relationship(profile)
+    local roles = {}
+    local function Add(role)
+        if #roles < 3 then roles[#roles + 1] = role end
+    end
+    if profile.questing then Add(L["questing buddy##relationship"]) end
+    for _, words in ipairs(INSTANCES) do
+        if profile[words.key].shared >= 2 then Add(words.role) end
+    end
+    local teammate = profile.matches and profile.matches.with
+    if teammate and teammate.count >= 2 then Add(L["battleground teammate##relationship"]) end
+    for _, words in ipairs(ACTIVITIES) do
+        local history = profile.activities[words.key]
+        if history and history.count >= 2 and (not words.spread or ns.CountKeys(history.days) >= 2) then
+            Add(words.role)
+        end
+    end
+    if #roles == 0 and profile.partyDays >= 3 then Add(L["regular party companion##relationship"]) end
+    local role = Format.List(roles)
+    return role and Capital(role)
+end
+
+function PersonText.RelationshipDetails(s)
+    local profile = ns.Relationships.For(s.guid, ns.ownGUID)
+    local lines = {}
+    local function Add(count, words)
+        if count > 0 then lines[#lines + 1] = ns.Plural(count, words) end
+    end
+    Add(profile.questCount, L["I handed in %d quest while we were grouped.|I handed in %d different quests while we were grouped.##plural"])
+    for _, words in ipairs(INSTANCES) do
+        local history = profile[words.key]
+        Add(history.shared, words.shared)
+        local other = history.count - history.shared
+        if other > 0 then
+            Add(other, history.shared > 0 and words.other or words.roster)
+        end
+    end
+    local matches = profile.matches
+    if matches and matches.with then
+        Add(matches.with.count, L["We were on the same side in %d battleground match.|We were on the same side in %d battleground matches.##plural"])
+    end
+    if matches and matches.against then
+        Add(matches.against.count, L["We were on opposing sides in %d battleground match.|We were on opposing sides in %d battleground matches.##plural"])
+    end
+    for _, words in ipairs(ACTIVITIES) do
+        local history = profile.activities[words.key]
+        if history then Add(history.count, words.count) end
+    end
+    Add(profile.partyDays, L["We grouped up on %d day.|We grouped up on %d different days.##plural"])
+    if s.timesMet > 0 then
+        lines[#lines + 1] = ns.Plural(s.timesMet, L["Met %1$d time, last %2$s|Met %1$d times, last %2$s##plural"],
+            s.timesMet, Format.Ago(s.lastMet))
+    end
+    return lines
+end
+
 function PersonText.PartyActivity(guid, owner)
     local total = ns.Relationships.PartyActivity(guid, owner)
     local lines = {}

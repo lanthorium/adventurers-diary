@@ -170,10 +170,9 @@ function StoryText.Recollections(item, guid, offer)
         local kind = fact.relationship or fact.kind
         local writer = fact.kind == "trade" and Exchange or fact.words or WRITERS[fact.kind]
         local weight = fact.recollectionWeight or (ns.StoryInterest.Automatic(fact) and 4
-            or (kind == "camp" or fact.kind == "combat-aid") and 3)
+            or (kind == "camp" or fact.kind == "combat-aid" or fact.kind == "trade") and 3)
         if weight and writer and kind ~= "aid-return" and (kind ~= "rare" or fact.source.confirmation ~= false) then
-            local family = kind == "pvp" and (kind .. ":" .. fact.outcome) or kind
-            offer(function() return writer(fact, name, owner) end, weight, fact.at, family, fact.interestScore)
+            offer(function() return writer(fact, name, owner) end, weight, fact.at, fact.interestScore)
         end
     end
 end

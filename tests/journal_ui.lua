@@ -396,7 +396,6 @@ Check(lines[1].height and lines[1].height > 100, "the top block is not one tall 
 for _, line in ipairs(lines) do
     Check(line.prose == nil and line.rule == nil, "a summary line is still in the list")
 end
-local PAGE = 1
 Eq(P.timeline.recorded.points[1].args[1], P, "the list is not on the page")
 Eq(P.timeline.recorded.points[1].args[4], -ns.UI.PersonHeader.SHEET.listTop, "the list does not start behind the sheet")
 local profileAt = P.recorded.points[1].args
@@ -414,7 +413,9 @@ for i = 1, #lines do
     if lines[i].item and lines[i].item.kind == "session" and not session then session = i end
 end
 Check(headers >= 1, "no day headings")
-Eq(lines[PAGE + 1].header ~= nil, true, "the timeline starts with a day heading")
+Eq(lines[2].text, "Show details", "relationship totals are tucked below the profile summary")
+local firstDay = lines[3]
+Check(firstDay.header, "the dated timeline starts with a day heading below Details")
 Check(added, "no 'Added to the diary' line")
 Check(lines[session + 1].font == ns.Style.FONT.small, "no details line under the session")
 local tradeStory, tradeLedger
@@ -424,7 +425,7 @@ for _, line in ipairs(lines) do
     end
 end
 Check(tradeLedger and not tradeStory, "a routine exchange stays readable in the profile ledger")
-Eq(lines[PAGE + 1].day, 1, "the first day heading is not counted, for its paraph")
+Eq(firstDay.day, 1, "the first day heading is not counted, for its paraph")
 
 local sessionRow
 for i = 1, #P.timeline.rows do

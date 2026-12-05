@@ -94,6 +94,25 @@ local function AddRecall(lines, guid)
     end
 end
 
+local function AddRelationshipDetails(lines, p, s)
+    local details = ns.UI.PersonText.RelationshipDetails(s)
+    if #details == 0 then return end
+    local guid = s.guid
+    local open = p.relationshipDetails == guid
+    local item = { key = "relationship:" .. guid }
+    lines[#lines + 1] = { item = item, actionKey = "relationship-details",
+        text = open and L["Hide details"] or L["Show details"], font = FONT.small, uncut = true,
+        action = function()
+            p.relationshipDetails = not open and guid or nil
+            ns.UI.RefreshTimeline()
+        end }
+    if open then
+        for _, text in ipairs(details) do
+            lines[#lines + 1] = { text = text, depth = 1, font = FONT.small, uncut = true }
+        end
+    end
+end
+
 -- The list: the page's own line (the plate, the facts, your note), then
 -- the timeline, each sized to fit. `keep` holds where it scrolled to (an
 -- episode opened or folded).
@@ -103,6 +122,7 @@ local function FillTimeline(p, s, keep)
     local position = list.pos
     local oldEnd = p.timelineIntroHeight or 0
     local lines = { { clippings = p.clippings, height = p.clippings:Fill(s) } }
+    AddRelationshipDetails(lines, p, s)
     AddRecall(lines, s.guid)
     local history = ns.GearHistory.ForPerson(s.guid)
     if history and not p.gear then p.gear = J.NewGearClipping(p.timeline, J.RefreshTimelineList) end
