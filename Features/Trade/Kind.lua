@@ -110,11 +110,8 @@ ns.Rows.Register("trade", { proximity = true, plate = 7, opens = true, meeting =
 -- changes. No receipt or partner is copied to the route's saved data.
 local snapshots = setmetatable({}, { __mode = "k" })
 
--- A single outgoing item can be the deed on a quiet day even when it is
--- ordinary quality. A reciprocal or multi-line exchange uses the usual rules.
-local function StandaloneItem(context)
-    local items = context.given
-    if items and #items == 1 and items[1].count == 1 and not next(context.received or {})
+local function SingleItemTransfer(context, items, other)
+    if items and #items == 1 and items[1].count == 1 and not next(other or {})
         and (context.moneyGiven or 0) == 0 and (context.moneyReceived or 0) == 0 then
         return ItemName(items[1]) ~= nil
     end
@@ -129,9 +126,13 @@ local function ConfirmedTrades(ctx)
             local c = row.context
             if row.me == ctx.me and row.type == "trade" and c and type(c.tradeId) == "number" then
                 local quality = ns.Timeline.TradeQuality(row)
-                local standalone = quality < 3 and StandaloneItem(c) == true
+                local outgoing = SingleItemTransfer(c, c.given, c.received)
+                -- A single outgoing item can lead a quiet day even at ordinary quality.
+                local standalone = quality < 3 and outgoing == true
                 if quality >= ns.Timeline.UNCOMMON or standalone then
-                    rows[#rows + 1] = { row = row, guid = guid, quality = quality, standalone = standalone }
+                    local gift = quality >= ns.Timeline.UNCOMMON
+                        and (outgoing or SingleItemTransfer(c, c.received, c.given))
+                    rows[#rows + 1] = { row = row, guid = guid, quality = quality, standalone = standalone, gift = gift }
                 end
             end
         end
@@ -206,11 +207,13 @@ ns.UI.JourneyText.RegisterLines("local-trade", { at = 48, outing = false,
             local standalone = entry.kind == "day" and trade.standalone
             local text = (standalone or trade.quality >= ns.Timeline.UNCOMMON) and TradeStory(trade, standalone)
             if text then
+                local gift = entry.kind == "day" and trade.gift and ns.Characters.FullName(trade.guid) ~= nil
                 local ref, title = ns.History.Ref(row, "interactions"), L["A trade"]
                 local claim = ref and ns.UI.JourneyText.Narrative.Claim("trade.completed", "confirmed-trade-caption", row.time, title,
                     { { ref = ref, fields = { "$kind", "time", "context.tradeId" } } }, { trade = row.context.tradeId })
                 add(ns.UI.JourneyText.Story({ id = "trade:" .. row.context.tradeId, text = text, at = row.time, title = title, titleClaims = { claim },
-                    person = trade.guid, records = { row }, priority = 43, automatic = trade.quality >= 3 or standalone }))
+                    person = trade.guid, records = { row }, priority = 43, questInterlude = gift,
+                    automatic = trade.quality >= 3 or standalone }))
             end
         end
     end,

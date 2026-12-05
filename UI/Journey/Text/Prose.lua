@@ -360,7 +360,7 @@ local function People(e)
     return companyLine or partyLine
 end
 
-local function Reunions(e, alreadyNamed)
+local function Reunions(e, alreadyNamed, tell)
     if not e.reunions or #e.reunions == 0 then return nil end
     local continuing = {}
     for _, person in ipairs(e.people) do
@@ -374,9 +374,14 @@ local function Reunions(e, alreadyNamed)
             local days = Glue(ns.Plural(reunion.days, L["%s day|%s days##plural"], count))
             local words = reunion.grouped and L["I grouped with %1$s again after %2$s."]
                 or L["I crossed paths with %1$s again after %2$s."]
-            lines[#lines + 1] = Fmt(words, name, days)
+            local line = Fmt(words, name, days)
+            if tell then
+                tell(line, reunion)
+            else
+                lines[#lines + 1] = line
+                for _, source in ipairs(reunion.sources or {}) do records[#records + 1] = source end
+            end
             named[reunion.guid] = true
-            for _, source in ipairs(reunion.sources or {}) do records[#records + 1] = source end
         end
     end
     return #lines > 0 and table.concat(lines, " ") or nil, named, records
@@ -462,12 +467,14 @@ end
 --           of its own. So kinds told as one paragraph can live apart.
 --   episodes optional: (e, journey, add) offers concise stories grounded
 --            in linked records, with their outcome time and source records.
---            automatic=false keeps an episode available by explicit choice.
+--            automatic=false omits an episode from ordinary automatic selection.
 --            detailsOnly=true keeps only choices the reader already made.
 --            join(previous, next) and compose(group) can write adjacent
 --            related episodes in one paragraph, preserving their own ids.
 --            supporting=true allows a quiet episode only beside a story
 --            that can join it.
+--            questInterlude allows an independent deed between selected
+--            stages of the same outdoor quest attempt.
 --            records are the facts told. evidence is optional evidence
 --            that the story uses without taking it out of another account.
 --            sharedOutcome lets alternate accounts of one outcome hide together.
@@ -481,6 +488,10 @@ end
 --   onlyInDetails  true to omit the paragraph from the complete map account as well
 --            A details-only writer may return several { text, key, claims } blocks.
 --   detailActions optional: (phase, owner, notes, list) appends timed Details links.
+local function PeopleDetails(e, index, toldReunions)
+    return Join(Join(Join(People(e), Reunions(e, toldReunions)), Additions(e)), Fights(e, index))
+end
+
 local PARAGRAPHS = {
     { at = 10, key = "opening", lines = function(e, now) return Opening(e, now) end },
     { at = 20, key = "time", lines = function(e)
@@ -488,7 +499,7 @@ local PARAGRAPHS = {
         return line, nil, claims
     end },
     { at = 30, key = "people", lines = function(e, now, index)
-        return Join(Join(Join(People(e), Reunions(e)), Additions(e)), Fights(e, index))
+        return PeopleDetails(e, index)
     end },
 }
 -- The diary's paragraphs are the registry's core entries, first among
@@ -1045,6 +1056,43 @@ local function PreferQuestDevelopment(visible, choose)
     end
 end
 
+local function SelectQuestInterludes(visible, choose)
+    local windows = {}
+    local function Mark(step)
+        if not (step and step.questID and step.cycle and type(step.t) == "number") then return end
+        local attempts = ns.ListFor(windows, ns.DayStart(step.t))
+        local key = step.questID .. ":" .. step.cycle
+        local span = attempts[key]
+        if span then
+            span.from, span.to = math.min(span.from, step.t), math.max(span.to, step.t)
+        else
+            attempts[key] = { from = step.t, to = step.t }
+        end
+    end
+    for _, episode in ipairs(visible) do
+        if episode.chosen then
+            Mark(episode.objectiveCompletion)
+            local step = episode.quest and episode.quest.record
+            if step and (episode.questDevelopment or step.state == "accepted" or step.state == "objectivesMet"
+                or step.state == "turnedIn") then Mark(step) end
+            for _, event in ipairs(episode.events or {}) do
+                Mark(event.objectiveCompletion)
+            end
+        end
+    end
+    for _, episode in ipairs(visible) do
+        if episode.questInterlude then
+            for _, span in pairs(windows[ns.DayStart(episode.at)] or {}) do
+                if span.from < episode.at and episode.at < span.to then
+                    choose(episode, false, true)
+                    if episode.chosen then episode.interestScore = math.max(56, episode.interestScore) end
+                    break
+                end
+            end
+        end
+    end
+end
+
 function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkpoint)
     phases = phases or { scope }
     local candidates, selected, hidden, inferences = {}, {}, {}, {}
@@ -1272,6 +1320,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             if episode.outingMilestone then Choose(episode, false, true) end
         end
         if compareQuestAndLoot then PreferQuestDevelopment(visible, Choose) end
+        SelectQuestInterludes(visible, Choose)
     end
     PlaceEvents(plan, phases)
     local levelLog = scope.kind == "level" or scope.kind == "week"
@@ -1638,7 +1687,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         return beat
     end
 
-    local told, transportArrival, mainStop, companyPeople = {}, nil, nil, {}
+    local told, toldReunions, transportArrival, mainStop, companyPeople = {}, {}, nil, nil, {}
     local companyInScene, sceneContext = {}, {}
     for _, beat in ipairs(stories) do
         if not beat.fallback then
@@ -1684,7 +1733,20 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         local key = fallback and detailKeys[fallback]
         local visit = key and key:match("^visit:")
         local named = Narrative.Mentioned(stories)
-        local reunions, reunited, reunionSources = Reunions(e, named)
+        local function TellReunion(line, reunion)
+            local beat = Context(line, "reunion", reunion.time, nil, reunion.sources, { reunion.guid })
+            beat.priority = 56
+            companyInScene[reunion.guid] = true
+            companyPeople[#companyPeople + 1] = reunion.guid
+            toldReunions[reunion.guid] = true
+        end
+        local tellReunion = e.kind == "day" and not (lead or visit) and TellReunion or nil
+        local reunionNames = tellReunion and {} or named
+        local recalled = e.reunionRecall and e.reunionRecall.guid
+        if tellReunion and recalled and named[recalled] then
+            reunionNames[recalled], toldReunions[recalled] = true, true
+        end
+        local reunions, reunited, reunionSources = Reunions(e, reunionNames, tellReunion)
         for guid in pairs(reunited or {}) do named[guid] = true end
         local company, sources, people
         if e.kind == "day" then
@@ -1694,11 +1756,6 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
                 end
             end
             company, sources, people = OutingCompany(e, crossing, named, not (hasStory or companions), earlierCompany, companions)
-            if reunions and not (lead or visit) then
-                company = Join(reunions, company)
-                for _, source in ipairs(reunionSources) do sources[#sources + 1] = source end
-                for guid in pairs(reunited) do people[#people + 1] = guid end
-            end
         elseif not (lead or visit) then
             if reunions then
                 company, sources, people = reunions, reunionSources, {}
@@ -1839,6 +1896,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         if i ~= fallback then
             local key, claims = detailKeys[i], detailClaims[i]
             if key == "time" and (mainStop or next(told)) then line, claims = RouteLines(rest, told, mainStop) end
+            if key == "people" and next(toldReunions) then line = PeopleDetails(rest, index, toldReunions) end
             AddDetail(line, key, claims, detailOrigins[i])
         end
     end

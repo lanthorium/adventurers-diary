@@ -433,6 +433,7 @@ end
 -- Everything between a and b: the places in the order visited with the
 -- time in each, the longest stops in the order made, dungeons, flights, who you were with,
 -- fights and notes.
+local ScopedReunions
 local function Gather(j, a, b, ctx, includeEnd, halfOpen)
     local e = { from = a, to = b, me = ctx.me, places = {}, stops = {}, dungeons = {}, flights = {}, boats = {},
         people = {}, additions = {}, fights = {}, notes = {}, deaths = {}, roads = {}, hidden = {}, seconds = 0 }
@@ -550,6 +551,7 @@ local function Gather(j, a, b, ctx, includeEnd, halfOpen)
         end
     end
 
+    e.reunions = ScopedReunions(j, a, b, ctx)
     return e
 end
 Recap.Gather = Gather
@@ -564,9 +566,10 @@ end
 
 -- A return needs a day between meetings and a recorded outing in that
 -- gap. An evening off between shared outings is ordinary company.
-local function Reunions(entry, ctx, sittings)
+local function RecordedReunions(ctx, sittings)
     local periods = {}
     for _, session in ipairs(ctx.sessions or {}) do
+        if ctx.checkpoint then ctx.checkpoint() end
         if session.me == ctx.me and type(session.participants) == "table" then
             for guid, p in pairs(session.participants) do
                 local from, to = p.since, p.last
@@ -587,14 +590,13 @@ local function Reunions(entry, ctx, sittings)
         return a.exact and not b.exact
     end)
 
-    local last, seen, reunions = {}, {}, {}
+    local last, reunions = {}, {}
     for _, period in ipairs(periods) do
+        if ctx.checkpoint then ctx.checkpoint() end
         local previous = last[period.guid]
-        if previous and previous.exact and period.exact and period.from >= entry.from and period.from < entry.to
-            and not seen[period.guid] then
+        if previous and previous.exact and period.exact then
             local days = math.floor((period.from - previous.to) / ns.DAY)
             if days >= 1 and PlayedApart(sittings, previous.to, period.from) then
-                seen[period.guid] = true
                 reunions[#reunions + 1] = { guid = period.guid, days = days, time = period.from, grouped = period.grouped,
                     sources = { previous.source, period.source } }
             end
@@ -603,11 +605,26 @@ local function Reunions(entry, ctx, sittings)
             last[period.guid] = period
         end
     end
-    table.sort(reunions, function(a, b)
-        if a.time ~= b.time then return a.time < b.time end
-        return a.guid < b.guid
-    end)
     return reunions
+end
+
+ScopedReunions = function(journey, from, to, ctx)
+    if not ctx.me or #(ctx.sessions or {}) == 0 then return {} end
+    local sittings = ns.Sittings.List(journey)
+    local cached = ctx.recordedReunions
+    if not cached or cached.sittings ~= sittings then
+        cached = { sittings = sittings, rows = RecordedReunions(ctx, sittings) }
+        ctx.recordedReunions = cached
+    end
+    local rows, seen = {}, {}
+    for _, reunion in ipairs(cached.rows) do
+        if reunion.time >= to then break end
+        if reunion.time >= from and not seen[reunion.guid] then
+            seen[reunion.guid] = true
+            rows[#rows + 1] = reunion
+        end
+    end
+    return rows
 end
 
 -- Where a level was reached, with the dungeon it was reached in, if any.
@@ -787,10 +804,6 @@ function Recap.Build(j, ctx)
         end
     end
 
-    local sittings = ns.Sittings.List(j)
-    for _, entry in ipairs(recap.entries) do
-        entry.reunions = Reunions(entry, ctx, sittings)
-    end
     for i = 2, #recap.entries do Continuing(recap.entries[i - 1], recap.entries[i], ctx) end
     recap.zones = Recap.Zones(j)
 

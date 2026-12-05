@@ -1016,3 +1016,100 @@ do
     Expand()
     Check(CopyBody(errands + 12 * 223):find("Delivery 5", 1, true), "expanded Copy retains the omitted hand-in")
 end
+
+T.Section("independent scenes between a quest item and its hand-in")
+do
+    local site = { mapID = 1412, zone = "Mulgore", subZone = "Red Rocks" }
+    local village = { mapID = 1412, zone = "Mulgore", subZone = "Bloodhoof Village" }
+    local date = ns.DayStart(mock.now)
+    local name, quest = "A Lantern for the Ford", 99501
+    local item = "I collected the last Ford Bloom I needed for “A Lantern for the Ford” at Red Rocks."
+    local handIn = "I turned in “" .. name .. "” at Bloodhoof Village."
+    local joined = "I got the last Ford Bloom I needed at Red Rocks and turned the quest in at Bloodhoof Village."
+
+    local function Replay(kind)
+        if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+        date = date + 5 * ns.DAY
+        local at = date + 9 * 3600
+        local first = kind == "reunion" and at - 3 * ns.DAY or at
+        local route = ns.Journey.Begin(ns.ownGUID, first, 20, site.mapID)
+        local sittings = { { from = at, to = at + 240 } }
+        local person = T.F.STRANGER2.guid
+        ns.Characters.Observe(person, { first = "Tessa", surname = "Willow" })
+        if kind == "reunion" then
+            ns.Diary.Add(person, { source = "test" })
+            table.insert(sittings, 1, { from = first + ns.DAY, to = first + ns.DAY + 120 })
+            table.insert(sittings, 1, { from = first, to = first + 120 })
+            for _, from in ipairs({ first, at + 130 }) do
+                ns.Sessions.New({ me = ns.ownGUID, source = "group", startedAt = from, endedAt = from + 20,
+                    participants = { [person] = { since = from, last = from + 20, seconds = 20 } } })
+            end
+        end
+        route.sittings = ns.Sittings.Lines(sittings)
+        route.segments = {
+            { kind = "stop", from = at, to = at + 180, seconds = 180, mapID = site.mapID, subZone = site.subZone,
+                levelFrom = 20, levelTo = 20, act = { questsIn = 1 } },
+            { kind = "stop", from = at + 181, to = at + 240, seconds = 59, mapID = village.mapID,
+                subZone = village.subZone, levelFrom = 20, levelTo = 20 },
+        }
+        mock.now, mock.mapID, mock.zone, mock.subZone = at + 20, site.mapID, site.zone, site.subZone
+        local function Objective(have)
+            return { { kind = "item", key = "Ford Bloom", have = have, need = 3, done = have == 3 } }
+        end
+        ns.Quests.Accept(route, quest, mock.now, name, Objective(2))
+        mock.now = at + 90
+        local completed = assert(ns.Quests.Observe(route, quest, mock.now, name, Objective(3)))
+        if kind == "gift after combat" then
+            local fight = ns.Journey.Append(route, "combatEncounters", { t = at + 70, started = at + 70,
+                ended = at + 105, result = "left", subZone = site.subZone }, site)
+            completed.encounter = fight.diaryRecordID
+            ns.Journey.Revise(route, "questEpisodes", completed)
+        end
+        if kind == "close call" then
+            ns.Journey.Append(route, "closeCalls", { t = at + 130, pct = 5, seconds = 25,
+                name = "Prairie Wolf", npcID = 2958 }, site)
+        elseif kind ~= "reunion" then
+            ns.Interactions.Add(person, "trade", { time = kind == "after" and at + 225 or at + 130, where = site,
+                context = { tradeId = at, moneyGiven = kind == "paid" and 125 or nil,
+                    received = { { link = "|cff1eff00|Hitem:99502|h[Willow Staff]|h|r", count = 1, slot = 1 } } } })
+        end
+        for i = 1, 3 do
+            ns.Journey.Append(route, "companionGathering", { t = at + 135 + i, guid = person,
+                skill = "mining", itemID = 2771, name = "Tin Ore", count = 2, subZone = site.subZone }, site)
+        end
+        mock.now, mock.subZone = at + 198, village.subZone
+        ns.Quests.TurnIn(route, quest, mock.now, name, 0, 0)
+        mock.now = at + 241
+        ns.Journey.Touch()
+        local main = CopyBody(at)
+        local rows = {}
+        for _, row in ipairs(page.items) do
+            if row.text and row.readBlock and not row.action then
+                rows[#rows + 1] = (row.text:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+            end
+        end
+        Expand()
+        return main, CopyBody(at), table.concat(rows, "\n\n")
+    end
+
+    for _, example in ipairs({ { "gift", "I received Willow Staff from Tessa Willow." },
+        { "gift after combat", "I received Willow Staff from Tessa Willow." },
+        { "reunion", "I grouped with Tessa Willow again after three\194\160days." },
+        { "close call", "I survived the fight against a Prairie Wolf." } }) do
+        local main, expanded, reading = Replay(example[1])
+        local passage = item .. "\n\n" .. example[2] .. "\n\n" .. handIn
+        Check(main:find(passage, 1, true), example[1] .. " has its own paragraph in recorded order: " .. main)
+        Check(reading:find(passage, 1, true), example[1] .. " has the same order in the journal: " .. reading)
+        Check(not main:find("Tin Ore", 1, true) and expanded:find("Tin Ore", 1, true),
+            "companion loot remains in Details: " .. expanded)
+        if example[1] == "reunion" then
+            Eq(select(2, expanded:gsub("again after three", "")), 1, "expanded Copy tells the recorded reunion once")
+        end
+    end
+    for _, kind in ipairs({ "paid", "after" }) do
+        local main, expanded = Replay(kind)
+        Check(main:find(joined, 1, true) and not main:find("Willow Staff", 1, true),
+            kind .. " leaves the quest pickup and hand-in together: " .. main)
+        Check(expanded:find("Willow Staff", 1, true), kind .. " keeps the receipt in Details: " .. expanded)
+    end
+end
