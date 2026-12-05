@@ -12,7 +12,7 @@ local DIRECT = { "target", "focus", "mouseover" }
 local EXPORT_TARGETS = { "target", "focus" }
 local version = GetBuildInfo()
 -- Forever 1.60 can forbid off-screen camera setup and capture even inside pcall.
-local liveExport = version:match("^1%.60%.") ~= nil
+local liveExport = type(version) == "string" and version:match("^1%.60%.") ~= nil
 local portraits, order, nextSlot = {}, {}, 1
 local bindings = setmetatable({}, { __mode = "k" })
 local live = setmetatable({}, { __mode = "k" })
