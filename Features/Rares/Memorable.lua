@@ -14,10 +14,8 @@ local function NamedRare(record)
     return (record.kind == "rare" or record.kind == "rareelite") and KnownCreature(record)
 end
 
-function ns.DiaryRecall.ReadReunionDeed(owner, returned, guid, reunion, checkpoint)
-    if not (SharedAdventures.RecordedSession(returned, owner)
-        and SharedAdventures.HasCompanionEvidence(owner, guid, reunion, reunion.joinedAt)) then return end
-    local name, source
+function ns.DiaryRecall.ReadReunionDeed(owner, guid, reunion, checkpoint)
+    local deed, source
     for _, session in ipairs(Sessions.For(guid)) do
         if checkpoint then checkpoint() end
         if SharedAdventures.RecordedSession(session, owner) and session.startedAt <= reunion.priorAt then
@@ -26,12 +24,12 @@ function ns.DiaryRecall.ReadReunionDeed(owner, returned, guid, reunion, checkpoi
                     and (record.actorGUID == guid and record.role == "actor"
                         or record.actorGUID == owner and record.role == "nearby") then
                     if source then return end
-                    name, source = record.name, session
+                    deed, source = record, session
                 end
             end
         end
     end
-    return name, source
+    return deed, source
 end
 
 local function Saved(owner, ref)

@@ -6547,6 +6547,9 @@ ns.Locale.Add("enUS", {
     ["The other side captured it before I brought theirs home."] = "The other side captured it before I brought theirs home.",
     ["I brought our flag back, then carried theirs home."] = "I brought our flag back, then carried theirs home.",
     -- UI/Journey/Text/Narrative.lua
+    ["I grouped with %s again."] = "I grouped with %s again.",
+    ["%1$s had brought down %2$s on an earlier outing."] = "%1$s had brought down %2$s on an earlier outing.",
+    ["%1$s had been there when I brought down %2$s."] = "%1$s had been there when I brought down %2$s.",
     ["I turned in %1$s %2$s.##zone"] = "I turned in %1$s %2$s.",
     ["%2$s, my objectives for %1$s were complete. I turned both in.##zone"] = "%2$s, my objectives for %1$s were complete. I turned both in.",
     ["%1$s, I handed in %2$s to %3$s and %4$s to %5$s.##zone"] = "%1$s, I handed in %2$s to %3$s and %4$s to %5$s.",
@@ -6629,7 +6632,6 @@ ns.Locale.Add("enUS", {
     ["I spent almost the whole outing with %s."] = "I spent almost the whole outing with %s.",
     ["I spent most of the outing with %s."] = "I spent most of the outing with %s.",
     ["I spent some time with %s."] = "I spent some time with %s.",
-    ["I was with %1$s again. We’d been together when %2$s fell."] = "I was with %1$s again. We’d been together when %2$s fell.",
     ["I rested %s.##zone"] = "I rested %s.",
     ["I fought %s.##zone"] = "I fought %s.",
     ["I fought briefly %s.##zone"] = "I fought briefly %s.",

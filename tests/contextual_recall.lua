@@ -280,7 +280,8 @@ do
     rejoined.reunion = reunion
 
     local Copy = dofile("tests/fixtures/WetlandsCopy.lua").Copy
-    local callback = "I was with Mira Reed again. We’d been together when Ashfang fell."
+    local returnedToParty = "I grouped with Mira Reed again."
+    local callback = returnedToParty .. " Mira had brought down Ashfang on an earlier outing."
     local function Read(at, expanded)
         ns.Touch()
         ns.Journey.Touch()
@@ -304,7 +305,8 @@ do
     Eq(mentions, 1, "expanded Copy recalls the earlier creature once")
 
     rare.actorGUID, rare.role = me, "nearby"
-    Check(Read(returned):find(callback, 1, true), "a confirmed kill with the companion observed nearby also supports recall")
+    Check(Read(returned):find(returnedToParty .. " Mira had been there when I brought down Ashfang.", 1, true),
+        "the reminder credits my own recorded deed when the companion was nearby")
     rare.time = reunion.priorAt - 30
     Check(not Read(returned):find("Ashfang", 1, true), "a named kill at another time is not the remembered deed")
     rare.time = reunion.priorAt
@@ -318,9 +320,10 @@ do
     local _, stranger = Group(hunt, T.F.STRANGER.guid)
     stranger.rares = { rare }
     local control = Read(returned)
-    Check(control:find("Mira Reed", 1, true), "the confirmed return still reads with the recorded companion: " .. control)
+    Check(control:find(returnedToParty, 1, true), "the confirmed return still reads with the recorded companion: " .. control)
     Check(not control:find("Ashfang", 1, true), "another participant's same named kill cannot supply the reminder")
 
+    rare.actorGUID, rare.role = friend, "actor"
     p.rares, stranger.rares = { rare }, nil
     journey.segments[#journey.segments] = nil
     for i = 0, 9 do
@@ -350,5 +353,13 @@ do
     Check(written and written.support[ns.History.Ref(before, "sessions")]
         and written.support[ns.History.Ref(returnedSession, "sessions")] and written.people[friend],
         "the settled account ties the reminder to both sessions and the companion")
+    Check(written.claimsComplete and #written.claims == 2,
+        "the reunion and lookback each have their own evidence: " .. tostring(written.claimsComplete))
     Check(Read(returned):find(callback, 1, true), "Copy retains the reminder after settlement")
+
+    p.rares = {}
+    ns.History.RecordRevision(me, before, "sessions")
+    local corrected = Read(returned)
+    Check(corrected:find(returnedToParty, 1, true) and not corrected:find("Ashfang", 1, true),
+        "correcting the earlier record removes the reminder and keeps the reunion: " .. corrected)
 end

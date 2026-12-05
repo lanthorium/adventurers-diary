@@ -98,6 +98,10 @@ function SharedAdventures.HasCompanionEvidence(owner, guid, record, before)
     return true
 end
 
+function ns.DiaryRecall.ConfirmedReunion(owner, session, guid, reunion)
+    return RecordedSession(session, owner) and SharedAdventures.HasCompanionEvidence(owner, guid, reunion, reunion.joinedAt)
+end
+
 local function Saved(owner, ref)
     local p = SharedAdventures.SavedParticipant(owner, ref)
     local record = p and p.reunion

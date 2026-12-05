@@ -210,8 +210,12 @@ end
 function Recall.Reunion(index, outing, context)
     local owner = context.me
     local readDeed = Recall.ReadReunionDeed
-    if not readDeed or not Owned(index, owner) then return end
-    local best
+    local confirmed = Recall.ConfirmedReunion
+    if not confirmed or not Owned(index, owner) then return end
+    local best, fallback
+    local function EarlierReturn(reunion, guid, current)
+        return not current or reunion.time < current.at or reunion.time == current.at and guid < current.guid
+    end
     for _, session in ipairs(context.sessions or {}) do
         if session.startedAt >= outing.to then break end
         if context.checkpoint then context.checkpoint() end
@@ -221,21 +225,26 @@ function Recall.Reunion(index, outing, context)
                 if reunion and type(reunion.time) == "number" and type(reunion.joinedAt) == "number"
                     and reunion.time < outing.to and reunion.joinedAt >= outing.from and reunion.joinedAt <= reunion.time
                     and reunion.time <= context.now
-                    and (not best or reunion.time < best.at or (reunion.time == best.at and guid < best.guid))
-                    and ns.Diary.IsDiary(guid) then
+                    and EarlierReturn(reunion, guid, best) and ns.Diary.IsDiary(guid)
+                    and confirmed(owner, session, guid, reunion) then
                     local date, k = Days.OutingAt(index, reunion.time)
-                    local _, earlier = Earlier(index, reunion.priorAt, reunion.joinedAt)
-                    if date and date.outings[k] == outing and earlier and earlier ~= outing then
-                        local name, source = readDeed(owner, session, guid, reunion, context.checkpoint)
-                        if name then
-                            best = { at = reunion.time, guid = guid, name = name, sources = { session, source } }
+                    if date and date.outings[k] == outing then
+                        local scene = { at = reunion.time, guid = guid, session = session }
+                        if EarlierReturn(reunion, guid, fallback) then fallback = scene end
+                        local _, earlier = Earlier(index, reunion.priorAt, reunion.joinedAt)
+                        if readDeed and earlier and earlier ~= outing then
+                            local deed, source = readDeed(owner, guid, reunion, context.checkpoint)
+                            if deed then
+                                scene.deed, scene.priorSession = deed, source
+                                best = scene
+                            end
                         end
                     end
                 end
             end
         end
     end
-    return best
+    return best or fallback
 end
 
 local ITEM_REASON = { found = true, had = true, received = true, worn = true, made = true }

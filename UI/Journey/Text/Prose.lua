@@ -1679,10 +1679,10 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local details = Text.Lines(rest, now, index, true, detailKeys, detailOrigins, detailClaims, true)
     local beats, condensed, fallback = {}, {}, nil
     local travel = paragraphKinds:Get("travel")
-    local function Context(line, key, at, arrival, records, people, claims)
-        if not line then return end
+    local function Context(line, key, at, arrival, records, people, claims, outline)
+        if not (line or outline) then return end
         local beat = { text = line, key = key, at = at or e.from or 0, order = -1000 + #beats,
-            arrival = arrival, records = records, people = people, claims = claims }
+            arrival = arrival, records = records, people = people, claims = claims, outline = outline }
         beats[#beats + 1] = beat
         return beat
     end
@@ -1736,10 +1736,9 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         local recall = e.reunionRecall
         local companion = recall and Who(recall.guid)
         if companion then
-            local words = Fmt(L["I was with %1$s again. We’d been together when %2$s fell."],
-                Text.Written(companion), Text.Written(recall.name))
-            local beat = Context(words, "reunion", recall.at, nil, recall.sources, { recall.guid })
-            beat.priority, beat.questInterlude = 62, true
+            local beat = Context(nil, "reunion", recall.at, nil, { recall.session }, { recall.guid }, nil,
+                Narrative.ReunionOutline(recall, companion))
+            beat.priority, beat.questInterlude = recall.deed and 62 or 56, true
             named[recall.guid], companyInScene[recall.guid] = true, true
             companyPeople[#companyPeople + 1] = recall.guid
         end

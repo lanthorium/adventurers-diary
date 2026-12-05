@@ -63,6 +63,34 @@ function Narrative.Words(beat, context)
     return lines[1], claims[1]
 end
 
+-- A reunion anchors the paragraph. An earlier deed is an optional sentence
+-- with its own evidence, so a factual repair can keep the reunion on its own.
+function Narrative.ReunionOutline(recall, name)
+    local path = "participants." .. recall.guid
+    local reunion = { record = recall.session, fields = { "me", "source",
+        path .. ".reunion.time", path .. ".reunion.joinedAt" } }
+    local outline = { { write = function()
+        local words = ns.Fmt(L["I grouped with %s again."], Text.Written(name))
+        return words, { Narrative.Claim("party.reunited", "recorded-party-reunion", recall.at, words,
+            { reunion }, { companion = recall.guid }) }
+    end } }
+    local deed = recall.deed
+    if deed then
+        local link = { record = recall.session, fields = { path .. ".reunion.priorAt" } }
+        local earlier = { record = recall.priorSession, collection = path .. ".rares",
+            match = { time = deed.time, npcID = deed.npcID, confirmation = deed.confirmation,
+                actorGUID = deed.actorGUID, role = deed.role }, fields = { "name", "kind" } }
+        outline[2] = { write = function()
+            local template = deed.actorGUID == recall.guid and L["%1$s had brought down %2$s on an earlier outing."]
+                or L["%1$s had been there when I brought down %2$s."]
+            local words = ns.Fmt(template, Text.Written(Text.Short(recall.guid) or name), Text.Written(deed.name))
+            return words, { Narrative.Claim("party.recalled-deed", "recorded-earlier-rare", deed.time, words,
+                { reunion, link, earlier }, { companion = recall.guid, actor = deed.actorGUID, creature = deed.npcID }) }
+        end }
+    end
+    return outline
+end
+
 local function Realized(beat, context)
     if not beat.outline then return beat end
     local written = {}

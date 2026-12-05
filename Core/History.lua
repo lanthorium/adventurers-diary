@@ -502,6 +502,27 @@ local function SameDurableHeader(row, ref, listed, route, previous)
     return true
 end
 
+-- Party history suppresses player names. The name on a confirmed creature
+-- kill is a public label, tied to the creature ID and recorded actor role.
+local function KeepSessionCreatureLabels(raw, record)
+    if type(record.participants) ~= "table" then return end
+    for guid, participant in pairs(record.participants) do
+        local rares = type(participant) == "table" and participant.rares
+        for i, saved in ipairs(type(rares) == "table" and rares or {}) do
+            local rare = raw.participants[guid].rares[i]
+            if type(saved) == "table" and rare.confirmation == "PARTY_KILL"
+                and (rare.kind == "rare" or rare.kind == "rareelite")
+                and type(rare.npcID) == "number" and rare.npcID > 0
+                and (rare.role == "actor" or rare.role == "nearby") then
+                local name = Word(ns.Plain(rare.name))
+                if name and not name:find("Player-", 1, true) then
+                    saved.name, saved.confirmation, saved.role = name, rare.confirmation, rare.role
+                end
+            end
+        end
+    end
+end
+
 local function Durable(row, ref, listed, previous)
     local domain = row.domain
     if authored[domain] or domain == "custom" or domain == "sightings" or row.test or row.record.test then return end
@@ -525,6 +546,7 @@ local function Durable(row, ref, listed, previous)
     local people, subjects = {}, {}
     local record = SnapshotValue(raw, nil, row.owner, people, 10, unnamed)
     if domain == "questEpisodes" and record then record.handInNpcName = handInNpcName end
+    if domain == "sessions" and record then KeepSessionCreatureLabels(raw, record) end
     -- Only quest item observations use "key" as a known in-game item label.
     if domain == "questObjectiveObservations" and type(record.changes) == "table" then
         for i, change in ipairs(record.changes) do
