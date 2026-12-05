@@ -8,6 +8,8 @@ local MIN_QUEST_SPREAD = 30 * 60
 
 local function NoteQuest(profile, id, at, source)
     if type(id) ~= "number" then return end
+    local day = ns.DayStart(at)
+    profile.questDays[day] = true
     local evidence = profile.quests[id]
     if evidence then
         evidence.first, evidence.last = math.min(at, evidence.first), math.max(at, evidence.last)
@@ -19,10 +21,11 @@ local function NoteQuest(profile, id, at, source)
     if zone and zone ~= "" then
         local place = profile.questPlaces[zone]
         if not place then
-            place = { mapID = source.mapID, first = at, last = at, quests = {} }
+            place = { mapID = source.mapID, first = at, last = at, quests = {}, days = {} }
             profile.questPlaces[zone] = place
         end
         place.quests[id] = true
+        place.days[day] = true
         place.first, place.last = math.min(at, place.first), math.max(at, place.last)
     end
 end
@@ -110,6 +113,7 @@ local function NoteVisit(history, visit, guid)
     if Latest(visit, history.latest) then history.latest = visit end
     if ConfirmedVisit(visit, guid) then
         history.shared = history.shared + 1
+        history.days[ns.DayStart(visit.endedAt)] = true
         if Latest(visit, history.latestShared) then history.latestShared = visit end
         if visit.name and visit.name ~= "" then
             local key = visit.instanceID or visit.name
@@ -122,8 +126,9 @@ local function NoteVisit(history, visit, guid)
 end
 
 function Relationships.For(guid, owner)
-    local profile = { quests = {}, questPlaces = {}, questCount = 0, partyDays = 0, activities = {},
-        dungeons = { count = 0, shared = 0, places = {} }, raids = { count = 0, shared = 0, places = {} },
+    local profile = { quests = {}, questPlaces = {}, questCount = 0, questDays = {}, partyDays = 0, activities = {},
+        dungeons = { count = 0, shared = 0, places = {}, days = {} },
+        raids = { count = 0, shared = 0, places = {}, days = {} },
         matches = ns.Matches.ParticipantHistory(guid, owner),
         rows = ns.Interactions.For(guid) or {}, groupSessions = {}, moments = {} }
     local sessions, joined, party, days = ns.Sessions.For(guid), {}, {}, {}
@@ -167,6 +172,7 @@ function Relationships.For(guid, owner)
         end
     end
     profile.partyDays = ns.CountKeys(days)
+    profile.groupDays = days
 
     for _, visit in ipairs(ns.Instances.For(guid)) do
         if visit.me == owner and visit.endedAt then

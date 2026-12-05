@@ -197,6 +197,13 @@ local function AidAnchor(row)
     return Witnesses.Proven(context) and context.action ~= "witness" and ns.JourneyID(context.encounter) or nil
 end
 
+local function AidRelationship(row)
+    local context = row.context
+    if Witnesses.Proven(context) and context.action ~= "witness" then
+        return "aid", ns.JourneyID(context.encounter)
+    end
+end
+
 local function PartyKill(row)
     local fact = row.context
     if Witnesses.Proven(fact) and fact.action == "kill" and fact.grouped and fact.name then
@@ -205,12 +212,12 @@ local function PartyKill(row)
 end
 
 ns.Rows.Register(HELPED, { witness = "helped", plate = 3, moment = Always, anchorID = AidAnchor, partyKill = PartyKill,
-    reason = AidReason, text = AidText, icon = "together" })
+    relationship = AidRelationship, reason = AidReason, text = AidText, icon = "together" })
 ns.Rows.Register(AID, { witness = "helped", plate = 3, anchorID = AidAnchor, partyKill = PartyKill,
     -- Ordinary support in an existing group belongs inside its exchange.
     -- Details remain available without making every party pull a headline.
     moment = function(row) return not (row and row.context and row.context.grouped == true) end,
-    reason = AidReason, text = AidText, icon = "together" })
+    relationship = AidRelationship, reason = AidReason, text = AidText, icon = "together" })
 
 --------------------------------------------------------------------------
 -- A moment's witnesses

@@ -591,8 +591,9 @@ function Matches.ParticipantHistory(guid, owner)
     if not participantHistory or participantStore ~= store or participantOwner ~= owner then
         local index = {}
         for _, match in pairs(store) do
-            if match.me == owner and match.endedAt then
+            if match.me == owner and type(match.endedAt) == "number" then
                 local sides = {}
+                local day = ns.DayStart(match.endedAt)
                 for _, packed in ipairs(match.players) do
                     local row = Matches.Unpack(packed)
                     local who = row and ns.SafeGUID(row.guid)
@@ -604,9 +605,10 @@ function Matches.ParticipantHistory(guid, owner)
                 for who, side in pairs(sides) do
                     if side then
                         local tally = ns.ListFor(index, who)
-                        local history = tally[side] or { count = 0, places = {} }
+                        local history = tally[side] or { count = 0, places = {}, days = {} }
                         tally[side] = history
                         history.count = history.count + 1
+                        history.days[day] = true
                         local last = history.latest
                         if not last or match.endedAt > last.endedAt
                             or (match.endedAt == last.endedAt and match.id > last.id) then

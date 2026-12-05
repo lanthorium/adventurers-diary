@@ -38,6 +38,9 @@ ns.Rows.Register("campfire", {
     proximity = true,
     plate = 6,
     moment = function() return true end,
+    relationship = function(row)
+        if row.context and row.context.nearby == true then return "campfire" end
+    end,
     reason = function(row)
         return row.context and row.context.nearby and L["nearby during a campfire stop"] or L["campfire stop"]
     end,

@@ -31,6 +31,81 @@ Has(sand, "I remember them from my quests in Tanaris. We traded there too.",
 Check(not sand:find("A Bundle of Reed", 1, true), "a hand-in title never becomes tooltip prose")
 Check(not sand:find("Un’Goro", 1, true), "a single more recent hand-in does not displace a shared setting")
 
+T.Section("an established companion is remembered across outings")
+local regularCompanion = "Player-1-0000A416"
+ns.Characters.Observe(regularCompanion, { first = "Juniper" })
+ns.Diary.Add(regularCompanion, { quiet = true, relationship = "Old friend", note = "Saved me a seat" })
+for i, daysAgo in ipairs({ 25, 22, 18, 12, 9, 4, 1 }) do
+    local at = t - daysAgo * T.DAY
+    local zone = i <= 4 and "Tanaris" or "Feralas"
+    ns.Interactions.Add(regularCompanion, "group_join", { time = at, where = { zone = zone }, session = false })
+    ns.Interactions.Add(regularCompanion, "group_quest", { time = at + 100, where = { zone = zone },
+        context = { questID = i, title = "A Bundle of Reed" } })
+    ns.Interactions.Add(regularCompanion, "helped_you", { time = at + 200, where = { zone = zone },
+        context = { evidence = 1, method = "party_kill", action = "kill" } })
+    ns.Interactions.Add(regularCompanion, "campfire", { time = at + 300, where = { zone = zone },
+        context = { nearby = true } })
+end
+for i, kind in ipairs({ "boat", "flight" }) do
+    ns.Interactions.Add(regularCompanion, "shared_travel", { time = t - i, context = { kind = kind, source = i } })
+end
+local regularLines = mock.UnitTooltip(regularCompanion)
+Eq(#regularLines, 4, "a long relationship has two short paragraphs below the player's note")
+Has(regularLines[1], "Old friend", "the player's own relationship stays in the heading")
+Eq(regularLines[2], "Saved me a seat", "the summary preserves the player's note")
+Eq(regularLines[3], "We’ve kept grouping up over the weeks. I remember their company in Tanaris and Feralas.",
+    "recurring company spans several places and weeks")
+Eq(regularLines[4], "They’ve come to my aid in fights. I’ve often rested by the fire with them nearby.",
+    "verified recurring help and campfire company outrank a recent ferry and flight")
+
+T.Section("a busy spell and an old encounter do not establish regular company")
+local recent = "Player-1-0000A417"
+ns.Characters.Observe(recent, { first = "Cedar" })
+for i, daysAgo in ipairs({ 40, 4, 3, 2, 1 }) do
+    ns.Interactions.Add(recent, "group_join", { time = t - daysAgo * T.DAY, where = { zone = "Feralas" }, session = false })
+    for j = 1, 4 do
+        ns.Interactions.Add(recent, "trade", { time = t - daysAgo * T.DAY + j, where = { zone = "Feralas" },
+            context = { tradeId = i * 10 + j } })
+    end
+    ns.Interactions.Add(recent, "campfire", { time = t - daysAgo * T.DAY + 10, where = { zone = "Feralas" },
+        context = { nearby = true } })
+    ns.Interactions.Add(recent, "helped_you", { time = t - daysAgo * T.DAY + 20, context = {} })
+end
+Has(Tooltip(recent), "I remember them from our trades in Feralas.", "ordinary memories still describe a brief busy spell")
+Check(not Tooltip(recent):find("over the weeks", 1, true), "one older campfire does not turn a recent spell into weeks together")
+Check(not Tooltip(recent):find("come to my aid", 1, true), "legacy sightings do not prove recurring combat aid")
+
+T.Section("repeated confirmed dungeon visits tell a longer story even without party join rows")
+local runs = "Player-1-0000A418"
+ns.Characters.Observe(runs, { first = "Rowan" })
+for i, name in ipairs({ "The Deadmines", "Shadowfang Keep", "Ragefire Chasm", "Blackfathom Deeps", "The Stockade" }) do
+    local stop = t - (5 - i) * 5 * T.DAY
+    ns.Instances.New({ instanceType = "party", instanceID = i + 900, name = name,
+        startedAt = stop - 600, endedAt = stop,
+        members = { { guid = runs, joined = stop - 600, sharedEncounterAt = stop - 20 } },
+        pulls = { { name = "Test Guardian", start = stop - 60, stop = stop - 20, killed = true } },
+    })
+end
+Has(Tooltip(runs), "We’ve been together for boss fights over the weeks, including in The Stockade.",
+    "confirmed visits alone can describe a relationship across weeks")
+
+T.Section("a newer pastime does not inherit the entire relationship's span")
+local lateRuns = "Player-1-0000A419"
+ns.Characters.Observe(lateRuns, { first = "Alder" })
+for _, daysAgo in ipairs({ 100, 96, 75, 38, 20 }) do
+    ns.Interactions.Add(lateRuns, "campfire", { time = t - daysAgo * T.DAY, context = { nearby = true } })
+end
+for i, daysAgo in ipairs({ 3, 2, 1 }) do
+    local stop = t - daysAgo * T.DAY
+    ns.Instances.New({ instanceType = "party", instanceID = i + 990, name = "Test Dungeon " .. i,
+        startedAt = stop - 600, endedAt = stop,
+        members = { { guid = lateRuns, joined = stop - 600, sharedEncounterAt = stop - 20 } },
+        pulls = { { name = "Test Guardian", start = stop - 60, stop = stop - 20, killed = true } },
+    })
+end
+Has(Tooltip(lateRuns), "I’ve had their company on outings across the months.", "duration belongs to the overall relationship")
+Check(not Tooltip(lateRuns):find("boss fights over", 1, true), "recent dungeon visits do not span the months")
+
 local function Party(near)
     remote.visible = false
     mock.groupSize = near and 3 or 0
