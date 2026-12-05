@@ -51,7 +51,7 @@ local function timerClock(mock, epoch)
     return drain
 end
 
-local function reading(ns)
+local function reading(ns, scenario)
     local diary = ns.UI.YourDiary
     ns.UI.ShowJournal(nil, "journey")
     ns.UI.RefreshJourneyPage()
@@ -61,7 +61,10 @@ local function reading(ns)
     local starts = {}
     for _, entry in ipairs(page.recap.entries) do
         if entry.kind == "day" then
-            for _, outing in ipairs(entry.outings or {}) do starts[#starts + 1] = outing.from end
+            for _, outing in ipairs(entry.outings or {}) do
+                local dated = scenario and ns.JourneyDays and ns.JourneyDays.ChapterDate(entry, outing) or outing
+                starts[#starts + 1] = dated.from
+            end
         end
     end
     table.sort(starts)
@@ -117,14 +120,94 @@ local function reading(ns)
         end
         if closeDetails then closeDetails() end
         local main = copy()
+        local mainEvidence = evidence()
         local details
         for _, row in ipairs(page.items) do
             if row.chapterKey == "outing-details" then row.action(); details = copy(); break end
         end
-        if main or details then output[#output + 1] = { at = at, main = main, expanded = details, evidence = evidence() } end
+        if scenario or main or details then output[#output + 1] = { at = at, main = main, expanded = details, mainEvidence = mainEvidence, evidence = evidence() } end
     end
     StaticPopup_Show = oldPopup
     return output
+end
+
+local function historyRows(ns, domain)
+    local rows, cursor = {}, nil
+    if not ns.History then return rows end
+    repeat
+        local page = ns.History.Query(ns.ownGUID, { domain = domain, checkpoint = false, cursor = cursor })
+        assert(page.status == "complete" or page.status == "pending", "owner history could not be read: " .. domain)
+        for _, row in ipairs(page.rows) do rows[#rows + 1] = row end
+        cursor = page.cursor
+    until not cursor
+    return rows
+end
+
+local function scenarioEvidence(ns, journey)
+    local report = { instances = {}, matches = {}, levels = {}, worldPvP = {}, gathering = {}, creatures = {} }
+    for _, visit in ipairs(ns.Instances.All() or {}) do
+        local row = { name = visit.name, id = visit.instanceID, kind = visit.instanceType,
+            pulls = {}, defeats = 0, successes = 0, loot = #(visit.loot or {}) }
+        for _, pull in ipairs(visit.pulls or {}) do
+            local outcome = ns.Instances.PullOutcome and ns.Instances.PullOutcome(pull) or pull.outcome
+            row.pulls[#row.pulls + 1] = { id = pull.id, name = pull.name, outcome = outcome, groupDown = pull.groupDown }
+            if pull.groupDown then row.defeats = row.defeats + 1 end
+            if outcome == "success" or pull.killed then row.successes = row.successes + 1 end
+        end
+        report.instances[#report.instances + 1] = row
+    end
+    for _, match in ipairs(ns.Matches and ns.Matches.All(ns.ownGUID) or {}) do
+        report.matches[#report.matches + 1] = { id = match.map, name = match.mapName, winner = match.winner,
+            duration = match.duration, state = match.state }
+    end
+    for level, record in pairs(journey and journey.levels or {}) do
+        report.levels[#report.levels + 1] = { level = level, at = record.at, mapID = record.mapID }
+    end
+    table.sort(report.levels, function(a, b) return a.level < b.level end)
+    for _, mark in ipairs(journey and journey.marks or {}) do
+        if mark.kind == "fight" then
+            report.worldPvP[#report.worldPvP + 1] = { time = mark.t, mapID = mark.mapID, outcome = mark.outcome }
+        end
+    end
+    for _, row in ipairs(historyRows(ns, "gathering")) do
+        local record = row.record
+        report.gathering[#report.gathering + 1] = { time = row.at, yield = record.yield }
+    end
+    for _, row in ipairs(historyRows(ns, "creatures")) do
+        local record = row.record
+        if #(record.loot or {}) > 0 then
+            local name
+            for _, subject in ipairs(row.subjects or {}) do
+                if subject.kind == "creature" then name = subject.label; break end
+            end
+            report.creatures[#report.creatures + 1] = { name = name, time = row.at,
+                offers = #record.loot, receipts = #(record.lootReceipts or {}) }
+        end
+    end
+    return report
+end
+
+-- The generated trace owns its calendar. Existing recorder replays still use
+-- the mock's host-local clock. Convert local calendar tables without host DST.
+local function calendar(trace, mock)
+    local offset = trace.utcOffset * 60
+    date = function(format, stamp)
+        format = format or "%c"
+        if format:sub(1, 1) == "!" then return os.date(format, stamp or mock.now) end
+        return os.date("!" .. format, (stamp or mock.now) + offset)
+    end
+    time = function(value)
+        if not value then return mock.now end
+        local year = value.year + math.floor((value.month - 1) / 12)
+        local month = (value.month - 1) % 12 + 1
+        if month <= 2 then year = year - 1 end
+        local era = math.floor(year / 400)
+        local y = year - era * 400
+        local m = (month + 9) % 12
+        local days = era * 146097 + y * 365 + math.floor(y / 4) - math.floor(y / 100)
+            + math.floor((153 * m + 2) / 5) + value.day - 1 - 719468
+        return (((days * 24 + (value.hour or 12)) * 60 + (value.min or 0)) * 60 + (value.sec or 0)) - offset
+    end
 end
 
 function Replay.Run(trace, addonRoot, toolRoot, client)
@@ -132,6 +215,13 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
     mock.Reset()
     local fixture = dofile(toolRoot .. "/tests/fixtures.lua")
     local player = fixture.Like(fixture.SELF, {})
+    local scenario = trace.identity ~= nil
+    if scenario then
+        local name, faction, class, classID, race, raceID = unpack(trace.identity)
+        player.guid, player.name, player.fullName = "Player-9999-00000000", { name }, { name }
+        player.faction, player.class, player.race = { faction, faction }, { class, class, classID }, { race, race == "Undead" and "Scourge" or race, raceID }
+        calendar(trace, mock)
+    end
     mock.SetUnit("player", player)
     local clock = timerClock(mock, trace.epoch)
     local titles, zoneState = {}, nil
@@ -143,12 +233,17 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
             return ("%s|Hitem:%d::::::::::::|h[%s]|h"):format(colour, id, name)
         end
     end
+    local function companionName(id)
+        if scenario then return "Marel" .. string.char(97 + (id - 1) % 26)
+            .. string.char(97 + math.floor((id - 1) / 26) % 26) end
+        return "Companion", tostring(id)
+    end
     local function playerAlias(id)
         local guid = ("Player-9999-%08X"):format(id)
         companions[id] = guid
         return guid
     end
-    if trace.version == "SDR4" or trace.version == "SDR5" then
+    if scenario or trace.version == "SDR4" or trace.version == "SDR5" then
         -- Render synthetic chat with matching templates, independently from
         -- the recorder's client locale and any original chat wording.
         LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %s.", "You receive loot: %sx%d."
@@ -201,8 +296,10 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
     IsInInstance = function()
         if zoneState.instanceType then return mock.inInstance, zoneState.instanceType end
     end
+    local difficultyID, difficultyName
+    local rewards, offer, notes = nil, nil, {}
     GetInstanceInfo = function()
-        return mock.instanceName, mock.instanceType, nil, nil, nil, nil, nil, mock.instanceID
+        return mock.instanceName, mock.instanceType, difficultyID, difficultyName, nil, nil, nil, mock.instanceID
     end
     UnitIsDeadOrGhost = function(unit)
         local member = groupUnits[unit]
@@ -231,6 +328,91 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
         end
     end
 
+    if scenario then
+        GetQuestID = function() return rewards end
+        -- Observe the after-hook used by the production group-loot capture.
+        local oldHook = hooksecurefunc
+        LootSlot = function() end
+        hooksecurefunc = function(target, method, callback)
+            if target == "LootSlot" then
+                local previous = LootSlot
+                LootSlot = function(...)
+                    previous(...)
+                    method(...)
+                end
+            elseif oldHook then
+                oldHook(target, method, callback)
+            end
+        end
+        GetNumLootItems = function() return offer and not offer.cleared and 1 or 0 end
+        GetLootSlotLink = function(slot) if offer and not offer.cleared and slot == 1 then return offer.link end end
+        GetLootSlotInfo = function(slot)
+            if offer and not offer.cleared and slot == 1 then return nil, offer.name, offer.quantity, nil, offer.quality, false end
+        end
+        GetLootSourceInfo = function(slot)
+            if offer and not offer.cleared and slot == 1 then return offer.source, offer.quantity end
+        end
+    end
+
+    local function creature(id, spawn)
+        return ("Creature-0-1-1-0-%d-%08X"):format(id, spawn)
+    end
+    local function object(id, spawn)
+        return ("GameObject-0-1-1-0-%d-%08X"):format(id, spawn)
+    end
+
+    local function observe(observation, at)
+        local a, name = observation.args, observation.name
+        if name == "difficulty" then
+            difficultyID, difficultyName = a[1], a[2]
+        elseif name == "encounter" then
+            if a[5] == "start" then
+                mock.fire("ENCOUNTER_START", a[1], a[2], a[3], a[4])
+            else
+                local outcomes = { success = 1, failure = 0 }
+                mock.fire("ENCOUNTER_END", a[1], a[2], a[3], a[4], outcomes[a[5]])
+            end
+        elseif name == "reward" then
+            rewards = a[1]
+            mock.SetUnit("questnpc", { guid = creature(a[2], 1), name = { a[3] }, isPlayer = false })
+            mock.fire("QUEST_COMPLETE")
+        elseif name == "kill" then
+            local npc = a[2] == "npc"
+            local guid = npc and creature(a[3], a[6] or 1) or ("Player-9998-%08X"):format(a[3])
+            local faction = player.faction[1] == "Alliance" and "Horde" or "Alliance"
+            local unitName = a[4]
+            if not npc then unitName = "Rivalthorn" .. string.char(97 + a[3] % 26) end
+            mock.SetUnit("target", { guid = guid, name = { unitName }, level = a[5], isPlayer = not npc,
+                faction = not npc and { faction, faction } or nil })
+            mock.fire("PARTY_KILL", a[1] == 0 and player.guid or playerAlias(a[1]), guid)
+            mock.SetUnit("target", nil)
+        elseif name == "gather" then
+            local cast = ("Cast-0-1-1-0-%d-%08X"):format(a[2], a[1])
+            mock.SetUnit("softinteract", { guid = object(a[4], a[5]), name = { a[3] }, isPlayer = false })
+            mock.fire("UNIT_SPELLCAST_SENT", "player", a[3], cast, a[2])
+            mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", cast, a[2])
+        elseif name == "loot-open" then
+            local source = (a[6] == "node" and object or creature)(a[1], a[2])
+            offer = { source = source, link = gameItem(a[3], a[4], a[7]), name = a[4], quantity = a[5], quality = a[7] }
+            mock.fire("LOOT_READY", true)
+            mock.fire("LOOT_OPENED", true, false)
+        elseif name == "loot-take" and offer then
+            LootSlot(1)
+            offer.cleared = true
+            mock.fire("LOOT_SLOT_CLEARED", 1)
+        elseif name == "loot-close" then
+            mock.fire("LOOT_CLOSED")
+            offer = nil
+            mock.SetUnit("softinteract", nil)
+        elseif name == "match-active" then
+            mock.fire("PVP_MATCH_ACTIVE")
+        elseif name == "match-complete" then
+            mock.fire("PVP_MATCH_COMPLETE", a[1], a[2])
+        elseif name == "note" then
+            notes[#notes + 1] = { atMs = at, activity = a[1], observation = a[2] }
+        end
+    end
+
     local function applyState(s)
         zoneState = s
         mock.mapID, mock.zone, mock.subZone = s.mapID, s.zone, s.subZone
@@ -244,6 +426,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
         mock.dead, mock.ghost = s.dead, s.ghost
         mock.inInstance = s.instanceType ~= nil and s.instanceType ~= "none"
         mock.instanceType, mock.instanceID, mock.instanceName = s.instanceType, s.instanceID, s.instanceName
+        if not mock.inInstance then difficultyID, difficultyName = nil, nil end
         player.level = s.level
     end
 
@@ -265,7 +448,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
                 mock.units[unit] = player
             else
                 local guid = playerAlias(member.id)
-                mock.SetUnit(unit, { guid = guid, name = { "Companion", tostring(member.id) },
+                mock.SetUnit(unit, { guid = guid, name = { companionName(member.id) },
                     level = member.level, class = { nil, member.class, member.classID } })
             end
         end
@@ -278,6 +461,11 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
             if questID then titles[questID] = frame.title end
         end
         mock.fire(event, unpack(args, 1, frame.n))
+        if event == "QUEST_TURNED_IN" and rewards then
+            rewards = nil
+            mock.SetUnit("questnpc", nil)
+            mock.fire("QUEST_FINISHED")
+        end
     end
 
     local function fireTrade(snapshot)
@@ -360,7 +548,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
             local link = gameItem(item.itemID, item.name, item.quality)
             local own = item.member == 0
             local guid = own and player.guid or playerAlias(item.member)
-            local sender = own and player.name[1] or ("Companion " .. item.member)
+            local sender = own and player.name[1] or (scenario and companionName(item.member) or ("Companion " .. item.member))
             local message
             if own then
                 message = (item.quantity > 1 and LOOT_ITEM_SELF_MULTIPLE or LOOT_ITEM_SELF):format(link, item.quantity)
@@ -381,6 +569,8 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
                     sourceGUID = guid, sourceName = name, spellName = hit.spellName,
                     environmentalType = hit.environmentalType, causedDeath = hit.causedDeath, overkill = hit.overkill }
             end
+        elseif frame.kind == "X" then
+            observe(frame.observation, frame.at)
         elseif frame.kind == "E" then
             fire(frame)
             if frame.event == "PLAYER_LEAVING_WORLD" then loading = true end
@@ -389,7 +579,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
     end
     clock(trace.duration, true, loading)
 
-    local outings = reading(ns)
+    local outings = reading(ns, scenario)
     assert(ns.JourneyCapture.status.errors == 0, ns.JourneyCapture.status.lastError)
     assert(#logs == 0, logs[1])
     local journey = ns.Journey.Mine()
@@ -426,22 +616,15 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
         if a.time ~= b.time then return a.time < b.time end
         return a.context.tradeId < b.context.tradeId
     end)
-    local deaths, cursor = {}, nil
-    if ns.History then
-        repeat
-            local page = ns.History.Query(ns.ownGUID, { domain = "deathHistory", checkpoint = false, cursor = cursor })
-            assert(page.status == "complete" or page.status == "pending", "owner death history could not be read")
-            for _, row in ipairs(page.rows) do deaths[#deaths + 1] = row.record end
-            cursor = page.cursor
-        until not cursor
-        table.sort(deaths, function(a, b)
-            if a.t ~= b.t then return a.t < b.t end
-            return (a.id or 0) < (b.id or 0)
-        end)
-    end
-    return { outings = outings, quests = journey and journey.questEpisodes or {}, route = journey and journey.segments,
+    local deaths = {}
+    for _, row in ipairs(historyRows(ns, "deathHistory")) do deaths[#deaths + 1] = row.record end
+    table.sort(deaths, function(a, b)
+        if a.t ~= b.t then return a.t < b.t end
+        return (a.id or 0) < (b.id or 0)
+    end)
+    return { outings = outings, quests = journey and journey.questEpisodes or {}, route = scenario and journey and ns.Journey.All(journey) or (journey and journey.segments),
         groups = groups, workmanship = journey and journey.workmanship or {}, trades = trades, loot = loot,
-        deaths = deaths,
+        deaths = deaths, scenarioNotes = notes, scenarioEvidence = scenario and scenarioEvidence(ns, journey),
         events = #trace.frames }
 end
 

@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const runner = fileURLToPath(new URL("./scenario.mjs", import.meta.url));
+const root = mkdtempSync(join(tmpdir(), "diary-scenario-"));
+const read = (dir, file) => readFileSync(join(root, dir, file), "utf8");
+const json = (dir, file) => JSON.parse(read(dir, file));
+function run(dir, ...args) {
+    const result = spawnSync(process.execPath, [runner, ...args, "--out", join(root, dir)], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+}
+const westfall = ["--level", "18", "--zone", "Westfall", "--quest", "12"];
+
+try {
+    run("mixed", "generate", ...westfall, "--activities", "questing,dungeon", "--seed", "71", "--wipe");
+    run("repeat", "generate", ...westfall, "--activities", "questing,dungeon", "--seed", "71", "--wipe", "--input-only");
+    run("varied", "generate", ...westfall, "--activities", "questing,dungeon", "--seed", "101", "--wipe", "--input-only");
+    assert.equal(read("mixed", "trace.sdr"), read("repeat", "trace.sdr"));
+    const eventRows = text => text.split("\n").filter(line => line.startsWith("E|"));
+    assert.notDeepEqual(eventRows(read("mixed", "trace.sdr")), eventRows(read("varied", "trace.sdr")));
+    const mixed = json("mixed", "evidence.json");
+    assert.ok(mixed.retained.quests.some(row => row.questID === 12 && row.state === "turnedIn"));
+    assert.ok(mixed.retained.instances.some(row => row.name === "The Deadmines" && row.defeats > 0 && row.successes > 0));
+    assert.ok(mixed.retained.groups.length && mixed.outings.some(row => row.main && row.expanded));
+
+    run("unfinished-handin", "generate", ...westfall, "--activities", "questing", "--quest-outcome", "complete");
+    const complete = json("unfinished-handin", "evidence.json");
+    assert.ok(complete.retained.quests.some(row => row.state === "objectivesMet"));
+    assert.ok(!complete.retained.quests.some(row => row.state === "turnedIn"));
+
+    run("history", "generate", ...westfall, "--activities", "questing", "--prior-outings", "1", "--quest-outcome", "hand-in");
+    const history = json("history", "evidence.json");
+    assert.ok(history.outings.length >= 2);
+    assert.ok(history.retained.quests.some(row => row.state === "turnedIn"));
+    assert.ok(history.outings[1].timestamp - history.outings[0].timestamp > 3600);
+    const start = history.retained.quests.filter(row => row.state === "accepted");
+    assert.equal(start.length, 1);
+    const handIn = history.retained.quests.find(row => row.state === "turnedIn");
+    assert.equal(handIn.handInNpcID, 234);
+    assert.ok(history.retained.quests.some(row => row.state === "progress" && row.t < history.outings[1].timestamp));
+    // A real world gap breaks the addon's quest continuity. The same fictional
+    // quest still carries across the two dates without a second acceptance.
+    assert.notEqual(handIn.cycle, start[0].cycle);
+    assert.match(read("history", "outing-02-diary.txt"), /29 November[\s\S]+30 November/);
+
+    run("revision", "replay", join(root, "repeat", "trace.sdr"));
+    assert.equal(read("mixed", "diary.txt"), read("revision", "diary.txt"));
+    assert.equal(read("mixed", "details.txt"), read("revision", "details.txt"));
+
+    run("outdoors", "generate", "--level", "18", "--zone", "Westfall", "--group", "2", "--seed", "41",
+        "--activities", "travel,zone-changes,world-pvp,gathering,crafting,loot,battleground,leveling");
+    const outdoors = json("outdoors", "evidence.json");
+    assert.ok(outdoors.retained.route.some(row => row.kind === "road"));
+    assert.ok(outdoors.input.zones.includes("Elwynn Forest"));
+    assert.ok(outdoors.retained.gathering.some(row => row.yield.some(item => item.itemID === 2770)));
+    assert.ok(outdoors.retained.workmanship.length && outdoors.retained.worldPvP.length);
+    assert.ok(outdoors.retained.matches.some(row => row.id === 489 && row.state === "noboard" && row.winner !== undefined));
+    assert.ok(outdoors.retained.creatures.some(row => row.receipts > 0) && outdoors.retained.levels.some(row => row.level === 19));
+
+    const customOut = mkdtempSync(fileURLToPath(new URL("../../Core/scenario-test-", import.meta.url)));
+    try {
+        const custom = spawnSync(process.execPath, [runner, "replay", join(root, "repeat", "trace.sdr"),
+            "--out", customOut], { encoding: "utf8" });
+        assert.equal(custom.status, 0, custom.stderr);
+        assert.equal(readFileSync(join(customOut, "diary.txt"), "utf8"), read("mixed", "diary.txt"));
+    } finally {
+        rmSync(customOut, { force: true, recursive: true });
+    }
+
+    const invalid = spawnSync(process.execPath, [runner, "generate", "--level", "4", "--zone", "Westfall",
+        "--activities", "dungeon", "--input-only", "--out", join(root, "invalid")], { encoding: "utf8" });
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /Deadmines/i);
+    console.log("Scenario CLI regression checks passed.");
+} finally {
+    rmSync(root, { force: true, recursive: true });
+}

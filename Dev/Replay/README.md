@@ -2,6 +2,137 @@
 
 Run the actual addon against a recording and read the same text its **Copy this outing** action produces. The runner loads the target checkout's TOC, sends recorded native events through its capture handlers, runs the Lua timers, then opens the dated diary. It starts with a fresh in-memory diary.
 
+## Generate a fictional outing
+
+Run from the repository root with Node.js, Git, and LuaJIT or TeX Live's
+texluajit on PATH. The tool uses
+the files in your checkout and runs offline. It needs no game client, saved
+diary, recorder export or external service.
+
+```sh
+node Dev/Replay/scenario.mjs generate --level 18 --zone Westfall --activities questing,dungeon
+```
+
+The command prints the resolved settings, seed and output paths. By default
+it writes a new bundle in ignored Dev/Replay/Local/. Pass --out with a path to
+an empty directory to choose its location, or --lua with a LuaJIT executable
+path if LuaJIT is outside PATH. LUAJIT is also accepted as an environment
+variable.
+
+| File | Contents |
+| --- | --- |
+| trace.sdr | Fictional API observations and events with timestamps. The fixed UTC offset is embedded. |
+| settings.json | Seed, resolved character, build, locale, duration, plans and trace hash. |
+| diary.txt and details.txt | Default Copy and expanded Copy from the dated diary. The expanded file includes the full expanded copy, including its diary text. |
+| outing-NN-diary.txt and outing-NN-details.txt | Unmodified clipboard text for each dated selection. Aggregate files put two newlines between selections. Empty files preserve absent Copy text. |
+| evidence.json | Intended actions, observations offered to capture, retained records and claims the dated renderer exposed. |
+| revision.json | Addon and adapter Git revisions, dirty paths, hashes of tracked diffs and untracked source inputs, and the trace hash. |
+
+The default seed is 71139. Another seed changes the eligible default quest,
+walk and fight timing, stops, quest outcome, party composition, or loot and
+pulls, depending on the activities. The seed includes no clock or network
+input. Duration is in minutes. The CLI chooses it from the activities and
+adds quiet time. An explicit short duration gives the minimum needed for
+that seed. By default the character is solo outdoors, takes a party or raid
+into an instance, and uses enUS with a fixed UTC offset of zero. --group
+sets the outdoor party size including the character. --utc-offset takes
+minutes, such as 60 for UTC+01:00, with no DST transitions in the simulation.
+
+```sh
+# An explicit quest with finished objectives still in the log
+node Dev/Replay/scenario.mjs generate --level 18 --zone Westfall --activities questing --quest 12 --quest-outcome complete
+
+# Yesterday's unfinished quest, today's hand-in and a Deadmines wipe
+node Dev/Replay/scenario.mjs generate --level 18 --zone Westfall --activities questing,dungeon --quest 12 --prior-outings 1 --hand-in --wipe --seed 71
+
+# Walking, a zone crossing, mining, blacksmithing and a level-up
+node Dev/Replay/scenario.mjs generate --level 18 --zone Westfall --activities travel,zone-changes,gathering,crafting --level-up --group 2
+
+# Generate inputs only, then replay on the current checkout or compare two checkouts
+node Dev/Replay/scenario.mjs generate --level 18 --zone Westfall --activities questing,dungeon --seed 71 --input-only --out Dev/Replay/Local/revision-case
+node Dev/Replay/scenario.mjs replay Dev/Replay/Local/revision-case/trace.sdr
+node Dev/Replay/scenario.mjs compare Dev/Replay/Local/revision-case/trace.sdr --before "path/to/baseline" --after "path/to/candidate"
+```
+
+The compare command runs both Git checkouts with the same trace, mock and
+fixed calendar. It leaves the checkouts in place and writes before/ and after/
+bundles and comparison.json. Use git diff --no-index on the two diary.txt
+files or the two details.txt files for the exact text diff. Keep the matching
+settings.json beside the trace to carry the resolved settings into a replay.
+The runner also accepts just the trace. If a target checkout changes during
+replay, revision.json records both snapshots and the command exits with an
+error. The hashes identify local modifications. To recreate a dirty revision
+later, retain its checkout or preserve the changes separately.
+
+### Supported evidence
+
+The build-71139 quest catalog contains routes in Westfall, Elwynn Forest,
+Durotar and The Barrens. Named quests can use an ID or title. A quest whose
+prerequisite this catalog cannot establish gives a diagnostic. Hand-in,
+objectives complete, unfinished, removal without hand-in, and an unreadable
+final quest snapshot are separate choices. The fictional abandonment emits
+a removal. Capture can retain an unknown removal, since that event alone
+does not establish why the quest left the log. The prior outing is twelve
+hours earlier and feeds the same production diary. The logout gap can
+break the addon's quest continuity. Reading across dates can cause native
+Copy to include passages from both dates.
+
+Dungeon routes cover the Deadmines, Wailing Caverns and Ragefire Chasm.
+They cover one or two encounters and leave after the excerpt. Zul'Gurub
+at level 60 in Stranglethorn Vale requires --allow-unreleased. That run
+exercises the catalogued boss mechanics with fictional availability for
+this build snapshot. --wipe supplies the observed group-down state, a
+failed pull and a later attempt. Its death recap leaves the attacker
+unreadable. Loot used with an instance requests loot in the visit.
+A standalone loot activity uses an outdoor corpse and receipt where
+that zone has a verified creature and drops.
+
+Gathering supports a curated set of basic mining routes and Durotar
+herbalism. Crafting uses learned Blacksmithing and stock already in bags.
+World PvP uses a flagged visitor from the opposing faction. Warsong Gulch
+captures entry, some fighting and a match result with an unreadable
+scoreboard. Its flags, detailed scoreboard, matchmaking and queue
+availability are outside the generator. Routes use sampled map coordinates
+and approximate within-zone world distances. There is one supported prior
+outing on the same trace. English labels and data are pinned to 71139,
+with enUS or enGB settings.
+
+### Read the evidence alongside Copy
+
+SDR6 adds a small typed observation boundary to the recorder trace layout.
+The original quest log, roster, position, crafting and receipt rows drive their
+existing production handlers. SDR6 adds a reward panel, encounter events,
+gathering casts and loot windows, outdoor kills and match events. It uses
+the current offline mock, normal production capture handlers and the dated
+diary's Copy this outing action. The standalone recorder continues to write
+its own format.
+
+Use the input counts and notes in evidence.json to see what the simulation
+actually offered. Its coverage notes name reads the mock leaves unknown.
+If a signal is present and the corresponding retained summary is empty,
+inspect capture before attributing the result to the writer. Compare the
+retained rows with the main and expanded Copy and their recorded renderer
+claims to see where the writer used the evidence. Some prose and Details
+rows have no structured claim, so their wording remains the definitive
+output. Version comparison is offline evidence. Native delivery, addon
+registration behavior, scoreboard readiness and live rendering still need
+a player-operated WoW session.
+
+### Calibrate privately
+
+The generator and its shareable fixtures use fictional identities and
+independent seeded routes. If you choose to calibrate pacing later, record
+one outing with a quiet road segment, several ordinary fights, a party
+join or leave, and an objective completion or hand-in. Use the existing
+recorder workflow below and provide the per-character AdventurersDiaryRecorder.lua
+export in Dev/Replay/Local/. Keep the original untouched and use the label
+inventory and review workflow on a copy. Approve only public game labels.
+Keep the original, reviewed trace and derived reports under Local/, off Git
+and external services. Even a reviewed trace can identify an outing by its
+timing and sequence.
+
+Run the scenario CLI regression with node Dev/Replay/scenario.test.mjs.
+
 ## Run the example or compare versions
 
 From the Adventurers Diary development checkout with LuaJIT available:

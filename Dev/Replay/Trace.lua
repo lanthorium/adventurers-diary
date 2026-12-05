@@ -3,7 +3,7 @@
 local Trace = {}
 local MAX_ROWS, MAX_MS = 30000, 24 * 3600 * 1000
 local ARCHIVE_ROWS, ARCHIVE_BYTES = 90000, 32 * 1024 * 1024
-local META_WIDTH = { SDR1 = 4, SDR2 = 4, SDR3 = 5, SDR4 = 5, SDR5 = 6 }
+local META_WIDTH = { SDR1 = 4, SDR2 = 4, SDR3 = 5, SDR4 = 5, SDR5 = 6, SDR6 = 7 }
 local widths = { S = 21, Q = 3, G = 6, E = 7, W = 8, C = 9, T = 11, P = 7, D = 3, END = 2 }
 local diagnosticWidths = { REG = 4, PROBE = 6, OBS = 14, PROBEEND = 4 }
 
@@ -100,6 +100,46 @@ local function public(value)
     assert(not decoded or (not decoded:find("Player-", 1, true) and not decoded:find("Item-", 1, true)
         and not decoded:find("[%c|]")), "invalid public evidence text")
     return decoded
+end
+
+-- SDR6 adds typed, fictional observations. Recorder formats keep their event allowlists.
+local function required(read)
+    return function(value) return assert(read(value), "missing scenario observation field") end
+end
+local function bounded(lo, hi)
+    return function(value) return number(value, lo, hi, true) end
+end
+local function choice(...)
+    local values = {}
+    for _, value in ipairs({ ... }) do values[value] = true end
+    return function(value)
+        assert(values[value], "unexpected scenario observation value: " .. value)
+        return value
+    end
+end
+local actor, gameID, label = required(bounded(0, MAX_ROWS)), required(positive), required(public)
+local scenarioFields = {
+    identity = { label, choice("Alliance", "Horde"), label, gameID, label, gameID },
+    difficulty = { bounded(1, 999), public },
+    encounter = { positive, public, positive, required(bounded(2, 40)), choice("start", "success", "failure", "unknown") },
+    reward = { gameID, gameID, label },
+    kill = { actor, choice("npc", "player"), gameID, public, bounded(1, 60), bounded(1, MAX_ROWS) },
+    gather = { actor, gameID, label, gameID, actor },
+    ["loot-open"] = { gameID, actor, gameID, label, gameID, choice("node", "npc"), required(bounded(0, 8)) },
+    ["loot-take"] = {},
+    ["loot-close"] = {},
+    ["match-active"] = {},
+    ["match-complete"] = { bounded(0, 1), required(bounded(1, 86400)) },
+    note = { label, label },
+}
+
+local function scenarioObservation(line, index)
+    local fields = fieldsOf(line)
+    local schema = assert(scenarioFields[fields[3]], "unknown scenario observation: " .. tostring(fields[3]))
+    split(line, #schema + 3, index)
+    local args = {}
+    for i, read in ipairs(schema) do args[i] = read(fields[i + 3]) end
+    return { name = fields[3], args = args, n = #schema }
 end
 
 local function state(f)
@@ -244,7 +284,7 @@ end
 local function parse(input, session)
     assert(#input <= ARCHIVE_BYTES, "recording file size limit exceeded")
     local lines = rows(input)
-    assert(META_WIDTH[lines[1]], "expected an SDR1 through SDR5 trace")
+    assert(META_WIDTH[lines[1]], "expected an SDR1 through SDR6 trace")
     local starts = {}
     for index, line in ipairs(lines) do
         if META_WIDTH[line] then starts[#starts + 1] = index end
@@ -264,8 +304,10 @@ local function parse(input, session)
     local trace = { version = version, epoch = assert(number(meta[2], 946684800, 4102444799, true)),
         build = text(meta[3]), locale = text(meta[4]), enteredWorld = enteredWorld,
         frames = {}, session = session, sessions = #starts }
-    local diagnostics = version == "SDR5"
+    local scenario = version == "SDR6"
+    local diagnostics = version == "SDR5" or scenario
     local mixed = diagnostics or version == "SDR4"
+    if scenario then trace.utcOffset = assert(number(meta[7], -720, 840, true), "missing scenario UTC offset") end
     if diagnostics then
         assert(meta[3] == "~" or (meta[3]:match("^%d+$") and #meta[3] <= 10), "invalid diagnostic build")
         assert(meta[4] == "~" or meta[4]:match("^[a-z][a-z][A-Z][A-Z]$"), "invalid diagnostic locale")
@@ -279,7 +321,7 @@ local function parse(input, session)
     while i <= finish do
         local kind = lines[i]:match("^([A-Z]+)|")
         local diagnosticWidth = diagnostics and diagnosticWidths[kind]
-        local width = diagnosticWidth or (diagnostics and kind == "END" and 4) or widths[kind]
+        local width = (scenario and kind == "X" and #fieldsOf(lines[i])) or diagnosticWidth or (diagnostics and kind == "END" and 4) or widths[kind]
         local f = split(lines[i], assert(width, "unknown trace row " .. i), i)
         local at = assert(number(f[2], last, MAX_MS, true), "missing trace timestamp")
         last = at
@@ -295,6 +337,13 @@ local function parse(input, session)
                 assert(#trace.frames > 0, "probe before initial state")
                 activeProbe = ParseProbe(trace, activeProbe, kind, f, at)
             end
+        elseif kind == "X" then
+            local observation = scenarioObservation(lines[i], i)
+            if observation.name == "identity" then
+                assert(at == 0 and not trace.identity, "scenario identity must appear once at time zero")
+                trace.identity = observation.args
+            end
+            entry.observation = observation
         elseif kind == "S" then
             entry.state = state(f)
         elseif kind == "Q" then
@@ -442,6 +491,7 @@ local function parse(input, session)
         i = i + 1
     end
     assert(trace.frames[1] and trace.frames[1].kind == "S" and trace.frames[1].at == 0, "trace needs initial player state")
+    assert(not scenario or trace.identity, "missing scenario identity")
     trace.duration = replayAt
     trace.questCoverage = Trace.QuestCoverage(trace)
     return trace, lines, first, finish
@@ -545,6 +595,7 @@ local REVIEW_EPOCH = 1736942400
 
 function Trace.Review(input, session, approved)
     local trace, lines, first, finish = parse(input, session)
+    assert(trace.version ~= "SDR6", "SDR6 is reserved for generated fictional input")
     local out, candidates = { trace.version }, {}
     approved = approved or {}
     local function keep(value, label)
