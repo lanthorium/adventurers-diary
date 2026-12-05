@@ -6280,6 +6280,7 @@ ns.Locale.Add("enUS", {
     ["I finished “%s”, but I have no date for it."] = "I finished “%s”, but I have no date for it.",
     ["I died %1$s during the fight with %2$s. None of us was left standing.##dungeon"] = "I died %1$s during the fight with %2$s. None of us was left standing.",
     ["I died in the fight with %s. None of us was left standing."] = "I died in the fight with %s. None of us was left standing.",
+    ["We got back on our feet, and this time %s fell."] = "We got back on our feet, and this time %s fell.",
     ["I made it back inside, and this time %s fell."] = "I made it back inside, and this time %s fell.",
     ["I got back on my feet, and this time %s fell."] = "I got back on my feet, and this time %s fell.",
     ["%s fell on the retry."] = "%s fell on the retry.",

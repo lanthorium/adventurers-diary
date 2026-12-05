@@ -7,7 +7,7 @@
 -- with sharedEncounterAt on a member seen at both ends of a confirmed fight,
 -- bossesKilled = { name, ... }, bossTotal, deaths, wipes, sessionIds,
 -- spans = { { from, to, ghost, exitObserved } }, pulls = { { id, name, start, stop,
--- killed, outcome, signal, groupDown, secret } }, deathLog = { { guid, time, killer, pull, fight } },
+-- killed, outcome, signal, groupDown, groupRecovery, secret } }, deathLog = { { guid, time, killer, pull, fight } },
 -- loot = { { guid, item, itemID, time } }, inferred = { [boss name] =
 -- "loot" } (a kill only its loot told of), rolls = { { key, hkey, item,
 -- itemID, time, need = { [guid] = roll, or true when only the choice was
@@ -494,11 +494,20 @@ end
 
 -- A boss was pulled. `id` and `name` are nil when the client kept them
 -- secret, and `secret` says so.
-function Instances.Pull(id, name, secret, now)
+function Instances.Pull(id, name, secret, now, recoveredFrom)
     local inside, visit = Instances.Inside()
     if not inside then return nil end
+    local previousIndex = #visit.pulls
+    local previous = visit.pulls[previousIndex]
     local pull = AddPull(visit, id, name, secret, now)
     if not pull then return nil end
+    -- Capture has matched two complete group observations. Keep the link
+    -- to the exact wipe so the reading can verify it without saving another roster.
+    if recoveredFrom and recoveredFrom == previous and not (secret or previous.secret)
+        and id and previous.id == id and previous.outcome == "failure" and previous.groupDown == true
+        and type(previous.start) == "number" and type(previous.stop) == "number" and previous.stop < pull.start then
+        pull.groupRecovery = { wipeIndex = previousIndex, wipeStart = previous.start, wipeEnd = previous.stop }
+    end
     visit.pull = #visit.pulls
     ns.History.RecordRevision(visit.me, visit, "visits")
     ns.Touch()

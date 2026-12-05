@@ -73,3 +73,52 @@ local later = assert(ns.HistoryRevisions.Current(owner))
 Check(later ~= earlier, "the closed visit updates before any live history query")
 Eq(ns.History.ResolveAt(owner, ref, later).record.deathLog[1].killer.npcID, 3840, "the exact visit has the new attribution")
 Eq(ns.History.ResolveAt(owner, ref, earlier).record.deathLog[1].killer, nil, "the archived original remains detached")
+
+Section("a retry can record that the same wiped party was alive")
+local status
+GetNumGroupMembers = function() return 3 end
+IsInRaid = function() return false end
+UnitIsVisible = function(unit) return UnitExists(unit) end
+UnitIsDeadOrGhost = function(unit) return status[unit] end
+local function Encounter(variant)
+    local id, name = 3493, "Faldrim Anvilmar"
+    local start = mock.now + 180
+    mock.now = start
+    local visit = Instances.Enter({ instanceID = 3065, name = "The Hall of Thanes", instanceType = "party" }, start)
+    mock.SetUnit("party1", F.STRANGER)
+    mock.SetUnit("party2", F.GARRICK)
+    status = { player = false, party1 = false, party2 = false }
+    mock.fire("ENCOUNTER_START", id, name, 1, 3)
+    mock.now = start + 40
+    status = { player = true, party1 = true, party2 = true }
+    mock.fire("ENCOUNTER_END", id, name, 1, 3, 0)
+    local failed = assert(visit.pulls[1])
+    Check(failed.groupDown, "the failed pull establishes the wipe")
+
+    mock.now = start + 80
+    status = { player = false, party1 = false, party2 = false }
+    mock.SetUnit("party1", F.GARRICK)
+    mock.SetUnit("party2", variant == "replacement" and F.PUG or F.STRANGER)
+    if variant == "unreadable" then status.party2 = mock.secret(false) end
+    if variant == "still down" then status.party2 = true end
+    mock.fire("ENCOUNTER_START", id, name, 1, 3)
+    mock.now = start + 120
+    mock.fire("ENCOUNTER_END", id, name, 1, 3, 1)
+    local retry = assert(visit.pulls[2])
+    Check(retry.startObserved, "the retry has a confirmed result")
+    Instances.Close(mock.now)
+    return visit, failed, retry
+end
+
+local run, failed, won = Encounter("same")
+local proof = won.groupRecovery
+Check(proof and run.pulls[proof.wipeIndex] == failed and proof.wipeStart == failed.start and proof.wipeEnd == failed.stop,
+    "the reordered party was fully alive at the observed retry and the exact wipe is saved")
+local snapshot = ns.History.ResolveAt(owner, ns.History.Ref(run, "visits"), ns.HistoryRevisions.Current(owner))
+Check(snapshot and snapshot.record.pulls[2].groupRecovery
+    and snapshot.record.pulls[2].groupRecovery.wipeEnd == failed.stop,
+    "the persisted visit revision carries the recovery proof")
+for _, variant in ipairs({ "replacement", "unreadable", "still down" }) do
+    local _, _, retry = Encounter(variant)
+    Eq(retry.groupRecovery, nil, variant .. " cannot establish a full recovery of the original party")
+end

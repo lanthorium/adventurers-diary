@@ -348,6 +348,10 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
                 or notes(owner, "death:" .. death.id)) then
             local failed, unit = turn.failures[1], {}
             local before, after = RetryReturn(visit, death, failed, turn.pull)
+            local recovery = turn.pull.groupRecovery
+            local sameGroupRecovered = turn.wipe and type(recovery) == "table"
+                and visit.pulls[recovery.wipeIndex] == failed
+                and recovery.wipeStart == failed.start and recovery.wipeEnd == failed.stop and failed.stop < turn.pull.start
             local alive = turn.wipe and type(death.aliveAt) == "number" and death.aliveAt > death.t
                 and death.aliveAt >= failed.stop and death.aliveAt < turn.pull.start and death.aliveAt or nil
             local words, place
@@ -357,7 +361,8 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
                 local opening = place
                     and Fmt(L["I died %1$s during the fight with %2$s. None of us was left standing.##dungeon"], place, turn.title)
                     or Fmt(L["I died in the fight with %s. None of us was left standing."], turn.title)
-                local closing = after and L["I made it back inside, and this time %s fell."]
+                local closing = sameGroupRecovered and L["We got back on our feet, and this time %s fell."]
+                    or after and L["I made it back inside, and this time %s fell."]
                     or alive and L["I got back on my feet, and this time %s fell."]
                     or L["%s fell on the retry."]
                 words = opening .. " " .. Fmt(closing, turn.title)
@@ -394,6 +399,13 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
                     claims[#claims + 1] = Text.Narrative.Claim("death.alive", form, alive, words, {
                         { record = death, fields = { "id", "t", "aliveAt" } },
                     }, { death = death.id }, unit)
+                end
+                if sameGroupRecovered then
+                    claims[#claims + 1] = Text.Narrative.Claim("encounter.group-recovered", form, turn.pull.start, words, {
+                        defeat.sources[1],
+                        { record = visit, collection = "pulls", match = { id = turn.pull.id, start = turn.pull.start },
+                            fields = { "groupRecovery.wipeIndex", "groupRecovery.wipeStart", "groupRecovery.wipeEnd" } },
+                    }, { visit = visit.id, encounter = turn.pull.id }, unit)
                 end
                 claims[#claims + 1] = victory
             end

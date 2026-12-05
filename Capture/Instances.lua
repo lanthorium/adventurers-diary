@@ -102,14 +102,49 @@ end
 
 -- This reference exists only when this login observed the start. A pull
 -- restored from SavedVariables or reconstructed by its end cannot prove it.
-local observedStart
+local observedStart, pendingWipe
+
+-- Require a readable state for every visible member, including the player.
+local function GroupInState(dead)
+    if not (GetNumGroupMembers and IsInRaid and UnitExists and UnitIsVisible and UnitGUID and UnitIsDeadOrGhost) then return end
+    local size = ns.Plain(GetNumGroupMembers())
+    local raid = ns.Plain(IsInRaid())
+    if type(size) ~= "number" or size < 2 or size > 40 or size % 1 ~= 0 or type(raid) ~= "boolean" then return end
+    local seen = {}
+    local function Observe(unit)
+        if ns.Plain(UnitExists(unit)) ~= true or ns.Plain(UnitIsVisible(unit)) ~= true then return false end
+        local guid = ns.SafeGUID(UnitGUID(unit))
+        if not guid or seen[guid] or ns.Plain(UnitIsDeadOrGhost(unit)) ~= dead then return false end
+        seen[guid] = true
+        return true
+    end
+    if not raid and (size > 5 or not Observe("player")) then return end
+    local prefix = raid and "raid" or "party"
+    for i = 1, raid and size or size - 1 do
+        if not Observe(prefix .. i) then return end
+    end
+    if seen[ns.ownGUID] then return seen, size end
+end
+
+local function RecoveredWipe(wipe, id, secret)
+    if not wipe or secret or not id or wipe.pull.id ~= id then return end
+    local alive, size = GroupInState(false)
+    if not alive or size ~= wipe.size then return end
+    for guid in pairs(wipe.group) do
+        if not alive[guid] then return end
+    end
+    return wipe.pull
+end
+
 ns.On("PLAYER_LEAVING_WORLD", function() observedStart = nil end)
 ns.On("PLAYER_ENTERING_WORLD", function() observedStart = nil end)
 ns.On("ZONE_CHANGED_NEW_AREA", function() observedStart = nil end)
 ns.On("ENCOUNTER_START", function(_, id, name)
     local secret
     id, name, secret = Readable(id, name)
-    local pull = Instances.Pull(id, name, secret)
+    local recoveredFrom = RecoveredWipe(pendingWipe, id, secret)
+    pendingWipe = nil
+    local pull = Instances.Pull(id, name, secret, nil, recoveredFrom)
     observedStart = not secret and (id or name) and pull or nil
     if pull then
         local _, visit = Instances.Inside()
@@ -117,8 +152,11 @@ ns.On("ENCOUNTER_START", function(_, id, name)
     end
 end)
 
-local function Result(id, name, outcome, secret, signal, down)
-    local pull, confirmed, visit, defeat = Instances.PullEnd(id, name, outcome, secret, signal, down, nil, observedStart)
+local function Result(id, name, outcome, secret, signal, group, size)
+    local pull, confirmed, visit, defeat = Instances.PullEnd(id, name, outcome, secret, signal, group ~= nil, nil, observedStart)
+    if group and not secret and id and pull and pull == observedStart and pull.groupDown then
+        pendingWipe = { pull = pull, group = group, size = size }
+    end
     if pull == observedStart and outcome ~= "unknown" then observedStart = nil end
     if visit then ns.Fire("SD_INSTANCE_PULL_RECORDED", visit, pull, defeat) end
     if confirmed then
@@ -126,29 +164,6 @@ local function Result(id, name, outcome, secret, signal, down)
         local cause = ("encounter:%d:%d"):format(visit.id, pull.memorableID)
         ns.Fire("SD_CONFIRMED_ENCOUNTER", visit, pull, cause)
     end
-end
-
--- Only a complete, readable snapshot of a nearby group may corroborate a
--- wipe. The roster or a tally of death events cannot say who is still dead.
-local function GroupDown()
-    if not (GetNumGroupMembers and IsInRaid and UnitIsVisible and UnitIsDeadOrGhost) then return false end
-    local size = ns.Plain(GetNumGroupMembers())
-    local raid = ns.Plain(IsInRaid())
-    if type(size) ~= "number" or size < 2 or size > 40 or type(raid) ~= "boolean" then return false end
-    local seen = {}
-    local function Dead(unit)
-        if ns.Plain(UnitExists(unit)) ~= true or ns.Plain(UnitIsVisible(unit)) ~= true then return false end
-        local guid = ns.SafeGUID(UnitGUID(unit))
-        if not guid or seen[guid] or ns.Plain(UnitIsDeadOrGhost(unit)) ~= true then return false end
-        seen[guid] = true
-        return true
-    end
-    if not raid and (size > 5 or not Dead("player")) then return false end
-    local prefix = raid and "raid" or "party"
-    for i = 1, raid and size or size - 1 do
-        if not Dead(prefix .. i) then return false end
-    end
-    return seen[ns.ownGUID] == true
 end
 
 ns.On("ENCOUNTER_END", function(_, id, name, _, _, success)
@@ -159,7 +174,9 @@ ns.On("ENCOUNTER_END", function(_, id, name, _, _, success)
     local outcome = "unknown"
     if success == 1 or success == true then outcome = "success" end
     if success == 0 or success == false then outcome = "failure" end
-    Result(id, name, outcome, secret, "encounter", outcome == "failure" and GroupDown())
+    local group, size
+    if outcome == "failure" then group, size = GroupInState(true) end
+    Result(id, name, outcome, secret, "encounter", group, size)
 end)
 
 ns.On("BOSS_KILL", function(_, id, name)

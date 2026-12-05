@@ -251,6 +251,7 @@ win.confirmation = "ENCOUNTER_END"
 loss.groupDown = true
 local wipe = "I died in The Deadmines during the fight with Rhahk'Zor. None of us was left standing."
 local recovered = wipe .. " I got back on my feet, and this time Rhahk'Zor fell."
+local groupRecovered = wipe .. " We got back on our feet, and this time Rhahk'Zor fell."
 local noRecovery = wipe .. " Rhahk'Zor fell on the retry."
 local combinedWipe = RetryCopy()
 Eq(combinedWipe:sub(-#noRecovery), noRecovery,
@@ -258,6 +259,12 @@ Eq(combinedWipe:sub(-#noRecovery), noRecovery,
 Check(not combinedWipe:find("I died at The Deadmines.", 1, true), "the linked death is told once")
 death.aliveAt = win.start - 10
 Check(RetryCopy():find(recovered, 1, true), "recorded recovery before the new pull connects the wipe to the retry")
+win.groupRecovery = { wipeIndex = 1, wipeStart = loss.start, wipeEnd = loss.stop + 1 }
+Check(RetryCopy():find(recovered, 1, true), "a recovery linked to another wipe leaves the personal account")
+win.groupRecovery.wipeEnd = loss.stop
+death.aliveAt = nil
+Check(RetryCopy():find(groupRecovered, 1, true), "the saved group observation includes the narrator's recovery")
+win.groupRecovery, death.aliveAt = nil, win.start - 10
 local noteAtRecovery = { ref = "fixture:between-attempts", at = death.aliveAt, mapID = where.mapID }
 local noteText = "I checked my bags before we tried again."
 Check(ns.JournalMemories.SetEncounterNote(owner, noteAtRecovery, noteText), "record a note within the retry interval")
@@ -290,6 +297,7 @@ Check(RetryCopy():find(together, 1, true), "re-entry after the later pull starts
 retry.spans[2].from = retryAt + 155
 
 loss.groupDown, death.aliveAt = true, win.start - 10
+win.groupRecovery = { wipeIndex = 1, wipeStart = loss.start, wipeEnd = loss.stop }
 retry.pulls[3] = { id = 2742, name = "Sneed", start = victoryAt + 10, stop = victoryAt + 40, outcome = "success",
     startObserved = true, confirmation = "ENCOUNTER_END", confirmedAt = victoryAt + 40 }
 local laterVictory = "The encounter with Sneed ended in victory."
@@ -304,7 +312,7 @@ mock.now = endAt + ns.Sittings.GAP + 121
 ns.Journey.Touch()
 Diary.BookText.Settle(mock.now)
 local sealed = RetryCopy()
-Eq(sealed:sub(-#wipeReturned), wipeReturned, "published main Copy ends the scene with the comeback")
+Eq(sealed:sub(-#groupRecovered), groupRecovered, "published main Copy retains the confirmed group recovery")
 local entry = page.recap.entries[page.open].outings[page.piece]
 local edition = assert(ns.PublishedBook.Get(owner, ns.JourneyDays.OutingRef(entry)))
 local block = edition.parts[1].blocks[1]
@@ -319,6 +327,11 @@ for _, row in ipairs(page.items) do
 end
 Check(timedDeath and timedDeath:find(ns.UI.Format.Clock(deathAt), 1, true),
     "the timed death remains available in Details")
+
+win.groupRecovery = nil
+local correctedGroup = RetryCopy()
+Check(correctedGroup:find(wipeReturned, 1, true) and not correctedGroup:find(groupRecovered, 1, true),
+    "removing the group observation repairs the sealed paragraph using the recorded personal return: " .. correctedGroup)
 
 retry.spans[1].ghost = nil
 local corrected = RetryCopy()
