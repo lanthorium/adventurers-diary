@@ -7,8 +7,9 @@ Installs AdventurersDiary and its load-on-demand archive companion as siblings
 using the .pkgmeta exclusions. Their installed TOCs use a version such as
 4.2.4-local.1. The local counter is tracked per upstream version in the
 installation's backup directory. Each successful deployment saves a ZIP of
-both installed addon folders in .adventurers-diary-install-backups/<version>/
-as adventurers-diary-<version>.zip. Extract it into AddOns to reinstall that build.
+both installed addon folders in AddonBackups/AdventurersDiary/<version>/,
+beside AddOns, as adventurers-diary-<version>.zip. Extract it into AddOns to
+reinstall that build.
 
 Private Cartography artwork in Art/Cartography is included in the local
 add-on folder and its ZIP. Upgrades can carry forward installed pages or
@@ -122,8 +123,12 @@ if ((Split-Path $Target -Leaf) -ne 'AdventurersDiary' -or $Target -ieq $repo) {
 $parent = (Resolve-Path -LiteralPath (Split-Path $Target -Parent)).Path
 $Target = Join-Path $parent 'AdventurersDiary'
 $archiveTarget = Join-Path $parent $archiveName
-$backups = Join-Path $parent '.adventurers-diary-install-backups'
-$legacyBackups = Join-Path $parent '.social-diary-install-backups'
+$backupRoot = Join-Path (Split-Path $parent -Parent) 'AddonBackups'
+$backups = Join-Path $backupRoot 'AdventurersDiary'
+$oldBackups = @(
+    (Join-Path $parent '.adventurers-diary-install-backups')
+    (Join-Path $parent '.social-diary-install-backups')
+)
 foreach ($legacyAddon in 'social_diary', 'social_diary_archive') {
     if (Test-Path -LiteralPath (Join-Path $parent $legacyAddon)) {
         throw 'Follow the upgrade instructions in README.md to copy your saves and move the old addon folders out of AddOns before installing.'
@@ -133,8 +138,12 @@ if (-not $PSCmdlet.ShouldProcess($parent, "Install and archive the next locally 
     return
 }
 
+foreach ($directory in $backupRoot, $backups) {
+    if ((Test-Path -LiteralPath $directory) -and (Get-Item -LiteralPath $directory -Force).LinkType) {
+        throw "Backup directory is a link: $directory"
+    }
+}
 [IO.Directory]::CreateDirectory($backups) | Out-Null
-if ((Get-Item -LiteralPath $backups -Force).LinkType) { throw "Backup directory is a link: $backups" }
 $lockPath = Join-Path $backups '.deploy.lock'
 if ((Test-Path -LiteralPath $lockPath) -and (Get-Item -LiteralPath $lockPath -Force).LinkType) {
     throw "Deployment lock is a link: $lockPath"
@@ -159,8 +168,10 @@ try {
     $localPattern = '^' + [regex]::Escape($upstream) + '-local\.([0-9]+)$'
     $last = 0L
     $knownBuilds = @(Get-ChildItem -LiteralPath $backups -Directory | Select-Object -ExpandProperty Name)
-    if (Test-Path -LiteralPath $legacyBackups -PathType Container) {
-        $knownBuilds += @(Get-ChildItem -LiteralPath $legacyBackups -Directory | Select-Object -ExpandProperty Name)
+    foreach ($directory in $oldBackups) {
+        if (Test-Path -LiteralPath $directory -PathType Container) {
+            $knownBuilds += @(Get-ChildItem -LiteralPath $directory -Directory | Select-Object -ExpandProperty Name)
+        }
     }
     if ($oldLines.Count) { $knownBuilds += Get-Version $oldLines }
     if ($oldArchiveLines.Count) { $knownBuilds += Get-Version $oldArchiveLines }

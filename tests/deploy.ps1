@@ -3,9 +3,12 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('adventurers-diary-deploy-test-' + [guid]::NewGuid())
 $source = Join-Path $fixture 'source'
-$addons = Join-Path $fixture 'AddOns'
+$interface = Join-Path $fixture 'Interface'
+$addons = Join-Path $interface 'AddOns'
 $target = Join-Path $addons 'AdventurersDiary'
-$backups = Join-Path $addons '.adventurers-diary-install-backups'
+$backups = Join-Path $interface 'AddonBackups/AdventurersDiary'
+$oldBackups = Join-Path $addons '.adventurers-diary-install-backups'
+$legacyBackups = Join-Path $addons '.social-diary-install-backups'
 $deploy = Join-Path $source 'Dev/Deploy.ps1'
 
 function Write-FixtureFile($Path, $Content) {
@@ -90,10 +93,11 @@ try {
     if (!$blocked -or (Test-Path -LiteralPath $target)) { throw 'Installed alongside the old addon' }
     [IO.Directory]::Move($legacy, (Join-Path $fixture 'old-addon'))
     & $deploy -Target $target -WhatIf
-    if (Test-Path -LiteralPath $backups) { throw 'WhatIf wrote deployment files' }
+    if (Test-Path -LiteralPath (Split-Path $backups -Parent)) { throw 'WhatIf wrote deployment files' }
 
     & $deploy -Target $target
     Assert-ReleaseZip '1.2.3-local.1'
+    if (Test-Path -LiteralPath $oldBackups) { throw 'Deployment created a backup directory in AddOns' }
     if (Test-Path -LiteralPath (Join-Path $target 'Dev')) { throw 'Release contains development files' }
 
     $firstZip = Join-Path $backups '1.2.3-local.1/adventurers-diary-1.2.3-local.1.zip'
@@ -118,7 +122,19 @@ try {
     & $deploy -Target $target
     Assert-ReleaseZip '1.2.3-local.4'
 
-    Write-Host 'Deployment ZIP checks passed.'
+    # Older installs can have backup builds newer than the installed version.
+    [IO.Directory]::CreateDirectory((Join-Path $oldBackups '1.2.3-local.6')) | Out-Null
+    & $deploy -Target $target
+    Assert-ReleaseZip '1.2.3-local.7'
+    if (@(Get-ChildItem -LiteralPath $oldBackups -Force).Name -cne '1.2.3-local.6') {
+        throw 'Deployment changed the old Adventurers Diary backup directory'
+    }
+
+    [IO.Directory]::CreateDirectory((Join-Path $legacyBackups '1.2.3-local.9')) | Out-Null
+    & $deploy -Target $target
+    Assert-ReleaseZip '1.2.3-local.10'
+
+    Write-Host 'Deployment backup location and ZIP checks passed.'
 } finally {
     if (Test-Path -LiteralPath $fixture) {
         $resolved = (Resolve-Path -LiteralPath $fixture).ProviderPath
