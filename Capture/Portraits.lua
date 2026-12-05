@@ -10,8 +10,9 @@ local ARCHIVE = "Interface\\AddOns\\" .. addonName .. "\\Portraits\\"
 local VISIBLE = { visible = true }
 local DIRECT = { "target", "focus", "mouseover" }
 local EXPORT_TARGETS = { "target", "focus" }
-local _, build = GetBuildInfo()
-local liveExport = build == "71139"
+local version = GetBuildInfo()
+-- Forever 1.60 can forbid off-screen camera setup and capture even inside pcall.
+local liveExport = version:match("^1%.60%.") ~= nil
 local portraits, order, nextSlot = {}, {}, 1
 local bindings = setmetatable({}, { __mode = "k" })
 local live = setmetatable({}, { __mode = "k" })
@@ -120,8 +121,6 @@ local function Refresh(guid, id, unit)
 end
 
 local function Capture(unit, guid)
-    -- Forever 71139 can forbid both SetMaxSnapshots and TakeSnapshot even
-    -- inside pcall. Skip camera setup and keep the live and imported paths.
     if liveExport or exporting or camera == false then return nil end
     if camera == nil then
         local ok, frame, texture = pcall(MakeCamera)

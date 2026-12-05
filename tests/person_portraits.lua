@@ -1,5 +1,6 @@
 local T = ...
 local mock, Eq, Check = T.mock, T.Eq, T.Check
+function GetBuildInfo() return "12.1.5", "99999", "", 120105 end
 local ns = T.Boot()
 local friend = T.F.Like(T.F.FRIEND, { face = "first face" })
 local stranger = T.F.Like(T.F.STRANGER, { face = "another face" })

@@ -1,10 +1,11 @@
 local T = ...
 local mock, Eq = T.mock, T.Eq
 
-function GetBuildInfo() return "1.60.1", "71139", "Nov 25 2026", 16001 end
+function GetBuildInfo() return "1.60.1", "71309", "Dec 5 2026", 16001 end
 
 local createFrame = CreateFrame
 local forbidden
+local cameras = 0
 function CreateFrame(kind, ...)
     local frame = createFrame(kind, ...)
     local createTexture = frame.CreateTexture
@@ -18,9 +19,8 @@ function CreateFrame(kind, ...)
         return texture
     end
     if kind == "OffScreenFrame" then
-        function frame:SetMaxSnapshots()
-            mock.fire("ADDON_ACTION_FORBIDDEN", "AdventurersDiary", "OffScreenFrame:SetMaxSnapshots()")
-        end
+        cameras = cameras + 1
+        function frame:SetMaxSnapshots() end
         function frame:TakeSnapshot()
             mock.fire("ADDON_ACTION_FORBIDDEN", "AdventurersDiary", "UNKNOWN()")
             error("forbidden off-screen snapshot")
@@ -50,7 +50,15 @@ ns.Characters.ObserveUnit("target")
 mock.SetUnit("target", nil)
 ns.Diary.Add(friend.guid, { quiet = true })
 
-T.Section("Forever 71139 still displays portraits without taking off-screen snapshots")
+T.Section("nearby encounters on Forever 71309 avoid the forbidden portrait snapshot")
+mock.SetUnit("nameplate1", friend)
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+Eq(forbidden, nil, "a nearby companion does not trigger a forbidden snapshot")
+Eq(ns.db.meta.nearbySeen[friend.guid], ns.Now(), "the nearby encounter is still recorded")
+mock.SetUnit("nameplate1", nil)
+mock.fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+
+T.Section("the diary still displays live and imported portraits")
 ns.UI.ShowJournal(friend.guid, "people")
 local header = ns.UI.Journal.journal.profile.header
 mock.SetUnit("target", friend)
@@ -205,3 +213,4 @@ Eq(header.face:GetTexture(), exported, "the earlier imported headshot is shown a
 Eq(entry.portraitKey, first, "the loaded import confirms the earlier candidate")
 Eq(entry.portraitExportKeys, nil, "the now-confirmed archive retires unresolved candidates")
 Eq(forbidden, nil, "display and export never call the blocked off-screen methods")
+Eq(cameras, 0, "the Forever path never creates an off-screen camera")
