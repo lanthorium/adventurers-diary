@@ -6280,6 +6280,8 @@ ns.Locale.Add("enUS", {
     ["Read the earlier chapter"] = "Read the earlier chapter",
     ["Read the later hand-in"] = "Read the later hand-in",
     ["I finished “%s”, but I have no date for it."] = "I finished “%s”, but I have no date for it.",
+    ["I got %1$s before going on to face %2$s, who fell too."] = "I got %1$s before going on to face %2$s, who fell too.",
+    ["I went on to face %s, who fell too."] = "I went on to face %s, who fell too.",
     ["I died %1$s during the fight with %2$s. None of us was left standing.##dungeon"] = "I died %1$s during the fight with %2$s. None of us was left standing.",
     ["I died in the fight with %s. None of us was left standing."] = "I died in the fight with %s. None of us was left standing.",
     ["We got back on our feet, and this time %s fell."] = "We got back on our feet, and this time %s fell.",

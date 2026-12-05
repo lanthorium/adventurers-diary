@@ -301,6 +301,7 @@ win.groupRecovery = { wipeIndex = 1, wipeStart = loss.start, wipeEnd = loss.stop
 retry.pulls[3] = { id = 2742, name = "Sneed", start = victoryAt + 10, stop = victoryAt + 40, outcome = "success",
     startObserved = true, confirmation = "ENCOUNTER_END", confirmedAt = victoryAt + 40 }
 local laterVictory = "The encounter with Sneed ended in victory."
+local continuation = "I went on to face Sneed, who fell too."
 local wipeReturned = wipe .. " I made it back inside, and this time Rhahk'Zor fell."
 local sneedTurn = { ref = ("run-turn:%s:2742:%s"):format(retry.id, retry.pulls[3].stop),
     at = retry.pulls[3].stop, mapID = where.mapID }
@@ -308,11 +309,20 @@ local sneedNote = "We stopped to mend our gear."
 Check(ns.JournalMemories.SetEncounterNote(owner, sneedTurn, sneedNote), "attach a note to a later victory")
 Check(RetryCopy():find(laterVictory, 1, true), "a noted victory keeps its place in the main diary")
 Check(ns.JournalMemories.SetEncounterNote(owner, sneedTurn, ""), "clear the fixture's later note")
+local spans = retry.spans
+retry.spans = { spans[1], { from = spans[2].from, to = victoryAt + 1 }, { from = victoryAt + 8, to = endAt } }
+Check(not RetryCopy():find(continuation, 1, true), "a gap between the fights prevents joining them")
+retry.spans = spans
+local hammer = { guid = owner, itemID = 5187, item = "|Hitem:5187|h[Rhahk'Zor's Hammer]|h", time = victoryAt + 4 }
+local lateHammer = { guid = owner, itemID = hammer.itemID, item = hammer.item, time = victoryAt + 45 }
+local withHammer = "I got Rhahk'Zor's Hammer before going on to face Sneed, who fell too."
+retry.loot = { hammer, lateHammer }
 mock.now = endAt + ns.Sittings.GAP + 121
 ns.Journey.Touch()
 Diary.BookText.Settle(mock.now)
 local sealed = RetryCopy()
-Eq(sealed:sub(-#groupRecovered), groupRecovered, "published main Copy retains the confirmed group recovery")
+local fullComeback = groupRecovered .. " " .. withHammer
+Eq(sealed:sub(-#fullComeback), fullComeback, "published main Copy follows the confirmed group recovery into the next fight")
 local entry = page.recap.entries[page.open].outings[page.piece]
 local edition = assert(ns.PublishedBook.Get(owner, ns.JourneyDays.OutingRef(entry)))
 local block = edition.parts[1].blocks[1]
@@ -320,13 +330,18 @@ Check(block.support["v:" .. retry.id] and block.support[Diary.BookText.Source(fa
     "the sealed wording depends on both the visit and the fatal fight")
 Check(block.support[Diary.BookText.Source(routeDeath.diaryRecordID)],
     "the associated death edit can invalidate the sealed combined paragraph")
-Check(RetryCopy(true):find(laterVictory, 1, true), "an unrelated later victory stays in Details")
+Check(not RetryCopy(true):find(laterVictory, 1, true), "expanded Copy does not repeat the victory in the comeback")
 local timedDeath
 for _, row in ipairs(page.items) do
     if row.readKey == "encounter-detail:death:" .. death.id then timedDeath = row.text; break end
 end
 Check(timedDeath and timedDeath:find(ns.UI.Format.Clock(deathAt), 1, true),
     "the timed death remains available in Details")
+
+retry.loot = { lateHammer }
+local withoutHammer = RetryCopy()
+Check(withoutHammer:find(groupRecovered .. " " .. continuation, 1, true) and not withoutHammer:find(withHammer, 1, true),
+    "repair keeps the next victory and does not use a receipt recorded after it: " .. withoutHammer)
 
 win.groupRecovery = nil
 local correctedGroup = RetryCopy()
@@ -341,7 +356,7 @@ Check(corrected:find(recovered, 1, true) and not corrected:find("back inside", 1
 local sneed = retry.pulls[3]
 sneed.outcome = "unknown"
 local withoutEnding = RetryCopy()
-Check(withoutEnding:find(recovered, 1, true) and not withoutEnding:find(laterVictory, 1, true),
+Check(withoutEnding:find(recovered, 1, true) and not withoutEnding:find("Sneed", 1, true),
     "correcting the later result preserves the comeback: " .. withoutEnding)
 
 runDeath.pull = nil

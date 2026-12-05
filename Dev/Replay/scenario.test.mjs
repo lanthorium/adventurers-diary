@@ -61,11 +61,12 @@ try {
     const comeback = read("story-first", "outing-03-diary.txt").split("\n\n").slice(1);
     assert.deepEqual(comeback, [
         "I died in The Deadmines during the fight with Rhahk'Zor. None of us was left standing. "
-        + "We got back on our feet, and this time Rhahk'Zor fell.",
+        + "We got back on our feet, and this time Rhahk'Zor fell. "
+        + "I got Rhahk'Zor's Hammer before going on to face Sneed, who fell too.",
     ]);
     assert.match(read("story-first", "outing-03-details.txt"), /I was alive again at 06:25/);
-    assert.match(read("story-first", "outing-03-details.txt"), /The encounter with Sneed ended in victory\./);
     assert.match(read("story-first", "outing-03-details.txt"), /Marelca received Taskmaster Axe/);
+    assert.doesNotMatch(story, /Taskmaster Axe/);
     assert.deepEqual(read("story-first", "outing-04-diary.txt").split("\n\n").slice(1),
         ["After leaving The Deadmines, I reached level 19 at Moonbrook."]);
     assert.match(read("story-first", "outing-04-details.txt"), /I fought briefly there/);

@@ -320,6 +320,40 @@ local function RoutineVictoryAfterRetry(visit, turn, scope, next)
         and following.pull.id ~= turn.pull.id
 end
 
+local function AfterComeback(visit, turn, scope, next)
+    if not RoutineVictoryAfterRetry(visit, turn, scope, next) then return end
+    local following = next.runTurn.pull
+    if following.start < turn.pull.confirmedAt then return end
+    local inside
+    for _, span in ipairs(visit.spans or {}) do
+        if type(span.from) == "number" and span.from <= turn.pull.start
+            and (not span.to or (type(span.to) == "number" and following.confirmedAt <= span.to)) then
+            inside = span
+            break
+        end
+    end
+    if not inside then return end
+
+    local receipt = Text.ComebackReceipt(visit, turn.pull, following)
+    local words = receipt and Fmt(L["I got %1$s before going on to face %2$s, who fell too."], receipt.itemLink, next.title)
+        or Fmt(L["I went on to face %s, who fell too."], next.title)
+    local form, unit = "recorded-victory-after-retry", {}
+    local victory = Text.EncounterClaim(visit, following, "success", words, form, unit)
+    local comeback = Text.EncounterClaim(visit, turn.pull, "success", words, form, unit)
+    if not (victory and comeback) then return end
+    victory.sources[#victory.sources + 1] = comeback.sources[1]
+    victory.sources[#victory.sources + 1] = {
+        record = visit, collection = "spans", match = { from = inside.from }, fields = { "to" },
+    }
+    local claims = { victory }
+    if receipt then
+        local proof = receipt.claims[1]
+        claims[#claims + 1] = Text.Narrative.Claim(proof.predicate, proof.form, proof.at, words,
+            proof.sources, proof.arguments, unit)
+    end
+    return words, claims
+end
+
 local function RetryContinuation(visit, turn, scope, journey, episode)
     local death = RetryDeath(visit, turn, scope)
     if not death or death.name or death.killerGUID or death.environment then return end
@@ -335,6 +369,7 @@ local function RetryContinuation(visit, turn, scope, journey, episode)
     local notes = ns.JournalMemories.GetEncounterNote
     if routeDeath then episode.evidence[#episode.evidence + 1] = routeDeath end
     if turn.wipe and not select(3, ns.DungeonRun.Bosses(visit)) then
+        episode.sceneEnding = function(next) return AfterComeback(visit, turn, scope, next) end
         episode.backgroundAfter = function(next) return RoutineVictoryAfterRetry(visit, turn, scope, next) end
     end
     return function(previous)

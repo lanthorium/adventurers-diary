@@ -350,11 +350,30 @@ function Text.RunLootDetails(visit, scope)
                 local id = ("run-loot:%d:%s:%s:%d:%s"):format(visit.id, at, itemID, copies[key], guid)
                 details[#details + 1] = Text.Story({ id = id, title = Text.Written(name),
                     text = words, at = at, claims = { claim }, records = { loot },
+                    itemLink = loot.itemID == itemID and item or nil,
                     priority = 25, automatic = false, detail = true })
             end
         end
     end
     return details
+end
+
+-- A personal receipt gets a place in the comeback when the recovered
+-- encounter's loot table identifies it and the receipt falls between fights.
+function Text.ComebackReceipt(visit, won, following)
+    local receipt
+    for _, detail in ipairs(Text.RunLootDetails(visit, { me = visit.me,
+        from = won.confirmedAt, to = following.start })) do
+        local loot = detail.records[1]
+        if detail.itemLink and detail.at > won.confirmedAt and loot.guid == visit.me then
+            local boss = ns.Dungeons.LootBoss(visit.instanceID, loot.itemID, true)
+            if boss and boss.id == won.id and not ns.Dungeons.IsTrash(boss) then
+                if receipt then return end
+                receipt = detail
+            end
+        end
+    end
+    return receipt
 end
 
 local function EnemyLink(visitID, kind, ref, name)
