@@ -218,7 +218,8 @@ local function HuntTarget(template, change)
     if not ok then return end
     local args = ns.ReadString(Quests.ObjectiveKey(label, change.to, change.need), change.key)
     local name = args and Text.Written(args[1])
-    if name and name ~= "" then return change.need > 1 and Text.Plural(name) or name end
+    -- Some log labels already name a group, such as "Ridge scouts".
+    if name and name ~= "" then return Text.ItemWord(change.need, name) end
 end
 
 local function FinalQuestHunt(entry, journey, record)

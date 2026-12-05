@@ -198,8 +198,10 @@ local broken = Replay.Run(Trace.Parse(Gap("Q|72000", 70500, 71000)), root, root,
 local brokenCopy = Replay.Markdown(broken)
 Check(not brokenCopy:find(unfinished, 1, true) and not brokenCopy:find(resumed, 1, true),
     "a world gap through the proof window suppresses both connections")
-Check(brokenCopy:find("I died", 1, true) and brokenCopy:find("turned it in", 1, true),
+Check(brokenCopy:find("I died", 1, true) and brokenCopy:find("I turned in “Surveying the Ridge”", 1, true),
     "the independent death and hand-in remain in the copy")
+Check(brokenCopy:find("I finished hunting Ridge scouts for “Surveying the Ridge”.", 1, true),
+    "the later quest completion names the recorded targets and keeps their existing plural")
 Check(broken.quests[1].cycle ~= broken.quests[#broken.quests].cycle, "the gap splits the observed quest cycle")
 
 local laterGap = Replay.Run(Trace.Parse(Gap("S|79245000", 120000, 79240000)), root, root, T.mock)
