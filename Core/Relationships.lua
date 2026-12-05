@@ -6,19 +6,24 @@ ns.Relationships = Relationships
 
 local MIN_QUEST_SPREAD = 30 * 60
 
-local function NoteQuest(profile, id, title, at)
-    local latest = profile.questMemory
-    if type(title) == "string" and title:find("%S")
-        and (not latest or at > latest.at or (at == latest.at and title < latest.title)) then
-        profile.questMemory = { title = title, at = at }
+local function NoteQuest(profile, id, at, source)
+    if type(id) ~= "number" then return end
+    local evidence = profile.quests[id]
+    if evidence then
+        evidence.first, evidence.last = math.min(at, evidence.first), math.max(at, evidence.last)
+    else
+        profile.quests[id] = { first = at, last = at }
     end
-    if type(id) == "number" then
-        local evidence = profile.quests[id]
-        if evidence then
-            evidence.first, evidence.last = math.min(at, evidence.first), math.max(at, evidence.last)
-        else
-            profile.quests[id] = { first = at, last = at }
+
+    local zone = ns.RowZone(source)
+    if zone and zone ~= "" then
+        local place = profile.questPlaces[zone]
+        if not place then
+            place = { mapID = source.mapID, first = at, last = at, quests = {} }
+            profile.questPlaces[zone] = place
         end
+        place.quests[id] = true
+        place.first, place.last = math.min(at, place.first), math.max(at, place.last)
     end
 end
 
@@ -37,7 +42,7 @@ local function SessionQuests(profile, session, guid, inParty)
             -- Old participant lists kept grouped quest IDs separately from
             -- nearby moments. Only an unambiguous overlap earns credit.
             if inParty and not quest.instanceID and grouped[id] and repeats[id] == 1 then
-                NoteQuest(profile, id, quest.title, quest.t)
+                NoteQuest(profile, id, quest.t, quest)
             end
         end
     end
@@ -79,6 +84,24 @@ local function NoteActivity(profile, row, kind)
         history.count = history.count + 1
         history.days[ns.DayStart(row.time)] = true
         history.last = math.max(history.last or 0, row.time)
+        if activity == "travel" and row.context and row.context.kind then
+            history.modes = history.modes or {}
+            local mode = row.context.kind
+            history.modes[mode] = (history.modes[mode] or 0) + 1
+        elseif activity == "trade" or activity == "duel" then
+            local zone = ns.RowZone(row)
+            if zone and zone ~= "" then
+                history.places = history.places or {}
+                local place = history.places[zone] or { mapID = row.mapID, first = row.time, last = row.time, count = 0 }
+                place.first, place.last = math.min(place.first, row.time), math.max(place.last, row.time)
+                place.count = place.count + 1
+                if activity == "duel" then
+                    place.won = place.won or (row.context.won or 0) > 0
+                    place.lost = place.lost or (row.context.lost or 0) > 0
+                end
+                history.places[zone] = place
+            end
+        end
     end
 end
 
@@ -88,12 +111,19 @@ local function NoteVisit(history, visit, guid)
     if ConfirmedVisit(visit, guid) then
         history.shared = history.shared + 1
         if Latest(visit, history.latestShared) then history.latestShared = visit end
+        if visit.name and visit.name ~= "" then
+            local key = visit.instanceID or visit.name
+            local place = history.places[key] or { count = 0 }
+            place.count = place.count + 1
+            if Latest(visit, place.latest) then place.latest = visit end
+            history.places[key] = place
+        end
     end
 end
 
 function Relationships.For(guid, owner)
-    local profile = { quests = {}, questCount = 0, partyDays = 0, activities = {},
-        dungeons = { count = 0, shared = 0 }, raids = { count = 0, shared = 0 },
+    local profile = { quests = {}, questPlaces = {}, questCount = 0, partyDays = 0, activities = {},
+        dungeons = { count = 0, shared = 0, places = {} }, raids = { count = 0, shared = 0, places = {} },
         matches = ns.Matches.ParticipantHistory(guid, owner),
         rows = ns.Interactions.For(guid) or {}, groupSessions = {}, moments = {} }
     local sessions, joined, party, days = ns.Sessions.For(guid), {}, {}, {}
@@ -108,7 +138,7 @@ function Relationships.For(guid, owner)
                     days[ns.DayStart(row.time)] = true
                 end
             elseif row.type == "group_quest" and row.context and not (row.context.inInstance or row.context.groupOnly) then
-                NoteQuest(profile, row.context.questID, row.context.title, row.time)
+                NoteQuest(profile, row.context.questID, row.time, row)
             else
                 NoteActivity(profile, row, ns.Rows.Get(row.type))
             end

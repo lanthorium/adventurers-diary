@@ -604,13 +604,19 @@ function Matches.ParticipantHistory(guid, owner)
                 for who, side in pairs(sides) do
                     if side then
                         local tally = ns.ListFor(index, who)
-                        local history = tally[side] or { count = 0 }
+                        local history = tally[side] or { count = 0, places = {} }
                         tally[side] = history
                         history.count = history.count + 1
                         local last = history.latest
                         if not last or match.endedAt > last.endedAt
                             or (match.endedAt == last.endedAt and match.id > last.id) then
                             history.latest = match
+                        end
+                        if match.mapName and match.mapName ~= "" then
+                            local place = history.places[match.mapName] or { count = 0, last = 0 }
+                            place.count = place.count + 1
+                            place.last = math.max(place.last, match.endedAt)
+                            history.places[match.mapName] = place
                         end
                     end
                 end

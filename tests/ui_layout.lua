@@ -81,7 +81,7 @@ local MODULES = {
     Journal = true, Settings = true, Parcel = true, Tour = true, Toast = true, MinimapButton = true,
     Surface = true, Light = true, ItemBox = true, LinkSheet = true, NoteSheet = true, MapSheet = true, MapArt = true, Cartography = true,
     OpenMap = true,
-    Pen = true, InkTrail = true, InkBlot = true, Blood = true, TimelineText = true, StoryText = true,
+    Pen = true, InkTrail = true, InkBlot = true, Blood = true, TimelineText = true, StoryText = true, RelationshipStory = true,
     YourDiary = true, JourneyPlate = true, JourneyText = true, JourneyLook = true, JourneyMargin = true,
     DungeonMap = true, DungeonPage = true, Hints = true, HintSlip = true,
     PersonText = true, PersonStrips = true, PersonPlate = true, Clippings = true, PersonHeader = true,

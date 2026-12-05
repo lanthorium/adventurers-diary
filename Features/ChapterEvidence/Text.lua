@@ -3,28 +3,6 @@
 local _, ns = ...
 local Text, L, Fmt = ns.UI.JourneyText, ns.L, ns.Fmt
 
-ns.SharedStories.Register(function(item, guid, owner, add)
-    if not item.recollectionOwner then return end
-    local journey = ns.Journey.For(owner)
-    if not journey then return end
-    for _, rec in ipairs(ns.ChapterEvidence.List(journey)) do
-        if rec.guid == guid and (not rec.me or rec.me == owner) then
-            local words, kind, weight
-            if rec.kind == "partyQuestHandIn" and rec.joint and rec.nearby and rec.title then
-                words, kind = Fmt(L["We turned in “%s” together."], Text.Written(rec.title)), "quest"
-            elseif rec.kind == "partyQuest" and rec.state == "acceptedShare" and rec.title then
-                words, kind = Fmt(L["They took on “%s” after I shared it."], Text.Written(rec.title)), "quest"
-            elseif rec.kind == "invite" and rec.me == owner and rec.directContact == "in" then
-                words, kind, weight = L["They invited me to their group."], "invite", 2
-            end
-            if words then
-                add({ kind = kind, source = rec, at = rec.t, priority = 75, recollectionWeight = weight,
-                    words = function() return words end })
-            end
-        end
-    end
-end)
-
 function Text.QuestRegroup(entry, record, candidate)
     local matches, time = {}, nil
     for _, rec in ipairs(entry.chapterEvidence or {}) do

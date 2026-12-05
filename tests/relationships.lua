@@ -16,6 +16,21 @@ local function Has(value, expected, why)
     Check(value:find(expected, 1, true), why .. ": " .. value)
 end
 
+T.Section("the tooltip remembers the shared place behind a history of questing")
+local tanarisFriend = "Player-1-0000A415"
+ns.Characters.Observe(tanarisFriend, { first = "Tansy" })
+for i, zone in ipairs({ "Tanaris", "Tanaris", "Un’Goro Crater" }) do
+    ns.Interactions.Add(tanarisFriend, "group_quest", { time = t - (4 - i) * T.DAY,
+        where = { zone = zone }, context = { questID = i, title = "A Bundle of Reed" } })
+end
+ns.Interactions.Add(tanarisFriend, "trade", { time = t - T.DAY,
+    where = { zone = "Tanaris" }, context = { tradeId = 83 } })
+local sand = Tooltip(tanarisFriend)
+Has(sand, "I remember them from my quests in Tanaris. We traded there too.",
+    "the repeated local quests and a separate trade share a place")
+Check(not sand:find("A Bundle of Reed", 1, true), "a hand-in title never becomes tooltip prose")
+Check(not sand:find("Un’Goro", 1, true), "a single more recent hand-in does not displace a shared setting")
+
 local function Party(near)
     remote.visible = false
     mock.groupSize = near and 3 or 0
@@ -31,7 +46,7 @@ C_QuestLog.GetTitleForQuestID = function(id)
     return id == 123456 and "A Letter from the Mill" or "A Bundle of Reed"
 end
 mock.fire("QUEST_TURNED_IN", 123456, 10, 0)
-Has(Tooltip(), "I handed in “A Letter from the Mill” while we were grouped.", "one turn-in is a specific memory")
+Eq(Tooltip(), "We grouped up.", "one local hand-in supplies no questing story")
 Eq(Tooltip(remote.guid), "We grouped up.", "a faraway party member did not share the quest turn-in")
 mock.now = t + 45 * 60
 mock.fire("QUEST_TURNED_IN", 123456, 10, 0)
@@ -42,8 +57,8 @@ Party(true)
 mock.fire("QUEST_TURNED_IN", 123457, 10, 0)
 local questing = Tooltip()
 Has(questing, "Questing buddy", "distinct quests over time establish a questing relationship")
-Eq(questing, "Questing buddy\nI handed in “A Bundle of Reed” while we were grouped.",
-    "an established role leaves room for one named quest instead of an aggregate")
+Eq(questing, "Questing buddy\nI remember them from my quests in Mulgore.",
+    "an established role gets a place without claiming the companion did my quests")
 Check(not ns.Diary.IsDiary(guid), "a relationship does not add an entry")
 
 T.Section("dungeon history distinguishes grouping and confirmed encounters")
@@ -82,8 +97,8 @@ Has(Tooltip(), "We were together for a boss fight in The Deadmines.", "a confirm
 local last = Dungeon(t + 4 * 60 * 60)
 local both = Tooltip()
 Has(both, "Questing buddy and dungeon companion", "the same person can have more than one role")
-Eq(both, "Questing buddy and dungeon companion\nWe were together for a boss fight in The Deadmines.",
-    "two roles share one remembered boss fight")
+Eq(both, "Questing buddy and dungeon companion\nWe’ve been back to The Deadmines together.\nI remember them from my quests in Mulgore.",
+    "quest outings and confirmed return visits both get space")
 Check(not Tooltip(remote.guid):lower():find("dungeon companion", 1, true), "a remote roster member earns no shared encounter credit")
 
 ns.Diary.Add(guid, { quiet = true, tags = { "friend" }, note = "Saved me a seat" })
@@ -96,8 +111,8 @@ ns.Diary.SetRelationship(guid, "Old friend")
 local pinned = mock.UnitTooltip(guid)
 Has(pinned[1], "Old friend", "the player's relationship stays in the heading")
 Eq(pinned[2], "Saved me a seat", "the player's own note stays ahead of the generated evidence")
-Eq(#pinned, 3, "the manual heading and note have just one memory below them")
-Eq(pinned[3], "We were together for a boss fight in The Deadmines.", "manual wording still has evidence below it")
+Eq(#pinned, 4, "the manual heading and note keep two distinct memories below them")
+Eq(pinned[3], "We’ve been back to The Deadmines together.", "manual wording still has evidence below it")
 ns.Instances.Remove(last.id)
 ns.Diary.SetRelationship(guid, nil)
 Check(not Tooltip():find("dungeon companion", 1, true), "forgetting a run updates the inferred relationship")
@@ -126,7 +141,7 @@ Check(not Tooltip(party):find("Questing buddy", 1, true), "a batch of turn-ins d
 mock.now = t + 8 * 60 * 60
 mock.fire("QUEST_TURNED_IN", 123456, 10, 0)
 Has(Tooltip(party), "Questing buddy", "later evidence can establish a pattern without inventing a third quest")
-Has(Tooltip(party), "I handed in “A Letter from the Mill” while we were grouped.", "the latest recorded hand-in is remembered")
+Has(Tooltip(party), "I remember them from my quests in Mulgore.", "an earlier quest and a later repeat support a place")
 C_QuestLog.GetTitleForQuestID = lookupTitle
 
 T.Section("an older diary can establish a relationship from its own records")
@@ -137,7 +152,7 @@ local function OlderOuting(id, at, role)
     local session = ns.Sessions.New({ source = "group", startedAt = at, endedAt = at + 600,
         participants = { [legacy] = { since = at, last = at + 600, seconds = 600,
             quests = { id }, zones = { "The Barrens" } } },
-        questTurnIns = { { t = at + 500, questID = id, title = "A Message for the Crossroads",
+        questTurnIns = { { t = at + 500, questID = id, title = "A Message for the Crossroads", zone = "The Barrens",
             participants = { [legacy] = role } } },
     })
     ns.Interactions.Add(legacy, "group_join", { time = at, session = session.id })
@@ -147,7 +162,7 @@ OlderOuting(123459, t - T.DAY, "grouped")
 Check(not Tooltip(legacy):find("Questing buddy", 1, true), "a grouped-only milestone establishes no nearby proof")
 OlderOuting(123460, t - 3 * T.DAY, "nearby")
 Has(Tooltip(legacy), "Questing buddy", "older group and nearby records can support the label together")
-Has(Tooltip(legacy), "I handed in “A Message for the Crossroads” while we were grouped.", "the older nearby milestones support a memory")
+Has(Tooltip(legacy), "I remember them from my quests in The Barrens.", "the older nearby milestones support a place")
 
 T.Section("mixed histories keep distinct activities and both sides of a rivalry")
 local mixed = "Player-1-0000A409"
@@ -166,10 +181,11 @@ conflict.players[#conflict.players + 1] = ns.Matches.Pack({ guid = mixed, side =
 ns.Interactions.Add(mixed, "trade", { time = t - 500, where = { zone = "Mulgore" } })
 local crossed = Tooltip(mixed)
 Has(crossed, "Battleground teammate", "repeated same-side matches support a role")
-Eq(crossed, "Battleground teammate\nWe were on opposing sides in Arathi Basin.",
-    "the latest valid match keeps its own map and side")
+Eq(crossed, "Battleground teammate\nWe were teammates in Warsong Gulch and on opposite sides in Arathi Basin.",
+    "teammate and rival histories retain the right sides and battlegrounds")
 ns.Matches.Remove(enemy.id)
-Has(Tooltip(mixed), "We were on the same side in Warsong Gulch.", "the earlier recorded match replaces the removed one")
+Has(Tooltip(mixed), "We’ve played on the same side in Warsong Gulch more than once.",
+    "the earlier set of matches replaces the removed one")
 
 local function Raid(at, present)
     ns.Instances.New({ instanceType = "raid", instanceID = 409, name = "Molten Core",
@@ -184,7 +200,7 @@ Check(not Tooltip(mixed):find("Raid companion", 1, true), "roster-only raids do 
 Raid(t - 900, true)
 local raiding = Tooltip(mixed)
 Has(raiding, "Raid companion and battleground teammate", "unrelated roles can be composed without a fixed pair")
-Eq(#mock.UnitTooltip(mixed), 2, "raid and battleground records supply one recent memory")
+Has(raiding, "We’ve been back to Molten Core together.", "confirmed raid returns are separate from battleground memories")
 
 T.Section("independent stories are selected across features")
 local social = "Player-1-0000A410"
@@ -197,7 +213,7 @@ Has(memories, "Ash brought me back to life.", "resurrection credit follows the c
 ns.Interactions.Add(social, "resurrection", { time = t - 220, context = { given = true } })
 ns.Interactions.Add(social, "resurrection", { time = t - 200, context = {} })
 local bothDirections = Tooltip(social)
-Eq(bothDirections, "I cast a resurrection spell for Ash.", "a recorded cast does not claim a recovery on Ash's behalf")
+Has(bothDirections, "I cast a resurrection spell for Ash.", "a recorded cast does not claim a recovery on Ash's behalf")
 
 T.Section("different kinds of repeated activity combine from their own records")
 local traveller = "Player-1-0000A411"
@@ -211,7 +227,9 @@ end
 ns.Interactions.Add(traveller, "shared_travel", { time = t - 150, context = { kind = "boat", source = 1 } })
 local recurring = Tooltip(traveller)
 Has(recurring, "Travel companion, duelling partner and trading partner", "three independently supported roles can appear together")
-Eq(#mock.UnitTooltip(traveller), 2, "three roles still have just one remembered moment")
+Eq(#mock.UnitTooltip(traveller), 3, "three roles have room for two independent memories")
+Has(recurring, "I’ve had them for company on a ferry and in the air.", "recorded transport modes make a specific memory")
+Has(recurring, "I remember our duels in Mulgore.", "placed duelling occasions describe a different part of the relationship")
 
 T.Section("the person's Details retain the exact totals below the relationship summary")
 for i, id in ipairs({ 123456, 123457, 123456 }) do
@@ -268,10 +286,20 @@ ns.Characters.Observe(peer, { first = "Sorrel" })
 local journey = ns.Journey.Begin(ns.ownGUID, t - 600, 12, 1412)
 ns.ChapterEvidence.Append(journey, { kind = "partyQuestHandIn", me = ns.ownGUID, guid = peer, t = t - 500,
     title = "A Message for the Crossroads", nearby = true, joint = true }, {})
-ns.ChapterEvidence.Append(journey, { kind = "partyQuestHandIn", me = ns.ownGUID, guid = peer, t = t - 300,
-    title = "A Report from Far Away", nearby = false, joint = true }, {})
-Has(Tooltip(peer), "We turned in “A Message for the Crossroads” together.", "the route's paired proof gives both characters credit")
-Check(not Tooltip(peer):find("Far Away", 1, true), "a report without nearby proof cannot become a shared hand-in")
+Eq(Tooltip(peer), "", "even paired hand-ins do not supply a named moment or imply both did the work")
+ns.ChapterEvidence.Append(journey, { kind = "partyQuestObjectives", me = ns.ownGUID, guid = peer, t = t - 300,
+    questID = 123456, nearby = false, joint = true }, { zone = "Un’Goro Crater" })
+Eq(Tooltip(peer), "", "an objective report without nearby proof is not a shared outing")
+ns.ChapterEvidence.Append(journey, { kind = "partyQuestObjectives", me = ns.ownGUID, guid = peer, t = t - 200,
+    questID = 123457, nearby = true, joint = true }, { zone = "Tanaris" })
+Eq(Tooltip(peer), "We quested together in Tanaris.", "matched objective evidence proves shared questing at a known place")
+ns.ChapterEvidence.Append(journey, { kind = "partyQuestObjectives", me = ns.ownGUID, guid = peer, t = t - 100,
+    questID = 123458, nearby = true, joint = true }, { zone = "Feralas" })
+local places = ns.Locale.grammar.PLACE
+ns.Locale.grammar.PLACE = { ["in"] = "im %s" }
+Eq(Tooltip(peer), "We quested together in Tanaris and Feralas.",
+    "two proven questing places belong together with the English sentence's grammar")
+ns.Locale.grammar.PLACE = places
 
 T.Section("shared milestones, a worn gift and a witness use their own evidence")
 local milestone = "Player-1-0000A413"
@@ -288,8 +316,8 @@ ns.Interactions.Add(milestone, "gift_worn", { time = at + 20, context = { link =
 ns.Interactions.Add(milestone, "watched_death", { time = at + 30,
     context = { evidence = 1, method = "target_streak", action = "witness" } })
 local mixedMilestones = Tooltip(milestone)
-Eq(#mock.UnitTooltip(milestone), 1, "distinct forms of evidence give one moment")
-Check(mixedMilestones ~= "", "one of the evidenced milestones is shown")
+Check(#mock.UnitTooltip(milestone) <= 2, "a busy history keeps the tooltip concise")
+Check(mixedMilestones ~= "", "an evidenced milestone is shown")
 ns.Interactions.Add(peer, "watched_death", { time = at + 30, context = {} })
 Check(not Tooltip(peer):find("I fell", 1, true), "an unverified witness does not supply a memory")
 
