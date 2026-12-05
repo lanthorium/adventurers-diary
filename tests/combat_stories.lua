@@ -462,7 +462,8 @@ Check(not laterWords:find("I finished the objectives", 1, true) and laterWords:f
 route.combatEncounters = {}
 plan = text.PlanOuting(scope, route)
 local words = table.concat(text.OutingStory(scope, mock.now, {}, plan).lines, " ")
-Check(words:find("finished the objectives", 1, true) and not words:find("during a fight", 1, true),
+Check(words:find("I finished the work for “The Broken Ferry”", 1, true)
+    and not words:find("during a fight", 1, true),
     "a pruned fight leaves the recorded quest progress at its own time")
 
 Section("a growing pull explains a real retreat and keeps its mechanics in Details")
