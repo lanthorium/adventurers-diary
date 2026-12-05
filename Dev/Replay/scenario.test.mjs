@@ -35,7 +35,7 @@ try {
     run("quiet-quest", "generate", "--level", "19", "--zone", "The Barrens", "--quest", "867",
         "--activities", "questing,world-pvp,gathering", "--quest-outcome", "unreadable", "--seed", "20507");
     const quietQuest = read("quiet-quest", "diary.txt");
-    assert.match(quietQuest, /I made progress on “Harpy Raiders”\./);
+    assert.match(quietQuest, /I made progress on “Harpy Raiders” at The Dry Hills\./);
     assert.doesNotMatch(quietQuest, /I grouped with|I fought briefly|I beat|I turned in|I handed/);
 
     run("mixed", "generate", ...westfall, "--activities", "questing,dungeon", "--seed", "71", "--wipe");

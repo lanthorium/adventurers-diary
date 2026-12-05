@@ -479,6 +479,8 @@ end
 --            stages of the same outdoor quest attempt.
 --            routineActivity can lead a quiet passage or support a subject
 --            through join/compose. Otherwise its records feed Details.
+--            placeReading = { record, write(place, segment) } can locate
+--            a standalone sentence if the preceding prose hasn't done so.
 --            records are the facts told. evidence is optional evidence
 --            that the story uses without taking it out of another account.
 --            sharedOutcome lets alternate accounts of one outcome hide together.
@@ -1078,12 +1080,7 @@ local function FightReading(mark, opponent, title, grouped, row)
         local claims = { Narrative.Claim("pvp.victory", "recorded-player-fight", mark.t, words, sources,
             { opponent = opponent }, unit) }
         if where then
-            local placeSources = { { record = mark, fields = { "mapID", "subZone" } } }
-            if segment then
-                placeSources[2] = { record = segment, fields = { "mapID", "subZone", "from", "to" } }
-            end
-            claims[2] = Narrative.Claim("pvp.place", "recorded-fight-place", mark.t, words, placeSources,
-                { map = place.mapID, subzone = place.subZone }, unit)
+            claims[2] = Narrative.PlaceClaim("pvp.place", "recorded-fight-place", mark, place, segment, mark.t, words, unit)
         end
         return words, claims
     end
@@ -1110,7 +1107,7 @@ local function QuietFights(scope, index, add)
             local words, claims = reading()
             add("quiet-fight", Text.Story({ text = words, claims = claims, at = mark.t,
                 title = title or L["A fight in the open world"], records = { mark }, person = opponent,
-                priority = 39, quietFight = reading }))
+                priority = 39, quietFight = true, placeReading = { record = mark, write = reading } }))
         end
     end
 end
@@ -1750,19 +1747,23 @@ local function PlaceAlreadyTold(e, arrival, told, mapID, name, at)
     end
 end
 
-local function FightPlace(e, mark)
-    if not mark.mapID then return end
-    if not mark.subZone or mark.subZone == "" then
-        for _, stop in ipairs(e.stops or {}) do
-            local seg = stop.seg
-            if seg.mapID == mark.mapID and seg.subZone and seg.subZone ~= ""
-                and seg.from <= mark.t and mark.t < seg.to then return seg, seg end
+local function ObservedPlace(e, record, at)
+    if not record.mapID then return end
+    local zone = MapName(record.mapID)
+    if record.subZone and record.subZone ~= "" and record.subZone ~= zone then return record end
+    local supporting
+    for _, stop in ipairs(e.stops or {}) do
+        local seg = stop.seg
+        if seg.mapID == record.mapID and seg.subZone and seg.subZone ~= "" and seg.subZone ~= zone
+            and seg.from <= at and at < seg.to then
+            if supporting and seg.subZone ~= supporting.subZone then return record end
+            supporting = supporting or seg
         end
     end
-    return mark
+    return supporting or record, supporting
 end
 
-local function FightPlaceAlreadyTold(e, place, at, previous, roadClaim)
+local function ScenePlaceAlreadyTold(e, place, at, previous, roadClaim)
     local zone = ns.ZoneOf(place.mapID) or place.mapID
     local zoneName = MapName(zone)
     local landmark = place.subZone and place.subZone ~= "" and place.subZone ~= zoneName and place.subZone
@@ -1772,6 +1773,24 @@ local function FightPlaceAlreadyTold(e, place, at, previous, roadClaim)
         or previous.zone and previous.zone == zoneName
     return sameZone and (not landmark or (previous.subZone or previous.name) == landmark)
         and UninterruptedArrival(e, previous, at)
+end
+
+-- Only add context to the feature's own sentence. An existing compound
+-- paragraph may already give the deed a place as part of its story.
+local function PlaceStory(e, paragraph, previous, roadClaim)
+    local last = paragraph.group[#paragraph.group]
+    local reading = last.placeReading
+    if not reading then return end
+    local opening = paragraph.opening
+    local prefix = opening and opening.text .. " " or ""
+    if paragraph.text ~= prefix .. last.text then return end
+    local place, segment = ObservedPlace(e, reading.record, last.at)
+    if not place or ScenePlaceAlreadyTold(e, place, last.at, opening and opening.arrival or previous, roadClaim) then return end
+    local words, claims = reading.write(place, segment)
+    if not words then return end
+    for i = #(opening and opening.claims or {}), 1, -1 do table.insert(claims, 1, opening.claims[i]) end
+    paragraph.text, paragraph.claims = prefix .. words, claims
+    return { mapID = place.mapID, name = place.subZone ~= "" and place.subZone or MapName(place.mapID), t = last.at }
 end
 
 -- A passage boundary inside a recorded visit does not create another stop.
@@ -2085,16 +2104,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         end
         local last = paragraph.group[#paragraph.group]
         local opening = paragraph.opening
-        if last.quietFight then
-            local place, segment = FightPlace(e, last.records[1])
-            local prefix = opening and opening.text .. " " or ""
-            if place and paragraph.text == prefix .. last.text
-                and not FightPlaceAlreadyTold(e, place, last.at, opening and opening.arrival or previousPlace, roadClaim) then
-                local words, claims = last.quietFight(place, segment)
-                for i = #(opening and opening.claims or {}), 1, -1 do table.insert(claims, 1, opening.claims[i]) end
-                paragraph.text, paragraph.claims = prefix .. words, claims
-            end
-        end
+        local scenePlace = PlaceStory(e, paragraph, previousPlace, roadClaim)
         if roadLine then
             openedRoads[road] = true
             paragraph.roadOpening = true
@@ -2114,6 +2124,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
             if member.arrival then arrival = member.arrival end
             previousPlace = member.placeShown or member.arrival or previousPlace
         end
+        previousPlace = scenePlace or previousPlace
         if beat.key then
             local used = seenKeys[beat.key]
             keys[i] = used and beat.key .. ":" .. i or beat.key

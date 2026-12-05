@@ -903,6 +903,20 @@ local function RecordedDevelopment(owner, record)
     end
 end
 
+local function ProgressAt(record, title)
+    return function(place, segment)
+        local template = L["I made progress on “%1$s” %2$s.##zone"]
+        local where = Text.Narrative.Place(place, template == "I made progress on “%1$s” %2$s.")
+        if not where then return end
+        local words, unit = Fmt(template, title, where), {}
+        local progress = QuestClaim(record, words, "recorded-quest-state", nil, unit)
+        local fields = progress.sources[1].fields
+        fields[#fields + 1] = "objective"
+        return words, { progress, Text.Narrative.PlaceClaim("quest.place", "recorded-progress-place",
+            record, place, segment, record.t, words, unit) }
+    end
+end
+
 local function RecalledWork(prior, record, title)
     local progress = prior.state == "progress"
     if ns.DayStart(prior.t) == ns.DayStart(record.t) then
@@ -1284,6 +1298,10 @@ local function Episodes(entry, journey, add)
                     candidate.join, candidate.compose, candidate.routineTurnIn = nil, nil, nil
                     beat.handIn, beat.namedHandIn, beat.stopLead, beat.withoutPlace = nil, nil, nil, nil
                 end
+            end
+            if candidate.questDevelopment == "progress" and not (candidate.outline or candidate.people)
+                and candidate.text == Fmt(WORDS.progress, title) and candidate.claims and #candidate.claims == 1 then
+                candidate.placeReading = { record = record, write = ProgressAt(record, title) }
             end
             add(Text.Story(candidate))
             if syncedEarlier then
