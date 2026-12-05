@@ -1196,7 +1196,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
                 at = passage.after, crossing = true }))
         end
     end
-    if ns.StoryChapters.AddCandidates then ns.StoryChapters.AddCandidates(scope, journey, Add) end
+    if ns.StoryChapters.AddCandidates then ns.StoryChapters.AddCandidates(scope, journey, Add, phases) end
     for _, episode in ipairs(questDetails) do
         if lootDates[ns.DayStart(episode.at)] then
             episode.order = #candidates + 1

@@ -342,6 +342,24 @@ local function Contradicted(support, signature, claims, complete)
     return false
 end
 
+-- Older receipt claims used the item link in their selector. A corrected
+-- link can still describe that receipt if the new selector identifies the
+-- exact old item unambiguously in the original evidence.
+local function EarlierReceipt(binding, prior, claim)
+    local current, exact = binding.match, prior.match
+    if binding.ref ~= prior.ref or binding.collection ~= "loot" or prior.collection ~= "loot"
+        or not current or not exact or type(exact.item) ~= "string"
+        or not binding.fields or #binding.fields ~= 1 or binding.fields[1] ~= "item"
+        or not prior.fields or #prior.fields ~= 1 or prior.fields[1] ~= "itemID"
+        or current.guid ~= exact.guid or current.time ~= exact.time or current.time ~= claim.at
+        or type(current.itemID) ~= "number" or current.itemID ~= tonumber(exact.item:match("|Hitem:(%d+)")) then
+        return false
+    end
+    local old = ns.History.ResolveAt(claim.arguments.owner, prior.ref, claim.knowledge)
+    return Projection(old, prior) == prior.digest
+        and Projection(old, binding) == Book.Signature({ item = exact.item })
+end
+
 local function SupportedBy(candidate, original)
     if type(candidate.support) ~= "table" or next(candidate.support) == nil then return false end
     for ref in pairs(candidate.support) do
@@ -360,7 +378,13 @@ local function SupportedBy(candidate, original)
                     for _, binding in ipairs(prior.sources) do supported[Selection(binding)] = true end
                     matches = true
                     for _, binding in ipairs(claim.sources) do
-                        if not supported[Selection(binding)] then matches = false; break end
+                        local same = supported[Selection(binding)]
+                        if not same and claim.predicate == "instance.loot-received" then
+                            for _, source in ipairs(prior.sources) do
+                                if EarlierReceipt(binding, source, prior) then same = true; break end
+                            end
+                        end
+                        if not same then matches = false; break end
                     end
                     if matches then break end
                 end

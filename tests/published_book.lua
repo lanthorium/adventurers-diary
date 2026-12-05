@@ -473,3 +473,43 @@ for _, kind in ipairs({ quest, memoir }) do
     Check(not Has(restored, "The archived era should disappear.") and not Has(restored, archivedFact.title),
         "undo cannot restore the erased wording in either connected reading")
 end
+
+T.Section("historical repair keeps match results and loot on their side of the slice")
+do
+    local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+    local result = dofile(root .. "/Dev/WriterProof/RepairSlices.lua").Run(root, T.mock)
+    local flag, win, loss = "I brought our flag back.", "My side won in Warsong Gulch.", "My side lost in Warsong Gulch."
+    local match = result.match
+    Check(Has(match.before, flag) and Has(match.before, loss), "the originally sealed match has the flag and result")
+    Check(Has(match.after, win) and not Has(match.after, loss), "the repaired result stays in the later slice: " .. match.after)
+    Eq(match.early.blocks[1].text, match.priorEarly.blocks[1].text, "repair preserves the earlier flag wording")
+    Eq(match.early.blocks[1].at, match.priorEarly.blocks[1].at, "repair preserves the earlier flag anchor")
+    Check(Has(match.continuation, flag) and Has(match.continuation, loss),
+        "a late draft after a sealed prefix can tell the result without absorbing the early flag: " .. match.continuation)
+    local _, flags = match.continuation:gsub("I brought our flag back%.", "")
+    Eq(flags, 1, "the live continuation does not repeat the sealed flag passage")
+    Eq(match.late.blocks[1].at, match.finished, "the later result is anchored at match completion")
+    Check(not Has(match.late.blocks[1].text, flag), "the later match slice never repeats the flag play")
+    local _, wins = match.after:gsub("My side won in Warsong Gulch%.", "")
+    Eq(wins, 1, "the corrected result is copied once")
+
+    local loot = result.loot
+    local first, stale, current = "I received Warden's Hammer.", "I received Weathered Axe.", "I received Taskmaster Axe."
+    Check(Has(loot.expanded, first) and Has(loot.expanded, stale), "ordinary expanded Copy contains both receipts")
+    Check(loot.details[loot.earlierAt] and loot.details[loot.earlierAt].from < loot.cut
+        and loot.details[loot.laterAt] and loot.details[loot.laterAt].from == loot.cut,
+        "ordinary receipts are each displayed in the slice that contains their time")
+    Check(Has(loot.before, stale) and Has(loot.after, current) and not Has(loot.after, stale),
+        "a selected receipt can be repaired in the later slice: " .. loot.after)
+    Eq(loot.early, loot.priorEarly, "repair preserves the sealed prefix")
+    Eq(loot.late.blocks[1].at, loot.laterAt, "the repaired receipt stays at the recorded receipt time")
+    Check(not Has(loot.late.blocks[1].text, first), "the later raid or dungeon slice never brings forward earlier loot")
+    local _, copies = loot.after:gsub("Taskmaster Axe", "")
+    Eq(copies, 1, "expanded Copy reads the repaired item only once")
+    local older = result.oldLoot
+    Check(Has(older.before, stale) and Has(older.after, current) and #older.late.blocks == 1,
+        "an older certified item link repairs when history identifies the same receipt: " .. older.after)
+    local ambiguous = result.ambiguousLoot
+    Check(Has(ambiguous.before, stale) and not Has(ambiguous.after, current) and #ambiguous.late.blocks == 0,
+        "a formerly ambiguous item ID cannot transfer an old certificate to another receipt")
+end

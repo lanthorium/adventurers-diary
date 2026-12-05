@@ -368,9 +368,31 @@ local function RunReceipts(visits, scope, add)
     end
 end
 
-local function SpecialistStories(scope, journey, add)
-    RunReceipts(scope.runs, scope, add)
-    RunReceipts(scope.attempts, scope, add)
+local function MatchStories(scope, phases, add)
+    local source = scope.specialistSource or scope
+    for _, session in ipairs(source.battlegrounds or {}) do
+        for _, match in ipairs(session.matches or { session }) do
+            for _, phase in ipairs(phases) do
+                local words, at, claims = Text.MatchTurningPoint(match, phase.to, phase.from)
+                if words then
+                    local id = "match:" .. match.id
+                    local continued = match.startedAt < phase.from and Text.MatchTurningPoint(match, phase.from)
+                    if continued then id = id .. ":" .. at end
+                    -- A later slice can cite the same match without claiming
+                    -- the earlier slice's separately selected action.
+                    add("match", Text.Story({ id = id, title = Text.MatchMap(match), at = at,
+                        text = words, records = not continued and { match } or nil,
+                        evidence = continued and { match } or nil, claims = claims, priority = 58 }))
+                end
+            end
+        end
+    end
+end
+
+local function SpecialistStories(scope, journey, add, phases)
+    local source = scope.specialistSource or scope
+    RunReceipts(source.runs, scope, add)
+    RunReceipts(source.attempts, scope, add)
     for _, visit in ipairs(scope.runs or {}) do
         local older, pull, at = ns.Instances.EarlierUnresolved(visit, scope.from, scope.to)
         local story = not older and Text.DungeonStory(visit, scope, journey)
@@ -404,15 +426,7 @@ local function SpecialistStories(scope, journey, add)
             add("run-turn", Text.Story(episode))
         end
     end
-    for _, session in ipairs(scope.battlegrounds or {}) do
-        for _, match in ipairs(session.matches or { session }) do
-            local turningPoint, at, claims = Text.MatchTurningPoint(match, scope.to)
-            if turningPoint then
-                add("match", Text.Story({ id = "match:" .. match.id, title = Text.MatchMap(match), at = at,
-                    text = turningPoint, records = { match }, claims = claims, priority = 58 }))
-            end
-        end
-    end
+    MatchStories(scope, phases or { scope }, add)
 end
 
 local function NamedPerson(guid)
@@ -487,7 +501,7 @@ local function InvitedMeeting(scope, journey, add)
     end
 end
 
-function Chapters.AddCandidates(scope, journey, add)
+function Chapters.AddCandidates(scope, journey, add, phases)
     local retold = {}
     local links = ChronicleChains(scope, journey, add, retold)
     local anchors = links and ChronicleAnchors(scope, scope.chronicleHistory, links)
@@ -495,6 +509,6 @@ function Chapters.AddCandidates(scope, journey, add)
     if scope.kind == "day" then
         Meeting(scope, journey, add)
         InvitedMeeting(scope, journey, add)
-        SpecialistStories(scope, journey, add)
+        SpecialistStories(scope, journey, add, phases)
     end
 end

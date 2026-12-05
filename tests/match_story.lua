@@ -264,6 +264,29 @@ do
     Matches.Remove(lost.id)
 end
 
+Section("historical match slices tell only the objectives and result within their bounds")
+do
+    local Text = ns.UI.JourneyText
+    local recoveryAt, captureAt, resultAt = S0 + 60 + 135, S0 + 60 + 190, m.endedAt
+    Eq(Text.MatchTurningPoint(m, captureAt, recoveryAt), "I brought our flag back.",
+        "the first slice owns the flag return up to its exclusive end")
+    local words, at, claims = Text.MatchTurningPoint(m, resultAt, captureAt)
+    Eq(words, "I brought the enemy flag home.",
+        "a boundary capture is eligible without repeating the preceding flag return")
+    Eq(at, captureAt, "a continued phase is anchored at its first eligible objective")
+    Eq(claims and #claims, 1, "the capture stands alone in the continued phase")
+    words, at, claims = Text.MatchTurningPoint(m, resultAt + 1, resultAt)
+    Eq(words, "My side won in Warsong Gulch.", "the final slice tells only the recorded result")
+    Eq(at, resultAt, "the result belongs exactly at the inclusive boundary")
+    Check(claims and #claims == 1 and claims[1].predicate == "battleground.result",
+        "the final slice has no claim for earlier objectives")
+    Eq(Text.MatchTurningPoint(m, resultAt + 2, resultAt + 1), nil, "a later slice has no result to repeat")
+    local winner = m.winner
+    m.winner = nil
+    Eq(Text.MatchTurningPoint(m, resultAt + 1, resultAt), nil, "an unread result adds no historical wording")
+    m.winner = winner
+end
+
 Section("the match words distinguish a local departure from a match result")
 do
     local Text = ns.UI.JourneyText

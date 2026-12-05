@@ -999,6 +999,9 @@ function Days.ReadingSlice(piece, phase, j, ctx, from, to, scope)
     sliced.runs = scope and Recap.Runs(ctx, from, to) or {}
     if scope then
         sliced.battlegrounds = ns.Matches.Between(ctx.me, from, to, true)
+        -- Links and run stories belong to their starts. Results and receipts
+        -- can come from an earlier start in this chapter, at their own times.
+        sliced.specialistSource = piece.specialistSource or piece
         sliced.chapterArrival = piece.chapterArrival
         sliced.chronicle, sliced.chronicleHistory = {}, piece.chronicleHistory
         for _, event in ipairs(piece.chronicle or {}) do

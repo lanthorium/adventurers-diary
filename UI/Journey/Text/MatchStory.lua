@@ -234,10 +234,10 @@ function Text.StoryFoot(story)
 end
 
 -- A personal objective can lead the reading page and the match itself.
-local function PersonalObjectives(board, before)
+local function PersonalObjectives(board, first, before)
     local capture, recovery
     for _, carry in ipairs(board.carries or {}) do
-        if carry.by == "0" and carry.to < before then
+        if carry.by == "0" and first <= carry.to and carry.to < before then
             if carry.side == "us" and carry.ends == "captured" then
                 capture = capture or carry
             elseif carry.side == "them" and carry.ends == "returned" then
@@ -258,19 +258,22 @@ local function BetweenObjectives(board, from, to)
     return otherCapture, ourCapture
 end
 
-function Text.MatchTurningPoint(match, through)
+function Text.MatchTurningPoint(match, through, from)
     if not match or type(match.startedAt) ~= "number" or (match.faction ~= 0 and match.faction ~= 1) then return end
+    if through and match.startedAt >= through then return end
     local board = ns.MatchStory.Build(match)
     local gates, capture, recovery
     if board then
         gates = match.startedAt + board.t0
-        capture, recovery = PersonalObjectives(board, through and through - gates or math.huge)
+        capture, recovery = PersonalObjectives(board, from and from - gates or -math.huge,
+            through and through - gates or math.huge)
     end
     local objective = capture or recovery
     local endedAt = match.completeAt
         or ((match.state == "complete" or match.state == "noboard") and match.endedAt)
     local result = match.state ~= "left" and (match.winner == 0 or match.winner == 1)
-        and type(endedAt) == "number" and endedAt >= match.startedAt and (not through or endedAt < through)
+        and type(endedAt) == "number" and endedAt >= match.startedAt
+        and (not from or from <= endedAt) and (not through or endedAt < through)
     if not (objective or result) then return end
     local broughtHome, returned = L["I brought the enemy flag home."], L["I brought our flag back."]
     local paragraph = {}
@@ -311,5 +314,9 @@ function Text.MatchTurningPoint(match, through)
         Add(words, "battleground.result", endedAt, fields)
     end
     local lines, claims = Text.Narrative.Write({ paragraph })
-    return lines[1], objective and match.startedAt or endedAt, claims[1]
+    local at = objective and match.startedAt or endedAt
+    if objective and from and at < from then
+        at = gates + math.min(capture and capture.to or math.huge, recovery and recovery.to or math.huge)
+    end
+    return lines[1], at, claims[1]
 end

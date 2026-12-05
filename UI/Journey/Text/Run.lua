@@ -322,8 +322,14 @@ function Text.RunLootDetails(visit, scope)
             local ref, name = loot.item:match("|H(item:%d+[%d:%-]*)|h%[(.-)%]|h")
             if name and name ~= "" then
                 local item = RunLink("sditem:" .. ref, name)
-                local sources = { { record = visit, collection = "loot", match = { guid = guid, time = at, item = loot.item },
-                    fields = { "itemID" } } }
+                local itemID = tonumber(ref:match("^item:(%d+)"))
+                local match, fields = { guid = guid, time = at }, { "item" }
+                if loot.itemID == itemID then
+                    match.itemID = itemID
+                else
+                    match.item, fields = loot.item, { "itemID" }
+                end
+                local sources = { { record = visit, collection = "loot", match = match, fields = fields } }
                 local words
                 if guid == visit.me then
                     words = Fmt(L["I received %s.##instance loot"], item)
@@ -339,7 +345,6 @@ function Text.RunLootDetails(visit, scope)
                 end
                 local claim = Text.Narrative.Claim("instance.loot-received", "recorded-visit-loot", at, words, sources,
                     { visit = visit.id, item = loot.itemID, recipient = guid })
-                local itemID = tonumber(ref:match("^item:(%d+)"))
                 local key = ("%s:%s:%s"):format(at, itemID, guid)
                 copies[key] = (copies[key] or 0) + 1
                 local id = ("run-loot:%d:%s:%s:%d:%s"):format(visit.id, at, itemID, copies[key], guid)

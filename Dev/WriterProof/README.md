@@ -46,6 +46,19 @@ The proof uses the addon's own settlement, journal, and Copy. It verifies the se
 
 On Windows, TeX Live provides `texluajit --luaonly`. These reports exercise the mocked journal. The native client is a separate verification step.
 
+### Repair across an encounter boundary
+
+```text
+luajit Dev/WriterProof/RepairSlices.lua
+luajit Dev/WriterProof/RepairSlices.lua /path/to/pinned-export
+```
+
+This replay splits a Warsong Gulch match and a Deadmines visit into earlier
+and later parts. It prints the results of factual repair through the dated
+Copy action, plus ordinary receipt Details and a match with a sealed prefix
+and a live continuation. The published-book tests check the original event
+times and make sure no earlier action repeats in the later slice.
+
 ## Fictional evidence corpus
 
 ~~~text
