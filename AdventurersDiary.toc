@@ -287,6 +287,7 @@ UI/Paper/HintSlip.lua
 UI/Words/Timeline.lua
 UI/Words/Stories.lua
 UI/Words/RelationshipStory.lua
+UI/Words/RelationshipPatterns.lua
 # The person's page's words (ns.UI.PersonText): its strips, their tooltips,
 # its plate's marks.
 UI/Words/Person.lua

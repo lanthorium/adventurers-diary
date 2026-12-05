@@ -74,6 +74,28 @@ local KILL, DEATH = "pvp_kill", "pvp_death"
 local Place = ns.UI.TimelineText.Place
 local L, Fmt = ns.L, ns.Fmt
 
+local function PersonalEncounter(row)
+    local context = row.context or {}
+    if not context.probable and not context.by then
+        return "pvp", ns.JourneyID(row.fightMarkID) or (row.type .. ":" .. row.time)
+    end
+end
+
+ns.UI.RelationshipStory.RegisterThread("pvp", {
+    role = function(history)
+        if ns.CountKeys(history.days) >= 2 then return L["open-world opponent##relationship"] end
+    end,
+    details = function(history)
+        return ns.Plural(history.count,
+            L["%d confirmed personal open-world PvP result|%d confirmed personal open-world PvP results##plural"])
+    end,
+    write = function(thread, offer)
+        local words = thread.span >= 60 * ns.DAY and L["We’ve crossed paths as opponents in the open world over the months."]
+            or L["We’ve crossed paths as opponents in the open world over the weeks."]
+        offer(words, "pvp", 8, thread.last, thread.count)
+    end,
+})
+
 local function Always() return true end
 
 -- Each sentence whole, with its place ("##zone", the zone's phrase) and
@@ -86,6 +108,7 @@ local KILLED = {
 }
 
 ns.Rows.Register(KILL, { fight = "kill", plate = 1, moment = Always, reason = L["you killed them"],
+    relationship = PersonalEncounter,
     text = function(row, guid, unplaced)
         local them = guid and ns.Characters.Name(guid) or L["them##killed"]
         local by = row.context and row.context.by
@@ -127,6 +150,7 @@ local KILLED_YOU = {
 }
 
 ns.Rows.Register(DEATH, { fight = "death", plate = 1, moment = Always, reason = L["they killed you"],
+    relationship = PersonalEncounter,
     text = function(row, guid, unplaced)
         local c = row.context or {}
         local them = guid and ns.Characters.Name(guid)

@@ -15,13 +15,6 @@ local function PlacedWords(L)
         nearbyQuestAndTrade = L["I remember them from my quests %s. We traded there too.##zone"],
         sharedQuestPlaces = L["We quested together %s.##zone##across zones"],
         nearbyQuestPlaces = L["I remember them from my quests %s.##zone##across zones"],
-        groupedWeeks = L["We’ve kept grouping up over the weeks. I remember their company %s.##zone"],
-        groupedMonths = L["We’ve kept grouping up over the months. I remember their company %s.##zone"],
-        familiarQuests = L["They were often nearby for my quests %s.##zone##familiar companion"],
-        instanceWeeks = L["We’ve been together for boss fights over the weeks, including %s.##zone"],
-        instanceMonths = L["We’ve been together for boss fights over the months, including %s.##zone"],
-        teammatesWeeks = L["We’ve played on the same side over the weeks, including %s.##zone"],
-        teammatesMonths = L["We’ve played on the same side over the months, including %s.##zone"],
         trade = L["I remember them from our trades %s.##zone"],
         tradePlaces = L["We’ve traded %s.##zone##across zones"],
         duel = L["I remember our duels %s.##zone"],
@@ -35,134 +28,111 @@ local function PlacedWords(L)
 end
 
 -- A place follows the grammar of its sentence, including English fallback.
-local P = PlacedWords(setmetatable({}, { __index = function(_, key)
-    local text = L[key]
-    return { text = text, english = text == ns.Locale.English(key) }
-end }))
+function RelationshipStory.PlaceWords(build)
+    return build(setmetatable({}, { __index = function(_, key)
+        local text = L[key]
+        return { text = text, english = text == ns.Locale.English(key) }
+    end }))
+end
+local P = RelationshipStory.PlaceWords(PlacedWords)
 local ENGLISH_PAIR = ns.Locale.English("%1$s and %2$s")
 
-local function In(words, mapID, zone)
+function RelationshipStory.In(words, mapID, zone)
     return ns.ZoneIn(mapID, zone, nil, words.english)
 end
 
-local function Across(words, first, second)
+function RelationshipStory.Across(words, first, second)
     if words.english then return ns.ZoneIn(nil, Fmt(ENGLISH_PAIR, first, second), nil, true) end
     return ns.ZonesIn({ first, second }, "in", Format.List)
 end
+local In, Across = RelationshipStory.In, RelationshipStory.Across
 
-local function RegularSpan(days)
-    local ordered = {}
-    for day in pairs(days) do ordered[#ordered + 1] = day end
-    if #ordered < 5 then return end
-    table.sort(ordered)
-    -- Require repeated dates at both ends. One stray meeting far from a
-    -- busy spell does not make the busy spell a long relationship.
-    local span = ordered[#ordered - 1] - ordered[2]
-    if span >= 7 * ns.DAY then
-        return span, ordered[#ordered]
-    end
+local threads, patterns, registered = {}, {}, {}
+
+-- A feature only needs to supply a dated history and its own wording. A
+-- pool lets compatible threads support a wider account. Each writer still
+-- needs its own span before it can date the activity it describes.
+function RelationshipStory.RegisterThread(id, spec)
+    assert(not registered[id], "duplicate relationship thread: " .. id)
+    registered[id] = true
+    threads[#threads + 1] = { id = id, spec = spec }
 end
 
-local function Recurring(activity)
-    return activity and ns.CountKeys(activity.days) >= 3
+function RelationshipStory.RegisterPattern(writer)
+    patterns[#patterns + 1] = writer
 end
 
-local function RecurringQuestPlaces(places)
-    local recurring = {}
-    for zone, place in pairs(places) do
-        local days, quests = ns.CountKeys(place.days), ns.CountKeys(place.quests)
-        if days >= 2 and quests >= 2 then
-            recurring[#recurring + 1] = { zone = zone, place = place, days = days, quests = quests }
+local function History(entry, profile)
+    if entry.spec.history then return entry.spec.history(profile) end
+    return profile.activities[entry.id]
+end
+
+local function AddThreadText(profile, field, add)
+    for _, entry in ipairs(threads) do
+        local words = entry.spec[field]
+        if words then
+            local history = History(entry, profile)
+            local text = history and words(history)
+            if text then add(text) end
         end
     end
-    table.sort(recurring, function(a, b)
-        if a.days ~= b.days then return a.days > b.days end
-        if a.quests ~= b.quests then return a.quests > b.quests end
-        return a.zone < b.zone
-    end)
-    local first, second = recurring[1], recurring[2]
-    if second and (first.place.first > second.place.first
-        or (first.place.first == second.place.first and first.zone > second.zone)) then
-        first, second = second, first
-    end
-    return first, second
 end
 
-local function EstablishedEncounters(profile, span, latest, offer)
-    local teammates = profile.matches and profile.matches.with
-    local teamSpan = teammates and RegularSpan(teammates.days)
-    local raidSpan, dungeonSpan = RegularSpan(profile.raids.days), RegularSpan(profile.dungeons.days)
-    local teamDays = teamSpan and ns.CountKeys(teammates.days) or 0
-    local raidDays = raidSpan and ns.CountKeys(profile.raids.days) or 0
-    local dungeonDays = dungeonSpan and ns.CountKeys(profile.dungeons.days) or 0
-    if math.max(raidDays, dungeonDays) >= math.max(1, teamDays) then
-        local family = raidDays > dungeonDays and "raid" or "dungeon"
-        local months = (family == "raid" and raidSpan or dungeonSpan) >= 60 * ns.DAY
-        local visit = (family == "raid" and profile.raids or profile.dungeons).latestShared
-        local words = months and P.instanceMonths or P.instanceWeeks
-        local name = visit.name
-        local where = name and name ~= "" and (words.english and In(words, nil, name)
-            or ns.DungeonIn(visit.instanceID, name))
-        local plain = months and L["We’ve been together for boss fights over the months."]
-            or L["We’ve been together for boss fights over the weeks."]
-        offer(where and Fmt(words.text, where) or plain, family, 8, visit.endedAt)
-    elseif teamSpan then
-        local months = teamSpan >= 60 * ns.DAY
-        local words = months and P.teammatesMonths or P.teammatesWeeks
-        local name = teammates.latest.mapName
-        local plain = months and L["We’ve played on the same side over the months."]
-            or L["We’ve played on the same side over the weeks."]
-        offer(name and name ~= "" and Fmt(words.text, In(words, nil, name)) or plain,
-            "battleground", 8, teammates.latest.endedAt)
-    else
-        offer(span >= 60 * ns.DAY and L["I’ve had their company on outings across the months."]
-            or L["I’ve had their company on outings across the weeks."], "company", 8, latest)
-    end
+function RelationshipStory.AddRoles(profile, add)
+    AddThreadText(profile, "role", add)
 end
 
-local function EstablishedHistory(profile, offer)
-    local active, activities = {}, profile.activities
-    local function Include(days)
-        for day in pairs(days) do active[day] = true end
-    end
-    Include(profile.questDays)
-    Include(profile.dungeons.days)
-    Include(profile.raids.days)
-    if profile.matches and profile.matches.with then Include(profile.matches.with.days) end
-    for _, family in ipairs({ "aid", "campfire", "travel" }) do
-        local history = activities[family]
-        if history then Include(history.days) end
-    end
-    local span, latest = RegularSpan(active)
-    if not span then return end
+function RelationshipStory.AddDetails(profile, add)
+    AddThreadText(profile, "details", add)
+end
 
-    local grouped = RegularSpan(profile.groupDays)
-    local first, second = RecurringQuestPlaces(profile.questPlaces)
-    if first then
-        local words = not grouped and P.familiarQuests or grouped >= 60 * ns.DAY and P.groupedMonths or P.groupedWeeks
-        local where = second and Across(words, first.zone, second.zone) or In(words, first.place.mapID, first.zone)
-        offer(Fmt(words.text, where), "quest", 10, latest)
-    elseif grouped then
-        local words = grouped >= 60 * ns.DAY and L["We’ve kept grouping up over the months."]
-            or L["We’ve kept grouping up over the weeks."]
-        offer(words, "company", 10, latest)
-    else
-        EstablishedEncounters(profile, span, latest, offer)
+local function Dated(days)
+    local ordered = {}
+    for day in pairs(days) do ordered[#ordered + 1] = day end
+    table.sort(ordered)
+    local n = #ordered
+    local result = { count = n, first = ordered[1], last = ordered[n] }
+    -- Two dates at either end keep an isolated early or late encounter from
+    -- giving a busy spell a misleadingly long history.
+    if n >= 5 then
+        local span = ordered[n - 1] - ordered[2]
+        if span >= 7 * ns.DAY then result.span = span end
     end
+    return result
+end
 
-    local aid, fire = Recurring(activities.aid), Recurring(activities.campfire)
-    if aid and fire then
-        offer(L["They’ve come to my aid in fights. I’ve often rested by the fire with them nearby."],
-            "aid", 9, latest, nil, "campfire")
-    elseif aid then
-        offer(L["They’ve often come to my aid in fights."], "aid", 9, latest)
-    elseif fire then
-        offer(L["I’ve often rested by the fire with them nearby."], "campfire", 8, latest)
+function RelationshipStory.Precedes(earlier, later)
+    return earlier and later and earlier.count >= 2 and later.count >= 2 and earlier.last < later.first
+end
+
+local function WritePatterns(profile, offer)
+    local dates, pools = {}, {}
+    for _, entry in ipairs(threads) do
+        local id, spec = entry.id, entry.spec
+        local history = History(entry, profile)
+        if history and next(history.days) then
+            local thread = Dated(history.days)
+            thread.history = history
+            dates[id] = thread
+            for _, poolID in ipairs(spec.pools or {}) do
+                local pool = pools[poolID] or { days = {} }
+                for day in pairs(history.days) do pool.days[day] = true end
+                pool.hasAnchor = pool.hasAnchor or (thread.span and spec.anchor and spec.write ~= nil)
+                pools[poolID] = pool
+            end
+        end
     end
-    if Recurring(activities.trade) then
-        offer(L["We’ve traded often, too."], "trade", 7, activities.trade.last)
+    for id, pool in pairs(pools) do
+        local summary = Dated(pool.days)
+        summary.hasAnchor = pool.hasAnchor
+        pools[id] = summary
     end
-    return true
+    for _, writer in ipairs(patterns) do writer(profile, dates, pools, offer) end
+    for _, entry in ipairs(threads) do
+        local thread, write = dates[entry.id], entry.spec.write
+        if thread and thread.span and write then write(thread, offer) end
+    end
+    return pools
 end
 
 local function QuestScenes(guid, owner, profile, trades, offer)
@@ -242,7 +212,7 @@ end
 
 local function OtherPatterns(activities, established, offer)
     local travel, duel = activities.travel, activities.duel
-    if travel and travel.count >= 2 and (not established or Recurring(travel)) then
+    if travel and travel.count >= 2 and (not established or ns.CountKeys(travel.days) >= 3) then
         local modes = travel.modes or {}
         local text = L["I’ve had them for company along the way."]
         local weight = 5
@@ -258,7 +228,7 @@ local function OtherPatterns(activities, established, offer)
         end
         offer(text, "travel", weight, travel.last)
     end
-    if duel and duel.count >= 2 and (not established or Recurring(duel)) then
+    if duel and duel.count >= 2 and (not established or ns.CountKeys(duel.days) >= 3) then
         for zone, place in pairs(duel.places or {}) do
             if place.count >= 2 then
                 local words = place.won and place.lost and P.duelWins or P.duel
@@ -381,7 +351,8 @@ function RelationshipStory.Lines(guid, owner, profile)
         candidates[order] = { text = text, family = family, also = also,
             weight = weight, at = at, interest = interest or 0, order = order }
     end
-    local established = EstablishedHistory(profile, Offer)
+    local pools = WritePatterns(profile, Offer)
+    local established = pools.company and pools.company.span
     local trades = profile.activities.trade and profile.activities.trade.places or {}
     QuestScenes(guid, owner, profile, trades, Offer)
     TradeScenes(trades, Offer)
@@ -394,7 +365,7 @@ function RelationshipStory.Lines(guid, owner, profile)
     table.sort(candidates, Stronger)
     local lines, covered = {}, {}
     for _, candidate in ipairs(candidates) do
-        if #lines == 2 or (#lines == 1 and candidate.weight < (established and 5 or 4)) then break end
+        if #lines == 2 or (#lines == 1 and candidate.weight < 4) then break end
         if not covered[candidate.family] and not (candidate.also and covered[candidate.also]) then
             local text = candidate.text
             if type(text) == "function" then text = text() end

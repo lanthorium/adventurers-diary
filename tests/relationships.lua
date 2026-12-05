@@ -106,6 +106,79 @@ end
 Has(Tooltip(lateRuns), "I’ve had their company on outings across the months.", "duration belongs to the overall relationship")
 Check(not Tooltip(lateRuns):find("boss fights over", 1, true), "recent dungeon visits do not span the months")
 
+T.Section("opponents have their own history and can later turn up as teammates")
+local rival = "Player-1-0000A420"
+ns.Characters.Observe(rival, { first = "Gorse" })
+local function RivalMatch(daysAgo, side, place)
+    local stop = t - daysAgo * T.DAY
+    return ns.Matches.New({ faction = 0, mapName = place, startedAt = stop - 600, endedAt = stop,
+        players = { ns.Matches.Pack({ guid = rival, side = side }) } })
+end
+for _, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do RivalMatch(daysAgo, 1, "Warsong Gulch") end
+Has(Tooltip(rival), "Battleground opponent", "repeated recorded opponents earn a factual role")
+Has(Tooltip(rival), "We’ve played on opposing sides over the weeks, including in Warsong Gulch.",
+    "a sustained rivalry stands on its own")
+RivalMatch(4, 0, "Arathi Basin")
+RivalMatch(2, 0, "Arathi Basin")
+Has(Tooltip(rival), "We were opponents in Warsong Gulch. Later, we played on the same side in Arathi Basin.",
+    "separate repeated periods support a change of side")
+local laterOpponent = RivalMatch(1, 1, "Warsong Gulch")
+Has(Tooltip(rival), "Over the weeks, we’ve played as teammates and as opponents.",
+    "interleaved sides do not imply a one-way change")
+ns.Matches.Remove(laterOpponent.id)
+Has(Tooltip(rival), "Later, we played on the same side", "removing a match recomputes role order")
+
+T.Section("recurring exchanges and duels can stand alone")
+local merchant, spar = "Player-1-0000A421", "Player-1-0000A422"
+ns.Characters.Observe(merchant, { first = "Elder" })
+ns.Characters.Observe(spar, { first = "Elm" })
+for i, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do
+    local stamp = t - daysAgo * T.DAY
+    ns.Interactions.Add(merchant, "trade", { time = stamp, where = { zone = "Tanaris" }, context = { tradeId = i } })
+    ns.Interactions.Add(spar, "duel_series", { time = stamp, where = { zone = "Feralas" },
+        context = { won = 1, theyFled = 1 } })
+end
+Eq(Tooltip(merchant), "Trading partner\nWe’ve kept trading over the weeks, including in Tanaris.",
+    "trade history supports recurring exchange")
+Eq(Tooltip(spar), "Duelling partner\nWe’ve kept meeting for duels over the weeks, including in Feralas.",
+    "duel history supports sparring without assigning defeat to a retreat")
+
+T.Section("open-world opponents require confirmed personal encounters")
+local hostile = "Player-1-0000A423"
+ns.Characters.Observe(hostile, { first = "Flint" })
+for _, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do
+    local stamp = t - daysAgo * T.DAY
+    ns.Interactions.Add(hostile, "pvp_death", { time = stamp, context = { probable = true } })
+    ns.Interactions.Add(hostile, "pvp_kill", { time = stamp + 1, context = { by = remote.guid } })
+end
+Check(not Tooltip(hostile):find("opponent", 1, true), "provisional deaths and group-only kills do not prove personal recurrence")
+for _, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do
+    ns.Interactions.Add(hostile, "pvp_death", { time = t - daysAgo * T.DAY + 2, context = {} })
+end
+ns.Interactions.Add(hostile, "pvp_kill", { time = t - 9 * T.DAY + 2, context = {} })
+Eq(Tooltip(hostile), "Open-world opponent\nWe’ve crossed paths as opponents in the open world over the weeks.",
+    "confirmed repeated deaths support a sustained opposing relationship without implying a personal victory")
+ns.Diary.Add(hostile, { quiet = true })
+local hostileDetails = table.concat(ns.UI.PersonText.RelationshipDetails(ns.People.Stats(hostile)), "\n")
+Has(hostileDetails, "6 confirmed personal open-world PvP results",
+    "Details exclude provisional and group-only rows but retain both outcomes in the same second")
+
+T.Section("a feature can contribute its own dated relationship without editing the tooltip selector")
+ns.Rows.Register("test_story_exchange", { relationship = function(row) return "test_story_exchange", row.context.id end })
+ns.UI.RelationshipStory.RegisterThread("test_story_exchange", {
+    role = function(history) if history.count >= 2 then return "Recipe correspondent" end end,
+    write = function(thread, offer)
+        offer("We’ve kept exchanging recipes over the weeks.", "test_story_exchange", 8, thread.last)
+    end,
+})
+local reader = "Player-1-0000A424"
+ns.Characters.Observe(reader, { first = "Mallow" })
+for i, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do
+    ns.Interactions.Add(reader, "test_story_exchange", { time = t - daysAgo * T.DAY, context = { id = i } })
+end
+Eq(Tooltip(reader), "Recipe correspondent\nWe’ve kept exchanging recipes over the weeks.",
+    "the feature's role and story join the normal tooltip")
+
 local function Party(near)
     remote.visible = false
     mock.groupSize = near and 3 or 0

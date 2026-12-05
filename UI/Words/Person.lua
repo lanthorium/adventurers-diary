@@ -124,8 +124,7 @@ function PersonText.Relationship(profile)
     for _, words in ipairs(INSTANCES) do
         if profile[words.key].shared >= 2 then Add(words.role) end
     end
-    local teammate = profile.matches and profile.matches.with
-    if teammate and teammate.count >= 2 then Add(L["battleground teammate##relationship"]) end
+    ns.UI.RelationshipStory.AddRoles(profile, Add)
     for _, words in ipairs(ACTIVITIES) do
         local history = profile.activities[words.key]
         if history and history.count >= 2 and (not words.spread or ns.CountKeys(history.days) >= 2) then
@@ -163,6 +162,7 @@ function PersonText.RelationshipDetails(s)
         local history = profile.activities[words.key]
         if history then Add(history.count, words.count) end
     end
+    ns.UI.RelationshipStory.AddDetails(profile, function(text) lines[#lines + 1] = text end)
     Add(profile.partyDays, L["We grouped up on %d day.|We grouped up on %d different days.##plural"])
     if s.timesMet > 0 then
         lines[#lines + 1] = ns.Plural(s.timesMet, L["Met %1$d time, last %2$s|Met %1$d times, last %2$s##plural"],

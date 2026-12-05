@@ -83,9 +83,10 @@ local function NoteActivity(profile, row, kind)
     end
     local key = id and "id:" .. tostring(id) or row.time
     if not history.events[key] then
+        local day = ns.DayStart(row.time)
         history.events[key] = true
         history.count = history.count + 1
-        history.days[ns.DayStart(row.time)] = true
+        history.days[day] = true
         history.last = math.max(history.last or 0, row.time)
         if activity == "travel" and row.context and row.context.kind then
             history.modes = history.modes or {}
@@ -95,9 +96,10 @@ local function NoteActivity(profile, row, kind)
             local zone = ns.RowZone(row)
             if zone and zone ~= "" then
                 history.places = history.places or {}
-                local place = history.places[zone] or { mapID = row.mapID, first = row.time, last = row.time, count = 0 }
+                local place = history.places[zone] or { mapID = row.mapID, first = row.time, last = row.time, count = 0, days = {} }
                 place.first, place.last = math.min(place.first, row.time), math.max(place.last, row.time)
                 place.count = place.count + 1
+                place.days[day] = true
                 if activity == "duel" then
                     place.won = place.won or (row.context.won or 0) > 0
                     place.lost = place.lost or (row.context.lost or 0) > 0
