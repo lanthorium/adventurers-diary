@@ -1155,6 +1155,36 @@ local function LandmarkFact(source, landmark)
     end
 end
 
+-- Preserve the visible wording, including any claim shared by several actions.
+-- Only an earlier whole sentence can move the source past the paragraph start.
+local function SourceBreak(words, at, block, paragraph)
+    -- Older editions may have an unclaimed lead-in that predates the source.
+    if block and not block.claimsComplete then return end
+    local claims = paragraph and paragraph.claims
+    if block then claims = block.claims end
+    local earlierEnd, laterStart = 0, #words + 1
+    local uncertain
+    for _, claim in ipairs(claims or {}) do
+        local first, last = claim.first, claim.last
+        if not block and claim.words and claim.words ~= "" then
+            first, last = words:find(claim.words, 1, true)
+            if first and words:find(claim.words, first + 1, true) then first = nil end
+        end
+        if not first then
+            if claim.at < at then return end
+            uncertain = true
+        elseif claim.at < at then
+            earlierEnd = math.max(earlierEnd, last)
+        else
+            laterStart = math.min(laterStart, first)
+        end
+    end
+    if earlierEnd == 0 then return laterStart == 1 and 1 or nil end
+    if not uncertain and laterStart <= #words
+        and words:sub(earlierEnd, earlierEnd):match("[.!?]") and laterStart > earlierEnd + 1
+        and words:find("%S", earlierEnd + 1) == laterStart then return laterStart end
+end
+
 -- Only attach a fact to a visible scene from the very visit where the source
 -- was acquired. The source must already have been available at that scene.
 function Narrative.SourceFact(story, journey, sources)
@@ -1175,7 +1205,11 @@ function Narrative.SourceFact(story, journey, sources)
                     if source.at < beat.at and source.at >= stop.from and not where.instanceID
                         and where.mapID == stop.mapID and where.subZone == stop.subZone then
                         local text = LandmarkFact(source, stop.subZone)
-                        if text then return { index = i, text = text, id = source.id } end
+                        if text then
+                            local at = SourceBreak(words, source.at, story.lineBlocks and story.lineBlocks[i],
+                                story.lineEvidence and story.lineEvidence[i])
+                            if at then return { index = i, at = at, text = text, id = source.id } end
+                        end
                     end
                 end
             end

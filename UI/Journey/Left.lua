@@ -1092,6 +1092,11 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                         end
                     end
                 end
+                local fact = not detail and sceneFact and sceneFact.index == i and sceneFact
+                -- Keep the source out of name and item matching, while carrying
+                -- its position through any links added to the surrounding prose.
+                local sourceMarker = "\003"
+                if fact then line = line:sub(1, fact.at - 1) .. sourceMarker .. line:sub(fact.at) end
                 local linked, people = Linked(line, names)
                 local questText, quests
                 if resolve then
@@ -1110,11 +1115,11 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 end
                 local itemText, itemLinks = ItemLinks.Render(questText or (chapter and line or linked), evidence)
                 local linkedText, copySource = itemText or questText, nil
-                if not detail and sceneFact and sceneFact.index == i then
-                    local suffix = " " .. sceneFact.text
-                    line = line .. suffix
-                    if linkedText then linkedText = linkedText .. suffix end
-                    copySource = ns.ReadingSources.Ref(sceneFact.id)
+                if fact then
+                    local function InsertSource() return fact.text .. " " end
+                    line = line:gsub(sourceMarker, InsertSource)
+                    if linkedText then linkedText = linkedText:gsub(sourceMarker, InsertSource) end
+                    copySource = ns.ReadingSources.Ref(fact.id)
                 end
                 local row = { text = chapter and line or linked, font = storyFont,
                     linked = linkedText, quests = quests, itemLinks = itemLinks, copySource = copySource,

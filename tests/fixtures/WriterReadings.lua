@@ -424,7 +424,11 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local returnsToOrigin = variant == "flightReturnOrigin"
         local flightReturn = variant == "flightReturn" or returnsToOrigin
         local flightApproach = variant == "flightApproach" or flightDetour or flightReturn
+        local legacyLore, notedLore = variant == "legacyLore", variant == "notedLore"
+        local roadLore = legacyLore or variant == "roadLore"
+        local roadArrival = roadLore or variant == "road"
         local lore = variant == "bookLore" or variant == "dialogueLore" or variant == "unrelatedLore" or variant == "lateLore"
+            or roadLore or notedLore
         local unnamed = variant == "unnamed" or variant == "unknownPlace" or variant == "intervening"
             or companionLoot or roadBetween or flightApproach or lore
         local correctedRecipient = variant == "manuscript" or variant == "missingRecipient"
@@ -446,7 +450,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 mapID = map, subZone = landmark, x = x, y = 0.5, r = 20,
                 levelFrom = 12, levelTo = 12, diaryRecordID = ns.NewJourneyID() }
         end
-        local first = Stop(flightApproach and 210 or variant == "road" and 80 or 0, 360, "Red Rocks", 0.5)
+        local first = Stop(flightApproach and 210 or roadArrival and 80 or 0, 360, "Red Rocks", 0.5)
         local last = Stop(380, 600, "Bloodhoof Village", 0.57)
         j.segments = { first, last }
         if flightApproach then
@@ -471,7 +475,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                     table.insert(j.segments, 3, Flight(-400, -240, outward.mapID2, camp.mapID))
                 end
             end
-        elseif variant == "road" then
+        elseif roadArrival then
             local origin = { t = start + 10, mapID = 1413, place = "The Barrens", x = 0.4, y = 0.41, level = 12 }
             local arrival = { t = first.from, mapID = map, place = first.subZone, x = first.x, y = first.y, level = 12 }
             table.insert(j.segments, 1, { kind = "road", from = origin.t, to = arrival.t, mapID = map,
@@ -519,12 +523,14 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             if variant ~= "quietCompany" then Party("Bram", "Ash", "Player-4707-00000709", 320, 355, first) end
         end
         if variant ~= "quiet" and variant ~= "quietCompany" then
-            local fight = ns.Journey.Append(j, "combatEncounters", { t = start + 260, started = start + 260,
-                ended = start + 270, result = "left", subZone = first.subZone }, first)
-            if companion then ns.Interactions.Add(companion, ns.Witnesses.AID, { time = start + 270, where = first,
-                context = { started = start + 260, ended = start + 270, action = "kill", grouped = true,
-                    evidence = 1, method = "party_kill", substantial = true, encounter = fight.diaryRecordID,
-                    rank = "normal", name = "Prairie Wolf", npcID = 2958 } }) end
+            if not roadLore then
+                local fight = ns.Journey.Append(j, "combatEncounters", { t = start + 260, started = start + 260,
+                    ended = start + 270, result = "left", subZone = first.subZone }, first)
+                if companion then ns.Interactions.Add(companion, ns.Witnesses.AID, { time = start + 270, where = first,
+                    context = { started = start + 260, ended = start + 270, action = "kill", grouped = true,
+                        evidence = 1, method = "party_kill", substantial = true, encounter = fight.diaryRecordID,
+                        rank = "normal", name = "Prairie Wolf", npcID = 2958 } }) end
+            end
 
             local function Objective(have)
                 return { { kind = "item", key = "Ridge Bloom", have = have, need = 3, done = have == 3 } }
@@ -539,7 +545,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 ns.ChapterEvidence.Append(j, { kind = "partyQuest", state = "held", guid = "Player-4707-00000709", nearby = true,
                     me = ns.ownGUID, t = step.t, questID = quest, cycle = step.cycle, title = title }, first)
             end
-            if variant == "note" or variant == "manuscriptNote" or variant == "recapNote" then
+            if variant == "note" or variant == "manuscriptNote" or variant == "recapNote" or notedLore then
                 ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "quest-objectives:" .. quest .. ":" .. step.cycle,
                     at = step.t, mapID = map }, "I kept the empty basket.")
             end
@@ -577,14 +583,19 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local main = Copy(ns, start, false)
         local expanded = variant ~= "quiet" and Copy(ns, start, true) or nil
         local settled, blocks, corrected, removedLore, clearedCopy
-        if variant == "bookLore" then
+        if variant == "bookLore" or roadLore then
             mock.now = mock.now + ns.Sittings.GAP + 120
+            local claims = ns.PublishedBook.Claims
+            if legacyLore then ns.PublishedBook.Claims = function() end end
             ns.UI.YourDiary.BookText.Settle(mock.now)
+            ns.PublishedBook.Claims = claims
             local _, box
             settled, _, box = Copy(ns, start, false)
-            assert(ns.ReadingSources.DeleteSource(ns.ownGUID, sourceID))
-            clearedCopy = box.text == ""
-            removedLore = Copy(ns, start, false)
+            if variant == "bookLore" then
+                assert(ns.ReadingSources.DeleteSource(ns.ownGUID, sourceID))
+                clearedCopy = box.text == ""
+                removedLore = Copy(ns, start, false)
+            end
         end
         if olderEdition then
             local narrative = ns.UI.JourneyText.Narrative
@@ -640,7 +651,8 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
         ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
         mock.fire("PLAYER_LOGIN")
         local j = ns.Journey.Begin(ns.ownGUID, start, 12, 1412)
-        local where = { mapID = 1412, subZone = "Red Rocks" }
+        if activity == "gathering" and variant == "bookLore" then mock.subZone = "Stonebrook Ford" end
+        local where = { mapID = 1412, subZone = mock.subZone }
         local separated = variant == "separate"
         local correctTrade = activity == "wearTrade" and (variant == "correctedReceipt" or variant == "correctedQuantity" or variant == "correctedWear")
         local function Stop(from, to)
@@ -725,6 +737,11 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                         objective = { kind = "object", from = 1, to = 2, need = 4 } }, where)
                 end
             elseif activity == "gathering" then
+                if variant == "bookLore" then
+                    mock.now = start + 30
+                    assert(ns.ReadingSources.CapturePage({}, { title = "The Ferryman’s List", page = 1,
+                        text = "Stonebrook Ford served as a crossing for mill carts.", locale = "enUS", where = where }))
+                end
                 for i, subject in ipairs({ "Peacebloom", "Silverleaf" }) do
                     local at = start + i * 40
                     local harvest = ns.Journey.Append(j, "gathering", { t = at, gatheredAt = at, skill = "herbalism",

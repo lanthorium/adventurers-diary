@@ -303,18 +303,42 @@ do
     local detail = "Red Rocks once marked the southern edge of the old cattle road."
     local page = Fixtures.QuestWithAnEnding(root, T.mock, "bookLore")
     local passage = "“The Drover’s Ledger” says " .. detail
-    Check(Contains(page.main, "Watchkeeper Boots. " .. passage),
-        "the book contributes the one relevant sentence to the quest scene: " .. page.main)
+    local action = "I got the last Ridge Bloom I needed at Red Rocks and turned the quest in at Bloodhoof Village."
+    local ending = action .. " My reward was Watchkeeper Boots."
+    local scene = passage .. " " .. ending
+    Check(Contains(page.main, scene), "the book leads into the joined scene and the quest closes it: " .. page.main)
     Check(not Contains(page.main, "close the gate") and not Contains(page.main, "kept the key"),
         "neighbouring sentences from the page stay in the source")
     CopyMatchesReading(page.main, page.readings[1], "the reading and Copy weave the same book fact")
-    Check(Contains(page.settled, passage), "the source fact is still available on a settled outing")
+    CopyMatchesReading(page.expanded, page.readings[2], "expanded Copy follows the same order")
+    Check(Contains(page.settled, scene), "the source line keeps the same position in a settled outing: " .. page.settled)
+    CopyMatchesReading(page.settled, page.readings[3], "settled Copy follows the reading")
     Check(page.clearedCopy, "deleting the source clears the open Copy box that held its words")
-    Check(not Contains(page.removedLore, "old cattle road") and Contains(page.removedLore, "Watchkeeper Boots."),
+    Check(not Contains(page.removedLore, "old cattle road") and Contains(page.removedLore, ending),
         "deleting the source removes its contribution from a settled outing while preserving the quest")
 
     local dialogue = Fixtures.QuestWithAnEnding(root, T.mock, "dialogueLore")
-    Check(Contains(dialogue.main, "Keeper Rowan had said " .. detail), "the saved dialogue recalls the earlier speaker's words")
+    Check(Contains(dialogue.main, "Keeper Rowan had said " .. detail .. " " .. action),
+        "the dialogue recalls the earlier speaker's exact words at the opening of the action")
+    local road = Fixtures.QuestWithAnEnding(root, T.mock, "roadLore")
+    local arrival = "I reached Mulgore."
+    Check(Contains(road.main, arrival .. " " .. passage .. " I "),
+        "the source follows the already narrated arrival and leads into the next action: " .. road.main)
+    Check(Contains(road.settled, arrival .. " " .. passage .. " I "),
+        "an arrival's proven sentence boundary survives settlement: " .. road.settled)
+    CopyMatchesReading(road.main, road.readings[1], "the source at an interior break survives Copy")
+    local legacy = Fixtures.QuestWithAnEnding(root, T.mock, "legacyLore")
+    Check(Contains(legacy.main, arrival .. " " .. passage) and Contains(legacy.settled, arrival .. " " .. ending)
+        and not Contains(legacy.settled, passage),
+        "an older settled reading with no claims preserves the arrival and quest in order: " .. legacy.settled)
+    local foraging = Fixtures.ActivityScene(root, T.mock, "gathering", "bookLore")
+    Check(Contains(foraging.main, "“The Ferryman’s List” says Stonebrook Ford served as a crossing for mill carts. "
+        .. "I picked Peacebloom and Silverleaf at Stonebrook Ford."),
+        "a source can also introduce a different place and its local activity: " .. foraging.main)
+    CopyMatchesReading(foraging.main, foraging.readings[1], "gathering Copy follows the source and local activity")
+    local note = Fixtures.QuestWithAnEnding(root, T.mock, "notedLore")
+    Check(Contains(note.main, "Your note\nI kept the empty basket.") and not Contains(note.main, "old cattle road"),
+        "the player’s note keeps its wording and precedence at the anchor: " .. note.main)
     for _, variant in ipairs({ "unrelatedLore", "lateLore" }) do
         local contrast = Fixtures.QuestWithAnEnding(root, T.mock, variant)
         Check(Contains(contrast.main, "Ridge Bloom") and not Contains(contrast.main, "old cattle road"),
