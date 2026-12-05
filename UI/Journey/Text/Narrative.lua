@@ -1010,24 +1010,35 @@ local function PlainRoute(paragraph)
     local claim = claims and #claims == 1 and claims[1]
     if not claim or not claim.arguments then return end
     local stop = claim.sources and claim.sources[1] and claim.sources[1].record
-    if claim.predicate == "route.questing" or claim.predicate == "route.stopped"
-        and stop and stop.kind == "stop" and stop.to and stop.from and stop.to - stop.from < 15 * 60 then
-        return claim
+    if claim.predicate == "route.questing" then return claim end
+    if claim.predicate == "route.stopped" and stop and stop.kind == "stop" and stop.to and stop.from then
+        return claim, stop
+    end
+end
+
+local function EndingPlace(scene)
+    local paragraph = scene.paragraph
+    for _, claim in ipairs(paragraph.claims or {}) do
+        local place = claim.arguments
+        if claim.at == paragraph.endAt and place and place.map and place.subzone and place.subzone ~= ""
+            and (scene.rank >= 55 or claim.predicate == "quest.turned-in") then return place end
     end
 end
 
 -- Arrange route context around the next specific scene. An arrival explains
 -- where the story takes place. It supplies no purpose for the trip or the stop.
-local function OutlineRoute(scenes, displaced, stayedInZone)
-    local approach, stops = nil, {}
+local function OutlineRoute(scenes, displaced, stayedInZone, continuesPlace)
+    local approach, stops, ending, afterEnding = nil, {}, nil, 1
     for _, scene in ipairs(scenes) do
         local paragraph = scene.paragraph
         local beat = paragraph.beat
-        local route = not scene.protected and PlainRoute(paragraph)
-        if route then
-            stops[#stops + 1] = { paragraph = paragraph, claim = route }
+        local route, record
+        if not scene.protected then route, record = PlainRoute(paragraph) end
+        if route and (not record or record.to - record.from < 15 * 60) then
+            stops[#stops + 1] = { paragraph = paragraph, claim = route, record = record }
         elseif beat.transport and #paragraph.group == 1 then
             approach = { paragraph = paragraph, trip = beat.transport }
+            if not displaced[paragraph] then ending = nil end
         elseif not displaced[paragraph] and not (scene.incidental or scene.companyOpening or paragraph.routineCombat)
             and scene.rank >= 55 then
             local opening = paragraph.opening and paragraph.opening.transport
@@ -1050,15 +1061,31 @@ local function OutlineRoute(scenes, displaced, stayedInZone)
                 end
                 if stopZone and redundant then displaced[stop.paragraph] = "route" end
             end
-            approach, stops = nil, {}
+            approach, stops, ending, afterEnding = nil, {}, scene, 1
+        elseif not displaced[paragraph] then
+            ending = not (scene.incidental or scene.companyOpening or paragraph.routineCombat) and scene
+            afterEnding = #stops + 1
         end
+    end
+    -- Let the last action end the entry when the route only records more
+    -- time at the same place. Keep any later independent stop or scene.
+    local place = ending and EndingPlace(ending)
+    if not place then return end
+    local at = ending.paragraph.endAt
+    for i = afterEnding, #stops do
+        local stop = stops[i]
+        local record = stop.record
+        if not record or record.mapID ~= place.map or record.subZone ~= place.subzone
+            or not continuesPlace(record, at) then break end
+        displaced[stop.paragraph] = "route"
+        at = record.to - 1
     end
 end
 
 -- Outline a date in reading order, across route passage boundaries.
 -- A line's evidence and its authored annotation travel with the line.
-function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, checkpoint)
-    local dates, displaced, covered = {}, {}, {}
+function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continuesPlace, checkpoint)
+    local dates, displaced, covered, quiet = {}, {}, {}, {}
     for _, phase in ipairs(phases) do
         local reading = readings[phase]
         for _, paragraph in ipairs(reading and reading.lineEvidence or {}) do
@@ -1172,9 +1199,20 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, checkpo
                 if routine then displaced[paragraph] = true end
             end
         end
-        OutlineRoute(scenes, displaced, stayedInZone)
+        OutlineRoute(scenes, displaced, stayedInZone, continuesPlace)
+        local only
+        for _, scene in ipairs(scenes) do
+            if not displaced[scene.paragraph] then
+                if only or scene.protected then only = nil; break end
+                only = scene.paragraph
+            end
+        end
+        if only then
+            local _, stop = PlainRoute(only)
+            if stop then quiet[only] = stop end
+        end
     end
-    return displaced
+    return displaced, quiet
 end
 
 -- A standalone statement about a named place can survive outside its source.

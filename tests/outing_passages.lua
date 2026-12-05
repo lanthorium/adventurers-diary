@@ -22,6 +22,57 @@ local function Read(j, ctx)
     return Days.Prepare(index, index.entries[1], j, ctx).pieces, ctx, index
 end
 
+Section("openings and endings across quiet and busy outings")
+do
+    local function Replay(stops, quests, cut)
+        local route = { segments = stops, questEpisodes = quests,
+            sittings = ns.Sittings.Lines({ { from = stops[1].from, to = stops[#stops].to } }) }
+        local pieces, ctx, index = Read(route)
+        local piece = pieces[1]
+        if cut then
+            piece.chapterRanges = { { from = piece.from, to = cut }, { from = cut, to = piece.to } }
+        end
+        local phases = Days.Passages(piece, route, ctx, true)
+        local plan = Text.PlanOuting(piece, route, phases, nil, mock.now, index)
+        local lines, details = {}, {}
+        for _, phase in ipairs(phases) do
+            local story = Text.OutingStory(phase, mock.now, index, plan)
+            for _, line in ipairs(story.lines) do lines[#lines + 1] = line end
+            for _, line in ipairs(story.details) do details[#details + 1] = line end
+        end
+        return table.concat(lines, "\n"), table.concat(details, "\n")
+    end
+
+    Eq(Replay({ Stop(0, 120, home, "Red Rocks") }), "I stopped at Red Rocks.",
+        "a short quiet visit needs one small observation")
+    Eq(Replay({ Stop(140, 740, home, "Red Rocks") }), "I stayed a while at Red Rocks.",
+        "a sustained quiet visit carries the entry")
+    local split = start + 1180
+    local stops = { Stop(760, 960, home, "Bloodhoof Village"), Stop(960, 1180, home, "Red Rocks"),
+        Stop(1180, 1400, home, "Red Rocks") }
+    local quests = {
+        { t = start + 820, title = "Supplies for the Road", mapID = home, subZone = "Bloodhoof Village",
+            questID = 90120, cycle = 1, state = "turnedIn", handInNpcName = "Watch Captain Eldra", handInNpcID = 99122 },
+        { t = start + 1040, title = "A Lantern for the Ford", mapID = home, subZone = "Red Rocks",
+            questID = 90121, cycle = 2, state = "turnedIn", handInNpcName = "Quartermaster Rell", handInNpcID = 99123 },
+    }
+    local main, details = Replay(stops, quests, split)
+    local first = main:find("Supplies for the Road", 1, true)
+    local last = main:find("A Lantern for the Ford", 1, true)
+    Check(first and last and first < last and not main:find("I stopped", 1, true),
+        "a busy visit ends on its last outcome, in order: " .. main)
+    Check(details:find("a few minutes at Red Rocks", 1, true), "the remaining time can still be found in Details")
+    stops[3].subZone = "Stonebull Lake"
+    main = Replay(stops, quests, split)
+    Check(main:find("\nI stopped at Stonebull Lake.", 1, true), "a later independent stop stays in order: " .. main)
+    stops[3] = Stop(1181, 1400, home, "Red Rocks")
+    main = Replay(stops, quests, stops[3].from)
+    Check(main:find("\nI stopped at Red Rocks.", 1, true), "a gap does not prove a continuous stay: " .. main)
+    local rest = Stop(1420, 2020, home, "Bloodhoof Village")
+    rest.act = { resting = 600 }
+    Eq(Replay({ rest }), "I rested at Bloodhoof Village.", "recorded rest carries its own quiet outing")
+end
+
 Section("a real turn wins over unrelated events on either side")
 local road = {
     segments = { Stop(0, 470, home, "Red Rocks"), Stop(480, 900, other, "The Crossroads") },

@@ -275,6 +275,29 @@ Check(ns.Journey.Delete(owner), "delete the character's road")
 Eq(Book.Get(owner, key), nil, "deleting the road removes its published editions")
 Eq(Book.Get(owner, laterKey), nil, "deleting the road also erases newer editions")
 
+T.Section("a settled quiet stay can fall back to its corrected place")
+do
+    local at = other + T.DAY
+    local route = ns.Journey.Begin(owner, at, 12, spot.mapID)
+    local stay = Stop(at)
+    stay.diaryRecordID = ns.NewJourneyID()
+    local sitting = { from = at, to = stay.to, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    route.segments, route.sittings = { stay }, ns.Sittings.Lines({ sitting })
+    mock.now = at
+    ns.Journey.Touch()
+    mock.now = sitting.to + ns.Sittings.GAP + 120
+    Diary.BookText.Settle(mock.now)
+    Check(Book.Get(owner, ("e:%.0f"):format(sitting.entryID)), "the quiet outing is settled")
+    Check(Has(Copy(at), "I stayed a while at Sentinel Hill."), "the sealed quiet stay is readable")
+
+    stay.to, stay.seconds, stay.subZone = at + 120, 120, "Three Paths"
+    ns.Journey.Touch()
+    local corrected = Copy(at)
+    Check(Has(corrected, "I stopped at Three Paths.") and not Has(corrected, "I stayed a while"),
+        "the settled sentence keeps the corrected place with its shorter visit")
+    Check(ns.Journey.Delete(owner), "remove the isolated test outing")
+end
+
 T.Section("a date-range rewrite edits a continuation and preserves the chapter's other date")
 local firstDate, laterDate = start + 4 * T.DAY, start + 5 * T.DAY
 mock.mapNames[spot.mapID], mock.mapNames[1453] = "Westfall", "Stormwind City"

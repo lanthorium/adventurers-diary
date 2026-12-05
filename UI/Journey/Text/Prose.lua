@@ -890,16 +890,46 @@ local function RouteInDetails(paragraph, reading)
     end
 end
 
+local function ContinuesPlace(scope, stop, at)
+    if not stop.subZone or stop.subZone == "" or ns.JourneyRecap.MainActivity(stop) then return end
+    for _, item in ipairs(scope.stops or {}) do
+        local prior = item.seg
+        if prior.from <= at and at < prior.to and prior.to == stop.from
+            and prior.mapID == stop.mapID and prior.subZone == stop.subZone then
+            return UninterruptedArrival(scope, { mapID = stop.mapID, t = at, transport = true }, stop.from)
+        end
+    end
+end
+
+local function QuietStay(paragraph, stop, phase)
+    if stop.from ~= paragraph.startAt or stop.to > phase.to or stop.to - stop.from < 8 * 60
+        or (stop.seconds or 0) < 8 * 60 or ns.JourneyRecap.MainActivity(stop) then return end
+    local where = StopPlace(stop)
+    if not where then return end
+    local line = Fmt(L["I stayed a while %s.##zone"], where)
+    local place, unit = paragraph.claims[1], {}
+    paragraph.text = line
+    -- A factual repair can still tell the original place observation when
+    -- the corrected stop no longer supports a sustained stay.
+    paragraph.claims = {
+        Narrative.Claim(place.predicate, place.form, place.at, line, place.sources, place.arguments, unit),
+        StopClaim(stop, "route.stayed", line, durationFields, nil, unit),
+    }
+    return line
+end
+
 local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint)
     for _, phase in ipairs(phases) do
         if not plan.readings[phase] then
             plan.readings[phase] = ReadPlannedPassage(plan, phase, plan.now, plan.index)
         end
     end
-    local displaced = Narrative.OutdoorOutline(phases, plan.readings, owner, function(arrival, through)
+    local displaced, quiet = Narrative.OutdoorOutline(phases, plan.readings, owner, function(arrival, through)
         return UninterruptedArrival(scope, arrival, through)
+    end, function(stop, at)
+        return ContinuesPlace(scope, stop, at)
     end, checkpoint)
-    if not next(displaced) then return end
+    if not (next(displaced) or next(quiet)) then return end
     local fields = { "lines", "keys", "lineStories", "lineGroups", "lineEvidence", "lineNotes" }
     for _, phase in ipairs(phases) do
         local reading = plan.readings[phase]
@@ -916,6 +946,7 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint)
                     if record and #record == 1 then reading.detailOrigins[detail] = Original(record[1]) end
                 end
             else
+                if quiet[paragraph] then reading.lines[i] = QuietStay(paragraph, quiet[paragraph], phase) or reading.lines[i] end
                 kept = kept + 1
                 for _, beat in ipairs(paragraph.group) do visible[beat.id or beat] = true end
                 for _, field in ipairs(fields) do reading[field][kept] = reading[field][i] end

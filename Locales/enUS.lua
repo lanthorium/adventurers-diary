@@ -6626,6 +6626,7 @@ ns.Locale.Add("enUS", {
     ["I grouped with %s."] = "I grouped with %s.",
     ["%s died during the outing."] = "%s died during the outing.",
     ["%1$s brought down %2$s."] = "%1$s brought down %2$s.",
+    ["I stayed a while %s.##zone"] = "I stayed a while %s.",
     ["Story"] = "Story",
     ["The outing"] = "The outing",
     ["I spent the whole outing with %s."] = "I spent the whole outing with %s.",
