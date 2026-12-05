@@ -159,13 +159,12 @@ local returnCopy = Replay.Markdown(returned)
 Check(returnCopy:find(unfinished, 1, true), "the first part tells what was still unfinished")
 Check(returnCopy:find(resumed, 1, true) and returnCopy:find("turned it in", 1, true),
     "the later part tells the return and confirmed hand-in")
-local expandedReturn = returned.outings[1].expanded
-local details = expandedReturn:match("\n\nDetails\n\n(.*)")
-local firstDate = details and details:find("11 November", 1, true)
-local laterDate = details and details:find("12 November", 1, true)
-local _, dividerCount = expandedReturn:gsub("\n\nDetails\n\n", "")
-Check(dividerCount == 1 and firstDate and laterDate and firstDate < laterDate,
-    "a cross-date account has one Details section whose dated facts remain in their own day")
+local firstCopy, laterCopy = returned.outings[1].expanded, returned.outings[2].expanded
+local _, firstDivider = firstCopy:gsub("\n\nDetails\n\n", "")
+local _, laterDivider = laterCopy:gsub("\n\nDetails\n\n", "")
+Check(firstDivider == 1 and laterDivider == 1 and firstCopy:find("I was alive again", 1, true)
+    and not firstCopy:find(resumed, 1, true) and not laterCopy:find("I was alive again", 1, true)
+    and laterCopy:find(resumed, 1, true), "each dated Copy includes its own story and Details")
 local endFirst = assert(returnInput:find("S|79245000", 1, true))
 local firstPart = Replay.Run(Trace.Parse(returnInput:sub(1, endFirst - 1) .. "END|120000\n"), root, root, T.mock)
 Check(Replay.Markdown(firstPart):find(unfinished, 1, true) and not Replay.Markdown(firstPart):find(resumed, 1, true),

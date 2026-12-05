@@ -105,6 +105,25 @@ local function LetterDateline(outing, date, refs)
     return date
 end
 
+-- Keep the complete chapter's composition and sealed paragraphs. Copy
+-- selects the rows displayed for this date without composing them again.
+function Diary.OutingCopyDateFilter(entry, outing)
+    if not outing or not outing.multiDate then return end
+    local slice = ns.JourneyDays.ChapterDate(entry, outing)
+    local ranges = slice.ranges or { slice }
+    local function Contains(at)
+        if type(at) ~= "number" then return end
+        for _, range in ipairs(ranges) do
+            if range.from <= at and at < range.to then return true end
+        end
+    end
+    return function(item)
+        if item.readBlock == "chapter-date" then return end
+        if item.publishedHeading then return Contains(outing.from) end
+        return Contains(item.detailAt or item.readAt or item.copyAt or item.encounter and item.encounter.at)
+    end, Contains
+end
+
 function Diary.OutingCopyItem(page, entry, letter)
     local outing = entry.kind == "day" and entry.outings[page.piece]
     if not outing or page.mode == "full" then return end
@@ -122,17 +141,19 @@ function Diary.OutingCopyItem(page, entry, letter)
         local Format = ns.UI.Format
         local lines = {}
         local refs = {}
-        local account = Diary.EntryItems(page.recap, page.now, page.fights)
+        local include, contains
+        if not letter then include, contains = Diary.OutingCopyDateFilter(current, selected) end
+        local account = Diary.EntryItems(page.recap, page.now, page.fights, contains)
         local details, detailDate, precedingPassage
         for _, item in ipairs(account) do
             if (item.note or item.copyContext or item.readBlock and not item.action or item.publishedHeading)
-                and type(item.text) == "string" then
+                and type(item.text) == "string" and (not include or include(item)) then
                 if item.expandedDetail then
                     if not details then
                         lines[#lines + 1] = L["Details"]
                         details = true
                     end
-                    if item.detailDate and item.detailDate ~= detailDate then
+                    if not include and item.detailDate and item.detailDate ~= detailDate then
                         lines[#lines + 1] = Plain(item.detailDate)
                         detailDate = item.detailDate
                     end
@@ -166,7 +187,8 @@ function Diary.OutingCopyItem(page, entry, letter)
             table.insert(lines, 1, LetterDateline(Diary.OpenPieceOf(current) or selected, date, refs))
             lines[#lines + 1] = L["Until next time,"]
         else
-            table.insert(lines, 1, ns.Fmt(L["%1$s, %2$s"], date, Format.Clock(at)))
+            local dated = ns.JourneyDays.ChapterDate(current, selected)
+            table.insert(lines, 1, ns.Fmt(L["%1$s, %2$s"], date, Format.Clock(dated.from)))
         end
         Diary.ShowOutingCopy(label, table.concat(lines, "\n\n"), owner, refs)
     end }

@@ -1055,11 +1055,41 @@ end
 
 local QUEST_DEVELOPMENT_RANK = { progress = 1, objectivesMet = 2, turnedIn = 3 }
 
-local function PreferQuestDevelopment(visible, choose)
+local function QuietFights(scope, index, add)
+    for _, mark in ipairs(scope.fights or {}) do
+        if mark.outcome == "won" and ns.JourneyID(mark.diaryRecordID) then
+            local guid = ns.Journey.FightWho(mark, index)
+            local title, words, opponent
+            local sources = { { record = mark, fields = { "outcome", "t" } } }
+            -- A stranger's name can be read from the buffer while it is
+            -- available. Only a kept person's name can enter an edition.
+            local name = guid and (not scope.forEdition or ns.Diary.IsDiary(guid)) and Who(guid)
+            if name then
+                for _, row in ipairs(ns.Interactions.For(guid) or {}) do
+                    if row.fightMarkID == mark.diaryRecordID and row.me == (scope.me or ns.ownGUID)
+                        and ns.Rows.Get(row.type).fight == "kill" then
+                        title, opponent = Text.Written(name), guid
+                        words = row.context and row.context.by and Fmt(L["My group beat %s."], title)
+                            or Fmt(L["I %s."], Text.Fight(mark, index))
+                        sources[2] = { record = row, fields = { "fightMarkID", "context.by" } }
+                        break
+                    end
+                end
+            end
+            words = words or L["I was on the winning side of a fight."]
+            add("quiet-fight", Text.Story({ text = words, at = mark.t, title = title or L["A fight in the open world"],
+                records = { mark }, person = opponent, priority = 39, quietFight = true,
+                claims = { Narrative.Claim("pvp.victory", "recorded-player-fight", mark.t, words, sources,
+                    { opponent = opponent }) } }))
+        end
+    end
+end
+
+local function PlaceQuietSubjects(visible, choose, owner)
     local dates, ordered = {}, {}
     for _, episode in ipairs(visible) do
         local rank = QUEST_DEVELOPMENT_RANK[episode.questDevelopment]
-        if rank or episode.routineLoot and episode.chosen and not episode.manuallyChosen then
+        if rank or episode.quietFight or episode.chosen then
             local day = ns.DayStart(episode.at)
             local date = dates[day]
             if not date then
@@ -1069,24 +1099,37 @@ local function PreferQuestDevelopment(visible, choose)
             if rank then
                 if episode.chosen then date.chosenRank = math.max(rank, date.chosenRank)
                 else date.choices[#date.choices + 1] = episode end
-            else
+            elseif episode.quietFight and not episode.chosen then
+                date.choices[#date.choices + 1] = episode
+            end
+            if episode.chosen and episode.routineLoot and not episode.manuallyChosen then
                 date.routineLoot = true
+            elseif episode.chosen and (episode.manuallyChosen or episode.authored or episode.quietFight
+                or not (episode.partyJoin or episode.incidental or episode.interlude
+                    or Narrative.IsRoutineActivity(episode, owner))) then
+                date.subject = true
             end
         end
     end
     for _, date in ipairs(ordered) do
-        if date.routineLoot then
+        if not date.subject or date.routineLoot then
             table.sort(date.choices, function(a, b)
-                local first, second = QUEST_DEVELOPMENT_RANK[a.questDevelopment], QUEST_DEVELOPMENT_RANK[b.questDevelopment]
+                local first, second = QUEST_DEVELOPMENT_RANK[a.questDevelopment] or 0, QUEST_DEVELOPMENT_RANK[b.questDevelopment] or 0
                 if first ~= second then return first > second end
                 if a.interestScore ~= b.interestScore then return a.interestScore > b.interestScore end
                 if a.at ~= b.at then return a.at > b.at end
                 return a.order < b.order
             end)
             for _, episode in ipairs(date.choices) do
-                if QUEST_DEVELOPMENT_RANK[episode.questDevelopment] <= date.chosenRank then break end
-                choose(episode, false, true)
-                if episode.chosen then break end
+                local rank = QUEST_DEVELOPMENT_RANK[episode.questDevelopment] or 0
+                local progress = rank == QUEST_DEVELOPMENT_RANK.progress and #(episode.phase.stops or {}) > 0
+                if date.routineLoot and rank > date.chosenRank
+                    or not date.subject and not date.routineLoot and (progress or episode.quietFight) then
+                    if not (#(episode.phase.attempts or {}) > 0 or LeadPassage(episode.phase.passage)) or date.routineLoot then
+                        choose(episode, false, true)
+                        if episode.chosen then break end
+                    end
+                end
             end
         end
     end
@@ -1137,7 +1180,7 @@ local function PlaceRoutineActivity(plan, phases, routine, owner, choose)
             if story.manuallyChosen or story.authored
                 or not (Narrative.IsRoutineActivity(story, owner) or story.incidental or story.routineLoot or story.partyJoin
                     or story.outingMilestone or story.interlude)
-                    and (story.interestScore >= Interest.main or story.questDevelopment) then
+                    and (story.interestScore >= Interest.main or story.questDevelopment or story.quietFight) then
                 local day = ns.DayStart(story.at)
                 local daySubjects = ns.ListFor(subjects, phase)
                 local subject = daySubjects[day]
@@ -1232,6 +1275,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         end
     end
     CompanionEpisodes(scope, Add)
+    if planDatedStory then QuietFights(scope, index, Add) end
     -- The outing knows about both observations even when the route
     -- divides them into two passages. Tell the crossing on arrival.
     local passage = scope.passage
@@ -1244,7 +1288,16 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     end
     if ns.StoryChapters.AddCandidates then ns.StoryChapters.AddCandidates(scope, journey, Add, phases) end
     for _, episode in ipairs(questDetails) do
-        if lootDates[ns.DayStart(episode.at)] then
+        local add = lootDates[ns.DayStart(episode.at)]
+        if not add and episode.questDevelopment == "progress" then
+            for _, phase in ipairs(phases) do
+                if phase.from <= episode.at and episode.at < phase.to then
+                    add = #(phase.stops or {}) > 0
+                    break
+                end
+            end
+        end
+        if add then
             episode.order = #candidates + 1
             candidates[#candidates + 1] = episode
         end
@@ -1340,7 +1393,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     for _, episode in ipairs(visible) do
         if planDatedStory and Narrative.IsRoutineActivity(episode, owner) then
             routine[#routine + 1] = episode
-        else
+        elseif not episode.quietFight then
             Choose(episode, false)
         end
     end
@@ -1407,7 +1460,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         for _, episode in ipairs(visible) do
             if episode.outingMilestone then Choose(episode, false, true) end
         end
-        if planDatedStory then PreferQuestDevelopment(visible, Choose) end
+        if planDatedStory then PlaceQuietSubjects(visible, Choose, owner) end
         SelectQuestInterludes(visible, Choose)
     end
     PlaceRoutineActivity(plan, phases, routine, owner, Choose)

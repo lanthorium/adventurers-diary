@@ -310,6 +310,19 @@ Eq(J.FightWho(second, index), OTHER, "the second stranger's destination")
 Eq(J.FightWho(third, index), STRANGER.guid, "the other author's destination")
 Eq(first.guid, nil, "the stranger's identity stays in the interaction buffer")
 
+local route = J.Mine()
+local scope = ns.JourneyRecap.Gather(route, first.t, first.t + 1, ns.JourneyRecap.Context(SELF.guid, mock.now), nil, true)
+scope.kind, scope.fights = "day", { first }
+local function QuietCopy()
+    local plan = Text.PlanOuting(scope, route, { scope }, nil, mock.now, index)
+    return table.concat(Text.OutingStory(scope, mock.now, index, plan).lines, "\n")
+end
+Check(QuietCopy():find("I beat Romulus Lupa.", 1, true), "a quiet live passage leads with its linked opponent")
+scope.forEdition = true
+local sealable = QuietCopy()
+Check(sealable:find("I was on the winning side of a fight.", 1, true) and not sealable:find("Romulus", 1, true),
+    "the sealed account can keep the result without extending the stranger's name retention")
+
 ns.Characters.Forget(FOE)
 ns.InitDB()
 index = J.FightIndex()

@@ -62,7 +62,7 @@ local function reading(ns, scenario)
     for _, entry in ipairs(page.recap.entries) do
         if entry.kind == "day" then
             for _, outing in ipairs(entry.outings or {}) do
-                local dated = scenario and ns.JourneyDays and ns.JourneyDays.ChapterDate(entry, outing) or outing
+                local dated = ns.JourneyDays and ns.JourneyDays.ChapterDate(entry, outing) or outing
                 starts[#starts + 1] = dated.from
             end
         end
@@ -90,9 +90,12 @@ local function reading(ns, scenario)
 
     local function evidence()
         local result = {}
+        local entry = page.recap.entries[page.open]
+        local include = diary.OutingCopyDateFilter
+            and diary.OutingCopyDateFilter(entry, entry.outings and entry.outings[page.piece])
         for _, row in ipairs(page.items) do
             local rendered = row.detailEvidence or row.publishedBlock
-            if rendered and rendered.text and rendered.claims then
+            if rendered and rendered.text and rendered.claims and (not include or include(row)) then
                 local claims = {}
                 for _, claim in ipairs(rendered.claims) do
                     local bound = #(claim.sources or {}) > 0

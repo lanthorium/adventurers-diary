@@ -329,3 +329,24 @@ runDeath.pull = nil
 local repaired = RetryCopy()
 Check(repaired:find("The encounter ended in victory on a later attempt.", 1, true) and not repaired:find(recovered, 1, true),
     "correcting the link repairs the sealed passage and keeps the independent retry")
+
+T.Section("clean victories belong to the passage in which they resolved")
+local split = raidAt + 240 -- the second encounter was confirmed after this boundary
+local ctx = ns.JourneyRecap.Context(owner, mock.now)
+local earlyScope = ns.JourneyRecap.Gather(journey, raidAt, split, ctx, nil, true)
+local laterScope = ns.JourneyRecap.Gather(journey, split, raid.endedAt + 1, ctx, nil, true)
+earlyScope.kind, earlyScope.runs = "day", { raid }
+laterScope.kind, laterScope.runs, laterScope.specialistSource = "day", {}, earlyScope
+raid.pulls[2].confirmedAt, raid.pulls[2].confirmation = split + 1, "BOSS_KILL"
+raid.pulls[3].outcome = "unknown"
+local function CleanStory(slice)
+    local index = ns.Journey.FightIndex()
+    local plan = Text.PlanOuting(slice, journey, { slice }, nil, mock.now, index)
+    return Diary.PlainOutingText(table.concat(Text.OutingStory(slice, mock.now, index, plan).lines, "\n"))
+end
+local early, late = CleanStory(earlyScope), CleanStory(laterScope)
+Check(early:find("I entered the raid at The Ember Vault. Ember Guard fell.", 1, true)
+    and not early:find("Marrow Keeper", 1, true), "the first slice ends with what it knew")
+Check(late:find("Marrow Keeper fell", 1, true) and not late:find("Ember Guard", 1, true)
+    and not late:find("Vault Warden", 1, true) and not late:find("I entered", 1, true),
+    "a result can land in the later slice without repeating entry or inferring the unknown result: " .. late)

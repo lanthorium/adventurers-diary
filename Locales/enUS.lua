@@ -6602,6 +6602,8 @@ ns.Locale.Add("enUS", {
     ["%s died during the outing."] = "%s died during the outing.",
     ["%1$s brought down %2$s."] = "%1$s brought down %2$s.",
     ["I stayed a while %s.##zone"] = "I stayed a while %s.",
+    ["My group beat %s."] = "My group beat %s.",
+    ["I was on the winning side of a fight."] = "I was on the winning side of a fight.",
     ["Story"] = "Story",
     ["The outing"] = "The outing",
     ["I spent the whole outing with %s."] = "I spent the whole outing with %s.",
@@ -6698,6 +6700,8 @@ ns.Locale.Add("enUS", {
     ["I received %s.##instance loot"] = "I received %s.",
     ["%1$s received %2$s.##instance loot"] = "%1$s received %2$s.",
     ["Someone in my group received %s.##instance loot"] = "Someone in my group received %s.",
+    ["%1$s fell %2$s.##dungeon"] = "%1$s fell %2$s.",
+    ["%s fell.##dungeon"] = "%s fell.",
     -- UI/Journey/Text/Time.lua
     ["%d h %02d"] = "%d h %02d",
     ["six"] = "six",

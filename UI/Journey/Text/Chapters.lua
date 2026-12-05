@@ -440,14 +440,17 @@ local function MatchStories(scope, phases, add)
 end
 
 local function SpecialistStories(scope, journey, add, phases)
+    phases = phases or { scope }
     local source = scope.specialistSource or scope
     RunReceipts(source.runs, scope, add)
     RunReceipts(source.attempts, scope, add)
+    local storied, retries = {}, {}
     for _, visit in ipairs(scope.runs or {}) do
         local older, pull, at = ns.Instances.EarlierUnresolved(visit, scope.from, scope.to)
         local story = not older and Text.DungeonStory(visit, scope, journey)
         if story then add("dungeon-story", Text.Story(story)) end
         local turns = Text.RunTurningPoints and Text.RunTurningPoints(visit) or {}
+        if story or #turns > 0 then storied[visit] = true end
         local related
         if older and pull and pull.name then
             for _, turn in ipairs(turns) do
@@ -461,6 +464,7 @@ local function SpecialistStories(scope, journey, add, phases)
                 text = words, claims = claims,
                 records = { pull }, priority = 78, at = pull.confirmedAt, chapterFrom = at, chapterTo = pull.confirmedAt,
                 relatedAt = at, relatedLabel = L["Read the earlier attempt"] }))
+            retries[visit] = pull
         end
         for _, turn in ipairs(turns) do
             local records = { turn.pull }
@@ -477,7 +481,18 @@ local function SpecialistStories(scope, journey, add, phases)
             add("run-turn", Text.Story(episode))
         end
     end
-    MatchStories(scope, phases or { scope }, add)
+    for _, visits in ipairs({ source.runs or {}, source.attempts or {} }) do
+        for _, visit in ipairs(visits) do
+            if not storied[visit] and visit.me == (scope.me or ns.ownGUID) then
+                for _, phase in ipairs(phases) do
+                    local story = Text.DungeonVictories(visit, phase, retries[visit])
+                    if story then add("dungeon-story", Text.Story(story)) end
+                end
+                storied[visit] = true
+            end
+        end
+    end
+    MatchStories(scope, phases, add)
 end
 
 local function NamedPerson(guid)

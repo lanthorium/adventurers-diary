@@ -13,6 +13,7 @@ end
 
 local function CopyMatchesReading(copy, observation, label)
     local body = assert(copy:match("^.-\n\n(.*)$"), "the Copy has no dated reading")
+    observation = observation.dated or observation
     local rows = {}
     for i, row in ipairs(observation.rows) do rows[i] = PlainFixtureText(row) end
     if observation.detailsStart then table.insert(rows, observation.detailsStart, "Details") end

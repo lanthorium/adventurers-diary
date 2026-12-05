@@ -168,9 +168,9 @@ end
 
 -- Keep encounter results in order. Consecutive attempts can share a
 -- sentence when their encounter IDs and recorded times establish a retry.
-function Text.EncounterClaim(visit, pull, outcome, words, form, unit)
+function Text.EncounterClaim(visit, pull, outcome, words, form, unit, at)
     if not (ns.JourneyID(pull.id) and type(pull.start) == "number" and type(pull.stop) == "number") then return end
-    return Text.Narrative.Claim("encounter.outcome", form, pull.stop, words, { {
+    return Text.Narrative.Claim("encounter.outcome", form, at or pull.stop, words, { {
         record = visit, collection = "pulls", match = { id = pull.id, start = pull.start },
         fields = { "name", "stop", "outcome", "killed", "groupDown", "secret", "startObserved", "confirmation", "confirmedAt" },
     } }, { visit = visit.id, encounter = pull.id, attempt = pull.start, outcome = outcome }, unit)
@@ -430,6 +430,20 @@ local function WriteDungeonSentence(visit, facts, sentence)
     if kind == "afterBoss" then return DungeonWords.afterBoss(words, killer, sentence.shortly) end
     if kind == "firstBoss" then return DungeonWords.firstBoss(words) end
     if kind == "boss" then return DungeonWords.bosses(words) end
+    if kind == "recordedBosses" then
+        local place = sentence.place and ns.DungeonIn(visit.instanceID, sentence.place, "in")
+        words = place and Fmt(L["%1$s fell %2$s.##dungeon"], words, place) or Fmt(L["%s fell.##dungeon"], words)
+        local claims, unit = {}, {}
+        for _, event in ipairs(sentence.group) do
+            claims[#claims + 1] = Text.EncounterClaim(visit, visit.pulls[event.ref], "success", words,
+                "recorded-visit-victory", unit, event.at)
+        end
+        if place then
+            claims[#claims + 1] = Text.Narrative.Claim("encounter.place", "recorded-instance-name", sentence.group[1].at,
+                words, { { record = visit, fields = { "name", "instanceID" } } }, { visit = visit.id }, unit)
+        end
+        return words, claims
+    end
     return DungeonWords.death(killer, sentence.shortly)
 end
 
@@ -438,8 +452,14 @@ function Text.WriteDungeonScene(visit, title, facts, paragraphs)
     for i, paragraph in ipairs(paragraphs) do
         local sentences = {}
         for _, sentence in ipairs(paragraph) do
-            if sentence.kind == "opening" then
-                sentences[#sentences + 1] = { write = function() return DungeonWords.opening(visit, title) end }
+            if sentence.kind == "opening" or sentence.kind == "recordedOpening" then
+                sentences[#sentences + 1] = { write = function()
+                    local words = DungeonWords.opening(visit, title)
+                    if sentence.kind == "opening" then return words end
+                    return words, { Text.Narrative.Claim("instance.visited", "recorded-instance-entry", visit.startedAt,
+                        words, { { record = visit, fields = { "startedAt", "name", "instanceID", "instanceType" } } },
+                        { visit = visit.id }) }
+                end }
                 local names = {}
                 for j, name in ipairs(facts.names or {}) do names[j] = Text.Written(name) end
                 if #names > 0 then

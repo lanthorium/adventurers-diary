@@ -1630,7 +1630,7 @@ end
 -- no prologue and no closed rubrics (rubrics holds the open one's only),
 -- the rubric `solo`, with whether a level lies `older` and `newer` for
 -- its chevrons (SOLO).
-local function EntryItems(recap, now, fights)
+local function EntryItems(recap, now, fights, copyContains)
     local page = YourDiary.page
     local storyFont = Style.FontVariant(FONT.reading, ns.Setting("largeStoryText") and 20 or 18)
     local items, rubrics = {}, {}
@@ -1874,10 +1874,19 @@ local function EntryItems(recap, now, fights)
             -- Dated notes and hindsight belong to the same stretch as
             -- the prose. Other sittings keep their own words, and the
             -- full map keeps the level-wide account; nothing is removed.
-            local quote, more = Text.Note(scope)
+            local source = scope
+            if copyContains then
+                -- The chapter's first quote may belong to a different date.
+                -- Choose the first quote on the copied date before formatting it.
+                source = { notes = {} }
+                for _, note in ipairs(scope.notes or {}) do
+                    if copyContains(note.time) then source.notes[#source.notes + 1] = note end
+                end
+            end
+            local quote, more = Text.Note(source)
             if quote then
                 local hand = NoteHand(quote)
-                Add({ text = quote, font = hand, note = true, readKey = "quote",
+                Add({ text = quote, font = hand, note = true, readKey = "quote", copyAt = source.notes[1].time,
                     height = Measure(hand, quote, STORY_WIDTH - NOTE_INSET) + (more and ENTRY.more or ENTRY.storyGap) })
                 if more then
                     Add({ text = more, font = FONT.small, height = Measure(FONT.small, more) + ENTRY.para })
@@ -1902,7 +1911,7 @@ local function EntryItems(recap, now, fights)
                         local pad = memory.card and NOTE_CARD_PAD or 0
                         local height = memory.note and Measure(font, text, STORY_WIDTH - NOTE_INSET - 2 * pad)
                             + ENTRY.storyGap + 2 * pad or Measure(font, text) + ENTRY.para
-                        Add({ text = text, font = font, note = memory.note, noteCard = memory.card,
+                        Add({ text = text, font = font, note = memory.note, noteCard = memory.card, copyAt = memory.copyAt,
                             memoryKey = memory.key, height = height })
                     end
                 end
