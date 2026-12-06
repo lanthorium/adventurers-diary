@@ -122,9 +122,9 @@ function Narrative.Earlier(a, b)
     return a.order < b.order
 end
 
-function Narrative.CanJoin(previous, next, group)
+function Narrative.CanJoin(previous, next, group, owner)
     return previous.compose and previous.compose == next.compose
-        and previous.join and previous.join(previous, next, group)
+        and previous.join and previous.join(previous, next, group, owner)
 end
 
 function Narrative.Location(beat)
@@ -725,6 +725,10 @@ local TRIP_SCENE = {
         flight = L["I took the boat %1$s, then flew %2$s.##zone"],
         boat = L["I went by boat %1$s and on %2$s.##zone"],
     },
+    hearth = {
+        flight = L["I used my Hearthstone to return to %1$s, then flew %2$s.##zone"],
+        boat = L["I used my Hearthstone to return to %1$s, then took the boat %2$s.##zone"],
+    },
 }
 
 -- Transport records can share a paragraph at a recorded transfer. For combat,
@@ -732,17 +736,23 @@ local TRIP_SCENE = {
 local function ContinueActivity(first, next, owner, journey)
     if not (owner and journey and next) then return end
     local a, b = first.transport, next.transport
-    local transport = a and b and a.destination and b.destination and a.record.mapID2 == b.record.mapID1
-        and type(a.record.to) == "number" and type(b.record.from) == "number" and b.record.from < next.at
-        and b.record.from >= a.record.to and b.record.from - a.record.to <= STOP_SCENE_WINDOW
+    local mode, arrival
+    if b and b.destination and type(b.record.from) == "number" and b.record.from < next.at then
+        if a and a.destination and a.record.mapID2 == b.record.mapID1 and type(a.record.to) == "number"
+            and b.record.from >= a.record.to and b.record.from - a.record.to <= STOP_SCENE_WINDOW then
+            mode, arrival = a.record.kind, a.destination
+        elseif first.transferFromHearth and b.record.from > first.at and b.record.from - first.at <= STOP_SCENE_WINDOW then
+            mode, arrival = "hearth", first.transferFromHearth(b.record)
+        end
+    end
     local one, two = first.localDeed, next.localDeed
     local combat = one and two and one.recipient == two.recipient and one.record ~= two.record
         and two.record.started > one.record.ended and two.record.started - one.record.ended <= STOP_SCENE_WINDOW
         and Narrative.RecordedStop(journey, one.record, one.record.started, two.record, two.record.ended)
-    if not (transport or combat) or Protected(first, owner) or Protected(next, owner)
+    if not (arrival or combat) or Protected(first, owner) or Protected(next, owner)
         or #ns.JournalMemories.EncounterNotes(owner, first.at, next.at + 1) > 0 then return end
-    if transport then
-        local words = ns.Fmt(TRIP_SCENE[a.record.kind][b.record.kind], a.destination, b.destination)
+    if arrival then
+        local words = ns.Fmt(TRIP_SCENE[mode][b.record.kind], arrival, b.destination)
         local unit = {}
         return words, { RewordClaim(first.claims[1], words, unit), RewordClaim(next.claims[1], words, unit) }
     end
@@ -896,14 +906,22 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
             i = i + #group - 1
         else
             group = { beat }
-            while #group < MAX_GROUP and beats[i] and not (HasNote(group[#group], owner) or HasNote(beats[i], owner))
-                and Narrative.CanJoin(group[#group], beats[i], group) do
+            while #group < (beat.groupLimit or MAX_GROUP) and beats[i]
+                and not (HasNote(group[#group], owner) or HasNote(beats[i], owner))
+                and Narrative.CanJoin(group[#group], beats[i], group, owner) do
                 group[#group + 1] = beats[i]
                 i = i + 1
             end
             if beat.compose and #group > 1 then
                 local background
                 line, claims, background = beat.compose(group, owner, opening)
+                if beat.individualDetail then
+                    for _, part in ipairs(group) do
+                        local detail = #routineDetails + 1
+                        routineDetails[detail], detailClaims[detail] = beat.individualDetail(part)
+                        detailMetadata[detail] = { key = "observation:" .. (part.id or part.order), at = part.at }
+                    end
+                end
                 for _, part in ipairs(background or {}) do
                     routineDetails[#routineDetails + 1] = part.text
                     detailClaims[#routineDetails] = part.claims

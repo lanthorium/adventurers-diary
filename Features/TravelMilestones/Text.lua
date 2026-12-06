@@ -21,6 +21,12 @@ Text.RegisterLines(KEY, { at = 64, lines = function() end,
             Text.Narrative.Claim("travel." .. spec.source, spec.source, record.t, words,
                 { { record = record, fields = spec.fields } }),
         } }
+        if entry.kind == "day" and record.kind == "return" and record.mapID then
+            local arrival = { mapID = record.mapID, t = record.t, transport = true }
+            beat.transferFromHearth = function(trip)
+                if record.mapID == trip.mapID1 and Text.UninterruptedArrival(entry, arrival, trip.from) then return name end
+            end
+        end
         if entry.kind == "day" and record.kind == "return" and ns.JourneyID(record.bindID) then
             beat.follow = function(previous)
                 local bind = previous.kind == KEY and previous.records[1]

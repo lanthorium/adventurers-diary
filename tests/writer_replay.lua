@@ -925,6 +925,53 @@ Check(Contains(ferryStrangers.main, "I flew to The Barrens, then took the boat t
     and not Contains(ferryStrangers.main, "Alder Moss") and not Contains(ferryStrangers.main, "Mira Reed"),
     "an all-stranger crossing keeps its route: " .. ferryStrangers.main)
 CopyMatchesReading(ferryStrangers.main, ferryStrangers.readings[1], "all-stranger ferry Copy follows the dated reading")
+T.Section("Recorded transfers and repeated follow observations share a scene")
+do
+    local ferry = "I used my Hearthstone to return to Booty Bay, then took the boat to Wetlands."
+    local follow = "I followed Mira Reed for a stretch."
+    local repeated = "I followed Mira Reed more than once."
+    local function Scene(copy) return copy:match("I flew to The Barrens%..*") end
+    local linked = Fixtures.TravelSequence(root, T.mock, "settled")
+    Check(Contains(linked.main, ferry) and Contains(linked.main, repeated) and not Contains(linked.main, follow),
+        "the return and boarding share a sentence and nearby follow observations share one account: " .. linked.main)
+    Check(Contains(linked.expanded, "Followed Mira Reed at 14:02:20") and Contains(linked.expanded, "Followed Mira Reed at 14:03:10"),
+        "Details preserve both follow observations: " .. linked.expanded)
+    Check(Contains(linked.later, follow) and not Contains(linked.later, repeated), "the next outing keeps its own observation")
+    Eq(Scene(linked.settled), Scene(linked.main), "settlement keeps the connected reading")
+    Eq(linked.rewritten, linked.settled, "regeneration restores the connected reading")
+    Eq(Scene(linked.rewrittenDetails), Scene(linked.expanded), "regeneration preserves the follow receipts")
+    Check(Contains(linked.repaired, ferry) and Contains(linked.repaired, follow) and not Contains(linked.repaired, repeated)
+        and not Contains(linked.repairedDetails, "Followed Mira Reed at 14:03:10"),
+        "removing the second observation repairs the published claim without losing the transfer: " .. linked.repairedDetails)
+    CopyMatchesReading(linked.main, linked.readings[1], "the connected Copy follows the dated reading")
+    local flight = Fixtures.TravelSequence(root, T.mock, "flight")
+    Check(Contains(flight.main, "I used my Hearthstone to return to Booty Bay, then flew to Wetlands."),
+        "a flight can also depart from the recorded return zone: " .. flight.main)
+    local separate = Fixtures.TravelSequence(root, T.mock, "differentPort")
+    Check(Contains(separate.main, "I used my Hearthstone to return to Booty Bay.\n\nI took the boat to Wetlands."),
+        "a different departure map keeps the return separate: " .. separate.main)
+    Check(Contains(separate.expanded, "I took the boat to Wetlands."), "expanded Copy retains the standalone crossing")
+    local leftPort = Fixtures.TravelSequence(root, T.mock, "leftPort")
+    Check(not Contains(leftPort.main, ferry) and Contains(leftPort.main, "I took the boat to Wetlands."),
+        "an observation away from the return zone breaks the transfer: " .. leftPort.main)
+    local passenger = Fixtures.TravelSequence(root, T.mock, "ferryCompany")
+    Check(not Contains(passenger.main, ferry)
+        and Contains(passenger.main, "I took the ferry to Wetlands, with Alder Moss alongside me for part of the crossing."),
+        "the ferry keeps its recorded passenger and attribution: " .. passenger.main)
+    local company = Fixtures.TravelSequence(root, T.mock, "differentCompanion")
+    Check(Contains(company.main, follow .. "\n\nI followed Alder Moss for a stretch."),
+        "a change of companion remains visible: " .. company.main)
+    local noted = Fixtures.TravelSequence(root, T.mock, "notes")
+    Check(not Contains(noted.main, ferry) and Contains(noted.main, "I stopped to fix my boot.")
+        and Contains(noted.main, follow .. "\n\nYour note\nI checked the road ahead.\n\n" .. follow),
+        "notes stay verbatim and interrupt both joins: " .. noted.main)
+    local sparse = Fixtures.TravelSequence(root, T.mock, "sparse")
+    Check(Contains(sparse.main, follow) and not Contains(sparse.main, repeated)
+        and select(2, sparse.main:gsub(follow:gsub("%.", "%%."), "")) == 1,
+        "a follow with an unknown window adds no claim about separate stretches: " .. sparse.main)
+    local many = Fixtures.TravelSequence(root, T.mock, "many")
+    Eq(select(2, many.main:gsub(repeated:gsub("%.", "%%."), "")), 1, "a longer sequence needs only one summary")
+end
 local quietRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "covered")
 local crossing = "I went from Red Rocks to Stonebrook Ford."
 Eq(quietRoad.main:match("\n\n(.*)$"), crossing, "the only main paragraph remembers the distinct arrival")

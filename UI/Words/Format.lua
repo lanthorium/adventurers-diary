@@ -37,7 +37,10 @@ end
 
 -- A time of day, "21:43" (a locale's own, grammar.Clock(hour, minute):
 -- French "21 h 43").
-function Format.Clock(time)
+function Format.Clock(time, withSeconds)
+    if withSeconds then
+        return Fmt(L["%1$s:%2$s:%3$s##clock with seconds"], date("%H", time), date("%M", time), date("%S", time))
+    end
     if G.Clock then return G.Clock(tonumber(date("%H", time)), tonumber(date("%M", time))) end
     return date("%H:%M", time)
 end

@@ -1,5 +1,5 @@
 -- Replay one addon's reader against the fictional captures and real Copy action.
--- texluajit --luaonly tests/fixtures/WriterReadings.lua [--quest-delivery|--quest-passage|--quest-resumption|--westfall-chain] [addonRoot]
+-- texluajit --luaonly tests/fixtures/WriterReadings.lua [--travel-sequence|--quest-delivery|--quest-passage|--quest-resumption|--westfall-chain] [addonRoot]
 local Fixtures = {}
 
 local function Capture(mock, run, beforeReading)
@@ -1093,6 +1093,86 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot, correction, 
     return result
 end
 
+function Fixtures.TravelSequence(root, mock, variant, addonRoot)
+    local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+    local F = dofile(root .. "/tests/fixtures.lua")
+    local result, readings = Capture(mock, function()
+        mock.Reset()
+        local start = os.time({ year = 2026, month = 11, day = 25, hour = 14 })
+        local nextDay = start + 24 * 60 * 60
+        mock.now, mock.mapID, mock.zone = start, 1412, "Mulgore"
+        mock.mapNames[1434], mock.mapNames[1437] = "Stranglethorn Vale", "Wetlands"
+        mock.SetUnit("player", F.Like(F.SELF, { level = 12 }))
+        local ns = mock.LoadAddon(addonRoot or root)
+        mock.fire("ADDON_LOADED", ns.addonName)
+        ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
+        mock.fire("PLAYER_LOGIN")
+        local j = ns.Journey.Begin(ns.ownGUID, start, 12, mock.mapID)
+        local function Leg(kind, from, to, origin, destination)
+            return { kind = kind, from = start + from, to = start + to, mapID1 = origin, mapID2 = destination,
+                x1 = 0.5, y1 = 0.5, x2 = 0.5, y2 = 0.5, diaryRecordID = ns.NewJourneyID() }
+        end
+        local mira, alder = "Player-4707-00000708", "Player-4707-00000709"
+        ns.Characters.Observe(mira, { first = "Mira", surname = "Reed", fullName = true })
+        ns.Characters.Observe(alder, { first = "Alder", surname = "Moss", fullName = true })
+        local function Follow(at, guid)
+            ns.SharedTravel.Save(j, "follow", at, { [guid] = { firstAt = at - 9, lastAt = at } })
+        end
+        local fly = variant == "flight"
+        local origin = variant == "differentPort" and 1413 or 1434
+        j.segments = { Leg("flight", 0, 40, 1412, 1413), Leg(fly and "flight" or "boat", 80, 120, origin, 1437) }
+        if variant == "leftPort" then
+            table.insert(j.segments, 2, { kind = "stop", from = start + 67, to = start + 72, seconds = 5,
+                mapID = 1413, x = 0.5, y = 0.5, diaryRecordID = ns.NewJourneyID() })
+        elseif variant == "ferryCompany" then
+            assert(ns.Diary.Add(alder, { quiet = true }))
+            ns.SharedTravel.Save(j, "boat", start + 120, { [alder] = { firstAt = start + 90, lastAt = start + 110 } })
+        end
+        local hearth = ns.Journey.Append(j, "travelMilestones", { t = start + 65, kind = "return", name = "Booty Bay",
+            spellID = 8690 }, { mapID = 1434 })
+        Follow(start + 140, mira)
+        Follow(start + 190, variant == "differentCompanion" and alder or mira)
+        if variant == "many" then
+            for offset = 200, 245, 15 do Follow(start + offset, mira) end
+        elseif variant == "sparse" then
+            j.sharedTravel[2].seenFrom, j.sharedTravel[2].seenTo = nil, nil
+        elseif variant == "notes" then
+            ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "travel-milestones:" .. hearth.diaryRecordID, at = hearth.t },
+                "I stopped to fix my boot.")
+            local follow = j.sharedTravel[1]
+            ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "shared_travel:" .. follow.diaryRecordID, at = follow.t },
+                "I checked the road ahead.")
+        end
+        Follow(nextDay + 20, mira)
+        j.sittings = ns.Sittings.Lines({ { from = start, to = start + 250 }, { from = nextDay, to = nextDay + 30 } })
+        mock.now = nextDay + 31
+        ns.Journey.Touch()
+        local main = Copy(ns, start, false)
+        local expanded = Copy(ns, start, true)
+        local later = Copy(ns, nextDay, false)
+        local result = { main = main, expanded = expanded, later = later }
+        if variant == "settled" then
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            local diary = ns.UI.YourDiary
+            diary.BookText.Settle(mock.now)
+            result.settled = Copy(ns, start, false)
+            local _, page = Copy(ns, start, false)
+            local proposal = assert(diary.BookRewritePreview(page, page.recap.entries[page.open]))
+            assert(diary.BookRewriteAccept(proposal))
+            result.rewritten = Copy(ns, start, false)
+            result.rewrittenDetails = Copy(ns, start, true)
+            local removed = table.remove(j.sharedTravel, 2)
+            ns.History.EraseRevision(ns.ownGUID, ns.History.Ref(removed))
+            ns.Journey.Touch()
+            result.repaired = Copy(ns, start, false)
+            result.repairedDetails = Copy(ns, start, true)
+        end
+        return result
+    end)
+    result.readings = readings
+    return result
+end
+
 function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
     local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
     local F = dofile(root .. "/tests/fixtures.lua")
@@ -1450,6 +1530,22 @@ local here = script and script:match("^(.*[/])WriterReadings%.lua$")
 if here then
     local root = here .. "../.."
     local mock = dofile(root .. "/tests/wowmock.lua")
+    if arg[1] == "--travel-sequence" then
+        assert(not arg[3], "expected --travel-sequence [addonRoot]")
+        for _, variant in ipairs({ "settled", "flight", "differentPort", "leftPort", "ferryCompany",
+            "differentCompanion", "notes", "sparse", "many" }) do
+            local result = Fixtures.TravelSequence(root, mock, variant, arg[2])
+            io.write("## ", variant, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded,
+                "\n\n### Next outing\n\n", result.later, "\n\n")
+            if result.settled then
+                io.write("### Settled Copy\n\n", result.settled, "\n\n### Regenerated Copy\n\n", result.rewritten,
+                    "\n\n### Regenerated Expanded Copy\n\n", result.rewrittenDetails,
+                    "\n\n### Repaired Copy\n\n", result.repaired,
+                    "\n\n### Repaired Expanded Copy\n\n", result.repairedDetails, "\n\n")
+            end
+        end
+        return Fixtures
+    end
     if arg[1] == "--quest-endings" then
         assert(not arg[3], "expected --quest-endings [addonRoot]")
         for _, case in ipairs({ "witnessed", "witnessedMilestone", "jointWitness", "busy", "differentAttempt",

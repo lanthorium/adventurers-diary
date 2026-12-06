@@ -124,6 +124,39 @@ local function Groups(entry)
     return ordered
 end
 
+local function SameFollow(previous, next, _, owner)
+    return owner and previous.person and previous.person == next.person
+        and not (previous.manuallyChosen or previous.authored or next.manuallyChosen or next.authored)
+        and ns.DayStart(previous.at) == ns.DayStart(next.at)
+        and #ns.JournalMemories.EncounterNotes(owner, previous.at, next.at + 1) == 0
+end
+
+local function RepeatedFollow(beats)
+    local first, earliestEnd, repeated = beats[1], math.huge, false
+    local sources = {}
+    for _, beat in ipairs(beats) do
+        local record = beat.records[1]
+        if ValidWindow(record) and record.seenTo <= beat.at then
+            repeated = repeated or earliestEnd < record.seenFrom
+            earliestEnd = math.min(earliestEnd, record.seenTo)
+            sources[#sources + 1] = { record = record, fields = FIELDS }
+        end
+    end
+    if not repeated then return first.text, first.claims end
+    local words = Fmt(L["I followed %s more than once."], Text.Written(Text.Who(first.person)))
+    local claim = Text.Narrative.Claim("social.travelled-together", "repeated-autofollow", first.at, words,
+        sources, { activity = "follow" })
+    return words, { claim }
+end
+
+local function FollowDetail(beat)
+    local record = beat.records[1]
+    local words = Fmt(L["Followed %1$s at %2$s"], Text.Written(Text.Who(record.guid)), ns.UI.Format.Clock(record.t, true))
+    local claim = Text.Narrative.Claim("social.travelled-together", WORDS.follow.scope, record.t, words,
+        { { record = record, fields = FIELDS } }, { activity = "follow" })
+    return words, { claim }
+end
+
 Travel.history.historyLabel = L["Shared travel"]
 Travel.history.historyWords = function(record, row)
     local name = WORDS[record.kind] and Text.Who(record.guid)
@@ -165,7 +198,12 @@ Text.RegisterLines(Travel.row, { at = 71.6,
             local story = { id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
                 at = group.at, priority = 76, records = group.records, travelCompany = WORDS[group.kind].onTrip ~= nil,
                 person = #group.people == 1 and group.people[1] or nil, people = group.people, actors = group.actors }
-            JoinTrip(entry, group, story)
+            if group.kind == "follow" and story.person then
+                story.join, story.compose = SameFollow, RepeatedFollow
+                story.groupLimit, story.individualDetail = math.huge, FollowDetail
+            else
+                JoinTrip(entry, group, story)
+            end
             add(Text.Story(story))
         end
     end,
