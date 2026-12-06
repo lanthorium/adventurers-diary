@@ -139,6 +139,11 @@ function Bridge.QuestName(questID)
     end
 end
 
+-- The eligibility floor is distinct from the quest's suggested level.
+function Bridge.QuestRequiredLevel(questID)
+    return ns.Plain(Get("Quest", questID, "requiredLevel"))
+end
+
 -- A negative zoneOrSort value is a quest category, independent of the
 -- displayed quest name or the area where the player turned it in.
 function Bridge.QuestSort(questID)
