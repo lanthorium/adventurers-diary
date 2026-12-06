@@ -139,8 +139,10 @@ local function AddChronicle(scope, journey, add, retold, anchors, cameBack)
             and (not (journey and journey.startedAt) or fact.t < journey.startedAt)
         local archivedQuest = recovered and scope.me == ns.ownGUID and not scope.forEdition and fact.kind == "quest"
         local returned = cameBack and archivedQuest and cameBack(fact)
+        local anchor = anchors and anchors[fact]
+        local namePlace = returned or not (anchor and anchor.samePlaceClosing)
         local line = not retold[fact] and not Repeat(fact, scope, journey)
-            and (archivedQuest and QuestLine(fact, true, nil, returned) or ChronicleLine(fact))
+            and (archivedQuest and QuestLine(fact, namePlace, nil, returned) or ChronicleLine(fact))
         if line then
             if fact.kind == "place" then places[#places + 1] = fact end
             local reading = fact.kind == "book" or fact.kind == "tale"
@@ -155,7 +157,7 @@ local function AddChronicle(scope, journey, add, retold, anchors, cameBack)
             local archiveReading = reading and recovered and scope.chronicleHistory ~= nil
             local receipt = quest or archivePlace or reading
             add("chronicle", Text.Story({ id = fact.id, at = fact.t, text = line,
-                priority = anchors and anchors[fact] or (quest and 44 or reading and 23 or 24),
+                priority = anchor and anchor.priority or (quest and 44 or reading and 23 or 24),
                 automatic = quest or fact.kind == "place" or archiveReading,
                 questDevelopment = quest and "turnedIn" or nil,
                 detailText = reading and Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(fact.t), line)
@@ -238,7 +240,8 @@ local function ChronicleAnchors(scope, history, links)
                 while links[first].before and links[first].before.t >= scope.from do
                     first = links[first].before
                 end
-                anchors[first], anchors[fact] = 52, 54
+                anchors[first] = { priority = 52 }
+                anchors[fact] = { priority = 54, samePlaceClosing = first.zone and first.zone == fact.zone }
             end
         end
     end
@@ -495,7 +498,7 @@ local function ChronicleChains(scope, journey, add, retold, cameBack)
                 local details = { Source(before, fact.t), Source(fact) }
                 for _, other in ipairs(history.undated) do
                     local linked = other.kind == "quest" and QuestContext(history, other.questID)
-                        if linked and arc and linked.chapterID == arc.chapterID then
+                    if linked and arc and linked.chapterID == arc.chapterID then
                         details[#details + 1] = Fmt(L["I finished “%s”, but I have no date for it."], Text.Written(other.title))
                         break
                     end

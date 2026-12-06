@@ -117,7 +117,7 @@ Check(Contains(wells.main, "I brought Alba Fairmoon water samples") and Contains
     "the first outing tells both authored passages")
 Check(Contains(moonbrook.main, "The search for what had poisoned Westfall’s wells took me on to Moonbrook"),
     "the second outing continues the authored account")
-Check(Contains(moonbrook.main, "I reported back on signs of mining there.\n\nIn Westfall, I turned in “Destruction in Deadmines”."),
+Check(Contains(moonbrook.main, "I reported back on signs of mining there.\n\nI turned in “Destruction in Deadmines”."),
     "the verified last hand-in closes the second outing after the Moonbrook report: " .. moonbrook.main)
 Check(not Contains(wells.main, "Murloc Gills") and Contains(wells.expanded, "Murloc Gills at 14:01"),
     "an intervening hand-in stays in Details")
@@ -200,7 +200,8 @@ T.Section("A separate archived chapter earns a closing beat with a recorded prec
 local ferry = Fixtures.FerryChapter(root, T.mock)
 local ferryGap = Fixtures.FerryChapter(root, T.mock, true)
 local crossing = "I turned in “Reopen the Crossing”."
-Check(Contains(ferry.main, "I turned in “Count the Ferries”.\n\n" .. crossing) and not Contains(ferry.main, "Mend the Landing")
+Check(Contains(ferry.main, "In The Foothills, I turned in “Count the Ferries”.\n\n" .. crossing)
+    and not Contains(ferry.main, "Mend the Landing")
     and Contains(ferry.expanded, "Mend the Landing at 14:01"),
     "the last hand-in carries the chapter while its preceding errand stays in Details: " .. ferry.expanded)
 Check(not Contains(ferryGap.main, crossing) and Contains(ferryGap.expanded, "Reopen the Crossing at 14:02"),
