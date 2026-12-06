@@ -226,10 +226,10 @@ journey.segments[#journey.segments + 1] = { kind = "dungeon", from = retryAt, to
 journey.sittings = ns.Sittings.Lines({ sitting, raidSitting, { from = retryAt, to = endAt } })
 mock.now = endAt + 1
 
-local function RetryCopy(expanded)
+local function RetryCopy(expanded, at)
     ns.Journey.Touch()
     ns.UI.RefreshJourneyPage(false)
-    assert(Diary.OpenOutingAt(retryAt))
+    assert(Diary.OpenOutingAt(at or retryAt))
     if expanded then
         for _, row in ipairs(page.items) do
             if row.chapterKey == "outing-details" then row.action(); break end
@@ -433,3 +433,57 @@ Check(ns.JournalMemories.SetEncounterNote(owner, notedCaverns, "I remembered thi
 local notedReturn = CavernsReading(againCaverns)
 Check(notedReturn:find("Lady Anacondra fell.", 1, true) and not notedReturn:find("ran Wailing Caverns again", 1, true),
     "a noted encounter can still carry the return's fuller story")
+
+T.Section("a sealed raid comeback follows corrections to its exact attempt")
+do
+    local at = cavernAt + 2 * T.DAY
+    local finish = at + 300
+    local location = { mapID = 233, instanceID = 309, name = "Zul'Gurub", subZone = "Zul'Gurub" }
+    local failed = { id = 785, name = "High Priestess Jeklik", start = at + 40, stop = at + 80,
+        outcome = "failure", groupDown = true }
+    local victory = { id = 785, name = failed.name, start = at + 120, stop = at + 170, outcome = "success",
+        startObserved = true, confirmation = "ENCOUNTER_END", confirmedAt = at + 170,
+        groupRecovery = { wipeIndex = 1, wipeStart = failed.start, wipeEnd = failed.stop } }
+    local following = { id = 784, name = "High Priest Venoxis", start = at + 190, stop = at + 230,
+        outcome = "success", startObserved = true, confirmation = "ENCOUNTER_END", confirmedAt = at + 230 }
+    local run = ns.Instances.New({ me = owner, instanceID = 309, instanceType = "raid", name = location.name,
+        startedAt = at, endedAt = finish, spans = { { from = at, to = finish } },
+        pulls = { failed, victory, following }, bossesKilled = { failed.name, following.name },
+        loot = { { guid = owner, itemID = 19918, item = "|Hitem:19918|h[Jeklik's Crusher]|h", time = at + 180 } } })
+    local fight = ns.Journey.Append(journey, "combatEncounters", { t = failed.start, started = failed.start,
+        ended = failed.stop, result = "died", subZone = location.subZone }, location)
+    local fatality = assert(ns.Deaths.RecordOwn(failed.stop, location, "instance", run, nil, fight.diaryRecordID))
+    ns.Deaths.Died(fatality.t, location, fatality)
+    fatality.aliveAt = at + 100
+    run.deathLog = { { guid = owner, time = fatality.t, deathID = fatality.id, pull = 1 } }
+    journey.segments[#journey.segments + 1] = { kind = "dungeon", from = at, to = finish, seconds = finish - at,
+        instanceID = run.instanceID, visitID = run.id, mapID = location.mapID, name = run.name, levelFrom = 60, levelTo = 60 }
+    journey.sittings = ns.Sittings.Lines({ { from = at, to = finish } })
+    mock.now = finish + ns.Sittings.GAP + 121
+    ns.Journey.Touch()
+    Diary.BookText.Settle(mock.now)
+
+    local reading = RetryCopy(false, at)
+    Check(reading:find("We got back on our feet, and this time High Priestess Jeklik fell. "
+        .. "I received Jeklik's Crusher before High Priest Venoxis fell.", 1, true), reading)
+    local outing = page.recap.entries[page.open].outings[page.piece]
+    local published = assert(ns.PublishedBook.Get(owner, ns.JourneyDays.OutingRef(outing)))
+    local predicates = {}
+    for _, part in ipairs(published.parts) do
+        for _, block in ipairs(part.blocks) do
+            for _, claim in ipairs(block.claims or {}) do predicates[claim.predicate] = true end
+        end
+    end
+    Check(predicates["encounter.death-linked"] and predicates["encounter.group-recovered"]
+        and predicates["instance.loot-received"], "the sealed raid paragraph binds its death, group recovery and loot")
+
+    victory.groupRecovery.wipeEnd = failed.stop + 1
+    local repaired = RetryCopy(false, at)
+    Check(repaired:find("I got back on my feet, and this time High Priestess Jeklik fell.", 1, true)
+        and not repaired:find("We got back", 1, true), "another wipe cannot support group recovery: " .. repaired)
+    run.deathLog[1].pull = 2
+    local separate = RetryCopy(true, at)
+    Check(separate:find("The encounter ended in victory on a later attempt.", 1, true)
+        and separate:find("I died in Zul'Gurub.", 1, true) and not separate:find("I died in Zul'Gurub during", 1, true),
+        "repair keeps the distinct retry and death evidence when their attempt link is removed: " .. separate)
+end

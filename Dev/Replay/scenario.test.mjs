@@ -16,6 +16,44 @@ function run(dir, ...args) {
 const westfall = ["--level", "18", "--zone", "Westfall", "--quest", "12"];
 
 try {
+    run("raid-retry", "generate", "--level", "60", "--zone", "Stranglethorn Vale",
+        "--activities", "raid,loot", "--allow-unreleased", "--wipe", "--seed", "51809");
+    const raidReading = read("raid-retry", "diary.txt");
+    const raidDetails = read("raid-retry", "details.txt");
+    const raidScene = raidReading.split("\n\n").find(paragraph => paragraph.includes("I died"));
+    assert.match(raidScene, /I died in Zul'Gurub during the fight with High Priestess Jeklik\. By the end, the whole raid was down\./);
+    assert.match(raidScene, /back on our feet.*Jeklik fell.*Jeklik's Crusher.*Venoxis fell/);
+    assert.equal((raidReading.match(/I died/g) || []).length, 1);
+    assert.doesNotMatch(raidReading, /last boss|every boss|I went on to face/);
+    assert.match(raidDetails, /I was alive again at \d{2}:\d{2}\.\s+I received Jeklik's Crusher\.\s+[^\n]*received Fang of Venoxis\./);
+    const raidEvidence = json("raid-retry", "evidence.json");
+    const raidDeath = raidEvidence.retained.deaths[0];
+    const [firstRaidReceipt, secondRaidReceipt] = raidEvidence.retained.instanceLoot;
+    assert.ok(raidDeath.t < raidDeath.aliveAt && raidDeath.aliveAt < firstRaidReceipt.time
+        && firstRaidReceipt.time < secondRaidReceipt.time);
+
+    // One slot changes identity before the next pull. Keep the original death and pull outcomes.
+    const raidTrace = read("raid-retry", "trace.sdr");
+    const [, recoveredAt] = raidTrace.match(/^E\|(\d+)\|PLAYER_UNGHOST\|/m);
+    const recoveryRoster = new RegExp(`(^G\\|${recoveredAt}\\|[^\\n]*\\n(?:M\\|[^\\n]*\\n){17}M\\|18\\|)17\\|`, "m");
+    assert.match(raidTrace, recoveryRoster);
+    const changedRoster = raidTrace.replace(recoveryRoster, (_, prefix) => prefix + "99|");
+    const changedRosterPath = join(root, "raid-changed-roster.sdr");
+    writeFileSync(changedRosterPath, changedRoster);
+    run("raid-changed-roster", "replay", changedRosterPath);
+    const personalRecovery = read("raid-changed-roster", "diary.txt");
+    assert.match(personalRecovery, /the whole raid was down\. I got back on my feet, and this time High Priestess Jeklik fell\./);
+    assert.doesNotMatch(personalRecovery, /We got back on our feet/);
+
+    const missingRecoveryPath = join(root, "raid-missing-recovery.sdr");
+    writeFileSync(missingRecoveryPath, changedRoster.replace(/^E\|\d+\|PLAYER_UNGHOST\|[^\n]*\n/m, ""));
+    run("raid-missing-recovery", "replay", missingRecoveryPath);
+    assert.match(read("raid-missing-recovery", "diary.txt"), /the whole raid was down\. High Priestess Jeklik fell on the retry\./);
+    assert.doesNotMatch(read("raid-missing-recovery", "details.txt"), /back on .* feet|I was alive again/);
+    for (const contrast of ["raid-changed-roster", "raid-missing-recovery"]) {
+        assert.deepEqual(json(contrast, "evidence.json").retained.instanceLoot, raidEvidence.retained.instanceLoot);
+    }
+
     run("road-only", "generate", "--level", "1", "--zone", "Dun Morogh", "--activities", "travel",
         "--duration", "13", "--seed", "61001", "--class", "HUNTER");
     assert.match(read("road-only", "diary.txt"), /I took the road through Dun Morogh\./);
