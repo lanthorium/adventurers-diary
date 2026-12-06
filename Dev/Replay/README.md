@@ -2,6 +2,33 @@
 
 Run the actual addon against a recording and read the same text its **Copy this outing** action produces. The runner loads the target checkout's TOC, sends recorded native events through its capture handlers, runs the Lua timers, then opens the dated diary. It starts with a fresh in-memory diary.
 
+## Analyse ad hoc world PvP
+
+Read a Forever v22 combat log from the game's `Logs` folder with Node.js. Use
+the character's full name as written in the log, or their player GUID.
+
+```sh
+node Dev/Replay/world-pvp.mjs "path/to/WoWCombatLog.txt" --player "Rowan-Oak-Normal-EU"
+```
+
+The command prints local JSON with the first recorded hit in either direction,
+the opponent, zone and any confirmed outcomes. Advanced logging supplies the
+character's health after an opening incoming hit and lets the tool reconstruct
+health immediately before it when the damage and health fields agree. Source
+line numbers let you check the reported opening and outcome against the log.
+Forever restricts the addon combat-log events, so the file is the source for
+these observations. [Forever API documentation][forever-combat-log]
+
+Encounters are tracked by exact opponent GUID in zones labelled with difficulty
+zero. A zone change, death, or more than 30 seconds between observations ends
+the pairing. Reciprocal kills recorded together keep both outcomes. An attack
+alone leaves the result unknown. The first landed hit establishes the first
+observed contact. The tool covers direct hostile player damage and personal
+killing blows. It reads the combat log and writes its report to stdout for
+offline inspection. Keep reports containing real player data out of Git.
+
+[forever-combat-log]: https://github.com/Gethe/wow-ui-source/blob/d9c22e32cb240afb82bb2ecefbb78ef935333f59/Interface/AddOns/Blizzard_APIDocumentationGenerated/CombatLogDocumentation.lua
+
 ## Generate a fictional outing
 
 Run from the repository root with Node.js, Git, and LuaJIT or TeX Live's
