@@ -19,4 +19,6 @@ Use the [illustration style guide](IllustrationStyle.md) for diary drawings and 
 
 Run `python Dev/bake_location_art.py` with Pillow and NumPy to rebuild the Date archive’s location art from the E01–E65 PNG masters in `illustrations/screenshot-redesigns-2026-12-06/masters/` under the local art archive. The archive’s `sources.json` records the screenshot, viewpoint, and drawing hand for each study. The baker writes 32-bit TGAs to `Art/Journal/Chapters/` and its `Stamps/` directory. Only the ink is in the texture. The Date archive supplies the paper. Each header uses the centre 512 × 170 strip and each stamp is cropped to the location’s main form.
 
+For the complete set of 78 destinations, add `--localities Dev/ArtSources/illustrations/locality-studies-2026-12-06/masters`. That archive holds the six starting areas and seven smaller destinations from the research roster that needed their own illustrations. Their filenames match the shared-map artwork in `UI/Style/Art.lua`.
+
 Local builds can load prepared Cartography textures from `Art/Cartography/`. Public packages use client terrain and the available style fallbacks.

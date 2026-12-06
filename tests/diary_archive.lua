@@ -17,7 +17,7 @@ mock.mapNames[1412], mock.mapNames[1413] = "Mulgore", "The Barrens"
 mock.mapNames[1416], mock.mapNames[2521], mock.mapNames[2665] = "Alterac Mountains", "Zephras Isle", "Zephras Isle"
 mock.mapNames[1428], mock.mapNames[1453] = "Burning Steppes", "Stormwind City"
 mock.mapNames[2000] = "A Mulgore sub-map"
-local firstPlace, secondPlace, latestPlace = "Lone Pine", "Stone Bridge", "Old Watchtower"
+local firstPlace, secondPlace, latestPlace = "Camp Narache", "Stone Bridge", "Old Watchtower"
 local function Stop(at, mapID, name)
     return { kind = "stop", from = at, to = at + 90, seconds = 90, mapID = mapID,
         x = 0.45, y = 0.55, subZone = name, levelFrom = 12, levelTo = 12 }
@@ -160,6 +160,7 @@ local areaInfo = C_Map.GetAreaInfo
 C_Map.GetAreaInfo = function(id)
     if id == 254 then return "Mont Rochenoire" end
     if id == 279 then return "Dalaran Crater" end
+    if id == 117 then return "Campement de Grom'gol" end
 end
 Check(ns.Style.ChapterPlaceArtwork(1428, "Mont Rochenoire"):find("blackrock-mountain.tga", 1, true),
     "a saved localized area name resolves without translating the diary text")
@@ -167,6 +168,14 @@ Check(ns.Style.ChapterPlaceArtwork(1427, "Blackrock Mountain"):find("searing-gor
     "a different parent map cannot select the southern entrance from a matching name alone")
 Check(ns.Style.ChapterPlaceArtwork(1416, "Dalaran Crater"):find("alterac-mountains.tga", 1, true),
     "an old city-area name cannot relabel the crater")
+local gromgol, gromgolStamp = ns.Style.ChapterPlaceArtwork(1434, "Campement de Grom'gol")
+Check(gromgol:find("Chapters\\gromgol-base-camp.tga", 1, true), "a localized travel camp has its own illustration")
+Check(gromgolStamp:find("Stamps\\gromgol-base-camp.tga", 1, true), "a localized travel camp has its own calendar stamp")
+Check(ns.Style.ChapterPlaceArtwork(1444, "Campement de Grom'gol"):find("feralas.tga", 1, true),
+    "another map cannot select the camp by name")
+local maul, maulName = ns.Style.ChapterStudyArtwork(1444, "The Maul")
+Check(maul:find("Chapters\\the-maul.tga", 1, true), "the contextual reader can use the outdoor courtyard drawing")
+Eq(maulName, "The Maul", "the contextual reader uses the recorded locality in the caption")
 C_Map.GetAreaInfo = areaInfo
 T.Section("calendar text covers missing or failed stamps")
 local stamps = ns.Style.JOURNAL_ART.calendarStamps
@@ -238,7 +247,7 @@ local function Search(text)
 end
 archive.modeButtons.list:Click()
 Check(not archive.monthGrid:IsShown(), "the month rules are put away in List")
-Search("lone pine")
+Search("camp narache")
 Check(archive.list:IsShown() and #archive.list.data == 1, "location search narrows the chronological list")
 Eq(archive.list.data[1].day, ns.DayStart(first), "place search matches case-insensitively")
 Search("2026-11-18")
@@ -270,7 +279,12 @@ for _, cell in ipairs(archive.grid) do
 end
 Eq(archive.state.mode, "month", "choosing a month opens it on this same leaf")
 Eq(archive.state.month, 12, "the calendar opened on December")
-Check(SelectCell(first), "the historical calendar opens the recorded date")
+local starterCell = SelectCell(first)
+Check(starterCell, "the historical calendar opens the recorded date")
+Check(archive.placeArt:GetTexture():find("Chapters\\camp-narache.tga", 1, true),
+    "an archived stop at Camp Narache has the starting area's own header")
+Check(starterCell.icon:GetTexture():find("Stamps\\camp-narache.tga", 1, true),
+    "the archived stop uses the matching starting-area stamp")
 
 T.Section("ribbon navigation and a continued chapter preserve the archive")
 archive.modeButtons.list:Click()
@@ -363,10 +377,10 @@ Eq(archive.selected and archive.selected.day, ns.DayStart(latest), "returning to
 
 Check(archive.todayButton and archive.todayButton:IsShown(), "Entries offers a Today button")
 if not archive.todayButton then return end
-Search("lone pine")
+Search("camp narache")
 archive.todayButton:Click()
 Eq(archive.state.month, 11, "Today jumps to the current month from a historical search match")
-Eq(archive.search:GetText(), "lone pine", "Today preserves the search")
+Eq(archive.search:GetText(), "camp narache", "Today preserves the search")
 Check(not archive.continue:IsShown() and archive.empty:GetText() == "No entries match.",
     "Today honours a search that hides today's entry")
 archive.clear:Click()

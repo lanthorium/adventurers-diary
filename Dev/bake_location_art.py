@@ -1,4 +1,4 @@
-"""Bake the diary's place illustrations and calendar stamps from the P65 masters."""
+"""Bake the diary's place illustrations and calendar stamps."""
 
 import argparse
 import re
@@ -56,15 +56,26 @@ def write_texture(path, size, alpha, offset):
     texture.save(path, orientation=-1)
 
 
-def bake(masters, output):
+def bake(masters, output, localities=None):
     sources = sorted(masters.glob("e[0-9][0-9]-*.png"))
     if [path.stem.split("-", 1)[0] for path in sources] != [f"e{i:02}" for i in range(1, 66)]:
         raise ValueError("Expected exactly the E01–E65 location masters")
-    stamps = output / "Stamps"
-    stamps.mkdir(parents=True, exist_ok=True)
+    textures = {}
     for source in sources:
         stem = source.stem.split("-", 1)[1]
-        filename = f"{RESTORE_STEM.get(stem, stem)}.tga"
+        textures[RESTORE_STEM.get(stem, stem)] = source
+    if localities is not None:
+        extra_sources = sorted(localities.glob("*.png"))
+        if not extra_sources:
+            raise ValueError(f"Expected locality masters at {localities}")
+        for source in extra_sources:
+            if source.stem in textures or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", source.stem):
+                raise ValueError(f"Invalid or duplicate locality texture name: {source.name}")
+            textures[source.stem] = source
+    stamps = output / "Stamps"
+    stamps.mkdir(parents=True, exist_ok=True)
+    for stem, source in textures.items():
+        filename = f"{stem}.tga"
         density = ink_density(source)
         header = feather(density ** 1.08, left=34, right=21, top=28, bottom=19)
         write_texture(output / filename, HEADER_SIZE, header, (0, STRIP_TOP))
@@ -80,6 +91,7 @@ if __name__ == "__main__":
     repo = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--masters", type=Path, default=repo / "Dev/ArtSources/illustrations/screenshot-redesigns-2026-12-06/masters")
+    parser.add_argument("--localities", type=Path, help="Directory of starting-area and smaller-place masters")
     parser.add_argument("--output", type=Path, default=repo / "Art/Journal/Chapters")
     args = parser.parse_args()
-    bake(args.masters, args.output)
+    bake(args.masters, args.output, args.localities)
