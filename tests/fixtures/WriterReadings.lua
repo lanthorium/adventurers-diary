@@ -680,14 +680,20 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
         local start = os.time({ year = 2026, month = 11, day = 25, hour = 14 })
         mock.now, mock.mapID, mock.zone, mock.subZone = start, 1412, "Mulgore", "Red Rocks"
         mock.mapNames[1434] = "Stranglethorn Vale"
+        mock.mapNames[1437] = "Wetlands"
+        if activity == "craftPair" and variant == "cooking" then
+            mock.mapID, mock.zone, mock.subZone = 1437, "Wetlands", "Deepwater Tavern"
+        elseif activity == "craftPair" and variant == "alchemy" then
+            mock.mapID, mock.zone, mock.subZone = 1434, "Stranglethorn Vale", "Booty Bay"
+        end
         mock.SetUnit("player", F.Like(F.SELF, { level = 12 }))
         local ns = mock.LoadAddon(addonRoot or root)
         mock.fire("ADDON_LOADED", ns.addonName)
         ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
         mock.fire("PLAYER_LOGIN")
-        local j = ns.Journey.Begin(ns.ownGUID, start, 12, 1412)
+        local j = ns.Journey.Begin(ns.ownGUID, start, 12, mock.mapID)
         if activity == "gathering" and variant == "bookLore" then mock.subZone = "Stonebrook Ford" end
-        local where = { mapID = 1412, subZone = mock.subZone }
+        local where = { mapID = mock.mapID, subZone = mock.subZone }
         local separated = variant == "separate"
         local correctTrade = activity == "wearTrade" and (variant == "correctedReceipt" or variant == "correctedQuantity" or variant == "correctedWear")
         local function Stop(from, to)
@@ -807,11 +813,22 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                 local tailoring = variant == "tailoring"
                 local products = tailoring and { { 2963, 2996, "Bolt of Linen Cloth", 3 }, { 3755, 4238, "Linen Bag", 2 } }
                     or { { 3275, 1251, "Linen Bandage", variant == "largeBatch" and 11 or 3 }, { 3276, 2581, "Heavy Linen Bandage", 2 } }
+                local skill = tailoring and 197 or 129
+                if variant == "cooking" then
+                    products, skill = { { 3373, 3664, "Crocolisk Gumbo", 1 }, { 6500, 5527, "Goblin Deviled Clams", 4 } }, 185
+                elseif variant == "alchemy" then
+                    products, skill = { { 7837, 6371, "Fire Oil", 2 }, { 1250789, 250340, "Lesser Mageblood Elixir", 3 } }, 171
+                end
+                local rapid = variant == "cooking" or variant == "alchemy"
                 for i, craft in ipairs(products) do
-                    ns.Journey.Append(j, "workmanship", { t = start + i * 40, kind = "craft", skillLine = tailoring and 197 or 129,
+                    local repeatCraft = variant == "alchemy" or variant == "note" or variant == "interleaved"
+                        or ((variant == "cooking" or variant == "differentProfession") and i == 2)
+                    ns.Journey.Append(j, "workmanship", { t = start + (rapid and 40 + (i - 1) * 4 or i * 40),
+                        kind = "craft", skillLine = variant == "differentProfession" and i == 2 and 197 or skill,
+                        explicitBatch = repeatCraft or nil, crafts = repeatCraft and craft[4] or nil,
                         endedAt = variant == "lateBatch" and i == 2 and start + 149 or nil,
                         recipeID = craft[1], itemID = craft[2], name = craft[3], quantity = craft[4],
-                        first = true, subZone = where.subZone }, where)
+                        first = not repeatCraft or nil, subZone = where.subZone }, where)
                 end
             elseif activity == "hearth" then
                 local bind = ns.Journey.Append(j, "travelMilestones", { t = start + 40, kind = "bind",

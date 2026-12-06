@@ -766,6 +766,30 @@ Check(Contains(differentStops.main, "I made Linen Bandages at Red Rocks.")
     and not Contains(differentStops.main, "Heavy Linen Bandage")
     and Contains(differentStops.expanded, "I made 2 × Heavy Linen Bandage."),
     "two visits to the same named place keep the second craft in Details: " .. differentStops.expanded)
+local cooking = Fixtures.ActivityScene(root, T.mock, "craftPair", "cooking")
+Check(Contains(cooking.main, "I made Crocolisk Gumbo and Goblin Deviled Clams at Deepwater Tavern."),
+    "a first craft and a repeat batch at the same stop share one sentence: " .. cooking.main)
+Check(Contains(cooking.expanded, "I made Crocolisk Gumbo.") and Contains(cooking.expanded, "I made 4 × Goblin Deviled Clams."),
+    "expanded Copy keeps both cooking receipts: " .. cooking.expanded)
+local alchemy = Fixtures.ActivityScene(root, T.mock, "craftPair", "alchemy")
+Check(Contains(alchemy.main, "I made Fire Oil and Lesser Mageblood Elixirs at Booty Bay."),
+    "ordinary batches at the same stop share one sentence: " .. alchemy.main)
+Check(Contains(alchemy.expanded, "I made 2 × Fire Oil.") and Contains(alchemy.expanded, "I made 3 × Lesser Mageblood Elixir."),
+    "expanded Copy keeps both alchemy receipts: " .. alchemy.expanded)
+local interruptedCraft = Fixtures.ActivityScene(root, T.mock, "craftPair", "interleaved")
+Check(Contains(interruptedCraft.main, "I reached level 13.") and not Contains(interruptedCraft.main, "and Heavy Linen Bandages")
+    and Contains(interruptedCraft.expanded, "I made 3 × Linen Bandage.")
+    and select(2, interruptedCraft.expanded:gsub("I made 2 × Heavy Linen Bandage%.", "")) == 1,
+    "a level between batches breaks the scene and keeps the unjoined receipt: " .. interruptedCraft.expanded)
+local notedCraft = Fixtures.ActivityScene(root, T.mock, "craftPair", "note")
+Check(Contains(notedCraft.main, "I stopped to fix my boot.") and not Contains(notedCraft.main, "and Heavy Linen Bandages")
+    and Contains(notedCraft.expanded, "I made 3 × Linen Bandage."),
+    "an authored note stays verbatim between independent crafts: " .. notedCraft.expanded)
+local differentProfessions = Fixtures.ActivityScene(root, T.mock, "craftPair", "differentProfession")
+Check(not Contains(differentProfessions.main, "and Heavy Linen Bandages")
+    and Contains(differentProfessions.expanded, "I made 3 × Linen Bandage.")
+    and Contains(differentProfessions.expanded, "I made 2 × Heavy Linen Bandage."),
+    "different recorded professions keep independent receipts: " .. differentProfessions.expanded)
 local lateBatch = Fixtures.ActivityScene(root, T.mock, "craftPair", "lateBatch")
 Check(not Contains(lateBatch.main, "Heavy Linen Bandage") and Contains(lateBatch.expanded, "I made 2 × Heavy Linen Bandage."),
     "a batch that finishes beyond the recorded stop stays in Details: " .. lateBatch.expanded)

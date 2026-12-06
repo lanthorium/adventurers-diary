@@ -136,6 +136,11 @@ function Format.List(names, opts)
 
     if n == 1 then return names[1] end
     local oxford = opts.oxford and n > 2
+    -- Keep an untranslated sentence and its list in the same language.
+    if opts.english then
+        local head = table.concat(names, ", ", 1, n - 1)
+        return head .. (oxford and ", and " or " and ") .. names[n]
+    end
     -- A locale whose "and" turns on the word after it (Spanish "e Inés")
     -- joins the last name itself: grammar.ListEnd(head, last, oxford).
     if G.ListEnd then return G.ListEnd(Commas(names, n - 1), names[n], oxford) end

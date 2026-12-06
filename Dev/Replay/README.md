@@ -94,6 +94,9 @@ that zone has a verified creature and drops.
 
 Gathering supports a curated set of basic mining routes and Durotar
 herbalism. Crafting uses learned Blacksmithing and stock already in bags.
+Use `--crafting-pair` with crafting to make sharpening stones and weightstones
+at the same stop. With `--prior-outings 1` and no questing, the earlier outing
+makes weightstones so the second outing includes a repeat batch.
 World PvP uses a flagged visitor from the opposing faction. Warsong Gulch
 captures entry, some fighting and a match result with an unreadable
 scoreboard. Its flags, detailed scoreboard, matchmaking and queue

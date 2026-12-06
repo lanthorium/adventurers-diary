@@ -108,6 +108,8 @@ local function resolve(raw)
     assert(not config.dungeon or requested.dungeon, "--dungeon requires dungeon in --activities")
     assert(not config.fullRun or requested.dungeon, "--full-run requires dungeon in --activities")
     assert(not config.raid or requested.raid, "--raid requires raid in --activities")
+    config.craftingPair = raw.craftingPair == "true" or nil
+    assert(not config.craftingPair or requested.crafting, "--crafting-pair requires crafting in --activities")
     assert(not config.wipe or requested.dungeon or requested.raid, "--wipe requires dungeon or raid")
     config.questOutcome = raw.questOutcome and enum(raw.questOutcome, outcomes, "--quest-outcome")
         or (requested.questing and (config.seed % 7 == 0 and "unfinished" or "hand-in") or nil)
@@ -361,6 +363,8 @@ function Scenario.Generate(raw, root)
         if config.group > 1 then sim:group(config.group, false) end
         if quest then
             quest.Play(sim, config.plans.questing, "unfinished", false)
+        elseif config.craftingPair then
+            outdoor.PriorCraft(sim, config.plans.crafting)
         else
             travel(sim, false)
             sim:fight(sim:random(20, 32))

@@ -160,7 +160,7 @@ local MASS = { meat = true, flesh = true, blood = true, ichor = true, silk = tru
     venom = true, dust = true, ore = true, wool = true, hair = true, fur = true, essence = true, oil = true,
     water = true, sand = true, ash = true, moss = true, slime = true, dirt = true, mud = true, powder = true,
     gunpowder = true, pollen = true, ink = true, fat = true, bark = true, bile = true, sap = true, silt = true,
-    honey = true, grain = true, ectoplasm = true, residue = true, jerky = true, wood = true }
+    honey = true, grain = true, ectoplasm = true, residue = true, jerky = true, wood = true, gumbo = true }
 local MASS_ENDS = { "weed", "cloth", "meat", "silk", "dust", "moss", "wood" }
 
 local function ItemWord(n, item)

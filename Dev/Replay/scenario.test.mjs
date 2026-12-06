@@ -220,6 +220,21 @@ try {
     assert.doesNotMatch(read("quiet-work", "diary.txt"), /\d+ × Rough Sharpening Stone/);
     assert.match(read("quiet-work", "details.txt"), /\d+ × Rough Sharpening Stone/);
 
+    run("crafting-pair", "generate", "--level", "12", "--zone", "Orgrimmar", "--activities", "crafting",
+        "--crafting-pair", "--prior-outings", "1", "--seed", "61123");
+    const pairedWork = json("crafting-pair", "evidence.json");
+    const [prior, sharpening, weightstone] = pairedWork.retained.workmanship;
+    assert.ok(prior.first && sharpening.first && !weightstone.first);
+    assert.equal(weightstone.recipeID, prior.recipeID);
+    assert.notEqual(weightstone.diaryRecordID, prior.diaryRecordID);
+    assert.match(read("crafting-pair", "outing-02-diary.txt"),
+        /I made Rough Sharpening Stones and Rough Weightstones at Valley of Strength\./);
+    const receipts = pairedWork.outings[1].expandedClaims.flatMap(row => row.claims);
+    for (const batch of [sharpening, weightstone]) {
+        assert.ok(receipts.some(claim => claim.bound && claim.predicate === "work.made"
+            && claim.words === `I made ${batch.quantity} × ${batch.name}.`));
+    }
+
     run("unfinished-handin", "generate", ...westfall, "--activities", "questing", "--quest-outcome", "complete");
     const complete = json("unfinished-handin", "evidence.json");
     assert.ok(complete.retained.quests.some(row => row.state === "objectivesMet"));

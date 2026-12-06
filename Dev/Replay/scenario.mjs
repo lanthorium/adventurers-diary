@@ -19,6 +19,7 @@ const help = [
     "  --group SIZE --prior-outings 0|1 --locale enUS|enGB --utc-offset MINUTES",
     "  --quest NAME_OR_ID --quest-outcome hand-in|complete|unfinished|abandon|unreadable",
     "  --hand-in --dungeon NAME --full-run --raid NAME --allow-unreleased --wipe --level-up",
+    "  --crafting-pair adds a second Blacksmithing recipe at the same stop.",
     "  --input-only --out DIR --build 71139",
     "  --lua PATH overrides LuaJIT (also available via LUAJIT).",
     "",
@@ -32,9 +33,9 @@ const generateFlags = new Map([
     ["prior-outings", "priorOutings"], ["locale", "locale"], ["utc-offset", "utcOffset"], ["quest", "quest"],
     ["quest-outcome", "questOutcome"], ["dungeon", "dungeon"], ["raid", "raid"], ["wipe", "wipe"],
     ["level-up", "levelUp"], ["allow-unreleased", "allowUnreleased"], ["full-run", "fullRun"],
-    ["hand-in", "hand-in"], ["input-only", "input-only"],
+    ["hand-in", "hand-in"], ["input-only", "input-only"], ["crafting-pair", "craftingPair"],
 ]);
-const booleanFlags = new Set(["allow-unreleased", "wipe", "level-up", "hand-in", "input-only", "full-run"]);
+const booleanFlags = new Set(["allow-unreleased", "wipe", "level-up", "hand-in", "input-only", "full-run", "crafting-pair"]);
 
 function options(mode, args) {
     const allowed = new Map([["lua", "lua"], ["out", "out"]]);

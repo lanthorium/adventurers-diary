@@ -401,25 +401,21 @@ local function CraftLeads(e, linked)
 end
 
 local function BatchClaim(rec, words, unit)
-    local fields = { "kind", "t", "name", "link", "itemID", "quantity", "mapID", "subZone", "zone" }
-    if unit then fields[#fields + 1] = "recipeID" end
+    local fields = { "kind", "t", "name", "link", "itemID", "quantity", "mapID", "subZone", "zone",
+        "recipeID", "endedAt", "skillLine", "profession", "quality" }
     return Text.Narrative.Claim("work.made", "recorded-craft-at-place", rec.t, words, {
         { record = rec, fields = fields },
-    }, { item = rec.itemID }, unit)
+    }, { item = rec.itemID, quantity = rec.quantity }, unit)
 end
 
 local function CraftedTogether(group)
-    local products, byItem, claims, unit = {}, {}, {}, {}
+    local products, claims, unit = {}, {}, {}
     local routine = true
     for _, beat in ipairs(group) do
         routine = routine and beat.routineActivity
         local rec = beat.records[1]
-        local product = byItem[rec.itemID]
-        if not product then
-            product = { name = beat.title, plural = PluralCraftProduct(beat.title), quantity = 0 }
-            products[#products + 1], byItem[rec.itemID] = product, product
-        end
-        product.quantity = product.quantity + rec.quantity
+        local plural = ns.Locale.Is("enUS") and PluralCraftProduct(beat.title) or beat.title
+        products[#products + 1] = { name = beat.title, plural = plural, quantity = rec.quantity }
     end
     local spoken = true
     for _, product in ipairs(products) do
@@ -434,34 +430,38 @@ local function CraftedTogether(group)
         if routine then
             goods[i] = CraftGoods(product.name, n)
         elseif product.plural == product.name then
-            goods[i] = n > 1 and Fmt(L["%1$d × %2$s"], n, product.name) or product.name
+            goods[i] = Quantity(product, product.name)
         else
             local count = spoken and (n == 1 and L["one"] or Text.WORDS[n]) or n
             goods[i] = Text.Count(count, n == 1 and product.name or product.plural)
         end
     end
-    local words = Fmt(L["I made %1$s %2$s.##zone"], Format.List(goods), group[1].craftPlace)
-    for _, beat in ipairs(group) do
-        local claim = BatchClaim(beat.records[1], words, unit)
-        local fields = claim.sources[1].fields
-        fields[#fields + 1] = "endedAt"
-        claims[#claims + 1] = claim
-    end
+    local template = L["I made %1$s %2$s.##zone"]
+    local english = template == "I made %1$s %2$s."
+    local place = CraftPlace(group[1].records[1], "at", english)
+    local words = Fmt(template, Format.List(goods, { english = english }), place)
+    for _, beat in ipairs(group) do claims[#claims + 1] = BatchClaim(beat.records[1], words, unit) end
     return words, claims
 end
 
-local function AddCraftScene(beat, entry, journey, rec)
+local function AddCraftScene(beat, entry, journey, rec, previousWork)
     local place = CraftPlace(rec, "at")
     if not place then return end
     beat.craftPlace, beat.supporting, beat.compose = place, true, CraftedTogether
-    beat.join = function(previous, following)
+    beat.previousWork = previousWork
+    beat.join = function(previous, following, group)
         local first, nextCraft = previous.records[1], following.records[1]
         local firstEnd, lastEnd = first.endedAt or previous.at, nextCraft.endedAt or following.at
-        return previous.craftPlace == following.craftPlace and first.skillLine == nextCraft.skillLine
+        for _, member in ipairs(group or {}) do
+            if member.records[1].itemID == nextCraft.itemID or member.title == following.title then return false end
+        end
+        return following.previousWork == first and previous.craftPlace == following.craftPlace
+            and CraftProfession(first) == CraftProfession(nextCraft)
             and first.itemID ~= nextCraft.itemID and previous.title ~= following.title
             and firstEnd < following.at and following.at - firstEnd <= 120
             and not (previous.manuallyChosen or following.manuallyChosen)
-            and Text.Narrative.RecordedStop(journey, first, previous.at, nextCraft, lastEnd)
+            -- The receipts can name the district of a stop filed under the city.
+            and Text.Narrative.RecordedStop(journey, first, previous.at, nextCraft, lastEnd, true)
             and #ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, previous.at, lastEnd + 1) == 0
     end
 end
@@ -547,7 +547,7 @@ local function WorkEpisodes(e, j, add)
     end
     local fishing = e.kind == "day" and FishingLeads(e, featured)
     local crafts = CraftLeads(e, linked)
-    for _, rec in ipairs(e.workmanship or {}) do
+    for i, rec in ipairs(e.workmanship or {}) do
         local eligible = rec.t >= e.from and rec.t < e.to and not (rec.inserted or rec.custom or rec.customOf or linked[rec])
         if eligible and rec.kind == "wornGift" then
             local episode = GiftWearEpisode(e, j, rec)
@@ -570,6 +570,9 @@ local function WorkEpisodes(e, j, add)
         local learned = title and rec.kind == "craft" and rec.first and Work.Learned(j, rec.recipeID, rec.t, rec)
         local routineCraft = e.kind == "day" and rec.kind == "craft" and not (rec.itemGUID or learned)
             and (rec.quality or 0) < 3
+        local sceneCraft = title and e.kind == "day" and rec.kind == "craft" and (rec.first or rec.explicitBatch or rec.observed)
+            and (rec.skillLine or rec.profession) and rec.itemID and (rec.quantity or 0) > 0
+            and not (rec.itemGUID or learned)
         local shortCraft = batch or routineCraft and rec.first and (rec.quantity or 0) > 0
         local enchant = title and e.kind == "day" and rec.kind == "enchant" and rec.itemGUID
         local text, firstCatchClaim
@@ -614,14 +617,18 @@ local function WorkEpisodes(e, j, add)
                 priority = priority, detailsOnly = routine, routineActivity = routineCraft,
                 automatic = not routine and (leadsFishing or highlight ~= nil or rec.kind ~= "fish"
                     or rec.first == true or rec.returned == "moved" or (rec.quality or 0) >= 3) }
-            if e.kind == "day" and rec.kind == "craft" and rec.first and rec.skillLine and rec.itemID
-                and (rec.quantity or 0) > 0 and not (rec.itemGUID or learned) and ns.Locale.Is("enUS") then
-                AddCraftScene(beat, e, j, rec)
+            if sceneCraft then
+                AddCraftScene(beat, e, j, rec, e.workmanship[i - 1])
+                if beat.compose then
+                    beat.supportingOnly = routine or nil
+                    beat.detailsOnly = nil
+                    beat.routineActivity = routine or routineCraft
+                end
             end
-            if ordinaryFishing or (shortCraft or rec.first and (rec.kind ~= "craft" or e.kind ~= "day"))
+            if beat.compose == CraftedTogether or ordinaryFishing or (shortCraft or rec.first and (rec.kind ~= "craft" or e.kind ~= "day"))
                 and (rec.quantity or 0) > 1 then
                 local words = Words(rec, JOURNAL_WORDS)
-                beat.sources, beat.sourceClaims = { words }, { { DetailClaim(rec, words) } }
+                beat.sources, beat.sourceClaims, beat.sourceRecords = { words }, { { DetailClaim(rec, words) } }, { rec }
             end
             if #records > 1 and learned.t < e.from then
                 Text.LinkEarlier(beat, j, "workmanship", learned, rec.t, L["Read when you learned the recipe"])
