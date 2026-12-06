@@ -21,14 +21,17 @@ local function Words(receipt, detail, purchase)
     local difference = not purchase and Premium(receipt)
     local gross = Money(receipt.gross)
     local line
-    -- The outing dates the mailbox check; the invoice confirms an earlier transaction.
+    -- The invoice confirms the transaction. Its timestamp is the mailbox
+    -- check, so the wording leaves the transaction date open.
     if purchase then
-        line = Fmt(L["My mail showed I’d bought %1$s at auction for %2$s."], item, gross)
+        line = Fmt(detail and L["My mail showed I’d bought %1$s at auction for %2$s."]
+            or L["I’d bought %1$s at auction for %2$s."], item, gross)
     elseif difference then
-        line = Fmt(L["My mail showed I’d sold %1$s at auction for %2$s, %3$s above the market estimate I had that day."],
-            item, gross, Money(difference))
+        line = Fmt(detail and L["My mail showed I’d sold %1$s at auction for %2$s, %3$s above the market estimate."]
+            or L["I’d sold %1$s at auction for %2$s, %3$s above the market estimate."], item, gross, Money(difference))
     else
-        line = Fmt(L["My mail showed I’d sold %1$s at auction for %2$s."], item, gross)
+        line = Fmt(detail and L["My mail showed I’d sold %1$s at auction for %2$s."]
+            or L["I’d sold %1$s at auction for %2$s."], item, gross)
     end
     local fields = { "t", "item", "gross", "quantity" }
     if difference then
@@ -109,7 +112,12 @@ local function Register(key, list, order, title, purchase)
             local episodes = Text.RecordEpisodes(list, 46, function(receipt)
                 local premium = not purchase and Premium(receipt)
                 if first and not premium then return end
-                return { outline = { Receipt(receipt, false, purchase) }, title = title, interlude = premium and true or nil }
+                local source = Fmt(purchase and L["The Auction House purchase receipt for %s was in my mail."]
+                    or L["The Auction House sale receipt for %s was in my mail."], Text.Written(receipt.item))
+                local claim = Text.Narrative.Claim("auction.receipt", purchase and "buyer-invoice" or "seller-invoice",
+                    receipt.t, source, { { record = receipt, fields = { "t", "item" } } })
+                return { outline = { Receipt(receipt, false, purchase) }, title = title, interlude = premium and true or nil,
+                    sources = { source }, sourceClaims = { { claim } }, sourceRecords = { receipt } }
             end)
             local beats = {}
             episodes(entry, journey, function(beat)

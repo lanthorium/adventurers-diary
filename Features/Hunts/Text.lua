@@ -433,7 +433,7 @@ local function JournalHunt(hunt, lucky)
     if not title and lucky and hunt.kills == 1 and hunt.need == 1
         and hunt.name and hunt.name ~= "" and not mixed then
         local item = hunt.item and hunt.item ~= "" and Text.Written(hunt.item) or L["a drop"]
-        return Fmt(L["I collected %1$s. My tally showed one %2$s had fallen."], item, Text.Written(hunt.name))
+        return Fmt(L["I collected %1$s. By then, one %2$s had fallen."], item, Text.Written(hunt.name))
     end
     local result = title and Fmt(L["I collected %1$s for %2$s."], items, Quoted(title))
         or Fmt(L["I collected %s."], items)
@@ -563,9 +563,9 @@ end })
 local function PartialLine(hunt)
     local kills = hunt.kills or 0
     if kills > 0 then
-        return Fmt(L["I collected %1$s, with at least %2$s recorded along the way."], DropCount(hunt), Counts(kills, KILLS))
+        return Fmt(L["I collected %1$s, with at least %2$s along the way."], DropCount(hunt), Counts(kills, KILLS))
     end
-    return Fmt(L["I collected %s. The full kill count wasn’t recorded."], DropCount(hunt))
+    return Fmt(L["I collected %s."], DropCount(hunt))
 end
 
 Text.RegisterLines("partial-hunt", {

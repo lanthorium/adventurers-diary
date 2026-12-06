@@ -84,7 +84,7 @@ for _, item in ipairs(reading) do
 end
 local money = ns.UI.Format.Money
 local count = ns.Locale.Is("enUS") and "two" or "2"
-local premium = ("My mail showed I’d sold %s%sLinen Cloth at auction for %s, %s above the market estimate I had that day.")
+local premium = ("I’d sold %s%sLinen Cloth at auction for %s, %s above the market estimate.")
     :format(count, ns.Locale.nbsp, money(300), money(100))
 Eq(found, premium, "the sale is highlighted with the stack-adjusted premium")
 local routine = "My mail showed I’d sold 2 × Linen Cloth at auction for 2s."
@@ -102,9 +102,14 @@ copy.action()
 local expanded = mock.popups[#mock.popups].EditBox.text
 Check(expanded:find(routine, 1, true) and expanded:find(unpriced, 1, true),
     "opening Details includes ordinary facts in both the reader and Copy")
-local premiumDetail = "My mail showed I’d sold 2 × Linen Cloth at auction for 3s, 1s above the market estimate I had that day."
+local premiumDetail = "My mail showed I’d sold 2 × Linen Cloth at auction for 3s, 1s above the market estimate."
 Check(expanded:find(premiumDetail, 1, true), "the second sale's detail gives the premium in one sentence")
 Check(not expanded:find("Auctionator", 1, true), "expanded Copy leaves price-source software out of the diary")
+local saleSource = "The Auction House sale receipt for Linen Cloth was in my mail."
+Check(expanded:find(saleSource, 1, true), "the featured sale keeps its source in Details")
+if os.getenv("AD_PRINT_DIRECT_ACTION_READINGS") == "1" then
+    print(("\nAUCTION SALES\nMAIN\n%s\nDETAILS\n%s"):format(collapsed, expanded))
+end
 
 T.Section("new sales keep working with an optional quote provider or without one")
 AucAdvanced = { API = { GetMarketValue = function() return 120 end } }
@@ -151,7 +156,7 @@ local function CheckSingleSale(daysLater, difference)
     mock.now = at + 15
     ns.UI.RefreshJourneyPage(false)
     Check(Diary.OpenOutingAt(at), "open the outing with one item sold")
-    local expected = ("My mail showed I’d sold Linen Cloth at auction for %s, %s above the market estimate I had that day.")
+    local expected = ("I’d sold Linen Cloth at auction for %s, %s above the market estimate.")
         :format(money(300), money(difference))
     local actual
     for _, item in ipairs(Diary.EntryItems(page.recap, page.now, page.fights)) do
@@ -192,8 +197,8 @@ Eq(#Purchases(), 3, "reopening a reordered inbox does not duplicate purchases")
 ns.UI.RefreshJourneyPage(false)
 Check(Diary.OpenOutingAt(at), "open the outing with purchases and an ordinary sale")
 reading = Diary.EntryItems(page.recap, page.now, page.fights)
-local paid = "My mail showed I’d bought Copper Ore at auction for 6s 50c."
-local sold = "My mail showed I’d sold Copper Ore at auction for 6s 50c."
+local paid = "I’d bought Copper Ore at auction for 6s 50c."
+local sold = "I’d sold Copper Ore at auction for 6s 50c."
 local extra = "My mail showed I’d bought 3 × Silverleaf at auction for 7s."
 local function HasPassage(words)
     for _, item in ipairs(reading) do
@@ -209,6 +214,8 @@ tradeCopy.action()
 local main = mock.popups[#mock.popups].EditBox.text
 Check(main:find(paid, 1, true) and main:find(sold, 1, true), "native Copy includes both transaction types")
 Check(not main:find("Silverleaf", 1, true), "additional routine receipts stay in Details")
+Check(not main:find("Ordinary Attachment", 1, true) and not main:find("Unknown Price", 1, true),
+    "an attachment or unpriced letter does not establish a purchase")
 for _, item in ipairs(reading) do
     if item.chapterKey == "outing-details" then item.action(); break end
 end
@@ -216,6 +223,11 @@ tradeCopy.action()
 local all = mock.popups[#mock.popups].EditBox.text
 local _, copies = all:gsub(extra, "")
 Eq(copies, 2, "expanded Copy preserves both matching purchase receipts")
+Check(all:find("The Auction House purchase receipt for Copper Ore was in my mail.", 1, true),
+    "the featured purchase keeps its source in Details")
+if os.getenv("AD_PRINT_DIRECT_ACTION_READINGS") == "1" then
+    print(("\nPURCHASE AND SALE\nMAIN\n%s\nDETAILS\n%s"):format(main, all))
+end
 StaticPopup_Show = showPopup
 
 T.Section("a later premium sale preserves a choice about the first sale")
@@ -345,7 +357,7 @@ local function AuctionQuest(daysLater, id, title, ingredients, prices, gains, ex
         or mainText:find("I brought", 1, true), "the main reading keeps the quest outcome")
     Check(detailsText:find(total, 1, true), "expanded Copy gives the sum of confirmed purchases once")
     if expected then
-        Check(not mainText:find("My mail showed I’d bought", 1, true), "the linked receipt does not repeat the quest prose")
+        Check(not mainText:find("\n\nI’d bought", 1, true), "the linked receipt does not repeat the quest prose")
     else
         Check(not mainText:find("For the hand-in, I’d bought", 1, true),
             "a similar-looking invoice stays independent of the quest")
@@ -426,3 +438,26 @@ Check(repaired:find("20 × Alterac Swiss at auction for 1g 37s 1c", 1, true),
 Check(settled.text:find("20 × Alterac Swiss at auction for 1g 37s.", 1, true),
     "the original settled reading is still unchanged")
 StaticPopup_Show = showPopup
+
+T.Section("settled Copy keeps direct wording when regenerated or repaired")
+local CopyOuting = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+Diary.BookText.Settle(mock.now)
+local sealed, sealedPage = CopyOuting(ns, start, false)
+Check(sealed:find(premium, 1, true), "the settled outing states the verified sale directly")
+local proposal = assert(Diary.BookRewritePreview(sealedPage, sealedPage.recap.entries[sealedPage.open]))
+Check(Diary.BookRewriteAccept(proposal), "regenerate the settled outing through the book")
+Eq(CopyOuting(ns, start, false), sealed, "regeneration preserves the direct account")
+local receipt = Sales()[1]
+receipt.gross = 330
+ns.Journey.Revise(journey, "auctionSales", receipt)
+local repaired = CopyOuting(ns, start, false)
+local repairedDetails = CopyOuting(ns, start, true)
+local repairedSale = ("I’d sold %s%sLinen Cloth at auction for %s, %s above the market estimate.")
+    :format(count, ns.Locale.nbsp, money(330), money(130))
+Check(repaired:find(repairedSale, 1, true) and not repaired:find(premium, 1, true),
+    "factual repair updates the price without restoring source-led prose")
+Check(repairedDetails:find(saleSource, 1, true),
+    "the repaired outing keeps the receipt in Details")
+if os.getenv("AD_PRINT_DIRECT_ACTION_READINGS") == "1" then
+    print(("\nREPAIRED SALE\nMAIN\n%s\nDETAILS\n%s"):format(repaired, repairedDetails))
+end

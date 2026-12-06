@@ -1,7 +1,7 @@
 -- The outing and its map describe what the character could observe. A
 -- creature found dead has no credited killer, and a bystander has no part
--- in the duel's result. An announcement describes the words the character
--- received, with a place only when the speaker was nearby.
+-- in the duel's result. Realm-wide announcements establish the event's
+-- status. A speaker gives the announcement a place only when nearby.
 local _, ns = ...
 local WorldMoments, Text, L, Fmt = ns.WorldMoments, ns.UI.JourneyText, ns.L, ns.Fmt
 
@@ -11,7 +11,7 @@ local EVENT_ACTIONS = {
     noblegardenEgg = { L["I opened one of the Noblegarden eggs."], L["Noblegarden"], "objectID" },
 }
 
-local function AnnouncementWords(rec)
+local function AnnouncementWords(rec, detail)
     if type(rec.title) ~= "string" then return end
     local title = Text.Written(rec.title)
     if title == "" then return end
@@ -34,9 +34,12 @@ local function AnnouncementWords(rec)
         return Fmt(began and L["I heard an announcement that the %s had begun."]
             or L["I heard an announcement that the %s had ended."], title), label
     elseif rec.source == "realm" then
-        return Fmt(began and L["I heard the public announcement that the %s had begun."]
-            or L["I heard the public announcement that the %s had ended."], title),
-            Fmt(L["Realm-wide news of the %s"], title)
+        local label = Fmt(L["Realm-wide news of the %s"], title)
+        if detail then
+            return Fmt(began and L["I heard the public announcement that the %s had begun."]
+                or L["I heard the public announcement that the %s had ended."], title), label
+        end
+        return Fmt(began and L["The %s had begun."] or L["The %s had ended."], title), label
     elseif rec.source == "news" then
         return Fmt(began and L["Word reached me that the %s had begun."]
             or L["Word reached me that the %s had ended."], title), Fmt(L["News of the %s"], title)
@@ -53,10 +56,10 @@ local function FallenObservation(rec, through)
     return nearby, rec.fallenWhere, false
 end
 
-local function Words(rec, through, atFirstObservation)
+local function Words(rec, through, atFirstObservation, detail)
     local action = EVENT_ACTIONS[rec.kind]
     if action then return action[1], action[2] end
-    if rec.kind == "announcement" then return AnnouncementWords(rec) end
+    if rec.kind == "announcement" then return AnnouncementWords(rec, detail) end
     if rec.kind == "fishingExtravaganza" then
         if rec.state == "fished" then
             -- The two sources can observe the same catch. Use the best
@@ -212,11 +215,15 @@ Text.RegisterLines("worldMoment", { at = 83,
                 and (not entry.to or rec.fallenAt < entry.to)
             local sighting = rec.kind == "rare" and rec.direct == true and rec.directAtStart ~= false
                 and not FallenObservation(rec, entry.to) and rec or nil
-            return { outline = outline, title = title, people = people, interlude = true,
+            local beat = { outline = outline, title = title, people = people, interlude = true,
                 atmosphereBefore = laterRemains, recipientSighting = sighting,
                 priority = rec.kind == "fishingExtravaganza" and 58
                     or rec.kind == "announcement" and rec.source ~= "nearby" and 36 or nil,
                 titleClaims = { Claim(rec, "recorded-world-moment-title", title) } }
+            if rec.kind == "announcement" and rec.source == "realm" and rec.state ~= "reported" then
+                beat.sources, beat.sourceClaims, beat.sourceRecords = { title }, { beat.titleClaims }, { rec }
+            end
+            return beat
         end
     end),
     lines = function(entry)
@@ -226,7 +233,7 @@ Text.RegisterLines("worldMoment", { at = 83,
             if observation then
                 for _, sentence in ipairs(observation) do outline[#outline + 1] = sentence end
             else
-                local line = Words(rec, entry.to)
+                local line = Words(rec, entry.to, nil, true)
                 if line then outline[#outline + 1] = { text = line, claims = { Claim(rec, "recorded-world-moment", line) } } end
             end
         end

@@ -67,8 +67,8 @@ do
     local outing = { kind = "day", at = now, from = now, to = now + 1, fortunes = { find },
         stops = {}, people = {}, fights = {} }
     local story = ns.UI.JourneyText.OutingStory(outing, now)
-    Eq(story.lines[1], "I collected Sharptalon's Claw. My tally showed one Sharptalon had fallen.",
-        "the story preserves the find and the observed tally")
+    Eq(story.lines[1], "I collected Sharptalon's Claw. By then, one Sharptalon had fallen.",
+        "the story states the observed outcome without claiming who killed the creature or what it dropped")
 end
 
 Section("mixed hunts lead with the find and keep the tally in Details")
@@ -192,7 +192,7 @@ do
     local outing = { kind = "day", at = now - 100, from = now - 100, to = now + 1,
         stops = {}, people = {}, fights = {}, partialHunts = { hunt } }
     local story = Text.OutingStory(outing, now)
-    local words = "I collected 10" .. NB .. "Silver Pendants, with at least 11" .. NB .. "kills recorded along the way."
+    local words = "I collected 10" .. NB .. "Silver Pendants, with at least 11" .. NB .. "kills along the way."
     Eq(#story.lines, 0, "a partial observation alone is not a standout")
     Eq(story.details[1], words, "details qualify the observed count")
     Eq(Text.Lines(outing, now, nil, true)[1], words, "the complete account also qualifies the count")
@@ -210,7 +210,7 @@ do
     outing.attempts = nil
     hunt.kills = 0
     story = Text.OutingStory(outing, now)
-    Eq(story.details[1], "I collected 10" .. NB .. "Silver Pendants. The full kill count wasn’t recorded.",
+    Eq(story.details[1], "I collected 10" .. NB .. "Silver Pendants.",
         "a hunt with no confirmed kills never implies no creatures were killed")
 end
 
@@ -693,6 +693,32 @@ local a, b = strip.box, card.box
 Check(a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], "the row's notes overlap")
 for _, l in ipairs(page.links) do
     if l.strip == card then Eq(l.mark, plate.hunt.mark, "the wide card's leader") end
+end
+
+Section("complete Copy gives the hunt result and only the supported count")
+do
+    local start = ns.DayStart(now) + 9 * 3600
+    local route = ns.Journey.Begin(ns.ownGUID, start, 11, 1412)
+    route.segments = { { kind = "stop", from = start, to = start + 120, seconds = 120,
+        mapID = 1412, subZone = "Red Rocks", levelFrom = 11, levelTo = 11 } }
+    route.sittings = ns.Sittings.Lines({ { from = start, to = start + 120 } })
+    ns.Journey.Append(route, "hunts", { t = start + 30, kills = 1, need = 1, expected = 10, partial = false,
+        name = "Marsh Prowler", item = "Prowler's Claw" }, {})
+    ns.Journey.Append(route, "hunts", { t = start + 90, kills = 3, need = 2,
+        item = "Silver Pendant", partial = true }, {})
+    mock.now = start + 150
+    ns.Journey.Touch()
+    local CopyOuting = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+    local main, expanded = CopyOuting(ns, start, false), CopyOuting(ns, start, true)
+    local find = "I collected Prowler's Claw. By then, one Marsh Prowler had fallen."
+    Check(main:find(find, 1, true), "Copy tells the find and death separately: " .. main .. "\n" .. expanded)
+    Check(not main:find("Silver Pendant", 1, true)
+        and expanded:find("I collected 2" .. NB .. "Silver Pendants, with at least 3" .. NB .. "kills along the way.", 1, true),
+        "the partial hunt stays in Details with a lower bound")
+    if os.getenv("AD_PRINT_DIRECT_ACTION_READINGS") == "1" then
+        print(("\nHUNTS\nMAIN\n%s\nDETAILS\n%s"):format(main, expanded))
+    end
+    mock.now = now
 end
 
 Section("dated hunt Copy inflects recorded common nouns inside creature names")

@@ -42,7 +42,7 @@ end
 
 ns.UI.ShowJournal(nil, "journey")
 local page = ns.UI.JourneyPage()
-local function SeeAndCopy(record, expected)
+local function SeeAndCopy(record, expected, source)
     Check(Diary.OpenOutingAt(record.t), "open the outing that received the announcement")
     local rows = Diary.EntryItems(page.recap, page.now, page.fights)
     local times = 0
@@ -57,6 +57,18 @@ local function SeeAndCopy(record, expected)
     local copied = popup and popup.EditBox and popup.EditBox.text or ""
     local first, last = copied:find(expected, 1, true)
     Check(first and not copied:find(expected, last + 1, true), "native Copy writes the same announcement once")
+    for _, row in ipairs(rows) do
+        if row.chapterKey == "outing-details" then row.action(); break end
+    end
+    copy.action()
+    local expanded = mock.popups[#mock.popups].EditBox.text
+    if source then
+        Check(not copied:find(source, 1, true) and expanded:find(source, 1, true),
+            "the realm-wide source appears in Details")
+    end
+    if os.getenv("AD_PRINT_DIRECT_ACTION_READINGS") == "1" then
+        print(("\n%s (%s)\nMAIN\n%s\nDETAILS\n%s"):format(record.title, record.source, copied, expanded))
+    end
 end
 
 T.Section("a nearby herald appears in the outing, Copy, and the map")
@@ -75,7 +87,7 @@ Eq(chosen and chosen.x, where.x, "the map uses the character's observed position
 Check(Diary.ToggleRouteMap(), "return to reading before opening another outing")
 
 T.Section("realm-wide and unspecified news stay in the diary without a pin")
-SeeAndCopy(realm, "I heard the public announcement that the Lantern Festival had ended.")
+SeeAndCopy(realm, "The Lantern Festival had ended.", "Realm-wide news of the Lantern Festival")
 SeeAndCopy(news, "Word reached me that the River Procession had begun.")
 local moments = ns.JourneyRecap.Moments(journey,
     { from = start, to = mock.now, worldMoments = { nearby, realm, news } }, {})
