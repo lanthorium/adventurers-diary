@@ -4744,7 +4744,7 @@ ns.Locale.Add("enUS", {
     ["the %s"] = "the %s",
     ["Turned in “%1$s” at %2$s"] = "Turned in “%1$s” at %2$s",
     ["the next part of %s"] = "the next part of %s",
-    ["I finished %1$s and turned it in %2$s.##zone"] = "I finished %1$s and turned it in %2$s.",
+    ["I finished %1$s %2$s, then turned it in.##zone"] = "I finished %1$s %2$s, then turned it in.",
     ["I finished %s and turned it in."] = "I finished %s and turned it in.",
     ["I brought down %s."] = "I brought down %s.",
     ["My party brought down %s."] = "My party brought down %s.",

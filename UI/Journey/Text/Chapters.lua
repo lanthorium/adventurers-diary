@@ -239,7 +239,7 @@ function Chapters.EarlierQuestStep(scope, record)
     end
 end
 
-function Chapters.PreviousQuestStage(scope, journey, record)
+function Chapters.PreviousQuestStage(scope, journey, record, observed)
     local history = scope.chronicleHistory
     if not history then return end
     local links = ChronicleLinks(history)
@@ -255,7 +255,7 @@ function Chapters.PreviousQuestStage(scope, journey, record)
     local prior
     for _, other in ipairs(ns.Journey.Range(journey, "questEpisodes", priorFact.t - 3, priorFact.t + 4)) do
         if other.questID == priorFact.questID and other.state == "turnedIn" and other.t < record.t
-            and other.title == record.title and ns.Quests.ObservedQuestStep(scope.me or ns.ownGUID, other) then
+            and other.title == record.title and observed(other) then
             if prior then return end
             prior = other
         end

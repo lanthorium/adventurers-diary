@@ -910,7 +910,7 @@ local function ApplyQuestStage(candidate, prior, accepted, objectives, objective
             if previous.objectiveCompletion ~= objectives or not claim or claim.form ~= "recorded-objective-state"
                 or claim.words ~= previous.text or previous.manuallyChosen or previous.authored or candidate.manuallyChosen
                 or #ns.JournalMemories.EncounterNotes(owner, previous.at, record.t + 1) > 0 then return end
-            local combined = place and Fmt(L["I finished %1$s and turned it in %2$s.##zone"], part, place)
+            local combined = place and Fmt(L["I finished %1$s %2$s, then turned it in.##zone"], part, place)
                 or Fmt(L["I finished %s and turned it in."], part)
             local claims, unit = Claims(combined)
             table.insert(claims, 1, QuestClaim(objectives, combined, "recorded-objective-state", objectivePlace, unit))
@@ -1707,7 +1707,9 @@ local function QuestEpisode(entry, journey, episode, add)
             if not passageCombat then DescribeCombat(candidate, entry, record) end
             if nativeHandIn and candidate.text == line and not (passage or finale or retry or record.handInItem
                 or previousStep or start or candidate.follow or candidate.people or statedCompanion or earlierItem) then
-                local prior = stagePrior or ns.StoryChapters.PreviousQuestStage(entry, journey, record)
+                local prior = stagePrior or ns.StoryChapters.PreviousQuestStage(entry, journey, record, function(other)
+                    return Quests.ObservedQuestStep(owner, other)
+                end)
                 if prior and prior.t >= (entry.from or record.t) then
                     ApplyQuestStage(candidate, prior, statedStart, objectives, objectivePlace, owner)
                 end
