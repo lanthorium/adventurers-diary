@@ -124,3 +124,118 @@ conditionAt, noteAt = copied:find("Snow", 1, true), copied:find(words, 1, true)
 Check(conditionAt and noteAt and conditionAt < noteAt, "collapsed Copy includes the annotated weather and exact note")
 Check(not copied:find("Other weather", 1, true), "collapsed Copy leaves out unannotated observations")
 StaticPopup_Show = showPopup
+
+T.Section("weather follows an observed taxi leg through the zone below")
+ns.UI.CloseJournal()
+mock.now = ns.DayStart(mock.now) + 86400 + 36000
+mock.mapNames[1432], mock.mapNames[1426], mock.mapNames[1427] = "Loch Modan", "Dun Morogh", "Searing Gorge"
+mock.mapID, mock.zone, mock.subZone = 1432, "Loch Modan", "Thelsamar"
+weather = { type = Enum.WeatherType.Clear, intensity = 0 }
+Tick(2)
+mock.onTaxi = true
+weather = { type = Enum.WeatherType.Snow, intensity = .3 }
+Tick(3)
+mock.mapID, mock.zone, mock.subZone = 1426, "Dun Morogh", "Dun Morogh"
+weather = { type = Enum.WeatherType.Snow, intensity = .92 }
+local flyoverAt = mock.now + 5
+local world = mock.world
+mock.world = nil
+Tick(3)
+mock.world = world
+local beforeLanding = #Observations()
+mock.onTaxi = false
+mock.mapID, mock.zone, mock.subZone = 1427, "Searing Gorge", "Thorium Point"
+weather = { type = Enum.WeatherType.Clear, intensity = 0 }
+local landedAt = mock.now + 5
+Tick(8)
+Eq(#Observations(), beforeLanding + 2, "the flight keeps both confirmed zones even with only map coordinates")
+local flyover = Observations()[#Observations()]
+Eq(flyover.t, flyoverAt, "the observation uses its actual time in the air")
+Eq(flyover.mapID, 1426, "the observation belongs to the zone below, not the destination")
+ns.UI.ShowJournal(nil, "journey")
+Check(Diary.OpenOutingAt(landedAt), "open the outing that recorded the flight")
+StaticPopup_Show = function(...)
+    local dialog = showPopup(...)
+    dialog.EditBox = { SetFocus = function() end, SetText = function(box, value) box.text = value end,
+        GetText = function(box) return box.text end, SetMultiLine = function() end, HighlightText = function() end }
+    return dialog
+end
+Diary.OutingCopyItem(page, page.recap.entries[page.open]).action()
+local flightCopy = mock.popups[#mock.popups].EditBox:GetText()
+Check(flightCopy:find("I flew to Searing Gorge. I saw heavy snow in Dun Morogh along the way.", 1, true),
+    "Copy tells the weather as part of the flight and names the actual zone: " .. flightCopy)
+ns.SaveDB()
+ns.InitDB()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(landedAt), "reopen the weather flight after a reload")
+Diary.OutingCopyItem(page, page.recap.entries[page.open]).action()
+Check(mock.popups[#mock.popups].EditBox:GetText():find("I saw heavy snow in Dun Morogh along the way.", 1, true),
+    "the saved observation still belongs to this flight")
+
+local pastFlightWeather = #Observations()
+mock.onTaxi = true
+weather = { type = Enum.WeatherType.Snow, intensity = .92 }
+Tick(1)
+local position = mock.position
+mock.position = nil
+Tick(3)
+mock.position, mock.onTaxi = position, false
+Tick(2)
+Eq(#Observations(), pastFlightWeather, "snow at one time cannot supply the weather over an unreadable flyover")
+
+mock.subZone = "Thorium Point"
+local beganHeavySnow = mock.now + 5
+Tick(4)
+weather = { type = Enum.WeatherType.Clear, intensity = 0 }
+Tick(1)
+local groundWeather = Journey.List(Journey.Mine(), "outingAtmosphere")
+local lastHeavySnow = groundWeather[#groundWeather]
+Check(lastHeavySnow and lastHeavySnow.kind == "heavy-snow" and lastHeavySnow.observedSince <= beganHeavySnow
+    and lastHeavySnow.t == mock.now - 5, "the outdoor route keeps the supported interval of heavy snow")
+ns.UI.CloseJournal()
+StaticPopup_Show = showPopup
+
+T.Section("heavy snow belongs with a quest action in the same time and place")
+local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+local Fixtures = dofile(root .. "/tests/fixtures/WriterReadings.lua")
+local function QuestInSnow(samePlace, offset)
+    local seeded
+    local fixture = Fixtures.Quest(root, mock, function(addon)
+        if seeded then return end
+        seeded = addon
+        local route = addon.Journey.Mine()
+        local objectives
+        for _, record in ipairs(route.questEpisodes) do
+            if record.state == "objectivesMet" then objectives = record; break end
+        end
+        assert(objectives and objectives.subZone, "the fixture has placed quest work")
+        local place = { mapID = objectives.mapID, subZone = samePlace and objectives.subZone or "Farbank" }
+        addon.Journey.Append(route, "outingAtmosphere", {
+            kind = "heavy-snow", observedSince = objectives.t + offset - 10, t = objectives.t + offset + 5,
+            subZone = place.subZone,
+        }, place)
+        addon.UI.RefreshJourneyPage(false)
+    end)
+    return fixture, seeded
+end
+local questInSnow, questAddon = QuestInSnow(true, 0)
+Check(questInSnow.main:find("I worked through heavy snow.", 1, true),
+    "Copy gives the recorded quest action its actual weather: " .. questInSnow.main)
+local questPage = questAddon.UI.JourneyPage()
+local chapter = questAddon.UI.YourDiary.OpenPieceOf(questPage.recap.entries[questPage.open])
+local questJourney, text = questAddon.Journey.Mine(), questAddon.UI.JourneyText
+local phases = questAddon.JourneyDays.Passages(chapter, questJourney, questPage.ctx)
+local plan = text.PlanOuting(chapter, questJourney, phases, nil, questPage.now, questPage.fights)
+local certified
+for _, phase in ipairs(phases) do
+    local reading = text.OutingStory(phase, questPage.now, questPage.fights, plan)
+    local bind = questAddon.UI.YourDiary.BookText.DetailEvidence(questAddon.ownGUID, phase)
+    for _, paragraph in ipairs(reading.lineEvidence) do
+        if paragraph.text:find("I worked through heavy snow.", 1, true) then
+            certified = bind(paragraph.text, paragraph.claims)
+        end
+    end
+end
+Check(certified and certified.claimsComplete, "the quest action, weather and following death keep their complete evidence")
+Check(not QuestInSnow(false, 0).main:find("heavy snow", 1, true), "a quest cannot borrow snow from another place")
+Check(not QuestInSnow(true, 40).main:find("heavy snow", 1, true), "later snow cannot be assigned to earlier quest work")

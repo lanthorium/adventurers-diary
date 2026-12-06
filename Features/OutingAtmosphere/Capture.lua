@@ -2,12 +2,12 @@
 -- only along that route, independently of the paper treatment and preview.
 local _, ns = ...
 local Journey, Atmosphere = ns.Journey, ns.OutingAtmosphere
-local REQUIRED = { rain = 15, dive = 10 }
+local REQUIRED = { rain = 15, dive = 10, ["heavy-snow"] = 15, sandstorm = 15 }
 -- Give the weather time to settle on the new map before keeping an observation.
-local HEAVY_RAIN, WEATHER_DWELL = .8, 15
+local HEAVY, WEATHER_DWELL, FLIGHT_DWELL = .8, 15, 10
 -- The API defaults to Clear. Only an active effect is evidence of weather here.
 local WEATHER_TYPES = { Rain = "rain", Snow = "snow", Sandstorm = "sandstorm", Miscellaneous = "other" }
-local current, weather
+local current, weather, flight
 
 local function Observed()
     if not (IsInInstance and ns.Plain((IsInInstance())) == false) then return end
@@ -22,7 +22,8 @@ local function Observed()
     if type(typeID) ~= "number" or type(intensity) ~= "number" or not (intensity > 0 and intensity <= 1) then return end
     for enum, kind in pairs(WEATHER_TYPES) do
         if typeID == ns.Plain(types[enum]) then
-            local context = kind == "rain" and intensity >= HEAVY_RAIN and "rain" or nil
+            local context = kind == "sandstorm" and kind
+                or intensity >= HEAVY and (kind == "rain" and "rain" or kind == "snow" and "heavy-snow") or nil
             return context, kind
         end
     end
@@ -80,14 +81,52 @@ ns.On("SD_ROAD_SAMPLE", function(_, journey, sample, replayed)
     if kind then current = { journey = journey, kind = kind, first = sample, last = sample } end
 end)
 
+ns.On("SD_TRANSPORT_SAMPLE", function(_, journey, mode, trip, sample)
+    if mode ~= "flight" or ns.dbReadOnly or Journey.Kept() ~= journey then return end
+    if not flight or flight.trip ~= trip then flight = { trip = trip, observations = {} } end
+    local context, kind
+    if sample then context, kind = Observed() end
+    local streak = flight.streak
+    if not kind then flight.streak = nil; return end
+    if not (streak and streak.kind == kind and streak.context == context and streak.first.mapID == sample.mapID
+        and sample.t > streak.last and sample.t - streak.last <= Journey.T.roadSampleGap
+        and ns.DayStart(sample.t) == ns.DayStart(streak.first.t)) then
+        flight.streak = { first = sample, last = sample.t, kind = kind, context = context }
+        return
+    end
+    streak.last = sample.t
+    if not streak.recorded and sample.t - streak.first.t >= FLIGHT_DWELL then
+        flight.observations[#flight.observations + 1] = streak
+        streak.recorded = true
+    end
+end)
+
+ns.On("SD_TRANSPORT_FINISHED", function(_, journey, mode, trip, _, segment)
+    if mode ~= "flight" or not flight or flight.trip ~= trip then return end
+    local observations = flight.observations
+    flight = nil
+    if ns.dbReadOnly or Journey.Kept() ~= journey or not (segment and segment.diaryRecordID) then return end
+    for _, observation in ipairs(observations) do
+        local first = observation.first
+        Journey.Append(journey, Atmosphere.weatherList, {
+            kind = observation.kind, condition = observation.context, t = first.t,
+            flightID = segment.diaryRecordID,
+        }, first)
+    end
+end)
+
 local function Close()
     weather = nil
     CloseContext()
 end
 
 ns.On("SD_ROAD_PAUSE", Close)
-ns.On("PLAYER_LEAVING_WORLD", Close)
-ns.On("PLAYER_LOGOUT", Close)
+local function LeaveWorld()
+    flight = nil
+    Close()
+end
+ns.On("PLAYER_LEAVING_WORLD", LeaveWorld)
+ns.On("PLAYER_LOGOUT", LeaveWorld)
 ns.On("SD_SETTING_CHANGED", function(_, key)
-    if key == "keepRoute" then current, weather = nil, nil end
+    if key == "keepRoute" then current, weather, flight = nil, nil, nil end
 end)

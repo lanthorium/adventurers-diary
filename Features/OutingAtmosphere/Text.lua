@@ -74,13 +74,125 @@ local function AddContext(scope, journey, phases, plan)
                 or plan.background and plan.background.skip[story])
                 and (not selected or Narrative.Earlier(story, selected)) then
                 for _, record in ipairs(records) do
-                    local anchor, clock = Anchor(story, record)
-                    if anchor then selected, condition, evidence, evidenceClock = story, record, anchor, clock; break end
+                    if LEVEL_CONDITIONS[record.kind] then
+                        local anchor, clock = Anchor(story, record)
+                        if anchor then selected, condition, evidence, evidenceClock = story, record, anchor, clock; break end
+                    end
                 end
             end
         end
     end
     if selected then Context(selected, condition, evidence, evidenceClock) end
+end
+
+local QUEST_WEATHER = {
+    ["heavy-snow"] = L["I worked through heavy snow."],
+    rain = L["I worked through a downpour."],
+    sandstorm = L["I worked through a sandstorm."],
+}
+local FLIGHT_WEATHER = {
+    ["heavy-snow"] = L["heavy snow##weather seen"],
+    rain = L["a downpour##weather seen"],
+    sandstorm = L["a sandstorm##weather seen"],
+    snow = L["snow falling##weather seen"],
+}
+local QUEST_STATES = { ["quest.progressed"] = "progress", ["quest.objectives-met"] = "objectivesMet" }
+
+local function AddSentence(paragraph, index, after, claim)
+    local anchor = paragraph.claims[index]
+    local nextClaim = paragraph.claims[index + 1]
+    while anchor.unit and nextClaim and nextClaim.unit == anchor.unit and nextClaim.words == anchor.words do
+        index = index + 1
+        nextClaim = paragraph.claims[index + 1]
+    end
+    paragraph.text = paragraph.text:sub(1, after) .. " " .. claim.words .. paragraph.text:sub(after + 1)
+    local claims = {}
+    for i, existing in ipairs(paragraph.claims) do claims[i] = existing end
+    table.insert(claims, index + 1, claim)
+    paragraph.claims = claims
+end
+
+local function SentenceEnd(text, words)
+    if type(words) ~= "string" or words == "" then return end
+    local _, ending = text:find(words, 1, true)
+    if ending and not text:find(words, ending + 1, true) then return ending end
+end
+
+local function QuestWeather(paragraph, intervals, used)
+    for i, action in ipairs(paragraph.claims or {}) do
+        local state, arguments = QUEST_STATES[action.predicate], action.arguments or {}
+        if state then
+            local after = SentenceEnd(paragraph.text, action.words)
+            if after then
+                for _, source in ipairs(action.sources or {}) do
+                    local quest = source.record
+                    if quest and quest.t == action.at and quest.state == state and quest.questID and quest.mapID and quest.subZone
+                        and (not arguments.quest or arguments.quest == quest.questID)
+                        and (not arguments.cycle or arguments.cycle == quest.cycle)
+                        and not (quest.custom or quest.customOf or quest.inserted) then
+                        for _, record in ipairs(intervals) do
+                            local words = not used[record] and QUEST_WEATHER[record.kind]
+                            if words and record.mapID == quest.mapID and record.subZone == quest.subZone
+                                and record.observedSince <= quest.t and quest.t <= record.t then
+                                AddSentence(paragraph, i, after, Narrative.Claim("outing.quest-weather", record.kind, quest.t, words, {
+                                    { record = record, fields = { "kind", "observedSince", "t", "mapID", "subZone" } },
+                                    { record = quest, fields = { "questID", "state", "t", "mapID", "subZone" } },
+                                }))
+                                used[record] = true
+                                return
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function FlightWeather(paragraph, journey)
+    local beat = paragraph.opening or paragraph.beat
+    local trip = beat.transport
+    local segment = trip and trip.record
+    if not (segment and segment.kind == "flight" and segment.diaryRecordID) then return end
+    local index, after
+    for i, claim in ipairs(paragraph.claims or {}) do
+        if claim.predicate == "route.travelled" and claim.sources[1].record == segment then
+            index, after = i, SentenceEnd(paragraph.text, claim.words)
+            break
+        end
+    end
+    if not after then return end
+    local best, place, condition
+    for _, record in ipairs(ns.Journey.Range(journey, Atmosphere.weatherList, segment.from, segment.to)) do
+        local candidate = record.condition or (record.kind == "snow" and "snow")
+        local zone = FLIGHT_WEATHER[candidate] and record.flightID == segment.diaryRecordID and Text.MapName(record.mapID)
+        if zone then
+            if not best or candidate ~= "snow" then best, place, condition = record, zone, candidate end
+            if candidate ~= "snow" then break end
+        end
+    end
+    if not best then return end
+    local template = L["I saw %1$s %2$s along the way.##zone"]
+    local where = ns.ZoneIn(best.mapID, Text.Written(place), "in", template == "I saw %1$s %2$s along the way.")
+    local words = Fmt(template, FLIGHT_WEATHER[condition], where)
+    AddSentence(paragraph, index, after, Narrative.Claim("outing.flight-weather", condition, best.t, words, {
+        { record = best, fields = { "kind", "condition", "t", "mapID", "flightID" } },
+        { record = segment, fields = { "kind", "from", "to" } },
+    }))
+end
+
+local function RefinePassage(scope, journey, paragraphs)
+    local intervals = ns.Journey.Range(journey, Atmosphere.list, scope.from, math.huge)
+    local used = {}
+    for _, paragraph in ipairs(paragraphs) do
+        for _, claim in ipairs(paragraph.claims or {}) do
+            if claim.predicate == "outing.atmosphere" then used[claim.sources[1].record] = true end
+        end
+    end
+    for _, paragraph in ipairs(paragraphs) do
+        QuestWeather(paragraph, intervals, used)
+        FlightWeather(paragraph, journey)
+    end
 end
 
 local WEATHER_NAMES = { rain = L["Rain"], snow = L["Snow"], sandstorm = L["Sandstorm"], other = L["Other weather"] }
@@ -102,5 +214,5 @@ local function DetailMoments(scope, owner, add)
 end
 
 Text.RegisterLines("outing-atmosphere", {
-    at = 90, lines = function() end, refinePlan = AddContext, detailMoments = DetailMoments,
+    at = 90, lines = function() end, refinePlan = AddContext, refinePassage = RefinePassage, detailMoments = DetailMoments,
 })

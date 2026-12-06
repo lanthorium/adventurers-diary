@@ -528,6 +528,8 @@ end
 --            sharedOutcome lets alternate accounts of one outcome hide together.
 --   refinePlan optional: (scope, journey, phases, plan, hidden) arranges
 --            related episodes after selection and before passages are written.
+--   refinePassage optional: (phase, journey, paragraphs) adds context to
+--            the composed dated paragraphs and their source claims.
 --   lines may return source records second and claim descriptions for the exact wording third.
 --   origin   optional: the source of the paragraph if it describes one
 --            particular event. Allows the fallback to use the same story ID.
@@ -2142,6 +2144,11 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local readingOwner = (e.kind == "day" or e.kind == "level" or e.kind == "week") and e.me
     local paragraphs, routineDetails, routineClaims, routineMetadata = Narrative.Compose(beats, readingOwner, sceneContext,
         e.kind == "day" and journey or nil, roadOpening)
+    if journey and e.kind == "day" then
+        for _, writer in ipairs(Text.Paragraphs()) do
+            if writer.refinePassage then writer.refinePassage(e, journey, paragraphs) end
+        end
+    end
     local previousAt, previousPlace = -math.huge, priorPlace or priorArrival
     for _, paragraph in ipairs(paragraphs) do
         local roadLine, roadClaim, road

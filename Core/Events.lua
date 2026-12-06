@@ -61,9 +61,9 @@
 --   SD_ROAD_PAUSE (reason)     the route sampler could not provide a
 --                              continuous reading, or was turned off.
 --   SD_TRANSPORT_SAMPLE (j, mode, trip, sample) an in-progress flight or
---                              moving ferry; only the ferry supplies position.
---   SD_TRANSPORT_FINISHED (j, mode, trip, arrival) that trip ended; arrival
---                              is nil when a flight's landing could not be read.
+--                              moving ferry, with a readable position if available.
+--   SD_TRANSPORT_FINISHED (j, mode, trip, arrival, segment) that trip ended.
+--                              Flights supply their recorded segment when both ends are known.
 --   SD_ROUTE_RESUMED ()       the route recorder was enabled and had a
 --                              chance to start the character's route.
 --   SD_PAPER_CHANGED ()        the paper or its grain changed (/sd art, the

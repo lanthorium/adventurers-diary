@@ -882,7 +882,7 @@ function Journey.Land(j, s, now)
         seg.mapID2, seg.x2, seg.y2 = s.mapID, s.x, s.y
         recorded = Push(j, seg)
     end
-    ns.Fire("SD_TRANSPORT_FINISHED", j, "flight", taxi, s)
+    ns.Fire("SD_TRANSPORT_FINISHED", j, "flight", taxi, s, recorded)
     return recorded
 end
 
