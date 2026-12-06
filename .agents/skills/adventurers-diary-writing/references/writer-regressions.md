@@ -122,15 +122,14 @@ treating it as a current defect.
 
 ## Verify instruction discovery
 
-When checking a change to the instructions or how they load, start a fresh
-workspace agent in the folder where the user normally starts, such as AddOns.
-Give it a fictional diary task without instruction paths. Confirm its starting
-directory, the files it opened, and which rules it applied to the evidence.
-Use new cases or contrasts to check application. A locally rendered CLI
-startup prompt can show which launcher instructions loaded. Actual file reads
-and the agent's decisions show whether it followed the route into the project.
-If the CLI cannot render the prompt, check the executable and configuration
-before changing project guidance. Keep this check on fictional material.
+When checking a change to instruction discovery, use a fresh desktop chat
+or a fresh subagent in the desktop workspace where the user normally starts,
+such as AddOns. Give it a fictional diary task without instruction paths.
+Confirm its starting directory, the workspace files it opened, and which
+rules it applied to the evidence. Use new cases or contrasts to check
+application. The expected route is from the AddOns instructions to the
+development checkout's `AGENTS.md`, then to the applicable skills and this
+guide. Check the actual reads and decisions in the desktop chat.
 
 ## Start with existing proof
 

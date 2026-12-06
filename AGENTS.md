@@ -7,10 +7,11 @@ paper-styled journal. Open with `/sd`.
 
 ## Read before working
 
-Use the instructions in the Adventurer’s Diary development checkout. If your
-chat starts in an AddOns folder, a parent workspace, or an older checkout,
-open this file from the primary repository before working or delegating.
-Reopen the current instructions when resuming older diary-writing work.
+In a desktop chat started in AddOns, follow the AddOns instructions to this
+file in the primary development checkout. Open it with the chat’s workspace
+file tools before working or delegating. Do the same from a parent workspace
+or an older checkout, and reopen these instructions when resuming older
+diary-writing work.
 
 Every improvement must work through Adventurer’s Diary in-game and ship
 entirely in the addon. Standalone tools, companion apps, scripts, services,
