@@ -774,9 +774,10 @@ local function GroupLevelFights(rows, page, scope, savedNotes)
 end
 
 local function EstimatedLabel(low, high, bounds)
-    if bounds and bounds.lowerOnly then return Fmt(L["Estimated level %d or above"], low) end
-    if bounds and bounds.upperOnly then return Fmt(L["Estimated level %d or below"], high) end
-    return low == high and Fmt(L["Estimated level %d"], low) or Fmt(L["Estimated level %1$d–%2$d"], low, high)
+    if bounds and bounds.lowerOnly then return Fmt(L["Level ≥%d"], low) end
+    if bounds and bounds.upperOnly then return Fmt(L["Level ≤%d"], high) end
+    if low == high then return Fmt(bounds and L["Level %d"] or L["Level ~%d"], low) end
+    return Fmt(L["Level %1$d–%2$d"], low, high)
 end
 
 local function LevelEvidenceLabel(bounds)

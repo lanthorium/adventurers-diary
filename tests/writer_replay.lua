@@ -111,13 +111,13 @@ Check(Contains(ordinaryHandIn, "The Jasperlode Mine") and Contains(ordinaryHandI
 T.Section("The full Westfall chain copies both outings and navigates to the matching hand-ins")
 local westfall = Fixtures.WestfallChain(root, T.mock)
 local wells, moonbrook = unpack(westfall.outings)
-Eq(wells.estimate, "Estimated level 11–13", "the first outing keeps its estimated level range")
-Eq(moonbrook.estimate, "Estimated level 14–18", "the later outing keeps its estimated level range")
+Eq(wells.estimate, "Level 11–13", "the first outing keeps its estimated level range")
+Eq(moonbrook.estimate, "Level 14–18", "the later outing keeps its estimated level range")
 Check(Contains(wells.main, "I brought Alba Fairmoon water samples") and Contains(wells.main, "The well samples had turned up toxic metals"),
     "the first outing tells both authored passages")
 Check(Contains(moonbrook.main, "The search for what had poisoned Westfall’s wells took me on to Moonbrook"),
     "the second outing continues the authored account")
-Check(Contains(moonbrook.main, "I reported back on signs of mining there.\n\nI turned in “Destruction in Deadmines”."),
+Check(Contains(moonbrook.main, "I reported back on signs of mining there.\n\nIn Westfall, I turned in “Destruction in Deadmines”."),
     "the verified last hand-in closes the second outing after the Moonbrook report: " .. moonbrook.main)
 Check(not Contains(wells.main, "Murloc Gills") and Contains(wells.expanded, "Murloc Gills at 14:01"),
     "an intervening hand-in stays in Details")

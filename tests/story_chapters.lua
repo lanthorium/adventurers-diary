@@ -79,7 +79,8 @@ Check(sameEntry and ns.JournalMemories.OutingAttachments(owner, sameEntry, sameI
     "the earlier source reference brings its existing memory to the refreshed chapter")
 Check(Diary.OpenOutingAt(later), "the later chapter is reachable by its date")
 local conversation = Read("The Lantern Returned")
-Check(conversation and not conversation.text:find("A Missing Lantern", 1, true), "a title-only lookback stays outside the main diary")
+Check(conversation and conversation.text == "After “A Missing Lantern”, I turned in “The Lantern Returned”.",
+    "the sole hand-in follows its uniquely dated prerequisite")
 Check(Read("Read the earlier chapter"), "the original dated event remains reachable")
 Read("Notes and details").action()
 Check(Read("A Missing Lantern at"), "expanded Details keeps the dated earlier hand-in")
@@ -308,7 +309,7 @@ ns.db.chronicleArchive = { [owner] = {
 ns.Touch()
 ns.UI.RefreshJourneyPage(false)
 Check(Diary.OpenOutingAt(early), "older Chronicle evidence opens in the normal Date reader")
-Check(Read("Estimated level 1–5"), "Date reading labels the full range of overlapping estimates")
+Check(Read("Level 1–5"), "Date reading labels the full range of overlapping estimates")
 local estimatedPage = ns.UI.JourneyPage()
 local beforeToggle = estimatedPage.recap.entries[estimatedPage.open]
 local beforeRef = ns.JourneyDays.OutingRef(beforeToggle.outings[estimatedPage.piece])
@@ -332,7 +333,7 @@ Check(Read("The Threshold"), "the transition hand-in belongs to the stage that s
 Eq(ns.JourneyDays.OutingRef(estimatedEntry.outings[estimatedPage.piece]), beforeRef,
     "the early chapter is the same reading in both orders")
 local estimatedRubric = estimatedPage.items[estimatedPage.rubrics[estimatedPage.open]]
-Check(estimatedRubric.title:lower():find("estimated level", 1, true) and estimatedRubric.aside,
+Check(estimatedRubric.title:lower():find("level ", 1, true) and estimatedRubric.aside,
     "the Level rubric labels the estimate and distinguishes its date")
 Check(Read("An Earlier Lantern") or Read("The Hills"), "Level view renders the archived chapter's reading")
 Check(Diary.OpenOutingAt(early) and not estimatedPage.daily, "opening an archived reading from Level stays in Level order")
@@ -357,7 +358,7 @@ ns.SetSetting("useChronicle", false)
 Check(not estimatedPage.daily and not estimatedPage.recap.estimatedDates, "disabling Chronicle removes estimates from Level")
 ns.SetSetting("useChronicle", true)
 Check(estimatedPage.recap.estimatedDates ~= nil, "turning Chronicle on restores Level estimates")
-Check(Diary.OpenOutingAt(later) and not Read("Estimated level"), "recorded routes do not show reconstructed levels")
+Check(Diary.OpenOutingAt(later) and not Read("Level ≤"), "recorded routes do not show reconstructed levels")
 Check(Diary.OpenOutingAt(early), "the pre-route reading remains available")
 local archiveHistory = ns.ChronicleBridge.History(owner)
 local earliestByTitle, counts = {}, {}
@@ -407,7 +408,7 @@ local previous = estimatedPage.recap.entries[estimatedPage.open - 1]
 Check(previous.day == individual.day and previous.estimateLow == 4 and previous.estimateHigh == 4,
     "the preceding calculated level has its own stage on the same later date")
 local label = estimatedPage.items[estimatedPage.rubrics[estimatedPage.open]].title
-Check(label:lower():find("estimated level 5", 1, true), "the single-level rubric still says estimated")
+Check(label:lower():find("level ~5", 1, true), "the single-level rubric still says estimated")
 
 T.Section("a full Level ledger leaves space for the chapter turns")
 for level = 13, 36 do
@@ -498,7 +499,7 @@ Eq(follow.text, "The search for what had poisoned Westfall’s wells took me on 
     "the next entry advances the verified thread without retelling the mines")
 Eq(follow.evidence[1], mines, "the callback binds the dated mine hand-in rather than the nearest title")
 Eq(follow.relatedAt, mines.t, "the earlier hand-in stays reachable")
-local fallback = "I turned in “Moonbrook Espionage”."
+local fallback = "In Westfall, I turned in “Moonbrook Espionage”."
 Eq(ReadWestfall(moonbrook, { wells, parallel, moonbrook }).text, fallback,
     "matching titles cannot establish an absent link")
 Eq(ReadWestfall(moonbrook, { wells, moonbrook, WestfallFact(92745, moonbrook.t + 1, mines.title) }).text, fallback,
@@ -507,9 +508,9 @@ Eq(ReadWestfall(moonbrook, { wells, WestfallFact(92745, moonbrook.t, mines.title
     "an equal timestamp cannot establish which step came first")
 Eq(ReadWestfall(moonbrook, { wells, mines, WestfallFact(92745, mines.t + 1, mines.title), moonbrook }).text, fallback,
     "ambiguous prior records cannot select a continuation")
-Eq(ReadWestfall(moonbrook, { wells, mines, moonbrook }, witness).text, fallback,
+Eq(ReadWestfall(moonbrook, { wells, mines, moonbrook }, witness).text, "I turned in “Moonbrook Espionage”.",
     "the pilot cannot attribute another owner’s imported records")
-Eq(ReadWestfall(moonbrook, { wells, mines, moonbrook }, owner, true).text, fallback,
+Eq(ReadWestfall(moonbrook, { wells, mines, moonbrook }, owner, true).text, "I turned in “Moonbrook Espionage”.",
     "the imported passage stays in live readings while its proof cannot be sealed")
 
 local questContext = ns.ChronicleBridge.Quest

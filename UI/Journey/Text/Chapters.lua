@@ -2,9 +2,39 @@ local _, ns = ...
 local Text, Chapters = ns.UI.JourneyText, ns.StoryChapters
 local L, Fmt = ns.L, ns.Fmt
 
-local function QuestLine(fact)
+local function QuestLine(fact, recovered, before, returned)
     if fact.state ~= "turnedIn" or not fact.title then return end
-    return Fmt(L["I turned in “%s”."], Text.Written(fact.title))
+    local title = Text.Written(fact.title)
+    local place = recovered and fact.zone and ns.ZoneIn(nil, fact.zone)
+    if before then
+        local previous = Text.Written(before.title)
+        return place and Fmt(L["After “%1$s”, I turned in “%2$s” %3$s.##zone"], previous, title, place)
+            or Fmt(L["After “%1$s”, I turned in “%2$s”."], previous, title)
+    end
+    if place and returned then return Fmt(L["Back %1$s, I turned in “%2$s”.##zone"], place, title) end
+    return place and Text.Capital(Fmt(L["%1$s, I turned in “%2$s”.##zone"], place, title))
+        or Fmt(L["I turned in “%s”."], title)
+end
+
+local function ArchiveReturn(scope, journey)
+    if scope.kind ~= "day" or scope.me ~= ns.ownGUID or scope.forEdition or not scope.chronicleHistory
+        or not scope.chronicle or #scope.chronicle == 0
+        or (journey and journey.startedAt and scope.from >= journey.startedAt) then return end
+    local places, last, conflict = {}, nil, false
+    for _, fact in ipairs(scope.chronicleHistory.dated) do
+        if fact.t >= scope.from then break end
+        if fact.zone and (fact.kind == "place" or fact.state == "turnedIn") then
+            places[fact.zone] = fact
+            if not last or fact.t > last.t then last, conflict = fact, false
+            elseif fact.zone ~= last.zone then conflict = true end
+        end
+    end
+    if not last or conflict then return end
+    local day = ns.DayStart(scope.from)
+    return function(fact)
+        local earlier = places[fact.zone]
+        if earlier and earlier.t < last.t and ns.DayStart(fact.t) == day then return { earlier, last } end
+    end
 end
 
 local function ChronicleLine(fact)
@@ -102,10 +132,15 @@ local function Repeat(fact, scope, journey)
     return match
 end
 
-local function AddChronicle(scope, journey, add, retold, anchors)
+local function AddChronicle(scope, journey, add, retold, anchors, cameBack)
     local places = {}
     for _, fact in ipairs(scope.chronicle or {}) do
-        local line = not retold[fact] and not Repeat(fact, scope, journey) and ChronicleLine(fact)
+        local recovered = scope.kind == "day"
+            and (not (journey and journey.startedAt) or fact.t < journey.startedAt)
+        local archivedQuest = recovered and scope.me == ns.ownGUID and not scope.forEdition and fact.kind == "quest"
+        local returned = cameBack and archivedQuest and cameBack(fact)
+        local line = not retold[fact] and not Repeat(fact, scope, journey)
+            and (archivedQuest and QuestLine(fact, true, nil, returned) or ChronicleLine(fact))
         if line then
             if fact.kind == "place" then places[#places + 1] = fact end
             local reading = fact.kind == "book" or fact.kind == "tale"
@@ -114,8 +149,6 @@ local function AddChronicle(scope, journey, add, retold, anchors)
             local context = fact.questID and ns.ChronicleBridge.Quest(ns.ownGUID, fact.questID)
             if context and context.objective then details[#details + 1] = Text.Written(context.objective) end
             local quest = fact.kind == "quest"
-            local recovered = scope.kind == "day"
-                and (not (journey and journey.startedAt) or fact.t < journey.startedAt)
             local archivePlace = recovered and fact.kind == "place"
             -- A recovered date can have nothing but a source opening or playback.
             -- During a recorded outing, these observations remain supporting material.
@@ -128,7 +161,7 @@ local function AddChronicle(scope, journey, add, retold, anchors)
                 detailText = reading and Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(fact.t), line)
                     or receipt and source or nil,
                 archivePlace = archivePlace,
-                title = Text.Written(fact.title or fact.subZone or fact.zone), records = { fact }, sources = details,
+                title = Text.Written(fact.title or fact.subZone or fact.zone), records = { fact }, evidence = returned or nil, sources = details,
                 sourceRecords = receipt and { fact } or nil,
                 arrival = fact.kind == "place" and fact.subZone and fact.zone and fact or nil }))
         end
@@ -345,6 +378,13 @@ local function UniqueHandIn(handIns, questID)
     return completions and #completions == 1 and completions[1] or nil
 end
 
+local function RecordedPrerequisite(fact, handIns, from)
+    if UniqueHandIn(handIns, fact.questID) ~= fact then return end
+    local before = UniqueHandIn(handIns, ns.QuestieBridge.QuestPrerequisite(fact.questID))
+    if before and before.title and before.title ~= fact.title and before.state == "turnedIn"
+        and before.t < from and before.t < fact.t then return before end
+end
+
 local function SameTitlePredecessor(fact, links, handIns)
     if UniqueHandIn(handIns, fact.questID) ~= fact then return end
     local prerequisite = ns.QuestieBridge.QuestPrerequisite(fact.questID)
@@ -398,11 +438,12 @@ local function ArchivedProgression(scope, plain, links, handIns, hasSpecificStor
     return strongest ~= nil
 end
 
-local function ChronicleChains(scope, journey, add, retold)
+local function ChronicleChains(scope, journey, add, retold, cameBack)
     local history = scope.chronicleHistory
     if not history then return end
     local links, handIns = ChronicleLinks(history)
-    local cutoff = scope.kind == "day" and not scope.forEdition and (journey and journey.startedAt or math.huge)
+    local cutoff = scope.kind == "day" and scope.me == ns.ownGUID and not scope.forEdition
+        and (journey and journey.startedAt or math.huge)
     local plain, callbacks, hasSpecificStory = {}, {}, false
     for _, fact in ipairs(scope.chronicle or {}) do
         if fact.kind == "quest" and not Repeat(fact, scope, journey) then
@@ -419,6 +460,8 @@ local function ChronicleChains(scope, journey, add, retold)
                     or ns.JournalMemories.GetEncounterNote(scope.me, "chain:" .. fact.id)) then
                 plain[fact] = true
             end
+            local verified = recovered and plain[fact] and RecordedPrerequisite(fact, handIns, scope.from)
+            before = verified or before
             local earlierChapter = before and before.title and fact.title
             local laterChapter = after and after.t >= scope.to
             if words then
@@ -441,7 +484,7 @@ local function ChronicleChains(scope, journey, add, retold)
                 add("chronicle-chain", Text.Story({ id = chain and ("chain:" .. fact.id) or fact.id,
                     at = fact.t, priority = 56, automatic = true,
                     questDevelopment = "turnedIn",
-                    text = words, title = Text.Written(earlierChapter and arc.chapterTitle or fact.title),
+                    text = words, title = Text.Written(earlierChapter and arc and arc.chapterTitle or fact.title),
                     records = records,
                     evidence = outcome and outcome.evidence or prior and { Repeat(prior, scope, journey) or prior } or nil,
                     sources = sources, sourceRecords = sourceRecords,
@@ -452,18 +495,21 @@ local function ChronicleChains(scope, journey, add, retold)
                 local details = { Source(before, fact.t), Source(fact) }
                 for _, other in ipairs(history.undated) do
                     local linked = other.kind == "quest" and QuestContext(history, other.questID)
-                    if linked and linked.chapterID == arc.chapterID then
+                        if linked and arc and linked.chapterID == arc.chapterID then
                         details[#details + 1] = Fmt(L["I finished “%s”, but I have no date for it."], Text.Written(other.title))
                         break
                     end
                 end
-                local line = QuestLine(fact)
+                local returned = not verified and recovered and cameBack and cameBack(fact)
+                local line = QuestLine(fact, recovered, verified, returned)
+                local evidence = { Repeat(before, scope, journey) or before }
+                if returned then evidence[#evidence + 1], evidence[#evidence + 2] = returned[1], returned[2] end
                 if not recovered then line = line .. " " .. Chapters.EarlierHandIn(before, fact) end
-                local beat = Text.Story({ id = "chain:" .. fact.id, at = fact.t, priority = recovered and 48 or 55,
+                local beat = Text.Story({ id = "chain:" .. fact.id, at = fact.t, priority = verified and 51 or recovered and 48 or 55,
                     questDevelopment = "turnedIn",
                     text = line,
-                    title = Text.Written(arc.chapterTitle or fact.title), records = { fact },
-                    evidence = { Repeat(before, scope, journey) or before }, sources = details, sourceRecords = { before, fact },
+                    title = Text.Written(arc and arc.chapterTitle or fact.title), records = { fact },
+                    evidence = evidence, sources = details, sourceRecords = { before, fact },
                     chapterFrom = before.t, chapterTo = fact.t,
                     relatedAt = before.t, relatedLabel = L["Read the earlier chapter"] })
                 if recovered then
@@ -476,9 +522,11 @@ local function ChronicleChains(scope, journey, add, retold)
                     add("chronicle-chain", beat)
                 end
             elseif laterChapter then
+                local returned = recovered and cameBack and cameBack(fact)
                 add("chronicle-chain", Text.Story({ id = "chain:" .. fact.id, at = fact.t, priority = 45,
                     questDevelopment = "turnedIn",
-                    text = QuestLine(fact), title = Text.Written(fact.title), records = { fact },
+                    text = QuestLine(fact, recovered, nil, returned), title = Text.Written(fact.title), records = { fact },
+                    evidence = returned or nil,
                     sources = { Source(fact) }, sourceRecords = { fact },
                     relatedAt = after.t, relatedLabel = L["Read the later hand-in"] }))
             end
@@ -978,9 +1026,10 @@ end
 
 function Chapters.AddCandidates(scope, journey, add, phases)
     local retold = {}
-    local links = ChronicleChains(scope, journey, add, retold)
+    local cameBack = ArchiveReturn(scope, journey)
+    local links = ChronicleChains(scope, journey, add, retold, cameBack)
     local anchors = links and ChronicleAnchors(scope, scope.chronicleHistory, links)
-    AddChronicle(scope, journey, add, retold, anchors)
+    AddChronicle(scope, journey, add, retold, anchors, cameBack)
     AddArchivedArrivals(scope, journey, add)
     if scope.kind == "day" then
         Meeting(scope, journey, add)

@@ -97,10 +97,10 @@ if canPrint then
     end
     return
 end
-local main = reading(noon, "Estimated level 4–8", "The Miller’s Letter")
+local main = reading(noon, "Level 4–8", "The Miller’s Letter")
 T.Check(contains(main, "Willow Mill"), "the recorded place orients the opening without an authored note")
-reading(nextDay, "Estimated level 4–8", "The Broken Sluice")
-reading(lastDay, "Estimated level 9–12", "Salt for the Watch")
+reading(nextDay, "Level 4–8", "The Broken Sluice")
+reading(lastDay, "Level 9–12", "Salt for the Watch")
 T.Check(not contains(read(lastDay, true), "An Undated Delivery"),
     "a quest without a date supplies neither dated prose nor a level requirement")
 
@@ -109,7 +109,7 @@ local authored = "Leave the letter dry. | Exactly as written."
 T.Check(ns.JournalMemories.SetOutingNote(owner, dated.day, dated.outings[k].from, authored, dated.outings[k].ref),
     "a player can keep a note on the archived outing")
 refresh()
-local _, details = reading(noon, "Estimated level 4–8", "The Miller’s Letter")
+local _, details = reading(noon, "Level 4–8", "The Miller’s Letter")
 T.Check(contains(details, authored), "Copy keeps the player’s note verbatim")
 
 T.Section("a separate archive sequence and conflicting records")
@@ -119,12 +119,12 @@ archive.areaSeen = { ["area:North Bank:River Ferry"] = nextDay + 40 }
 archive.levelObservations = { { t = nextDay - 60, level = 5 }, { t = lastDay + 60, level = 10 } }
 required[19005], required[19006] = 5, 8
 refresh()
-reading(nextDay, "Estimated level 5–10", "An Oilskin Parcel")
-reading(lastDay, "Estimated level 8–10", "News for the Ferry")
+reading(nextDay, "Level 5–10", "An Oilskin Parcel")
+reading(lastDay, "Level 8–10", "News for the Ferry")
 required[19006] = 14
 refresh()
 local conflicting = read(lastDay, true)
-T.Check(contains(conflicting, "News for the Ferry") and not contains(conflicting, "Estimated level"),
+T.Check(contains(conflicting, "News for the Ferry") and not contains(conflicting, "Level "),
     "conflicting records withhold the estimate and preserve the dated deed")
 if os.getenv("AD_ARCHIVE_PROOF") then print("CONFLICTING ARCHIVE\n" .. conflicting .. "\n") end
 
@@ -136,7 +136,7 @@ archive.levelObservations = nil
 refresh()
 local thin = read(nextDay + 40, true)
 T.Check(contains(thin, "River Ferry") and not contains(thin, "An Undated Delivery")
-    and not contains(thin, "Estimated level"), "thin archive keeps the place without a guessed level or date")
+    and not contains(thin, "Level "), "thin archive keeps the place without a guessed level or date")
 if os.getenv("AD_ARCHIVE_PROOF") then print("THIN ARCHIVE\n" .. thin .. "\n") end
 
 T.Section("one-sided bounds use only dated evidence")
@@ -145,13 +145,13 @@ archive.journal[1] = { id = 19005, t = lastDay, title = "An Oilskin Parcel" }
 archive.levelObservations = { { t = nextDay + 60, level = 5 }, { t = mock.now + 1, level = 11 } }
 required[19005] = 8
 refresh()
-reading(nextDay + 40, "Estimated level 5 or below", "River Ferry")
-reading(lastDay, "Estimated level 8 or above", "An Oilskin Parcel")
+reading(nextDay + 40, "Level ≤5", "River Ferry")
+reading(lastDay, "Level ≥8", "An Oilskin Parcel")
 T.Check(not contains(read(lastDay, false), "I reached level"), "a bound never becomes a dated level-up")
 required[19005] = cap
 refresh()
 local capped = read(lastDay, false)
-T.Check(contains(capped, "Estimated level " .. cap) and not contains(capped, "or above"),
+T.Check(contains(capped, "Level " .. cap) and not contains(capped, "Level ≥"),
     "a requirement at the cap cannot imply levels above it")
 ns.db.meta.chronicleAfter = nextDay + 80
 refresh()
@@ -165,9 +165,9 @@ route.sittings = ns.Sittings.Lines({ { from = lastDay + 1800, to = lastDay + 300
 ns.Journey.Level(route, 13, lastDay + 2400, { mapID = 1429, subZone = "Goldshire" })
 required[19005] = 8
 refresh()
-reading(lastDay, "Estimated level 8–12", "An Oilskin Parcel")
+reading(lastDay, "Level 8–12", "An Oilskin Parcel")
 local observed = read(lastDay + 2400, false)
-T.Check(contains(observed, "I reached level 13") and not contains(observed, "Estimated level"),
+T.Check(contains(observed, "I reached level 13") and not contains(observed, "Level "),
     "the native outing on the same date retains its observed level")
 
 T.Section("an older route started with an unreadable level")
@@ -175,11 +175,11 @@ route.startLevel, route.levels = 1, {}
 archive.journal[1] = { id = 19005, t = lastDay, title = "An Oilskin Parcel" }
 required[19005] = nil
 refresh()
-T.Check(not contains(read(lastDay, false), "Estimated level 1"),
+T.Check(not contains(read(lastDay, false), "Level 1"),
     "the old default does not establish a level-one ceiling")
 ns.Journey.Level(route, 9, lastDay + 2400, { mapID = 1429, subZone = "Goldshire" })
 refresh()
-reading(lastDay, "Estimated level 9 or below", "An Oilskin Parcel")
+reading(lastDay, "Level ≤9", "An Oilskin Parcel")
 
 T.Section("archived outings remember a corroborated change of place")
 ns.db.meta.chronicleAfter = nil
@@ -197,7 +197,7 @@ archive.areaSeen = {
 }
 required[19005], required[19006] = 8, 8
 refresh()
-local moved, movedDetails = reading(lastDay, "Estimated level 12 or below", "Low Gate")
+local moved, movedDetails = reading(lastDay, "Level ≤12", "Low Gate")
 T.Check(contains(moved, "I went from Low Gate to River Ferry.") and not contains(moved, "I reached Low Gate.")
     and not contains(moved, "I went to Border Water."),
     "a corroborated change of place carries the outing without a repeated opening or border alias")
@@ -209,7 +209,7 @@ T.Eq(handInReceipts, 1, "expanded Copy keeps one receipt for the hand-in that co
 archive.journal = {}
 archive.areaSeen["area:North Bank:Lower Reach"] = lastDay + 240
 refresh()
-local visited, visitedDetails = reading(lastDay, "Estimated level 12 or below", "Low Gate")
+local visited, visitedDetails = reading(lastDay, "Level ≤12", "Low Gate")
 T.Check(contains(visited, "I went from Low Gate to River Ferry."),
     "a second named visit can corroborate an arrival on a quiet route")
 local _, placeReceipts = visitedDetails:gsub("Lower Reach at ", "")
@@ -217,7 +217,7 @@ T.Eq(placeReceipts, 1, "expanded Copy keeps one receipt for the place that confi
 
 archive.areaSeen["area:West Heath:Upper Crossing"] = lastDay + 240
 refresh()
-local ambiguous, ambiguousDetails = reading(lastDay, "Estimated level 12 or below", "Low Gate")
+local ambiguous, ambiguousDetails = reading(lastDay, "Level ≤12", "Low Gate")
 T.Check(not contains(ambiguous, "to River Ferry.") and contains(ambiguousDetails, "River Ferry at"),
     "a single new area and conflicting observations at the same second cannot explain the route")
 
@@ -225,7 +225,7 @@ archive.areaSeen["area:West Heath:Upper Crossing"] = nil
 archive.areaSeen["area:West Heath:Miller’s Yard"] = lastDay + 300
 archive.areaSeen["area:West Heath:Miller’s Orchard"] = lastDay + 360
 refresh()
-local returned = reading(lastDay, "Estimated level 12 or below", "River Ferry")
+local returned = reading(lastDay, "Level ≤12", "River Ferry")
 T.Check(contains(returned, "I went from River Ferry to Miller’s Yard.") and not contains(returned, "I reached Low Gate."),
     "after an observed return, the final corroborated arrival can be back in the opening zone")
 
@@ -242,7 +242,7 @@ archive.journal = {
 prerequisites[19006], prerequisites[19007] = { 19005 }, { 19006 }
 prerequisites[19011] = { 19010 }
 refresh()
-local progression, progressionDetails = reading(lastDay, "Estimated level 8–12", "The Beacon")
+local progression, progressionDetails = reading(lastDay, "Level 8–12", "The Beacon")
 local _, titleMentions = progression:gsub("The Beacon", "")
 T.Eq(titleMentions, 1, "verified steps share their title in one story")
 T.Check(contains(progression, "I worked through part of “The Beacon”.") and not contains(progression, "An Ordinary Errand")
@@ -272,6 +272,42 @@ local unlinked, unlinkedDetails = read(lastDay, false), read(lastDay, true)
 T.Check(not contains(unlinked, "worked through part of") and not contains(unlinked, "carried on with")
     and contains(unlinkedDetails, "The Beacon at 12:01")
     and contains(unlinkedDetails, "The Beacon at 12:02"), "a shared title alone cannot combine the hand-ins")
+
+T.Section("solitary archived hand-ins carry forward verified work or their recorded setting")
+archive.journal = {
+    { id = 19011, t = noon, title = "The Gate Key", zone = "Eastwood" },
+    { id = 19012, t = lastDay, title = "The Ferry Pass", zone = "North Bank" },
+}
+archive.areaSeen = {}
+archive.levelObservations = nil
+prerequisites[19012] = { 19011 }
+refresh()
+local continued, continuedDetails = read(lastDay, false), read(lastDay, true)
+T.Check(contains(continued, "After “The Gate Key”, I turned in “The Ferry Pass” in North Bank."),
+    "an archived result follows its uniquely observed prerequisite without needing chapter metadata")
+T.Check(contains(continuedDetails, "The Gate Key at") and contains(continuedDetails, "The Ferry Pass at"),
+    "the reader can check both dates in Details")
+Diary.ToggleOrder()
+T.Eq(read(lastDay, false), continued, "the connected entry also reads in Level")
+prerequisites[19012] = nil
+refresh()
+local unlinked = read(lastDay, false)
+T.Check(contains(unlinked, "In North Bank, I turned in “The Ferry Pass”.") and not contains(unlinked, "The Gate Key"),
+    "nearby unrelated evidence supplies no callback")
+prerequisites[19012] = { 19011 }
+archive.journal[#archive.journal + 1] = { id = 19011, t = noon + 60, title = "The Gate Key", zone = "Eastwood" }
+refresh()
+T.Check(contains(read(lastDay, false), "In North Bank, I turned in “The Ferry Pass”."),
+    "an ambiguous earlier hand-in leaves the local setting")
+prerequisites[19012] = nil
+archive.areaSeen["area:North Bank:Ferry Yard"] = noon - 120
+refresh()
+T.Check(contains(read(lastDay, false), "Back in North Bank, I turned in “The Ferry Pass”."),
+    "an archived return recalls the earlier zone after a recorded change of setting")
+archive.areaSeen["area:West Heath:Crossing"] = noon + 60
+refresh()
+T.Check(contains(read(lastDay, false), "In North Bank, I turned in “The Ferry Pass”."),
+    "conflicting preceding places leave the current zone without calling it a return")
 
 T.Section("dated archive reading receipts and quiet readings")
 ns.db.meta.chronicleAfter = nil
@@ -306,7 +342,7 @@ T.Check(not contains(quietDetails, "A tale from  played."),
     "a suffixed playback key still needs a title after normalisation")
 T.Check(contains(taleCopy, "A tale from West Heath played.")
     and not contains(taleDetails, "I heard"), "a tale records playback without a claim about hearing the story")
-reading(quietDay + 60, "Estimated level 4–8", "The Watch at Dusk")
+reading(quietDay + 60, "Level 4–8", "The Watch at Dusk")
 
 T.Section("an overlapping archive opening does not retell a source already woven into a scene")
 local savedLoad = mock.LoadAddon

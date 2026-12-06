@@ -548,7 +548,7 @@ local function ArchivedChapter(root, mock, addonRoot, chapterName, chapterID, st
             for _, item in ipairs(page.items) do
                 if item.outingLink then links[#links + 1] = { label = item.text, action = item.action } end
                 if item.expandedDetail and item.text and not item.action then detailRows[#detailRows + 1] = item.text end
-                if item.text and item.text:find("Estimated level", 1, true) then estimate = item.text end
+                if item.text and item.text:match("^Level ") then estimate = item.text end
             end
             for _, link in ipairs(links) do
                 assert(diary.OpenOutingAt(at))
