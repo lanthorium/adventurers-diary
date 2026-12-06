@@ -55,19 +55,28 @@ local function AddChronicle(scope, journey, add, retold, anchors)
         local line = not retold[fact] and not Repeat(fact, scope, journey) and ChronicleLine(fact)
         if line then
             if fact.kind == "place" then places[#places + 1] = fact end
+            local reading = fact.kind == "book" or fact.kind == "tale"
             local source = Source(fact)
             local details = { source }
             local context = fact.questID and ns.ChronicleBridge.Quest(ns.ownGUID, fact.questID)
             if context and context.objective then details[#details + 1] = Text.Written(context.objective) end
             local quest = fact.kind == "quest"
-            local archivePlace = scope.kind == "day" and fact.kind == "place"
+            local recovered = scope.kind == "day"
                 and (not (journey and journey.startedAt) or fact.t < journey.startedAt)
+            local archivePlace = recovered and fact.kind == "place"
+            -- A recovered date can have nothing but a source opening or playback.
+            -- During a recorded outing, these observations remain supporting material.
+            local archiveReading = reading and recovered and scope.chronicleHistory ~= nil
+            local receipt = quest or archivePlace or reading
             add("chronicle", Text.Story({ id = fact.id, at = fact.t, text = line,
-                priority = anchors and anchors[fact] or (quest and 44 or 24), automatic = quest or fact.kind == "place",
+                priority = anchors and anchors[fact] or (quest and 44 or reading and 23 or 24),
+                automatic = quest or fact.kind == "place" or archiveReading,
                 questDevelopment = quest and "turnedIn" or nil,
-                detailText = (quest or archivePlace) and source or nil, archivePlace = archivePlace,
+                detailText = reading and Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(fact.t), line)
+                    or receipt and source or nil,
+                archivePlace = archivePlace,
                 title = Text.Written(fact.title or fact.subZone or fact.zone), records = { fact }, sources = details,
-                sourceRecords = (quest or archivePlace) and { fact } or nil,
+                sourceRecords = receipt and { fact } or nil,
                 arrival = fact.kind == "place" and fact.subZone and fact.zone and fact or nil }))
         end
     end

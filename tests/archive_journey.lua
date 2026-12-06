@@ -176,3 +176,70 @@ T.Check(not contains(read(lastDay, false), "Estimated level 1"),
 ns.Journey.Level(route, 9, lastDay + 2400, { mapID = 1429, subZone = "Goldshire" })
 refresh()
 reading(lastDay, "Estimated level 9 or below", "An Oilskin Parcel")
+
+T.Section("dated archive reading receipts and quiet readings")
+ns.db.meta.chronicleAfter = nil
+local quietDay, taleDay = noon + T.DAY, noon + 3 * T.DAY
+archive.journal = { { id = 19001, t = noon + 180, title = "The Miller’s Letter", zone = "Eastwood" } }
+archive.areaSeen = { ["area:Eastwood:Willow Mill"] = noon }
+archive.library = {
+    ["The Cooper’s Clue"] = noon + 60,
+    ["The Watch at Dusk"] = quietDay + 60,
+    ["The Undated Ledger"] = 0,
+    [""] = quietDay + 20,
+}
+archive.tales = { Eastwood = noon + 120, ["West Heath:2"] = taleDay + 60, [":1"] = quietDay + 120 }
+archive.levelObservations = { { t = noon - 30, level = 4 }, { t = lastDay, level = 8 } }
+refresh()
+local busyCopy, busyDetails = read(noon, false), read(noon, true)
+local quietCopy, quietDetails = read(quietDay + 60, false), read(quietDay + 60, true)
+local taleCopy, taleDetails = read(taleDay + 60, false), read(taleDay + 60, true)
+if os.getenv("AD_ARCHIVE_PROOF") then
+    print("BUSY COPY\n" .. busyCopy .. "\nBUSY DETAILS\n" .. busyDetails)
+    print("QUIET COPY\n" .. quietCopy .. "\nQUIET DETAILS\n" .. quietDetails)
+    print("TALE COPY\n" .. taleCopy .. "\nTALE DETAILS\n" .. taleDetails)
+end
+T.Check(contains(busyCopy, "The Miller’s Letter") and not contains(busyCopy, "The Cooper’s Clue")
+    and not contains(busyCopy, "A tale"), "reading receipts leave a stronger deed in the main entry")
+T.Check(contains(busyDetails, "12:01, I opened “The Cooper’s Clue”.")
+    and contains(busyDetails, "12:02, A tale from Eastwood played."), "Details retains both timed reading receipts")
+T.Check(contains(quietCopy, "I opened “The Watch at Dusk”.") and not contains(quietDetails, "The Undated Ledger")
+    and not contains(quietDetails, "I opened “”.") and not contains(quietDetails, "12:00, I opened"),
+    "a quiet day has a supported opening and rejects evidence with no date or title")
+T.Check(not contains(quietDetails, "A tale from  played."),
+    "a suffixed playback key still needs a title after normalisation")
+T.Check(contains(taleCopy, "A tale from West Heath played.")
+    and not contains(taleDetails, "I heard"), "a tale records playback without a claim about hearing the story")
+reading(quietDay + 60, "Estimated level 4–8", "The Watch at Dusk")
+
+T.Section("an overlapping archive opening does not retell a source already woven into a scene")
+local savedLoad = mock.LoadAddon
+mock.LoadAddon = function(...)
+    local loaded = savedLoad(...)
+    local capture = loaded.ReadingSources.CapturePage
+    loaded.ReadingSources.CapturePage = function(session, data)
+        local id = capture(session, data)
+        if id then
+            loaded.db.chronicleArchive = { [loaded.ownGUID] = { version = 1, journal = {},
+                library = { [data.title] = mock.now } } }
+        end
+        return id
+    end
+    return loaded
+end
+local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+local fiction = dofile(root .. "/tests/fixtures/WriterReadings.lua")
+local woven = fiction.QuestWithAnEnding(root, mock, "bookLore")
+mock.LoadAddon = savedLoad
+for _, copy in ipairs({ woven.main, assert(woven.settled) }) do
+    local _, uses = copy:gsub("The Drover’s Ledger", "")
+    T.Check(uses == 1 and contains(copy, "“The Drover’s Ledger” says Red Rocks")
+        and not contains(copy, "I opened “The Drover’s Ledger”."), "live and settled Copy keep one woven source")
+end
+local _, expandedUses = woven.expanded:gsub("The Drover’s Ledger", "")
+T.Check(expandedUses == 2 and contains(woven.expanded, "14:05, I opened “The Drover’s Ledger”."),
+    "expanded Copy keeps one opening receipt alongside the woven source")
+if os.getenv("AD_ARCHIVE_PROOF") then
+    print("WOVEN COPY\n" .. woven.main .. "\nWOVEN DETAILS\n" .. woven.expanded
+        .. "\nSETTLED WOVEN COPY\n" .. woven.settled)
+end

@@ -233,12 +233,19 @@ local function DateAfter(value, since)
     return at and (not since or at > since) and at or nil
 end
 
-local function HasDatedContext(rows, since, place)
+local function ContextTitle(value, kind)
+    local key = Text(value, 240)
+    -- Keep numbered playback keys distinct even when they share a place label.
+    if key and kind == "tale" then return Text((key:gsub(":%d+$", "")), 240), key end
+    return key, key
+end
+
+local function HasDatedContext(rows, since, kind)
     if type(rows) ~= "table" then return false end
     for label, stamp in pairs(rows) do
         if DateAfter(stamp, since) then
-            label = Text(label, 240)
-            if label and (not place or label:match("^area:[^:]+:.+$")) then return true end
+            label = ContextTitle(label, kind)
+            if label and (kind ~= "place" or label:match("^area:[^:]+:.+$")) then return true end
         end
     end
     return false
@@ -278,8 +285,9 @@ end
 
 local function AppendHistory(history, since, source, kind)
     if type(source) ~= "table" then return end
-    for key, rawTime in pairs(source) do
-        local at, title = DateAfter(rawTime, since), Text(key, 240)
+    for rawTitle, rawTime in pairs(source) do
+        local at = DateAfter(rawTime, since)
+        local title, key = ContextTitle(rawTitle, kind)
         if title and at then
             if kind == "place" then
                 local zone, subZone = title:match("^area:([^:]+):(.+)$")
@@ -289,8 +297,7 @@ local function AppendHistory(history, since, source, kind)
                     }
                 end
             else
-                local label = kind == "tale" and title:gsub(":%d+$", "") or title
-                history[#history + 1] = { kind = kind, id = "chronicle:" .. kind .. ":" .. title, t = at, title = label }
+                history[#history + 1] = { kind = kind, id = "chronicle:" .. kind .. ":" .. key, t = at, title = title }
             end
         end
     end
@@ -303,8 +310,8 @@ local function ArchivedQuest(saved, since)
 end
 
 local function HasContext(source, since)
-    return HasDatedContext(source.areaSeen, since, true)
-        or HasDatedContext(source.library, since) or HasDatedContext(source.tales, since)
+    return HasDatedContext(source.areaSeen, since, "place")
+        or HasDatedContext(source.library, since, "book") or HasDatedContext(source.tales, since, "tale")
 end
 
 -- The dated reader needs at least one fillable day. A reset or an
