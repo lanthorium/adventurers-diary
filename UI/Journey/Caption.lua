@@ -90,7 +90,8 @@ local function Plated(ctx, slot, over)
     plate:SetSlot(slot, page.daily, page.daily)
     local aw, ah = ArtSize(slot)
     plate:Draw(SheetOf(p.mapID), e, Plate.Window(p.mapID, p.cx, p.cy, aw, ah), { moments = MomentsOf(e),
-        cap = Plate.Share(slot), fights = page.fights, witnesses = page.witnesses, now = page.now, preview = p })
+        cap = Plate.Share(slot), fights = page.fights, witnesses = page.witnesses, now = page.now, preview = p,
+        deferTrail = true })
     plate.share, plate.plan = Plate.Share(slot), p
     -- A close-up looks at nothing closer. The first plate is the one a full
     -- page was just drawn on, shown all along, so its view would stay (only
@@ -303,6 +304,11 @@ local function DrawPlates(e)
             words = page.captionPool:Next(), before = plates[i - 1], began = began, j = j }
     end
 
+    local function Show(ctx)
+        ctx.plate:FinishTrail()
+        ctx.plate:Show()
+    end
+
     local function TryPhotos(slots, checkCorners, overFirst)
         if not slots then return end
         -- A layout that holds the map may still be too tight for its caption
@@ -315,7 +321,7 @@ local function DrawPlates(e)
             end
         end
         if fits and (not checkCorners or BlankCornersMeet(contexts[1].plate, contexts[2].plate)) then
-            for _, ctx in ipairs(contexts) do ctx.plate:Show() end
+            for _, ctx in ipairs(contexts) do Show(ctx) end
             YourDiary.RouteLeaders(#plates)
             return true
         end
@@ -334,8 +340,8 @@ local function DrawPlates(e)
         first.p, second.p, second.before = plates[2], plates[1], nil
         if Plated(second, atlas[2], false) and Plated(first, atlas[1], true) then
             page.pattern = "F+L"
-            first.plate:Show()
-            second.plate:Show()
+            Show(first)
+            Show(second)
             YourDiary.RouteLeaders(2)
             return true
         end
@@ -373,7 +379,7 @@ local function DrawPlates(e)
         end
         -- A fitting trial can move the same plate again. Show it only at
         -- the mount that survived the caption and margin measurements.
-        ctx.plate:Show()
+        Show(ctx)
     end
     YourDiary.RouteLeaders(#plates)
     return #plates

@@ -331,9 +331,20 @@ do
         "the map centers remain reachable")
 
     b.canTurnMask = false
+    local trail = ns.UI.InkTrail
+    local paint = trail.PaintPrimitive
+    local painted, repainted = {}, false
+    trail.PaintPrimitive = function(prim, texture, ...)
+        repainted = repainted or painted[texture] == true
+        painted[texture] = true
+        return paint(prim, texture, ...)
+    end
     DrawPair()
+    trail.PaintPrimitive = paint
     Check(not a.slot.frontPrint and a.over:GetFrameLevel() == b.over:GetFrameLevel(),
         "an unmasked print uses the roomier layout and releases the raised stock layer")
+    Check(next(painted), "the accepted maps paint their route ink")
+    Check(not repainted, "rejected map layouts do not repaint the route textures")
     b.canTurnMask = true
     ns.UI.RedrawJourneyPage()
 end

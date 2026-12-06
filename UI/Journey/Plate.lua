@@ -994,7 +994,6 @@ local function New(parent, slot)
         vignettePool, dashPool, edgePool, framePool, atlasEdgePool, photoEdgePool, photoMountPool,
         liftShadePool, washPool, pinPool, leaderPool,
         markHaloPool, markPool, markInnerPool, iconPool, cornerShadowPool, cornerPool, foldPool, matPool, matGrainPool }
-    for _, pool in ipairs(trailPools) do TEXTURES[#TEXTURES + 1] = pool end
     for _, pool in ipairs(overPools) do TEXTURES[#TEXTURES + 1] = pool end
     local ALL = { numberPool, hoverPool }
     for _, pool in ipairs(TEXTURES) do ALL[#ALL + 1] = pool end
@@ -1923,10 +1922,20 @@ local function New(parent, slot)
     end
 
     local trace
-    local function DrawTrace(pixelsPerUnit)
+    local function BuildTrace(pixelsPerUnit)
         trace.opts.pixelsPerUnit = pixelsPerUnit
         trace.weight = Trail.RoadWeight(pixelsPerUnit, trace.opts.route)
         local prims, built, pools = Trail.Build(trace.sheet, trace.box, trace.opts)
+        local counts = plate.counts
+        for _, key in ipairs({ "quads", "dots", "dabs", "pools", "droplets", "stops", "roads", "step", "arrows" }) do
+            counts[key] = built[key]
+        end
+        counts.areas = #pools
+        plate.prims = prims
+        return pools
+    end
+
+    local function PaintTrace()
         -- Keep a small allowance onto the neat line. A road crossing it
         -- is clipped exactly; pool dabs still use their normal allowance.
         local b = plate.box
@@ -1952,7 +1961,7 @@ local function New(parent, slot)
             MaskTexture(texture)
         end
         for _, pool in ipairs(trailPools) do pool:Begin() end
-        for _, prim in ipairs(prims) do
+        for _, prim in ipairs(plate.prims) do
             if Inside(prim) then
                 Paint(prim)
             else
@@ -1972,26 +1981,33 @@ local function New(parent, slot)
         end
 
         for _, pool in ipairs(trailPools) do pool:Finish() end
-        local counts = plate.counts
-        for _, key in ipairs({ "quads", "dots", "dabs", "pools", "droplets", "stops", "roads", "step", "arrows" }) do
-            counts[key] = built[key]
-        end
-        counts.areas, counts.fallback, counts.cut = #pools, fallback, cut
-        plate.prims = prims
-        return pools
+        plate.counts.fallback, plate.counts.cut = fallback, cut
     end
 
     local function CountTextures()
         local textures = plate.cartography and plate.cartography.active or 0
         for _, pool in ipairs(TEXTURES) do textures = textures + pool.used end
+        for _, pool in ipairs(trailPools) do textures = textures + pool.used end
         plate.counts.textures = textures
     end
 
+    -- Caption trials still need the trail geometry for their hover targets.
+    -- Paint only the chosen slot, using its final photo mask.
+    function plate:FinishTrail()
+        if not (trace and trace.pending) then return end
+        local started = debugprofilestop and debugprofilestop()
+        trace.pending = nil
+        PaintTrace()
+        CountTextures()
+        if started and self.buildMs then self.buildMs = self.buildMs + debugprofilestop() - started end
+    end
+
     local function RefreshTrace()
-        if not trace or not trace.sheet.roads[1] then return end
+        if not trace or trace.pending or not trace.sheet.roads[1] then return end
         local pixels = ns.UI.Scale.PixelsPerUnit(S)
         if trace.weight == Trail.RoadWeight(pixels, trace.opts.route) then return end
-        DrawTrace(pixels)
+        BuildTrace(pixels)
+        PaintTrace()
         CountTextures()
     end
     scaleRefresh[plate] = true
@@ -2015,8 +2031,9 @@ local function New(parent, slot)
             sheet = { stops = stops, roads = roads },
             box = { at = At, fullW = fullW, fullH = fullH, pxPerYard = pxPerYard },
             opts = { points = ns.Journey.Points, kind = KindOf, cap = opts.cap, route = opts.route },
+            pending = opts.deferTrail,
         }
-        local pools = DrawTrace(ns.UI.Scale.PixelsPerUnit(S))
+        local pools = BuildTrace(ns.UI.Scale.PixelsPerUnit(S))
         local D = 0.7071
         for _, pool in ipairs(pools) do
             local e = pool.e
@@ -2787,6 +2804,7 @@ local function New(parent, slot)
         DrawMoments(sheet, opts.moments, mapID, At, pools, entry, now, fights, opts)
         Passes(mapID, At, entry, now, opts)
         DrawAtlas(opts.preview)
+        if not trace.pending then PaintTrace() end
         self.counts.labels = 0
 
         for _, pool in ipairs(ALL) do pool:Finish() end
