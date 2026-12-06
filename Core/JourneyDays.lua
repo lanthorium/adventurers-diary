@@ -118,21 +118,22 @@ local function AppendChronicle(outing, fact)
 end
 
 -- Work confirms a new chapter. The route can place its opening earlier,
--- provided it records a direct arrival from the preceding chapter's zone.
+-- provided it records an arrival from a known zone. The preceding work
+-- can have finished before passing through the place that led here.
 local function ChapterArrival(base, start, previous, first)
-    local fromZone, toZone = previous.first.zone, first.zone
-    if first.kind ~= "quest" or not (fromZone and toZone) or fromZone == toZone then return end
+    local priorFocus, toZone = previous.first.zone, first.zone
+    if first.kind ~= "quest" or not (priorFocus and toZone) or priorFocus == toZone then return end
     local route = base.route or {}
     for i = #route, 2, -1 do
         local place = route[i]
         if place.at <= first.at then
             local prior = route[i - 1]
-            if place.at <= start or place.zone ~= toZone or prior.zone ~= fromZone then return end
+            if place.at <= start or place.zone ~= toZone or not prior.zone then return end
             for _, signal in pairs(previous.evidence) do
-                if signal.zone == fromZone and signal.base == base and signal.at >= place.at then return end
+                if signal.base == base and signal.at >= place.at then return end
             end
             return { at = place.at, workAt = first.at, to = route[i + 1] and route[i + 1].at or base.to,
-                from = math.max(start, prior.at), fromZone = fromZone, toZone = toZone }
+                from = math.max(start, prior.at), fromZone = prior.zone, toZone = toZone }
         end
     end
 end

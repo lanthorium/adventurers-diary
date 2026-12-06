@@ -267,3 +267,64 @@ j.segments[#j.segments + 1] = { kind = "dungeon", from = reentry, to = reentry +
 index = Build()
 local active = At(index, resumed.startedAt)
 Eq(At(index, reentry + 100), active, "the previous exit cannot close the chapter of a visit currently inside")
+
+local function Herbs(at, zone)
+    return J.Append(j, "gathering", { t = at, gatheredAt = at, skill = "herbalism", outcome = "gathered",
+        subject = "Peacebloom", yield = { { itemID = 2447, name = "Peacebloom", count = 1 } } },
+        { mapID = zone, x = 0.4, y = 0.4 })
+end
+
+T.Section("gathering along the way stays in the quest outing")
+local mixed = nextDay + 30 * T.DAY
+mock.now = mixed + 6000
+Sitting(mixed)
+Stop(mixed, mixed + 2700, duskwood)
+Quest(mixed + 100, duskwood, 601, "progress")
+Quest(mixed + 300, duskwood, 602, "progress")
+local oldOpening = Herbs(mixed + 500, duskwood)
+local oldID = ns.NewJourneyID()
+j.looseEntryRefs = j.looseEntryRefs or {}
+j.looseEntryRefs["card:" .. oldOpening.diaryRecordID] = oldID
+for _, offset in ipairs({ 900, 1300, 1630, 2100, 2450 }) do Herbs(mixed + offset, duskwood) end
+Quest(mixed + 1400, duskwood, 603, "progress")
+Quest(mixed + 1500, duskwood, 602, "progress")
+local mixedIndex, mixedContext = Build()
+local questing, mixedDate, mixedChapter = At(mixedIndex, mixed + 100)
+Eq(At(mixedIndex, mixed + 1300), questing, "three pickups across several minutes do not interrupt local questing")
+Eq(At(mixedIndex, mixed + 2450), questing, "later pickups on the same outing do not start a separate chapter")
+Eq(#mixedDate.outings, 1, "the date has one readable quest outing")
+local savedDate, savedChapter = Days.ResolveOuting(mixedIndex, "e:" .. oldID, oldOpening.t)
+Eq(savedDate, mixedDate, "the former gathering chapter reference stays readable")
+Eq(savedChapter, mixedChapter, "the reference follows the recorded pickup into the quest chapter")
+local piece = Days.Prepare(mixedIndex, mixedDate, j, mixedContext).pieces[mixedChapter]
+Eq(#piece.gathering, 6, "all pickups remain available within the chapter")
+
+T.Section("a gathering outing still has its own focus")
+local gathering = mixed + T.DAY
+mock.now = gathering + 6000
+Sitting(gathering)
+Stop(gathering, gathering + 1700, duskwood)
+Quest(gathering + 100, duskwood, 604, "accepted")
+for _, offset in ipairs({ 250, 660, 1080 }) do Herbs(gathering + offset, duskwood) end
+index = Build()
+local gathered = At(index, gathering + 660)
+Eq(gathered.focusName, "Herbalism", "a quest accepted in passing does not hide a sustained gathering outing")
+Check(gathered ~= At(index, mixed + 100), "gathering the next day can carry its own chapter")
+
+T.Section("the quest chapter includes the arrival through a transit zone")
+local crossing = gathering + T.DAY
+mock.now = crossing + 6000
+Sitting(crossing)
+Stop(crossing, crossing + 500, city)
+Quest(crossing + 100, city, 701, "progress")
+Quest(crossing + 300, city, 702, "progress")
+Stop(crossing + 500, crossing + 700, duskwood)
+Herbs(crossing + 610, duskwood)
+Stop(crossing + 700, crossing + 1700, stranglethorn)
+local arrivalHerbs = Herbs(crossing + 760, stranglethorn)
+Quest(crossing + 850, stranglethorn, 703, "progress")
+Quest(crossing + 1200, stranglethorn, 704, "progress")
+index = Build()
+local destination = At(index, crossing + 850)
+Eq(destination.from, crossing + 700, "the intermediate zone does not obscure the recorded arrival")
+Eq(At(index, arrivalHerbs.t), destination, "picking herbs after arrival stays with the destination outing")

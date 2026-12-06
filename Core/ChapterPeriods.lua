@@ -14,16 +14,28 @@ local MATCH_TIME = 20 * 60
 -- other work. Establish that activity within a sitting before using it
 -- to connect sittings or compete with another pursuit.
 local function Sustained(signals)
-    local groups = {}
+    local groups, questing = {}, {}
+    for _, signal in ipairs(signals) do
+        if signal.kind == "quest" and signal.progress and signal.zone then
+            local zones = ns.ListFor(questing, signal.base)
+            zones[signal.zone] = true
+        end
+    end
     for _, signal in ipairs(signals) do
         local kind = signal.kind
-        if kind == "profession" or kind == "world-pvp" or kind == "battleground" then
+        local questZones = questing[signal.base]
+        -- Pickups can recur all the way through a quest outing. Only group
+        -- gathering as its own pursuit where the time and place support it.
+        if signal.gathering and (not signal.zone or questZones and questZones[signal.zone]) then
+            signal.incidental = true
+        elseif kind == "profession" or kind == "world-pvp" or kind == "battleground" then
             local base = groups[signal.base]
             if not base then base = {}; groups[signal.base] = base end
-            local group = base[signal.key]
+            local key = signal.gathering and (signal.key .. ":" .. signal.zone) or signal.key
+            local group = base[key]
             if not group then
                 group = { first = signal.at, count = 0, seconds = 0 }
-                base[signal.key] = group
+                base[key] = group
             end
             group.count, group.last = group.count + 1, signal.at
             group.seconds = group.seconds + (signal.seconds or 0)
