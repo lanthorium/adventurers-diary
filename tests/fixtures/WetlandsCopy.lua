@@ -6,7 +6,7 @@ local MAP = 1437
 local QUEST = 90120
 local TITLE = "A Dispatch for Menethil"
 
-function Wetlands.Copy(ns, start, expanded, letter)
+function Wetlands.Copy(ns, start, expanded, letter, trace)
     local diary = ns.UI.YourDiary
     ns.UI.ShowJournal(nil, "journey")
     ns.UI.RefreshJourneyPage()
@@ -35,7 +35,7 @@ function Wetlands.Copy(ns, start, expanded, letter)
         return { EditBox = box }
     end
     local ok, err = pcall(function()
-        local action = assert(diary.OutingCopyItem(page, page.recap.entries[page.open], letter), "the outing has no Copy action")
+        local action = assert(diary.OutingCopyItem(page, page.recap.entries[page.open], letter, trace), "the outing has no Copy action")
         action.action()
     end)
     StaticPopup_Show = previous

@@ -15,8 +15,8 @@ local function Capture(mock, run, beforeReading)
             end
         end
         local copyItem = diary.OutingCopyItem
-        diary.OutingCopyItem = function(page, entry)
-            local item = copyItem(page, entry)
+        diary.OutingCopyItem = function(page, entry, ...)
+            local item = copyItem(page, entry, ...)
             if item then
                 local copy = item.action
                 item.action = function()
@@ -327,7 +327,9 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
             mock.fire("QUEST_TURNED_IN", quest, 500, 1400)
         end
         mock.now = start + 601
-        local main, expanded = Copy(ns, start, false), Copy(ns, start, true)
+        local trace = dofile(root .. "/Dev/Replay/Decisions.lua").New(ns)
+        local main, expanded = Copy(ns, start, false), Copy(ns, start, true, nil, trace)
+        local decisions = trace:Finish()
         local handIn = j.questEpisodes and j.questEpisodes[#j.questEpisodes]
         local captured = handIn and handIn.handInItem
         local settled, regenerated, corrected, correctedDetails
@@ -367,6 +369,7 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
         end
         local brief = ns.Journey.QuestBrief(j, quest)
         return { label = variant, main = main, expanded = expanded, item = captured, brief = brief,
+            trace = decisions, handInAt = handIn and handIn.t,
             settled = settled, regenerated = regenerated, corrected = corrected, correctedDetails = correctedDetails }
     end)
     result.readings = readings

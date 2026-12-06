@@ -515,6 +515,9 @@ end
 --            detailsOnly=true keeps only choices the reader already made.
 --            join(previous, next) and compose(group) can write adjacent
 --            related episodes in one paragraph, preserving their own ids.
+--            questPickup = { record, write(previous, claimIndex, guest) } offers a
+--            quest ending after a selected scene ending with that recorded pickup.
+--            The planner checks the order and note boundaries before asking for words.
 --            supporting=true allows a quiet episode only beside a story
 --            that can join it.
 --            questInterlude allows an independent deed between selected
@@ -1319,6 +1322,27 @@ local function PlaceRoutineActivity(plan, phases, routine, owner, choose, trace)
     end
 end
 
+local function PlanQuestPickup(episode, owner)
+    local pickup = episode.questPickup
+    episode.followsQuestItem = pickup.record
+    episode.follow = function(previous)
+        if previous.questItem ~= pickup.record or episode.manuallyChosen or previous.manuallyChosen or previous.authored
+            or (previous.endAt or previous.at) >= episode.at
+            or #ns.JournalMemories.EncounterNotes(owner, previous.at, episode.at + 1) > 0 then return end
+        for _, member in ipairs(previous.members or {}) do
+            if member.manuallyChosen or member.authored then return end
+        end
+        local claims = previous.claims or {}
+        local index = #claims
+        local guest = claims[index]
+        if guest and guest.predicate == "quest.same-quest" then index = index - 1 else guest = nil end
+        local collected = claims[index]
+        if not (collected and collected.predicate == "quest.objectives-met" and collected.at == pickup.record.t
+            and collected.arguments and collected.arguments.item) then return end
+        return pickup.write(previous, index, guest)
+    end
+end
+
 function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkpoint, trace)
     phases = phases or { scope }
     local candidates, selected, hidden, inferences = {}, {}, {}, {}
@@ -1341,7 +1365,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         if trace then trace:Candidate(episode, detail and "details-only") end
         if detail and not (planDatedStory and episode.questDevelopment) then return end
         local quest = episode.quest
-        if quest and quest.afterProgress and not episode.follow then
+        if quest and quest.afterProgress and not (episode.follow or episode.questPickup) then
             episode.follow = function(previous)
                 local progress = previous.questProgress
                 if progress and progress.id == quest.id and progress.cycle == quest.cycle then
@@ -1491,6 +1515,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         if not episode.companyInScene then episode.outline = nil end
         episode.chosen = true
         episode.manuallyChosen = manual or nil
+        if episode.questPickup then PlanQuestPickup(episode, owner) end
         if trace then trace:Decision(episode, manual and "chosen-by-reader" or contextual or "ranked-selection") end
         local primary = plan.episodes[phase]
         if not primary or primary.outingMilestone and not (episode.outingMilestone or primary.manuallyChosen) then

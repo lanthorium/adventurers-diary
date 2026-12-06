@@ -279,6 +279,24 @@ do
         and Contains(pickup.correctedDetails, "My reward was 14s."),
         "settled repair restores the objective and generic hand-in if the delivery proof is removed: " .. pickup.corrected)
     Eq(pickup.regenerated, pickup.settled, "explicit regeneration produces the same grounded scene")
+    CopyMatchesReading(pickup.main, pickup.readings[1], "the joined scene follows the main reading")
+    CopyMatchesReading(pickup.expanded, pickup.readings[2], "the joined scene follows the expanded reading")
+    local function MainMoment(result, objective)
+        for _, moment in ipairs(result.trace.moments) do
+            local isObjective = moment.id:match("^quest%-objectives:") ~= nil
+            if moment.kind == "quest" and moment.destination == "main" and isObjective == objective then return moment end
+        end
+        error("missing traced quest in " .. result.label)
+    end
+    local objective, handIn = MainMoment(pickup, true), MainMoment(pickup, false)
+    Eq(handIn.reason, "combined-in-scene", "the decision trace identifies the joined hand-in")
+    Eq(objective.lines[1], handIn.lines[1], "the trace places both actions in the same main paragraph")
+    Check(objective.at < handIn.at and handIn.at == pickup.handInAt
+        and objective.sources[1] and handIn.sources[1] and objective.sources[1] ~= handIn.sources[1],
+        "the shared paragraph retains both recorded times and source identities")
+    local row = pickup.trace.lines[handIn.lines[1]]
+    Check(row.copied and row.section == "main" and Contains(row.text, "I brought it to Warden Redstone"),
+        "the joined trace links to the actual copied paragraph")
     local removed = Fixtures.QuestDelivery(root, T.mock, "removedPickup")
     Check(Contains(removed.corrected, delivery) and not Contains(removed.corrected, "I collected"),
         "deleting pickup evidence makes the settled delivery name its item on its own: " .. removed.corrected)
@@ -289,6 +307,10 @@ do
     Check(Contains(noted.main, "I checked the seal before leaving.") and Contains(noted.main, delivery)
         and not Contains(noted.main, "I brought it to"),
         "the player's note interrupts the flow and the resumed delivery states its object: " .. noted.main)
+    CopyMatchesReading(noted.main, noted.readings[1], "Copy keeps the note verbatim in reading order")
+    local notedPickup, notedHandIn = MainMoment(noted, true), MainMoment(noted, false)
+    Check(notedPickup.lines[1] < notedHandIn.lines[1] and notedHandIn.reason ~= "combined-in-scene",
+        "the trace keeps the noted pickup separate from the confirmed delivery")
     for _, variant in ipairs({ "briefOnly", "noSubmission", "differentNpc", "differentCycle", "cancelled", "unconfirmed" }) do
         local thin = Fixtures.QuestDelivery(root, T.mock, variant)
         Check(thin.brief and not thin.item and not Contains(thin.main, "I brought"),

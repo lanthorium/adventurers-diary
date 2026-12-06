@@ -820,6 +820,34 @@ local function DeliveryLine(item, recipient, place)
         or Fmt(L["I brought it to %s."], recipient)
 end
 
+local function DeliveryObject(delivery)
+    local name = Text.ItemWord(delivery.count, delivery.name)
+    local bare = ns.Locale.Is("enUS") and name:match("^[Tt]he (.+)$") or name
+    return Fmt(L["the %s"], bare)
+end
+
+local function WriteRecordedDelivery(quest, delivery)
+    local record, acceptance = quest.record, delivery.acceptance
+    local words = DeliveryLine(DeliveryObject(delivery), quest.recipient, quest.place)
+    local unit = {}
+    local claim = QuestClaim(record, words, "recorded-required-item-delivery", quest.place, unit, true)
+    local fields = claim.sources[1].fields
+    fields[#fields + 1], fields[#fields + 2], fields[#fields + 3] = "handInItem.name", "handInItem.count", "handInItem.id"
+    local claims = { claim }
+    if acceptance then
+        -- A repair can still tell acceptance and the ordinary hand-in together.
+        claims[#claims + 1] = QuestClaim(acceptance, words, "recorded-quest-acceptance", nil, unit)
+    end
+    if quest.reward then
+        -- The ordinary hand-in may tell the reward inline after a factual
+        -- correction. Keep its independently verified source available.
+        local _, reward = quest.reward(quest.quoted)
+        claims[#claims + 1] = Text.Narrative.Claim(
+            reward.predicate, reward.form, reward.at, words, reward.sources, reward.arguments, unit)
+    end
+    return words, claims
+end
+
 local function ApplyRecordedDelivery(owner, candidate, acceptance, acceptanceInDetails)
     local quest = candidate.quest
     local record = quest.record
@@ -829,36 +857,21 @@ local function ApplyRecordedDelivery(owner, candidate, acceptance, acceptanceInD
         or not Quests.ObservedQuestStep(owner, record) then return end
     local name = Text.Written(item.name)
     if name == "" then return end
-    name = Text.ItemWord(item.count, name)
-    local bare = ns.Locale.Is("enUS") and name:match("^[Tt]he (.+)$") or name
-    local object = Fmt(L["the %s"], bare)
-    local words = DeliveryLine(object, quest.recipient, quest.place)
-    local unit = {}
-    local claim = QuestClaim(record, words, "recorded-required-item-delivery", quest.place, unit, true)
-    local fields = claim.sources[1].fields
-    fields[#fields + 1], fields[#fields + 2], fields[#fields + 3] = "handInItem.name", "handInItem.count", "handInItem.id"
-    candidate.text, candidate.claims = words, { claim }
+    if acceptance and (acceptance.title ~= record.title or acceptance.t >= record.t) then acceptance = nil end
+    local delivery = { name = name, count = item.count, acceptance = acceptance }
+    candidate.recordedDelivery = delivery
+    candidate.outline = { { write = function() return WriteRecordedDelivery(quest, delivery) end } }
+    candidate.text, candidate.claims = nil, nil
     candidate.join, candidate.compose, candidate.routineTurnIn = nil, nil, nil
-    quest.handIn, quest.afterProgress, quest.observedDelivery = nil, nil, object
+    quest.handIn, quest.afterProgress, quest.observedDelivery = nil, nil, true
 
     candidate.sources, candidate.sourceClaims = candidate.sources or {}, candidate.sourceClaims or {}
-    if acceptance and acceptance.title == record.title and acceptance.t < record.t then
-        if not acceptanceInDetails then
-            local accepted = Fmt(WORDS.accepted, quest.title)
-            candidate.sources[#candidate.sources + 1] = accepted
-            candidate.sourceClaims[#candidate.sources] = { QuestClaim(acceptance, accepted, "recorded-quest-acceptance") }
-        end
-        -- If the item is corrected away, the generic reading can tell
-        -- the two verified milestones in the same sentence again.
-        candidate.claims[#candidate.claims + 1] = QuestClaim(acceptance, words, "recorded-quest-acceptance", nil, unit)
+    if acceptance and not acceptanceInDetails then
+        local accepted = Fmt(WORDS.accepted, quest.title)
+        candidate.sources[#candidate.sources + 1] = accepted
+        candidate.sourceClaims[#candidate.sources] = { QuestClaim(acceptance, accepted, "recorded-quest-acceptance") }
     end
-    if quest.reward then
-        -- The ordinary hand-in may tell the reward inline after a factual
-        -- correction. Keep its independently verified source available.
-        local _, reward = quest.reward(quest.quoted)
-        candidate.claims[#candidate.claims + 1] = Text.Narrative.Claim(
-            reward.predicate, reward.form, reward.at, words, reward.sources, reward.arguments, unit)
-    else
+    if not quest.reward then
         local label = Fmt(L["Turned in “%1$s” at %2$s"], quest.title, ns.UI.Format.Clock(record.t))
         candidate.sources[#candidate.sources + 1] = label
         candidate.sourceClaims[#candidate.sources] = { QuestClaim(record, label, "recorded-quest-milestone") }
@@ -1028,32 +1041,22 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
     local there = sameStop and not recipient and ns.Locale.Is("enUS")
     local delivery = quest.delivery and recipient and not candidate.people and itemWording
         and quest.delivery.objective == itemWording.index and not itemWording.last
-    local deliveredObject = quest.observedDelivery
-    local observedMatch = deliveredObject and handIn.handInItem.count == 1 and itemWording.need == 1
-        and Text.Written(handIn.handInItem.name) == itemWording.item
-        and EarlierWork(journey, owner, handIn) == objective
-    local ending = delivery and DeliveryLine(nil, recipient, place)
-        or (authoredHandIn or deliveredObject) and candidate.text
-        or recipient and HandInContinuation(place, recipient)
-        or there and L["I turned in the quest there."]
-        or place and Fmt(L["I turned in the quest %s.##zone"], place) or L["I turned in the quest."]
-    candidate.followsQuestItem = objective
-    candidate.follow = function(previous)
-        if previous.questItem ~= objective or candidate.manuallyChosen or previous.manuallyChosen or previous.authored
-            or (previous.endAt or previous.at) >= handIn.t
-            or #ns.JournalMemories.EncounterNotes(owner, previous.at, handIn.t + 1) > 0 then return end
-        for _, member in ipairs(previous.members or {}) do
-            if member.manuallyChosen or member.authored then return end
-        end
-        local evidence = previous.claims or {}
-        local index = #evidence
-        local guest = evidence[index]
-        if guest and guest.predicate == "quest.same-quest" then index = index - 1 else guest = nil end
-        local collected = evidence[index]
-        if not (collected and collected.predicate == "quest.objectives-met"
-            and collected.arguments and collected.arguments.item) then return end
+    local recorded = candidate.recordedDelivery
+    local pickup = {
+        record = objective,
+        sameItem = recorded and recorded.count == 1 and itemWording.need == 1
+            and recorded.name == itemWording.item and EarlierWork(journey, owner, handIn) == objective,
+    }
+    candidate.questPickup = pickup
+    pickup.write = function(previous, index, guest)
+        local evidence, collected = previous.claims, previous.claims[index]
         local setup = collected.words .. (guest and " " .. guest.words or "")
         if previous.text:sub(-#setup) ~= setup then return end
+        local ending = delivery and DeliveryLine(nil, recipient, place)
+            or (authoredHandIn or recorded) and candidate.text
+            or recipient and HandInContinuation(place, recipient)
+            or there and L["I turned in the quest there."]
+            or place and Fmt(L["I turned in the quest %s.##zone"], place) or L["I turned in the quest."]
         local accepted = acceptance and Fmt(WORDS.accepted, quest.title)
         local omitted = accepted and { QuestClaim(acceptance, accepted, "recorded-quest-acceptance") }
         local function Receipt(words, form, unit, named)
@@ -1076,13 +1079,14 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
         end
         local wording = setup .. " " .. ending
         local lookup, scenePlan
-        if observedMatch and not guest then
+        if pickup.sameItem and not guest then
             local where = collected.form ~= "final-item-at-established-place" and itemWording.place
-            local pickup = where and Fmt(L["I collected %1$s %2$s.##zone"], deliveredObject, where)
-                or Fmt(L["I collected %s."], deliveredObject)
+            local object = DeliveryObject(recorded)
+            local opening = where and Fmt(L["I collected %1$s %2$s.##zone"], object, where)
+                or Fmt(L["I collected %s."], object)
             local destination = place
             if sameStop and where then destination = nil end
-            wording = pickup .. " " .. DeliveryLine(nil, recipient, destination)
+            wording = opening .. " " .. DeliveryLine(nil, recipient, destination)
         elseif delivery and guest then
             wording = setup .. " " .. HandInContinuation(place, recipient)
         elseif delivery then
@@ -1113,11 +1117,11 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
         end
         local handInClaim = Receipt(wording, there and "hand-in-at-established-place" or "hand-in-after-final-item", unit, recipient)
         claims[#claims + 1] = handInClaim
-        if delivery or deliveredObject then
+        if delivery or recorded then
             for _, source in ipairs(candidate.claims[1].sources) do handInClaim.sources[#handInClaim.sources + 1] = source end
             for i = 2, #candidate.claims do
                 local claim = candidate.claims[i]
-                if deliveredObject then
+                if recorded then
                     claim = Text.Narrative.Claim(claim.predicate, claim.form, claim.at, wording, claim.sources, claim.arguments, unit)
                 else
                     wording = wording .. " " .. claim.words
@@ -1672,7 +1676,7 @@ local function QuestEpisode(entry, journey, episode, add)
             end
             if entry.kind == "day" and turnedIn and candidate.text == line
                 and not (finale or passage or retry or statedCompanion or witnessNames or guests
-                    or previousStep or finishedChain or candidate.follow or candidate.people) then
+                    or previousStep or finishedChain or candidate.follow or candidate.questPickup or candidate.people) then
                 local reminder, proof, prior
                 if relatedOutcome and (not objectives or objectives.t == relatedOutcome.t)
                     and relatedOutcome.title == record.title then
