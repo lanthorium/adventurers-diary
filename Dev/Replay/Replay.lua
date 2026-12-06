@@ -152,6 +152,7 @@ end
 
 local function scenarioEvidence(ns, journey)
     local report = { instances = {}, matches = {}, levels = {}, worldPvP = {}, gathering = {}, creatures = {} }
+    report.questObjectiveObservations = journey and journey.questObjectiveObservations or {}
     for _, visit in ipairs(ns.Instances.All() or {}) do
         local row = { name = visit.name, id = visit.instanceID, kind = visit.instanceType,
             pulls = {}, defeats = 0, successes = 0, loot = #(visit.loot or {}) }
