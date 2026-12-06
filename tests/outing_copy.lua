@@ -998,8 +998,9 @@ do
     Mine(quiet + 145, 8, 10)
     Read(quiet)
     Expand()
-    Eq(select(2, CopyBody(quiet):gsub("I came away with 10 × Copper Ore%.", "")), 2,
-        "two indistinguishable display lines retain both receipts from that minute")
+    local clock = ns.UI.Format.Clock(quiet + 130)
+    local sameMinute = "I came away with 20 × Copper Ore from mining (10 at " .. clock .. " and 10 at " .. clock .. ")."
+    Check(CopyBody(quiet):find(sameMinute, 1, true), "both receipts from the same minute contribute separately")
 
     ns.WipeData()
     local errands = quiet + T.DAY
@@ -1283,4 +1284,69 @@ do
     Check(stopped and coveredFight and fought and returned
         and stopped < coveredFight and coveredFight < fought and fought < returned,
         "expanded Copy puts the timed outdoor fight before the later stop: " .. copy)
+end
+
+T.Section("expanded Copy combines adjacent gathering receipts with their exact amounts")
+do
+    ns.WipeData()
+    local at = ns.DayStart(mock.now) + 2 * T.DAY + 9 * 3600
+    mock.now = at + 601
+    local route = ns.Journey.Begin(ns.ownGUID, at, 20, westfall.mapID)
+    route.sittings = ns.Sittings.Lines({ { from = at, to = at + 600 } })
+    route.segments = { Stop(at, 600) }
+    local function Mine(offset, quantity, site)
+        return ns.Journey.Append(route, "gathering", {
+            t = at + offset - 3, gatheredAt = at + offset, zone = westfall.zone, subZone = westfall.subZone,
+            skill = "mining", outcome = "gathered", subject = "Copper Vein", site = site,
+            yield = { { itemID = 2770, name = "Copper Ore", count = quantity } },
+        }, westfall)
+    end
+    local first, second = Mine(62, 2, 1), Mine(124, 3, 2)
+    first.yield[1].first = true
+    ns.Journey.Revise(route, "gathering", first)
+    if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+    local main = CopyBody(at)
+    Check(not main:find("Copper Ore", 1, true), "regular yields belong in Details")
+    Expand()
+    local words = "I came away with 5 × Copper Ore from mining (2 at 09:01 and 3 at 09:02)."
+    local expanded = CopyBody(at)
+    Check(expanded:find(words, 1, true), "one first-person summary keeps each exact receipt: " .. expanded)
+    local group
+    for _, row in ipairs(page.items) do
+        if row.expandedDetail and row.text == words then group = row; break end
+    end
+    Check(group and group.detailAt == first.gatheredAt and group.itemLinks and group.itemLinks[1].id == 2770,
+        "the group retains its chronological position and item link")
+    local evidence = group.detailEvidence
+    for _, record in ipairs({ first, second }) do
+        local ref = ns.History.RefFor(ns.ownGUID, record)
+        Check(ref and evidence.support[ref], "each original receipt supports the grouped reading")
+        local source = ns.History.Resolve(ns.ownGUID, ref)
+        Check(source and source.record == record, "the exact record remains independently reachable")
+        local location = ns.UI.YourDiary.SourceDestination(ns.ownGUID, ref, source)
+        Check(location and ns.UI.YourDiary.OpenOutingDestination(location), "each source still navigates to its outing")
+    end
+    first.yield[1].count = 4
+    ns.Journey.Revise(route, "gathering", first)
+    Expand()
+    local corrected = CopyBody(at)
+    Check(not corrected:find(words, 1, true) and corrected:find("7 × Copper Ore from mining (4 at 09:01 and 3 at 09:02).", 1, true),
+        "revisiting expanded Details uses each receipt's current quantity")
+    first.yield[1].count = 2
+    ns.Journey.Revise(route, "gathering", first)
+
+    second.duringCast = true
+    ns.Journey.Revise(route, "gathering", second)
+    local danger = CopyBody(at)
+    Check(not danger:find(words, 1, true) and danger:find("3 × Copper Ore", 1, true),
+        "a successful legacy harvest with combat overlap keeps its own receipt")
+    second.duringCast = nil
+    ns.Journey.Revise(route, "gathering", second)
+
+    local note = { ref = "between-harvests", at = at + 95 }
+    Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, note, "The rock was still warm."), "attach the player's words")
+    local interrupted = CopyBody(at)
+    Check(interrupted:find("The rock was still warm.", 1, true) and not interrupted:find(words, 1, true)
+        and interrupted:find("09:01", 1, true) and interrupted:find("09:02", 1, true),
+        "a personal note keeps the two original receipts distinct")
 end

@@ -179,7 +179,11 @@ try {
     assert.match(read("story-first", "outing-04-details.txt"), /I fought briefly there/);
     assert.doesNotMatch(story, /I mined|Rough Sharpening Stone|I grouped with Marelaa, Marelba/,
         "unrelated work should not follow the militia hand-in in the main diary");
-    assert.equal((detail.match(/3 × Copper Ore/g) || []).length, 2, "Details retains both recorded mining receipts exactly once");
+    const mining = detail.match(/I came away with 6 × Copper Ore from mining \(3 at \d\d:\d\d and 3 at \d\d:\d\d\)\./g);
+    assert.equal(mining?.length, 1, "Details states the total once and keeps both three-ore receipts with their times");
+    const miningClaims = json("story-first", "evidence.json").outings[1].expandedClaims.find(row => row.text === mining[0])?.claims;
+    assert.equal(miningClaims?.filter(claim => claim.bound && claim.predicate === "gathering.harvested").length, 2,
+        "both mining receipts retain their own bound evidence");
     assert.match(detail, /4 × Rough Sharpening Stone/);
     assert.match(detail, /I grouped with Marelaa\./, "the arrival of the group remains available in Details");
 

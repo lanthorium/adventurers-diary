@@ -93,7 +93,11 @@ A standalone loot activity uses an outdoor corpse and receipt where
 that zone has a verified creature and drops.
 
 Gathering supports a curated set of basic mining routes and Durotar
-herbalism. Crafting uses learned Blacksmithing and stock already in bags.
+herbalism. Use `--gathering-stops` (1–8) to generate distinct fictional
+nodes near the first stop on the existing route. Separate taps can still
+share a node.
+
+Crafting uses learned Blacksmithing and stock already in bags.
 Use `--crafting-pair` with crafting to make sharpening stones and weightstones
 at the same stop. With `--prior-outings 1` and no questing, the earlier outing
 makes weightstones so the second outing includes a repeat batch.

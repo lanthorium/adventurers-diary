@@ -86,6 +86,12 @@ function G.ItemName(item)
     return type(item.link) == "string" and (item.link:match("|h%[(.-)%]|h") or item.link:match("^%[(.-)%]$")) or nil
 end
 
+local function ConfirmedYield(item)
+    local name = G.ItemName(item)
+    if name and ns.JourneyID(item.itemID) and type(item.count) == "number"
+        and item.count > 0 and item.count < math.huge and item.count % 1 == 0 then return name end
+end
+
 local function Harvest(rec)
     local ordinary, notable, first = {}, {}, {}
     for _, item in ipairs(rec.yield or {}) do
@@ -287,11 +293,16 @@ local function IncludeOtherStops(summary, lead, records)
     return details
 end
 
+-- Bind the receipt fields that survive the archive's projection. The
+-- live first-find marker does not change the material or its quantity.
+local RECEIPT_FIELDS = { "t", "gatheredAt", "skill", "outcome", "subject", "mapID", "subZone",
+    "yield.*.itemID", "yield.*.count", "yield.*.name", "yield.*.link" }
+
 local function HarvestReceipt(record, amount)
     local words = Fmt(L["%1$s, %2$s"], Format.Clock(record.gatheredAt), Result(record, true))
     if amount then words = words .. " " .. Fmt(L["I came away with %s."], amount) end
     local claim = Text.Narrative.Claim("gathering.harvested", "recorded-harvest-receipt", record.gatheredAt, words,
-        { { record = record, fields = { "gatheredAt", "skill", "outcome", "subject", "yield" } } })
+        { { record = record, fields = RECEIPT_FIELDS } })
     return words, { claim }
 end
 
@@ -301,6 +312,61 @@ local function OrdinaryYield(record)
         local amount, notable, first = Harvest(record)
         if not (notable or first) then return amount end
     end
+end
+
+local GROUP_RECEIPT = {
+    mining = L["I came away with %1$s from mining (%2$s)."],
+    herbalism = L["I came away with %1$s from gathering herbs (%2$s)."],
+    skinning = L["I came away with %1$s from skinning (%2$s)."],
+}
+
+-- A timed receipt row already selects personal, confirmed harvests. A
+-- combined line also needs an exact item and an uninterrupted route scene.
+function G.RoutineReceipt(claims, journey, owner)
+    local claim = claims and claims[1]
+    if not (claim and claim.form == "recorded-harvest-receipt") then return end
+    local record = claim.sources[1].record
+    if not (GROUP_RECEIPT[record.skill] and ns.JourneyID(record.diaryRecordID)
+        and type(record.t) == "number" and record.t <= claim.at and G.DangerScore(record) == 0
+        and not (record.custom or record.customOf or record.inserted or record.me and record.me ~= owner
+            or record.encounter or record.recovery or record.duringCombat or record.combatAfter
+            or record.exactReturn or record.leftBehind or record.interruptions and record.interruptions > 0
+            or record.contests or record.harvestFight or record.killBy or record.firstBeast or record.secondary)) then return end
+    local item = record.yield and #record.yield == 1 and record.yield[1]
+    local name = item and ConfirmedYield(item)
+    if not name then return end
+    local scene = ns.Journey.At(journey, claim.at)
+    if not (scene and (scene.kind == "stop" or scene.kind == "road") and scene.mapID == record.mapID) then return end
+    return { record = record, scene = scene, item = item, name = name }
+end
+
+function G.JoinReceipts(first, next)
+    return first.scene == next.scene and first.record.diaryRecordID ~= next.record.diaryRecordID
+        and first.record.skill == next.record.skill and first.record.subject == next.record.subject
+        and (first.record.subZone or "") == (next.record.subZone or "")
+        and first.item.itemID == next.item.itemID and first.name == next.name
+        and ns.DayStart(first.record.gatheredAt) == ns.DayStart(next.record.gatheredAt)
+        and next.record.gatheredAt - first.record.gatheredAt <= 5 * 60
+end
+
+function G.ReceiptGroup(receipts)
+    local first = receipts[1]
+    local quantities, total = {}, 0
+    for i, receipt in ipairs(receipts) do
+        total = total + receipt.item.count
+        quantities[i] = Fmt(L["%1$d at %2$s##gathering receipt quantity"], receipt.item.count,
+            Format.Clock(receipt.record.gatheredAt))
+    end
+    local amount = Fmt(L["%1$d × %2$s"], total, first.name)
+    local words = Fmt(GROUP_RECEIPT[first.record.skill], amount, Format.List(quantities))
+    local claims, unit = {}, {}
+    for i, receipt in ipairs(receipts) do
+        local rec = receipt.record
+        claims[i] = Text.Narrative.Claim("gathering.harvested", "recorded-harvest-receipt-group", rec.gatheredAt,
+            words, { { record = rec, fields = RECEIPT_FIELDS } },
+            { item = receipt.item.itemID, quantity = receipt.item.count }, unit)
+    end
+    return words, claims
 end
 
 local function GatheringSummary(entry)
@@ -635,9 +701,8 @@ local function AccumulatedGathering(e, journey, add)
                 end
                 local counted = {}
                 for _, item in ipairs(rec.yield or {}) do
-                    local name = G.ItemName(item)
-                    if name and type(item.itemID) == "number" and type(item.count) == "number"
-                        and item.count > 0 and item.count % 1 == 0 then
+                    local name = ConfirmedYield(item)
+                    if name then
                         local total = run.items[item.itemID] or { id = item.itemID, name = name, count = 0, stops = 0 }
                         total.count = total.count + item.count
                         if not counted[item.itemID] then total.stops = total.stops + 1 end

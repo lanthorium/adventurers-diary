@@ -20,6 +20,7 @@ const help = [
     "  --quest NAME_OR_ID --quest-outcome hand-in|complete|unfinished|abandon|unreadable",
     "  --hand-in --dungeon NAME --full-run --raid NAME --allow-unreleased --wipe --level-up",
     "  --crafting-pair adds a second Blacksmithing recipe at the same stop.",
+    "  --gathering-stops N (1–8)",
     "  --input-only --out DIR --build 71139",
     "  --lua PATH overrides LuaJIT (also available via LUAJIT).",
     "",
@@ -34,6 +35,7 @@ const generateFlags = new Map([
     ["quest-outcome", "questOutcome"], ["dungeon", "dungeon"], ["raid", "raid"], ["wipe", "wipe"],
     ["level-up", "levelUp"], ["allow-unreleased", "allowUnreleased"], ["full-run", "fullRun"],
     ["hand-in", "hand-in"], ["input-only", "input-only"], ["crafting-pair", "craftingPair"],
+    ["gathering-stops", "gatheringStops"],
 ]);
 const booleanFlags = new Set(["allow-unreleased", "wipe", "level-up", "hand-in", "input-only", "full-run", "crafting-pair"]);
 

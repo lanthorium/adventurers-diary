@@ -110,12 +110,14 @@ local function resolve(raw)
     assert(not config.raid or requested.raid, "--raid requires raid in --activities")
     config.craftingPair = raw.craftingPair == "true" or nil
     assert(not config.craftingPair or requested.crafting, "--crafting-pair requires crafting in --activities")
+    assert(not raw.gatheringStops or requested.gathering, "--gathering-stops requires gathering in --activities")
+    config.gatheringStops = raw.gatheringStops and integer(raw.gatheringStops, nil, 1, 8, "--gathering-stops")
     assert(not config.wipe or requested.dungeon or requested.raid, "--wipe requires dungeon or raid")
     config.questOutcome = raw.questOutcome and enum(raw.questOutcome, outcomes, "--quest-outcome")
         or (requested.questing and (config.seed % 7 == 0 and "unfinished" or "hand-in") or nil)
     config.loot = requested.loot == true
     config.activities = {}
-    local budget = 180
+    local budget = 180 + math.max(0, (config.gatheringStops or 0) - 2) * 90
     for _, activity in ipairs(schedule) do
         if requested[activity] then
             config.activities[#config.activities + 1] = activity
