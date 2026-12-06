@@ -241,6 +241,7 @@ ns.Locale.Add("enUS", {
     ["%1$s reported finishing the objectives for “%2$s”."] = "%1$s reported finishing the objectives for “%2$s”.",
     -- Features/Chat/Kind.lua
     ["They whispered"] = "They whispered",
+    ["They thanked {you}"] = "They thanked {you}",
     ["{You} whispered"] = "{You} whispered",
     ["Said"] = "Said",
     ["Yelled"] = "Yelled",

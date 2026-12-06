@@ -84,3 +84,58 @@ Eq(ns.Interactions.For(GUID), nil, "identified stranger whispers still expire at
 Eq(Latest(FRIEND, "whisper_in").directContact, "in", "a kept person retains their direct contact")
 ns.Characters.Forget(FRIEND)
 Eq(ns.Interactions.For(FRIEND), nil, "forget erases the contact, including any excerpt")
+
+Section("recognise thank-yous in the People history")
+local clientIntl = _G.C_Intl
+_G.C_Intl = { ToLower = function(message) return (message:gsub("СПАСИБО", "спасибо")):lower() end }
+local lineID = 700
+local function Words(event, message, sender)
+    lineID = lineID + 1
+    Whisper(event, message, "Bram Redfen", lineID, sender or GUID)
+    local recorded = Latest(sender or GUID)
+    return select(2, ns.UI.DescribeItem({ kind = "row", row = recorded, time = recorded.time }, sender or GUID))
+end
+
+for _, message in ipairs({
+    "  TYVM!!  ", "omg thank you", "thanks for the help!", "ty! inviting", "thank u",
+    "Vielen Dank!", "merci beaucoup !", "¡Muchas gracias!", "Muito obrigada!", "Grazie mille!",
+    "спасибо за помощь!", "СПАСИБО!", "감사합니다！", "谢谢你！", "謝謝你。", "Dzięki za pomoc!", "Díky!",
+}) do
+    Eq(Words("CHAT_MSG_WHISPER", message), 'They thanked you: "' .. message .. '"',
+        "show the directed thank-you with the original text")
+end
+
+for _, message in ipairs({
+    "no thanks", "thank you?", "ty? inviting", "thanks for nothing", "thanks everyone!", "thanks, Rowan!",
+    "I said thank you", "thanksgiving", "ty for nothing", "Gracias a todos", "gracias por nada!",
+    "谢谢大家", '"thank you"',
+}) do
+    Eq(Words("CHAT_MSG_WHISPER", message), 'They whispered: "' .. message .. '"',
+        "ambiguous or third-party wording stays ordinary chat")
+end
+
+Eq(Words("CHAT_MSG_WHISPER_INFORM", "thank you"), 'You whispered: "thank you"', "a sent thank-you is not received")
+Eq(Words("CHAT_MSG_WHISPER", "thank you", F.SELF.guid), 'They whispered: "thank you"', "a whisper to oneself is not thanks from someone else")
+Eq(Words("CHAT_MSG_SAY", "thank you"), 'Said: "thank you"', "nearby speech has no confirmed addressee")
+ns.Diary.Add(GUID, { source = "test" })
+Eq(Words("CHAT_MSG_PARTY", "merci"), 'Said in party: "merci"', "the party can contain other addressees")
+Eq(Words("CHAT_MSG_WHISPER", mock.secret("thank you")), 'They whispered', "restricted text stays unreadable")
+
+mock.now = mock.now + 3 * 60 * 60
+Words("CHAT_MSG_WHISPER", "merci pour le coup de main !")
+mock.now = mock.now + 30
+Words("CHAT_MSG_WHISPER_INFORM", "de rien")
+mock.now = mock.now + 30
+Words("CHAT_MSG_WHISPER", "à bientôt")
+local exchange = ns.Timeline.For(GUID)[1]
+Eq(exchange.kind, "exchange", "the thank-you and reply remain part of a conversation")
+local thanked = exchange.all[1]
+Eq(select(2, ns.UI.DescribeItem(thanked, GUID)), 'They thanked you: "merci pour le coup de main !"',
+    "expanding the exchange shows who thanked whom and the original words")
+ns.SetSetting("chatLines", 1)
+ns.Interactions.TrimChat()
+Eq(select(2, ns.UI.DescribeItem(thanked, GUID)), "They whispered", "the label expires with the excerpt")
+
+ns.SetSetting("storeChat", false)
+Eq(Words("CHAT_MSG_WHISPER", "thank you"), 'They whispered', "the label needs a retained excerpt")
+_G.C_Intl = clientIntl

@@ -437,6 +437,12 @@ sessionRow.scripts.OnEnter(sessionRow)
 Check(GameTooltip.text and GameTooltip.text:find("Grouped in Thunder Bluff"), "the tooltip does not show the full line")
 Check(GameTooltip.text:find("Click to show all 1"), "the tooltip does not say the session opens")
 Check(people[1].selected:IsShown(), "the selected row is not marked")
+sessionRow.scripts.OnMouseUp(sessionRow)
+local thankYou
+for _, line in ipairs(P.timeline.data) do
+    if line.item and line.item.row and line.item.row.type == "whisper_in" then thankYou = line.text end
+end
+Eq(thankYou, 'They thanked you: "ty!"', "opening the session shows the thank-you with its original text")
 
 -- Live search.
 J.search:SetText("nagas")

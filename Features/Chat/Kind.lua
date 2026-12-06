@@ -58,15 +58,72 @@ ns.Chat = Chat
 --   party                    a grouped conversation; the group itself is
 --                            what opened the session
 --
--- Their words: 'They whispered: "ty! inviting"', 'Said in party: "ok"', or
+-- Their words: 'They thanked you: "ty!"', 'Said in party: "ok"', or
 -- the bare verb where the text was not kept.
 
 local Quote = ns.UI.TimelineText.Quote
 local L = ns.L
 
+-- The language of a whisper is independent of the client's locale. Match
+-- common complete expressions, or a thank-you followed by its reason. A
+-- matching word inside a quotation or a mention of someone else is not enough.
+local THANKS = {
+    ["ty"] = true, ["tyvm"] = true, ["tysm"] = true, ["thx"] = true,
+    ["thanks"] = true, ["thank you"] = true, ["thank u"] = true, ["thanks a lot"] = true,
+    ["thank you so much"] = true, ["thank you very much"] = true, ["omg thank you"] = true,
+    ["danke"] = true, ["danke schön"] = true, ["danke sehr"] = true, ["vielen dank"] = true,
+    ["merci"] = true, ["merci beaucoup"] = true, ["merci bien"] = true,
+    ["gracias"] = true, ["muchas gracias"] = true, ["muchísimas gracias"] = true,
+    ["obrigado"] = true, ["obrigada"] = true, ["muito obrigado"] = true, ["muito obrigada"] = true,
+    ["grazie"] = true, ["grazie mille"] = true, ["ti ringrazio"] = true,
+    ["спасибо"] = true, ["спс"] = true, ["большое спасибо"] = true, ["благодарю"] = true,
+    ["감사합니다"] = true, ["감사해요"] = true, ["고맙습니다"] = true, ["고마워요"] = true, ["고마워"] = true,
+    ["谢谢"] = true, ["谢谢你"] = true, ["多谢"] = true, ["感谢"] = true, ["非常感谢"] = true,
+    ["謝謝"] = true, ["謝謝你"] = true, ["多謝"] = true, ["感謝"] = true, ["非常感謝"] = true,
+    ["dzięki"] = true, ["dzieki"] = true, ["dziękuję"] = true, ["dziekuje"] = true,
+    ["díky"] = true, ["diky"] = true, ["děkuji"] = true, ["děkuju"] = true,
+}
+local THANKS_FOR = {
+    "thanks for ", "thank you for ", "thank u for ", "ty for ", "thx for ",
+    "danke für ", "vielen dank für ", "merci pour ",
+    "gracias por ", "muchas gracias por ", "obrigado por ", "obrigada por ", "grazie per ", "спасибо за ",
+    "dzięki za ", "dziękuję za ", "díky za ", "děkuji za ", "děkuju za ",
+}
+-- Idiomatic dismissals that use a thank-you form.
+local DISMISSALS = {
+    ["nothing"] = true, ["nichts"] = true, ["rien"] = true, ["nada"] = true,
+    ["niente"] = true, ["nulla"] = true, ["nic"] = true,
+}
+
+local function IsThankYou(excerpt)
+    if not excerpt then return false end
+    local lower = C_Intl and C_Intl.ToLower or string.lower
+    local message = (lower(excerpt) or excerpt):gsub("！", "!"):gsub("。", "."):gsub("%s+", " ")
+    message = message:match("^%s*(.-)[.!%s]*$"):gsub("^¡%s*", "")
+    -- In chat a complete "ty!" can precede a second thought in the same line.
+    local opening = message:match("^([^!]-) *!+ ")
+    if THANKS[message] or THANKS[opening] then return true end
+    if message:find("?", 1, true) or message:find("？", 1, true) then return false end
+    for _, prefix in ipairs(THANKS_FOR) do
+        if message:sub(1, #prefix) == prefix then
+            local reason = message:match("^[^%s,.!]+", #prefix + 1)
+            return reason ~= nil and not DISMISSALS[reason]
+        end
+    end
+    return false
+end
+
+local function IncomingWords(row, guid)
+    local label = L["They whispered"]
+    if row.me and row.me ~= guid and IsThankYou(row.excerpt) then
+        label = ns.UI.Format.You(row.me, L["They thanked {you}"])
+    end
+    return Quote(row.excerpt, label)
+end
+
 ns.Rows.Register("whisper_in", { chat = true, plate = 7, dealt = "talk", matters = true, activity = "chat",
     directContact = "in",
-    text = function(row) return Quote(row.excerpt, L["They whispered"]) end,
+    text = IncomingWords,
     icon = "whisper" })
 ns.Rows.Register("whisper_out", { chat = true, plate = 7, dealt = "talk", matters = true, activity = "chat",
     directContact = "out",
