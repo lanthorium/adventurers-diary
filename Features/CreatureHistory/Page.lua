@@ -6,7 +6,7 @@ local Format, ItemBox, Pad, Surface = ns.UI.Format, ns.UI.ItemBox, ns.UI.Pad, ns
 local L = ns.L
 local Lower = strlower or string.lower
 
-local PRINT = { width = 72, height = 77, inset = 2, top = 8, bottom = 94 }
+local PRINT = { width = 72, height = 77, inset = 7, top = 8, bottom = 94 }
 local MOUNTS = {
     { kind = "pockets", x = 4, y = 9, tilt = 4.5, side = 1 },
     { kind = "tape", x = 5, y = 11, tilt = 4.0, side = -1 },
@@ -19,7 +19,7 @@ local MOUNTS = {
 local INDEX_TEXT_INSET = 7
 local HEADER_GAP, RANK_GAP, NOTE_GAP, HISTORY_GAP = 12, 4, 5, 8
 -- Use the portrait camera with a little extra distance for the whole head.
-local MODEL = { zoom = 1, distance = 1.14, timeout = 1.5 }
+local MODEL = { zoom = 1, distance = 1.34, timeout = 1.5 }
 local DEVELOP = { warmupFrames = 2, veilDuration = 0.36, colorStart = 0.14, duration = 0.52, startTone = 0.90 }
 local ICON, GAP = 34, 7
 local SCROLLBAR_SPACE = ns.UI.SCROLLBAR_WIDTH + 2
@@ -572,6 +572,7 @@ local function BuildPortrait(parent)
     end
 
     local art = Style.JOURNAL_ART
+    local paperColor = { 0.89, 0.80, 0.64, 1 }
     local shadow = card:CreateTexture(nil, "BACKGROUND", nil, -3)
     if shadow:SetTexture(art.portraitParchment) ~= false then
         shadow:SetVertexColor(INK[1], INK[2], INK[3], 0.28)
@@ -579,18 +580,18 @@ local function BuildPortrait(parent)
         shadow:SetColorTexture(INK[1], INK[2], INK[3], 0.24)
     end
     local stock = card:CreateTexture(nil, "BACKGROUND", nil, -2)
-    if stock:SetTexture(art.portraitParchment) == false then
-        stock:SetColorTexture(0.89, 0.80, 0.64, 1)
-    end
+    local hasStock = stock:SetTexture(art.portraitParchment) ~= false
+    if not hasStock then stock:SetColorTexture(unpack(paperColor)) end
     stock:Show()
     local photo = card:CreateTexture(nil, "BACKGROUND", nil, -1)
     local defaultPhoto = art.creatureFieldPrint
     local backdrop, hasPhoto
 
-    local scene = false
+    local scene, crop = false, {}
     local function PaintPhoto()
         photo:SetShown(scene and hasPhoto and not flat)
         shadow:SetShown(not flat)
+        for _, edge in ipairs(crop) do edge:SetShown(scene and angle ~= 0) end
     end
     function page.SetPortraitScene(shown)
         scene = shown
@@ -689,6 +690,23 @@ local function BuildPortrait(parent)
     local fasteners = CreateFrame("Frame", nil, card)
     fasteners:SetAllPoints(card)
     fasteners:SetFrameLevel(card:GetFrameLevel() + 3)
+    -- Sample only the opaque interior of the same stock above the live viewport.
+    local opaqueInset = 1.5
+    local cropWidth, cropHeight = w / 2 - opaqueInset, h / 2 - opaqueInset
+    local half = imageSize / 2
+    local openingTop, openingBottom = imageY - half, imageY + half
+    local borders = {
+        { -cropWidth, -cropHeight, cropWidth, openingTop }, { -cropWidth, openingBottom, cropWidth, cropHeight },
+        { -cropWidth, openingTop, -half, openingBottom }, { half, openingTop, cropWidth, openingBottom },
+    }
+    for i = 1, #borders do
+        local edge = fasteners:CreateTexture(nil, "BACKGROUND")
+        if not hasStock or edge:SetTexture(art.portraitParchment) == false then
+            edge:SetColorTexture(unpack(paperColor))
+        end
+        edge:Hide()
+        crop[i] = edge
+    end
     local primary = fasteners:CreateTexture(nil, "OVERLAY", nil, 2)
     local secondary = fasteners:CreateTexture(nil, "OVERLAY", nil, 2)
     local lipShadow = fasteners:CreateTexture(nil, "OVERLAY", nil, 1)
@@ -742,15 +760,20 @@ local function BuildPortrait(parent)
         local canTurn = not flat and stock.SetVertexOffset ~= nil
         angle = canTurn and math.rad(mount.tilt + ((seed or 0) % 11 - 5) * 0.1) or 0
         plane.Set(angle, 0, 0, canTurn)
-        -- The visible exposure turns with the stock. Fit the live model's
-        -- axis-aligned viewport inside it so the model cannot spill onto the paper.
-        viewportSize = imageSize / (math.cos(angle) + math.abs(math.sin(angle)))
+        -- The viewport fills the opening's bounding box. Foreground paper
+        -- trims it back to the same tilted edges as the scenery.
+        viewportSize = imageSize * (math.cos(angle) + math.abs(math.sin(angle)))
         card:SetPoint("TOPLEFT", parent, "TOPLEFT", mount.x, -mount.y)
         Place(shadow, 0.8, 1.5, w, h)
         Place(stock, 0, 0, w, h)
         PlaceExposure(photo)
         PlaceExposure(emulsion)
         PlaceExposure(haze)
+        for i, edge in ipairs(crop) do
+            local x1, y1, x2, y2 = unpack(borders[i])
+            Place(edge, (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1)
+            edge:SetTexCoord(x1 / w + 0.5, x2 / w + 0.5, y1 / h + 0.5, y2 / h + 0.5)
+        end
         if iconMask then PlaceUpright(iconMask, imageSize) end
         local file = page.filePortrait or page.portrait
         if file then PlaceExposure(file) end

@@ -92,15 +92,14 @@ end
 local function SharesExposure(region)
     return FillsExposure(region) and Near(Turn(region), Turn(photo))
 end
-local function ViewportFits()
+local function ViewportCoversOpening()
     local angle = Turn(photo)
-    local across, along = math.cos(angle), math.abs(math.sin(angle))
+    local span = photo:GetWidth() * (math.cos(angle) + math.abs(math.sin(angle)))
     return SharesCenter(model) and Bend(model) == 0
-        and Near(model:GetWidth() * across + model:GetHeight() * along, photo:GetWidth())
-        and Near(model:GetHeight() * across + model:GetWidth() * along, photo:GetHeight())
+        and Near(model:GetWidth(), span) and Near(model:GetHeight(), span)
 end
 Check(Bend(photo) ~= 0, "the visible window turns with the mounted print")
-Check(ViewportFits(), "the upright model viewport fits within the turned window")
+Check(ViewportCoversOpening(), "the model reaches every edge of the turned exposure without an inner cutoff")
 local cover, haze
 for _, region in ipairs(mock.frames) do
     if region:GetParent() == developing and region.recorded.calls.SetColorTexture then
@@ -157,10 +156,48 @@ local function WindowFollowsStock()
     local dx, dy = opening[3] - paper[3], opening[4] - paper[4]
     local across, up = dx * math.cos(tilt) + dy * math.sin(tilt), -dx * math.sin(tilt) + dy * math.cos(tilt)
     local side, vertical = (stock:GetWidth() - photo:GetWidth()) / 2, (stock:GetHeight() - photo:GetHeight()) / 2
-    return Near(Turn(photo), tilt) and Near(across, 0) and Near(side, 2)
-        and Near(vertical - up, 2) and Near(vertical + up, 7)
+    return Near(Turn(photo), tilt) and Near(across, 0)
+        and Near(vertical - up, side) and Near(vertical + up, side + 5)
 end
-Check(WindowFollowsStock(), "the angled window keeps the original top, side, and wider bottom borders")
+Check(WindowFollowsStock(), "the angled window keeps even top and side borders and a wider bottom border")
+local function ForegroundPaper()
+    local paper = {}
+    for _, region in ipairs(mock.frames) do
+        if region:GetParent() == page.portraitFasteners and region:IsShown()
+            and region:GetTexture() == stock:GetTexture() then paper[#paper + 1] = region end
+    end
+    return paper
+end
+local function PaperCropsViewport()
+    local paper = ForegroundPaper()
+    if #paper ~= 4 then return false end
+    local tilt = Turn(stock)
+    local across, along = math.cos(tilt), math.sin(tilt)
+    local function Bounds(region)
+        local anchor = region.recorded.points[1].args
+        local x, y = anchor[3] * across + anchor[4] * along, anchor[3] * along - anchor[4] * across
+        local w, h = region:GetWidth() / 2, region:GetHeight() / 2
+        return x - w, y - h, x + w, y + h
+    end
+    for _, edge in ipairs(paper) do
+        local x1, y1, x2, y2 = Bounds(edge)
+        local uv = edge.recorded.calls.SetTexCoord
+        local w, h = stock:GetWidth(), stock:GetHeight()
+        if not (edge:GetParent():GetFrameLevel() > model:GetFrameLevel() and Near(Turn(edge), tilt)
+            and Near(uv[1], x1 / w + 0.5) and Near(uv[2], x2 / w + 0.5)
+            and Near(uv[3], y1 / h + 0.5) and Near(uv[4], y2 / h + 0.5)) then return false end
+    end
+    local left, top, right, bottom = Bounds(photo)
+    local paperLeft, paperTop, paperRight, topEnd = Bounds(paper[1])
+    local _, bottomStart, _, paperBottom = Bounds(paper[2])
+    local _, _, leftEnd = Bounds(paper[3])
+    local rightStart = Bounds(paper[4])
+    local extra = model:GetWidth() / 2 * (across + math.abs(along)) - photo:GetWidth() / 2
+    return Near(topEnd, top) and Near(bottomStart, bottom) and Near(leftEnd, left) and Near(rightStart, right)
+        and paperLeft < left - extra and paperRight > right + extra
+        and paperTop < top - extra and paperBottom > bottom + extra
+end
+Check(PaperCropsViewport(), "foreground paper covers the model beyond the tilted opening")
 local function CameraMatchesStock()
     return Near(model:GetCameraRoll(), -Turn(stock))
 end
@@ -169,6 +206,7 @@ Check(keeper and math.abs(keeper.recorded.points[1].args[3]) < stock:GetWidth() 
     "the brass keeper sits near the center of the photo's top edge")
 ns.SetSetting("flatSheets", true)
 Check(not photo:IsShown() and model:IsShown() and stock:IsShown(), "flat paper keeps the portrait on a plain mount")
+Eq(#ForegroundPaper(), 0, "an upright opening needs no foreground crop")
 Eq(Bend(stock), 0, "flat paper straightens the stock")
 Check(WindowFollowsStock() and SharesExposure(cover), "flat paper straightens the window and its cover")
 Check(CameraMatchesStock(), "flat paper also straightens the same live subject")
@@ -178,7 +216,7 @@ ns.SetSetting("flatSheets", false)
 Check(photo:IsShown(), "restoring paper effects restores the print")
 Eq(Bend(stock), firstBend, "restoring paper effects restores the same paper tilt")
 Check(CameraMatchesStock(), "restoring paper effects restores the live subject's tilt")
-Check(WindowFollowsStock() and ViewportFits() and SharesExposure(cover),
+Check(WindowFollowsStock() and ViewportCoversOpening() and SharesExposure(cover) and PaperCropsViewport(),
     "the window, viewport and cover realign after the tilt is restored")
 
 Section("a ready portrait follows the newest encounter with a recorded location")
@@ -210,7 +248,7 @@ Section("a reused portrait separates a late load from the current creature")
 creatures.Select(b.key)
 Check(Bend(stock) * firstBend < 0 and Position() ~= firstPosition,
     "a different creature gets its own position and leans the other way")
-Check(WindowFollowsStock() and ViewportFits() and SharesExposure(cover),
+Check(WindowFollowsStock() and ViewportCoversOpening() and SharesExposure(cover),
     "switching tilt directions keeps the whole opening covered while loading")
 Eq(Fasteners()[tape], 1, "another creature is held by a strip of tape")
 Eq(model:GetAlpha(), 0, "the previous subject stays hidden during loading")
@@ -227,6 +265,7 @@ Check(not model:IsShown() and page.portrait:IsShown() and page.portrait.portrait
     "an unavailable model falls back to this creature's cached 2D portrait")
 Check(not photo:IsShown() and not developing:GetScript("OnUpdate"),
     "the generated 2D image ends the developing phase and uses its own background")
+Eq(#ForegroundPaper(), 0, "the flat fallback needs no viewport crop")
 Check(stock:IsShown() and Bend(stock) ~= 0, "the round fallback keeps its tilted paper mount")
 local mask = page.portrait:GetMaskTexture(1)
 Check(mask and mask:GetParent() == developing and FillsExposure(mask) and SharesExposure(page.portrait),
@@ -238,6 +277,7 @@ Check(page.portrait:IsShown() and page.portrait.portrait == b.displayID,
 mock.blankDisplays[402] = nil
 model:GetScript("OnModelLoaded")(model)
 Check(model:GetAlpha() == 1 and page.portrait:IsShown(), "the cached face covers the model during warm-up")
+Check(PaperCropsViewport(), "the paper also covers excess model on the opposite tilt")
 Check(CameraMatchesStock(), "the reused camera follows the opposite tilt after the new model loads")
 Render(0.02)
 Render(0.02)
