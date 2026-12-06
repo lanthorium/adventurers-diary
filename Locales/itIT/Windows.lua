@@ -48,7 +48,7 @@ ns.Locale.Add("itIT", {
     ["Adventurers Diary"] = "Adventurers Diary",
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] = "Ovunque tu vada, il diario segna il tuo cammino. Ogni Level che raggiungi ha una pagina come questa.",
     ["What you did"] = "Che cosa hai fatto",
-    ["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] = "Le macchie rosse mostrano dove hai combattuto. I momenti memorabili, come trovare il tuo primo oggetto verde, compaiono nelle schede.",
+    ["Map shading shows the places you visited. Cards remember moments like finding your first green item."] = "Le zone ombreggiate indicano i luoghi visitati. Le schede ricordano momenti come il tuo primo oggetto verde.",
     ["Who you met"] = "Chi hai incontrato",
     ["Any player you interact with, is written down automatically, like Bram and Thex. After %s their data is deleted."] = "Ogni giocatore con cui interagisci viene annotato in automatico, come Bram e Thex. Dopo %s i suoi dati vengono cancellati.",
     ["Keep one"] = "Tienine uno",

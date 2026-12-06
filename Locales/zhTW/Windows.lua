@@ -51,7 +51,7 @@ ns.Locale.Add("zhTW", {
     ["Adventurers Diary"] = "Adventurers Diary",
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] = "無論你走到哪裡，日記都會標出你的路。每升一級，都會有像這樣的一頁。",
     ["What you did"] = "你做了什麼",
-    ["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] = "紅色的污漬標出你戰鬥過的地方。值得記住的時刻，例如找到第一件綠色物品，會以卡片呈現。",
+    ["Map shading shows the places you visited. Cards remember moments like finding your first green item."] = "地圖上的陰影標出你去過的地方。卡片記下值得紀念的時刻，例如找到第一件綠色物品。",
     ["Who you met"] = "你遇見的人",
     ["Any player you interact with, is written down automatically, like Bram and Thex. After %s their data is deleted."] = "和你互動過的玩家都會自動寫下來，像是 Bram 和 Thex。過了%s，對方的資料就會被刪除。",
     ["Keep one"] = "留下一位",

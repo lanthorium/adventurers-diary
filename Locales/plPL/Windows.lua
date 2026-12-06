@@ -46,7 +46,7 @@ ns.Locale.Add("plPL", {
     ["Adventurers Diary"] = "Adventurers Diary",
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] = "Dziennik kreśli twoją drogę przez Azeroth. Każdy zdobyty poziom ma własną stronę.",
     ["What you did"] = "Twoje przygody",
-    ["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] = "Czerwone plamy atramentu znaczą miejsca walk. Ważne chwile, jak zdobycie pierwszego zielonego przedmiotu, trafiają na osobne karty.",
+    ["Map shading shows the places you visited. Cards remember moments like finding your first green item."] = "Cień na mapie oznacza odwiedzone miejsca. Karty przypominają o chwilach takich jak zdobycie pierwszego zielonego przedmiotu.",
     ["Who you met"] = "Napotkane postacie",
     ["Any player you interact with, is written down automatically, like Bram and Thex. After %s their data is deleted."] = "Wspólna gra z inną postacią zostawia tu ślad ołówka, jak przy wpisach dla Bram i Thex. Po %s dziennik ściera te ślady.",
     ["Keep one"] = "Zachowaj wpis",

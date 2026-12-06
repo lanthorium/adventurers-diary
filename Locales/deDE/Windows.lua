@@ -147,8 +147,8 @@ ns.Locale.Add("deDE", {
     ["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] =
         "Wohin du auch gehst, das Tagebuch zeichnet deinen Weg auf. Jede Stufe, die du erreichst, bekommt eine Seite wie diese.",
     ["What you did"] = "Was du getan hast",
-    ["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] =
-        "Rote Spritzer zeigen, wo du gekämpft hast. Besondere Momente, etwa dein erster grüner Gegenstand, stehen auf Karten.",
+    ["Map shading shows the places you visited. Cards remember moments like finding your first green item."] =
+        "Die Schattierung zeigt besuchte Orte. Karten halten Momente fest, etwa deinen ersten grünen Gegenstand.",
     ["Who you met"] = "Wem du begegnet bist",
     ["Any player you interact with, is written down automatically, like Bram and Thex. After %s their data is deleted."] =
         "Jeder Spieler, mit dem du zu tun hast, wird von selbst notiert, wie Bram und Thex. %s später wird alles über sie gelöscht.",
