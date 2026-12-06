@@ -853,6 +853,10 @@ local function StoryID(episode)
     if episode.thread then return episode.kind .. ":" .. episode.thread end
 end
 
+local function PartyJoinID(at, guid)
+    return ("party-join:%d:%s"):format(at, guid)
+end
+
 local function CompanionEpisodes(scope, add)
     for _, join in ipairs(scope.partyJoins or {}) do
         local name = Who(join.guid)
@@ -860,7 +864,7 @@ local function CompanionEpisodes(scope, add)
             add("party-join", Text.Story({ at = join.t, title = Text.Written(name), person = join.guid,
                 text = Fmt(L["I grouped with %s."], Text.Written(name)), partyJoin = join.guid,
                 automatic = false, detail = true, priority = 35, records = { join.row },
-                id = ("party-join:%d:%s"):format(join.t, join.guid) }))
+                id = PartyJoinID(join.t, join.guid) }))
         end
     end
     for _, moment in ipairs(scope.companionMoments or {}) do
@@ -1382,7 +1386,8 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         return a.order < b.order
     end)
 
-    local companyScope = scope.partyCompanions and {
+    local companyScope = {
+        approach = scope.partyApproach, exit = scope.partyExit, hidden = hidden,
         companions = scope.partyCompanions, from = scope.from, to = scope.to,
         partial = (scope.outingFrom and scope.outingFrom ~= scope.from)
             or (scope.outingTo and scope.outingTo ~= scope.to),
@@ -1737,6 +1742,59 @@ local function RegularCompany(e, scope, earlier, inScene, add)
     return people
 end
 
+local function BoundaryCompany(phase, scope, stories, named, inScene, add)
+    if not scope then return end
+    local function Mention(guid)
+        local name = Who(guid)
+        if not name then return end
+        named[guid], inScene[guid] = true, true
+        return Text.Written(name)
+    end
+    local approach = scope.approach
+    if approach then
+        local chosen = {}
+        for _, story in ipairs(stories) do
+            if story.partyJoin then chosen[story.records[1]] = true end
+        end
+        local at, names, people, sources
+        local function Tell()
+            if not names or #names == 0 then return end
+            local form = at == approach.joins[1].row.time and L["I grouped with %s."] or L["%s joined the group."]
+            add(Fmt(form, List(names)), "company", at, nil, sources, people)
+        end
+        for _, join in ipairs(approach.joins) do
+            local time = join.row.time
+            if time >= phase.to then break end
+            local name = Mention(join.guid)
+            if name and time >= phase.from and not chosen[join.row] and not scope.hidden[PartyJoinID(time, join.guid)] then
+                if time ~= at then
+                    Tell()
+                    at, names, people, sources = time, {}, {}, { approach.visit }
+                end
+                names[#names + 1], people[#people + 1] = name, join.guid
+                sources[#sources + 1] = join.row
+            end
+        end
+        Tell()
+    end
+    local exit = scope.exit
+    if exit and phase.from <= exit.at and exit.at < phase.to then
+        local leaves, stays = {}, {}
+        for _, guid in ipairs(exit.leaves) do leaves[#leaves + 1] = Mention(guid) end
+        for _, guid in ipairs(exit.stays) do stays[#stays + 1] = Mention(guid) end
+        if #leaves == #exit.leaves and #stays == #exit.stays then
+            local people = {}
+            for _, group in ipairs({ exit.leaves, exit.stays }) do
+                for _, guid in ipairs(group) do people[#people + 1] = guid end
+            end
+            local line = Fmt(L["%1$s left the group. I was still grouped with %2$s."], List(leaves), List(stays))
+            local sources = { exit.visit }
+            for _, row in ipairs(exit.rows) do sources[#sources + 1] = row end
+            add(line, "company", exit.at, nil, sources, people)
+        end
+    end
+end
+
 local function OutingCompany(e, crossing, named, tellJoins, earlier, companions, deferredJoins)
     local party, company, nearby, sources, people = {}, {}, {}, {}, {}
     named = named or {}
@@ -2032,6 +2090,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         for guid in pairs(reunited or {}) do named[guid] = true end
         local company, sources, people
         if e.kind == "day" then
+            BoundaryCompany(e, companyScope, stories, named, companyInScene, Context)
             if companions then
                 for _, guid in ipairs(RegularCompany(e, companyScope, earlierCompany, companyInScene, Context) or {}) do
                     companyPeople[#companyPeople + 1] = guid
@@ -2259,6 +2318,12 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local function RepeatedRoster(option)
         return option.partyJoin and EarlierCompany(earlierCompany, option.partyJoin, e)
             and not ObservedJoin(option.records[1])
+    end
+    for _, beat in ipairs(stories) do
+        if beat.entryPartyDetail then
+            local line, claims = Text.DungeonEntryParty(beat.entryVisit, beat.entryPartyDetail)
+            AddDetail(line, "entry-party:" .. beat.entryVisit.id, claims, beat.entryVisit, beat.entryVisit.startedAt)
+        end
     end
     local detailsByTime, joined = {}, {}
     for _, join in ipairs(e.partyJoins or {}) do joined[join.guid] = true end

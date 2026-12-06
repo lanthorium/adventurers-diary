@@ -658,7 +658,7 @@ local function SpecialistStories(scope, journey, add, phases)
             if not storied[visit] and visit.me == (scope.me or ns.ownGUID) then
                 local first = ns.Instances.IsFirstDungeonRun(visit)
                 for _, phase in ipairs(phases) do
-                    local story = Text.DungeonVictories(visit, phase, retries[visit], first)
+                    local story = Text.DungeonVictories(visit, phase, retries[visit], first, scope.partyEntry == visit)
                     if story then
                         if shortened[visit] then story.automatic, story.detail = false, true end
                         add("dungeon-story", Text.Story(story))
