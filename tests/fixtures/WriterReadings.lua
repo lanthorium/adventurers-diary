@@ -1116,6 +1116,7 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
         if activity == "gathering" and variant == "bookLore" then mock.subZone = "Stonebrook Ford" end
         local where = { mapID = mock.mapID, subZone = mock.subZone }
         local separated = variant == "separate"
+        local unsavedPassenger = "Player-4707-00000707"
         local correctTrade = activity == "wearTrade" and (variant == "correctedReceipt" or variant == "correctedQuantity" or variant == "correctedWear")
         local function Stop(from, to)
             return { kind = "stop", from = start + from, to = start + to, seconds = to - from,
@@ -1130,10 +1131,16 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                     mapID1 = separated and 1437 or 1413, mapID2 = 1434,
                     x1 = 0.5, y1 = 0.5, x2 = 0.5, y2 = 0.5, diaryRecordID = ns.NewJourneyID() },
             }
-            if variant == "ferryCompany" then
+            if variant == "ferryCompany" or variant == "ferryMixed" or variant == "ferryStrangers" then
                 local traveller = "Player-4707-00000708"
                 ns.Characters.Observe(traveller, { first = "Mira", surname = "Reed", fullName = true })
-                ns.SharedTravel.Save(j, "boat", start + 120, { [traveller] = { firstAt = start + 84, lastAt = start + 105 } })
+                if variant ~= "ferryStrangers" then assert(ns.Diary.Add(traveller, { quiet = true })) end
+                local passengers = { [traveller] = { firstAt = start + 94, lastAt = start + 105 } }
+                if variant ~= "ferryCompany" then
+                    ns.Characters.Observe(unsavedPassenger, { first = "Alder", surname = "Moss", fullName = true })
+                    passengers[unsavedPassenger] = { firstAt = start + 76, lastAt = start + 89 }
+                end
+                ns.SharedTravel.Save(j, "boat", start + 120, passengers)
             end
         else
             j.segments = separated and { Stop(0, 60), Stop(70, 145) } or { Stop(0, 145) }
@@ -1379,7 +1386,19 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
             if item.chapterKey == "outing-details" then expanded = Copy(ns, anchor, true); break end
         end
         local result = { label = activity, main = main, expanded = expanded }
-        if activity == "quietRoad" and variant == "legacyGap" then
+        if activity == "travel" and variant == "ferryMixed" then
+            -- Settle a copy with both names to exercise rewriting older readings.
+            assert(ns.Diary.Add(unsavedPassenger, { quiet = true }))
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            local diary = ns.UI.YourDiary
+            diary.BookText.Settle(mock.now)
+            result.settled = Copy(ns, anchor, false)
+            assert(ns.Diary.Remove(unsavedPassenger, "keep"))
+            local _, rewritePage = Copy(ns, anchor, false)
+            local proposal = assert(diary.BookRewritePreview(rewritePage, rewritePage.recap.entries[rewritePage.open]))
+            assert(diary.BookRewriteAccept(proposal))
+            result.rewritten = Copy(ns, anchor, false)
+        elseif activity == "quietRoad" and variant == "legacyGap" then
             mock.now = mock.now + ns.Sittings.GAP + 120
             ns.UI.YourDiary.BookText.Settle(mock.now)
             j.travels[1].firstArrival = true

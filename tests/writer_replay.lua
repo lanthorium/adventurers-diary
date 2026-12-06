@@ -910,6 +910,21 @@ CopyMatchesReading(ferryCompany.main, ferryCompany.readings[1], "the ferry copy 
 Check(Contains(ferryCompany.main, "I flew to The Barrens.\n\n"
     .. "I took the ferry to Stranglethorn Vale, with Mira Reed alongside me for part of the crossing."),
     "company belongs to the ferry leg, even after an earlier flight: " .. ferryCompany.main)
+local ferryMixed = Fixtures.ActivityScene(root, T.mock, "travel", "ferryMixed")
+Eq(ferryMixed.main, ferryCompany.main, "a passing traveller does not change the account of the saved companion")
+CopyMatchesReading(ferryMixed.main, ferryMixed.readings[1], "mixed ferry Copy follows the dated reading")
+Check(Contains(ferryMixed.settled, "On the ferry to Stranglethorn Vale, I saw Alder Moss, then Mira Reed."),
+    "a crossing can name both permanent diary entries in observed order: " .. ferryMixed.settled)
+Check(Contains(ferryMixed.rewritten, "I flew to The Barrens.\n\n"
+    .. "I took the ferry to Stranglethorn Vale, with Mira Reed alongside me for part of the crossing.")
+    and not Contains(ferryMixed.rewritten, "Alder Moss"),
+    "rewriting the crossing applies current permanent diary membership: " .. ferryMixed.rewritten)
+CopyMatchesReading(ferryMixed.rewritten, ferryMixed.readings[#ferryMixed.readings], "rewritten ferry Copy follows the dated reading")
+local ferryStrangers = Fixtures.ActivityScene(root, T.mock, "travel", "ferryStrangers")
+Check(Contains(ferryStrangers.main, "I flew to The Barrens, then took the boat to Stranglethorn Vale.")
+    and not Contains(ferryStrangers.main, "Alder Moss") and not Contains(ferryStrangers.main, "Mira Reed"),
+    "an all-stranger crossing keeps its route: " .. ferryStrangers.main)
+CopyMatchesReading(ferryStrangers.main, ferryStrangers.readings[1], "all-stranger ferry Copy follows the dated reading")
 local quietRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "covered")
 local crossing = "I went from Red Rocks to Stonebrook Ford."
 Eq(quietRoad.main:match("\n\n(.*)$"), crossing, "the only main paragraph remembers the distinct arrival")

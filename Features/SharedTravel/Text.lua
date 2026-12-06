@@ -104,7 +104,7 @@ end
 local function Groups(entry)
     local byID, ordered = {}, {}
     for _, record in ipairs(entry[Travel.list] or {}) do
-        local name = Text.Who(record.guid)
+        local name = (record.kind ~= "boat" or ns.Diary.IsDiary(record.guid)) and Text.Who(record.guid)
         if name and WORDS[record.kind] then
             local id = record.gathering or record.diaryRecordID
             local key = id or record
