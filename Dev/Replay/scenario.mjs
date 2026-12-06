@@ -19,7 +19,7 @@ const help = [
     "  --group SIZE --prior-outings 0|1 --locale enUS|enGB --utc-offset MINUTES",
     "  --quest NAME_OR_ID --quest-outcome hand-in|complete|unfinished|abandon|unreadable",
     "  --hand-in --dungeon NAME --full-run --raid NAME --allow-unreleased --wipe --level-up",
-    "  --input-only --out DIR --build 71139",
+    "  --gathering-stops N (1–8) --input-only --out DIR --build 71139",
     "  --lua PATH overrides LuaJIT (also available via LUAJIT).",
     "",
     "Activities: travel, zone-changes, questing, world-pvp, gathering, crafting,",
@@ -31,7 +31,7 @@ const generateFlags = new Map([
     ["character", "character"], ["class", "class"], ["faction", "faction"], ["group", "group"], ["build", "build"],
     ["prior-outings", "priorOutings"], ["locale", "locale"], ["utc-offset", "utcOffset"], ["quest", "quest"],
     ["quest-outcome", "questOutcome"], ["dungeon", "dungeon"], ["raid", "raid"], ["wipe", "wipe"],
-    ["level-up", "levelUp"], ["allow-unreleased", "allowUnreleased"], ["full-run", "fullRun"],
+    ["gathering-stops", "gatheringStops"], ["level-up", "levelUp"], ["allow-unreleased", "allowUnreleased"], ["full-run", "fullRun"],
     ["hand-in", "hand-in"], ["input-only", "input-only"],
 ]);
 const booleanFlags = new Set(["allow-unreleased", "wipe", "level-up", "hand-in", "input-only", "full-run"]);

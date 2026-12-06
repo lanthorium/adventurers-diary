@@ -93,7 +93,10 @@ A standalone loot activity uses an outdoor corpse and receipt where
 that zone has a verified creature and drops.
 
 Gathering supports a curated set of basic mining routes and Durotar
-herbalism. Crafting uses learned Blacksmithing and stock already in bags.
+herbalism. Use `--gathering-stops` (1–8) to generate distinct fictional
+nodes near the first stop on the existing route. Separate taps can still
+share a node.
+Crafting uses learned Blacksmithing and stock already in bags.
 World PvP uses a flagged visitor from the opposing faction. Warsong Gulch
 captures entry, some fighting and a match result with an unreadable
 scoreboard. Its flags, detailed scoreboard, matchmaking and queue

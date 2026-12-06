@@ -761,6 +761,84 @@ local function GroupLevelFights(rows, page, scope, savedNotes)
     return grouped
 end
 
+-- Compose only adjacent timed detail rows. The route and the remaining
+-- observations keep suppressed or separately narrated events from being
+-- bridged by a receipt summary.
+local function GroupHarvestRows(rows, story, phase, journey, owner, savedNotes, render)
+    local gathering = ns.Gathering
+    local candidates, observations = {}, {}
+    for _, row in ipairs(rows) do
+        local receipt = row.at and gathering.RoutineReceipt(row.claims, journey, owner)
+        if receipt then
+            row.receipt = receipt
+            candidates[receipt.record] = true
+        end
+    end
+    if next(candidates) == nil then return rows end
+
+    local function Observe(at)
+        if type(at) == "number" then observations[#observations + 1] = at end
+    end
+    for _, note in ipairs(savedNotes) do Observe(note.at) end
+    for _, record in ipairs(phase.companionGathering or {}) do Observe(record.t) end
+    for _, record in ipairs(phase.gathering or {}) do
+        if not candidates[record] then Observe(record.gatheredAt or record.t) end
+    end
+    for i in ipairs(story.lines) do
+        local paragraph = story.lineEvidence and story.lineEvidence[i]
+        local group = story.lineGroups and story.lineGroups[i] or paragraph and paragraph.group
+        if group and #group > 0 then
+            for _, beat in ipairs(group) do
+                if not (beat.routineActivity and beat.backgroundGathering or beat.accumulation) then
+                    for _, event in ipairs(beat.events or { beat }) do Observe(event.at) end
+                end
+            end
+        elseif story.lineBlocks and story.lineBlocks[i] then
+            Observe(story.lineBlocks[i].at)
+        end
+    end
+    table.sort(observations)
+
+    local grouped, pending, receipts, nextObservation, firstInterruption = {}, {}, {}, 1, nil
+    local function Flush()
+        local summary
+        if #receipts > 1 then
+            local words, claims = gathering.ReceiptGroup(receipts)
+            summary = render(words, claims, pending[1])
+        end
+        if summary then
+            grouped[#grouped + 1] = summary
+        else
+            for _, row in ipairs(pending) do grouped[#grouped + 1] = row end
+        end
+        pending, receipts, firstInterruption = {}, {}, nil
+    end
+    for _, row in ipairs(rows) do
+        local receipt, first = row.receipt, receipts[1]
+        if receipt then
+            local prior = pending[#pending]
+            if first and (#receipts == 6 or receipt.record.t < prior.at or not gathering.JoinReceipts(first, receipt)
+                or firstInterruption and firstInterruption <= row.at) then Flush() end
+            if #receipts == 0 then
+                -- Receipts can finish out of the order in which casts began.
+                -- Walk the boundaries by completion time and include notes
+                -- attached to this receipt's earlier cast.
+                while observations[nextObservation] and observations[nextObservation] < row.at do
+                    nextObservation = nextObservation + 1
+                end
+                local previous = observations[nextObservation - 1]
+                firstInterruption = previous and previous >= receipt.record.t and previous or observations[nextObservation]
+            end
+            pending[#pending + 1], receipts[#receipts + 1] = row, receipt
+        else
+            Flush()
+            grouped[#grouped + 1] = row
+        end
+    end
+    Flush()
+    return grouped
+end
+
 local function EstimatedLabel(low, high)
     return low == high and Fmt(L["Estimated level %d"], low) or Fmt(L["Estimated level %1$d–%2$d"], low, high)
 end
@@ -1161,7 +1239,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 if not detail and #people > 0 then
                     row.readingPeople, row.readingSources = people, ReadingSources(paragraph, writtenBlock, resolve)
                 end
-                put(row)
+                put(row, detail and claims and claims[i])
                 if not detail then
                     previousScene = scene
                     local anchor = story.lineNotes and story.lineNotes[i]
@@ -1376,8 +1454,8 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 -- Each note stays with its own detail. Summaries spanning
                 -- several events keep their original order after dated facts.
                 local rows = {}
-                local function Detail(item)
-                    rows[#rows + 1] = { item = item, at = item.detailAt, order = #rows + 1 }
+                local function Detail(item, claims)
+                    rows[#rows + 1] = { item = item, at = item.detailAt, order = #rows + 1, claims = claims }
                 end
                 for _, detail in ipairs(studyDetails) do Detail(detail) end
                 Write(Detail, story.details, story.detailKeys, true, story.detailClaims, story.detailTimes, story.detailOrigins)
@@ -1417,6 +1495,16 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                     local first, second = a.at or math.huge, b.at or math.huge
                     if first ~= second then return first < second end
                     return a.order < b.order
+                end)
+                rows = GroupHarvestRows(rows, story, phase, journey, owner, savedNotes, function(words, claims, first)
+                    local rendered
+                    Write(function(item)
+                        if item.detailEvidence and item.detailEvidence.claimsComplete then
+                            item.detailAt, item.readSourceAt = first.at, first.at
+                            rendered = { item = item, at = first.at }
+                        end
+                    end, { words }, { first.item.readBlock }, true, { claims })
+                    return rendered
                 end)
                 if not chapter then rows = GroupLevelFights(rows, page, detailScope, savedNotes) end
                 local detailDate = chapter and chapter.multiDate and day and Text.Day(day, now)

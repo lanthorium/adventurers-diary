@@ -49,7 +49,17 @@ local function resolveGathering(config)
     local route = herbalism and { { .54, .64 } } or assert(copperRoutes[config.zone], "No verified gathering route for " .. config.zone
         .. ". Try Westfall, Elwynn Forest, Dun Morogh, Loch Modan, Redridge Mountains, Wetlands, Duskwood, Durotar or The Barrens.")
     local stops = {}
-    for i, stop in ipairs(route) do stops[i] = localPlace(config, stop[1], stop[2]) end
+    if config.gatheringStops then
+        local first = route[1]
+        for i = 1, config.gatheringStops do
+            -- Nearby fictional node positions, spaced beyond one node's radius.
+            local column, row = (i - 1) % 4, math.floor((i - 1) / 4)
+            if row == 1 then column = 3 - column end
+            stops[i] = localPlace(config, first[1] + column * .018, first[2] + row * .026)
+        end
+    else
+        for i, stop in ipairs(route) do stops[i] = localPlace(config, stop[1], stop[2]) end
+    end
     if herbalism then
         return { stops = stops, nodeID = 1618, node = "Peacebloom", spellID = 2366,
             itemID = 2447, item = "Peacebloom", profession = "Herbalism", minimumSkill = 1 }
