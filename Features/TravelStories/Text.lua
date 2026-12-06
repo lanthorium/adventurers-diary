@@ -208,6 +208,69 @@ local function FromStartingStop(e, stop)
     end
 end
 
+local ROAD_CONTEXT = 2 * 60
+
+local function RoadZone(seg)
+    return seg and seg.kind == "road" and seg.mapID and (ns.ZoneOf(seg.mapID) or seg.mapID)
+end
+
+local function Adjoining(first, second)
+    return first.to <= second.from and second.from - first.to <= ns.Journey.T.roadSampleGap
+end
+
+local function FightBetween(entry, from, to)
+    for _, mark in ipairs(entry.fights or {}) do
+        if from <= mark.t and mark.t < to then return true end
+    end
+end
+
+-- Some retained roads have zone observations without named arrivals. Only
+-- join a detour across two adjoining boundaries, with its return observed.
+local function RecordedDetour(entry, journey)
+    local first, away
+    for _, segment in ipairs(ns.Journey.All(journey)) do
+        if segment.from >= entry.to then break end
+        local homeZone, awayZone, current = RoadZone(first), RoadZone(away), RoadZone(segment)
+        if current and current == homeZone and awayZone and awayZone ~= current and first.from >= entry.from
+            and away.to - away.from >= 60 and segment.from - first.from >= ROAD_CONTEXT
+            and Adjoining(first, away) and Adjoining(away, segment)
+            and not FightBetween(entry, away.from, segment.from) then
+            local home, other = Text.MapName(current), Text.MapName(awayZone)
+            if home and other then return first, away, segment, home, other end
+        end
+        first, away = away, segment
+    end
+end
+
+local function RecordedRoadReading(entry, journey, add)
+    if not journey or entry.kind ~= "day" or #(entry.travels or {}) > 0 or #(entry.roadArrivals or {}) > 0 then return end
+    local first, away, back, home, other = RecordedDetour(entry, journey)
+    if back then
+        local template = L["I took the road %1$s %2$s and back.##zone"]
+        local english = template == "I took the road %1$s %2$s and back."
+        local words = Fmt(template, ns.ZoneIn(RoadZone(first), Text.Written(home), "from", english),
+            ns.ZoneIn(RoadZone(away), Text.Written(other), "into", english))
+        local records, sources = { first, away, back }, {}
+        for i, record in ipairs(records) do sources[i] = { record = record, fields = { "kind", "mapID", "from", "to" } } end
+        add(Text.Story({ id = ("zone-detour:%d:%d"):format(back.from, back.mapID), text = words, at = back.from,
+            title = L["On the road"], priority = 51, interlude = true,
+            evidence = records, claims = { Text.Narrative.Claim("route.travelled", "recorded-zone-detour", back.from, words,
+                sources, { fromMap = first.mapID, toMap = away.mapID }) } }))
+    elseif #(entry.stops or {}) == 0 and #(entry.partyJoins or {}) == 0 and #(entry.company or {}) == 0 then
+        local road = entry.longestRoad and entry.longestRoad.seg
+        local zone = RoadZone(road)
+        local name = zone and Text.MapName(zone)
+        if name and road.from >= entry.from and math.min(road.to, entry.to) - road.from >= ROAD_CONTEXT then
+            local template = L["I took the road %s.##through zone"]
+            local words = Fmt(template, ns.ZoneIn(zone, Text.Written(name), "through", template == "I took the road %s."))
+            add(Text.Story({ id = ("recorded-road:%d:%d"):format(road.from, road.mapID), text = words, at = road.from,
+                title = L["On the road"], priority = 42, evidence = { road },
+                claims = { Text.Narrative.Claim("route.travelled", "recorded-road-zone", road.from, words,
+                    { { record = road, fields = { "kind", "mapID", "from", "to" } } }, { map = zone }) } }))
+        end
+    end
+end
+
 Text.RegisterLines("travel", { at = 80, lines = Lines, activityOpening = ActivityOpening, fromStartingStop = FromStartingStop,
     origin = function(e) return e.travels and e.travels[1] end,
     episodes = function(e, journey, add)
@@ -224,7 +287,8 @@ Text.RegisterLines("travel", { at = 80, lines = Lines, activityOpening = Activit
         end
     end
     local rec = e.travels and e.travels[1]
-    if not rec or rec.custom or rec.inserted or rec.customOf then return end
+    if not rec then return RecordedRoadReading(e, journey, add) end
+    if rec.custom or rec.inserted or rec.customOf then return end
     local outline, sources = RoadStory(e)
     if not outline then return end
     local records = { rec }

@@ -320,3 +320,56 @@ function Text.MatchTurningPoint(match, through, from)
     end
     return lines[1], at, claims[1]
 end
+
+local RETURN_WINDOW = 2 * 60
+local function RecordedResult(match)
+    local finish, began = match.completeAt, match.startedAt
+    if type(finish) == "number" and type(began) == "number" and finish >= began
+        and ns.Matches.Won(match) ~= nil then return finish end
+end
+
+function Text.MatchReturnTiming(match, before, after)
+    local finish = RecordedResult(match)
+    return finish and before.to <= match.startedAt and match.startedAt - before.to <= RETURN_WINDOW
+        and finish <= after.from and after.from - finish <= RETURN_WINDOW
+        and ns.DayStart(finish) == ns.DayStart(after.from)
+end
+
+-- A result is not an exit. Only bridge it to the first recorded outdoor
+-- segment when the road also establishes the place before the match.
+function Text.MatchOutdoorReturn(match, journey)
+    if not journey then return end
+    local finish = RecordedResult(match)
+    if not finish then return end
+    local previous, before, after
+    for _, segment in ipairs(ns.Journey.All(journey)) do
+        if segment.to <= match.startedAt then
+            previous, before = before, segment
+        elseif segment.from >= finish then
+            after = segment
+            break
+        elseif segment.from < finish and segment.to > finish then
+            return
+        end
+    end
+    if not (before and (before.kind == "stop" or before.kind == "road") and after and after.kind == "stop"
+        and before.mapID and before.mapID == after.mapID
+        and Text.MatchReturnTiming(match, before, after)) then return end
+    local run = Text.NamedRunBefore(previous, before, after.subZone)
+    local landmark = before.subZone and before.subZone ~= "" and before.subZone == after.subZone and after.subZone
+    local name = landmark or Text.MapName(after.mapID)
+    if not (name and name ~= "") then return end
+    local template = L["I returned %s.##outdoor return##zone"]
+    local map = not landmark and after.mapID or nil
+    local place = ns.ZoneIn(map, Text.Written(name), "to", template == "I returned %s.")
+    local words = run and Fmt(L["I was back outside %s."], Text.Written(run.name)) or Fmt(template, place)
+    local sources = {
+        { record = match, fields = { "startedAt", "completeAt", "winner", "faction" } },
+        { record = before, fields = { "to", "mapID", "subZone" } },
+        { record = after, fields = { "kind", "from", "mapID", "subZone" } },
+    }
+    if run then sources[#sources + 1] = { record = run, fields = { "kind", "to", "name" } } end
+    local claim = Text.Narrative.Claim("battleground.outdoor-return", "recorded-route-after-match", after.from, words, sources,
+        { match = match.id, map = after.mapID, subzone = run and after.subZone or landmark or nil })
+    return words, claim
+end

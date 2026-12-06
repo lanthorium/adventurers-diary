@@ -130,10 +130,44 @@ local stopFields = { "kind", "from", "to", "mapID", "subZone" }
 local durationFields = { "kind", "from", "to", "seconds", "mapID", "subZone" }
 local activityFields = { "kind", "from", "to", "seconds", "mapID", "subZone", "act" }
 
-local function StopClaim(seg, predicate, words, fields, arguments, unit)
+-- A stop can share the instance's name while being on the outdoor map.
+function Text.NamedRunBefore(run, outside, name)
+    if run and run.kind == "dungeon" and not run.open and name and name ~= "" and run.name == name
+        and (outside.kind == "stop" or outside.kind == "road")
+        and run.to <= outside.from and outside.from - run.to <= ns.Journey.T.roadSampleGap
+        and ns.DayStart(run.to) == ns.DayStart(outside.from) then
+        return run
+    end
+end
+
+local function NamedRunExit(entry, stop)
+    if entry.kind ~= "day" or not stop.subZone or stop.subZone == "" or stop.from < entry.from then return end
+    local owner = entry.me or ns.ownGUID
+    local journey = ns.Journey.For(owner)
+    local current, previous = ns.Journey.AdjacentAt(journey, stop.from)
+    if current ~= stop or not previous then return end
+    local direct = Text.NamedRunBefore(previous, stop, stop.subZone)
+    if direct then return { name = direct.name, sources = { { record = direct, fields = { "kind", "to", "name" } } } } end
+    if previous.mapID ~= stop.mapID or previous.to >= stop.from then return end
+    local _, preceding = ns.Journey.AdjacentAt(journey, previous.from)
+    local run = Text.NamedRunBefore(preceding, previous, stop.subZone)
+    if not run then return end
+    for _, match in ipairs(ns.Matches.All(owner)) do
+        if Text.MatchReturnTiming(match, previous, stop) then
+            return { name = run.name, sources = {
+                { record = run, fields = { "kind", "to", "name" } },
+                { record = previous, fields = { "kind", "from", "to", "mapID" } },
+                { record = match, fields = { "startedAt", "completeAt", "winner", "faction" } },
+            } }
+        end
+    end
+end
+
+local function StopClaim(seg, predicate, words, fields, arguments, unit, exit)
     arguments = arguments or { map = seg.mapID, subzone = seg.subZone }
-    return Narrative.Claim(predicate, "recorded-stop-detail", seg.from, words,
-        { { record = seg, fields = fields } }, arguments, unit)
+    local sources = { { record = seg, fields = fields } }
+    for _, source in ipairs(exit and exit.sources or {}) do sources[#sources + 1] = source end
+    return Narrative.Claim(predicate, "recorded-stop-detail", seg.from, words, sources, arguments, unit)
 end
 
 local function StopTime(stop, entry)
@@ -147,19 +181,24 @@ local function StopTime(stop, entry)
     return first, last, exact
 end
 
-local function StopLine(stop, entry, where)
+local function StopLine(stop, entry, where, exit)
     local seg = stop.seg
     local first, last, exact = StopTime(stop, entry)
     local duration = exact and Spoken(stop.seconds)
     local line = duration and Fmt(L["I spent %1$s %2$s.##zone"], duration, where)
         or Fmt(L["I stopped %s.##zone"], where)
+    if exit then
+        local name = Text.Written(exit.name)
+        line = duration and Fmt(L["I spent %1$s outside %2$s."], duration, name)
+            or Fmt(L["I came back outside %s."], name)
+    end
     local elapsed = { map = seg.mapID, subzone = seg.subZone, from = first, to = last, seconds = stop.seconds }
-    local claims = { exact and StopClaim(seg, "route.stayed", line, durationFields, elapsed)
-        or StopClaim(seg, "route.stopped", line, stopFields) }
+    local claims = { exact and StopClaim(seg, "route.stayed", line, durationFields, elapsed, nil, exit)
+        or StopClaim(seg, "route.stopped", line, stopFields, nil, nil, exit) }
     local act = StopActivity(stop, entry)
     if act then
         if (act.combat or 0) > 0 then
-            if act.combat < 120 or not exact then
+            if exit or act.combat < 120 or not exact then
                 local fighting = act.combat < 120 and L["I fought briefly there."]
                     or Fmt(L["I fought there for %s."], Spoken(act.combat))
                 claims[#claims + 1] = StopClaim(seg, "route.fought", fighting, activityFields)
@@ -201,7 +240,7 @@ local function Trips(e)
     return list
 end
 
-local function RouteLines(e, told, mainStop)
+local function RouteLines(e, told, mainStop, detail)
     local route = Trips(e)
     for _, stop in ipairs(e.stops or {}) do
         route[#route + 1] = { stop = stop, at = math.max(e.from or 0, stop.seg.from or 0), order = #route + 1 }
@@ -211,7 +250,8 @@ local function RouteLines(e, told, mainStop)
     local function AtMainStop(seg)
         return mainStop and mainStop.mapID and seg.mapID == mainStop.mapID and seg.subZone == mainStop.subZone
     end
-    local function Write(words, evidence)
+    local function Write(words, evidence, segment)
+        if detail then return detail(words, evidence, segment) end
         lines[#lines + 1] = words
         for _, claim in ipairs(evidence or {}) do claims[#claims + 1] = claim end
     end
@@ -279,21 +319,23 @@ local function RouteLines(e, told, mainStop)
         local act = stop and StopActivity(stop, e)
         local combat = act and act.combat or 0
         local questing = act and stop.main == "questing" and combat == 0
+        local exit = stop and NamedRunExit(e, stop.seg)
         local short = e.kind == "day" and where and stop.seconds < 15 * 60
         -- Keep substantial stops and recorded travel as boundaries. A trip
         -- already told in the main account still breaks the run in Details.
-        if short and combat < 120 and not questing then
+        if not exit and not detail and short and combat < 120 and not questing then
             local previous = routine[#routine]
             if previous and AtMainStop(previous.stop.seg) ~= AtMainStop(stop.seg) then WriteRoutine() end
             beat.place, beat.combat = where, combat
             routine[#routine + 1] = beat
         else
             WriteRoutine()
-            if short and questing then
+            if short and questing and not exit then
                 local words = Fmt(L["I worked on some quests %s.##zone"], where)
-                Write(words, { StopClaim(stop.seg, "route.questing", words, activityFields) })
+                Write(words, { StopClaim(stop.seg, "route.questing", words, activityFields) }, stop.seg)
             elseif where then
-                Write(StopLine(stop, e, where))
+                local words, evidence = StopLine(stop, e, where, exit)
+                Write(words, evidence, stop.seg)
             elseif beat.record and not (told and told[beat.record]) then
                 local record = beat.record
                 Write(beat.text, { Narrative.Claim("route.travelled", "recorded-transport", beat.at, beat.text, {
@@ -494,8 +536,10 @@ end
 --   onlyInDetails  true to omit the paragraph from the complete map account as well
 --            A details-only writer may return several { text, key, claims } blocks.
 --   detailActions optional: (phase, owner, notes, list) appends timed Details links.
-local function PeopleDetails(e, index, toldReunions)
-    return Join(Join(Join(People(e), Reunions(e, toldReunions)), Additions(e)), Fights(e, index))
+local function PeopleDetails(e, index, toldReunions, withoutFights)
+    local people = Join(Join(People(e), Reunions(e, toldReunions)), Additions(e))
+    if withoutFights then return people end
+    return Join(people, Fights(e, index))
 end
 
 local PARAGRAPHS = {
@@ -913,14 +957,16 @@ local function QuietStay(paragraph, stop, phase)
         or (stop.seconds or 0) < 8 * 60 or ns.JourneyRecap.MainActivity(stop) then return end
     local where = StopPlace(stop)
     if not where then return end
-    local line = Fmt(L["I stayed a while %s.##zone"], where)
+    local exit = NamedRunExit(phase, stop)
+    local line = exit and Fmt(L["I stayed a while outside %s."], Text.Written(exit.name))
+        or Fmt(L["I stayed a while %s.##zone"], where)
     local place, unit = paragraph.claims[1], {}
     paragraph.text = line
     -- A factual repair can still tell the original place observation when
     -- the corrected stop no longer supports a sustained stay.
     paragraph.claims = {
         Narrative.Claim(place.predicate, place.form, place.at, line, place.sources, place.arguments, unit),
-        StopClaim(stop, "route.stayed", line, durationFields, nil, unit),
+        StopClaim(stop, "route.stayed", line, durationFields, nil, unit, exit),
     }
     return line
 end
@@ -2146,12 +2192,55 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         if type(claims) == "table" then extraClaims[at] = claims end
         extraTimes[at] = time
     end
+    local timedFights = e.kind == "day" and #(rest.fights or {}) > 0
+    local detailedStops = {}
     for i, line in ipairs(details) do
         if i ~= fallback then
             local key, claims = detailKeys[i], detailClaims[i]
-            if key == "time" and (mainStop or next(told)) then line, claims = RouteLines(rest, told, mainStop) end
-            if key == "people" and next(toldReunions) then line = PeopleDetails(rest, index, toldReunions) end
-            AddDetail(line, key, claims, detailOrigins[i])
+            if key == "time" and timedFights then
+                -- A route roundup can span an independent fight. Keep each
+                -- stop or trip together while giving it its own place in time.
+                local routeIndex = 0
+                RouteLines(rest, told, mainStop, function(words, evidence, segment)
+                    routeIndex = routeIndex + 1
+                    AddDetail(words, "time:" .. routeIndex, evidence)
+                    if segment then detailedStops[#detailedStops + 1] = segment end
+                end)
+            else
+                if key == "time" and (mainStop or next(told)) then line, claims = RouteLines(rest, told, mainStop) end
+                if key == "people" and (timedFights or next(toldReunions)) then
+                    line = PeopleDetails(rest, index, toldReunions, timedFights)
+                end
+                AddDetail(line, key, claims, detailOrigins[i])
+            end
+        end
+    end
+    if timedFights then
+        for i, mark in ipairs(rest.fights) do
+            local place, supporting = ObservedPlace(e, mark, mark.t)
+            local covered
+            if place then
+                for _, segment in ipairs(detailedStops) do
+                    if segment.from <= mark.t and mark.t < segment.to
+                        and segment.mapID == place.mapID and (segment.subZone or "") == (place.subZone or "") then
+                        covered = true
+                        break
+                    end
+                end
+            end
+            local fight = Text.Fight(mark, index)
+            local template = L["I %1$s %2$s.##fight-place"]
+            local where = not covered and Narrative.Place(place, template == "I %1$s %2$s.")
+            local words = where and Fmt(template, fight, where) or Fmt(L["I %s."], fight)
+            local unit = {}
+            local predicate = mark.outcome == "won" and "pvp.victory" or "pvp.defeat"
+            local claims = { Narrative.Claim(predicate, "recorded-player-fight", mark.t, words,
+                { { record = mark, fields = { "outcome", "t" } } }, { outcome = mark.outcome }, unit) }
+            if where then
+                claims[2] = Narrative.PlaceClaim("pvp.place", "recorded-fight-place",
+                    mark, place, supporting, mark.t, words, unit)
+            end
+            AddDetail(words, "world-fight:" .. (mark.diaryRecordID or i), claims, mark, mark.t)
         end
     end
     for _, login in ipairs(loginDetails) do AddDetail(login.text, "rested-login:" .. login.at, login.claims, nil, login.at) end

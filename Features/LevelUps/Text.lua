@@ -34,7 +34,7 @@ Text.RegisterLines("level-milestone", { at = 31, lines = function() end,
             local line = place and Fmt(L["I reached level %1$d %2$s.##zone"], level, place)
                 or Fmt(L["I reached level %d."], level)
             local fields = { "at", "$level" }
-            if place then fields[#fields + 1], fields[#fields + 2] = "mapID", "subZone" end
+            if pin.mapID then fields[#fields + 1], fields[#fields + 2] = "mapID", "subZone" end
             local sources = { { record = pin, fields = fields } }
             local dungeon = place and DungeonBeforeLevel(journey, pin)
             if dungeon then
@@ -51,7 +51,7 @@ Text.RegisterLines("level-milestone", { at = 31, lines = function() end,
                 levelMilestone = place and { pin = pin, level = level, place = place, words = Fmt(L["I reached level %d."], level),
                     later = Fmt(L["A little later, I reached level %d."], level) },
                 claims = { Text.Narrative.Claim("character.leveled", "recorded-level-milestone", pin.at, line,
-                    sources, { level = level, map = place and pin.mapID or nil,
+                    sources, { level = level, map = pin.mapID,
                         subzone = place and pin.subZone or nil }) } }))
         end
     end })

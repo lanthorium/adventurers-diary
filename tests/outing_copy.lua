@@ -1249,3 +1249,38 @@ do
     Eq(CopyBody(at), "I began in The Dry Hills.\n\nI made progress on “Search for the Watch”.",
         "the earlier sentence has already supplied the quest's place")
 end
+
+T.Section("expanded Copy keeps an outdoor fight between the stops it separates")
+do
+    ns.WipeData()
+    local at = ns.DayStart(mock.now) + 2 * T.DAY + 9 * 3600
+    mock.now = at + 1341
+    local route = ns.Journey.Begin(ns.ownGUID, at, 20, westfall.mapID)
+    route.sittings = ns.Sittings.Lines({ { from = at, to = at + 1340 } })
+    local before, after = Stop(at, 180), Stop(at + 440, 900)
+    after.subZone = "Moonbrook"
+    route.segments = { before, after }
+    local opponent = T.F.STRANGER.guid
+    ns.Characters.Observe(opponent, { first = "Alder", surname = "Moss" })
+    local covered = assert(ns.Journey.Fight(route, "lost", opponent, at + 120, westfall))
+    local coveredRow = assert(ns.Interactions.Add(opponent, "pvp_death", { hostile = true, time = covered.t }))
+    coveredRow.fightMarkID = covered.diaryRecordID
+    local beach = { mapID = westfall.mapID, subZone = "Longshore" }
+    local fight = assert(ns.Journey.Fight(route, "won", opponent, at + 200, beach))
+    local row = assert(ns.Interactions.Add(opponent, "pvp_kill", { hostile = true, time = fight.t }))
+    row.fightMarkID = fight.diaryRecordID
+    local match = assert(ns.Matches.New({ map = 489, mapName = "Warsong Gulch", faction = 0,
+        level = 20, startedAt = at + 240, state = "noboard" }))
+    ns.Matches.Complete(match, 0, 180, at + 420)
+    ns.Journey.Touch()
+    Check(CopyBody(at):find("My side won in Warsong Gulch.", 1, true), "the match result leads the outing")
+    Expand()
+    local copy = CopyBody(at)
+    local stopped = copy:find("Sentinel Hill", 1, true)
+    local coveredFight = copy:find("I lost to Alder Moss.", 1, true)
+    local fought = copy:find("I beat Alder Moss at Longshore.", 1, true)
+    local returned = copy:find("fifteen minutes at Moonbrook", 1, true)
+    Check(stopped and coveredFight and fought and returned
+        and stopped < coveredFight and coveredFight < fought and fought < returned,
+        "expanded Copy puts the timed outdoor fight before the later stop: " .. copy)
+end

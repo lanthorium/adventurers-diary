@@ -20,6 +20,71 @@ local function CopyMatchesReading(copy, observation, label)
     Eq(body, table.concat(rows, "\n\n"), label)
 end
 
+T.Section("A recorded battleground return leads into an outdoor milestone")
+do
+    local Scenario = dofile(root .. "/Dev/Replay/Scenario.lua")
+    local Trace = dofile(root .. "/Dev/Replay/Trace.lua")
+    local Replay = dofile(root .. "/Dev/Replay/Replay.lua")
+    local input = Scenario.Generate({ level = "10", zone = "Loch Modan", seed = "61103", duration = "30",
+        activities = "travel,loot,world-pvp,battleground,leveling" }, root)
+    local trace = Trace.Parse(input)
+    local replay = Replay.Run(trace, root, root, T.mock)
+    local words = Replay.Diary(replay)
+    Check(Contains(words, "My side lost in Warsong Gulch. I returned to Loch Modan."),
+        "the match result is followed by the supported outdoor return: " .. words)
+    Check(Contains(words, "I reached level 11 there."),
+        "the outdoor milestone follows the return without suggesting its XP source: " .. words)
+
+    local last
+    for i, frame in ipairs(trace.frames) do
+        if frame.observation and frame.observation.name == "match-complete" then last = i; break end
+    end
+    for i = last + 1, #trace.frames do trace.frames[i].at = trace.frames[i].at + 121000 end
+    trace.duration = trace.duration + 121000
+    local delayed = Replay.Diary(Replay.Run(trace, root, root, T.mock))
+    Check(Contains(delayed, "My side lost in Warsong Gulch.")
+        and not Contains(delayed, "I returned to Loch Modan."), "a late outdoor observation cannot establish an immediate return: " .. delayed)
+end
+
+T.Section("A same-name outdoor stop is distinguished from the raid")
+do
+    local Scenario = dofile(root .. "/Dev/Replay/Scenario.lua")
+    local Trace = dofile(root .. "/Dev/Replay/Trace.lua")
+    local Replay = dofile(root .. "/Dev/Replay/Replay.lua")
+    local input = Scenario.Generate({ level = "60", zone = "Stranglethorn Vale", seed = "61601", duration = "34",
+        activities = "raid,loot", raid = "Zul'Gurub", allowUnreleased = "true" }, root)
+    local trace = Trace.Parse(input)
+    local replay = Replay.Run(trace, root, root, T.mock)
+    local main, details = Replay.Diary(replay), Replay.Diary(replay, true)
+    Check(Contains(main, "I stayed a while outside Zul'Gurub."), "the quiet stay follows the raid exit: " .. main)
+    Check(Contains(details, "I spent twenty minutes outside Zul'Gurub."), "the outdoor stop keeps its duration: " .. details)
+    local afterRaid, startedInside = {}, false
+    for _, frame in ipairs(trace.frames) do
+        if frame.state and frame.state.instanceType == "raid" then startedInside = true end
+        if #afterRaid > 0 or startedInside and frame.state and frame.state.instanceType == "none" then
+            afterRaid[#afterRaid + 1] = frame
+        end
+    end
+    trace.frames = afterRaid
+    local outdoorOnly = Replay.Diary(Replay.Run(trace, root, root, T.mock), true)
+    Check(Contains(outdoorOnly, "at Zul'Gurub.") and not Contains(outdoorOnly, "outside Zul'Gurub."),
+        "a stay of the same name without a recorded exit remains an ordinary outdoor stop: " .. outdoorOnly)
+end
+T.Section("A battleground return keeps the surrounding raid entrance unambiguous")
+do
+    local Scenario = dofile(root .. "/Dev/Replay/Scenario.lua")
+    local Trace = dofile(root .. "/Dev/Replay/Trace.lua")
+    local Replay = dofile(root .. "/Dev/Replay/Replay.lua")
+    local input = Scenario.Generate({ level = "60", zone = "Stranglethorn Vale", seed = "61607", duration = "120",
+        activities = "travel,zone-changes,world-pvp,loot,raid,battleground", raid = "Zul'Gurub", allowUnreleased = "true",
+        faction = "Horde", class = "WARLOCK", race = "Orc", priorOutings = "1", wipe = "true" }, root)
+    local replay = Replay.Run(Trace.Parse(input), root, root, T.mock)
+    local main, details = Replay.Diary(replay), Replay.Diary(replay, true)
+    Check(Contains(main, "My side won in Warsong Gulch. I was back outside Zul'Gurub."),
+        "the match is followed by the named outdoor scene: " .. main)
+    Check(Contains(details, "I spent fifty minutes outside Zul'Gurub."),
+        "expanded Copy attributes the stay to the outdoor map: " .. details)
+end
 T.Section("The same two outings preview a shipped quest passage with and without a recorded recipient")
 local questPassage = "I brought Dughan a report from Jasperlode Mine, where he’d sent me to scout for kobolds."
 local withRecipient = Fixtures.QuestPassageOutings(root, T.mock, true)

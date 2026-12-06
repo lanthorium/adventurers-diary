@@ -1254,11 +1254,16 @@ end
 -- Give the current reading a cue from its actual neighbour. The manuscript
 -- keeps the independent sentences so either can still be read on its own.
 function Narrative.SceneTransition(words, paragraph, block, group, previous, outing, owner)
-    if block and not block.claimsComplete then return words end
     for _, beat in ipairs(group or paragraph and paragraph.group or {}) do
         if Protected(beat, owner) or beat.researchPassage then return words end
     end
-    local claims = block and block.claims or paragraph and paragraph.claims
+    local current = paragraph and paragraph.claims
+    local liveReturn = current and current[#current]
+    if not (paragraph and paragraph.text == words and liveReturn and liveReturn.arguments
+        and liveReturn.predicate == "battleground.outdoor-return" and liveReturn.words
+        and words:sub(-#liveReturn.words) == liveReturn.words) then liveReturn = nil end
+    if block and not block.claimsComplete then return words, liveReturn end
+    local claims = block and block.claims or current
     local first = claims and claims[1]
     if not (first and first.arguments and first.at) then return words end
     if block then
@@ -1267,14 +1272,34 @@ function Narrative.SceneTransition(words, paragraph, block, group, previous, out
         return words
     end
     local wholeSentence = block and first.last == #words or not block and first.words == words
-    local anchor = #claims == 1 and wholeSentence and first or nil
+    local anchor = #claims == 1 and wholeSentence and first or liveReturn
+    local last = claims[#claims]
+    if last.arguments and last.predicate == "battleground.outdoor-return" then
+        local endsHere = block and last.last == #words
+            or not block and last.words and words:sub(-#last.words) == last.words
+        if endsHere then anchor = last end
+    end
     if not (previous and previous.at < first.at and ns.DayStart(previous.at) == ns.DayStart(first.at)) then
         return words, anchor
     end
     local prior, here = previous.arguments, first.arguments
     local elapsed = first.at - previous.at
     local cue
-    if previous.predicate == "quest.objectives-met" and prior.item and anchor
+    if previous.predicate == "battleground.outdoor-return" and anchor == first
+        and first.predicate == "character.leveled" and here.level and prior.map and prior.map == here.map
+        and elapsed <= 2 * 60
+        and Text.UninterruptedArrival(outing, { mapID = prior.map, t = previous.at, transport = true }, first.at) then
+        if prior.subzone == here.subzone and (not prior.subzone or Text.UninterruptedArrival(outing,
+            { mapID = prior.map, subZone = prior.subzone, t = previous.at }, first.at)) then
+            cue = ns.Fmt(L["A little later, I reached level %d there."], here.level)
+        else
+            local template = L["A little later, I reached level %1$d %2$s.##zone"]
+            local place = here.subzone and Narrative.Place({ mapID = here.map, subZone = here.subzone },
+                template == "A little later, I reached level %1$d %2$s.")
+            cue = place and ns.Fmt(template, here.level, place)
+                or ns.Fmt(L["A little later, I reached level %d."], here.level)
+        end
+    elseif previous.predicate == "quest.objectives-met" and prior.item and anchor
         and first.predicate == "character.leveled" and here.level and prior.map and prior.map == here.map
         and prior.subzone and prior.subzone ~= "" and prior.subzone == here.subzone and elapsed <= 10 * 60 then
         cue = ns.Fmt(L["A little later, I reached level %d there."], here.level)

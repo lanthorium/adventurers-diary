@@ -558,10 +558,11 @@ local function RunReceipts(visits, scope, add)
     end
 end
 
-local function MatchStories(scope, phases, add)
+local function MatchStories(scope, journey, phases, add)
     local source = scope.specialistSource or scope
     for _, session in ipairs(source.battlegrounds or {}) do
         for _, match in ipairs(session.matches or { session }) do
+            local returnWords, returned = Text.MatchOutdoorReturn(match, journey)
             for _, phase in ipairs(phases) do
                 local words, at, claims = Text.MatchTurningPoint(match, phase.to, phase.from)
                 if words then
@@ -570,7 +571,15 @@ local function MatchStories(scope, phases, add)
                     if continued then id = id .. ":" .. at end
                     -- A later slice can cite the same match without claiming
                     -- the earlier slice's separately selected action.
-                    add("match", Text.Story({ id = id, title = Text.MatchMap(match), at = at,
+                    local endAt
+                    local result = claims and claims[#claims]
+                    if returned and result and result.predicate == "battleground.result"
+                        and returned.at >= phase.from and returned.at < phase.to
+                        and #ns.JournalMemories.EncounterNotes(scope.me or ns.ownGUID, result.at, returned.at + 1) == 0 then
+                        words, endAt = words .. " " .. returnWords, returned.at
+                        claims[#claims + 1] = returned
+                    end
+                    add("match", Text.Story({ id = id, title = Text.MatchMap(match), at = at, endAt = endAt,
                         text = words, records = not continued and { match } or nil,
                         evidence = continued and { match } or nil, claims = claims, priority = 58 }))
                 end
@@ -659,7 +668,7 @@ local function SpecialistStories(scope, journey, add, phases)
             end
         end
     end
-    MatchStories(scope, phases, add)
+    MatchStories(scope, journey, phases, add)
 end
 
 local function NamedPerson(guid)

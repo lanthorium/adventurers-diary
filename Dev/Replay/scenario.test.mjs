@@ -16,6 +16,18 @@ function run(dir, ...args) {
 const westfall = ["--level", "18", "--zone", "Westfall", "--quest", "12"];
 
 try {
+    run("road-only", "generate", "--level", "1", "--zone", "Dun Morogh", "--activities", "travel",
+        "--duration", "13", "--seed", "61001", "--class", "HUNTER");
+    assert.match(read("road-only", "diary.txt"), /I took the road through Dun Morogh\./);
+    assert.doesNotMatch(read("road-only", "details.txt"), /Kharanos|South Gate Outpost/,
+        "a road without retained endpoints cannot name them");
+
+    run("road-return", "generate", "--level", "29", "--zone", "Wetlands",
+        "--activities", "travel,zone-changes,gathering,crafting,leveling", "--duration", "42", "--seed", "61291");
+    const roadReturn = read("road-return", "diary.txt");
+    assert.match(roadReturn, /I took the road from Wetlands into Loch Modan and back\.[\s\S]*I made[\s\S]*I reached level 30/);
+    assert.doesNotMatch(roadReturn, /at Dun Algaz.*Loch Modan/, "the return comes from the route, without a guessed landmark");
+
     run("clean-run", "generate", "--level", "18", "--zone", "Westfall", "--quest", "102",
         "--activities", "questing,dungeon,loot,leveling", "--seed", "109");
     const clean = read("clean-run", "outing-02-diary.txt");
@@ -166,6 +178,7 @@ try {
     run("quiet-work", "generate", "--level", "18", "--zone", "Westfall", "--activities", "crafting");
     assert.match(read("quiet-work", "diary.txt"), /I made[^\n]+Rough Sharpening Stone/,
         "ordinary work can carry its own outing");
+    assert.doesNotMatch(read("quiet-work", "diary.txt"), /I took the road/, "stationary work does not suggest a journey");
     assert.doesNotMatch(read("quiet-work", "diary.txt"), /\d+ × Rough Sharpening Stone/);
     assert.match(read("quiet-work", "details.txt"), /\d+ × Rough Sharpening Stone/);
 
