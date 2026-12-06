@@ -7,6 +7,7 @@ local LOG_LIMIT, OBJECTIVE_LIMIT = 128, 8
 local REWARD_WINDOW, SUBMISSION_WINDOW = 120, 2
 local worldReady, queued = false, nil
 local readings = {}
+local readyWork = {}
 local activeJourney, rewardDialog
 
 local function Read(fn, ...)
@@ -128,13 +129,15 @@ end
 local function ObserveFailure(j, id, now, title)
     local Q = C_QuestLog
     local state = Q and Read(Q.IsFailed, id)
+    if state == true then readyWork[id] = nil end
     Observed(Quests.ObserveFailure(j, id, now, title, state))
+    return state
 end
 
 local function EnsureActive(j)
     if j and j ~= activeJourney then
         Quests.BreakContinuity(j)
-        activeJourney, readings, rewardDialog = j, {}, nil
+        activeJourney, readings, readyWork, rewardDialog = j, {}, {}, nil
     end
     return j
 end
@@ -268,22 +271,65 @@ local function MatchCombat(j, id, fight, first, detail, snapshot, displays)
     Journey.Revise(j, "questObjectiveObservations", detail)
 end
 
+local function Scene(where, at)
+    local place = where.instanceID and ("instance:" .. where.instanceID) or ns.ZoneOf(where.mapID)
+    return place and (ns.DayStart(at) .. ":" .. place)
+end
+
+local function QueueRemoval(j, id, now, absent)
+    readyWork[id] = nil
+    local cycle = Quests.Remove(j, id, now, absent)
+    if not cycle then return end
+    ns.After(Quests.REMOVAL_WAIT, function()
+        if Journey.Kept() == j then Quests.CloseUnknown(j, id, cycle, ns.Now()) end
+    end)
+end
+
 local function Scan(j, fight)
     EnsureActive(j)
     local now, entries, complete = ns.Now(), ReadLog()
     local present = {}
     local place = ns.JourneyCapture.RecallPlace()
+    local where = next(readyWork) and ns.Where()
+    local scene = where and Scene(where, now)
+    local crossed, reminder = {}, nil
+    for id, work in pairs(readyWork) do
+        if scene and scene ~= work.scene then
+            crossed[id], readyWork[id] = work, nil
+        end
+    end
     for _, entry in ipairs(entries or {}) do
+        if present[entry.id] then complete = false end
         present[entry.id] = true
         local cycle = j.openQuests and j.openQuests[entry.id]
+        -- A fresh readable entry cancels a provisional absence. An explicit
+        -- removal still closes the old attempt through the lifecycle.
+        if cycle and cycle.logAbsent then
+            cycle.removedAt, cycle.removedWhere, cycle.logAbsent, cycle.snapshot = nil, nil, nil, nil
+        end
         local prior = readings[entry.id]
-        ObserveFailure(j, entry.id, now, entry.title)
+        local failed = ObserveFailure(j, entry.id, now, entry.title)
         local snapshot, displays = Objectives(entry.id)
         Quests.RememberBrief(j, entry.id, nil, nil, snapshot)
         MarkVisit(snapshot, place)
         local before = cycle and cycle.snapshot
         local sameVisit = place and place.visit and before and visits[before] == place.visit
         local record, detail = Quests.Observe(j, entry.id, now, entry.title, snapshot, sameVisit and place.mapID or nil)
+        local work = crossed[entry.id]
+        if work and failed ~= true and entry.title == work.source.title and Quests.SameReadyObjectives(work.snapshot, snapshot)
+            and (not reminder or work.source.diaryRecordID > reminder.diaryRecordID) then
+            reminder = work.source
+        end
+        if readyWork[entry.id] and not Quests.SameReadyObjectives(readyWork[entry.id].snapshot, snapshot) then
+            readyWork[entry.id] = nil
+        end
+        if (record and record.state == "objectivesMet") or (detail and detail.outcome == "readyAgain") then
+            local source = record or detail
+            local origin = scene or Scene(ns.Where(), now)
+            if source.title and origin and Quests.Unambiguous(snapshot) then
+                readyWork[entry.id] = { source = source, snapshot = snapshot, scene = origin }
+            end
+        end
         if fight and prior and prior.fight == fight and cycle == prior.cycle and (record or detail) then
             -- A late read can corroborate an exact kill receipt. Its ordinary
             -- progress still belongs after the fight in the diary.
@@ -299,9 +345,13 @@ local function Scan(j, fight)
         } or nil
         Observed(record)
     end
+    if complete and reminder then Quests.RememberReady(j, reminder, now, where) end
+    for id in pairs(readyWork) do
+        if not present[id] then readyWork[id] = nil end
+    end
     ReadSelectedBrief(j, QuestID(Read(C_QuestLog and C_QuestLog.GetSelectedQuest)))
     for id in pairs(readings) do if not present[id] then readings[id] = nil end end
-    Quests.Settle(j, now, present, complete)
+    Quests.Settle(j, now, present, complete, QueueRemoval)
 end
 
 ns.On("SD_QUEST_ACCEPTED", function(_, id)
@@ -314,6 +364,7 @@ ns.On("SD_QUEST_ACCEPTED", function(_, id)
         local now, title = ns.Now(), Name(id)
         MarkVisit(snapshot, snapshot and ns.JourneyCapture.RecallPlace())
         local accepted = Quests.Accept(j, id, now, title, snapshot)
+        if accepted then readyWork[id] = nil end
         Observed(accepted)
         if accepted and worldReady then ObserveFailure(j, id, now, title) end
     end
@@ -330,6 +381,7 @@ ns.On("SD_QUEST_TURNED_IN", function(_, id, xpReward, moneyReward, at)
         return
     end
     local now = at or ns.Now()
+    readyWork[id] = nil
     local npc = TakeRewardNPC(j, id, now)
     local record = Quests.TurnIn(j, id, now, Name(id), Nonnegative(xpReward), Nonnegative(moneyReward), npc)
     if record then ns.Fire("SD_OWN_QUEST_HAND_IN_RECORDED", j, record) end
@@ -346,11 +398,7 @@ ns.On("QUEST_REMOVED", function(_, id)
     if worldReady and Q and Read(Q.IsFailed, id) == true then
         Observed(Quests.ObserveFailure(j, id, now, Name(id), true))
     end
-    local cycle = Quests.Remove(j, id, now)
-    if not cycle then return end
-    ns.After(Quests.REMOVAL_WAIT, function()
-        if Journey.Kept() == j then Quests.CloseUnknown(j, id, cycle, ns.Now()) end
-    end)
+    QueueRemoval(j, id, now)
 end)
 
 local function ChangingWorld()
@@ -362,11 +410,17 @@ ns.On("PLAYER_LEAVING_WORLD", function()
     ChangingWorld()
     local j = Journey.Kept()
     if j then Quests.BreakContinuity(j) end
-    activeJourney = nil
 end)
 ns.On("PLAYER_ENTERING_WORLD", function(_, initial, reload)
     ChangingWorld()
-    if ns.Plain(initial) == true or ns.Plain(reload) == true then activeJourney = nil end
+    if ns.Plain(initial) == true or ns.Plain(reload) == true then
+        activeJourney, readyWork = nil, {}
+    end
+end)
+
+ns.On("ZONE_CHANGED_NEW_AREA", function()
+    local j = worldReady and next(readyWork) and Journey.Kept()
+    if j then Scan(j) end
 end)
 
 ns.On("PLAYER_REGEN_DISABLED", function()
@@ -405,7 +459,7 @@ end)
 ns.On("SD_SETTING_CHANGED", function(_, key)
     if key ~= "keepRoute" then return end
     ClearReward()
-    queued, readings = nil, {}
+    queued, readings, readyWork = nil, {}, {}
     local j = Journey.Mine()
     if j then Quests.BreakContinuity(j, true) end
     activeJourney = nil

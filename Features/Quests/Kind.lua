@@ -282,15 +282,20 @@ function Quests.Accept(j, questID, at, title, snapshot)
     return record
 end
 
-function Quests.Remove(j, questID, at)
+function Quests.Remove(j, questID, at, absent)
     ForgetWork(j, questID)
     local cycle = Open(j, questID)
-    if not cycle or cycle.removedAt then return end
+    if not cycle then return end
+    if cycle.removedAt then
+        if not absent then cycle.logAbsent = nil end
+        return
+    end
     if cycle.failedAt or cycle.needsRetryBaseline then
         Unlink(j, questID)
         return
     end
     cycle.removedAt, cycle.removedWhere = at, Journey.Spot()
+    cycle.logAbsent = absent
     return cycle
 end
 
@@ -403,6 +408,22 @@ function Quests.Unambiguous(snapshot)
     return snapshot ~= nil
 end
 
+function Quests.SameReadyObjectives(before, after)
+    local _, _, changes, _, compatible = Compare(before, after)
+    if not compatible or not Quests.Unambiguous(after) or #changes ~= 0 then return end
+    for _, objective in ipairs(after) do
+        if not objective.done then return end
+    end
+    return true
+end
+
+function Quests.RememberReady(j, source, at, where)
+    return Journey.Append(j, OBSERVATIONS, {
+        questID = source.questID, title = source.title, t = at, outcome = "stillReady",
+        readySource = ns.History.Ref(source, source.outcome and OBSERVATIONS or HISTORY),
+    }, where)
+end
+
 local function Partial(change)
     return change.wasDone == false and change.done == false and type(change.from) == "number"
         and type(change.to) == "number" and type(change.need) == "number"
@@ -481,7 +502,7 @@ end
 
 -- A settled readable log can break continuity if a tracked quest is no
 -- longer present. It cannot establish why it left.
-function Quests.Settle(j, now, present, complete)
+function Quests.Settle(j, now, present, complete, removed)
     if complete then
         for id in pairs(j.questReturnSince or {}) do
             if not present[id] then ForgetWork(j, id) end
@@ -491,7 +512,12 @@ function Quests.Settle(j, now, present, complete)
         if cycle.removedAt then
             Quests.CloseUnknown(j, id, cycle, now)
         elseif present and not present[id] then
-            if complete then Unlink(j, id)
+            if complete then
+                if removed and (cycle.progress or cycle.objectivesMet) then
+                    removed(j, id, now, true)
+                else
+                    Unlink(j, id)
+                end
             else cycle.snapshot = nil end
         end
     end
@@ -634,7 +660,8 @@ ns.JourneyRecap.RegisterMoment("quest", { order = 51, list = HISTORY, readingOnl
     end })
 
 local function ReadableObjective(record)
-    return record.title and (record.lastObjective or record.outcome == "reopened" or record.outcome == "readyAgain")
+    return record.title and (record.lastObjective or record.outcome == "reopened" or record.outcome == "readyAgain"
+        or record.outcome == "stillReady")
 end
 
 ns.JourneyRecap.RegisterMoment("lastQuestObjective", { order = 51.5, list = OBSERVATIONS, readingOnly = true,

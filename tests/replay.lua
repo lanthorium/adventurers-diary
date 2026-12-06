@@ -108,10 +108,90 @@ T.Section("same observations with the final confirmation removed")
 local noTurnIn = Trace.Parse(input:gsub("E|200100|QUEST_TURNED_IN[^\n]+\n", ""))
 local variant = Replay.Run(noTurnIn, root, root, T.mock)
 Eq(variant.quests[4].state, "unknown", "the removal timer expires without a verified turn-in")
+local removedCopy = Replay.Markdown(variant)
+local itemAt = removedCopy:find(itemAction, 1, true)
+local removalAt = removedCopy:find("was gone from my quest log.", 1, true)
+    or removedCopy:find("the quest was gone from my log.", 1, true)
+Check(itemAt and removalAt and itemAt < removalAt,
+    "the main account keeps the work and the later removal in order: " .. removedCopy)
 local noTurnInCopy = Replay.Markdown(variant, true)
 Check(not noTurnInCopy:find("turned it in", 1, true) and not noTurnInCopy:find("turned in", 1, true)
     and not noTurnInCopy:find("turned the quest in", 1, true),
     "no hand-in leaks into the output without its confirmation")
+local function WithoutRemoval(followup)
+    local changed = input:gsub("E|200000|QUEST_REMOVED[^\n]+", "E|200000|QUEST_LOG_UPDATE|~|~|~|~")
+        :gsub("E|200100|QUEST_TURNED_IN[^\n]+\n", function() return followup or "" end)
+    return Replay.Run(Trace.Parse(changed), root, root, T.mock)
+end
+local disappeared = WithoutRemoval()
+Eq(disappeared.quests[4].state, "unknown", "a settled readable absence can record an unknown removal")
+local confirmed = WithoutRemoval("E|200500|QUEST_TURNED_IN|90100|500|0|Surveying%20the%20Ridge\n")
+Eq(confirmed.quests[4].state, "turnedIn", "confirmation arriving during the removal wait takes precedence")
+Eq(confirmed.quests[4].cycle, confirmed.quests[3].cycle, "confirmation closes the same attempt")
+local reappeared = WithoutRemoval("Q|200500|1\nL|90100|Surveying%20the%20Ridge|1\n"
+    .. "O|item|Dry%20Rope%3A%202%2F2|2|2|1\nE|200500|QUEST_LOG_UPDATE|~|~|~|~\n")
+Eq(#reappeared.quests, 3, "a readable reappearance during the wait cancels a provisional absence")
+
+T.Section("a readable ready quest carries into one new scene")
+local prefix = input:sub(1, assert(input:find("S|200000", 1, true)) - 1)
+local function Cross(at, map, zone)
+    return ("S|%d|%d|0.51|0.31|-3100|-1100|1|%s|%s|10|0|0|0|0|none|~|~|0|0|0\n"
+        .. "E|%d|ZONE_CHANGED_NEW_AREA|~|~|~|~\n"):format(at, map, zone, zone, at)
+end
+local function CarryQuest(at, log, atMidnight, afterCapture)
+    local tail = Cross(at, 1411, "Durotar") .. Cross(at + 120000, 1413, "The%20Barrens")
+    local start = prefix
+    if atMidnight then
+        start = prefix:gsub("META|%d+", "META|" .. os.time({ year = 2026, month = 11, day = 11, hour = 23, min = 58 }))
+            .. "E|115000|PLAYER_LEAVING_WORLD|~|~|~|~\n"
+        tail = tail:gsub("^(S[^\n]+\n)", "%1E|" .. at .. "|PLAYER_ENTERING_WORLD|~|~|~|~\n")
+    end
+    local trace = Trace.Parse(start .. (log or "") .. tail .. "END|" .. (at + 240000) .. "\n")
+    local loadAddon = T.mock.LoadAddon
+    if afterCapture then
+        T.mock.LoadAddon = function(...)
+            local ns = loadAddon(...)
+            local show = ns.UI.ShowJournal
+            ns.UI.ShowJournal = function(...)
+                ns.UI.ShowJournal = show
+                afterCapture(ns)
+                return show(...)
+            end
+            return ns
+        end
+    end
+    local ok, result = pcall(Replay.Run, trace, root, root, T.mock)
+    T.mock.LoadAddon = loadAddon
+    assert(ok, result)
+    return result
+end
+local pending = "I was still ready to turn in “Surveying the Ridge”."
+local carried = Replay.Markdown(CarryQuest(200000))
+Eq(select(2, carried:gsub("I was still ready to turn in", "")), 1,
+    "two crossings carry one readable reminder: " .. carried)
+local twoDates = CarryQuest(43200000, nil, true)
+local datesCopy = Replay.Markdown(twoDates)
+local laterDate = datesCopy:find("## 12 Nov 2026", 1, true)
+local reminderAt = datesCopy:find(pending, 1, true)
+Check(laterDate and reminderAt and laterDate < reminderAt,
+    "only the later date can tell the state observed that day: " .. datesCopy)
+Check(not Replay.Markdown(CarryQuest(200000, "Q|190000|~\n")):find(pending, 1, true),
+    "an unreadable log cannot carry readiness across the seam")
+local function SettledCarry(corrected)
+    return CarryQuest(200000, nil, false, function(ns)
+        T.mock.now = T.mock.now + ns.Sittings.GAP + 120
+        ns.UI.YourDiary.BookText.Settle(T.mock.now)
+        if corrected then
+            local source = ns.Journey.Mine().questEpisodes[3]
+            assert(source.state == "objectivesMet")
+            assert(ns.History.EraseRevision(ns.ownGUID, ns.History.Ref(source, "questEpisodes")))
+            ns.Journey.Touch()
+        end
+    end)
+end
+Check(Replay.Markdown(SettledCarry(false)):find(pending, 1, true), "settlement keeps the supported reminder")
+Check(not Replay.Markdown(SettledCarry(true)):find(pending, 1, true),
+    "erasing the earlier proof also removes the reminder from the settled reading")
 
 T.Section("whole-quest readiness changes after the initial milestone")
 local function RopeRead(at, have)

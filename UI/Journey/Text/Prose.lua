@@ -1108,7 +1108,7 @@ local function Interlude(stories, options, background, owner)
     end
 end
 
-local QUEST_DEVELOPMENT_RANK = { progress = 1, objectivesMet = 2, turnedIn = 3 }
+local QUEST_DEVELOPMENT_RANK = { progress = 1, objectivesMet = 2, readyAgain = 2, reopened = 3, unknown = 3, turnedIn = 4 }
 
 local function FightReading(mark, opponent, title, grouped, row)
     return function(place, segment)
@@ -1185,7 +1185,7 @@ local function PlaceQuietSubjects(visible, choose, owner)
             if episode.chosen and episode.routineLoot and not episode.manuallyChosen then
                 date.routineLoot = true
             elseif episode.chosen and (episode.manuallyChosen or episode.authored or episode.quietFight
-                or not (episode.partyJoin or episode.incidental or episode.interlude
+                or not (episode.partyJoin or episode.incidental or episode.interlude or episode.questContinuity
                     or Narrative.IsRoutineActivity(episode, owner))) then
                 date.subject = true
             end

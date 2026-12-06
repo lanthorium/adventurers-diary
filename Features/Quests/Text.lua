@@ -566,6 +566,41 @@ local function EndsAttempt(state)
     return state == "turnedIn" or state == "failed" or state == "unknown"
 end
 
+local function ObservedDevelopment(owner, record)
+    if record.outcome and not record.state then
+        local ref = ns.History.Ref(record, "questObjectiveObservations")
+        if ref and not (record.custom or record.customOf or record.inserted or ns.History.IsErased(owner, ref)) then
+            return record.outcome
+        end
+    elseif (record.state ~= "progress" or RecordedProgress(record)) and Quests.ObservedQuestStep(owner, record) then
+        return record.state
+    end
+end
+
+-- A later passage can only recall what was known about this attempt at
+-- that point. A reversal supersedes readiness, and a terminal event ends it.
+local function EarlierWork(journey, owner, record)
+    local work
+    for _, step in ipairs(ns.Journey.Range(journey, "questEpisodes", record.acceptedAt or 0, record.t)) do
+        if SameAttempt(record, step) then
+            if EndsAttempt(step.state) then
+                work = nil
+            elseif (step.state == "objectivesMet" or step.state == "progress") and ObservedDevelopment(owner, step) then
+                work = step
+            end
+        end
+    end
+    local milestone = work
+    for _, reading in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", work and work.t or record.t, record.t)) do
+        if SameAttempt(record, reading) and (reading.outcome == "reopened" or reading.outcome == "readyAgain") then
+            -- A removed source cannot lend its words to a later passage,
+            -- but deleting a reversal cannot establish that readiness lasted.
+            if reading.outcome == "reopened" or ObservedDevelopment(owner, reading) then work = reading end
+        end
+    end
+    return work, milestone
+end
+
 local function RecordedStart(journey, owner, record)
     if not Quests.ObservedQuestStep(owner, record) then return end
     local start = Quests.FindStart(journey, record.questID, record.cycle, record.acceptedAt)
@@ -582,23 +617,14 @@ local function QuestContinuation(journey, scope, record)
     local state = record.state
     if not (journey and record.questID and Quests.ObservedQuestStep(owner, record)) then return end
     local from, to = PlayRange(scope, record.t)
-    if state == "turnedIn" and from then
-        local events = ns.Journey.Range(journey, "questEpisodes", 0, record.t)
-        for i = #events, 1, -1 do
-            local other = events[i]
-            if SameAttempt(record, other) then
-                if EndsAttempt(other.state) then return end
-                if (other.state == "objectivesMet" or RecordedProgress(other))
-                    and Quests.ObservedQuestStep(owner, other) then
-                    return other.t < from and other or nil
-                end
-            end
-        end
+    if (state == "turnedIn" or state == "unknown") and from then
+        local work = EarlierWork(journey, owner, record)
+        if work and work.t < from and work.outcome ~= "reopened" then return work end
     elseif to and (state == "accepted" or state == "objectivesMet" or RecordedProgress(record)) then
         for _, other in ipairs(ns.Journey.Range(journey, "questEpisodes", record.t, math.huge)) do
             if other.t > record.t and SameAttempt(record, other) then
                 if EndsAttempt(other.state) then
-                    if other.state == "turnedIn" and other.t > record.t and other.t >= to
+                    if (other.state == "turnedIn" or other.state == "unknown" and state ~= "accepted") and other.t >= to
                         and Quests.ObservedQuestStep(owner, other) then return other end
                     return
                 end
@@ -614,7 +640,7 @@ local function LinkQuestContinuation(beat, journey, scope, record, destination)
     beat.relatedAt = destination.t
     beat.automatic, beat.priority = true, math.max(52, beat.priority)
     beat.detailsOnly = nil
-    if destination.state == "objectivesMet" then
+    if destination.state == "objectivesMet" or destination.outcome == "readyAgain" then
         beat.relatedLabel = L["Read where you finished the objectives"]
     elseif destination.state == "progress" then
         beat.relatedLabel = L["Read the earlier progress"]
@@ -1044,15 +1070,16 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
 end
 
 local function RecordedDevelopment(owner, record)
-    local state = record.state
-    if (state == "turnedIn" or state == "objectivesMet" or RecordedProgress(record)) and Quests.ObservedQuestStep(owner, record) then
+    local state = ObservedDevelopment(owner, record)
+    if state == "turnedIn" or state == "objectivesMet" or state == "progress" or state == "unknown"
+        or state == "reopened" or state == "readyAgain" then
         return state
     end
 end
 
 -- Tell what happened within one observed stop. A counter sampled at the
 -- stop can include earlier work, so both reads must belong to that stop.
-local function ProgressObjective(entry, journey, record, title)
+local function ProgressObjective(entry, journey, record, title, cutoff)
     if entry.kind ~= "day" or record.encounter then return end
     local monsterTemplate = Quests.MonsterTemplate()
     local function Select(observations)
@@ -1062,7 +1089,9 @@ local function ProgressObjective(entry, journey, record, title)
         }
         for _, observation in ipairs(observations) do
             if observation.outcome then break end
-            if not (observation.custom or observation.customOf or observation.inserted) then
+            local ref = ns.History.Ref(observation, "questObjectiveObservations")
+            local erased = ref and ns.History.IsErased(entry.me or ns.ownGUID, ref)
+            if not (observation.custom or observation.customOf or observation.inserted or erased) then
                 for _, change in ipairs(observation.changes or {}) do
                     local name
                     -- A collection state comes from one read. Gains from
@@ -1089,6 +1118,7 @@ local function ProgressObjective(entry, journey, record, title)
                         reading.sources[#reading.sources + 1] = source
                         reading.at = observation.t
                         reading.observation = observation
+                        reading.one = change.kind == "item" and #observation.changes == 1 and change.to == 1
                     end
                 end
             end
@@ -1106,7 +1136,7 @@ local function ProgressObjective(entry, journey, record, title)
     if inStop then
         local from, through = PlayRange(entry, record.t)
         from, through = from or record.t, through or (record.t + 1)
-        through = math.min(through, stop.to + 1)
+        through = math.min(through, stop.to + 1, cutoff or math.huge)
         local notes = ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, record.t, through)
         if notes[1] then through = notes[1].at end
         local observations = {}
@@ -1141,6 +1171,10 @@ local function ProgressObjective(entry, journey, record, title)
         words, where = AtPlace(L["%1$s, I had some of what I needed for “%2$s”.##zone"],
             "%1$s, I had some of what I needed for “%2$s”.", title)
         words = words or Fmt(L["I had some of what I needed for “%s”."], title)
+    elseif reading.one then
+        words, where = AtPlace(L["%1$s, I had one of the %2$s I needed for “%3$s”.##zone"],
+            "%1$s, I had one of the %2$s I needed for “%3$s”.", names, title)
+        words = words or Fmt(L["I had one of the %1$s I needed for “%2$s”."], names, title)
     else
         words, where = AtPlace(L["%1$s, I had some of the %2$s I needed for “%3$s”.##zone"],
             "%1$s, I had some of the %2$s I needed for “%3$s”.", names, title)
@@ -1185,11 +1219,67 @@ local function RecalledWork(prior, record, title)
         or L["I’d finished the work for “%1$s” on %2$s."], title, day)
 end
 
-local function Episodes(entry, journey, add)
-    for _, episode in ipairs(EpisodesOf(entry)) do
+local function RemovalStory(entry, journey, episode, owner, add)
+    local record = episode.current
+    if entry.kind ~= "day" or record.state ~= "unknown" or not record.title
+        or RecordedDevelopment(owner, record) ~= "unknown" then return end
+    local stateAtRemoval, earlier = EarlierWork(journey, owner, record)
+    if not stateAtRemoval then return end
+    local title = Text.Written(record.title)
+    local words = Fmt(L["“%s” was gone from my quest log."], title)
+    local id = ("quest:%s:%s"):format(record.questID, record.cycle)
+    local ending = { id = id, at = record.t, title = title, text = words, priority = 52,
+        questDevelopment = "unknown", questContinuity = true, records = { record },
+        claims = { QuestClaim(record, words, "recorded-quest-removal") } }
+    LinkQuestContinuation(ending, journey, entry, record, QuestContinuation(journey, entry, record))
+    local start = episode.start
+    if start and start.title == record.title and ObservedDevelopment(owner, start) == "accepted" then
+        local acceptance = Fmt(WORDS.accepted, title)
+        ending.sources = { acceptance }
+        ending.sourceClaims = { { QuestClaim(start, acceptance, "recorded-quest-acceptance") } }
+    end
+    if earlier.t >= PlayRange(entry, record.t) and earlier.state and earlier.title == record.title then
+        local state = earlier.state
+        local work, claims, at
+        if state == "objectivesMet" then
+            work, claims = Text.FinalQuestItem(entry, journey, earlier)
+            if not work then work, claims = FinalQuestHunt(entry, journey, earlier) end
+            if not work then
+                work = ObjectivesLine(title, Landmark(entry, earlier))
+                claims = { QuestClaim(earlier, work, "recorded-objective-state", Landmark(entry, earlier)) }
+            end
+        else
+            work, claims, at = ProgressObjective(entry, journey, earlier, title, record.t)
+            if not work then
+                work = Fmt(WORDS.progress, title)
+                local claim = QuestClaim(earlier, work, "recorded-quest-progress")
+                local fields = claim.sources[1].fields
+                fields[#fields + 1] = "objective"
+                claims = { claim }
+            end
+        end
+        local workID = "quest-work:" .. id
+        local function Follow(previous)
+            if previous.id == workID and not (previous.manuallyChosen or ending.manuallyChosen) then
+                local continuation = L["Later, the quest was gone from my log."]
+                local claim = QuestClaim(record, continuation, "recorded-quest-removal")
+                claim.sources[2] = { record = earlier, fields = { "questID", "cycle", "t", "title" } }
+                return continuation, nil, nil, nil, { claim }
+            end
+        end
+        ending.follow = Follow
+        add(Text.Story({ id = workID, at = at or earlier.t, title = title, text = work,
+            claims = claims, priority = 52, records = { earlier }, questDevelopment = state, questContinuity = true }))
+    end
+    add(Text.Story(ending))
+    return true
+end
+
+local function QuestEpisode(entry, journey, episode, add)
         local record = episode.current
         local cycle = ns.JourneyID(record.cycle)
         local owner = entry.me or ns.ownGUID
+        if RemovalStory(entry, journey, episode, owner, add) then return end
         local turnedIn = record.state == "turnedIn"
         local reward = Text.QuestReward(record)
         local start
@@ -1540,8 +1630,14 @@ local function Episodes(entry, journey, add)
                         candidate.relatedAvailable = function() return Quests.PreviousHandIn(owner, accepted) ~= nil end
                     else
                         local progress = relatedOutcome.state == "progress"
-                        proof = QuestClaim(relatedOutcome, words,
-                            progress and "earlier-recorded-progress" or "earlier-recorded-objectives", nil, unit)
+                        if relatedOutcome.outcome == "readyAgain" then
+                            proof = Text.Narrative.Claim("quest.ready-again", "earlier-recorded-objectives", relatedOutcome.t, words,
+                                { { record = relatedOutcome, fields = { "questID", "cycle", "t", "title", "outcome" } } },
+                                { quest = record.questID, cycle = record.cycle }, unit)
+                        else
+                            proof = QuestClaim(relatedOutcome, words,
+                                progress and "earlier-recorded-progress" or "earlier-recorded-objectives", nil, unit)
+                        end
                         if progress then
                             local fields = proof.sources[1].fields
                             fields[#fields + 1] = "objective"
@@ -1593,29 +1689,49 @@ local function Episodes(entry, journey, add)
                 add(Text.Story(completion))
             end
         end
-    end
+end
+
+local function Episodes(entry, journey, add)
+    for _, episode in ipairs(EpisodesOf(entry)) do QuestEpisode(entry, journey, episode, add) end
 end
 
 Text.RegisterLines("quest", { at = 51, outing = false, lines = Lines, episodes = Episodes })
 
-local function LaterObjectiveResolution(entry, record)
+local function LaterObjectiveChange(entry, record)
     if not ns.JourneyID(record.cycle) then return end
     local owner = entry.me or ns.ownGUID
     for _, later in ipairs(entry.questEpisodes or {}) do
-        if (later.state == "objectivesMet" or later.state == "turnedIn") and later.t > record.t
-            and SameAttempt(record, later) and Quests.ObservedQuestStep(owner, later) then
+        if (later.state == "objectivesMet" or EndsAttempt(later.state)) and later.t > record.t
+            and SameAttempt(record, later) and ObservedDevelopment(owner, later) then
             return later, "state"
         end
     end
     for _, later in ipairs(entry.questObjectiveObservations or {}) do
         if later.outcome == "readyAgain" and later.t > record.t and SameAttempt(record, later)
-            and not (later.custom or later.customOf or later.inserted) then
+            and ObservedDevelopment(owner, later) then
             return later, "outcome"
         end
     end
 end
 
 local function ObjectiveReading(entry, record, passage)
+    if record.outcome == "stillReady" then
+        if entry.kind ~= "day" then return end
+        local owner = entry.me or ns.ownGUID
+        local receipt = ObservedDevelopment(owner, record)
+        local row = receipt and type(record.readySource) == "string" and ns.History.Resolve(owner, record.readySource)
+        local prior = row and not row.hidden and row.record
+        local state = prior and ObservedDevelopment(owner, prior)
+        if (state ~= "objectivesMet" and state ~= "readyAgain") or prior.questID ~= record.questID
+            or prior.title ~= record.title or prior.t >= record.t then return end
+        local title = Text.Written(record.title)
+        if title == "" then return end
+        local words = Fmt(L["I was still ready to turn in “%s”."], title)
+        return words, Text.Narrative.Claim("quest.still-ready", "readable-quest-at-new-scene", record.t, words, {
+            { record = prior, fields = { "questID", "title", "t", prior.outcome and "outcome" or "state" } },
+            { record = record, fields = { "questID", "title", "t", "outcome", "readySource" } },
+        }, { quest = record.questID }), title
+    end
     if record.outcome == "reopened" or record.outcome == "readyAgain" then
         local title = Text.Written(record.title)
         if title == "" then return end
@@ -1639,7 +1755,7 @@ local function ObjectiveReading(entry, record, passage)
     if title == "" or remaining == "" then return end
     local count = record.lastObjectiveCount
     local fields = { "questID", "cycle", "t", "title", "lastObjective" }
-    local resolution, field = LaterObjectiveResolution(passage or entry, record)
+    local resolution, field = LaterObjectiveChange(passage or entry, record)
     local words
     if type(count) == "number" and count > 0 and count % 1 == 0 then
         local amount = ns.Locale.Is("enUS") and Text.WORDS[count] or tostring(count)
@@ -1675,6 +1791,7 @@ local function ObjectiveLines(entry, _, _, _, passage)
 end
 
 local function LastObjectiveEpisodes(entry, _, add)
+    local owner = entry.me or ns.ownGUID
     local completed = {}
     for _, record in ipairs(entry.questEpisodes or {}) do
         local cycle = ns.JourneyID(record.cycle)
@@ -1688,6 +1805,8 @@ local function LastObjectiveEpisodes(entry, _, add)
             add(Text.Story({ id = ("quest-last-objective:%s:%s"):format(record.questID, record.diaryRecordID),
                 at = record.t, title = title, text = words, priority = 50,
                 records = { record }, claims = { claim },
+                questDevelopment = RecordedDevelopment(owner, record),
+                questContinuity = record.outcome == "stillReady" or nil,
                 automatic = record.outcome ~= nil or not resolution
                     and (not completed[record.cycle] or completed[record.cycle] < record.t) }))
         end
