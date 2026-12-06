@@ -79,7 +79,7 @@ def bake(masters, output):
 if __name__ == "__main__":
     repo = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--masters", type=Path, default=repo / "Dev/ArtSources/illustrations/primary-location-studies-2026-12-03/masters")
+    parser.add_argument("--masters", type=Path, default=repo / "Dev/ArtSources/illustrations/screenshot-redesigns-2026-12-06/masters")
     parser.add_argument("--output", type=Path, default=repo / "Art/Journal/Chapters")
     args = parser.parse_args()
     bake(args.masters, args.output)
