@@ -344,6 +344,7 @@ local function ResolveCatch(j, itemID)
         fishLoot.matched = {}
         for _, rec in ipairs(matched) do
             local kept = Write(j, "fish", rec)
+            if kept then ns.Fire("SD_OWN_FISH_CAUGHT", j, rec.itemID, rec.t, rec.where) end
             Work.FishingReceipt(j, fishLoot.cast, kept)
         end
     end

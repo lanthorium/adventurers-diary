@@ -12,6 +12,7 @@
 - _Your Diary_ remembers new flight paths and Hearthstone homes.
 - _Your Diary_ remembers what you set out and gained at camp.
 - _Your Diary_ remembers new PvP ranks and Legacy challenges.
+- _Your Diary_ remembers fishing in the Stranglethorn Fishing Extravaganza and records the result when it can confirm it.
 
 ## [1.0.0]
 

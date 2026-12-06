@@ -37,12 +37,15 @@ end
 ns.JourneyRecap.RegisterMoment("worldMoment", { order = 79, list = LIST, field = "worldMoment", rank = 5.5, light = true,
     moment = function(_, record)
         if record.kind == "announcement" and record.source ~= "nearby" then return end
+        if record.kind == "fishingExtravaganza" and record.state ~= "fished" then return end
         return { kind = "worldMoment", t = record.t, worldMoment = record }, record.mapID, record.x, record.y
     end,
     gather = function(j, from, to, e, ctx)
         local moments = e.worldMoments
         for _, record in ipairs(Journey.Range(j, LIST, from, to)) do
-            moments[#moments + 1] = record
+            if record.kind ~= "fishingExtravaganza" or record.state ~= "superseded" then
+                moments[#moments + 1] = record
+            end
         end
         if not j.test and ctx.me then
             for _, note in ipairs(ns.JournalMemories.EncounterNotes(ctx.me, from, to)) do
@@ -57,5 +60,6 @@ ns.JourneyRecap.RegisterMoment("worldMoment", { order = 79, list = LIST, field =
     searchTerms = function(record, add)
         if record.name then add(record.name) end
         if record.kind == "announcement" then add(record.title) end
+        if record.kind == "fishingExtravaganza" then add(ns.L["Stranglethorn Fishing Extravaganza"]) end
     end,
 })

@@ -41,6 +41,14 @@ end
 
 local function Words(rec, through, atFirstObservation)
     if rec.kind == "announcement" then return AnnouncementWords(rec) end
+    if rec.kind == "fishingExtravaganza" then
+        if rec.state == "fished" then
+            return L["I fished in the Stranglethorn Fishing Extravaganza."], L["Stranglethorn Fishing Extravaganza"]
+        elseif rec.state == "closed" then
+            return L["The Stranglethorn Fishing Extravaganza ended without a winning place for me."], L["Stranglethorn Fishing Extravaganza"]
+        end
+        return
+    end
     if rec.kind == "rare" or rec.kind == "rareFallen" then
         if type(rec.name) ~= "string" or rec.name == "" then return end
         local name = Text.Written(rec.name)
@@ -109,6 +117,8 @@ local function Claim(rec, form, words)
     local fields
     if rec.kind == "announcement" then
         fields = { "kind", "t", "title", "state", "source", "name" }
+    elseif rec.kind == "fishingExtravaganza" then
+        fields = { "kind", "state", "t", "itemID", "caughtAt" }
     elseif rec.kind == "rare" or rec.kind == "rareFallen" then
         fields = { "kind", "t", "name", "npcID", "direct", "directAt", "directAtStart", "fallenAt", "fallenDirectAt",
             "mapID", "zone", "subZone" }
@@ -167,7 +177,8 @@ Text.RegisterLines("worldMoment", { at = 83,
                 and not FallenObservation(rec, entry.to) and rec or nil
             return { outline = outline, title = title, people = people, interlude = true,
                 atmosphereBefore = laterRemains, recipientSighting = sighting,
-                priority = rec.kind == "announcement" and rec.source ~= "nearby" and 36 or nil,
+                priority = rec.kind == "fishingExtravaganza" and 58
+                    or rec.kind == "announcement" and rec.source ~= "nearby" and 36 or nil,
                 titleClaims = { Claim(rec, "recorded-world-moment-title", title) } }
         end
     end),

@@ -48,6 +48,7 @@
 --   SD_DIARY_FACTS_CHANGED (owner, sources)  a direct factual revision
 --                              committed. Keys are exact source references.
 --   SD_OWN_QUEST_HAND_IN_RECORDED (journey, record)  a newly recorded own hand-in.
+--   SD_OWN_FISH_CAUGHT (journey, itemID, at, where)  a confirmed pickup from the player's fishing loot.
 --   SD_PARTY_ACTIVITY_CHANGED (guid)  a kill or hand-in was recorded with a companion.
 --   SD_CLEAR_PARTY_QUESTS ()    delete this character's imported quest reports and clear pending exchanges.
 --   SD_DIARY_ADDED (guid, unit) a character was saved to the diary. The

@@ -5357,10 +5357,14 @@ ns.Locale.Add("enUS", {
     ["You put it on."] = "You put it on.",
     ["You set it aside for another piece."] = "You set it aside for another piece.",
     ["You also enchanted this piece."] = "You also enchanted this piece.",
+    -- Features/WorldMoments/Kind.lua
+    ["Stranglethorn Fishing Extravaganza"] = "Stranglethorn Fishing Extravaganza",
     -- Features/WorldMoments/Mark.lua
     ["Moments nearby"] = "Moments nearby",
     -- Features/WorldMoments/Participation.lua
     ["I turned in “%s” for the Darkmoon Faire."] = "I turned in “%s” for the Darkmoon Faire.",
+    ["I brought Riggle Bassbait forty Speckled Tastyfish and earned a winning place in the Stranglethorn Fishing Extravaganza."] = "I brought Riggle Bassbait forty Speckled Tastyfish and earned a winning place in the Stranglethorn Fishing Extravaganza.",
+    ["A winning place in the fishing contest"] = "A winning place in the fishing contest",
     -- Features/WorldMoments/Text.lua
     ["End announced for the %s"] = "End announced for the %s",
     ["Opening announced for the %s"] = "Opening announced for the %s",
@@ -5374,6 +5378,8 @@ ns.Locale.Add("enUS", {
     ["Word reached me that the %s had begun."] = "Word reached me that the %s had begun.",
     ["News of the %s"] = "News of the %s",
     ["Word reached me that the %s had ended."] = "Word reached me that the %s had ended.",
+    ["I fished in the Stranglethorn Fishing Extravaganza."] = "I fished in the Stranglethorn Fishing Extravaganza.",
+    ["The Stranglethorn Fishing Extravaganza ended without a winning place for me."] = "The Stranglethorn Fishing Extravaganza ended without a winning place for me.",
     ["I was near %s’s remains."] = "I was near %s’s remains.",
     ["Near the remains of %s"] = "Near the remains of %s",
     ["%1$s, I found %2$s dead.##zone"] = "%1$s, I found %2$s dead.",

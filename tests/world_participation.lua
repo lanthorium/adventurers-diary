@@ -37,10 +37,15 @@ StaticPopup_Show = function(...)
     return dialog
 end
 
-local function Copy(at)
+local function Copy(at, expanded)
     ns.UI.ShowJournal(nil, "journey")
     Check(Diary.OpenOutingAt(at), "open the observed outing")
     local page = ns.UI.JourneyPage()
+    if expanded then
+        for _, row in ipairs(page.items) do
+            if row.chapterKey == "outing-details" and page.outingDetails ~= row.detailScope then row.action(); break end
+        end
+    end
     local item = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
     item.action()
     local copied = mock.popups[#mock.popups].EditBox.text
@@ -114,3 +119,152 @@ copied = Copy(named.t)
 Check(copied:find("Ledger Keeper", 1, true), "event classification preserves the certified recipient in Copy")
 _, mentions = copied:gsub("Cards for the Faire", "")
 Eq(mentions, 1, "the richer account tells the same hand-in once")
+
+T.Section("fishing in the Extravaganza is personal and needs no opening announcement")
+local angler = 8193
+titles[angler], titles[8194] = "Master Angler", "Apprentice Angler"
+local calendarBase = start + 3 * T.DAY + 12 * 3600 -- 14:00 realm time, 22:00 in the diary
+C_DateAndTime = { GetCurrentCalendarTime = function()
+    local elapsed = mock.now - calendarBase
+    return { weekday = 1, hour = 14 + math.floor(elapsed / 3600) % 24, minute = math.floor(elapsed / 60) % 60 }
+end }
+C_QuestLog.IsQuestFlaggedCompleted = function() return false end
+_G.LOOT_ITEM_SELF = "You receive loot: %s."
+_G.IsFishingLoot = function() return true end
+mock.mapID, mock.zone, mock.subZone = 1434, "Stranglethorn Vale", "The Wild Shore"
+mock.now = calendarBase + 60
+ns._test.JourneyTick()
+
+local function Fish(id, name, take)
+    mock.now = mock.now + 12
+    local cast = "Cast-fishing-" .. mock.now
+    local link = ("|cffffffff|Hitem:%d::::::::|h[%s]|h|r"):format(id, name)
+    mock.fire("UNIT_SPELLCAST_CHANNEL_START", "player", cast, 7620)
+    mock.fire("UNIT_SPELLCAST_CHANNEL_STOP", "player", cast, 7620)
+    mock.loot = { { link = link, sources = { "GameObject-0-1-1434-9-180248-000000001", 1 } } }
+    mock.fire("LOOT_READY", true)
+    mock.fire("LOOT_OPENED", true, false)
+    if take then mock.fire("LOOT_SLOT_CLEARED", 1) end
+    mock.fire("LOOT_CLOSED")
+    if take then mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. link .. ".") end
+    ns._test.JourneyTick()
+end
+
+local function Contains(reading, phrase)
+    return reading:find(phrase, 1, true) ~= nil
+end
+
+local function ResultCount()
+    local count = 0
+    for _, record in ipairs(Journey.Range(Journey.Mine(), "worldMoments", calendarBase, mock.now + 1)) do
+        if record.kind == "fishingExtravaganza" and record.state == "closed" then count = count + 1 end
+    end
+    return count
+end
+
+local function Review(label, at)
+    if not os.getenv("AD_FISHING_READINGS") then return end
+    print(label .. "\n" .. Copy(at) .. "\n\n" .. Copy(at, true))
+end
+
+Fish(19807, "Speckled Tastyfish", false)
+Fish(6289, "Raw Longjaw Mud Snapper", true)
+local herald = "Creature-0-1-1434-9-15077-000000001"
+mock.fire("CHAT_MSG_MONSTER_YELL", "Let the Fishing Tournament... BEGIN!", "Riggle Bassbait",
+    nil, nil, nil, nil, nil, nil, nil, nil, nil, herald)
+local onlookerAt = mock.now
+Check(not Contains(Copy(onlookerAt), "I fished in the Stranglethorn Fishing Extravaganza"),
+    "an untaken fish, an ordinary catch and the herald's yell prove no personal participation")
+Fish(19807, "Speckled Tastyfish", true)
+local firstCatch = mock.now
+Fish(19807, "Speckled Tastyfish", true)
+copied = Copy(firstCatch)
+_, mentions = copied:gsub("I fished in the Stranglethorn Fishing Extravaganza", "")
+Eq(mentions, 1, "native catches without an addon callback write one participation passage")
+Check(not Contains(copied, "without a winning place"), "an ongoing tournament has no loss")
+
+mock.fire("CHAT_MSG_MONSTER_YELL", "We have a winner!", "Riggle Bassbait",
+    nil, nil, nil, nil, nil, nil, nil, nil, nil, herald)
+TurnIn(8194)
+Check(not Contains(Copy(firstCatch), "without a winning place"),
+    "another winner and a separate fish hand-in do not decide the player's result")
+mock.now = calendarBase + 2 * 3600 + 60
+mock.RunTimers()
+Check(not Contains(Copy(firstCatch), "without a winning place"), "the pool close does not end the hand-in window")
+mock.now = calendarBase + 3 * 3600 + 60
+local closedAt = mock.now
+ns._test.JourneyTick()
+mock.RunTimers()
+copied = Copy(closedAt)
+Check(Contains(copied, "without a winning place"), "the observed close settles a confirmed participant's non-win")
+Check(ns.DayStart(firstCatch) ~= ns.DayStart(closedAt), "the fixture crosses a local diary date")
+Check(not Contains(Copy(firstCatch), "without a winning place"), "a next-day result never appears in the previous date's Copy")
+Eq(ResultCount(), 1, "the close leaves one result across repeated catches")
+Review("EXTRAVAGANZA PARTICIPATION BEFORE CLOSE", firstCatch)
+Review("EXTRAVAGANZA NON-WIN AT CLOSE", closedAt)
+
+T.Section("Master Angler is a winning place even when there is no recorded catch or dialog")
+calendarBase = calendarBase + 7 * T.DAY
+mock.now = calendarBase + 90
+ns._test.JourneyTick()
+GetBuildInfo = function() return "1.60.1", "71139", "Dec 6 2026", 16001 end
+local winning = TurnIn(angler)
+mock.fire("QUEST_TURNED_IN", angler, 100, 0)
+copied = Copy(winning.t)
+_, mentions = copied:gsub("a winning place", "")
+Eq(mentions, 1, "one personal hand-in yields one winning passage without an NPC dialog")
+Review("EXTRAVAGANZA WIN", winning.t)
+mock.now = calendarBase + 3 * 3600 + 60
+mock.RunTimers()
+
+T.Section("fishing stays in the diary even when the outcome is unavailable")
+calendarBase = calendarBase + 7 * T.DAY
+mock.now = calendarBase + 60
+ns._test.JourneyTick()
+C_QuestLog.IsQuestFlaggedCompleted = function() return mock.secret(false) end
+Fish(19805, "Keefer's Angelfish", true)
+local rareCatch = mock.now
+mock.now = calendarBase + 3 * 3600 + 60
+mock.RunTimers()
+copied = Copy(rareCatch)
+Check(Contains(copied, "I fished in the Stranglethorn Fishing Extravaganza"), "a confirmed rare tournament catch establishes participation")
+Eq(ResultCount(), 0, "an unreadable completion result leaves participation open")
+Review("EXTRAVAGANZA OUTCOME UNKNOWN", rareCatch)
+
+calendarBase = calendarBase + 7 * T.DAY
+mock.now = calendarBase + 60
+ns._test.JourneyTick()
+C_QuestLog.IsQuestFlaggedCompleted = function() return false end
+Fish(19807, "Speckled Tastyfish", true)
+mock.fire("PLAYER_LOGOUT")
+mock.now = calendarBase + 3 * 3600 + 60
+mock.RunTimers()
+Eq(ResultCount(), 0, "logging out before close leaves the result open")
+
+calendarBase = calendarBase + 7 * T.DAY
+mock.now = calendarBase + 60
+ns._test.JourneyTick()
+TurnIn(angler)
+Fish(19807, "Speckled Tastyfish", true)
+mock.now = calendarBase + 3 * 3600 + 60
+mock.RunTimers()
+Eq(ResultCount(), 0, "a confirmed winner can keep fishing without a loss")
+
+T.Section("a delayed winning hand-in supersedes the timer's outcome")
+calendarBase = calendarBase + 7 * T.DAY
+mock.now = calendarBase + 60
+ns._test.JourneyTick()
+Fish(19807, "Speckled Tastyfish", true)
+mock.now = calendarBase + 3 * 3600 + 60
+mock.RunTimers()
+Eq(ResultCount(), 1, "a provisional outcome exists before the late hand-in")
+GetQuestID = function() return angler end
+mock.SetUnit("questnpc", { guid = herald, isPlayer = false, name = { "Riggle Bassbait" } })
+mock.fire("QUEST_COMPLETE")
+local lateWin = TurnIn(angler)
+copied = Copy(lateWin.t, true)
+Eq(ResultCount(), 0, "the stronger winning signal supersedes the previous outcome")
+_, mentions = copied:gsub("Riggle Bassbait", "")
+Eq(mentions, 1, "the verified quest dialogue and win share one hand-in in expanded Copy")
+Check(Contains(copied, "a winning place") and not Contains(copied, "without a winning place"),
+    "the corrected reading includes only the winning outcome")
