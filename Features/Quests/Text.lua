@@ -820,6 +820,42 @@ local function DeliveryLine(item, recipient, place)
         or Fmt(L["I brought it to %s."], recipient)
 end
 
+local function ApplyRecordedDelivery(owner, candidate, acceptance, acceptanceInDetails)
+    local quest = candidate.quest
+    local record = quest.record
+    local item = record.handInItem
+    if type(item) ~= "table" or type(item.name) ~= "string" or type(item.count) ~= "number"
+        or item.count < 1 or item.count >= math.huge or item.count % 1 ~= 0
+        or not Quests.ObservedQuestStep(owner, record) then return end
+    local name = Text.Written(item.name)
+    if name == "" then return end
+    name = Text.ItemWord(item.count, name)
+    local bare = ns.Locale.Is("enUS") and name:match("^[Tt]he (.+)$") or name
+    local words = DeliveryLine(Fmt(L["the %s"], bare), quest.recipient, quest.place)
+    local unit = {}
+    local claim = QuestClaim(record, words, "recorded-required-item-delivery", quest.place, unit, true)
+    local fields = claim.sources[1].fields
+    fields[#fields + 1], fields[#fields + 2], fields[#fields + 3] = "handInItem.name", "handInItem.count", "handInItem.id"
+    candidate.text, candidate.claims = words, { claim }
+    candidate.join, candidate.compose, candidate.routineTurnIn = nil, nil, nil
+    quest.handIn, quest.afterProgress, quest.observedDelivery = nil, nil, true
+
+    local label = Fmt(L["Turned in “%1$s” at %2$s"], quest.title, ns.UI.Format.Clock(record.t))
+    candidate.sources, candidate.sourceClaims = candidate.sources or {}, candidate.sourceClaims or {}
+    if acceptance and acceptance.title == record.title and acceptance.t < record.t then
+        if not acceptanceInDetails then
+            local accepted = Fmt(WORDS.accepted, quest.title)
+            candidate.sources[#candidate.sources + 1] = accepted
+            candidate.sourceClaims[#candidate.sources] = { QuestClaim(acceptance, accepted, "recorded-quest-acceptance") }
+        end
+        -- If the item is corrected away, the generic reading can tell
+        -- the two verified milestones in the same sentence again.
+        candidate.claims[#candidate.claims + 1] = QuestClaim(acceptance, words, "recorded-quest-acceptance", nil, unit)
+    end
+    candidate.sources[#candidate.sources + 1] = label
+    candidate.sourceClaims[#candidate.sources] = { QuestClaim(record, label, "recorded-quest-milestone") }
+end
+
 local function RealizeCompletion(candidate, passage, sources, facts, context, contextSources)
     local quest = candidate.quest
     local record, recipient, place = quest.record, quest.recipient, quest.place
@@ -1658,6 +1694,11 @@ local function QuestEpisode(entry, journey, episode, add)
                     beat.handIn, beat.namedHandIn, beat.stopLead, beat.withoutPlace = nil, nil, nil, nil
                 end
             end
+            if entry.kind == "day" and turnedIn and recipient and candidate.text == line
+                and not (passage or finale or retry or statedCompanion or witnessNames or guests or start
+                    or previousStep or finishedChain or earlierItem or candidate.follow or candidate.people) then
+                ApplyRecordedDelivery(owner, candidate, statedStart, sourceLines ~= nil)
+            end
             if candidate.questDevelopment == "progress" and not (candidate.outline or candidate.people)
                 and candidate.text == Fmt(WORDS.progress, title) and candidate.claims and #candidate.claims == 1 then
                 local development, claims, ended = ProgressObjective(entry, journey, record, title)
@@ -1678,8 +1719,13 @@ local function QuestEpisode(entry, journey, episode, add)
                 local hunt, huntClaims
                 if not (resumed or earlierItem) then hunt, huntClaims = FinalQuestHunt(entry, journey, objectives) end
                 local words = resumed or earlierItem or hunt or ObjectivesLine(title, objectivePlace, true)
+                local readinessDetail = beat.observedDelivery and not (resumed or earlierItem or hunt
+                    or objectives.encounter or guestsAtEarlierCompletion)
+                    and not ns.JournalMemories.GetEncounterNote(owner, objectivesID)
+                    and Text.Narrative.RecordedStop(journey, objectives, objectives.t, record, record.t, true)
                 local completion = { id = objectivesID,
                     at = objectives.t, title = title, text = words, priority = 52, objectiveCompletion = objectives,
+                    detailsOnly = not not readinessDetail,
                     questDevelopment = RecordedDevelopment(owner, objectives),
                     questItem = not resumed and earlierItem and objectives or nil,
                     chainMilestone = not (resumed or earlierItem or hunt or companionFact or witnessNames),

@@ -245,6 +245,37 @@ for _, variant in ipairs({ "progress", "handIn", "busy", "mixed", "lootOnly", "a
     end
 end
 
+T.Section("Confirmed required items tell the story of a named quest hand-in")
+do
+    local forge = Fixtures.QuestDelivery(root, T.mock, "ironforge")
+    local delivery = "I brought the Copper Tablet to Warden Redstone in The High Seat."
+    Check(Contains(forge.main, delivery), "the treaty-shaped hand-in names the tablet from the quest dialog: " .. forge.main)
+    Check(Contains(forge.main, "“Heirlooms of the Hall” to Harper Wick and “Rest for the Watch” to Tamsin Deepwell"),
+        "the neighboring routine hand-ins still group: " .. forge.main)
+    Check(not Contains(forge.main, "I spotted Warden Redstone"), "the delivery absorbs the same-stop sighting")
+    Check(not Contains(forge.main, "A Reward") and Contains(forge.expanded, "14s"),
+        "receipt details are separate from the item handed in")
+    Check(Contains(forge.settled, delivery) and not Contains(forge.corrected, "Copper Tablet")
+        and Contains(forge.corrected, "I took on “The Copper Accord” and handed it in to Warden Redstone"),
+        "factual repair restores the generic hand-in if the item evidence is removed: " .. forge.corrected)
+    CopyMatchesReading(forge.main, forge.readings[1], "the delivery follows the main reading")
+    CopyMatchesReading(forge.expanded, forge.readings[2], "the delivery follows the expanded reading")
+    local event = Fixtures.QuestDelivery(root, T.mock, "completedEvent")
+    Check(Contains(event.main, delivery) and not Contains(event.main, "I finished the")
+        and Contains(event.expanded, "I finished the objectives"),
+        "readiness from the same stop supports the delivery from Details: " .. event.expanded)
+    local supplies = Fixtures.QuestDelivery(root, T.mock, "supplies")
+    Check(Contains(supplies.main, "I brought the Watch Lanterns to Keeper Finch at Thelsamar."),
+        "a different quest and counted stack use the same writer: " .. supplies.main)
+    for _, variant in ipairs({ "briefOnly", "noSubmission", "differentNpc", "differentCycle", "cancelled", "unconfirmed" }) do
+        local thin = Fixtures.QuestDelivery(root, T.mock, variant)
+        Check(thin.brief and not thin.item and not Contains(thin.main, "I brought"),
+            variant .. " cannot borrow a delivery from the brief or from another dialog: " .. thin.main)
+        Eq(Contains(thin.main, "handed in “The Copper Accord”") or Contains(thin.main, "and handed it in"), variant ~= "unconfirmed",
+            variant .. " needs a confirmed hand-in even for generic wording")
+    end
+end
+
 T.Section("Separate outings follow recorded milestones of the same quest attempt")
 local attempt = Fixtures.QuestAttempt(root, T.mock, "milestones")
 local firstLink, nextLink, lastLink = attempt.opening.links[1] or {}, attempt.middle.links[1] or {}, attempt.closing.links[1] or {}

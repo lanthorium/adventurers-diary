@@ -308,6 +308,7 @@ end
 local function NamedHandInPair(first, second, owner, journey, details, detailClaims)
     local a, b = first.quest, second and second.quest
     if not (owner and a and b and a.namedHandIn and b.namedHandIn)
+        or a.observedDelivery or b.observedDelivery
         or a.id == b.id or a.title == b.title or a.recipient == b.recipient
         or a.record.handInNpcID == b.record.handInNpcID
         or second.at - first.at > NAMED_HAND_IN_WINDOW
@@ -335,7 +336,7 @@ end
 -- Retain it with the scene so its encounter and source remain available.
 local function RecipientSighting(beat, next, owner, journey)
     local sighting, quest = beat.recipientSighting, next and next.quest
-    if not (owner and sighting and quest and quest.namedHandIn and quest.place
+    if not (owner and sighting and quest and (quest.namedHandIn or quest.observedDelivery) and quest.place
         and sighting.npcID == quest.record.handInNpcID and next.at - beat.at <= RECIPIENT_SIGHTING_WINDOW)
         or Protected(beat, owner) or Protected(next, owner) then return end
     return Narrative.RecordedStop(journey, sighting, beat.at, quest.record, next.at, true)
@@ -996,7 +997,9 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 end
             end
             previousAt = group[#group].endAt or group[#group].at
-            line, claims = WithQuestRewards(line, claims, members, (routineHandIns or sighting and #members == 2) and RewardDetail)
+            local delivery = beat.quest and beat.quest.observedDelivery
+            line, claims = WithQuestRewards(line, claims, members,
+                (delivery or routineHandIns or sighting and #members == 2) and RewardDetail)
             if levelEnding then
                 line = line .. " " .. levelEnding
                 for _, claim in ipairs(group[#group].claims) do

@@ -25,6 +25,16 @@ The focused report replays a fictional character accepting **The Jasperlode Mine
 
 Change the timeline or reward-dialog input in `QuestPassageOutings` in `tests/fixtures/WriterReadings.lua` to try another case. For editable event recordings that cover other activities, use the [gameplay replay runner](../Replay/README.md). Run baseline and candidate reports in the same timezone so their date headings are comparable.
 
+## Read a quest delivery
+
+~~~text
+luajit tests/fixtures/WriterReadings.lua --quest-delivery
+luajit tests/fixtures/WriterReadings.lua --quest-delivery /path/to/pinned-export
+luajit tests/run.lua writer_replay
+~~~
+
+The fictional Ironforge outing groups two routine hand-ins and brings a tablet to a warden seen in the same room. The Loch Modan outing delivers a stack of lanterns. Compare both readings with the brief-only, cancelled, mismatched and unconfirmed dialogs. The report includes complete Copy, expanded Details, what the dialog capture retained, and the settled Ironforge reading before and after a factual correction to the item.
+
 ## Read the complete Westfall chain
 
 ~~~text

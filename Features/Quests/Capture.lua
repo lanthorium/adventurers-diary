@@ -8,7 +8,7 @@ local REWARD_WINDOW, SUBMISSION_WINDOW = 120, 2
 local worldReady, queued = false, nil
 local readings = {}
 local readyWork = {}
-local activeJourney, rewardDialog
+local activeJourney, progressDialog, rewardDialog
 
 local function Read(fn, ...)
     if not fn then return end
@@ -137,7 +137,7 @@ end
 local function EnsureActive(j)
     if j and j ~= activeJourney then
         Quests.BreakContinuity(j)
-        activeJourney, readings, readyWork, rewardDialog = j, {}, {}, nil
+        activeJourney, readings, readyWork, progressDialog, rewardDialog = j, {}, {}, nil, nil
     end
     return j
 end
@@ -150,7 +150,7 @@ local function RewardNPC()
 end
 
 local function ClearReward()
-    rewardDialog = nil
+    progressDialog, rewardDialog = nil, nil
 end
 
 local function ReadSelectedBrief(j, id)
@@ -164,14 +164,20 @@ end
 -- The stock reward panel names the questnpc. Target and mouseover can be
 -- other creatures, and opening the panel does not finish the quest.
 ns.On("QUEST_COMPLETE", function()
+    local progress = progressDialog
     ClearReward()
     local j = not ns.dbReadOnly and EnsureActive(Journey.Kept())
     local quest = j and QuestID(Read(GetQuestID))
     local guid, npc = RewardNPC()
     local name = npc and ns.Diary.Clean(Read(UnitName, "questnpc"), 120)
     if not (quest and name) or name == (UNKNOWNOBJECT or "Unknown") or name == UNKNOWN then return end
-    rewardDialog = { journey = j, quest = quest, cycle = j.openQuests and j.openQuests[quest],
-        guid = guid, id = npc, name = name, opened = ns.Now() }
+    local cycle, now = j.openQuests and j.openQuests[quest], ns.Now()
+    rewardDialog = { journey = j, quest = quest, cycle = cycle,
+        guid = guid, id = npc, name = name, opened = now }
+    if progress and progress.journey == j and progress.quest == quest and progress.guid == guid
+        and progress.cycle == cycle and now >= progress.opened and now - progress.opened <= REWARD_WINDOW then
+        rewardDialog.item = progress.item
+    end
 end)
 
 ns.On("QUEST_FINISHED", function()
@@ -187,7 +193,22 @@ ns.On("QUEST_DETAIL", function()
     local j, id = Journey.Kept(), QuestID(Read(GetQuestID))
     if j and id then Quests.RememberBrief(j, id, Read(GetQuestText), Read(GetObjectiveText)) end
 end)
-ns.On("QUEST_PROGRESS", ClearReward)
+ns.On("QUEST_PROGRESS", function()
+    ClearReward()
+    local j = not ns.dbReadOnly and EnsureActive(Journey.Kept())
+    local quest = j and QuestID(Read(GetQuestID))
+    local guid = RewardNPC()
+    -- One required item or stack can carry the scene. The progress panel
+    -- supplies it independently of the brief, objective text and rewards.
+    if not (quest and guid and Read(GetNumQuestItems) == 1 and type(GetQuestItemInfo) == "function") then return end
+    local ok, name, _, count, _, _, id = pcall(GetQuestItemInfo, "required", 1)
+    if not ok then return end
+    name = ns.Diary.Clean(ns.Plain(name), 120)
+    count = QuestID(count)
+    if not (name and name ~= (UNKNOWNOBJECT or "Unknown") and name ~= UNKNOWN and count) then return end
+    progressDialog = { journey = j, quest = quest, cycle = j.openQuests and j.openQuests[quest],
+        guid = guid, opened = ns.Now(), item = { name = name, count = count, id = QuestID(id) } }
+end)
 ns.On("GOSSIP_SHOW", ClearReward)
 ns.On("ZONE_CHANGED_NEW_AREA", ClearReward)
 
@@ -220,7 +241,10 @@ local function TakeRewardNPC(j, quest, now)
         return dialog
     end
     if not dialog.closed and now >= dialog.opened and now - dialog.opened <= REWARD_WINDOW
-        and currentQuest == quest and currentNPC == dialog.guid then return dialog end
+        and currentQuest == quest and currentNPC == dialog.guid then
+        dialog.item = nil
+        return dialog
+    end
 end
 
 local function Caption(text)
@@ -358,7 +382,9 @@ ns.On("SD_QUEST_ACCEPTED", function(_, id)
     local j = EnsureActive(Journey.Kept())
     id = QuestID(id)
     if j and id then
-        if rewardDialog and rewardDialog.quest == id then ClearReward() end
+        if (rewardDialog and rewardDialog.quest == id) or (progressDialog and progressDialog.quest == id) then
+            ClearReward()
+        end
         local snapshot = worldReady and Objectives(id) or nil
         Quests.RememberBrief(j, id, nil, nil, snapshot)
         local now, title = ns.Now(), Name(id)
@@ -402,7 +428,8 @@ ns.On("QUEST_REMOVED", function(_, id)
 end)
 
 local function ChangingWorld()
-    worldReady, queued, rewardDialog = false, nil, nil
+    worldReady, queued = false, nil
+    ClearReward()
     readings = {}
 end
 

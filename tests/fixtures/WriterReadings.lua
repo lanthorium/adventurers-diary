@@ -1,5 +1,5 @@
 -- Replay one addon's reader against the fictional captures and real Copy action.
--- texluajit --luaonly tests/fixtures/WriterReadings.lua [--quest-passage|--quest-resumption|--westfall-chain] [addonRoot]
+-- texluajit --luaonly tests/fixtures/WriterReadings.lua [--quest-delivery|--quest-passage|--quest-resumption|--westfall-chain] [addonRoot]
 local Fixtures = {}
 
 local function Capture(mock, run, beforeReading)
@@ -203,6 +203,126 @@ function Fixtures.QuestPassageOutings(root, mock, withRecipient, addonRoot)
     end)
     GetBuildInfo, GetQuestID = originalBuild, originalQuest
     assert(ok, result)
+    result.readings = readings
+    return result
+end
+
+function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
+    local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+    local F = dofile(root .. "/tests/fixtures.lua")
+    mock.Reset()
+    local result, readings = Capture(mock, function()
+        local start = os.time({ year = 2026, month = 11, day = 25, hour = 14 })
+        local ironforge = variant ~= "supplies"
+        local map, zone = ironforge and 1455 or 1432, ironforge and "Ironforge" or "Loch Modan"
+        local place = ironforge and "The High Seat" or "Thelsamar"
+        local quest, title = 92901, ironforge and "The Copper Accord" or "Night Watch Supplies"
+        local npc = ironforge and "Warden Redstone" or "Keeper Finch"
+        local npcID = 12501
+        local item, count = ironforge and "Copper Tablet" or "Watch Lantern", ironforge and 1 or 3
+        local quests = { [quest] = title, [92902] = "Heirlooms of the Hall", [92903] = "Rest for the Watch" }
+        local dialogID, afterReward
+        GetBuildInfo = function() return "1.60.1", "71309" end
+        GetQuestID = function() return dialogID end
+        GetQuestText = function() return "This errand is for " .. npc .. "." end
+        GetObjectiveText = function() return ("Deliver %s to %s."):format(item, npc) end
+        GetNumQuestItems = function() return 1 end
+        GetQuestItemInfo = function(kind)
+            if kind == "required" then return item, nil, count, nil, nil, 12901 end
+            return "A Reward", nil, 1, nil, nil, 13901
+        end
+        GetQuestReward = function() if afterReward then afterReward() end end
+        hooksecurefunc = function(name, hook)
+            if name == "GetQuestReward" then afterReward = hook end
+        end
+        C_QuestLog.GetTitleForQuestID = function(id) return quests[id] end
+        mock.now, mock.mapID, mock.zone, mock.subZone = start, map, zone, place
+        mock.mapNames[map], mock.quests = zone, {}
+        mock.SetUnit("player", F.Like(F.SELF, { level = 21 }))
+        local ns = mock.LoadAddon(addonRoot or root)
+        mock.fire("ADDON_LOADED", ns.addonName)
+        ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
+        mock.fire("PLAYER_LOGIN")
+        local j = ns.Journey.Begin(ns.ownGUID, start, 21, map)
+        j.segments = {
+            { kind = "stop", from = start, to = start + 300, seconds = 300, mapID = map,
+                subZone = ironforge and "The Commons" or place, x = 0.4, y = 0.6,
+                levelFrom = 21, levelTo = 21, diaryRecordID = ns.NewJourneyID() },
+            { kind = "stop", from = start + 310, to = start + 600, seconds = 290, mapID = map,
+                subZone = place, x = 0.6, y = 0.4, levelFrom = 21, levelTo = 21,
+                diaryRecordID = ns.NewJourneyID() },
+        }
+        j.sittings = ns.Sittings.Lines({ { from = start, to = start + 600,
+            id = ns.NewJourneyID(), entryID = ns.NewJourneyID() } })
+        ns.Fire("SD_WORLD_SETTLED")
+        local function Dialog(id, name, creature)
+            dialogID = id
+            mock.SetUnit("questnpc", { name = { name }, guid = ("Creature-0-0-0-0-%s-00000001"):format(creature),
+                isPlayer = false })
+        end
+        if variant == "ironforge" or variant == "briefOnly" then
+            mock.subZone = "The Commons"
+            for i, name in ipairs({ "Harper Wick", "Tamsin Deepwell" }) do
+                mock.now = start + i * 30
+                Dialog(92901 + i, name, 12501 + i)
+                mock.fire("QUEST_COMPLETE")
+                mock.fire("QUEST_TURNED_IN", dialogID, 300, 700)
+            end
+        end
+        mock.now, mock.subZone = start + 330, place
+        Dialog(quest, npc, npcID)
+        mock.fire("QUEST_DETAIL")
+        local event = variant == "completedEvent" and { text = "The accord is ready to present", type = "event",
+            numFulfilled = 0, numRequired = 1, finished = false }
+        if variant == "ironforge" or variant == "differentCycle" or event then
+            mock.quests = { { questID = quest, title = title, objectives = event and { event } or {} } }
+            mock.fire("QUEST_ACCEPTED", 1, quest)
+        end
+        if ironforge then
+            ns.Journey.Append(j, "worldMoments", { kind = "rare", name = npc, t = mock.now, npcID = npcID,
+                direct = true, subZone = place, mapID = map })
+        end
+        mock.now = start + 350
+        if event then
+            event.numFulfilled, event.finished = 1, true
+            mock.fire("QUEST_LOG_UPDATE")
+            mock.RunTimers()
+            mock.now = start + 360
+        end
+        if variant ~= "briefOnly" then mock.fire("QUEST_PROGRESS") end
+        if variant == "differentNpc" then Dialog(quest, npc, npcID + 10) end
+        if variant == "differentCycle" then
+            ns.Quests.BreakContinuity(j)
+            mock.fire("QUEST_ACCEPTED", 1, quest)
+        end
+        if variant == "cancelled" then mock.fire("QUEST_FINISHED") end
+        mock.fire("QUEST_COMPLETE")
+        if variant ~= "noSubmission" then GetQuestReward(1) end
+        if variant ~= "unconfirmed" then
+            if variant ~= "noSubmission" then
+                mock.fire("QUEST_FINISHED")
+                dialogID = nil
+                mock.SetUnit("questnpc", nil)
+            end
+            mock.fire("QUEST_TURNED_IN", quest, 500, 1400)
+        end
+        mock.now = start + 601
+        local main, expanded = Copy(ns, start, false), Copy(ns, start, true)
+        local handIn = j.questEpisodes and j.questEpisodes[#j.questEpisodes]
+        local captured = handIn and handIn.handInItem
+        local settled, corrected, correctedDetails
+        if variant == "ironforge" then
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            settled = Copy(ns, start, false)
+            handIn.handInItem = nil
+            ns.Journey.Revise(j, "questEpisodes", handIn)
+            corrected, correctedDetails = Copy(ns, start, false), Copy(ns, start, true)
+        end
+        local brief = ns.Journey.QuestBrief(j, quest)
+        return { label = variant, main = main, expanded = expanded, item = captured, brief = brief,
+            settled = settled, corrected = corrected, correctedDetails = correctedDetails }
+    end)
     result.readings = readings
     return result
 end
@@ -1148,6 +1268,21 @@ local here = script and script:match("^(.*[/])WriterReadings%.lua$")
 if here then
     local root = here .. "../.."
     local mock = dofile(root .. "/tests/wowmock.lua")
+    if arg[1] == "--quest-delivery" then
+        assert(not arg[3], "expected --quest-delivery [addonRoot]")
+        for _, variant in ipairs({ "ironforge", "supplies", "completedEvent", "briefOnly", "noSubmission", "differentNpc",
+            "differentCycle", "cancelled", "unconfirmed" }) do
+            local result = Fixtures.QuestDelivery(root, mock, variant, arg[2])
+            io.write("## ", variant, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded, "\n\n",
+                "Captured brief: ", result.brief and result.brief.summary or "none", "\n",
+                "Confirmed dialog item: ", result.item and (result.item.count .. " × " .. result.item.name) or "none", "\n\n")
+            if result.settled then
+                io.write("### Settled Copy\n\n", result.settled, "\n\n### Repaired Copy\n\n", result.corrected,
+                    "\n\n### Repaired expanded Copy\n\n", result.correctedDetails, "\n\n")
+            end
+        end
+        return Fixtures
+    end
     if arg[1] == "--archive-closure" then
         assert(not arg[3], "expected --archive-closure [addonRoot]")
         for _, variant in ipairs({ "forge", "signal", "broken", "unrelated", "open", "incomplete", "otherTime", "wrongBuild" }) do

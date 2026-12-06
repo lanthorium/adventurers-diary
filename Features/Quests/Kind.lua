@@ -131,7 +131,10 @@ local function Record(j, questID, cycle, state, at, where, objective, outcome)
         record.curated, record.xpReward, record.moneyReward = outcome.curated, outcome.xp, outcome.money
         record.handInInstanceID = (where or ns.Where()).instanceID
         local npc = outcome.npc
-        if npc then record.handInNpcID, record.handInNpcName = npc.id, npc.name end
+        if npc then
+            record.handInNpcID, record.handInNpcName = npc.id, npc.name
+            record.handInItem = npc.item
+        end
     end
     Journey.Append(j, HISTORY, record, where)
     -- Keep the landmark where the diary read the objectives or saw the
