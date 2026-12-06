@@ -119,6 +119,10 @@ quest reward fixture can also use `X|timeMs|quest-loot|questID|itemID|itemName|q
 The frame supplies a native quest loot notification and, when `arrived` is
 `1`, a matching copy in the replay bag. Use `gear` or `stack` for the
 inventory path and `0` to test a notification with no confirmed arrival.
+`X|timeMs|craft-receipt|itemID|itemName|quantity` supplies a fictional
+self-created item chat receipt independently of the native `C` result row.
+The [crafting receipts case](ReviewCases/crafting-receipts/case.json) uses this
+to compare delayed and split echoes with a separate chat-only attempt.
 The runner uses the current offline mock, normal production capture handlers
 and the dated diary's Copy this outing action. The standalone recorder continues to write
 its own format.

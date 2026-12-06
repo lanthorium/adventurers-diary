@@ -268,6 +268,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client, beforeReading, traceDeci
         -- the recorder's client locale and any original chat wording.
         LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %s.", "You receive loot: %sx%d."
         LOOT_ITEM, LOOT_ITEM_MULTIPLE = "%s receives loot: %s.", "%s receives loot: %sx%d."
+        LOOT_ITEM_CREATED_SELF, LOOT_ITEM_CREATED_SELF_MULTIPLE = "You create: %s.", "You create: %sx%d."
         C_TradeSkillUI = setmetatable({
             GetRecipeInfo = function(id)
                 local r = recipes[id]
@@ -419,6 +420,9 @@ function Replay.Run(trace, addonRoot, toolRoot, client, beforeReading, traceDeci
             rewards = a[1]
             mock.SetUnit("questnpc", { guid = creature(a[2], 1), name = { a[3] }, isPlayer = false })
             mock.fire("QUEST_COMPLETE")
+        elseif name == "craft-receipt" then
+            local template = a[3] > 1 and LOOT_ITEM_CREATED_SELF_MULTIPLE or LOOT_ITEM_CREATED_SELF
+            mock.fire("CHAT_MSG_LOOT", template:format(gameItem(a[1], a[2]), a[3]))
         elseif name == "quest-loot" then
             local link = gameItem(a[2], a[3])
             mock.fire("QUEST_LOOT_RECEIVED", a[1], link, a[4])

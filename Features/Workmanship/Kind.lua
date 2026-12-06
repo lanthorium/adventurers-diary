@@ -167,6 +167,29 @@ local function FishingVisit(list, new, where)
     end
 end
 
+local function FirstWork(j, rec, list)
+    local product = rec.itemID and (rec.kind .. ":" .. rec.itemID)
+    local recipe = rec.recipeID and ("recipe:" .. rec.recipeID)
+    local key = recipe or product
+    if not key then return end
+    local seen = j.workmanshipSeen or {}
+    j.workmanshipSeen = seen
+    local earlier = seen[key] or seen[product]
+    if not earlier and not recipe and rec.kind == "craft" then
+        -- Earlier saves recorded a known recipe under its recipe key alone.
+        -- Its retained output still establishes that the product was made.
+        for i = #list, 1, -1 do
+            local old = list[i]
+            if old and old.kind == "craft" and old.itemID == rec.itemID and not old.inserted then
+                earlier = true
+                break
+            end
+        end
+    end
+    rec.first = not earlier or nil
+    seen[key] = true
+end
+
 function Work.Add(j, rec, where, batch)
     if not (j and type(rec.t) == "number") then return end
     where = where or {}
@@ -174,16 +197,8 @@ function Work.Add(j, rec, where, batch)
     rec.endedAt = rec.t
     local kind = rec.kind
     if kind == "craft" and rec.itemGUID and Work.CraftedCopy(j, rec.itemGUID) then return end
-    if kind == "craft" or kind == "fish" then
-        local key = rec.recipeID and ("recipe:" .. rec.recipeID) or rec.itemID and (kind .. ":" .. rec.itemID)
-        local seen = j.workmanshipSeen
-        if key then
-            if not seen then seen = {}; j.workmanshipSeen = seen end
-            rec.first = not seen[key] or nil
-            seen[key] = true
-        end
-    end
     local list = Work.List(j)
+    if kind == "craft" or kind == "fish" then FirstWork(j, rec, list) end
     if kind == "fish" then FishingVisit(list, rec, where) end
     local last = list[#list]
     local product

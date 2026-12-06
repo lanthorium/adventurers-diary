@@ -1,0 +1,16 @@
+SDR6
+META|1795975200|71139|enUS|0|1|0
+S|0|1454|0.52|0.75|647130|647095.2|1|Orgrimmar|Valley%20of%20Strength|12|0|0|0|0|none|~|~|0|0|0
+Q|0|0
+G|0|0|0|0|0
+X|0|identity|Cerelin|Horde|WARRIOR|1|Orc|2
+X|22000|craft-receipt|3239|Rough%20Weightstone|2
+E|59000|PLAYER_LEAVING_WORLD|~|~|~|~
+S|43200000|1454|0.52|0.75|647130|647095.2|1|Orgrimmar|Valley%20of%20Strength|12|0|0|0|0|none|~|~|0|0|0
+E|43200000|PLAYER_ENTERING_WORLD|~|~|~|~
+W|43297000|3115|Rough%20Weightstone|1|3239|Blacksmithing|164
+C|43300000|3239|Rough%20Weightstone|3|~|901|20|0
+E|43300000|UPDATE_TRADESKILL_CAST_STOPPED|~|~|~|~
+X|43303000|craft-receipt|3239|Rough%20Weightstone|3
+S|43860000|1454|0.52|0.75|647130|647095.2|1|Orgrimmar|Valley%20of%20Strength|12|0|0|0|0|none|~|~|0|0|0
+END|43860000|manual|ok

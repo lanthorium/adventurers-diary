@@ -314,6 +314,17 @@ try {
             && claim.words === `I made ${batch.quantity} × ${batch.name}.`));
     }
 
+    const craftReceiptTrace = fileURLToPath(new URL("./ReviewCases/crafting-receipts/original.sdr", import.meta.url));
+    run("late-craft-receipt", "replay", craftReceiptTrace);
+    const lateCraft = json("late-craft-receipt", "evidence.json");
+    const [unknownRecipe, repeatRecipe] = lateCraft.retained.workmanship;
+    assert.deepEqual(lateCraft.retained.workmanship.map(row => row.quantity), [2, 3]);
+    assert.ok(unknownRecipe.first && !unknownRecipe.recipeID && repeatRecipe.recipeID && !repeatRecipe.first);
+    const repeatDecision = lateCraft.outings[1].decisionTrace;
+    const workMoments = repeatDecision.moments.filter(row => row.kind === "workmanship");
+    assert.deepEqual(workMoments.map(row => [row.at, row.destination]), [[repeatRecipe.t, "main"]]);
+    assert.equal((read("late-craft-receipt", "outing-02-details.txt").match(/3 × Rough Weightstone/g) || []).length, 1);
+
     run("unfinished-handin", "generate", ...westfall, "--activities", "questing", "--quest-outcome", "complete");
     const complete = json("unfinished-handin", "evidence.json");
     assert.ok(complete.retained.quests.some(row => row.state === "objectivesMet"));

@@ -123,6 +123,7 @@ local scenarioFields = {
     difficulty = { bounded(1, 999), public },
     encounter = { positive, public, positive, required(bounded(2, 40)), choice("start", "success", "failure", "unknown") },
     reward = { gameID, gameID, label },
+    ["craft-receipt"] = { gameID, label, gameID },
     ["quest-loot"] = { gameID, gameID, label, gameID, required(bounded(0, 1)), choice("gear", "stack") },
     kill = { actor, choice("npc", "player"), gameID, public, bounded(1, 60), bounded(1, MAX_ROWS) },
     gather = { actor, gameID, label, gameID, actor },

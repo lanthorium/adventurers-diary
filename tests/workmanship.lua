@@ -955,6 +955,94 @@ Eq(enchantedAfterLoad and enchantedAfterLoad.itemGUID, loadingBlade, "the enchan
 Step(1)
 Eq(Count(), beforeLongLoad + 2, "initial timers cannot duplicate the settled observations")
 
+Section("known and unknown recipe metadata share the product's observed history")
+do
+    Step(60)
+    local product = Link(90080, "Sungrass Tonic")
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. product .. ".")
+    Step(3)
+    Check(Last().first and not Last().recipeID, "the first anonymous receipt is new")
+    recipes[77760] = { itemID = 90080, name = "Sungrass Tonic", skill = "Alchemy", id = 171 }
+    Step(121)
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77760)
+    Craft(90080, product, 1)
+    Check(Last().recipeID == 77760 and not Last().first, "identifying the recipe cannot make the observed product new again")
+    mock.fire("TRADE_SKILL_CLOSE")
+
+    local known = Link(90081, "Riverleaf Tonic")
+    for _, id in ipairs({ 77761, 77762 }) do
+        recipes[id] = { itemID = 90081, name = "Riverleaf Tonic", skill = "Alchemy", id = 171 }
+        Step(121)
+        mock.fire("TRADE_SKILL_CRAFT_BEGIN", id)
+        Craft(90081, known, 1)
+        Check(Last().recipeID == id and Last().first, "a different confirmed recipe can have its own first use")
+        mock.fire("TRADE_SKILL_CLOSE")
+    end
+    Step(121)
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. known .. ".")
+    Step(3)
+    Check(not Last().recipeID and not Last().first, "losing recipe metadata also keeps a repeat ordinary")
+
+    Step(121)
+    local pending = Link(90084, "Silverleaf Tonic")
+    recipes[77764] = { itemID = 90084, name = "Silverleaf Tonic", skill = "Alchemy", id = 171 }
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. pending .. ".")
+    mock.now = mock.now + 3 -- Observe the later result before the earlier receipt timer runs.
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77764)
+    Craft(90084, pending, 1)
+    local history = Work.List(j)
+    Check(history[#history - 1].first and not history[#history - 1].recipeID
+        and Last().recipeID == 77764 and not Last().first, "receipt timing cannot move the first flag to later work")
+    Step(3)
+end
+
+Section("late chat echoes preserve exact result quantities and separate observed attempts")
+do
+    Step(60)
+    local product = Link(90082, "Clean Linen")
+    recipes[77763] = { itemID = 90082, name = "Clean Linen", skill = "Tailoring", id = 197 }
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77763)
+    Craft(90082, product, 2)
+    local first = Last()
+    mock.fire("UPDATE_TRADESKILL_CAST_STOPPED", false)
+    Step(3)
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. product .. "x2.")
+    Step(3)
+    Check(Last() == first and first.quantity == 2 and not first.crafts, "the late echo adds no output or completions")
+
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77763)
+    Craft(90082, product, 1)
+    local second = Last()
+    Step(3)
+    -- The batch can stay open while a new begin distinguishes this attempt.
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77763)
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. product .. "x3.")
+    Step(3)
+    Check(Last() == second and second.quantity == 4, "a new attempt's chat survives an unmatched result for the same product")
+
+    Step(60)
+    Craft(90083, nil, 2)
+    local unnamed = Last()
+    local link = Link(90083, "Fine Linen")
+    Step(3)
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. link .. "x2.")
+    Step(3)
+    Check(Last() == unnamed and unnamed.quantity == 2 and unnamed.name == "Fine Linen" and unnamed.link == link,
+        "the matching chat supplies a missing label without adding quantity")
+
+    Step(60)
+    local yarn = Link(90085, "Fine Yarn")
+    Craft(90085, yarn, 1)
+    local prompt = Last()
+    Step(4)
+    Craft(90085, yarn, 1)
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. yarn .. ".")
+    Step(7)
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. yarn .. ".")
+    Step(3)
+    Eq(prompt.quantity, 3, "prefer the prompt echo match so a later independent receipt survives")
+end
+
 Section("logout saves confirmed craft receipts still waiting for a matching result")
 Step(60)
 local beforeLogout = Count()

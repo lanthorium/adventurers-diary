@@ -277,8 +277,8 @@ local function CraftGoods(name, quantity)
     return quantity > 1 and plural or (plural ~= name and Text.IndefiniteItem(name) or name)
 end
 
-local function StandaloneStory(rec, name, batch)
-    if rec.kind == "craft" and (rec.first or batch) then
+local function StandaloneStory(rec, name, batch, dated)
+    if rec.kind == "craft" and (rec.first or batch or dated and rec.itemGUID and rec.recipeID) then
         if batch then
             local place = CraftPlace(rec, "at")
             local goods = CraftGoods(name, rec.quantity)
@@ -578,7 +578,8 @@ local function WorkEpisodes(e, j, add)
         local enchant = title and e.kind == "day" and rec.kind == "enchant" and rec.itemGUID
         local text, firstCatchClaim
         if not highlight and title and rec.kind == "fish" and rec.first then text, firstCatchClaim = FirstCatch(rec, title) end
-        text = text or highlight or (title and StandaloneStory(rec, title, shortCraft)) or (enchant and Words(rec, JOURNAL_WORDS))
+        text = text or highlight or (title and StandaloneStory(rec, title, shortCraft, e.kind == "day"))
+            or (enchant and Words(rec, JOURNAL_WORDS))
         local ordinaryFishing = leadsFishing and not text
         local fishingActivity
         if ordinaryFishing or (leadsFishing and not (highlight or firstCatchClaim or rec.returned)) then

@@ -1,0 +1,23 @@
+{
+  "rule": "Count a late chat echo once. Keep a distinct craft when a new attempt supplies its own receipt. Missing recipe metadata cannot make a repeat product new again.",
+  "original": {
+    "expect": "The first date has two weightstones from chat alone. The repeat batch on the next date has three output units, with the late chat echo excluded.",
+    "minimumOutings": 2,
+    "required": {
+      "outing-01-details.txt": ["2 × Rough Weightstone"],
+      "outing-02-details.txt": ["3 × Rough Weightstone"]
+    },
+    "forbidden": {
+      "outing-02-details.txt": ["6 × Rough Weightstone", "I made 3 × Rough Weightstone.\n\nI made 3 × Rough Weightstone."]
+    }
+  },
+  "comparable": {
+    "expect": "Without a readable recipe, two late chat lines echo the three units from one native result.",
+    "required": { "details.txt": ["3 × Rough Sharpening Stone"] },
+    "forbidden": { "details.txt": ["6 × Rough Sharpening Stone"] }
+  },
+  "contrast": {
+    "expect": "After an explicit new attempt, the same product's chat-only receipt adds two genuine units to the earlier batch of two.",
+    "required": { "details.txt": ["I made 2 × Rough Sharpening Stone.\n\nI made 2 × Rough Sharpening Stone."] }
+  }
+}
