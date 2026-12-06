@@ -322,7 +322,7 @@ local GROUP_RECEIPT = {
 
 -- A timed receipt row already selects personal, confirmed harvests. A
 -- combined line also needs an exact item and an uninterrupted route scene.
-function G.RoutineReceipt(claims, journey, owner)
+local function RoutineReceipt(claims, journey, owner)
     local claim = claims and claims[1]
     if not (claim and claim.form == "recorded-harvest-receipt") then return end
     local record = claim.sources[1].record
@@ -340,7 +340,7 @@ function G.RoutineReceipt(claims, journey, owner)
     return { record = record, scene = scene, item = item, name = name }
 end
 
-function G.JoinReceipts(first, next)
+local function JoinReceipts(first, next)
     return first.scene == next.scene and first.record.diaryRecordID ~= next.record.diaryRecordID
         and first.record.skill == next.record.skill and first.record.subject == next.record.subject
         and (first.record.subZone or "") == (next.record.subZone or "")
@@ -349,7 +349,7 @@ function G.JoinReceipts(first, next)
         and next.record.gatheredAt - first.record.gatheredAt <= 5 * 60
 end
 
-function G.ReceiptGroup(receipts)
+local function ReceiptGroup(receipts)
     local first = receipts[1]
     local quantities, total = {}, 0
     for i, receipt in ipairs(receipts) do
@@ -367,6 +367,83 @@ function G.ReceiptGroup(receipts)
             { item = receipt.item.itemID, quantity = receipt.item.count }, unit)
     end
     return words, claims
+end
+
+-- Compose only adjacent timed detail rows. The route and the remaining
+-- observations keep suppressed or separately narrated events from being
+-- bridged by a receipt summary.
+local function GroupHarvestRows(rows, story, phase, journey, owner, savedNotes, render)
+    local byRow, candidates, observations = {}, {}, {}
+    for _, row in ipairs(rows) do
+        local receipt = row.at and RoutineReceipt(row.claims, journey, owner)
+        if receipt then
+            byRow[row] = receipt
+            candidates[receipt.record] = true
+        end
+    end
+    if next(candidates) == nil then return rows end
+
+    local function Observe(at)
+        if type(at) == "number" then observations[#observations + 1] = at end
+    end
+    for _, note in ipairs(savedNotes) do Observe(note.at) end
+    for _, record in ipairs(phase.companionGathering or {}) do Observe(record.t) end
+    for _, record in ipairs(phase.gathering or {}) do
+        if not candidates[record] then Observe(record.gatheredAt or record.t) end
+    end
+    for i in ipairs(story.lines) do
+        local paragraph = story.lineEvidence and story.lineEvidence[i]
+        local group = story.lineGroups and story.lineGroups[i] or paragraph and paragraph.group
+        if group and #group > 0 then
+            for _, beat in ipairs(group) do
+                if not (beat.routineActivity and beat.backgroundGathering or beat.accumulation) then
+                    for _, event in ipairs(beat.events or { beat }) do Observe(event.at) end
+                end
+            end
+        elseif story.lineBlocks and story.lineBlocks[i] then
+            Observe(story.lineBlocks[i].at)
+        end
+    end
+    table.sort(observations)
+
+    local grouped, pending, receipts, nextObservation, firstInterruption = {}, {}, {}, 1, nil
+    local function Flush()
+        local summary
+        if #receipts > 1 then
+            local words, claims = ReceiptGroup(receipts)
+            summary = render(words, claims, pending[1])
+        end
+        if summary then
+            grouped[#grouped + 1] = summary
+        else
+            for _, row in ipairs(pending) do grouped[#grouped + 1] = row end
+        end
+        pending, receipts, firstInterruption = {}, {}, nil
+    end
+    for _, row in ipairs(rows) do
+        local receipt, first = byRow[row], receipts[1]
+        if receipt then
+            local prior = pending[#pending]
+            if first and (#receipts == 6 or receipt.record.t < prior.at or not JoinReceipts(first, receipt)
+                or firstInterruption and firstInterruption <= row.at) then Flush() end
+            if #receipts == 0 then
+                -- Receipts can finish out of the order in which casts began.
+                -- Walk the boundaries by completion time and include notes
+                -- attached to this receipt's earlier cast.
+                while observations[nextObservation] and observations[nextObservation] < row.at do
+                    nextObservation = nextObservation + 1
+                end
+                local previous = observations[nextObservation - 1]
+                firstInterruption = previous and previous >= receipt.record.t and previous or observations[nextObservation]
+            end
+            pending[#pending + 1], receipts[#receipts + 1] = row, receipt
+        else
+            Flush()
+            grouped[#grouped + 1] = row
+        end
+    end
+    Flush()
+    return grouped
 end
 
 local function GatheringSummary(entry)
@@ -1072,4 +1149,7 @@ local function Episodes(e, journey, add)
     end
 end
 
-Text.RegisterLines("gathering", { at = 65, lines = Lines, outing = false, episodes = Episodes, detailActions = ContestActions })
+Text.RegisterLines("gathering", {
+    at = 65, lines = Lines, outing = false, episodes = Episodes,
+    detailActions = ContestActions, groupDetails = GroupHarvestRows,
+})

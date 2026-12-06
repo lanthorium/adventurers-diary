@@ -538,6 +538,9 @@ end
 --   onlyInDetails  true to omit the paragraph from the complete map account as well
 --            A details-only writer may return several { text, key, claims } blocks.
 --   detailActions optional: (phase, owner, notes, list) appends timed Details links.
+--   groupDetails optional: (rows, story, phase, journey, owner, notes, render)
+--            returns the ordered Details rows. render(words, claims, firstRow)
+--            returns a replacement for a group when its sources can be bound.
 local function PeopleDetails(e, index, toldReunions, withoutFights)
     local people = Join(Join(People(e), Reunions(e, toldReunions)), Additions(e))
     if withoutFights then return people end
