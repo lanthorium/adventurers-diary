@@ -100,9 +100,10 @@ every character, and both players have to allow the exchange.
 - **Share with other trade partners** covers item stories in a completed trade
   with someone outside your group and friends.
 
-All audiences start off for new players. On upgrade, the broader Party and
-Friends choices start off so the update respects any earlier quest or trade
-opt-out. Previously enabled item sharing carries over to Other trade partners.
+For new accounts, sharing with friends starts on. Party and other trade-partner
+sharing start off. Upgrades keep saved audience choices. When upgrading from
+the older feature switches, Party and Friends start off to respect earlier
+opt-outs. Previously enabled item sharing carries over to Other trade partners.
 
 Quest hand-ins can be exchanged while grouped even with route recording off.
 Objective completion reports also require route recording, the open world and

@@ -590,7 +590,6 @@ do
     mock.SetUnit("party1", T.F.Like(T.F.FRIEND, { name = { "Alda", "Reed" }, visible = true }))
     mock.fire("GROUP_ROSTER_UPDATE")
     _G.C_FriendList = { IsFriend = function(guid) return guid == T.F.FRIEND.guid end }
-    ns.SetSetting("shareWithFriends", true)
     local function FinishObjectives(id)
         mock.quests = { { questID = id, title = "Oil for a Friend", objectives = { Objective(1) } } }
         ns.Fire("SD_WORLD_SETTLED")

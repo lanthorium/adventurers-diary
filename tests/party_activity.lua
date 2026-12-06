@@ -96,6 +96,7 @@ Check(ActivityWords():find("Quest hand-in sharing is off", 1, true), "the status
 ns.SetSetting("shareWithParty", true)
 ns.UI.RefreshJournal()
 _G.C_FriendList = { IsFriend = function(guid) return guid == companion end }
+ns.SetSetting("shareWithFriends", false)
 ns.UI.RefreshJournal()
 Check(ActivityWords():find("Quest hand-in sharing is off", 1, true), "a friend uses their own audience")
 ns.SetSetting("shareWithFriends", true)

@@ -139,7 +139,7 @@ local ACCOUNT_SETTINGS = {
     -- saved table (Locales/Locale.lua); a change applies after a reload.
     language = "auto",
     shareWithParty = false,
-    shareWithFriends = false,
+    shareWithFriends = true,
     shareWithTradePartners = false,
     shareTradeItemHistoryOnward = false,
     debug = false,
@@ -489,8 +489,9 @@ end
 -- other trade partners. Broader audiences also cover quest reports, so their
 -- preferences start off and require an explicit choice.
 STEPS.account[4] = function(t)
-    if type(t.settings) ~= "table" then return end
+    if type(t.settings) ~= "table" then t.settings = {} end
     local settings = t.settings
+    if settings.shareWithFriends == nil then settings.shareWithFriends = false end
     if settings.shareWithTradePartners == nil then
         local enabled = settings.shareWithPlayers == nil or settings.shareWithPlayers == true
         settings.shareWithTradePartners = enabled and settings.shareTradeItemStories == true

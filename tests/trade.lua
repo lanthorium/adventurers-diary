@@ -355,7 +355,14 @@ do
     _G.C_FriendList = { IsFriend = function(guid) return gameFriend and guid == friend.guid end }
     mock.groupSize = 2
     mock.SetUnit("party1", friend)
+    mock.now = mock.now + 35
+    StaffInBag()
+    before = #sent
+    Exchange({ staff }, {}, EmptyBags)
+    Check(#sent > before, "the default automatically offers the item story to a grouped friend")
+
     ns.SetSetting("shareWithParty", true)
+    ns.SetSetting("shareWithFriends", false)
     mock.now = mock.now + 35
     StaffInBag()
     before = #sent

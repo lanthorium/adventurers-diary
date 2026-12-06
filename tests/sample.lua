@@ -248,6 +248,13 @@ mock.SetUnit("player", F.SELF)
 mock.fire("ADDON_LOADED", ns.addonName)
 Eq(AdventurersDiaryDB.schema, 4, "a new account file's version")
 Eq(ns.Setting("introSeen"), false, "a new player has seen the tour")
+Eq(ns.Setting("shareWithFriends"), true, "new accounts share with friends automatically")
+Eq(ns.Setting("shareWithParty"), false, "party sharing requires its own choice")
+Eq(ns.Setting("shareWithTradePartners"), false, "other trade partners require their own choice")
+Eq(ns.Setting("shareTradeItemHistoryOnward"), false, "onward sharing still requires separate permission")
+ns.SetSetting("shareWithFriends", false)
+ns.InitDB()
+Eq(ns.Setting("shareWithFriends"), false, "a saved friend opt-out survives loading defaults")
 
 Section("audience migration preserves opt-outs without widening sharing")
 for _, case in ipairs({
