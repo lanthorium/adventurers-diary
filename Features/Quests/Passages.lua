@@ -265,7 +265,7 @@ Passages.ObjectiveDeeds = {
         instrument = L["the detonator"], predecessor = 92753 },
 }
 
-function Passages.ObjectiveDeed(owner, journey, milestone)
+local function ObjectiveDeed(owner, journey, milestone)
     local deed = Passages.ObjectiveDeeds[milestone.questID]
     if not deed or milestone.gameBuild ~= deed.build or milestone.state ~= "objectivesMet"
         or not Observed(owner, milestone) then return end
@@ -277,6 +277,35 @@ function Passages.ObjectiveDeed(owner, journey, milestone)
         and goal.wasDone == false and goal.done == true then
         return deed, observation
     end
+end
+
+-- The archive can date a hand-in missed by native capture. Pair it with an
+-- unambiguous disappearance at the same second before using that attempt's
+-- earlier objective evidence. Keep both records in their original domains.
+function Passages.MatchArchivedObjective(owner, journey, questID, at)
+    if not journey or not Passages.ObjectiveDeeds[questID] then return end
+    local removal
+    for _, record in ipairs(ns.Journey.Range(journey, "questEpisodes", at, at + 1)) do
+        if record.questID == questID then
+            if removal or record.state ~= "unknown" or not ns.Quests.ObservedQuestStep(owner, record) then return end
+            removal = record
+        end
+    end
+    if not removal or not removal.acceptedAt then return end
+    local milestone
+    for _, record in ipairs(ns.Journey.Range(journey, "questEpisodes", removal.acceptedAt, removal.t)) do
+        if record.questID == questID and record.cycle == removal.cycle and record.state == "objectivesMet" then
+            if milestone then return end
+            milestone = record
+        end
+    end
+    if not milestone then return end
+    local deed, observation = ObjectiveDeed(owner, journey, milestone)
+    if not deed then return end
+    for _, later in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", milestone.t + 1, removal.t + 1)) do
+        if later.questID == questID and later.cycle == removal.cycle and later.outcome == "reopened" then return end
+    end
+    return deed, { removal = removal, milestone = milestone, observation = observation }
 end
 
 -- The objective log establishes the deed's result, without attributing the
