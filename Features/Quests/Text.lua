@@ -1118,7 +1118,9 @@ local function ProgressObjective(entry, journey, record, title, cutoff)
                         reading.sources[#reading.sources + 1] = source
                         reading.at = observation.t
                         reading.observation = observation
-                        reading.one = change.kind == "item" and #observation.changes == 1 and change.to == 1
+                        -- The removal closes the scene. Ordinary collecting
+                        -- can continue past the comparison used for its prose.
+                        reading.one = cutoff and change.kind == "item" and #observation.changes == 1 and change.to == 1
                     end
                 end
             end
