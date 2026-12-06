@@ -326,7 +326,7 @@ local function Presence(p, session, near, ended, a, b, includeEnd)
         end
         return at, seconds, "nearby"
     end
-    if p.near and session.source ~= "group" then return end
+    if (p.near or near) and session.source ~= "group" then return end
     local role = session.source == "group" and "grouped" or "legacy"
     local seconds = p.seconds or 0
     if first and last then
@@ -363,13 +363,37 @@ local function NearbyTime(spans)
     return seconds
 end
 
-local function People(e, ctx, includeEnd)
+local function DatedNearStretches(p, near, dungeons)
+    local checkedFrom = p.nearbySince or p.since
+    local spans = {}
+    for _, visit in ipairs(p.nearbyZones) do spans[#spans + 1] = { visit.first, visit.last } end
+    -- Keep older observations before the range checks began, and use the
+    -- existing instance evidence indoors, where outdoor checks don't run.
+    for _, span in ipairs(near or {}) do
+        if checkedFrom and span[1] < checkedFrom then
+            spans[#spans + 1] = { span[1], math.min(span[2], checkedFrom - 1) }
+        end
+        for _, dungeon in ipairs(dungeons) do
+            local seg = dungeon.seg
+            local first = math.max(span[1], seg.from, checkedFrom or seg.from)
+            local last = math.min(span[2], seg.to - 1)
+            if first <= last then spans[#spans + 1] = { first, last } end
+        end
+    end
+    table.sort(spans, function(a, b) return a[1] < b[1] end)
+    return spans
+end
+
+local function People(e, ctx, includeEnd, dated)
     local byGUID, people, company = {}, {}, {}
     for _, session in ipairs(ctx.sessions or {}) do
         local ended = session.endedAt or ns.Sessions.LastTogether(session)
         if (session.startedAt < e.to or (includeEnd and session.startedAt == e.to)) and ended >= e.from then
             for guid, participant in pairs(session.participants or {}) do
                 local near = ns.Sessions.NearStretches(session, participant, ctx.interactions and ctx.interactions[guid])
+                if dated and participant.nearbyZones then
+                    near = DatedNearStretches(participant, near, e.dungeons)
+                end
                 local at, seconds, role = Presence(participant, session, near, ended, e.from, e.to, includeEnd)
                 if at then
                     local person = byGUID[guid]
@@ -434,7 +458,7 @@ end
 -- time in each, the longest stops in the order made, dungeons, flights, who you were with,
 -- fights and notes.
 local ScopedReunions
-local function Gather(j, a, b, ctx, includeEnd, halfOpen)
+local function Gather(j, a, b, ctx, includeEnd, halfOpen, dated)
     local e = { from = a, to = b, me = ctx.me, places = {}, stops = {}, dungeons = {}, flights = {}, boats = {},
         people = {}, additions = {}, fights = {}, notes = {}, deaths = {}, roads = {}, hidden = {}, seconds = 0 }
     for _, spec in ipairs(MOMENTS) do e[spec.entry] = {} end
@@ -492,7 +516,7 @@ local function Gather(j, a, b, ctx, includeEnd, halfOpen)
     e.longestRoad = e.roads[1]
     e.roads = nil
 
-    e.people, e.company = People(e, ctx, includeEnd)
+    e.people, e.company = People(e, ctx, includeEnd, dated)
     for guid, person in pairs(ctx.diary or {}) do
         local at = person.addedAt
         if ManuallyAdded(person, ctx.me) and type(at) == "number"
@@ -555,6 +579,10 @@ local function Gather(j, a, b, ctx, includeEnd, halfOpen)
     return e
 end
 Recap.Gather = Gather
+
+function Recap.GatherDay(j, a, b, ctx, halfOpen)
+    return Gather(j, a, b, ctx, nil, halfOpen, true)
+end
 
 local function PlayedApart(sittings, from, to)
     for _, sitting in ipairs(sittings) do

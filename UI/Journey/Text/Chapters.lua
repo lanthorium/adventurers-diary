@@ -962,24 +962,25 @@ end
 local function Meeting(scope, journey, add)
     local crossing = scope.passage
     if not crossing or crossing.kind ~= "crossing" then return end
-    -- This passage starts with co-presence at both ends. It can tell a
-    -- shared crossing, irrespective of how the pair got there.
+    -- Both places have a local sighting. The route in between is the player's.
     local line = Text.DayPassage(scope)
     local name = NamedPerson(crossing.guid)
     if line and name and crossing.t and crossing.after then
         add("meeting", Text.Story({ id = ("crossing:%d:%s"):format(crossing.t, crossing.guid), at = crossing.after,
-            text = line, title = Fmt(L["On the road with %s"], name), priority = 70,
-            crossing = true, person = crossing.guid, records = { crossing } }))
+            text = line, title = Fmt(L["Meeting %s"], name), priority = 70,
+            crossing = true, person = crossing.guid, records = { crossing }, evidence = { crossing.session } }))
     end
 end
 
 local INVITE_WINDOW = 90 * 60
 
-local function NearAfter(session, guid, from, to)
-    local participant = session.participants[guid]
-    for _, span in ipairs(participant and participant.near or {}) do
-        if span[1] < from and span[2] >= from then return nil end
-        if span[1] >= from and span[1] < to then return span[1] end
+local function MeetingPlace(journey, sighting, from, to)
+    if not sighting then return end
+    for _, at in ipairs({ sighting.first, sighting.last }) do
+        if from <= at and at < to then
+            local there = ns.Journey.At(journey, at)
+            if there and ns.ZoneOf(there.mapID) == sighting.mapID then return at, there end
+        end
     end
 end
 
@@ -994,14 +995,14 @@ local function InvitedMeeting(scope, journey, add)
                 for _, session in ipairs(ns.Sessions.For(invite.guid)) do
                     if session.me == owner and session.source == "group" and session.startedAt >= invite.t
                         and session.startedAt < invite.t + INVITE_WINDOW then
-                        local t = NearAfter(session, invite.guid, session.startedAt, invite.t + INVITE_WINDOW)
                         local prior = session.participants[invite.guid]
-                        local there = t and ns.Journey.At(journey, t)
-                        local destination = there and there.mapID and ns.ZoneOf(there.mapID)
+                        local sighting = prior and prior.nearbyZones and prior.nearbyZones[1]
+                        local t, there = MeetingPlace(journey, sighting, session.startedAt, invite.t + INVITE_WINDOW)
+                        local destination = there and sighting.mapID
                         local subZone = there and there.subZone
                         local namedStop = subZone and subZone ~= ""
                         local place = namedStop and subZone or destination and ns.MapName(destination)
-                        if t and t >= scope.from and t < scope.to and destination and destination ~= origin and place
+                        if t and scope.from <= t and t < scope.to and destination ~= origin and place
                             and prior.since and prior.since <= t then
                             local observed = Fmt(L["%1$s invited me while I was %2$s. Later I was with them %3$s.##zone"],
                                 name, ns.ZoneIn(origin, Text.Written(ns.MapName(origin))),
@@ -1010,7 +1011,7 @@ local function InvitedMeeting(scope, journey, add)
                                 id = ("meeting:%s:%s"):format(invite.diaryRecordID or invite.t, invite.guid),
                                 title = Fmt(L["Meeting %s"], name), text = observed,
                                 confirmed = observed .. " " .. L["I remember making the trip to meet them."],
-                                observed = observed, at = t, records = { invite }, person = invite.guid,
+                                observed = observed, at = t, records = { invite }, evidence = { session }, person = invite.guid,
                                 priority = invite.friend == true and 76 or 71,
                                 sources = { Fmt(L["Party invitation at %s"], ns.UI.Format.Clock(invite.t)),
                                     Fmt(L["Seen together at %s"], ns.UI.Format.Clock(t)) },

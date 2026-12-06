@@ -245,12 +245,14 @@ end
 -- across an update, the first observed stretch starts with this sample.
 -- The next visible sample starts a fresh stretch after recorded separation.
 local nearBreak = setmetatable({}, { __mode = "k" })
+local lastNearbyZone = setmetatable({}, { __mode = "k" })
 
 function Sessions.Departed(guid)
     local session = Sessions.Current()
     local participant = session and session.participants[guid]
     if participant then
         nearBreak[participant] = true
+        lastNearbyZone[participant] = nil
         participant.noCredit = true
     end
 end
@@ -386,6 +388,29 @@ local function TrackZone(session, p, zone)
     if not zone then return end
     local moved = AddZone(session.zones, zone)
     if AddZone(p.zones, zone) or moved then ns.Touch() end
+end
+
+-- Endpoints are range-checked observations on a specific zone map. Session
+-- time and older `near` spans do not supply these locations.
+function Sessions.ObserveNearbyZone(p, mapID, now)
+    local visits = p.nearbyZones
+    if not visits then
+        visits = {}
+        p.nearbyZones, p.nearbySince = visits, now
+        ns.Touch()
+    end
+    local prior = lastNearbyZone[p]
+    lastNearbyZone[p] = mapID and now
+    if not mapID then return end
+    local last = visits[#visits]
+    if last and now <= last.last then return end
+    if last and last.mapID == mapID and prior == last.last and now - prior <= 60 then
+        last.last = now
+    else
+        if #visits >= MAX_NEAR then return end
+        visits[#visits + 1] = { mapID = mapID, first = now, last = now }
+    end
+    ns.Touch()
 end
 
 -- A session record under the next id. `opts` may carry any of the record's

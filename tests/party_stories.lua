@@ -222,6 +222,9 @@ Check(copied:find(regularLine .. " " .. guestLine, 1, true), "Copy uses the same
 
 Section("a later shared crossing can still earn its own line")
 regular.participants[alder].near[1][2] = e + 475
+regular.participants[alder].nearbyZones = {
+    { mapID = 1412, first = e + 15, last = e + 475 }, { mapID = 1413, first = e + 650, last = e + 1200 },
+}
 Journey.Touch()
 ns.UI.RefreshJourneyPage(false)
 prose = ReadParty()
@@ -231,6 +234,7 @@ Check(prose:find("I was with Alder in Mulgore and later in The Barrens.", 1, tru
 
 Section("brief guests alone do not imply a companion for most of the outing")
 regular.participants[alder].near = { { e + 180, e + 300 } }
+regular.participants[alder].nearbyZones = nil
 Journey.Touch()
 ns.UI.RefreshJourneyPage(false)
 prose = ReadParty()
@@ -247,6 +251,9 @@ ns.Sessions.New({ source = "group", startedAt = e + 100, endedAt = e + 600, part
     [ilya] = { since = e + 100, last = e + 600, seconds = 500, near = { { e + 100, e + 600 } } },
 } })
 regular.participants[alder].near = { { e - 50, e + 600 }, { e + 630, e + 1200 } }
+regular.participants[alder].nearbyZones = {
+    { mapID = 1412, first = e + 15, last = e + 599 }, { mapID = 1413, first = e + 630, last = e + 1199 },
+}
 regular.participants[ilya] = {
     since = e + 100, last = e + 975, seconds = 875, near = { { e + 100, e + 975 } },
 }
@@ -341,3 +348,25 @@ end
 prose = CopyOuting(ns, quietCompany + 100, false)
 Check(prose:find("I was with Alder.", 1, true) and not prose:find("of the outing with", 1, true),
     "a quiet outing can still tell who was there without inferring any separation: " .. prose)
+
+Section("travel company in Copy requires range evidence in each zone")
+local readings = dofile("tests/fixtures/NearbyCompany.lua").Run(".", ".", mock)
+Eq(#readings[1].samples, 1, "checked out-of-range distance overrides the fallback interaction check")
+Eq(readings[1].samples[1].mapID, 1444, "only the confirmed zone is retained")
+Eq(#readings[2].samples, 2, "interaction range can confirm proximity when distance is unavailable")
+Eq(#readings[3].samples, 0, "an invisible member or one with unreadable range earns no proximity credit")
+local unsupported = "I was with Bram Ash in Feralas and later in Thousand Needles."
+for _, dayIndex in ipairs({ 1, 3 }) do
+    local reading = readings[dayIndex]
+    Check(not reading.main:find(unsupported, 1, true) and not reading.expanded:find(unsupported, 1, true),
+        "Copy withheld the unsupported company claim: " .. reading.expanded)
+end
+Check(readings[2].main:find("I was with Bram Ash in Mulgore and later in The Barrens.", 1, true),
+    "Copy tells the two recorded sightings: " .. readings[2].main)
+Check(not readings[3].expanded:find("I was with Bram Ash", 1, true)
+    and not readings[3].expanded:find("I spent some time with Bram Ash", 1, true),
+    "unconfirmed range does not turn grouping into company: " .. readings[3].expanded)
+local supported = "I was with Bram Ash in Mulgore and later in The Barrens."
+Check(readings[2].settled and readings[2].settled:find(supported, 1, true), "settlement keeps the supported passage")
+Check(not readings[2].repaired:find(supported, 1, true) and not readings[2].rewritten:find(supported, 1, true),
+    "repair and regeneration withdraw the passage when its second sighting is retracted: " .. readings[2].rewritten)

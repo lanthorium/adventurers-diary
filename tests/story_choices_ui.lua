@@ -211,6 +211,11 @@ mock.now = nextDay + 650
 ns.Journey.Touch()
 ns.UI.RefreshJourneyPage(false)
 Check(Diary.OpenOutingAt(nextDay + 120), "the reader opens the later meeting")
+Check(not Tells("invited me"), "an invitation and a legacy session span cannot place the inviter at the destination")
+guest.nearbyZones = { { mapID = 1413, first = nextDay + 90, last = nextDay + 120 } }
+ns.Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(nextDay + 120), "the reader opens with the destination sighting recorded")
 Check(Tells("invited me") and not Tells("the trip to meet them") and not Tells("It looks as though"),
     "an invite and meeting establish events even without a clue about purpose")
 invite.friend = true

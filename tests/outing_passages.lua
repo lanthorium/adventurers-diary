@@ -111,6 +111,10 @@ Eq(Read(crossing, ctx)[1].passage.kind, "stop", "a participant known to be group
 person.near = { { person.since, person.last } }
 Eq(Read(crossing, ctx)[1].passage.kind, "stop", "an interval with a potentially inferred start is insufficient")
 person.near = { { start + 50, start + 200 }, { start + 570, start + 800 } }
+Eq(Read(crossing, ctx)[1].passage.kind, "stop", "legacy session spans do not pin nearby company to either zone")
+person.nearbyZones = { { mapID = other, first = start + 570, last = start + 800 } }
+Eq(Read(crossing, ctx)[1].passage.kind, "stop", "a sighting in the destination does not place the companion at departure")
+table.insert(person.nearbyZones, 1, { mapID = home, first = start + 50, last = start + 200 })
 passage = Read(crossing, ctx)[1].passage
 Eq(passage.kind, "crossing", "both recorded nearby observations support the shared passage")
 Eq(passage.guid, ally, "the same companion was observed at both locations")
@@ -125,6 +129,23 @@ Check(not table.concat(beforeCrossing.lines, " "):find("Bram Redfen", 1, true),
     "the departure doesn't reintroduce the companion before telling the crossing")
 Eq(afterCrossing.lines[1], "I was with Bram Redfen in Mulgore and later in The Barrens.",
     "the verified crossing survives the cut and is told on arrival")
+
+Section("outdoor range checking preserves earlier and indoor observations")
+do
+    local route = { segments = { Stop(0, 470, home, "Red Rocks"),
+        { kind = "dungeon", from = start + 480, to = start + 900, mapID = 279, instanceID = 389,
+            name = "Ragefire Chasm", seconds = 420, levelFrom = 10, levelTo = 10 } } }
+    local member = { since = start + 30, last = start + 800, near = { { start + 60, start + 800 } },
+        nearbySince = start + 200, nearbyZones = {} }
+    local context = { sessions = { { me = me, source = "group", startedAt = start + 30, endedAt = start + 800,
+        participants = { [ally] = member } } }, me = me, now = mock.now }
+    local function Company(first, last)
+        return ns.JourneyRecap.GatherDay(route, start + first, start + last, context).company
+    end
+    Eq(#Company(0, 200), 1, "earlier observations survive the start of range checking")
+    Eq(#Company(200, 470), 0, "an unconfirmed outdoor span contributes no physical company")
+    Eq(#Company(480, 900), 1, "going indoors retains the instance observation in the same session")
+end
 ns.Characters.Forget(ally)
 Eq(Read(crossing, ctx)[1].passage.kind, "stop", "an old observation cannot name a forgotten person")
 

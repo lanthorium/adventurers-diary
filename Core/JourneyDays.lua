@@ -791,8 +791,9 @@ end
 -- has no coordinates and could never have been a map pin.
 local function Crossing(j, e, ctx)
     local best
-    local function Compare(guid, before, after)
-        if not (InOuting(e, after) and before < after) then return end
+    local function Compare(guid, prior, nextZone, after, session)
+        local before = prior.last
+        if not (InOuting(e, after) and before < after and after - before <= 15 * 60) then return end
         local arrival = e.chapterArrival
         local entering = arrival and before >= arrival.from and before < arrival.at
             and after >= arrival.at and after < arrival.to
@@ -800,30 +801,29 @@ local function Crossing(j, e, ctx)
         local from, to = Journey.At(j, before), Journey.At(j, after)
         if not (from and to and from.mapID and to.mapID) then return end
         local fromZone, toZone = ns.ZoneOf(from.mapID) or from.mapID, ns.ZoneOf(to.mapID) or to.mapID
-        if fromZone == toZone or (entering and (fromZone ~= arrival.fromZone or toZone ~= arrival.toZone)) then return end
+        if fromZone ~= prior.mapID or toZone ~= nextZone.mapID then return end
+        if entering and (fromZone ~= arrival.fromZone or toZone ~= arrival.toZone) then return end
         if (from.kind ~= "road" and from.kind ~= "stop") or (to.kind ~= "road" and to.kind ~= "stop") then return end
         if not best or before < best.t or (before == best.t and (guid < best.guid or (guid == best.guid and after < best.after))) then
             best = { kind = "crossing", guid = guid, t = before, after = after,
-                fromMap = from.mapID, toMap = to.mapID, mapID = to.mapID }
+                fromMap = fromZone, toMap = toZone, mapID = toZone, session = session }
         end
+        return true
     end
 
     for _, session in ipairs(ctx.sessions or {}) do
         for guid, participant in pairs(session.participants or {}) do
             if ns.Characters.FullName(guid) then
-                -- Near spans can bridge missing observations. Use their
-                -- observed ends, plus starts that cannot have been inherited
-                -- from an older record's party join time.
-                local last
-                for _, span in ipairs(ns.Sessions.NearStretches(session, participant) or {}) do
-                    local start, seen = span[1], span[2]
-                    if type(last) == "number" and type(seen) == "number" and seen - last <= 15 * 60 then
-                        Compare(guid, last, seen)
+                local previous
+                for _, visit in ipairs(participant.nearbyZones or {}) do
+                    if previous and previous.mapID ~= visit.mapID then
+                        -- The journey may take its first route sample slightly
+                        -- after the first nearby observation in the new zone.
+                        if not Compare(guid, previous, visit, visit.first, session) and visit.last ~= visit.first then
+                            Compare(guid, previous, visit, visit.last, session)
+                        end
                     end
-                    if type(start) == "number" and type(participant.since) == "number" and start > participant.since then
-                        Compare(guid, start, seen)
-                    end
-                    last = seen
+                    previous = visit
                 end
             end
         end
@@ -996,7 +996,7 @@ end
 -- unsealed part with an actual range query so its prose cannot claim old facts.
 function Days.ReadingSlice(piece, phase, j, ctx, from, to, scope)
     if from == phase.from and to == phase.to then return phase end
-    local sliced = Recap.Gather(j, from, to, ctx, nil, true)
+    local sliced = Recap.GatherDay(j, from, to, ctx, true)
     sliced.kind, sliced.at, sliced.level, sliced.known = "day", from, piece.level, true
     sliced.outingRef, sliced.passageRef = piece.outingRef, phase.passageRef
     sliced.outingFrom, sliced.outingTo = piece.outingFrom or piece.from, piece.outingTo or piece.to
@@ -1083,7 +1083,7 @@ function Days.Passages(piece, j, ctx, preview)
         local to = starts[i + 1] and starts[i + 1].at or piece.to
         while ranges[ri + 1] and ranges[ri + 1].from <= from do ri = ri + 1 end
         if ranges[ri] then to = math.min(to, ranges[ri].to) end
-        local phase = Recap.Gather(j, from, to, ctx, nil, true)
+        local phase = Recap.GatherDay(j, from, to, ctx, true)
         phase.kind, phase.at, phase.level, phase.known = "day", from, piece.level, true
         ReunionIn(piece, phase)
         local anchor, opening = start.anchor, anchors.opening
@@ -1244,7 +1244,7 @@ end
 function Days.Prepare(index, entry, j, ctx)
     if entry.pieces then return entry end
     j = j or EMPTY_ROUTE
-    local day = Recap.Gather(entry.from < entry.to and j or EMPTY_ROUTE, entry.from, entry.to, ctx)
+    local day = Recap.GatherDay(entry.from < entry.to and j or EMPTY_ROUTE, entry.from, entry.to, ctx)
     for field, value in pairs(Finish(day, ctx, entry)) do entry[field] = value end
     entry.current = entry.day == Days.DateOf(index, ctx.now)
     entry.pieces = {}
@@ -1272,7 +1272,7 @@ function Days.Prepare(index, entry, j, ctx)
     for i, outing in ipairs(entry.outings) do
         local piece = outing.piece
         if not piece then
-            piece = Finish(Recap.Gather(j, outing.from, outing.to, ctx), ctx, outing)
+            piece = Finish(Recap.GatherDay(j, outing.from, outing.to, ctx), ctx, outing)
             piece.ref, piece.outingRef, piece.outingAliases = outing.ref, outing.ref, outing.aliases
             piece.chronicle, piece.chronicleHistory = outing.chronicle, index.chronicle
             piece.sitting, piece.many = outing.sitting, #index.dates[outing.day].outings > 1

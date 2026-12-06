@@ -30,17 +30,49 @@ local POINTED = { "target", "focus", "mouseover" }
 
 local VISIBLE = { visible = true }
 
-local function VisibleSet()
+local function VisibleSet(accept)
     local set = {}
     if not UnitIsVisible then return set end
     local function Add(unit)
         local guid = ns.PlayerGUIDFromUnit(unit, VISIBLE)
-        if guid then set[guid] = true end
+        if guid and not set[guid] and (not accept or accept(guid, unit)) then set[guid] = true end
     end
     ns.Units.Each(ns.Units.Group(), Add)
     ns.Units.Each(POINTED, Add)
     ns.Units.Each(ns.Units.Plates, Add)
     return set
+end
+
+local function CloseEnough(unit)
+    if UnitDistanceSquared then
+        local ok, distance, checked = pcall(UnitDistanceSquared, unit)
+        distance = ok and ns.Plain(distance)
+        if ok and ns.Plain(checked) == true and type(distance) == "number" then
+            return distance >= 0 and distance <= 28 ^ 2
+        end
+    end
+    if CheckInteractDistance then
+        local ok, near = pcall(CheckInteractDistance, unit, 4)
+        return ok and ns.Plain(near) == true
+    end
+end
+
+local function ObserveNearbyZone()
+    local session = ns.Sessions.Current()
+    if not session or not ns.Journey.Kept() then return end
+    if not IsInInstance or ns.Plain((IsInInstance())) ~= false then return end
+    local mapID = ns.ZoneWhere()
+    if not mapID then return end
+    local now = ns.Now()
+    local close = VisibleSet(function(guid, unit)
+        local person = session.participants[guid]
+        return person and not person.done and not person.noCredit and CloseEnough(unit)
+    end)
+    for guid, person in pairs(session.participants) do
+        if not person.done and not person.noCredit then
+            ns.Sessions.ObserveNearbyZone(person, close[guid] and mapID or nil, now)
+        end
+    end
 end
 
 local function NearbyTest()
@@ -154,6 +186,7 @@ local function Tick()
     local nearby = NearbyTest()
     ns.Sessions.Roster(ns.Roster.Members(), nearby)
     ns.Sessions.Tick(Grouped, nearby)
+    ObserveNearbyZone()
     ns.Fire("SD_TOGETHER_PULSE", ns.Sessions.Current())
     -- After the sessions: someone added here joins the open one next tick.
     ns.AutoAdd.CheckGroup()
@@ -181,6 +214,7 @@ end)
 
 ns.On("ZONE_CHANGED_NEW_AREA", function()
     ns.Sessions.Zone(NearbyTest())
+    ObserveNearbyZone()
 end)
 
 local function RecordPartyQuest(questID, title, now)
