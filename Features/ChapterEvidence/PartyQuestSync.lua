@@ -5,8 +5,8 @@ local Journey, Evidence = ns.Journey, ns.ChapterEvidence
 local REPLY_WINDOW, MATCH_WINDOW, JOINT_WINDOW = 10, 90, 20
 local RETRY_DELAY = 3
 local LIMIT = 24
-local HAND_IN = { prefix = "SDQuest1", setting = "sharePartyQuestHandIns", kind = "partyQuestHandIn" }
-local OBJECTIVES = { prefix = "SDQuestO1", setting = "sharePartyQuestObjectives", kind = "partyQuestObjectives" }
+local HAND_IN = { prefix = "SDQuest1", kind = "partyQuestHandIn" }
+local OBJECTIVES = { prefix = "SDQuestO1", kind = "partyQuestObjectives" }
 local CHANNELS = { [HAND_IN.prefix] = HAND_IN, [OBJECTIVES.prefix] = OBJECTIVES }
 local sequence, rosterKey = 0, nil
 local pendingStory, retryScheduled
@@ -56,7 +56,7 @@ local function CurrentParty()
 end
 
 local function Active(sync)
-    return ns.ownGUID and ns.db and not ns.dbReadOnly and ns.SharingEnabled(sync.setting)
+    return ns.ownGUID and ns.db and not ns.dbReadOnly and ns.Sharing.QuestEnabled()
         and (sync == HAND_IN or Read(IsInInstance) == false and Journey.Kept())
 end
 
@@ -74,10 +74,7 @@ local function Send(sync, message, channel, target)
     return result == true or result == success
 end
 
-local function Allowed(guid)
-    return not ns.AutoAdd.Declined(guid)
-        and not (C_FriendList and Read(C_FriendList.IsIgnoredByGuid, guid) == true)
-end
+local Allowed = ns.Sharing.QuestAllowed
 
 local function Nearby(member)
     return UnitIsVisible and ns.PlayerGUIDFromUnit(member.unit, visible) == member.guid
@@ -192,23 +189,35 @@ local function Request(sync, own, now, guid, target)
     local token = ("%09d%06d"):format(math.random(1, 999999999), sequence % 1000000)
     if not Send(sync, "Q|" .. token, target and "WHISPER" or "PARTY", target) then return end
     own.requests[token] = { at = now, guid = guid }
-    if guid then own.targeted[guid] = true end
+    return true
 end
 
 local function TryOffer(sync, own, roster, now)
     if own.attempts >= 2 or now - own.at > MATCH_WINDOW then return end
     if sync == OBJECTIVES and own.story.journey ~= Journey.Kept() then return end
-    local ready, waiting = now >= own.nextAttempt and Available(sync), false
+    local ready, waiting, broadcast = now >= own.nextAttempt and Available(sync), false, true
+    local peers = {}
     for _, member in ipairs(roster or {}) do
-        if own.allowed[member.guid] and Allowed(member.guid) then
+        if not Allowed(member.guid) then
+            broadcast = false
+        elseif own.allowed[member.guid] then
             if ready and (sync == HAND_IN or Nearby(member)) then
-                own.attempts = own.attempts + 1
-                own.nextAttempt = now + RETRY_DELAY
-                Request(sync, own, now)
-                return own.attempts < 2
+                peers[#peers + 1] = member
             end
             waiting = true
         end
+    end
+    if #peers > 0 then
+        own.attempts = own.attempts + 1
+        own.nextAttempt = now + RETRY_DELAY
+        if broadcast then
+            Request(sync, own, now)
+        else
+            for _, member in ipairs(peers) do
+                Request(sync, own, now, member.guid, ns.JoinName(member.first, member.surname))
+            end
+        end
+        return own.attempts < 2
     end
     return waiting
 end
@@ -289,8 +298,7 @@ ns.On("CHAT_MSG_ADDON", function(_, prefix, message, channel, name)
     if not (Active(sync) and sync.registered) then return end
     local command, token, tail = message:match("^([QAD])|(%d+)(.*)$")
     if not token or #token > 15 then return end
-    if command == "Q" and (tail ~= "" or channel ~= "PARTY"
-        and not (sync == OBJECTIVES and channel == "WHISPER")) then return end
+    if command == "Q" and (tail ~= "" or channel ~= "PARTY" and channel ~= "WHISPER") then return end
     if command ~= "Q" and channel ~= "WHISPER" then return end
     -- An outgoing restriction can start after a grant was sent. A readable,
     -- already granted report can still arrive without sending anything back.
@@ -336,7 +344,7 @@ ns.On("CHAT_MSG_ADDON", function(_, prefix, message, channel, name)
             -- request arrived. Their own matching report now proves they
             -- can exchange this quest; offer ours once directly.
             if sync == OBJECTIVES and own and own.allowed[guid] and not own.targeted[guid] then
-                Request(sync, own, now, guid, target)
+                own.targeted[guid] = Request(sync, own, now, guid, target)
             end
         end
         if sync == HAND_IN then ns.Fire("SD_PARTY_ACTIVITY_CHANGED", guid) end
@@ -352,11 +360,5 @@ ns.On("SD_CLEAR_PARTY_QUESTS", function()
     if not ns.dbReadOnly and ns.ownGUID then ns.Interactions.ClearPartyHandIns(ns.ownGUID) end
 end)
 ns.On("SD_SETTING_CHANGED", function(_, key)
-    if key == "keepRoute" or key == "shareWithPlayers" then Clear()
-    elseif key == HAND_IN.setting then
-        ClearChannel(HAND_IN)
-        pendingStory = nil
-    elseif key == OBJECTIVES.setting then
-        ClearChannel(OBJECTIVES)
-    end
+    if key == "keepRoute" or key == "shareWithParty" or key == "shareWithFriends" then Clear() end
 end)

@@ -73,6 +73,7 @@ Eq(Totals().handIns, 3, "a readable dungeon hand-in counts alongside outdoor han
 T.Section("the companion's normal page draws the retained total")
 ns.Diary.Add(companion, { quiet = true })
 ns.Diary.Add(remote, { quiet = true })
+ns.SetSetting("shareWithParty", true)
 ns.UI.ShowJournal(companion, "people")
 local clippings = AdventurersDiaryJournalFrame.profile.clippings
 local strip = clippings.party
@@ -89,15 +90,15 @@ Check(words:find("3 quests I handed in while we were grouped", 1, true), "the lo
 Check(words:find("No quest hand-ins shared by " .. ns.Characters.FullName(companion) .. " yet", 1, true),
     "missing reports are explained without counting them as zero")
 Check(words:find("1 dungeon run where we defeated a boss", 1, true), "the supported dungeon count is visible")
-ns.SetSetting("sharePartyQuestHandIns", false)
+ns.SetSetting("shareWithParty", false)
 ns.UI.RefreshJournal()
 Check(ActivityWords():find("Quest hand-in sharing is off", 1, true), "the status updates when sharing is disabled")
-ns.SetSetting("sharePartyQuestHandIns", true)
+ns.SetSetting("shareWithParty", true)
 ns.UI.RefreshJournal()
-ns.SetSetting("shareWithPlayers", false)
+_G.C_FriendList = { IsFriend = function(guid) return guid == companion end }
 ns.UI.RefreshJournal()
-Check(ActivityWords():find("Quest hand-in sharing is off", 1, true), "pausing party sharing updates the same status")
-ns.SetSetting("shareWithPlayers", true)
+Check(ActivityWords():find("Quest hand-in sharing is off", 1, true), "a friend uses their own audience")
+ns.SetSetting("shareWithFriends", true)
 ns.UI.RefreshJournal()
 Check(ActivityWords():find("No quest hand-ins shared", 1, true), "resuming restores the active sharing status")
 local x, y, w, h = unpack(strip.box)

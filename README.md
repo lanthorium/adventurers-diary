@@ -89,20 +89,31 @@ QuestieDB are installed, the diary reads their data as well:
 
 ## Privacy
 
-Your diary is stored on your computer. Adventurers Diary can exchange quest
-hand-ins and objective completions through WoW with current party members,
-including friends. Both players need sharing enabled for the milestone.
-Reports include the quest ID and completion time, and can include the map
-when recording your route outdoors with a nearby companion. Hand-in sharing
-is on by default and works with route recording off. Objective sharing is
-off by default and requires route recording and a nearby companion.
+Your diary is stored on your computer. In **Settings → Recording → Sharing**,
+choose who you exchange diary history with. The audience choices apply to
+every character, and both players have to allow the exchange.
 
-**Share item stories when trading** is off by default. When both traders
-enable it, a completed trade can carry the giver's recorded history of a
-non-stackable item, such as a piece of equipment, along with chapters earlier
-owners allowed to pass on. The received story appears in the trade's Details
-and item history. Your diary writes the trade from your point of view and
-credits each player for their part of the story.
+- **Share with party and raid members** covers quest progress in parties
+  and item stories when trading with someone in your group.
+- **Share with friends** covers WoW character friends and people marked as
+  friends in the diary. This switch applies to them even when you are grouped.
+- **Share with other trade partners** covers item stories in a completed trade
+  with someone outside your group and friends.
+
+All audiences start off for new players. On upgrade, the broader Party and
+Friends choices start off so the update respects any earlier quest or trade
+opt-out. Previously enabled item sharing carries over to Other trade partners.
+
+Quest hand-ins can be exchanged while grouped even with route recording off.
+Objective completion reports also require route recording, the open world and
+a nearby party member. Reports include the quest ID and completion time, and
+can include the map for a nearby companion when recording your route outdoors.
+
+A completed trade can carry the giver's recorded history of a non-stackable
+item, such as a piece of equipment, along with chapters earlier owners allowed
+to pass on. The received story appears in the trade's Details and item history.
+Your diary writes the trade from your point of view and credits each player
+for their part of the story.
 
 **Let later owners pass on my part of an item’s story** is a separate permission
 and starts off. When you share a story with it enabled, your permission stays
@@ -113,10 +124,9 @@ recipient's diary. Passing a story on requires linking the receipt to the exact
 copy of the item. The exchange carries item milestones and their authors.
 Private notes and written diary entries stay on your computer.
 
-In **Settings → Recording → Sharing**, turn off **Share with other players**
-to stop sending and receiving quest progress and item stories on every
-character. Each kind of sharing has its own switch there. **Settings → Memory**
-can delete party quest reports already received by the current character.
+Turn off all three audiences to stop sending and receiving quest progress and
+item stories. **Settings → Memory** can delete party quest reports already
+received by the current character.
 
 ## Contributing
 

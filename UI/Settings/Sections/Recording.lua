@@ -31,24 +31,19 @@ local function BuildRecording(pane, c)
         function(on) ns.JourneyCapture.SetEnabled(on) end,
         L["Data needed for the 'Your Diary' Page: Where you go and what you do."])
     c:Heading(L["Sharing"])
-    page.shareWithPlayers = Switch(c, L["Share with other players"], "shareWithPlayers", nil, nil,
-        L["Turn this off to stop sending and receiving quest progress and item stories. Applies to every character."])
-    page.sharePartyQuestHandIns = Switch(c, L["Share quest hand-ins with party members"], "sharePartyQuestHandIns", INDENT, nil,
-        L["Exchange quest hand-ins with party members who also have sharing on, even with route recording off. Applies to every character."])
-    DependsOn(page.sharePartyQuestHandIns, "shareWithPlayers")
-    page.sharePartyQuestObjectives = Switch(c, L["Share when I finish a quest’s objectives"], "sharePartyQuestObjectives", INDENT, nil,
-        L["Exchange objective completions with nearby party members in the open world. Both players need this setting and “Keep my own route” turned on."])
-    DependsOn(page.sharePartyQuestObjectives, function()
-        return Saved().shareWithPlayers and Saved().keepRoute
-    end)
-    page.shareTradeItemStories = Switch(c, L["Share item stories when trading"], "shareTradeItemStories", INDENT, nil,
-        L["Exchange the histories of distinctive items when both traders have this on. Applies to every character."])
-    DependsOn(page.shareTradeItemStories, "shareWithPlayers")
+    c:Hint(L["Both players need to allow the exchange. These settings apply to every character."])
+    page.shareWithParty = Switch(c, L["Share with party and raid members"], "shareWithParty", nil, nil,
+        L["Exchange quest progress in parties and item stories when trading with party or raid members. Friends use their own switch."])
+    page.shareWithFriends = Switch(c, L["Share with friends"], "shareWithFriends", nil, nil,
+        L["Exchange quest progress when partied and item stories when trading with WoW friends and people marked as friends in the diary."])
+    page.shareWithTradePartners = Switch(c, L["Share with other trade partners"], "shareWithTradePartners", nil, nil,
+        L["Exchange item stories when trading with someone outside your group and friends."])
     page.shareTradeItemHistoryOnward = Switch(c, L["Let later owners pass on my part of an item’s story"],
-        "shareTradeItemHistoryOnward", 2 * INDENT, nil,
-        L["Give later owners permission to pass on your part of the story, even while you’re offline. This choice applies when you share a story. Turning it off leaves permissions you already gave in place. Applies to every character."])
+        "shareTradeItemHistoryOnward", nil, nil,
+        L["Give later owners permission to pass on your part of the story, even while you’re offline. This choice applies when you share a story. Turning it off leaves permissions you already gave in place."])
     DependsOn(page.shareTradeItemHistoryOnward, function()
-        return Saved().shareWithPlayers and Saved().shareTradeItemStories
+        local settings = Saved()
+        return settings.shareWithParty or settings.shareWithFriends or settings.shareWithTradePartners
     end)
 
     c:Heading(L["Chat"])

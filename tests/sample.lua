@@ -202,7 +202,7 @@ Eq(#ns.People.Query({ search = "theximus" }), 0, "on the People list after login
 Section("account schema 2: introSeen from frontRead")
 
 local Migrate, Steps = ns._test.Migrate, ns._test.AccountSteps
-Eq(AdventurersDiaryDB.schema, 3, "the account file's version")
+Eq(AdventurersDiaryDB.schema, 4, "the account file's version")
 Eq(ns.IsAccountSetting("introSeen"), true, "introSeen is per character")
 Eq(ns.SettingDefault("introSeen"), false, "introSeen's default")
 
@@ -234,7 +234,7 @@ for _, case in ipairs({ { true, true }, { false, false }, { nil, false } }) do
     mock.SetUnit("player", F.SELF)
     mock.fire("ADDON_LOADED", ns.addonName)
     local what = " (frontRead " .. tostring(case[1]) .. ")"
-    Eq(AdventurersDiaryDB.schema, 3, "the account file was not migrated" .. what)
+    Eq(AdventurersDiaryDB.schema, 4, "the account file was not migrated" .. what)
     Eq(ns.Setting("introSeen"), case[2], "introSeen after the load" .. what)
     Eq(AdventurersDiaryDB.settings.frontRead, case[1] == true, "frontRead after the load" .. what)
     Eq(AdventurersDiaryDB.settings.introDone, true, "introDone after the load" .. what)
@@ -246,22 +246,33 @@ _G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = nil, nil
 ns = T.Load()
 mock.SetUnit("player", F.SELF)
 mock.fire("ADDON_LOADED", ns.addonName)
-Eq(AdventurersDiaryDB.schema, 3, "a new account file's version")
+Eq(AdventurersDiaryDB.schema, 4, "a new account file's version")
 Eq(ns.Setting("introSeen"), false, "a new player has seen the tour")
 
-Section("a saved party sharing opt-out carries over to every exchange")
-for _, enabled in ipairs({ false, true }) do
+Section("audience migration preserves opt-outs without widening sharing")
+for _, case in ipairs({
+    { schema = 3, account = { shareWithPlayers = false, shareTradeItemStories = true }, expectedTrading = false },
+    { schema = 3, account = { shareWithPlayers = true, shareTradeItemStories = true }, expectedTrading = true },
+    { schema = 3, account = { shareWithPlayers = true, shareTradeItemStories = false }, expectedTrading = false },
+    { schema = 2, account = { shareTradeItemStories = true }, expectedTrading = true },
+    { schema = 2, account = { sharePartyQuestProgress = false, shareTradeItemStories = true }, expectedTrading = false },
+}) do
     mock.Reset()
-    _G.AdventurersDiaryDB = { schema = 2,
-        settings = { sharePartyQuestProgress = enabled, sharePartyQuestHandIns = false } }
+    case.account.sharePartyQuestHandIns = true
+    case.account.shareTradeItemHistoryOnward = true
+    _G.AdventurersDiaryDB = { schema = case.schema, settings = case.account }
     _G.AdventurersDiaryCharDB = { schema = 2, settings = { sharePartyQuestObjectives = true } }
     ns = T.Load()
     mock.SetUnit("player", F.SELF)
     mock.fire("ADDON_LOADED", ns.addonName)
-    Eq(ns.Setting("shareWithPlayers"), enabled, "the previous account choice is preserved")
-    Eq(AdventurersDiaryDB.settings.shareWithPlayers, enabled, "the preference stays account-wide")
-    Eq(AdventurersDiaryDB.settings.sharePartyQuestProgress, nil, "the old key was retired")
-    Eq(ns.Setting("sharePartyQuestHandIns"), false, "the hand-in choice is preserved")
-    Eq(ns.Setting("sharePartyQuestObjectives"), true, "the objective choice is preserved")
-    Eq(ns.Setting("shareTradeItemStories"), false, "existing accounts are not opted into item sharing")
+    Eq(ns.Setting("shareWithParty"), false, "broader party consent is not inferred")
+    Eq(ns.Setting("shareWithFriends"), false, "broader friend consent is not inferred")
+    Eq(AdventurersDiaryDB.settings.shareWithTradePartners, case.expectedTrading, "prior eligible trade consent becomes an account preference")
+    Eq(ns.Setting("shareTradeItemHistoryOnward"), true, "onward sharing permission stays as chosen")
+    Eq(AdventurersDiaryDB.settings.sharePartyQuestProgress, nil, "the older master was retired")
+    Eq(AdventurersDiaryDB.settings.shareWithPlayers, nil, "the previous master was retired")
+    Eq(AdventurersDiaryDB.settings.sharePartyQuestHandIns, nil, "the hand-in option was retired")
+    Eq(AdventurersDiaryDB.settings.shareTradeItemStories, nil, "the item story option was retired")
+    Eq(AdventurersDiaryCharDB.schema, 3, "the character settings were migrated")
+    Eq(AdventurersDiaryCharDB.settings.sharePartyQuestObjectives, nil, "the character objective option was retired")
 end

@@ -202,7 +202,7 @@ do
     StaffInBag()
     Exchange({ staff, herb }, {}, EmptyBags)
     Eq(#sent, 0, "item sharing starts off")
-    ns.SetSetting("shareTradeItemStories", true)
+    ns.SetSetting("shareWithTradePartners", true)
     StaffInBag()
     Exchange({ staff, herb }, {}, EmptyBags, 250)
     Eq(#sent, 0, "a cancelled trade exchanges nothing")
@@ -248,12 +248,12 @@ do
     local later = Exchange({}, { staff, herb })
     Receive(("Q|83|%d|%s"):format(mock.now, receipt))
     local stale = assert(sent[#sent][2]:match("^A|83|(%d+)$"))
-    ns.SetSetting("shareWithPlayers", false)
+    ns.SetSetting("shareWithTradePartners", false)
     before = #sent
     Receive(("Q|84|%d|%s"):format(mock.now, receipt))
     Receive("D|83|" .. stale .. "|1|" .. facts)
     Eq(#sent, before, "the account opt-out sends no consent")
-    ns.SetSetting("shareWithPlayers", true)
+    ns.SetSetting("shareWithTradePartners", true)
     Receive("D|83|" .. stale .. "|1|" .. facts)
     Eq(later.context.received[1].itemStory, nil, "re-enabling cannot revive an earlier grant")
 
@@ -349,6 +349,35 @@ do
     Receive("A|" .. granted .. "|99|2")
     Check(sent[#sent][2]:find("|1|1|" .. mock.now .. "|1||quest,", 1, true),
         "the separate local preference grants onward permission to a newly shared chapter")
+
+    Section("each trade partner uses exactly one sharing audience")
+    local gameFriend = true
+    _G.C_FriendList = { IsFriend = function(guid) return gameFriend and guid == friend.guid end }
+    mock.groupSize = 2
+    mock.SetUnit("party1", friend)
+    ns.SetSetting("shareWithParty", true)
+    mock.now = mock.now + 35
+    StaffInBag()
+    before = #sent
+    Exchange({ staff }, {}, EmptyBags)
+    Eq(#sent, before, "a grouped friend never falls back to the enabled party or trade audience")
+    ns.SetSetting("shareWithFriends", true)
+    StaffInBag()
+    Exchange({ staff }, {}, EmptyBags)
+    Check(#sent > before, "enabling Friends permits the same grouped trade partner")
+
+    gameFriend = false
+    ns.SetSetting("shareWithParty", false)
+    mock.now = mock.now + 35
+    StaffInBag()
+    before = #sent
+    Exchange({ staff }, {}, EmptyBags)
+    Eq(#sent, before, "a grouped non-friend never falls back to Other trade partners")
+    mock.groupSize = 0
+    mock.SetUnit("party1", nil)
+    StaffInBag()
+    Exchange({ staff }, {}, EmptyBags)
+    Check(#sent > before, "Other trade partners works independently for an ungrouped non-friend")
 
     mock.now = mock.now + 35
     StaffInBag()

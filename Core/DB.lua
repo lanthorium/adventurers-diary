@@ -31,8 +31,8 @@ local SCHEMA_VERSION = 20 -- a diary
 local HISTORY_SCHEMA = 12 -- first diary with an explicit lineage marker
 local REVISION_SCHEMA = 14 -- first diary with a required revision store
 local HISTORY_FORMAT = "social-diary.forever-history.v1"  -- Existing saves use this format marker.
-local ACCOUNT_SCHEMA = 3     -- AdventurersDiaryDB, apart from the shared diary
-local CHARACTER_SCHEMA = 2   -- AdventurersDiaryCharDB, apart from its own diary
+local ACCOUNT_SCHEMA = 4     -- AdventurersDiaryDB, apart from the shared diary
+local CHARACTER_SCHEMA = 3   -- AdventurersDiaryCharDB, apart from its own diary
 
 -- One diary: everything recorded about other players, and the roads of the
 -- characters who write into it. Each record notes which of the user's
@@ -138,9 +138,9 @@ local ACCOUNT_SETTINGS = {
     -- ("deDE"). Read as the files load, before InitDB, straight from the
     -- saved table (Locales/Locale.lua); a change applies after a reload.
     language = "auto",
-    shareWithPlayers = true,
-    sharePartyQuestHandIns = true,
-    shareTradeItemStories = false,
+    shareWithParty = false,
+    shareWithFriends = false,
+    shareWithTradePartners = false,
     shareTradeItemHistoryOnward = false,
     debug = false,
 }
@@ -162,7 +162,6 @@ local HINTS = {
 }
 
 local CHARACTER_SETTINGS = {
-    sharePartyQuestObjectives = false,
     storeChat = true,   -- INT-3: chat storage can be switched off
     chatLines = 50,     -- INT-3: lines of chat kept per character...
     chatUnlimited = false,  -- ...or every line
@@ -486,10 +485,29 @@ STEPS.account[3] = function(t)
     settings.sharePartyQuestProgress = nil
 end
 
+-- Account 4: a previously permitted trade exchange can carry forward to
+-- other trade partners. Broader audiences also cover quest reports, so their
+-- preferences start off and require an explicit choice.
+STEPS.account[4] = function(t)
+    if type(t.settings) ~= "table" then return end
+    local settings = t.settings
+    if settings.shareWithTradePartners == nil then
+        local enabled = settings.shareWithPlayers == nil or settings.shareWithPlayers == true
+        settings.shareWithTradePartners = enabled and settings.shareTradeItemStories == true
+    end
+    settings.shareWithPlayers = nil
+    settings.sharePartyQuestHandIns = nil
+    settings.shareTradeItemStories = nil
+end
+
 -- 2 (29 Oct 2026): the session gap is no longer a setting
 -- (Core/Sessions.lua), so its saved value goes.
 STEPS.character[2] = function(t)
     if type(t.settings) == "table" then t.settings.sessionGapMinutes = nil end
+end
+
+STEPS.character[3] = function(t)
+    if type(t.settings) == "table" then t.settings.sharePartyQuestObjectives = nil end
 end
 
 -- Oldest first, bumping `schema` after each step, so a table that skipped
@@ -763,10 +781,6 @@ end
 -- reader that has to fall back on it.
 function ns.Setting(key)
     return ns.db.settings[key]
-end
-
-function ns.SharingEnabled(key)
-    return ns.Setting("shareWithPlayers") == true and ns.Setting(key) == true
 end
 
 -- SetSetting says so (SD_SETTING_CHANGED, Core/Events.lua), once the value

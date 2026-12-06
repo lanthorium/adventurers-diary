@@ -197,7 +197,7 @@ mock.fire("ADDON_LOADED", ns3.addonName)
 -- Before the login, whose housekeeping prunes a stranger with no history.
 Eq(_G.AdventurersDiaryCharDB.data.graph.entities.characters["Player-1-2"].first, "Bram", "the diary did not survive")
 mock.fire("PLAYER_LOGIN")
-Eq(_G.AdventurersDiaryCharDB.schema, 2, "the new settings should not need a new schema")
+Eq(_G.AdventurersDiaryCharDB.schema, 3, "the character was loaded at the current schema")
 Eq(_G.AdventurersDiaryCharDB.settings.tooltips, false, "an old setting was overwritten")
 Eq(_G.AdventurersDiaryCharDB.settings.bufferDays, 12, "an old setting was overwritten")
 Eq(_G.AdventurersDiaryCharDB.settings.flatSheets, true, "an old setting was overwritten")

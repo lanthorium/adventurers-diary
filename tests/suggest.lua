@@ -50,7 +50,7 @@ mock.SetUnit("player", T.F.SELF)
 mock.fire("ADDON_LOADED", ns.addonName)
 mock.fire("PLAYER_LOGIN")
 local S = AdventurersDiaryDB.hints
-Eq(AdventurersDiaryDB.schema, 3, "the account migrated to the current schema")
+Eq(AdventurersDiaryDB.schema, 4, "the account migrated to the current schema")
 Eq(type(S.languages), "table", "no languages table filled in")
 Eq(next(S.languages), nil, "...and it starts empty")
 Eq(S.played, 4321, "the played clock kept")

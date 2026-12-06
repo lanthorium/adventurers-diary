@@ -181,6 +181,7 @@ Core/MatchStory.lua
 # Its page laid out: lines, branches, stains, crosses, the band of strips (UI/Journey/MatchStory.lua draws it).
 Core/MatchStoryPage.lua
 Core/Roster.lua
+Core/Sharing.lua
 Core/Reunions.lua
 Core/AutoAdd.lua
 Core/Timeline.lua

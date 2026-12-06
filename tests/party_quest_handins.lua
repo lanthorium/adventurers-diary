@@ -94,7 +94,8 @@ local function Road(when, own, companion, replayed)
 end
 
 T.Section("nearby party hand-ins use targeted, permission-gated messages")
-Eq(ns.Setting("sharePartyQuestHandIns"), true, "sharing defaults on")
+Eq(ns.Setting("shareWithParty"), false, "party sharing starts off")
+ns.SetSetting("shareWithParty", true)
 Road(at + 1, 0, 0)
 Road(at + 4, 42, 0)
 mock.now = at + 5
@@ -170,13 +171,13 @@ mock.fire("GROUP_ROSTER_UPDATE")
 Party(true)
 Receive(("D|47|%d|%d|%d"):format(quest, mock.now, map))
 Eq(#Evidence(), 1, "a leave and rejoin invalidates the old exchange")
-ns.SetSetting("sharePartyQuestHandIns", false)
+ns.SetSetting("shareWithParty", false)
 count = #sent
 Report(48, quest, mock.now, map)
 mock.fire("QUEST_TURNED_IN", quest + 1, 100, 0)
 Eq(#sent, count, "opt-out disables both directions immediately")
 Eq(#Evidence(), 1, "opting out preserves past evidence")
-ns.SetSetting("sharePartyQuestHandIns", true)
+ns.SetSetting("shareWithParty", true)
 restricted = true
 Report(49, quest, mock.now, map)
 mock.fire("QUEST_TURNED_IN", quest + 2, 100, 0)
@@ -243,7 +244,7 @@ Check(not copy:find("Alda Reed reported handing in", 1, true), "Copy omits the e
 Check(copy:find(regrouped, 1, true), "erasing received reports keeps the independent local return")
 
 T.Section("a local return needs observed separation and survives sharing off")
-ns.SetSetting("sharePartyQuestHandIns", false)
+ns.SetSetting("shareWithParty", false)
 local nextOuting = at + 7300
 AddOuting(nextOuting, 60)
 local otherQuest = quest + 10
@@ -294,7 +295,7 @@ Check(copy:find(regrouped, 1, true), "the local return appears in Copy: " .. cop
 Check(not copy:find("Alda Reed and I handed in", 1, true), "regrouping alone does not credit a companion with the quest")
 
 T.Section("party hand-ins are exchanged without route recording, sight or a matching quest")
-ns.SetSetting("sharePartyQuestHandIns", true)
+ns.SetSetting("shareWithParty", true)
 ns.SetSetting("keepRoute", false)
 Party(false)
 mock.inInstance = true
@@ -348,7 +349,7 @@ local function Objective(have)
 end
 local objectiveQuest, objectiveStart = quest + 30, at + 7500
 ns.SetSetting("keepRoute", true)
-ns.SetSetting("sharePartyQuestHandIns", false)
+ns.SetSetting("shareWithParty", false)
 mock.inInstance, mock.now = false, objectiveStart
 Party(true)
 AddOuting(objectiveStart, 75)
@@ -357,8 +358,8 @@ ns.Fire("SD_WORLD_SETTLED")
 mock.RunTimers()
 count = #sent
 ObjectiveReport(81, objectiveQuest, mock.now, map)
-Eq(#sent, count, "an older hand-in preference never opts a character into objective reports")
-ns.SetSetting("sharePartyQuestObjectives", true)
+Eq(#sent, count, "the party audience must allow objective reports")
+ns.SetSetting("shareWithParty", true)
 mock.now = objectiveStart + 5
 ObjectiveReport(82, objectiveQuest, mock.now, map)
 Eq(sent[#sent][1], objectivePrefix, "objective sharing has its own protocol and consent")
@@ -468,7 +469,7 @@ end
 Check(ownCompletion and ownCompletion.encounter, "the local quest and fight evidence survive deletion")
 
 T.Section("a hand-in can recover from chat lockdown and a rejected report")
-ns.SetSetting("sharePartyQuestHandIns", true)
+ns.SetSetting("shareWithParty", true)
 ns.SetSetting("keepRoute", false)
 mock.SetUnit("party2", nil)
 Party(true)
@@ -531,8 +532,8 @@ Eq(#sent, count, "leaving and rejoining cancels deferred offers even with the sa
 
 mock.now, restricted = recoveryAt + 60, true
 mock.fire("QUEST_TURNED_IN", recoveryQuest + 3, 100, 0)
-ns.SetSetting("sharePartyQuestHandIns", false)
-ns.SetSetting("sharePartyQuestHandIns", true)
+ns.SetSetting("shareWithParty", false)
+ns.SetSetting("shareWithParty", true)
 mock.now, restricted = mock.now + 4, false
 mock.fire("PLAYER_REGEN_ENABLED")
 mock.RunTimers()
@@ -581,7 +582,7 @@ Receive("Q|94", "PARTY")
 Eq(PartyTotals().peerHandIns, peerBefore + 2, "an already granted report can still be received")
 Eq(#sent, count, "no new grant is sent while outgoing chat is restricted")
 
-T.Section("the account-wide opt-out stops both exchanges with a friend")
+T.Section("the friend opt-out stops both exchanges even while grouped and party sharing is on")
 do
     restricted = false
     ns.SetSetting("keepRoute", true)
@@ -589,6 +590,7 @@ do
     mock.SetUnit("party1", T.F.Like(T.F.FRIEND, { name = { "Alda", "Reed" }, visible = true }))
     mock.fire("GROUP_ROSTER_UPDATE")
     _G.C_FriendList = { IsFriend = function(guid) return guid == T.F.FRIEND.guid end }
+    ns.SetSetting("shareWithFriends", true)
     local function FinishObjectives(id)
         mock.quests = { { questID = id, title = "Oil for a Friend", objectives = { Objective(1) } } }
         ns.Fire("SD_WORLD_SETTLED")
@@ -619,7 +621,7 @@ do
     local handInReport = ("D|501|%d|%d|%d"):format(firstQuest, mock.now, map)
     local objectiveReport = ("D|502|%d|%d|%d"):format(firstQuest + 1, mock.now, map)
 
-    ns.SetSetting("shareWithPlayers", false)
+    ns.SetSetting("shareWithFriends", false)
     count = #sent
     Receive("A|" .. handInOffer)
     ObjectiveMessage("A|" .. objectiveOffer)
@@ -633,7 +635,7 @@ do
     Eq(FriendHandIns(), handInsBefore, "no hand-in arrives while paused")
     Eq(#ObjectiveEvidence(), objectivesBefore, "no joint objective report arrives while paused")
 
-    ns.SetSetting("shareWithPlayers", true)
+    ns.SetSetting("shareWithFriends", true)
     Receive("A|" .. handInOffer)
     ObjectiveMessage("A|" .. objectiveOffer)
     Receive(handInReport)
@@ -645,5 +647,17 @@ do
     LastOffer("SDQuest1")
     FinishObjectives(firstQuest + 5)
     LastOffer(objectivePrefix)
+    ns.SetSetting("shareWithParty", false)
+    mock.groupSize = 3
+    mock.SetUnit("party2", T.F.PUG)
+    mock.fire("GROUP_ROSTER_UPDATE")
+    count = #sent
+    mock.now = mock.now + 5
+    mock.fire("QUEST_TURNED_IN", firstQuest + 6, 100, 0)
+    Eq(#sent, count + 1, "only one audience in a mixed party is offered the hand-in")
+    Eq(sent[#sent][3], "WHISPER", "an offer is not broadcast to the opted-out audience")
+    Eq(sent[#sent][4], sender, "only the friend is offered sharing")
+    Receive("Q|505", "WHISPER")
+    Eq(sent[#sent][2], "A|505", "the recipient accepts a private request from an eligible friend")
     _G.C_FriendList = nil
 end

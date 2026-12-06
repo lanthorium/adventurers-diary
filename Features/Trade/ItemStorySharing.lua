@@ -12,12 +12,6 @@ local exchanges = {}
 
 local function Enabled()
     return registered and ns.db and ns.ownGUID and not ns.dbReadOnly
-        and ns.SharingEnabled("shareTradeItemStories")
-end
-
-local function Allowed(guid)
-    return guid ~= ns.ownGUID and not ns.AutoAdd.Declined(guid)
-        and not (C_FriendList and Read(C_FriendList.IsIgnoredByGuid, guid) == true)
 end
 
 local function Send(message, target)
@@ -55,17 +49,18 @@ local function Fingerprint(context, ourSide)
 end
 
 local function Current(state)
-    return state.generation == generation and Enabled() and Allowed(state.guid)
+    return state.generation == generation and Enabled() and ns.Sharing.TradeAudience(state.guid) == state.audience
 end
 
 function Trade.OpenItemSharing(guid)
-    if not (Enabled() and Allowed(guid)) then return end
+    local audience = Enabled() and ns.Sharing.TradeAudience(guid)
+    if not audience then return end
     local name = ns.JoinName(ns.NameFromUnit("NPC"))
     if not name or #name > 100 or name:find("[%c%-]") then return end
     local rawName = Read(UnitName, "NPC")
     local realm = type(rawName) == "string" and rawName:match("^[^-]+%-(.+)$")
     if realm and not ns.IsRealmName(realm) then return end
-    return { generation = generation, name = name, guid = guid, before = Facts.Held() }
+    return { generation = generation, name = name, guid = guid, audience = audience, before = Facts.Held() }
 end
 
 function Trade.AcceptItemSharing(state, contents)
@@ -302,7 +297,7 @@ local function Clear()
     generation = generation + 1
 end
 ns.On("SD_SETTING_CHANGED", function(_, key)
-    if key == "shareWithPlayers" or key == "shareTradeItemStories" or key == "shareTradeItemHistoryOnward" then Clear() end
+    if ns.Sharing.IsAudienceSetting(key) or key == "shareTradeItemHistoryOnward" then Clear() end
 end)
 ns.On("PLAYER_LEAVING_WORLD", Clear)
 ns.On("SD_DIARY_CHANGED", Clear)

@@ -34,8 +34,8 @@ ns.InitDB()
 Section("version numbers, for migrations")
 
 -- Each file and the diary in use carry their own number.
-Eq(_G.AdventurersDiaryDB.schema, 3, "the account file has no version")
-Eq(_G.AdventurersDiaryCharDB.schema, 2, "the per-character file has no version")
+Eq(_G.AdventurersDiaryDB.schema, 4, "the account file has no version")
+Eq(_G.AdventurersDiaryCharDB.schema, 3, "the per-character file has no version")
 Eq(_G.AdventurersDiaryCharDB.data.schema, 20, "the diary has no version")
 
 -- The steps: oldest first, each once, on the table as saved.
@@ -108,7 +108,7 @@ Eq(next(ns.db.characters), nil, "the character's own diary did not start empty")
 Check(_G.AdventurersDiaryDB.shared and _G.AdventurersDiaryDB.shared.characters["Player-1-4"],
     "the old diary was not kept as the shared one")
 Eq(_G.AdventurersDiaryDB.diary, nil, "the old diary was left loose in the account file")
-Eq(_G.AdventurersDiaryDB.schema, 3, "the old account file did not get its own version")
+Eq(_G.AdventurersDiaryDB.schema, 4, "the old account file did not get its own version")
 Eq(_G.AdventurersDiaryDB.shared.schema, 3, "the old diary's version was not kept for its next load")
 Eq(ns.OwnCharacters()[SELF.guid].first, "Old", "the user's own characters were lost")
 Eq(_G.AdventurersDiaryDB.shared.settings, nil, "the old settings were kept in the shared diary")
@@ -236,10 +236,10 @@ local function Preserved(savedAccount, savedCharacter, label)
     ns.InitDB()
 end
 
-Preserved({ schema = 4, settings = { shareDiary = false }, own = { [SELF.guid] = {} } },
+Preserved({ schema = 5, settings = { shareDiary = false }, own = { [SELF.guid] = {} } },
     { schema = 2, data = {} }, "future account")
 Preserved({ schema = 2, settings = { shareDiary = true }, shared = {} },
-    { schema = 3, data = futureBook }, "future character")
+    { schema = 4, data = futureBook }, "future character")
 Preserved({ schema = 2, settings = { shareDiary = true }, shared = futureBook },
     { schema = 2, data = {} }, "future shared diary")
 Preserved({ schema = 2, settings = { shareDiary = false } }, { schema = 2, data = futureBook }, "future own diary")
