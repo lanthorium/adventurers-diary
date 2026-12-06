@@ -910,12 +910,14 @@ local function ArrivalHandIn(ending, options, plan, owner, saved, hiddenRecords)
     ending.records[#ending.records + 1] = receipt.record
     -- Witnesses and earlier acceptance can still be looked up with the deed.
     ending.sources, ending.sourceClaims, ending.sourceRecords = {}, {}, {}
-    local function Detail(line, claims)
+    local function Detail(line, claims, record)
         local at = #ending.sources + 1
-        ending.sources[at], ending.sourceClaims[at], ending.sourceRecords[at] = line, claims, receipt.record
+        ending.sources[at], ending.sourceClaims[at], ending.sourceRecords[at] = line, claims, record
     end
-    if match.text and match.text ~= receipt.words then Detail(match.text, match.claims) end
-    for i, line in ipairs(match.sources or {}) do Detail(line, match.sourceClaims and match.sourceClaims[i]) end
+    if match.text and match.text ~= receipt.words then Detail(match.text, match.claims, receipt.record) end
+    for i, line in ipairs(match.sources or {}) do
+        Detail(line, match.sourceClaims and match.sourceClaims[i], match.sourceRecords and match.sourceRecords[i])
+    end
 end
 
 local function PlanHuntEndings(scope, journey, options, choose, owner, saved, hiddenRecords)

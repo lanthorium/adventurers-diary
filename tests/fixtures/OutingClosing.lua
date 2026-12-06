@@ -33,14 +33,20 @@ function Scene.Read(root, mock, variant, addonRoot)
         byKind = { [7003] = { n = 10, name = "River Stalker" }, [7004] = { n = 4, name = "Mire Stalker" } },
         expected = 1 }, { mapID = from })
     if variant:find("^hand%-ins") then
-        local function Quest(at, id, cycle, state, title, map)
+        local function Quest(at, id, cycle, state, title, map, acceptedAt)
             ns.Journey.Append(route, "questEpisodes", { t = start + at, questID = id,
-                cycle = cycle, state = state, title = title }, { mapID = map })
+                cycle = cycle, state = state, title = title, acceptedAt = acceptedAt }, { mapID = map })
         end
         Quest(150, hunt.questID, 31, "objectivesMet", hunt.title, from)
         Quest(225, hunt.questID, variant == "hand-ins-unrelated" and 32 or 31, "turnedIn", hunt.title, from)
+        Quest(-ns.DAY, 7005, 33, "accepted", "A Letter for the Archivist", from)
         Quest(395, 7005, 33, "turnedIn", "A Letter for the Archivist",
-            variant == "hand-ins-unrelated" and from or city)
+            variant == "hand-ins-unrelated" and from or city, start - ns.DAY)
+        local witness = "Player-0-EDC7"
+        ns.Characters.Observe(witness, { first = "Mira", surname = "Reed" })
+        ns.Sessions.New({ startedAt = start, endedAt = finish, questTurnIns = {
+            { t = start + 395, questID = 7005, participants = { [witness] = "nearby" } },
+        } })
     end
     local function Work(at, kind, id, name, extra)
         local record = { t = start + at, kind = kind, recipeID = id, subZone = kind == "learn" and "Cooks' Hall" or cityName,

@@ -1147,6 +1147,9 @@ do
         "the hunt scene closes with the same quest attempt's recorded hand-in: " .. delivered.main)
     Check(delivered.main:find("After flying to Ironforge, I turned in “A Letter for the Archivist”. I learned Herbed Trout", 1, true),
         "the closing stop names its hand-in between the flight and learning: " .. delivered.main)
+    Check(delivered.details:find("Mira Reed was nearby for the hand-in of “A Letter for the Archivist”.", 1, true)
+        and delivered.details:find("I’d taken it on 24 November.", 1, true),
+        "the witness and earlier acceptance survive as separate lookup lines: " .. delivered.details)
     local journalCopy = dofile("tests/fixtures/WetlandsCopy.lua").Copy
     for _, record in ipairs(delivered.route.questEpisodes) do
         if record.state == "turnedIn" then
