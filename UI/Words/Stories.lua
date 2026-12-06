@@ -173,6 +173,10 @@ function StoryText.Recollections(item, guid, offer)
             or (kind == "camp" or fact.kind == "combat-aid" or fact.kind == "trade") and 3)
         if weight and writer and kind ~= "quest" and kind ~= "quest-share" and kind ~= "aid-return"
             and (kind ~= "rare" or fact.source.confirmation ~= false) then
+            if weight >= 4 and ns.StoryInterest.Automatic(fact) then
+                local bonus = ns.StoryInterest.RelationshipBonus(guid, fact.relationshipDeed)
+                weight = weight + math.floor(bonus / 4)
+            end
             offer(function() return writer(fact, name, owner) end, fact.kind == "resurrection" and fact.kind or kind,
                 weight, fact.at, fact.interestScore)
         end

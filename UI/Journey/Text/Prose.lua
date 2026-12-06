@@ -1114,26 +1114,32 @@ end
 local QUEST_DEVELOPMENT_RANK = { progress = 1, objectivesMet = 2, readyAgain = 2, reopened = 3, unknown = 3, turnedIn = 4 }
 
 local function FightReading(mark, opponent, title, grouped, row)
+    local lost = mark.outcome == "lost"
     return function(place, segment)
         local words, english
         if place then
-            words = grouped and L["My group beat %1$s %2$s.##zone"]
+            words = lost and L["%1$s killed me %2$s.##zone"]
+                or grouped and L["My group beat %1$s %2$s.##zone"]
                 or title and L["I beat %1$s %2$s.##zone"] or L["I was on the winning side of a fight %s.##zone"]
-            english = words == "My group beat %1$s %2$s." or words == "I beat %1$s %2$s."
+            english = words == "%1$s killed me %2$s." or words == "My group beat %1$s %2$s." or words == "I beat %1$s %2$s."
                 or words == "I was on the winning side of a fight %s."
         end
         local where = place and Narrative.Place(place, english)
         if where then
             words = title and Fmt(words, title, where) or Fmt(words, where)
         elseif title then
-            words = grouped and Fmt(L["My group beat %s."], title) or Fmt(L["I %s."], Fmt(L["beat %s"], title))
+            words = lost and Fmt(L["%s killed me."], title) or grouped and Fmt(L["My group beat %s."], title)
+                or Fmt(L["I %s."], Fmt(L["beat %s"], title))
         else
             words = L["I was on the winning side of a fight."]
         end
         local unit = {}
         local sources = { { record = mark, fields = { "outcome", "t" } } }
-        if row then sources[2] = { record = row, fields = { "fightMarkID", "context.by" } } end
-        local claims = { Narrative.Claim("pvp.victory", "recorded-player-fight", mark.t, words, sources,
+        if row then
+            sources[2] = { record = row, fields = { "fightMarkID", lost and "context.probable" or "context.by" } }
+        end
+        local predicate = lost and "pvp.defeat" or "pvp.victory"
+        local claims = { Narrative.Claim(predicate, "recorded-player-fight", mark.t, words, sources,
             { opponent = opponent }, unit) }
         if where then
             claims[2] = Narrative.PlaceClaim("pvp.place", "recorded-fight-place", mark, place, segment, mark.t, words, unit)
@@ -1144,26 +1150,34 @@ end
 
 local function QuietFights(scope, index, add)
     for _, mark in ipairs(scope.fights or {}) do
-        if mark.outcome == "won" and ns.JourneyID(mark.diaryRecordID) then
-            local guid = ns.Journey.FightWho(mark, index)
+        local won = mark.outcome == "won"
+        local id = ns.JourneyID(mark.diaryRecordID)
+        local guid = id and ns.Journey.FightWho(mark, index)
+        local waryLoss = mark.outcome == "lost" and Interest.RelationshipBonus(guid, "harm") > 0
+        if id and (won or waryLoss) then
             local title, opponent, credited
             -- A stranger's name can be read from the buffer while it is
             -- available. Only a kept person's name can enter an edition.
             local name = guid and (not scope.forEdition or ns.Diary.IsDiary(guid)) and Who(guid)
             if name then
+                local result = won and "kill" or "death"
                 for _, row in ipairs(ns.Interactions.For(guid) or {}) do
                     if row.fightMarkID == mark.diaryRecordID and row.me == (scope.me or ns.ownGUID)
-                        and ns.Rows.Get(row.type).fight == "kill" then
+                        and ns.Rows.Get(row.type).fight == result and not (row.context and row.context.probable) then
                         title, opponent, credited = Text.Written(name), guid, row
                         break
                     end
                 end
             end
-            local reading = FightReading(mark, opponent, title, credited and credited.context and credited.context.by, credited)
-            local words, claims = reading()
-            add("quiet-fight", Text.Story({ text = words, claims = claims, at = mark.t,
-                title = title or L["A fight in the open world"], records = { mark }, person = opponent,
-                priority = 39, quietFight = true, placeReading = { record = mark, write = reading } }))
+            if won or credited then
+                local grouped = credited and credited.context and credited.context.by
+                local reading = FightReading(mark, opponent, title, grouped, credited)
+                local words, claims = reading()
+                add("quiet-fight", Text.Story({ text = words, claims = claims, at = mark.t,
+                    title = title or L["A fight in the open world"], records = { mark }, person = opponent,
+                    relationshipDeed = waryLoss and "harm" or not grouped and "opposition" or nil,
+                    priority = 39, quietFight = true, placeReading = { record = mark, write = reading } }))
+            end
         end
     end
 end

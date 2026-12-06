@@ -84,6 +84,7 @@ end, episodes = Text.RecordEpisodes("resurrections", 80, function(record, entry)
     local name = entry.kind == "day" and record.given and Name(record)
     return { text = words, title = Title(record), at = record.recoveredAt or record.t,
         person = record.guid, actors = not record.given and record.guid and { [record.guid] = true } or nil,
+        relationshipDeed = record.recovered and not record.given and "aid" or nil,
         backgroundAction = record.given and not Name(record),
         priority = record.recovered and 86 or record.given and 80 or 68,
         observed = name and words or nil,
@@ -119,6 +120,7 @@ local function Shared(row, guid, owner, add)
     local earlier = context.given and EarlierRecovery(row, guid, owner) or nil
     add({ kind = "resurrection", relationship = context.given and "resurrection-given" or "resurrection-received",
         recollectionWeight = not (context.given or context.recovered) and 3 or nil,
+        relationshipDeed = context.recovered and not context.given and "aid" or nil,
         source = row, at = context.recoveredAt or row.time,
         title = Title(context), priority = 86, earlier = earlier,
         encounterRef = id and "resurrection:" .. id, encounterAt = row.time,

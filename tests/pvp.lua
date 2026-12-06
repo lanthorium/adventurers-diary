@@ -399,6 +399,61 @@ scope.stops[1].seg.from = located.t + 1
 Check(QuietCopy():find("I beat Romulus Lupa in Westfall.", 1, true),
     "a subsequent stop cannot supply a landmark for the earlier fight")
 
+Section("a wary diary keeps the person responsible for a confirmed loss in view")
+mock.now = mock.now + 30
+local loss = ns.WorldPvP.Died({ source = "recap", player = true, guid = FOE }, mock.now, ns.Where())
+scope = ns.JourneyRecap.Gather(route, loss.mark.t, loss.mark.t + 1, ns.JourneyRecap.Context(SELF.guid, mock.now), nil, true)
+scope.kind, scope.fights = "day", { loss.mark }
+index = J.FightIndex()
+local CopyOuting = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+ns.Diary.Add(FOE, { quiet = true })
+local neutralLoss = CopyOuting(ns, loss.mark.t, false)
+ns.Diary.AddTag(FOE, "avoid")
+local waryLoss = CopyOuting(ns, loss.mark.t, false)
+Check(waryLoss:find("Romulus Lupa killed me", 1, true), "the quiet reading includes the confirmed loss: " .. waryLoss)
+Check(not neutralLoss:find("Romulus Lupa killed me", 1, true), "the same record without a preset has its usual emphasis")
+local expandedLoss = CopyOuting(ns, loss.mark.t, true)
+Check(expandedLoss:find("I beat Romulus Lupa in Westfall.", 1, true), "the earlier win remains in expanded Copy")
+loss.row.context.probable = true
+Check(not QuietCopy():find("Romulus Lupa killed me", 1, true), "the preset cannot confirm an uncertain death")
+loss.row.context.probable = nil
+
+Section("a preset can inform a rewrite of a settled passage")
+do
+    local Diary, Book = ns.UI.YourDiary, ns.PublishedBook
+    local previousTime, previousSittings = mock.now, route.sittings
+    local sitting = { from = Book.StartedAt(), to = loss.mark.t + 30,
+        id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    route.sittings = ns.Sittings.Lines({ sitting })
+    J.Touch()
+    mock.now = sitting.to + ns.Sittings.GAP + 120
+    Diary.BookText.Settle(mock.now)
+    local sealed = CopyOuting(ns, loss.mark.t, false)
+    Check(sealed:find("Romulus Lupa killed me in Westfall.", 1, true), "settlement keeps the supported loss")
+
+    ns.Diary.RemoveTag(FOE, "avoid")
+    local reread, page = CopyOuting(ns, loss.mark.t, false)
+    Eq(reread, sealed, "removing the tag leaves the published words in place")
+    local proposal = assert(Diary.BookRewritePreview(page, page.recap.entries[page.open]))
+    Check(not proposal.initial and proposal.after:find("I beat Romulus Lupa in Westfall.", 1, true),
+        "rewriting a published passage uses the current preset")
+    Check(Diary.BookRewriteAccept(proposal), "accept the reviewed wording")
+    local rewritten, rewrittenPage = CopyOuting(ns, loss.mark.t, false)
+    Check(rewritten:find("I beat Romulus Lupa in Westfall.", 1, true), "Copy reflects the approved rewrite")
+    Check(Diary.BookRewriteUndo(rewrittenPage, rewrittenPage.recap.entries[rewrittenPage.open]), "restore the original words")
+    Eq(CopyOuting(ns, loss.mark.t, false), sealed, "undo recovers the original passage")
+
+    local ref = assert(ns.History.RefFor(SELF.guid, loss.mark))
+    ns.Diary.AddTag(FOE, "avoid")
+    J.Refight(route, loss.mark, false)
+    Check(ns.History.EraseRevision(SELF.guid, ref), "erase the fight's underlying evidence")
+    local repaired = CopyOuting(ns, loss.mark.t, true)
+    Check(not repaired:find("Romulus Lupa killed me", 1, true) and repaired:find("in Mulgore.", 1, true),
+        "factual repair drops the unsupported loss and preserves independent fight details")
+    mock.now, route.sittings = previousTime, previousSittings
+    J.Touch()
+end
+
 ns.Characters.Forget(FOE)
 ns.InitDB()
 index = J.FightIndex()

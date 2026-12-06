@@ -194,6 +194,7 @@ Text.RegisterLines(Play.row, { at = 71.5,
             local line, claim = Line(group, earlier, drink)
             local beat = { id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
                 at = group.at, priority = WORDS[group.kind].quiet and 53 or 78,
+                relationshipDeed = "shared",
                 records = group.records, person = group.person, people = group.people, actors = group.actors }
             local record = group.records[1]
             if not earlier and WORDS[group.kind].quiet and group.person and record.directed and not record.instanceID
@@ -235,7 +236,8 @@ ns.SharedStories.Register(function(item, guid, owner, add)
         local context = row.context or {}
         local words = WORDS[context.kind]
         if words then add({ kind = Play.row, source = row, at = context.at or row.time,
-            title = words.title, priority = 70, encounterRef = Reference(context.id), encounterAt = context.at or row.time,
+            title = words.title, priority = 70, relationshipDeed = "shared",
+            encounterRef = Reference(context.id), encounterAt = context.at or row.time,
             words = function() return Fmt(words.prose, name) end }) end
     end
     Include(item.row)

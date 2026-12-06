@@ -50,7 +50,7 @@ local function Trade(row, guid, add)
         if title and wear.guid == guid and wear.t >= row.time
             and ns.Upgrades.Received(c.received, wear.key or ns.Upgrades.Key(wear.link)) == 1 then
             add({ kind = "trade", role = "actor", at = row.time, place = row, source = row, tie = c.tradeId,
-                object = title, direction = "received", wear = wear, priority = 90 })
+                object = title, direction = "received", wear = wear, priority = 90, relationshipDeed = "shared" })
             return
         end
     end
@@ -60,7 +60,7 @@ local function Trade(row, guid, add)
         if title and craft.recipient == guid and craft.tradedAt == row.time and craft.t <= row.time
             and ns.Upgrades.Received(c.given, ns.Upgrades.Key(craft.link)) >= 1 then
             add({ kind = "trade", role = "recipient", at = row.time, place = row, source = row, tie = c.tradeId,
-                object = title, direction = "given", craft = craft, priority = 90 })
+                object = title, direction = "given", craft = craft, priority = 90, relationshipDeed = "shared" })
             return
         end
     end
@@ -73,7 +73,7 @@ local function Trade(row, guid, add)
     add({ kind = "trade", role = received and "actor" or "recipient", at = row.time, place = row, source = row,
         tie = c.tradeId, object = received and incomingName or outgoingName,
         direction = received and "received" or "given", count = item.count,
-        priority = 65 + quality, contextOnly = quality < 3 })
+        priority = 65 + quality, contextOnly = quality < 3, relationshipDeed = "shared" })
 end
 
 local function Row(row, guid, add)
@@ -87,6 +87,7 @@ local function Row(row, guid, add)
         if context.probable then return end
         add({ kind = "pvp", role = "opponent", at = row.time, place = row, source = row,
             outcome = row.type == "pvp_death" and "failure" or "success",
+            relationshipDeed = row.type == "pvp_death" and "harm" or not context.by and "opposition" or nil,
             actor = row.type == "pvp_death" and guid or context.by or row.me, priority = 76 })
     end
 end
@@ -107,7 +108,7 @@ local function SharedQuest(item, guid, owner, add)
             and fact.title and fact.t >= from and fact.t <= to then
             local title = ns.UI.JourneyText.Written(fact.title)
             add({ kind = "quest-share", source = fact, at = fact.t, object = title, priority = 73,
-                title = Fmt(L["“%s”"], title),
+                title = Fmt(L["“%s”"], title), relationshipDeed = "shared",
                 words = function(_, name)
                     return Fmt(L["I shared “%1$s” with %2$s, who took it on."], title, name)
                 end })

@@ -5,6 +5,27 @@ ns.StoryInterest = Interest
 local OUTCOME = { success = true, failure = true, died = true, survived = true }
 local RARE = { rare = true, rareelite = true, worldboss = true }
 
+-- A tag is the reader's preference for which confirmed deeds to remember.
+-- Producers assign the deed only after establishing the person's part in it.
+function Interest.RelationshipBonus(guid, deed)
+    if not (guid and deed) then return 0 end
+    local friend, helper, foe, avoid
+    local entry = ns.Diary.Get(guid)
+    for _, tag in ipairs(entry and entry.tags or {}) do
+        if tag == "friend" then friend = true
+        elseif tag == "helper" then helper = true
+        elseif tag == "foe" then foe = true
+        elseif tag == "avoid" then avoid = true end
+    end
+    local warm, wary = friend or helper, foe or avoid
+    if warm and wary then return 0 end
+    if deed == "aid" and warm then return helper and 14 or 8 end
+    if deed == "shared" and friend then return 8 end
+    if deed == "harm" and wary then return 14 end
+    if deed == "opposition" and foe then return 8 end
+    return 0
+end
+
 local function Source(value)
     if type(value) ~= "table" then return end
     return type(value.rec) == "table" and value.rec or type(value.row) == "table" and value.row or value
@@ -18,7 +39,7 @@ end
 -- Producers know which outcomes are consequential in their own domain.
 -- Their priority is the starting point. Each kind of evidence can add
 -- weight once, so a long event list cannot outscore a single decisive act.
-function Interest.Score(beat)
+function Interest.Score(beat, person)
     local outcome = beat.questProgress ~= nil or OUTCOME[beat.outcome]
     local personal = type(beat.actors) == "table" and next(beat.actors) ~= nil
         or (beat.person ~= nil and beat.thread ~= nil)
@@ -42,6 +63,9 @@ function Interest.Score(beat)
     if personal then score = score + 5 end
     if novel then score = score + 4 end
     if continuing then score = score + 3 end
+    if Interest.Automatic(beat) then
+        score = score + Interest.RelationshipBonus(person or beat.person, beat.relationshipDeed)
+    end
     if authored then score = math.max(score, 85) end
     return score, authored
 end

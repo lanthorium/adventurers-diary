@@ -219,6 +219,7 @@ Text.RegisterLines("witness-aid", { at = 69, outing = false, lines = OutingAidDe
             if words then
                 add(Text.Story({ text = outcome and (outcome .. " " .. words) or words, at = w.t, person = w.guid, title = who,
                     id = id, records = { w.row, related }, sources = sources, priority = related and 59 or 38, automatic = automatic,
+                    relationshipDeed = "aid",
                     followsStory = c.encounter and ("fight:" .. c.encounter) }))
             end
         end

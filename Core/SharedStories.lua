@@ -43,7 +43,8 @@ local function OwnMoments(item, guid, add)
         if Belongs(rare.time) and type(rare.name) == "string" and rare.name ~= "" and type(rare.actorGUID) == "string"
             and (rare.actorGUID == guid or rare.role == "nearby") then
             add({ kind = "rare", at = rare.time, object = rare.name, source = rare, actor = rare.actorGUID,
-                role = rare.actorGUID == guid and "actor" or "nearby", priority = 74 })
+                role = rare.actorGUID == guid and "actor" or "nearby", priority = 74,
+                relationshipDeed = rare.actorGUID == guid and rare.confirmation ~= false and "shared" or nil })
         end
     end
 end
@@ -109,6 +110,7 @@ local function Instance(item, guid, add)
     local formerBoss = not pull and visit.bossesKilled and visit.bossesKilled[#visit.bossesKilled]
     add({ kind = "visit", source = visit, member = member, role = role, at = visit.startedAt,
         object = visit.name, pull = pull, attempts = attempts, proof = failures, formerBoss = formerBoss,
+        relationshipDeed = won and role == "nearby" and "shared" or nil,
         outcome = (won or formerBoss) and "success" or lost and "failure" or visit.endedAt and "unknown" or "open",
         previous = retry and prior or nil, priority = (pull or formerBoss) and 100 or 35 })
 
@@ -135,6 +137,7 @@ local function Match(item, add)
     if not (item.side == "with" or item.side == "against") then return end
     local won = ns.Matches.Won(match)
     add({ kind = "match", source = match, at = item.time, role = item.side, object = match.mapName,
+        relationshipDeed = item.side == "with" and "shared" or "opposition",
         outcome = won == true and "success" or won == false and "failure"
             or ns.Matches.ObservedExit(match) and "left" or "unknown", priority = won ~= nil and 100 or 35 })
 end
@@ -180,7 +183,7 @@ function Stories.Candidates(item, guid)
     local candidates, hasLead = {}, false
     local function Add(beat)
         if beat.source and type(beat.at) == "number" then
-            beat.interestScore = Interest.Score(beat)
+            beat.interestScore = Interest.Score(beat, guid)
             candidates[#candidates + 1] = beat
             if Interest.Automatic(beat) then hasLead = true end
         end

@@ -675,6 +675,7 @@ local function SharedAid(row, guid, owner, add)
         or (not c.grouped and (c.action == "kill" or Joined(guid, owner, row.time))))
     add({ kind = "combat-aid", relationship = outgoing and "aid-given" or "aid-received",
         at = at, source = row, priority = 76, contextOnly = contextOnly,
+        relationshipDeed = incoming and "aid" or "shared",
         title = L["A fight"], encounterRef = "fight:" .. c.encounter, encounterAt = at,
         words = function(fact)
             local line

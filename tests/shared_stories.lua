@@ -18,8 +18,8 @@ local function Said(text, fragment)
 end
 
 Section("verified sharing leads and nearby turn-ins stay in the ledger")
-local function Row(kind, at, contextual, zone)
-    return ns.Interactions.Add(guid, kind, { time = at, session = false,
+local function Row(kind, at, contextual, zone, session)
+    return ns.Interactions.Add(guid, kind, { time = at, session = session or false,
         where = { zone = zone or "Elwynn Forest", mapID = 9001 }, context = contextual })
 end
 local function Child(row)
@@ -201,6 +201,77 @@ Eq(Story(Child(groupKill)).passage, "A member of my group landed the killing blo
     "a missing party member name does not pass their credit to the narrator")
 local legacy = Row("campfire", now - 123, {})
 Eq(Story(Child(legacy)), nil, "old camp row cannot establish observed nearby presence")
+
+Section("relationship presets change which confirmed deed leads without changing its facts")
+local function Meeting(at)
+    return ns.Sessions.New({ source = "nearby", startedAt = at, endedAt = at + 1200,
+        participants = { [guid] = { since = at, last = at + 1200, seconds = 1200 } } })
+end
+local function Episode(session)
+    for _, entry in ipairs(ns.Timeline.For(guid)) do
+        if entry.session == session then return entry end
+    end
+    error("the People timeline did not read the recorded meeting")
+end
+local meeting = Meeting(now - 3 * T.DAY)
+local at = meeting.startedAt
+local personalWin = Row("pvp_kill", at + 60, {}, nil, meeting.id)
+local personalLoss = Row("pvp_death", at + 360, {}, nil, meeting.id)
+local heal = { encounter = 98765, evidence = 1, method = "meter", meterSession = 1,
+    action = "heal", healed = 75, substantial = true }
+local aid = Row(ns.Witnesses.AID, at + 900, heal, nil, meeting.id)
+local mixed = Episode(meeting)
+local function Rendered(episode)
+    for _, line in ipairs(ns.UI.Journal.TimelineLines({ episode }, guid)) do
+        if line.passage then return line.text end
+    end
+end
+local function Reading(tag)
+    if tag then ns.Diary.AddTag(guid, tag) end
+    local plan, words = Stories.Plan(mixed, guid), Rendered(mixed)
+    if tag then ns.Diary.RemoveTag(guid, tag) end
+    return plan.lead.source, words
+end
+local neutralLead, neutralWords = Reading()
+Eq(neutralLead, personalWin, "the unmarked reading uses the usual choice between fights")
+for _, tag in ipairs({ "friend", "helper" }) do
+    local lead, words = Reading(tag)
+    Eq(lead, aid, tag .. " gives the recorded help more weight: " .. words)
+    Eq(words, neutralWords, "the selected events still read in time order")
+end
+for _, tag in ipairs({ "foe", "avoid" }) do
+    local lead, words = Reading(tag)
+    Eq(lead, personalLoss, tag .. " recalls the confirmed loss: " .. words)
+    Check(Said(words, "Mira Reed killed me") and Said(words, "Mira healed me."),
+        "confirmed harm and help can both be true of the same person: " .. words)
+end
+ns.Diary.AddTag(guid, "friend")
+local mixedLead, mixedWords = Reading("foe")
+ns.Diary.RemoveTag(guid, "friend")
+Eq(mixedLead, neutralLead, "conflicting presets use the neutral selection")
+Eq(mixedWords, neutralWords, "conflicting presets use the neutral passage")
+
+local exchange = Meeting(now - 2 * T.DAY)
+Row("combat_aid_given", exchange.startedAt + 120, { encounter = 98764, action = "heal", substantial = true }, nil, exchange.id)
+Row(ns.Witnesses.AID, exchange.startedAt + 900, heal, nil, exchange.id)
+local reciprocal = Episode(exchange)
+Eq(Rendered(reciprocal), "I healed Mira Reed.", "the earlier of two equal deeds ordinarily leads")
+ns.Diary.AddTag(guid, "helper")
+Eq(Rendered(reciprocal), "Mira healed me.", "a helper's own deed leads when we both offered aid")
+Eq(Story(Child(unhelped)), nil, "a preset cannot turn an uncertain death into a story")
+ns.Diary.RemoveTag(guid, "helper")
+
+local profile = ns.Relationships.For(guid, me)
+profile.rows = { personalWin, personalLoss, aid, unhelped }
+ns.Diary.AddTag(guid, "helper")
+local recollections = ns.UI.RelationshipStory.Lines(guid, me, profile)
+Eq(recollections[1], "Mira healed me.", "the short recollection remembers what the helper did")
+ns.Diary.RemoveTag(guid, "helper")
+ns.Diary.AddTag(guid, "avoid")
+recollections = ns.UI.RelationshipStory.Lines(guid, me, profile)
+Check(Said(recollections[1], "Mira Reed killed me"), "the short recollection focuses on confirmed harm")
+ns.Diary.RemoveTag(guid, "avoid")
+
 local quietStart = now - 175
 j.segments = { { kind = "stop", from = quietStart, to = quietStart + 5, mapID = mapID,
     subZone = "Willow's Farm", x = 0.1, y = 0.1 } }
