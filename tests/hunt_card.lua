@@ -694,3 +694,17 @@ Check(a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], "the row's notes overlap")
 for _, l in ipairs(page.links) do
     if l.strip == card then Eq(l.mark, plate.hunt.mark, "the wide card's leader") end
 end
+
+Section("dated hunt Copy inflects recorded common nouns inside creature names")
+local Case = assert(loadfile("tests/fixtures/OutingClosing.lua"))("fixture")
+local quarry = Case.Read(".", mock, "quarry-names")
+local sentence = "I hunted River Watch Men, Mire Subchiefs and Marsh Deer."
+for _, mode in ipairs({ "draft", "main", "details" }) do
+    Check(quarry[mode]:find(sentence, 1, true), mode .. " uses the noun's plural without changing the proper name: " .. quarry[mode])
+end
+local killers = table.concat(quarry.ns.Hunts.KillLines({ kills = 4, need = 1,
+    byKind = { { n = 2, name = "Dock Thief" }, { n = 1, name = "River Watch Man" }, { n = 1, name = "Mire Shaman" } },
+}), " ")
+Check(killers:find("Dock Thieves", 1, true) and killers:find("River Watch Man", 1, true)
+    and not killers:find("River Watch Men", 1, true) and killers:find("Mire Shaman", 1, true),
+    "counted receipts retain Thieves and the recorded singular names: " .. killers)

@@ -128,9 +128,9 @@ end
 -- "Defias Highwaymen", "Harpies"; "Servants of Grol" when the name has an
 -- "of". Only the last word changes. A few kinds are their own plural.
 local SAME = { sheep = true, deer = true, fish = true, moose = true }
-local IRREGULAR = { tooth = "teeth", foot = "feet", mouse = "mice", louse = "lice", ox = "oxen", child = "children",
+local IRREGULAR = { man = "men", tooth = "teeth", foot = "feet", mouse = "mice", louse = "lice", ox = "oxen", child = "children",
     shaman = "shamans", human = "humans", talisman = "talismans", chief = "chiefs" }
-local PLURAL = { { "ief$", "ieves" }, { "([lr])f$", "%1ves" }, { "fe$", "ves" }, { "man$", "men" },
+local PLURAL = { { "([Tt])hief$", "%1hieves" }, { "([lr])f$", "%1ves" }, { "fe$", "ves" }, { "man$", "men" },
     { "([^aeiouAEIOU])y$", "%1ies" }, { "([sxz])$", "%1es" }, { "([cs]h)$", "%1es" } }
 
 local function Plural(name)

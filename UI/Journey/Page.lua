@@ -684,8 +684,10 @@ local function SyncReadingControls(page, items)
             button.label:SetWidth(TURN_WIDTH - TURN_PADDING - 4)
             button:SetWidth(TURN_WIDTH)
             button:SetHeight(math.max(18, math.ceil(button.label:GetStringHeight()) + 2))
+            local targetPiece = isChapter and YourDiary.PiecesOf(target)[k]
+            local heading = target.chapterHeadings and target.chapterHeadings[k]
             button.target = not chapter and ns.UI.JourneyText.Title(target, page.now)
-                or isChapter and YourDiary.ChapterLabel(YourDiary.PiecesOf(target)[k], true) or Format.DayLabel(target.day, page.now)
+                or targetPiece and YourDiary.ChapterLabel(targetPiece, true, heading) or Format.DayLabel(target.day, page.now)
             if target.stageAt and i ~= page.open then
                 button.target = ns.Fmt(L["%1$s, %2$s"], Format.DayMonth(target.day, page.now), Format.Clock(target.from))
             end

@@ -27,10 +27,14 @@ function Scene.Read(root, mock, variant, addonRoot)
         { kind = "stop", from = start + 370, to = finish, mapID = city, levelFrom = 25, levelTo = 25 },
     }
     for _, segment in ipairs(route.segments) do segment.diaryRecordID = ns.NewJourneyID() end
+    local quarry = variant == "quarry-names" and {
+        [7003] = { n = 8, name = "River Watch Man" }, [7004] = { n = 4, name = "Mire Subchief" },
+        [7006] = { n = 2, name = "Marsh Deer" },
+    } or { [7003] = { n = 10, name = "River Stalker" }, [7004] = { n = 4, name = "Mire Stalker" } }
     local hunt = ns.Journey.Append(route, "hunts", { t = start + 150, need = 1, kills = 14,
         partial = variant == "sparse", displayVerified = true, item = "River Stalker Fang", itemID = 7001,
-        title = "A Bounty for the Crossing", questID = 7002, name = "River Stalker", npcID = 7003,
-        byKind = { [7003] = { n = 10, name = "River Stalker" }, [7004] = { n = 4, name = "Mire Stalker" } },
+        title = "A Bounty for the Crossing", questID = 7002, name = quarry[7003].name, npcID = 7003,
+        byKind = quarry,
         expected = 1 }, { mapID = from })
     if variant:find("^hand%-ins") then
         local function Quest(at, id, cycle, state, title, map, acceptedAt)
@@ -77,7 +81,8 @@ end
 if ... == nil or ... == "--report" then
     local root = "."
     local mock = dofile(root .. "/tests/wowmock.lua")
-    for _, variant in ipairs({ "complete", "second", "sparse", "interrupted", "hand-ins", "hand-ins-second", "hand-ins-unrelated", "hand-ins-interrupted" }) do
+    for _, variant in ipairs({ "complete", "second", "sparse", "interrupted", "hand-ins", "hand-ins-second",
+        "hand-ins-unrelated", "hand-ins-interrupted", "quarry-names" }) do
         local result = Scene.Read(root, mock, variant, arg[2])
         io.write("## ", variant, "\n\n", result.main, "\n\n", result.details, "\n\n")
     end

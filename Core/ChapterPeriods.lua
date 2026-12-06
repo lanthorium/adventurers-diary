@@ -14,11 +14,23 @@ local MATCH_TIME = 20 * 60
 -- other work. Establish that activity within a sitting before using it
 -- to connect sittings or compete with another pursuit.
 local function Sustained(signals)
-    local groups, questing = {}, {}
+    local groups, questing, handIns = {}, {}, {}
     for _, signal in ipairs(signals) do
-        if signal.kind == "quest" and signal.progress and signal.zone then
-            local zones = ns.ListFor(questing, signal.base)
-            zones[signal.zone] = true
+        local area = signal.zone or signal.area
+        if signal.kind == "quest" and area then
+            if signal.progress then
+                ns.ListFor(questing, signal.base)[area] = true
+            elseif signal.handIn and signal.arc then
+                -- Linked local outcomes can orient a mixed reading even
+                -- when they cannot establish where the quest work began.
+                local arcs = ns.ListFor(ns.ListFor(handIns, signal.base), area)
+                local first = arcs[signal.arc]
+                if not first then
+                    arcs[signal.arc] = signal
+                elseif first.id ~= signal.id then
+                    first.linkedLocalHandIn, signal.linkedLocalHandIn = true, true
+                end
+            end
         end
     end
     for _, signal in ipairs(signals) do
@@ -84,12 +96,16 @@ local function Extend(period, signal)
     period.last, period.tail = signal, signal
     if not period.evidence[signal.id] then period.distinct = period.distinct + 1 end
     period.evidence[signal.id] = signal
+    if period.gatheringDates and signal.gathering then
+        local day = signal.base.entry
+        if not period.gatheringDates[day] then period.gatheringDates[day] = signal end
+    end
 end
 
 local function Begin(signal, after)
     local first = signal.opening
     if not first or (after and first.at <= after.at) then first = signal end
-    local period = { first = first, evidence = {}, distinct = 0 }
+    local period = { first = first, evidence = {}, distinct = 0, gatheringDates = first.gathering and {} }
     Extend(period, signal)
     return period
 end

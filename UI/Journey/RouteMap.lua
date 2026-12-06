@@ -1125,7 +1125,8 @@ function RouteMap.Items(page)
         local chapters = Diary.PiecesOf(route.day)
         if #chapters > 0 then Add(L["Chapters"], FONT.faded) end
         for k, chapter in ipairs(chapters) do
-            local label = Diary.ChapterLabel(chapter)
+            local heading = route.day.chapterHeadings and route.day.chapterHeadings[k]
+            local label = Diary.ChapterLabel(chapter, false, heading)
             if not RouteMap.VisitForChapter(route.dayVisits, chapter) then
                 label = label .. "\n" .. L["No route recorded"]
             end

@@ -329,13 +329,19 @@ local function ChapterTitle(piece, includeTime)
     local seg = stop and stop.seg
     local subZone = seg and seg.from <= piece.from and seg.subZone
     local name, source = piece.focusName or (piece.focusZone and ns.MapName(piece.focusZone)), piece.focusSource
-    if not name and subZone and subZone ~= "" then name, source = subZone, seg end
-    if not name and place then
-        name, source = place.name or place.mapID and ns.MapName(place.mapID), nil
+    if piece.focusGathering or piece.datedGathering and piece.focusKind == "profession" then
+        name = piece.focusPlace and piece.focusPlace ~= "" and piece.focusPlace
+            or (piece.focusZone and ns.MapName(piece.focusZone))
     end
-    if not name then
-        name = passage.stopName or passage.name or (passage.mapID and ns.MapName(passage.mapID))
-        source = passage.record
+    if not piece.datedGathering then
+        if not name and subZone and subZone ~= "" then name, source = subZone, seg end
+        if not name and place then
+            name, source = place.name or place.mapID and ns.MapName(place.mapID), nil
+        end
+        if not name then
+            name = passage.stopName or passage.name or (passage.mapID and ns.MapName(passage.mapID))
+            source = passage.record
+        end
     end
     local fallback = ns.Fmt(L["Outing at %s"], ns.UI.Format.Clock(piece.from))
     if not name or name == "" then
@@ -369,11 +375,12 @@ local function ChapterFocusTitle(piece)
     end
 end
 
-local function ChapterLabel(piece, withoutTime)
-    local focus = not piece.estimateSlice and ChapterFocusTitle(piece)
+local function ChapterLabel(piece, withoutTime, heading)
+    local focus = not piece.estimateSlice and ChapterFocusTitle(heading or piece)
     if focus then
         return (withoutTime or piece.multiDate) and focus or Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(piece.from), focus)
     end
+    if heading then return ChapterTitle(heading, not withoutTime) end
     return (not piece.estimateSlice and YourDiary.BookText.Title(piece, piece.me or ns.ownGUID, withoutTime))
         or ChapterTitle(piece, not withoutTime)
 end
@@ -1688,9 +1695,10 @@ function YourDiary.ManagementItems(page, entry)
         Add({ text = text, font = font, height = Measure(font, text) + ENTRY.para,
             memoryKey = key, action = action })
     end
-    local chapter = YourDiary.OpenPieceOf(entry)
+    local chapter, chapterIndex = YourDiary.OpenPieceOf(entry)
     local place = page.mode == "full" and page.fullMap and ns.MapName(page.fullMap)
-    local title = place or chapter and ChapterLabel(chapter) or ns.UI.Format.DayLabel(entry.day, page.now)
+    local heading = entry.chapterHeadings and entry.chapterHeadings[chapterIndex]
+    local title = place or chapter and ChapterLabel(chapter, false, heading) or ns.UI.Format.DayLabel(entry.day, page.now)
     Line(title, FONT.strong)
     if not ns.dbReadOnly and ns.DiaryRecall.HasHidden() then
         Line(L["Restore hidden suggestions"], FONT.body, "restore-suggestions", function()
@@ -1884,13 +1892,16 @@ local function EntryItems(recap, now, fights, copyDate, trace)
                 if not chapter.estimateSlice then
                     publishedTitle, titleSupport = YourDiary.BookText.Title(chapter, page.ctx.me, true)
                 end
-                local place, _, named = ChapterTitle(chapter, false)
+                local heading = e.chapterHeadings and e.chapterHeadings[page.piece]
+                local place, _, named = ChapterTitle(heading or chapter, false)
 
-                local focus = not chapter.estimateSlice and (#pieces > 1 or chapter.focusKind == "world-event")
-                    and ChapterFocusTitle(chapter)
-                local title = focus or publishedTitle or (named and place) or Text.Day(e.day, now)
+                local focus = not chapter.estimateSlice
+                    and (#pieces > 1 or chapter.focusKind == "world-event" or heading)
+                    and ChapterFocusTitle(heading or chapter)
+                local usePublished = not focus and not heading and publishedTitle ~= nil
+                local title = focus or (usePublished and publishedTitle) or (named and place) or Text.Day(e.day, now)
                 Add({ text = title, font = CHRONICLE_TITLE, readKey = "chapter-heading",
-                    publishedHeading = not focus and publishedTitle ~= nil, titleSupport = not focus and titleSupport or nil,
+                    publishedHeading = usePublished, titleSupport = usePublished and titleSupport or nil,
                     dateAnchor = chapter.from,
                     height = Measure(CHRONICLE_TITLE, title) + (#pieces > 1 and 5 or ENTRY.storyGap) })
                 if #pieces > 1 then
@@ -1899,7 +1910,7 @@ local function EntryItems(recap, now, fights, copyDate, trace)
                         chapterKey = "chapter-contents", action = YourDiary.ToggleChapters })
                     if page.showChapters then
                         for k, p in ipairs(pieces) do
-                            local label, index, entry = ChapterLabel(p), k, i
+                            local label, index, entry = ChapterLabel(p, false, e.chapterHeadings and e.chapterHeadings[k]), k, i
                             Add({ text = label, font = FONT.body, height = Measure(FONT.body, label) + ENTRY.para,
                                 chapterKey = "chapter:" .. p.from, current = k == page.piece,
                                 action = function() YourDiary.OpenChapter(entry, index) end })

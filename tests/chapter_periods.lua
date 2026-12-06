@@ -306,13 +306,31 @@ Sitting(gathering)
 Stop(gathering, gathering + 1700, duskwood)
 Quest(gathering + 100, duskwood, 604, "accepted")
 for _, offset in ipairs({ 250, 660, 1080 }) do Herbs(gathering + offset, duskwood) end
-index = Build()
-local gathered = At(index, gathering + 660)
+local gatheringIndex, gatheringContext = Build()
+local gathered, gatheringDate, gatheringChapter = At(gatheringIndex, gathering + 660)
 Eq(gathered.focusName, "Herbalism", "a quest accepted in passing does not hide a sustained gathering outing")
-Check(gathered ~= At(index, mixed + 100), "gathering the next day can carry its own chapter")
+Check(gathered ~= At(gatheringIndex, mixed + 100), "gathering the next day can carry its own chapter")
+local gatheredPiece = Days.Prepare(gatheringIndex, gatheringDate, j, gatheringContext).pieces[gatheringChapter]
+Eq(Diary.ChapterLabel(gatheredPiece, true), "Herbalism in Duskwood", "the work's own date names the activity and place")
+
+T.Section("a later date does not inherit the earlier gathering as its heading")
+local quiet = gathering + T.DAY
+local resumedGathering = quiet + T.DAY
+mock.now = resumedGathering + 6000
+Sitting(quiet)
+Stop(quiet, quiet + 900, stranglethorn)
+Sitting(resumedGathering)
+Stop(resumedGathering, resumedGathering + 1700, duskwood)
+for _, offset in ipairs({ 250, 660, 1080 }) do Herbs(resumedGathering + offset, duskwood) end
+local quietIndex, quietContext = Build()
+local quietOuting, quietDate, quietChapter = At(quietIndex, quiet + 100)
+Eq(quietOuting, At(quietIndex, gathering + 660), "the quiet date still belongs to the same chapter")
+local quietPiece = Days.Prepare(quietIndex, quietDate, j, quietContext).pieces[quietChapter]
+Eq(Diary.ChapterLabel(quietPiece, true, quietDate.chapterHeadings and quietDate.chapterHeadings[quietChapter]),
+    "Stranglethorn Vale", "the quiet reading uses the place recorded on its own date")
 
 T.Section("the quest chapter includes the arrival through a transit zone")
-local crossing = gathering + T.DAY
+local crossing = resumedGathering + T.DAY
 mock.now = crossing + 6000
 Sitting(crossing)
 Stop(crossing, crossing + 500, city)
@@ -328,3 +346,30 @@ index = Build()
 local destination = At(index, crossing + 850)
 Eq(destination.from, crossing + 700, "the intermediate zone does not obscure the recorded arrival")
 Eq(At(index, arrivalHerbs.t), destination, "picking herbs after arrival stays with the destination outing")
+
+T.Section("confirmed stages of a local Chronicle chain can name a mixed reading")
+local chain = crossing + T.DAY
+mock.now = chain + 6000
+Sitting(chain)
+Stop(chain, chain + 1800, duskwood)
+for _, offset in ipairs({ 100, 550, 1080 }) do Herbs(chain + offset, duskwood) end
+local bridge = ns.ChronicleBridge
+local history, quest = bridge.History, bridge.Quest
+bridge.History = function()
+    return { dated = {
+        { kind = "quest", questID = 801, t = chain + 200, mapID = duskwood, zone = "Duskwood",
+            id = "chronicle:quest:801:" .. (chain + 200), title = "The Crossing", state = "turnedIn" },
+        { kind = "quest", questID = 802, t = chain + 1500, mapID = duskwood, zone = "Duskwood",
+            id = "chronicle:quest:802:" .. (chain + 1500), title = "The Far Bank", state = "turnedIn" },
+    } }
+end
+bridge.Quest = function(_, id)
+    if id == 801 or id == 802 then return { chapterID = "crossing", step = id - 800 } end
+end
+local chainIndex, chainContext = Build()
+local chainOuting, chainDate, chainChapter = At(chainIndex, chain + 100)
+local chainPiece = Days.Prepare(chainIndex, chainDate, j, chainContext).pieces[chainChapter]
+bridge.History, bridge.Quest = history, quest
+Eq(chainOuting.focusKind, "profession", "a supported heading does not repartition the chapter")
+Eq(Diary.ChapterLabel(chainPiece, true, chainDate.chapterHeadings and chainDate.chapterHeadings[chainChapter]),
+    "Duskwood, “The Crossing”", "the mixed reading names the recorded local quest and place")

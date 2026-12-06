@@ -231,6 +231,7 @@ local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
                     focusKind = period and period.first.kind,
                     focusTopic = period and period.first.topic,
                     focusPlace = period and period.first.place,
+                    focusGathering = period and period.first.gathering,
                     focusSource = period and period.first.source or outdoor and outdoor.source,
                     chapterArrival = start.arrival, ranges = {} }
                 if period then period.outing = outing end
@@ -238,6 +239,7 @@ local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
             local slice = entry.chapterDates[outing]
             if not slice then
                 slice = { from = from, to = to, observed = {}, ranges = {} }
+                if period and period.gatheringDates then slice.gatheringFocus = period.gatheringDates[entry] end
                 entry.chapterDates[outing] = slice
                 entry.outings[#entry.outings + 1] = outing
                 outing.multiDate = outing.day ~= nil
@@ -261,6 +263,13 @@ local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
                     Place(outing, at, event.zone, event.subZone, fact, settled)
                     Place(slice, at, event.zone, event.subZone, fact, settled)
                     if event.at >= from then
+                        local work, gathering = event.pursuit, slice.gatheringFocus
+                        if gathering and work and work.linkedLocalHandIn and work.topic
+                            and (work.zone == gathering.zone
+                                or not work.zone and work.area == ns.MapName(gathering.zone))
+                            and (not slice.questHeading or at < slice.questHeading.at) then
+                            slice.questHeading = work
+                        end
                         Reach(outing, at, fact, event.reached)
                         Reach(slice, at, fact, event.reached)
                         if event.source then Alias(outing, readRef(event.source), at) end
@@ -382,6 +391,7 @@ function Days.Build(j, ctx, recap)
             pursuit.area = pursuit.area or (pursuit.kind == "quest" and zone and ns.MapName(zone))
             pursuit.key = pursuit.key or (pursuit.kind .. ":" .. (zone or pursuit.area or pursuit.arc))
             pursuit.order = pursuit.accepted and 1 or pursuit.progress and 2 or 3
+            outing.events[#outing.events].pursuit = pursuit
             if pursuit.accepted then
                 starts[pursuit.id .. ":" .. tostring(pursuit.cycle)] = pursuit
             else
@@ -763,6 +773,25 @@ local function People(e, ctx)
         if a.guid ~= b.guid then return a.guid < b.guid end
         return a.kind < b.kind
     end)
+end
+
+local function ReadingPlace(slice)
+    local zone, first, firstAt, settled
+    for mapID, place in pairs(slice.observed) do
+        local at, isSettled = place.settledAt or place.at, place.settledAt ~= nil
+        if not first or (isSettled and not settled)
+            or (isSettled == settled and (at < firstAt or (at == firstAt and mapID < zone))) then
+            zone, first, firstAt, settled = mapID, place, at, isSettled
+        end
+    end
+    local name, namedAt
+    for subZone, place in pairs(first and first.subZones or {}) do
+        local at = settled and place.settledAt or not settled and place.at
+        if at and (not namedAt or at < namedAt or (at == namedAt and subZone < name)) then
+            name, namedAt = subZone, at
+        end
+    end
+    return zone, name
 end
 
 local function Finish(e, ctx, meta)
@@ -1279,6 +1308,7 @@ function Days.Prepare(index, entry, j, ctx)
             piece.chapterRanges, piece.multiDate = outing.ranges, outing.multiDate
             piece.focusZone, piece.focusName, piece.focusSource = outing.focusZone, outing.focusName, outing.focusSource
             piece.focusKind, piece.focusTopic, piece.focusPlace = outing.focusKind, outing.focusTopic, outing.focusPlace
+            piece.focusGathering = outing.focusGathering
             piece.chapterArrival = outing.chapterArrival
             piece.reunionRecall = ns.DiaryRecall.Reunion(index, outing, ctx)
             local current = index.dates[Days.DateOf(index, ctx.now)]
@@ -1291,6 +1321,23 @@ function Days.Prepare(index, entry, j, ctx)
             outing.piece = piece
         end
         entry.pieces[i] = piece
+        if outing.focusGathering then
+            -- The prepared chapter is shared by its dates. A quiet
+            -- continuation has its own heading, while the chapter remains one.
+            local slice = Days.ChapterDate(entry, outing)
+            local focus, quest = slice.gatheringFocus, slice.questHeading
+            local heading = { from = slice.from, multiDate = outing.multiDate, datedGathering = true }
+            if quest then
+                heading.focusKind, heading.focusTopic = "quest", quest.topic
+                heading.focusZone, heading.focusName = quest.zone or focus.zone, quest.area
+            elseif focus then
+                heading.focusKind, heading.focusPlace = "profession", focus.place
+                heading.focusZone, heading.focusName = focus.zone, focus.name
+            else
+                heading.focusZone, heading.focusName = ReadingPlace(slice)
+            end
+            ns.ListFor(entry, "chapterHeadings")[i] = heading
+        end
     end
     CompanyBoundaries(entry.pieces, ctx)
     return entry

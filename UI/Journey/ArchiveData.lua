@@ -226,15 +226,13 @@ function ArchiveData.Details(page, catalog, row, preferredChapter)
     if previous and previous.revision == revision then return previous end
     local journey = ns.Journey.For(catalog.owner)
     local details = { place = row.place, chapters = {}, preferred = preferred, revision = revision }
-    local function Title(piece)
-        return Diary.ChapterLabel(piece, true)
-    end
     if #entry.outings > 0 then
         local pieces = Days.Prepare(catalog.index, entry, journey, page.ctx).pieces
         for i, piece in ipairs(pieces) do
             local outing = entry.outings[i]
             local from = Days.ChapterDate(entry, outing).from
-            details.chapters[i] = { index = i, title = Title(piece), from = from,
+            local heading = entry.chapterHeadings and entry.chapterHeadings[i]
+            details.chapters[i] = { index = i, title = Diary.ChapterLabel(piece, true, heading), from = from,
                 key = "chapter:" .. (Days.OutingRef(outing) or from) }
         end
         local i = preferred > 0 and preferred or #pieces
