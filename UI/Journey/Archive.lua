@@ -15,6 +15,7 @@ local WIDTH, HEIGHT = CONTENT.RIGHT_W, CONTENT.FOOT - CONTENT.TOP
 local GRID_TOP, GRID_STEP = 132, 55
 local TODAY_W = 80
 local CELL_W = math.floor(WIDTH / 7)
+local STAMP_HEIGHT = 33
 local YEAR_GAP = 4
 local YEAR_W = math.floor((WIDTH - 2 * YEAR_GAP) / 3)
 local ROW_H = 38
@@ -237,9 +238,10 @@ local function BuildCell(archive)
     cell.count = Label(cell, COUNT_FONT, "RIGHT"); cell.count:SetPoint("TOPRIGHT", -7, -7)
     cell.place = Label(cell, COUNT_FONT, "CENTER"); cell.place:SetPoint("BOTTOM", 0, 6)
     cell.icon = cell:CreateTexture(nil, "ARTWORK")
-    cell.icon:SetSize(29, 29); cell.icon:SetPoint("BOTTOM", 0, 3)
+    cell.icon:SetPoint("BOTTOM", 0, 3)
     if cell.icon.SetBlockingLoadsRequested then cell.icon:SetBlockingLoadsRequested(true) end
     cell.savedMark = Style.Lozenge(cell, "ARTWORK", 5, RUBRIC)
+    cell.savedMark:SetPoint("TOP", 0, -9)
     cell.yearRule = InkLine(cell, "BORDER", BRASS_EDGE, 0.32)
     cell.yearRule:SetPoint("BOTTOMLEFT", 4, 0)
     cell.yearRule:SetPoint("BOTTOMRIGHT", -4, 0)
@@ -406,18 +408,15 @@ local function PaintStamp(cell, row)
     local shown = Loaded(icon, stamp)
     icon:SetShown(shown)
     if shown then
-        icon:SetRotation((Style.Noise(math.floor(row.day / ns.DAY)) - 0.5) * 0.18)
+        -- Destination stamps are baked with eight pixels of vertical margin.
+        -- The generic symbols use more of the canvas, so give them a shallower crop.
+        local trim = (stamp == row.stamp and 8 or 5) / 64
+        icon:SetTexCoord(0, 1, trim, 1 - trim)
+        icon:SetSize(STAMP_HEIGHT / (1 - 2 * trim), STAMP_HEIGHT)
     else
         FitPlace(cell.place, row.place or (row.saved and L["Saved memories"] or L["Entries"]))
     end
-    local mark = cell.savedMark
-    local marked = row.saved and (not shown or kind ~= "memory")
-    if marked then
-        mark:ClearAllPoints()
-        if shown then mark:SetPoint("BOTTOMRIGHT", -7, 8)
-        else mark:SetPoint("TOP", 0, -9) end
-    end
-    mark:SetShown(marked)
+    cell.savedMark:SetShown(row.saved and (not shown or kind ~= "memory"))
 end
 
 local function MonthCells(archive)

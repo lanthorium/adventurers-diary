@@ -113,6 +113,13 @@ Check(latestCell, "the monthly calendar exposes the next recorded date")
 Eq(latestCell.place:GetText(), "", "month cells leave place names to the tooltip and facing page")
 Check(latestCell.icon:IsShown() and latestCell.icon:GetTexture():find("Stamps\\mulgore.tga", 1, true),
     "the subzone has the stamp for its outdoor zone")
+local stamp = latestCell.icon
+local stampInset = stamp.recorded.points[1].args[2]
+local dateOffset = latestCell.date.recorded.points[1].args[2]
+Check(stamp:GetWidth() >= latestCell:GetWidth() * 0.65,
+    "the picture spans most of the day cell")
+Check(latestCell:GetHeight() - stampInset - stamp:GetHeight() >= -dateOffset + latestCell.date:GetStringHeight(),
+    "the picture fits below the date")
 Check(latestCell.savedMark:IsShown() and latestCell.todayMark:IsShown(),
     "saved memory, Today and the selected date can be shown at the same time")
 Eq(latestCell.tip[2][1], latestPlace, "the tooltip still gives the full place")
