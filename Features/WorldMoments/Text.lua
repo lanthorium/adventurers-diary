@@ -43,9 +43,19 @@ local function Words(rec, through, atFirstObservation)
     if rec.kind == "announcement" then return AnnouncementWords(rec) end
     if rec.kind == "fishingExtravaganza" then
         if rec.state == "fished" then
-            return L["I fished in the Stranglethorn Fishing Extravaganza."], L["Stranglethorn Fishing Extravaganza"]
+            -- The two sources can observe the same catch. Use the best
+            -- supported total without adding overlapping tallies together.
+            local count = WorldMoments.FishingCount(rec)
+            local amount = count == 1 and L["one"] or count <= 10 and Text.WORDS[count] or tostring(count)
+            local line = count > 0 and Fmt(L["I caught %s Speckled Tastyfish in the Stranglethorn Fishing Extravaganza."], amount)
+                or L["I fished in the Stranglethorn Fishing Extravaganza."]
+            return line, L["Stranglethorn Fishing Extravaganza"]
         elseif rec.state == "closed" then
             return L["The Stranglethorn Fishing Extravaganza ended without a winning place for me."], L["Stranglethorn Fishing Extravaganza"]
+        elseif rec.state == "won" then
+            return L["I earned a winning place in the Stranglethorn Fishing Extravaganza."], L["Stranglethorn Fishing Extravaganza"]
+        elseif rec.state == "unconfirmed" then
+            return L["I have no confirmed result for the Stranglethorn Fishing Extravaganza."], L["Stranglethorn Fishing Extravaganza"]
         end
         return
     end
@@ -118,7 +128,7 @@ local function Claim(rec, form, words)
     if rec.kind == "announcement" then
         fields = { "kind", "t", "title", "state", "source", "name" }
     elseif rec.kind == "fishingExtravaganza" then
-        fields = { "kind", "state", "t", "itemID", "caughtAt", "source" }
+        fields = { "kind", "state", "t", "itemID", "caughtAt", "source", "tastyfishNative", "tastyfishJournal" }
     elseif rec.kind == "rare" or rec.kind == "rareFallen" then
         fields = { "kind", "t", "name", "npcID", "direct", "directAt", "directAtStart", "fallenAt", "fallenDirectAt",
             "mapID", "zone", "subZone" }

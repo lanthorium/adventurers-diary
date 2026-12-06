@@ -149,6 +149,7 @@ local function Fish(id, name, take)
     mock.fire("LOOT_CLOSED")
     if take then mock.fire("CHAT_MSG_LOOT", "You receive loot: " .. link .. ".") end
     ns._test.JourneyTick()
+    return cast
 end
 
 local function Contains(reading, phrase)
@@ -191,7 +192,10 @@ Fish(19807, "Speckled Tastyfish", true)
 local firstCatch = mock.now
 Fish(19807, "Speckled Tastyfish", true)
 copied = Copy(firstCatch)
-_, mentions = copied:gsub("I fished in the Stranglethorn Fishing Extravaganza", "")
+Check(Contains(copied, "I caught two Speckled Tastyfish in the Stranglethorn Fishing Extravaganza"),
+    "the main journal shows the number of confirmed tournament fish")
+Check(not Contains(copied, "my first recorded Speckled Tastyfish"), "the count carries the fishing story without repeating the first fish")
+_, mentions = copied:gsub("I caught two Speckled Tastyfish in the Stranglethorn Fishing Extravaganza", "")
 Eq(mentions, 1, "native catches without an addon callback write one participation passage")
 Eq(Heading(firstCatch), "Stranglethorn Fishing Extravaganza", "the confirmed catch opens a named chapter")
 Check(not Contains(copied, "without a winning place"), "an ongoing tournament has no loss")
@@ -243,7 +247,10 @@ mock.RunTimers()
 copied = Copy(rareCatch)
 Check(Contains(copied, "I fished in the Stranglethorn Fishing Extravaganza"), "a confirmed rare tournament catch establishes participation")
 Eq(ResultCount(), 0, "an unreadable completion result leaves participation open")
+Check(Contains(Copy(mock.now), "I have no confirmed result for the Stranglethorn Fishing Extravaganza"),
+    "an unreadable result is visible after the close")
 Review("EXTRAVAGANZA OUTCOME UNKNOWN", rareCatch)
+Review("EXTRAVAGANZA UNCONFIRMED RESULT", mock.now)
 
 calendarBase = calendarBase + 7 * T.DAY
 mock.now = calendarBase + 60
@@ -302,29 +309,79 @@ for key in pairs(ns.PublishedBook.Editions(ns.ownGUID)) do
     end
 end
 Check(covered, "the catch time already belongs to a settled diary passage")
-local journal = { [19807] = { c = 1, firstCatch = { at = archivedAt, map = 1434 } } }
+local journal = { [19807] = { firstCatch = { at = archivedAt, map = 1434 } } }
 _G.TheFishingLog = { On = function() end, cdb = { profile = { journal = journal } } }
 mock.fire("ADDON_LOADED", "TheFishingLog")
 mock.fire("PLAYER_ENTERING_WORLD")
 Eq(Heading(archivedAt), "Stranglethorn Fishing Extravaganza", "a retained personal catch recovers the chapter")
 Check(Contains(Copy(archivedAt), "I fished in the Stranglethorn Fishing Extravaganza"),
-    "the recovered chapter reads even when an older edition covers that time")
+    "a saved first catch without a total renders a participation-only passage")
+Diary.BookText.Settle(mock.now)
+journal[19807].c = 40
+mock.fire("PLAYER_ENTERING_WORLD")
+Check(Contains(Copy(archivedAt), "I caught 40 Speckled Tastyfish in the Stranglethorn Fishing Extravaganza"),
+    "a recovered count improves the existing participation passage on reload")
 copied = Copy(archivedAt, true)
-_, mentions = copied:gsub("I fished in the Stranglethorn Fishing Extravaganza", "")
+_, mentions = copied:gsub("I caught 40 Speckled Tastyfish in the Stranglethorn Fishing Extravaganza", "")
 Eq(mentions, 1, "recovery is idempotent and appears once in expanded Copy")
 Check(not Contains(copied, "winning place"), "an archived catch supplies no outcome")
 Review("EXTRAVAGANZA RECOVERED FROM A PERSONAL CATCH", archivedAt)
 
 local observed = Journey.Range(Journey.Mine(), "worldMoments", archivedAt, archivedAt + 1)
 Eq(#observed, 1, "the character keeps a single receipt for the recovered catch")
+mock.fire("PLAYER_LOGOUT")
+mock.now = calendarBase + 2 * 3600 + 300
+mock.fire("PLAYER_ENTERING_WORLD")
+mock.RunTimers()
+Eq(ResultCount(), 0, "reloading after the pools close keeps waiting for the result")
+mock.now = calendarBase + 3 * 3600 + 60
+local recoveredClose = mock.now
+ns._test.JourneyTick()
+mock.RunTimers()
+Eq(ResultCount(), 1, "the recovered outing now gets a result after the hand-in window")
+Check(Contains(Copy(recoveredClose), "without a winning place"), "the recovered outing's result reaches Copy")
+Review("EXTRAVAGANZA RESULT AFTER RELOAD", recoveredClose)
 ns.Custom.Hide(observed[1])
 mock.fire("PLAYER_ENTERING_WORLD")
 Eq(#Journey.Range(Journey.Mine(), "worldMoments", archivedAt, archivedAt + 1), 1,
     "a hidden receipt cannot be reimported")
 
-local noRoute = calendarBase + 6000
+local noRoute = mock.now + 300
 mock.now = noRoute + 60
 journal[19803] = { c = 1, firstCatch = { at = noRoute, map = 1434 } }
 mock.fire("PLAYER_ENTERING_WORLD")
 Eq(#Journey.Range(Journey.Mine(), "worldMoments", noRoute, mock.now + 1), 0,
     "a catch without corroborating place coverage does not create an old diary entry")
+
+T.Section("two catch sources share one total when the angler returns the following week")
+calendarBase = calendarBase + 7 * T.DAY - 12 * 3600
+mock.now = calendarBase + 60
+ns._test.JourneyTick()
+local events = {}
+local log = { cdb = { profile = { journal = journal } }, On = function(_, event, fn) events[event] = fn end }
+_G.TheFishingLog = log
+mock.fire("ADDON_LOADED", "TheFishingLog")
+local function LogCatch(serial, cast, count)
+    events.TFL_FISHING_CAST(log, serial, mock.now, cast)
+    journal[19807].c = count
+    local caught = { itemID = 19807, test = false, at = mock.now, castSerial = serial, spot = { mapID = 1434 } }
+    events.TFL_CATCH(log, caught)
+    events.TFL_CATCH(log, caught)
+end
+local both = Fish(19807, "Speckled Tastyfish", true)
+local nextWeekCatch = mock.now
+LogCatch(1, both, 41)
+Check(Contains(Copy(nextWeekCatch), "I caught one Speckled Tastyfish"), "the same native and journal catch counts once")
+mock.now = mock.now + 12
+LogCatch(2, "Cast-fishing-log-only", 42)
+Check(Contains(Copy(nextWeekCatch), "I caught two Speckled Tastyfish"), "the next catch adds one without importing the earlier week")
+mock.fire("PLAYER_LOGOUT")
+mock.now = calendarBase + 4 * 3600 + 420
+C_QuestLog.IsQuestFlaggedCompleted = function(id) return id == angler end
+mock.fire("PLAYER_ENTERING_WORLD")
+ns._test.JourneyTick()
+mock.RunTimers()
+copied = Copy(mock.now)
+Check(Contains(copied, "I earned a winning place in the Stranglethorn Fishing Extravaganza"),
+    "a same-Sunday login long after the close recovers a weekly win without the live hand-in")
+Review("EXTRAVAGANZA WEEKLY COMPLETION AFTER LOGIN", mock.now)

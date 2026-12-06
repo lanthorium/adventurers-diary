@@ -1,5 +1,6 @@
 -- Live observations from the optional The Fishing Log addon. Its catch and
--- contest events can enrich a native receipt but cannot create one.
+-- player-run contest events can enrich a native receipt. Extravaganza
+-- catches also contribute to the character's public-event diary record.
 local addonName, ns = ...
 local Work = ns.Workmanship
 
@@ -15,6 +16,12 @@ end
 local function Table(value)
     value = ns.Plain(value)
     return type(value) == "table" and value or nil
+end
+
+local function Journal(api)
+    local character = api and Table(api.cdb)
+    local profile = character and Table(character.profile)
+    return profile and Table(profile.journal)
 end
 
 local function ResultFor(j, match)
@@ -97,7 +104,9 @@ local function Caught(api, caught)
     local item = Item(cast, id)
     item.at = at
     if caught.best == true then item.best = true end
-    if match then Credited(api, j, match, caught, Table(caught.spot), now, item) end
+    local spot, journal = Table(caught.spot), Journal(api)
+    if spot and journal then ns.WorldMoments.FishingLogCatch(j, id, at, ns.Plain(spot.mapID), journal) end
+    if match then Credited(api, j, match, caught, spot, now, item) end
     Attach(cast, item)
 end
 
@@ -162,10 +171,11 @@ end
 
 local function RecoverContestCatch()
     local j = Journey()
-    local character = source and Table(source.cdb)
-    local profile = character and Table(character.profile)
-    local journal = profile and Table(profile.journal)
-    if j and journal then ns.WorldMoments.RecoverFishingCatch(j, journal) end
+    local journal = Journal(source)
+    if j and journal then
+        ns.WorldMoments.RecoverFishingCatch(j, journal)
+        ns.WorldMoments.ResumeFishing(j, journal)
+    end
 end
 
 ns.On("ADDON_LOADED", function(_, name)

@@ -740,6 +740,9 @@ local function WorkEpisodes(e, j, add)
                     Text.LinkEarlier(beat, j, "workmanship", prior, rec.t, L["Read the earlier fishing visit"])
                 end
             end
+            if not highlight and ns.WorldMoments.CoversFishingCatch(rec, e.worldMoments) then
+                beat.detailsOnly, beat.automatic = true, nil
+            end
             add(Text.Story(beat))
         end
     end
