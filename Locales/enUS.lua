@@ -6627,6 +6627,7 @@ ns.Locale.Add("enUS", {
     ["I turned in %1$s %2$s.##zone"] = "I turned in %1$s %2$s.",
     ["%2$s, my objectives for %1$s were complete. I turned both in.##zone"] = "%2$s, my objectives for %1$s were complete. I turned both in.",
     ["%1$s, I handed in %2$s to %3$s and %4$s to %5$s.##zone"] = "%1$s, I handed in %2$s to %3$s and %4$s to %5$s.",
+    ["I handed in %1$s to %2$s and %3$s to %4$s."] = "I handed in %1$s to %2$s and %3$s to %4$s.",
     ["I handed in several quests."] = "I handed in several quests.",
     ["I handed in several other quests along the way."] = "I handed in several other quests along the way.",
     ["I handed in several quests along the way."] = "I handed in several quests along the way.",

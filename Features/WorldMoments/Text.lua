@@ -163,8 +163,10 @@ Text.RegisterLines("worldMoment", { at = 83,
             outline = outline or { { text = line, claims = { Claim(rec, "recorded-world-moment", line) } } }
             local laterRemains = rec.kind == "rare" and type(rec.fallenAt) == "number" and rec.fallenAt > rec.t
                 and (not entry.to or rec.fallenAt < entry.to)
+            local sighting = rec.kind == "rare" and rec.direct == true and rec.directAtStart ~= false
+                and not FallenObservation(rec, entry.to) and rec or nil
             return { outline = outline, title = title, people = people, interlude = true,
-                atmosphereBefore = laterRemains,
+                atmosphereBefore = laterRemains, recipientSighting = sighting,
                 priority = rec.kind == "announcement" and rec.source ~= "nearby" and 36 or nil,
                 titleClaims = { Claim(rec, "recorded-world-moment-title", title) } }
         end

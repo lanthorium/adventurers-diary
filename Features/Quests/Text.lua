@@ -1531,7 +1531,7 @@ local function QuestEpisode(entry, journey, episode, add)
                 end
                 Text.QuestRegroup(entry, record, candidate)
                 local acceptance = start or statedStart
-                if entry.kind == "day" and recipient and handInPlace and candidate.text == line
+                if entry.kind == "day" and recipient and record.mapID and candidate.text == line
                     and not (finale or finishedChain or previousStep or companionFact or witnessNames or episode.metObjectives
                         or record.custom or record.customOf or record.inserted)
                     and (not acceptance or acceptance.title == record.title and acceptance.t < record.t

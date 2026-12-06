@@ -824,9 +824,8 @@ do
     local combined = "At Lakeshire, I handed in “Ink for the Watch” to Foreman Reed and “The Watchman’s Tally” to Guard Bell."
     local account = CopyBody(afternoon)
     Check(account:find(combined, 1, true), "adjacent hand-ins keep both title and recipient pairings: " .. account)
-    Check(account:find("For “Ink for the Watch”, I received 12s.", 1, true)
-        and account:find("For “The Watchman’s Tally”, I received 2s 35c and Small Brown Pouch.", 1, true),
-        "Copy keeps each verified reward with the right quest: " .. account)
+    Check(not account:find("I received", 1, true),
+        "ordinary receipts stay out of the combined errands: " .. account)
     Check(not account:find("For “The Sealed Parcel”, I received", 1, true) and not account:find("0c", 1, true),
         "Copy leaves the unknown or zero reward unstated: " .. account)
     Check(not account:find("earlier that day", 1, true), "the earlier acceptance stays out of the main paragraph")
@@ -837,7 +836,11 @@ do
     for _, row in ipairs(page.items) do
         if row.chapterKey == "outing-details" and page.outingDetails ~= row.detailScope then row.action(); break end
     end
-    Check(CopyBody(afternoon):find("I took on “Ink for the Watch” earlier that day.", 1, true),
+    local expanded = CopyBody(afternoon)
+    Check(expanded:find("For “Ink for the Watch”, I received 12s.", 1, true)
+        and expanded:find("For “The Watchman’s Tally”, I received 2s 35c and Small Brown Pouch.", 1, true),
+        "expanded Copy keeps each verified reward with the right quest: " .. expanded)
+    Check(expanded:find("I took on “Ink for the Watch” earlier that day.", 1, true),
         "expanded Copy retains the earlier acceptance")
     if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
     second.subZone = "Stonewatch Keep"
@@ -856,6 +859,70 @@ do
         and account:find("I handed in “The Watchman’s Tally” to Guard Bell at Lakeshire.", 1, true)
         and account:find("My reward was 2s 35c and Small Brown Pouch.", 1, true)
         and account:find(note, 1, true), "the writer keeps a hand-in with a personal note separate: " .. account)
+end
+
+T.Section("ordinary city errands and an observed recipient")
+do
+    ns.WipeData()
+    local at = start + 24 * T.DAY
+    local city = { mapID = 1455, zone = "Ironforge", subZone = "Ironforge" }
+    local chamber = { mapID = city.mapID, zone = city.zone, subZone = "The High Seat" }
+    mock.mapNames[city.mapID], mock.now = city.zone, at + 610
+    local j = ns.Journey.Begin(ns.ownGUID, at, 20, city.mapID)
+    j.sittings = ns.Sittings.Lines({ { from = at, to = at + 600 } })
+    local function Stop(from, to)
+        return { kind = "stop", from = at + from, to = at + to, mapID = city.mapID }
+    end
+    j.segments = { Stop(0, 600) }
+    local function HandIn(offset, id, title, npcID, name, where)
+        return ns.Journey.Append(j, "questEpisodes", { t = at + offset, questID = id, cycle = 1,
+            state = "turnedIn", title = title, subZone = where.subZone, handInNpcID = npcID,
+            handInNpcName = name, moneyReward = 700 }, where)
+    end
+    HandIn(23, 99821, "Ledger for the Hall", 99121, "Bera Flint", city)
+    HandIn(109, 99822, "The Guard's Report", 99122, "Rurik Coal", city)
+    local sighting = ns.WorldMoments.Add(j, { t = at + 154, kind = "rare", npcID = 99123,
+        name = "Keeper Doran", direct = true, directAtStart = true }, chamber)
+    HandIn(156, 99823, "The Council's Reply", 99123, "Keeper Doran", chamber)
+    local function Read()
+        ns.Journey.Touch()
+        return CopyBody(at)
+    end
+    local errands = "I handed in “Ledger for the Hall” to Bera Flint and “The Guard's Report” to Rurik Coal."
+    local encounter = "I handed in “The Council's Reply” to Keeper Doran in The High Seat."
+    local account = Read()
+    Check(account:find(errands, 1, true), "a recorded city stop joins the ordinary errands: " .. account)
+    Check(account:find(encounter, 1, true) and not account:find("I spotted", 1, true),
+        "one interaction tells the encounter with the same recipient: " .. account)
+    Check(not account:find("reward", 1, true), "the brief recipient encounter keeps its reward in Details: " .. account)
+    for _, row in ipairs(page.items) do
+        if row.chapterKey == "outing-details" and page.outingDetails ~= row.detailScope then row.action(); break end
+    end
+    local expanded = CopyBody(at)
+    Check(expanded:find("For “The Council's Reply”, I received 7s.", 1, true)
+        and not expanded:find("I spotted", 1, true),
+        "expanded Copy names the quest for the detached receipt and tells the encounter once: " .. expanded)
+    if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+    sighting.npcID = 99124
+    account = Read()
+    Check(account:find("I spotted Keeper Doran", 1, true), "a matching name alone cannot absorb a sighting: " .. account)
+    sighting.npcID = 99123
+    sighting.fallenAt = sighting.t
+    account = Read()
+    Check(account:find("I was near its remains", 1, true),
+        "a same-second remains observation still has its own story: " .. account)
+    sighting.fallenAt = nil
+    local anchor = { at = sighting.t, ref = "worldMoment:" .. sighting.diaryRecordID }
+    local note = "The banners above the doors caught my eye."
+    Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, anchor, note), "attach a note to the sighting")
+    account = Read()
+    Check(account:find("I spotted Keeper Doran", 1, true) and account:find(note, 1, true),
+        "an authored note keeps its sighting context: " .. account)
+    ns.JournalMemories.SetEncounterNote(ns.ownGUID, anchor, nil)
+    j.segments = { Stop(0, 45), Stop(70, 154), Stop(155, 600) }
+    account = Read()
+    Check(not account:find(errands, 1, true) and account:find("I spotted Keeper Doran", 1, true),
+        "separate recorded visits keep both errands and sightings independent: " .. account)
 end
 
 T.Section("the fatal outcome names the environmental cause the recap confirmed")

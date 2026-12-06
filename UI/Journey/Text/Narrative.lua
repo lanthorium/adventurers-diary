@@ -7,6 +7,7 @@ Text.Narrative = Narrative
 local MAX_GROUP = 4
 local HAND_IN_WINDOW = 15
 local NAMED_HAND_IN_WINDOW = 5 * 60
+local RECIPIENT_SIGHTING_WINDOW = 30
 local ROUTINE_HAND_IN_WINDOW = 90
 local STOP_SCENE_WINDOW = 90
 local REPEATED_FATAL_WINDOW = 10 * 60
@@ -304,16 +305,18 @@ end
 
 -- Two different recipients at one recorded place make one sentence. Each
 -- title keeps its own recipient and any acceptance stays in Details.
-local function NamedHandInPair(first, second, owner, details, detailClaims)
+local function NamedHandInPair(first, second, owner, journey, details, detailClaims)
     local a, b = first.quest, second and second.quest
     if not (owner and a and b and a.namedHandIn and b.namedHandIn)
         or a.id == b.id or a.title == b.title or a.recipient == b.recipient
         or a.record.handInNpcID == b.record.handInNpcID
-        or a.record.mapID ~= b.record.mapID or a.record.subZone ~= b.record.subZone
         or second.at - first.at > NAMED_HAND_IN_WINDOW
-        or Protected(first, owner) or Protected(second, owner) then return end
-    local words = Text.Capital(ns.Fmt(L["%1$s, I handed in %2$s to %3$s and %4$s to %5$s.##zone"],
+        or Protected(first, owner) or Protected(second, owner)
+        or not Narrative.RecordedStop(journey, a.record, first.at, b.record, second.at, true)
+        or #ns.JournalMemories.EncounterNotes(owner, first.at, second.at + 1) > 0 then return end
+    local words = a.place and Text.Capital(ns.Fmt(L["%1$s, I handed in %2$s to %3$s and %4$s to %5$s.##zone"],
         a.place, a.quoted, a.recipient, b.quoted, b.recipient))
+        or ns.Fmt(L["I handed in %1$s to %2$s and %3$s to %4$s."], a.quoted, a.recipient, b.quoted, b.recipient)
     for _, quest in ipairs({ a, b }) do
         local detail = quest.acceptanceDetail
         if detail then
@@ -326,6 +329,17 @@ local function NamedHandInPair(first, second, owner, details, detailClaims)
         Text.NamedQuestHandInClaim(a.record, words, a.place, unit),
         Text.NamedQuestHandInClaim(b.record, words, b.place, unit),
     }
+end
+
+-- A brief look at the same NPC during this visit is setup for the hand-in.
+-- Retain it with the scene so its encounter and source remain available.
+local function RecipientSighting(beat, next, owner, journey)
+    local sighting, quest = beat.recipientSighting, next and next.quest
+    if not (owner and sighting and quest and quest.namedHandIn and quest.place
+        and sighting.npcID == quest.record.handInNpcID and next.at - beat.at <= RECIPIENT_SIGHTING_WINDOW)
+        or Protected(beat, owner) or Protected(next, owner) then return end
+    return Narrative.RecordedStop(journey, sighting, beat.at, quest.record, next.at, true)
+        and #ns.JournalMemories.EncounterNotes(owner, beat.at, next.at + 1) == 0
 end
 
 local function DirectedPairAt(events, i, owner)
@@ -762,7 +776,7 @@ local function CloseQuestStop(group, next, line, claims, owner, journey)
     return line, joined, words
 end
 
-local function WithQuestRewards(line, claims, members)
+local function WithQuestRewards(line, claims, members, detail)
     local handIns, rewards = 0, nil
     for _, member in ipairs(members) do
         local quest = member.quest
@@ -778,9 +792,13 @@ local function WithQuestRewards(line, claims, members)
     local joined = {}
     AddClaims(joined, claims)
     for _, quest in ipairs(rewards) do
-        local words, claim = quest.reward(handIns > 1 and quest.quoted or nil)
-        line = line .. " " .. words
-        joined[#joined + 1] = claim
+        local words, claim = quest.reward((detail or handIns > 1) and quest.quoted or nil)
+        if detail then
+            detail(quest, words, claim)
+        else
+            line = line .. " " .. words
+            joined[#joined + 1] = claim
+        end
     end
     return line, joined
 end
@@ -814,6 +832,11 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
     for i, beat in ipairs(beats) do beats[i] = Realized(beat, context and context[beat]) end
     local routineDetails, detailClaims, detailMetadata = {}, {}, {}
     beats = Scenes(beats, routineDetails, detailClaims, owner)
+    local function RewardDetail(quest, words, claim)
+        local detail = #routineDetails + 1
+        routineDetails[detail], detailClaims[detail] = words, { claim }
+        detailMetadata[detail] = { key = "quest-reward:" .. quest.id .. ":" .. tostring(quest.cycle), at = quest.record.t }
+    end
     local paragraphs, i, previousAt = {}, 1, -math.huge
     while i <= #beats do
         local opening, beat = nil, beats[i]
@@ -824,8 +847,17 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
             opening, beat = beat, beats[i]
             i = i + 1
         end
+        local sighting
+        if RecipientSighting(beat, beats[i], owner, journey) then
+            sighting, beat = beat, beats[i]
+            i = i + 1
+        end
         local group, line, claims = HandInStory(beats, i - 1, owner, journey)
-        if not group then group, line, claims = NamedHandInPair(beat, beats[i], owner, routineDetails, detailClaims) end
+        local routineHandIns
+        if not group then
+            group, line, claims = NamedHandInPair(beat, beats[i], owner, journey, routineDetails, detailClaims)
+            routineHandIns = group ~= nil
+        end
         if not group then group, line, claims = FatalPair(beat, beats[i], owner) end
         if not group then group, line, claims = ItemCompletionPair(beat, beats[i], owner) end
         if group then
@@ -935,6 +967,10 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 group[#group + 1], i = beats[i], i + 1
             end
         end
+        if sighting then
+            table.insert(group, 1, sighting)
+            primary = primary or beat
+        end
         if opening then
             local opened = {}
             AddClaims(opened, opening.claims)
@@ -960,7 +996,7 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 end
             end
             previousAt = group[#group].endAt or group[#group].at
-            line, claims = WithQuestRewards(line, claims, members)
+            line, claims = WithQuestRewards(line, claims, members, (routineHandIns or sighting and #members == 2) and RewardDetail)
             if levelEnding then
                 line = line .. " " .. levelEnding
                 for _, claim in ipairs(group[#group].claims) do
