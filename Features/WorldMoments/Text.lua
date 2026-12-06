@@ -54,6 +54,13 @@ local function Words(rec, through, atFirstObservation)
             return L["The Stranglethorn Fishing Extravaganza ended without a winning place for me."], L["Stranglethorn Fishing Extravaganza"]
         elseif rec.state == "won" then
             return L["I earned a winning place in the Stranglethorn Fishing Extravaganza."], L["Stranglethorn Fishing Extravaganza"]
+        elseif rec.state == "cashed" then
+            local paid = rec.tastyfishSpent
+            if type(paid) ~= "number" or paid <= 0 then return end
+            local amount = paid == 1 and L["one"] or paid <= 10 and Text.WORDS[paid] or tostring(paid)
+            return Fmt(L["I traded %s Speckled Tastyfish to Jang for coins."], amount), L["Stranglethorn Fishing Extravaganza"]
+        elseif rec.state == "likelyLost" then
+            return L["I probably finished the Stranglethorn Fishing Extravaganza without a winning place."], L["Stranglethorn Fishing Extravaganza"]
         elseif rec.state == "unconfirmed" then
             return L["I have no confirmed result for the Stranglethorn Fishing Extravaganza."], L["Stranglethorn Fishing Extravaganza"]
         end
@@ -128,7 +135,8 @@ local function Claim(rec, form, words)
     if rec.kind == "announcement" then
         fields = { "kind", "t", "title", "state", "source", "name" }
     elseif rec.kind == "fishingExtravaganza" then
-        fields = { "kind", "state", "t", "itemID", "caughtAt", "source", "tastyfishNative", "tastyfishJournal" }
+        fields = { "kind", "state", "t", "itemID", "caughtAt", "source", "tastyfishNative", "tastyfishJournal",
+            "tastyfishSpent", "tastyfishLeft", "cashOutAt" }
     elseif rec.kind == "rare" or rec.kind == "rareFallen" then
         fields = { "kind", "t", "name", "npcID", "direct", "directAt", "directAtStart", "fallenAt", "fallenDirectAt",
             "mapID", "zone", "subZone" }

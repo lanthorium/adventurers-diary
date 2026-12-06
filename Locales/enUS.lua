@@ -5390,6 +5390,8 @@ ns.Locale.Add("enUS", {
     ["I fished in the Stranglethorn Fishing Extravaganza."] = "I fished in the Stranglethorn Fishing Extravaganza.",
     ["The Stranglethorn Fishing Extravaganza ended without a winning place for me."] = "The Stranglethorn Fishing Extravaganza ended without a winning place for me.",
     ["I earned a winning place in the Stranglethorn Fishing Extravaganza."] = "I earned a winning place in the Stranglethorn Fishing Extravaganza.",
+    ["I traded %s Speckled Tastyfish to Jang for coins."] = "I traded %s Speckled Tastyfish to Jang for coins.",
+    ["I probably finished the Stranglethorn Fishing Extravaganza without a winning place."] = "I probably finished the Stranglethorn Fishing Extravaganza without a winning place.",
     ["I have no confirmed result for the Stranglethorn Fishing Extravaganza."] = "I have no confirmed result for the Stranglethorn Fishing Extravaganza.",
     ["I was near %s’s remains."] = "I was near %s’s remains.",
     ["Near the remains of %s"] = "Near the remains of %s",

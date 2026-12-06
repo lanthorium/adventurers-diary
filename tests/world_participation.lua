@@ -385,3 +385,77 @@ copied = Copy(mock.now)
 Check(Contains(copied, "I earned a winning place in the Stranglethorn Fishing Extravaganza"),
     "a same-Sunday login long after the close recovers a weekly win without the live hand-in")
 Review("EXTRAVAGANZA WEEKLY COMPLETION AFTER LOGIN", mock.now)
+
+T.Section("Jang's completed exchange can support a probable result when the weekly result is unreadable")
+calendarBase = calendarBase + 7 * T.DAY
+mock.now = calendarBase + 60
+ns._test.JourneyTick()
+C_QuestLog.IsQuestFlaggedCompleted = function() return mock.secret(false) end
+for _ = 1, 40 do Fish(19807, "Speckled Tastyfish", true) end
+local contestCatch = mock.now
+local jang = { guid = "Creature-0-1-1434-9-15078-000000001", isPlayer = false, name = { "Jang" } }
+local bag = { [19807] = 40 }
+C_Item.GetItemCount = function(id) return bag[id] or 0 end
+local function Shop(npc)
+    mock.now = mock.now + 12
+    ns._test.JourneyTick()
+    mock.SetUnit("npc", npc)
+    mock.fire("MERCHANT_SHOW")
+end
+local function Bags(fish, handful, sack)
+    bag[19807], bag[276278], bag[276280] = fish, handful, sack
+    mock.fire("BAG_UPDATE_DELAYED")
+end
+
+Shop({ guid = "Creature-0-1-1434-9-15079-000000001", isPlayer = false, name = { "Fishbot 5000" } })
+Bags(39, 1, 0)
+Check(not Contains(Copy(contestCatch), "to Jang for coins"), "another merchant cannot establish a Jang exchange")
+mock.fire("MERCHANT_CLOSED")
+Shop(jang)
+Bags(39, 1, 0)
+Check(not Contains(Copy(contestCatch), "to Jang for coins"), "opening Jang's merchant window is no exchange")
+Bags(19, 1, 0)
+Check(not Contains(Copy(contestCatch), "to Jang for coins"), "a fish debit alone cannot prove a coin purchase")
+mock.fire("MERCHANT_CLOSED")
+Bags(19, 1, 2)
+mock.fire("BAG_UPDATE_DELAYED")
+copied = Copy(contestCatch)
+_, mentions = copied:gsub("I traded 20 Speckled Tastyfish to Jang for coins", "")
+Eq(mentions, 1, "a matching item gain and debit record the exchange once, even after the merchant closes")
+Check(not Contains(copied, "probably"), "a cash-out while the contest is open does not decide the result")
+mock.now = calendarBase + 3 * 3600 + 60
+ns._test.JourneyTick()
+mock.RunTimers()
+copied = Copy(mock.now)
+Check(Contains(copied, "probably finished") and Contains(copied, "without a winning place"),
+    "a confirmed cash-out supports a probable non-win when stronger evidence is unavailable")
+Review("EXTRAVAGANZA CASH-OUT AND PROBABLE NON-WIN", mock.now)
+local afterward = TurnIn(angler)
+copied = Copy(afterward.t, true)
+Check(Contains(copied, "earned a winning place") and not Contains(copied, "probably finished"),
+    "a recorded winning turn-in supersedes the deduction")
+Check(Contains(copied, "to Jang for coins"), "the winning record preserves the actual cash-out")
+
+T.Section("buying a pouch with spare fish leaves the result unconfirmed")
+calendarBase = calendarBase + 7 * T.DAY
+mock.now = calendarBase + 60
+ns._test.JourneyTick()
+bag = { [19807] = 27, [274026] = 1 }
+Shop(jang)
+bag[274026] = 0
+mock.fire("BAG_UPDATE_DELAYED")
+Eq(#Journey.Range(Journey.Mine(), "worldMoments", calendarBase, mock.now + 1), 0,
+    "spending an Extravagant Extravaganza Coin creates no payout record")
+Bags(26, 1, 0)
+Check(Contains(Copy(mock.now), "I traded one Speckled Tastyfish to Jang for coins"), "a payout is visible without a recorded catch")
+mock.now = mock.now + 12
+Bags(50, 1, 0)
+Bags(49, 2, 0)
+mock.fire("MERCHANT_CLOSED")
+mock.now = calendarBase + 3 * 3600 + 60
+ns._test.JourneyTick()
+mock.RunTimers()
+copied = Copy(mock.now)
+Check(Contains(copied, "no confirmed result") and not Contains(copied, "probably finished"),
+    "the latest purchase left enough for a winning hand-in even though the earlier one did not")
+Review("EXTRAVAGANZA SPARE-FISH CASH-OUT", mock.now)

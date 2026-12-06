@@ -600,6 +600,7 @@ Features/WorldMoments/Mark.lua
 Features/WorldMoments/Capture.lua
 Features/WorldMoments/Announcements.lua
 Features/WorldMoments/Participation.lua
+Features/WorldMoments/FishingRewards.lua
 Features/OutingAtmosphere/Kind.lua
 Features/OutingAtmosphere/Text.lua
 Features/OutingAtmosphere/Capture.lua

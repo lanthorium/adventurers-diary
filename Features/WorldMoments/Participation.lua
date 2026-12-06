@@ -7,8 +7,9 @@ local QUESTS = "questEpisodes"
 local MASTER_ANGLER = 8193
 local STRANGLETHORN = 1434
 local TASTYFISH = 19807
+local WINNING_CATCH = 40
 local TOURNAMENT_FISH = { [19803] = true, [19805] = true, [19806] = true, [TASTYFISH] = true }
-local OUTCOMES = { closed = true, won = true, unconfirmed = true }
+local OUTCOMES = { closed = true, won = true, unconfirmed = true, likelyLost = true }
 local START, POOLS_CLOSE, HAND_INS_CLOSE = 14 * 60, 16 * 60, 17 * 60
 local SAME_TOURNAMENT = 4 * 3600
 local active
@@ -21,11 +22,16 @@ local function SundayMinute()
     if type(hour) == "number" and type(minute) == "number" then return hour * 60 + minute end
 end
 
-local function FishingMoment(journey, at, state, from)
+local function FishingMoment(journey, at, state, from, newest)
+    local last
     for _, record in ipairs(WorldMoments.Recent(journey, from or at - SAME_TOURNAMENT, at + 1)) do
         if record.kind == "fishingExtravaganza" and (record.state == state or state == "result" and OUTCOMES[record.state])
-            and not (record.custom or record.inserted or record.customOf) then return record end
+            and not (record.custom or record.inserted or record.customOf) then
+            if not newest then return record end
+            last = record
+        end
     end
+    return last
 end
 
 local function ContestWindow(now)
@@ -40,12 +46,13 @@ end
 function WorldMoments.FishingChapter(record, journey)
     if record.custom or record.customOf or record.inserted then return end
     local caught = record.kind == "fishingExtravaganza" and record.state == "fished"
+    local cashed = record.kind == "fishingExtravaganza" and record.state == "cashed"
     local outcome = record.kind == "fishingExtravaganza" and OUTCOMES[record.state]
     local won = record.questID == MASTER_ANGLER and record.state == "turnedIn"
-    if not (caught or outcome or won) then return end
+    if not (caught or cashed or outcome or won) then return end
     local first = won and FishingMoment(journey, record.t, "fished") or record
-    local day = ns.DayStart(outcome and record.caughtAt or (first or record).t)
-    if outcome and ns.DayStart(record.t) ~= day then return end
+    local day = ns.DayStart(record.caughtAt or record.cashOutAt or (first or record).t)
+    if (outcome or cashed) and ns.DayStart(record.t) ~= day then return end
     return { kind = "world-event", key = "fishing-extravaganza:" .. day, id = record.diaryRecordID or record.t,
         name = L["Stranglethorn Fishing Extravaganza"], decisive = true }
 end
@@ -132,6 +139,10 @@ function WorldMoments.RecoverFishingCatch(journey, journal)
     end
 end
 
+local function SpentBelowWinningCatch(record)
+    return type(record.tastyfishLeft) == "number" and record.tastyfishLeft < WINNING_CATCH
+end
+
 local function Close(state)
     if active ~= state or Journey.Kept() ~= state.journey then return end
     local now = ns.Now()
@@ -143,8 +154,9 @@ local function Close(state)
     end
     active = nil
     local earlier = FishingMoment(state.journey, now, "result", state.opens)
+    local payout = FishingMoment(state.journey, now, "cashed", state.opens, true)
     local catch = FishingMoment(state.journey, math.min(now, poolsClose), "fished", state.opens)
-    if catch ~= state.record or (earlier and earlier.state ~= "unconfirmed") then return end
+    if not (catch or payout) or earlier and (earlier.state == "won" or earlier.state == "closed") then return end
     for _, quest in ipairs(Journey.Range(state.journey, QUESTS, state.opens, now + 1)) do
         if quest.questID == MASTER_ANGLER and quest.state == "turnedIn"
             and not (quest.inserted or quest.customOf) then return end
@@ -153,26 +165,46 @@ local function Close(state)
     -- An unreadable answer records the gap instead of claiming a non-win.
     local completed = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
     local flag = completed and ns.Plain(completed(MASTER_ANGLER))
-    local result = flag == true and "won" or flag == false and "closed" or "unconfirmed"
+    -- Spending spare fish can leave enough to hand in. Only a payout that
+    -- leaves less than the entry requirement supports a probable non-win.
+    local consolation = payout and SpentBelowWinningCatch(payout)
+    local result = flag == true and "won" or flag == false and "closed" or consolation and "likelyLost" or "unconfirmed"
+    local cashOutAt = payout and payout.t
     if earlier then
         if result == earlier.state then return end
-        earlier.state = result
+        earlier.state, earlier.cashOutAt = result, cashOutAt
         Journey.Retime(state.journey, "worldMoments", earlier, now)
         Journey.Revise(state.journey, "worldMoments", earlier)
     else
+        local anchor = catch or payout
         WorldMoments.Add(state.journey, { kind = "fishingExtravaganza", state = result, t = now,
-            caughtAt = state.record.t, itemID = state.record.itemID }, {})
+            caughtAt = catch and catch.t, itemID = anchor.itemID, cashOutAt = cashOutAt }, {})
     end
 end
 
 local function ScheduleResult(journey, record)
     if not record or (active and active.record == record) then return end
     local minute, opens, poolsClose = ContestWindow(ns.Now())
-    if not minute or record.t < opens or record.t > poolsClose then return end
+    if not minute or record.t < opens or (record.state ~= "cashed" and record.t > poolsClose) then return end
     local state = { journey = journey, record = record, opens = opens }
     active = state
     -- Allow the Booty Bay hand-in window as well as the fishing window.
     ns.After(math.max(1, (HAND_INS_CLOSE + 1 - minute) * 60), function() Close(state) end)
+end
+
+function WorldMoments.FishingCashOut(journey, at, where, paid, remaining)
+    local _, opens, poolsClose = ContestWindow(at)
+    local catch = opens and FishingMoment(journey, math.min(at, poolsClose), "fished", opens)
+    local prior = FishingMoment(journey, at, "cashed", at - 10, true)
+    if prior and ns.DayStart(prior.t) == ns.DayStart(at) then
+        prior.tastyfishSpent = prior.tastyfishSpent + paid
+        prior.tastyfishLeft = remaining
+        Journey.Revise(journey, "worldMoments", prior)
+    else
+        prior = WorldMoments.Add(journey, { kind = "fishingExtravaganza", state = "cashed", t = at,
+            caughtAt = catch and catch.t, itemID = TASTYFISH, tastyfishSpent = paid, tastyfishLeft = remaining }, where)
+    end
+    ScheduleResult(journey, catch or prior)
 end
 
 local function Fish(journey, itemID, at, where)
@@ -199,13 +231,14 @@ function WorldMoments.ResumeFishing(journey, journal)
     local now = ns.Now()
     local minute, opens, poolsClose = ContestWindow(now)
     local record = minute and FishingMoment(journey, math.min(now, poolsClose), "fished", opens)
-    if not record then return end
-    KeepNativeTotal(journey, record, now)
-    if journal and record.tastyfishBefore then
-        local total = JournalTotal(journal)
-        if total then KeepJournalTotal(journey, record, total, record.tastyfishBefore) end
+    if record then
+        KeepNativeTotal(journey, record, now)
+        if journal and record.tastyfishBefore then
+            local total = JournalTotal(journal)
+            if total then KeepJournalTotal(journey, record, total, record.tastyfishBefore) end
+        end
     end
-    ScheduleResult(journey, record)
+    if minute then ScheduleResult(journey, record or FishingMoment(journey, now, "cashed", opens)) end
 end
 
 ns.On("PLAYER_ENTERING_WORLD", function()
