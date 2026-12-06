@@ -1124,3 +1124,31 @@ mock.fire("PLAYER_LOGOUT")
 Eq(Last().quantity, 3, "logout preserves just the unmatched part of the confirmed receipt")
 Step(3)
 Eq(Last().quantity, 3, "the receipt timer cannot write the same units after logout")
+
+Section("a recorded hunt and terminal work keep their own dated scenes")
+do
+    local Case = assert(loadfile("tests/fixtures/OutingClosing.lua"))("fixture")
+    local finished = Case.Read(".", mock, "complete")
+    local hunt = finished.main:find("River Stalkers and Mire Stalkers", 1, true)
+    local flight = finished.main:find("After flying to Ironforge,", 1, true)
+    local learning = finished.main:find("I learned Herbed Trout and Roast Quail", 1, true)
+    local craft = finished.main:find("I made Honey Cakes and Spiced Catfish.", 1, true)
+    Check(hunt and flight and learning and craft and hunt < flight and flight < learning and learning < craft,
+        "the hunt resolves before the arrival, and the recipes and cooking make one ending: " .. finished.main)
+    Check(not finished.main:find("14", 1, true) and not finished.main:find(" × ", 1, true)
+        and finished.details:find("9 × Honey Cake", 1, true) and finished.details:find("3 × Spiced Catfish", 1, true)
+        and finished.details:find("River Stalkers", 1, true), "routine counts stay in expanded Copy: " .. finished.details)
+    local second = Case.Read(".", mock, "second")
+    Check(second.main:find("After flying to Stormwind City,", 1, true)
+        and second.main:find("I made Honey Cakes and Spiced Catfish.", 1, true),
+        "a separate arrival supports the same kind of ending: " .. second.main)
+    local sparse = Case.Read(".", mock, "sparse")
+    Check(not sparse.main:find("River Stalkers and Mire Stalkers", 1, true)
+        and not sparse.main:find("I made Honey Cakes and Spiced Catfish.", 1, true)
+        and sparse.details:find("9 × Honey Cake", 1, true), "an incomplete hunt or missing transport keeps a narrower account")
+    local interrupted = Case.Read(".", mock, "interrupted")
+    Check(interrupted.main:find("I reached level 26", 1, true)
+        and not interrupted.main:find("I made Honey Cakes and Spiced Catfish.", 1, true)
+        and interrupted.details:find("9 × Honey Cake", 1, true),
+        "a milestone between batches keeps the separate sequence and receipts: " .. interrupted.main)
+end

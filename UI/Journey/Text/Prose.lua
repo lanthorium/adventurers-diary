@@ -219,15 +219,25 @@ local function StopLine(stop, entry, where, exit)
 end
 
 -- The destination belongs to the time of arrival.
+function Text.TransportDestination(trip)
+    local name = trip.mapID1 ~= trip.mapID2 and MapName(trip.mapID2)
+    return name and ns.ZoneIn(trip.mapID2, name, "to"), name
+end
+
+function Text.TransportClaim(trip, at, words, unit)
+    return Narrative.Claim("route.travelled", "recorded-transport", at, words, {
+        { record = trip, fields = { "kind", "from", "to", "mapID1", "mapID2" } },
+    }, { mode = trip.kind, origin = trip.mapID1, destination = trip.mapID2 }, unit)
+end
+
 local function Trips(e)
     local list = {}
     local function Add(trips, words, unknown)
         for _, trip in ipairs(trips or {}) do
             local at = trip.to or e.from or 0
             if (not e.from or at >= e.from) and (not e.to or at < e.to) then
-                local name = trip.mapID1 ~= trip.mapID2 and MapName(trip.mapID2)
+                local destination, name = Text.TransportDestination(trip)
                 local arrival = name and { mapID = trip.mapID2, name = name, t = at, transport = true } or nil
-                local destination = name and ns.ZoneIn(trip.mapID2, name, "to")
                 local line = destination and Fmt(words, destination) or unknown
                 list[#list + 1] = { text = line, at = at, arrival = arrival, order = #list + 1, record = trip,
                     destination = destination }
@@ -850,6 +860,25 @@ local function CanLead(phase, episode)
     return true
 end
 
+-- A closing paragraph can span receipts at the final stop. Leave them
+-- independent when a separate foreground deed belongs inside that span.
+local function ClosingInterrupted(ending, options, saved, owner)
+    local covered = {}
+    for _, record in ipairs(ending.records) do covered[Original(record)] = true end
+    for _, record in ipairs(ending.evidence) do covered[Original(record)] = true end
+    for _, other in ipairs(options) do
+        if ending.at < other.at and other.at < ending.endAt
+            and (other.authored or saved[other.id] or other.outingMilestone
+                or other.interestScore >= Interest.main and Interest.Automatic(other)
+                    and not (other.crossing or other.incidental or other.partyJoin or other.routineLoot
+                        or Narrative.IsRoutineActivity(other, owner))) then
+            local known = #(other.records or {}) > 0
+            for _, record in ipairs(other.records or {}) do known = known and covered[Original(record)] end
+            if not known then return true end
+        end
+    end
+end
+
 local function StoryID(episode)
     if episode.id then return episode.id end
     for _, value in ipairs(episode.records or {}) do
@@ -1456,7 +1485,9 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     for _, episode in ipairs(candidates) do
         if checkpoint then checkpoint() end
         for _, phase in ipairs(phases) do
-            if episode.at >= (phase.from or -math.huge) and episode.at < (phase.to or math.huge) then
+            local finish = phase.to or math.huge
+            if episode.at >= (phase.from or -math.huge) and episode.at < finish
+                and (not episode.closingScene or episode.endAt < finish) then
                 episode.phase = phase
                 if episode.id and not available[episode.id] then
                     local list = hidden[episode.id] and plan.hidden[phase] or plan.options[phase]
@@ -1493,6 +1524,9 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         if episode.chosen then return end
         if hiddenOutcomes[episode.sharedOutcome] or not manual and hidden[episode.followsStory] then
             return Rejected(episode, "related-story-hidden")
+        end
+        if not manual and episode.closingScene and ClosingInterrupted(episode, plan.options[phase], saved, owner) then
+            return Rejected(episode, "intervening-deed")
         end
         if not manual and not contextual then
             if not CanLead(phase, episode) then
@@ -2048,9 +2082,7 @@ local function Transport(e, add, told, hasStory)
         local trip = trips[i]
         if trip.arrival or not hasStory then
             local record = trip.record
-            local claim = Narrative.Claim("route.travelled", "recorded-transport", trip.at, trip.text, {
-                { record = record, fields = { "kind", "from", "to", "mapID1", "mapID2" } },
-            }, { mode = record.kind, origin = record.mapID1, destination = record.mapID2 })
+            local claim = Text.TransportClaim(record, trip.at, trip.text)
             local beat = add(trip.text, "time", trip.at, trip.arrival, { record }, nil, { claim })
             if e.kind == "day" then beat.transport = trip end
             told[trip.record] = trip.arrival or true

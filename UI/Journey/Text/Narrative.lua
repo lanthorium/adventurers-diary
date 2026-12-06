@@ -1274,8 +1274,12 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
             local scenes = ns.ListFor(dates, date)
             local protected, incidental, opening = paragraph.noteAnchor ~= nil, true, false
             local routineLoot, questDevelopment, questInterlude = true, false, paragraph.meaningfulCombat
+            local closing, hunt, crossing = nil, false, true
             for _, beat in ipairs(paragraph.group) do
-                if Protected(beat, owner) or beat.arcPassage then protected = true end
+                if Protected(beat, owner) or beat.arcPassage or beat.closingScene then protected = true end
+                closing = closing or beat.closingScene
+                hunt = hunt or beat.huntScene
+                crossing = crossing and beat.crossing == true
                 if beat.key and beat.records and not protected then
                     local _, authored = ns.StoryInterest.Score(beat)
                     protected = authored
@@ -1291,7 +1295,8 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
             end
             scenes[#scenes + 1] = { paragraph = paragraph, order = #scenes + 1,
                 protected = protected, incidental = incidental, companyOpening = opening,
-                routineLoot = routineLoot, questDevelopment = questDevelopment, questInterlude = questInterlude }
+                routineLoot = routineLoot, questDevelopment = questDevelopment, questInterlude = questInterlude,
+                closing = closing, hunt = hunt, crossing = crossing }
         end
     end
     for _, scenes in pairs(dates) do
@@ -1301,7 +1306,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
             hasLoot = hasLoot or scene.routineLoot and not scene.protected
             hasQuest = hasQuest or scene.questDevelopment
         end
-        local background, orientation = 0, nil
+        local background, orientation, hunt, closing = 0, nil, nil, nil
         for _, scene in ipairs(scenes) do
             scene.rank = ForegroundRank(scene.paragraph)
             -- Apply the preference before a busy date limits its scenes.
@@ -1311,6 +1316,17 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
             end
             if not scene.protected and scene.rank < 50 then background = background + 1 end
             if scene.companyOpening and not orientation then orientation = scene end
+            if scene.hunt and not scene.protected and (not hunt or scene.rank > hunt.rank) then hunt = scene end
+            if scene.closing then closing = scene end
+        end
+        -- Keep a completed hunt with a known quarry on a crowded date.
+        -- One such outcome can stand alongside the ordinary scene budget.
+        if hunt then hunt.protected = true end
+        if closing then
+            for _, scene in ipairs(scenes) do
+                if scene.crossing and not scene.protected and scene.order > closing.order
+                    and scene.paragraph.startAt <= closing.closing.to then displaced[scene.paragraph] = true end
+            end
         end
         local resolved, endings = PlanQuestResult(scenes)
         if #scenes > BUSY_DATE and background >= 3 then
@@ -1323,7 +1339,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
                 local paragraph = scene.paragraph
                 local roster = scene.companyOpening or paragraph.beat.key == "company"
                 local quest = scene.questPlan
-                if not (scene.protected or scene == orientation or scene.kept) then
+                if not (scene.protected or scene == orientation or scene.kept or displaced[paragraph]) then
                     local linked = quest and (scene == quest.pickup and quest.handIn or quest.pickup)
                     local cost = linked and not (linked.protected or linked.kept) and 2 or 1
                     if selected + cost <= FOREGROUND_SCENES and (scene.rank >= 50 or selected < 2)

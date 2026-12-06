@@ -482,6 +482,25 @@ function Hunts.Lines(e)
     if #parts > 0 then return table.concat(parts, " ") end
 end
 
+-- A complete named quarry gives the hunt a subject. Neither the tally
+-- nor the predominant creature identifies the corpse the item came from.
+local function HuntQuarry(hunt)
+    if hunt.partial ~= false or not hunt.displayVerified or hunt.need ~= 1
+        or not HuntGoal(hunt) or not hunt.item or hunt.item == "" then return end
+    local names, seen = {}, {}
+    for _, kind in ipairs(SortedKinds(hunt)) do
+        if kind.n > 0 and kind.name and kind.name ~= "" and not seen[kind.name] then
+            names[#names + 1], seen[kind.name] = Text.Written(Plural(kind.name)), true
+            if #names == HUNT_KINDS then break end
+        end
+    end
+    if #names < 2 then return end
+    local words = Fmt(L["I hunted %s."], ns.UI.Format.List(names))
+    return words, Text.Narrative.Claim("hunt.quarry", "recorded-quest-hunt", hunt.t, words, {
+        { record = hunt, fields = { "t", "questID", "byKind", "partial", "displayVerified" } },
+    }, { quest = hunt.questID })
+end
+
 local function HuntBeat(hunt, lucky, journey)
     local text = JournalHunt(hunt, lucky)
     local sources
@@ -491,6 +510,18 @@ local function HuntBeat(hunt, lucky, journey)
     end
     local beat = { text = text, title = hunt.item and Text.Written(hunt.item), sources = sources,
         thread = hunt.questID and ("quest:" .. hunt.questID), priority = (sources or HuntGoal(hunt)) and 50 or nil }
+    local quarry, quarryClaim = HuntQuarry(hunt)
+    if quarry then
+        local item = beat.title
+        if ns.Locale.Is("enUS") and item:match("%a$") and ItemWord(2, item) ~= item then
+            item = Text.IndefiniteItem(item)
+        end
+        local found = Fmt(L["I found %1$s for %2$s."], item, Quoted(hunt.title))
+        beat.text, beat.huntScene = quarry .. " " .. found, true
+        beat.claims = { quarryClaim, Text.Narrative.Claim("hunt.item-found", "recorded-quest-hunt", hunt.t, found, {
+            { record = hunt, fields = { "t", "questID", "title", "item", "itemID", "need", "partial" } },
+        }, { quest = hunt.questID, item = hunt.itemID }) }
+    end
     if journey and hunt.questID and hunt.title and hunt.title ~= "" and beat.title and beat.title ~= ""
         and type(hunt.need) == "number" and hunt.need > 0 then
         local completion, observation = ns.Quests.ItemCompletion(journey, hunt)
@@ -505,6 +536,10 @@ local function HuntBeat(hunt, lucky, journey)
                     { record = completion, fields = { "t", "questID", "cycle", "state", "title" } },
                 }, { quest = completion.questID, cycle = completion.cycle, item = hunt.item }),
             } }
+            if quarry then
+                beat.itemCompletion.text = quarry .. " " .. words
+                table.insert(beat.itemCompletion.claims, 1, quarryClaim)
+            end
         end
     end
     return beat

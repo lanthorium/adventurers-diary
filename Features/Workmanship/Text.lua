@@ -490,7 +490,92 @@ local function GiftWearEpisode(e, j, rec)
     return Text.Story(beat)
 end
 
+-- A change of place and a continuous last stop can give the day's ordinary
+-- work an ending. Learning and completing other recipes are separate facts.
+local function ClosingWork(e, j, learn, stop, trip)
+    local owner = e.me or ns.ownGUID
+    local sitting = ns.Sittings.At(j, learn.t)
+    if not (sitting and stop and stop.kind == "stop" and stop.mapID == learn.mapID and stop.to >= sitting.to
+        and stop.to < e.to and trip and (trip.kind == "flight" or trip.kind == "boat")
+        and e.from <= trip.from and trip.to == stop.from and trip.mapID2 == stop.mapID
+        and trip.mapID1 and trip.mapID1 ~= trip.mapID2 and learn.t - trip.to <= 5 * 60) then return end
+    local destination = Text.TransportDestination(trip)
+    if not destination then return end
+
+    local lessons, lessonNames, products, byItem = {}, {}, {}, {}
+    local crafts, lastAt, lastLearn, profession = {}, learn.t, learn.t, CraftProfession(learn)
+    for _, rec in ipairs(e.workmanship) do
+        local endAt = rec.endedAt or rec.t
+        if rec.t >= learn.t and rec.t <= endAt and endAt <= sitting.to and rec.mapID == stop.mapID
+            and not (rec.inserted or rec.custom or rec.customOf) and CraftProfession(rec) == profession then
+            if rec.kind == "learn" and rec.recipeID and #crafts == 0 then
+                local name = Work.Title(rec)
+                if name and not lessonNames[name] then
+                    lessons[#lessons + 1], lessonNames[name] = rec, true
+                    lastLearn = math.max(lastLearn, rec.t)
+                end
+            elseif rec.kind == "craft" and rec.t > lastLearn and rec.itemID and (rec.quantity or 0) > 0
+                and not (rec.itemGUID or (rec.quality or 0) >= 3) then
+                local name = Work.Title(rec, true)
+                if name then
+                    local product = byItem[rec.itemID]
+                    if not product then
+                        product = { name = name, quantity = 0 }
+                        products[#products + 1], byItem[rec.itemID] = product, product
+                    end
+                    product.quantity = product.quantity + rec.quantity
+                    crafts[#crafts + 1], lastAt = rec, math.max(lastAt, endAt)
+                end
+            end
+        end
+    end
+    if #lessons == 0 or #products == 0
+        or #ns.JournalMemories.EncounterNotes(owner, trip.to, lastAt + 1) > 0 then return end
+
+    local names, goods = {}, {}
+    for i, lesson in ipairs(lessons) do names[i] = Work.Title(lesson) end
+    for i, product in ipairs(products) do goods[i] = CraftGoods(product.name, product.quantity) end
+    -- Arrival is earlier context for the lesson, including when a hand-in
+    -- or the reader's passage boundary came between the landing and work.
+    local trained = Fmt(trip.kind == "flight" and L["After flying %2$s, I learned %1$s.##zone"]
+        or L["After taking the boat %2$s, I learned %1$s.##zone"], Format.List(names), destination)
+    local made = Fmt(JOURNAL_WORDS.made, Format.List(goods))
+    local claims, learnedUnit, madeUnit = {}, {}, {}
+    claims[1] = Text.TransportClaim(trip, trip.to, trained, learnedUnit)
+    for _, lesson in ipairs(lessons) do
+        claims[#claims + 1] = LearnedClaim(lesson, trained, nil, learnedUnit)
+    end
+    lessons[#lessons + 1] = trip
+    local evidence = { stop }
+    for _, craft in ipairs(crafts) do
+        evidence[#evidence + 1] = craft
+        claims[#claims + 1] = BatchClaim(craft, made, madeUnit)
+    end
+    return { text = trained .. " " .. made, title = names[1], at = learn.t, endAt = lastAt,
+        mapID = learn.mapID, records = lessons, evidence = evidence, claims = claims, priority = 64, closingScene = stop }
+end
+
 local function WorkEpisodes(e, j, add)
+    if e.kind == "day" and j then
+        local used, tried = {}, {}
+        for _, rec in ipairs(e.workmanship or {}) do
+            if rec.kind == "learn" and rec.t >= e.from and rec.t < e.to and (rec.skillLine or rec.profession)
+                and rec.recipeID and Work.Title(rec) and not (rec.inserted or rec.custom or rec.customOf) then
+                local stop, trip = ns.Journey.AdjacentAt(j, rec.t)
+                if stop and not used[stop] then
+                    local professions, profession = ns.ListFor(tried, stop), CraftProfession(rec)
+                    if not professions[profession] then
+                        professions[profession] = true
+                        local ending = ClosingWork(e, j, rec, stop, trip)
+                        if ending then
+                            used[stop] = true
+                            add(Text.Story(ending))
+                        end
+                    end
+                end
+            end
+        end
+    end
     local linked = {}
     -- The completed trade or first wear may fall on a later outing than
     -- the original craft, so read the bounded workmanship history.
