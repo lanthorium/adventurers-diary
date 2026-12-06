@@ -477,9 +477,9 @@ end
 
 -- Leave room for the gameplay terminal row and an interrupted probe window.
 local TERMINAL_ROWS, TERMINAL_BYTES = 2, 160
+local HEADERS = { SDR1 = true, SDR2 = true, SDR3 = true, SDR4 = true, SDR5 = true }
 local endMessages = {
     manual = "Stopped. Reload to save the trace.",
-    ["archive-limit"] = "Recording stopped because there is no more room. Reload to save, then copy your recording file.",
     ["row-limit"] = "Capacity reached. The trace was kept. Reload to save it.",
     ["byte-limit"] = "Capacity reached. The trace was kept. Reload to save it.",
     ["time-limit"] = "Recording reached its time limit. Reload to save the trace.",
@@ -501,20 +501,42 @@ local function Close(reason)
     if endMessages[reason] then Print(endMessages[reason]) end
 end
 
-local function Append(session, rows)
+local function MakeArchiveRoom(session, addedRows, addedBytes, keepHistory)
+    local stored, bytes = session.rows, session.archiveBytes
+    local size, first = #stored, 1
+    -- The batch already fits the capture limits. Retire only prior captures,
+    -- including those interrupted before they could write their terminal row.
+    while size - first + 1 + addedRows > ARCHIVE_ROWS or bytes + addedBytes > ARCHIVE_BYTES do
+        if keepHistory then return false end
+        repeat
+            bytes = bytes - #stored[first]
+            first = first + 1
+        until first == session.first or HEADERS[stored[first]]
+    end
+    if first == 1 then return true end
+
+    local removed = first - 1
+    for i = first, size do stored[i - removed] = stored[i] end
+    for i = size - removed + 1, size do stored[i] = nil end
+    session.first = session.first - removed
+    session.archiveBytes = bytes
+    return true
+end
+
+local function Append(session, rows, keepHistory)
     local bytes = 0
     for _, row in ipairs(rows) do bytes = bytes + #row end
     -- Commit each batch whole, including its snapshots and any event that
     -- reads them. The terminal rows can still be written after a rejection.
     local reason
     if session.ms > MAX_MS then reason = "time-limit"
-    elseif #session.rows + #rows + TERMINAL_ROWS > ARCHIVE_ROWS
-        or session.archiveBytes + bytes + TERMINAL_BYTES > ARCHIVE_BYTES then reason = "archive-limit"
     elseif session.count + #rows + TERMINAL_ROWS > MAX_ROWS then reason = "row-limit"
     elseif session.bytes + bytes + TERMINAL_BYTES > MAX_BYTES then reason = "byte-limit" end
     if reason then
-        if active == session then Close(reason)
-        else Print("Recording could not start. Copy your recording file, then use /sdrecord clear all to make room.") end
+        if active == session then Close(reason) end
+        return false
+    end
+    if not MakeArchiveRoom(session, #rows + TERMINAL_ROWS, bytes + TERMINAL_BYTES, keepHistory) then
         return false
     end
     for _, row in ipairs(rows) do session.rows[#session.rows + 1] = row end
@@ -628,27 +650,34 @@ frame:SetScript("OnEvent", function(_, event, ...)
     end
 end)
 
-local HEADERS = { SDR1 = true, SDR2 = true, SDR3 = true, SDR4 = true, SDR5 = true }
-
 local function Archive()
     local stored = AdventurersDiaryRecorderTrace
     if stored == nil then return {}, 0, 0 end
     if type(stored) ~= "table" then return end
     local size = #stored
     if size > 0 and not HEADERS[stored[1]] then return end
-    local bytes, sessions, count = 0, 0, 0
+    local bytes, sessions, count, last = 0, 0, 0, 0
     for index, row in pairs(stored) do
         if type(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > size
             or type(row) ~= "string" then return end
         count, bytes = count + 1, bytes + #row
-        if HEADERS[row] then sessions = sessions + 1 end
+        if HEADERS[row] then
+            sessions = sessions + 1
+            last = math.max(last, index)
+        end
     end
-    if count == size then return stored, bytes, sessions end
+    if count ~= size then return end
+    local capture
+    if stored[last] == "SDR5" and stored[last + 1] then
+        capture = tonumber(stored[last + 1]:match("^META|%d+|[^|]+|[^|]+|[01]|(%d+)$"))
+        if capture and (capture < 1 or capture > ARCHIVE_ROWS) then capture = nil end
+    end
+    return stored, bytes, sessions, capture
 end
 
 local function Start(automatic)
     if active then Print("Recording is already active."); return end
-    local rows, archiveBytes, sessions = Archive()
+    local rows, archiveBytes, sessions, lastCapture = Archive()
     if not rows then
         Print("The saved recordings could not be read. Keep a copy of the recording file before making changes.")
         return
@@ -662,7 +691,8 @@ local function Start(automatic)
     local locale = Read(GetLocale)
     build = type(build) == "string" and #build <= 10 and build:match("^%d+$") or missing
     locale = type(locale) == "string" and locale:match("^[a-z][a-z][A-Z][A-Z]$") or missing
-    local capture = sessions + 1
+    -- Keep capture IDs stable as session positions shift in the archive.
+    local capture = (lastCapture or sessions) % ARCHIVE_ROWS + 1
     local header = table.concat({ "META", Num(epoch), build, locale, Flag(automatic == true), Num(capture) }, "|")
     local session = { rows = rows, first = #rows + 1, bytes = 0, count = 0, archiveBytes = archiveBytes,
         started = started, epoch = epoch, ms = 0, world = true, capture = capture,
@@ -676,12 +706,6 @@ local function Start(automatic)
     initial[#initial + 1] = State(0)
     AddQuestLog(session, initial, 0)
     AddGroup(session, initial, 0)
-    if not Append(session, initial) then
-        for _, event in ipairs(EVENTS) do pcall(frame.UnregisterEvent, frame, event) end
-        return
-    end
-    active, AdventurersDiaryRecorderTrace = session, rows
-    session.unavailable = #unavailable
     local ok, ticker = pcall(C_Timer.NewTicker, 1, function()
         if active ~= session then return end
         local ms = Stamp(session)
@@ -694,6 +718,15 @@ local function Start(automatic)
         Append(session, sample)
     end)
     session.ticker = ok and Plain(ticker) or nil
+    -- Keep failed starts for diagnostics only when they fit without eviction.
+    if not Append(session, initial, not session.ticker) then
+        for _, event in ipairs(EVENTS) do pcall(frame.UnregisterEvent, frame, event) end
+        if session.ticker then session.ticker:Cancel()
+        else Print("The client clock or timers are unavailable.") end
+        return
+    end
+    active, AdventurersDiaryRecorderTrace = session, rows
+    session.unavailable = #unavailable
     if not session.ticker then Close("sampler-failed"); return end
     if not automatic then Print("Recording started. Use /sdrecord stop, then /reload to save the trace.") end
     if #unavailable > 0 then Print("Unavailable events: " .. table.concat(unavailable, ", ")) end
