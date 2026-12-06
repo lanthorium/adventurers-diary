@@ -271,7 +271,7 @@ function RouteMap.DensityPoints(visits, at, clip, sigma)
     for _, visit in ipairs(visits) do
         local known = {}
         local function Keep(x, y, weight)
-            if x < l or x > r or y < t or y > b then return end
+            if not x or not y or x < l or x > r or y < t or y > b then return end
             local column = known[x]
             if not column then column = {}; known[x] = column end
             local point = column[y]
@@ -284,12 +284,12 @@ function RouteMap.DensityPoints(visits, at, clip, sigma)
         end
         local geometry = RouteMap.VisitGeometry(visit)
         for i = 1, #geometry.points, 2 do
-            local x, y = at(geometry.points[i], geometry.points[i + 1])
+            local x, y = at(geometry.points[i], geometry.points[i + 1], visit.mapID)
             Keep(x, y, .65)
         end
         for _, stop in ipairs(visit.sheet.stops) do
             if Point(stop.x, stop.y) then
-                local x, y = at(stop.x, stop.y)
+                local x, y = at(stop.x, stop.y, visit.mapID)
                 local seconds = math.max(0, stop.seconds or stop.to - stop.from)
                 Keep(x, y, 1 + math.min(3, math.sqrt(seconds / 65)))
             end
@@ -298,13 +298,13 @@ function RouteMap.DensityPoints(visits, at, clip, sigma)
         -- merely because route simplification needed more vertices there.
         local spacing = 1.5 * sigma
         for _, path in ipairs(geometry.paths) do
-            local x, y = at(path[1], path[2])
+            local x, y = at(path[1], path[2], visit.mapID)
             local travelled = 0
             for i = 3, #path, 2 do
-                local u, v = at(path[i], path[i + 1])
-                local dx, dy = u - x, v - y
-                local length = math.sqrt(dx * dx + dy * dy)
-                if length > 0 then
+                local u, v = at(path[i], path[i + 1], visit.mapID)
+                if x and y and u and v and (x ~= u or y ~= v) then
+                    local dx, dy = u - x, v - y
+                    local length = math.sqrt(dx * dx + dy * dy)
                     local _, _, _, _, start, finish = Plate.Clip(x, y, u, v, l, t, r, b)
                     if start then
                         local first = math.ceil((travelled + start * length) / spacing)
@@ -324,10 +324,9 @@ function RouteMap.DensityPoints(visits, at, clip, sigma)
     return points
 end
 
--- Count distinct mapped locations within each visit for the diary's
--- cartography print and the grid-based Painted Blocks style.
+-- Register each visit's recorded geometry against the printed chart.
 function RouteMap.OutingHeat(visits, first, last, geography, aspect)
-    local points, maps = {}, {}
+    local points, maps, chartVisits = {}, {}, {}
     local l, t, r, b = 1, 1, 0, 0
     local function At(mapID, x, y)
         if geography then return geography.project(mapID, x, y) end
@@ -336,6 +335,7 @@ function RouteMap.OutingHeat(visits, first, last, geography, aspect)
     for i = first, last do
         local visit = visits[i]
         maps[visit.mapID] = true
+        chartVisits[#chartVisits + 1] = visit
         local geometry = RouteMap.VisitGeometry(visit)
         local seen = {}
         local function Collect(path)
@@ -369,19 +369,39 @@ function RouteMap.OutingHeat(visits, first, last, geography, aspect)
         l, t, r, b = 0, 0, 1, 1
     end
     local w, h = r - l, b - t
-    local grid, cells = 50, {}
-    for i = 1, #points, 2 do
-        local col = math.min(grid - 1, math.floor((points[i] - l) / w * grid))
-        local row = math.min(grid - 1, math.floor((points[i + 1] - t) / h * grid))
-        local cell = row * grid + col
-        cells[cell] = (cells[cell] or 0) + 1
-    end
-    local engine, plans, fields = Cartography.Engine.New(), {}, {}
-    local map, snapshot = Paint.NativeSource(cells, "ivory", w * aspect, h, grid)
+    local engine, plans = Cartography.Engine.New(), {}
+    local map = Paint.NativeSource({}, "ivory", w * aspect, h, 50)
     local data = { bounds = { l, t, r, b }, map = map }
+    data.radius = math.max(3, math.floor(math.min(map.width, map.height) * .026 + .5))
     local precincts, locations, missingPrecincts, nativeBlocks, blockSnapshot, blockPlans
     local function Project(x, y)
         return (x - l) / w * map.width, (y - t) / h * map.height
+    end
+    local density, densityRadius
+    local function FieldFor(radius)
+        if densityRadius ~= radius then
+            local samples = RouteMap.DensityPoints(chartVisits, function(x, y, mapID)
+                local u, v = At(mapID, x, y)
+                if u and v then return Project(u, v) end
+            end, { 0, 0, map.width, map.height }, radius / 2)
+            -- The lowest printed band is .7; even a lone observed point
+            -- should leave a mark. Road samples stay weaker than stops.
+            for _, point in ipairs(samples) do point.w = 2 * point.w end
+            -- Every chart owns its engine. Its radius and step distinguish
+            -- cached plans for this one fixed set of recorded visits.
+            density, densityRadius = { points = samples, key = "outing" }, radius
+        end
+        return density
+    end
+    local function BlockSource(grid)
+        local cells = {}
+        for i = 1, #points, 2 do
+            local col = math.max(0, math.min(grid - 1, math.floor((points[i] - l) / w * grid)))
+            local row = math.max(0, math.min(grid - 1, math.floor((points[i + 1] - t) / h * grid)))
+            local cell = row * grid + col
+            cells[cell] = (cells[cell] or 0) + 1
+        end
+        return Paint.NativeSource(cells, "blocks", w * aspect, h, grid)
     end
     local function PreparePrecincts()
         locations, precincts = { points = {}, total = #points / 2 }, {}
@@ -408,12 +428,10 @@ function RouteMap.OutingHeat(visits, first, last, geography, aspect)
             if #precincts == count then missingPrecincts = true end
         end
     end
-    function data:Plan(style, step)
+    function data:Plan(style, step, radius, window)
         if style ~= "blocks" then
-            -- Keep the steps the visible chart tried. Panning can repeat a
-            -- longer resolution sequence than the engine's shared cache fits.
-            if not fields[step] then fields[step] = engine:Runs(snapshot, map, map.radius, step) end
-            return map, fields[step]
+            radius = radius or self.radius
+            return map, engine:Runs(FieldFor(radius), map, radius, step, window)
         end
         if not precincts then PreparePrecincts() end
         if missingPrecincts then return map, nil end
@@ -422,14 +440,17 @@ function RouteMap.OutingHeat(visits, first, last, geography, aspect)
         end
         return map, plans[step]
     end
-    function data:NativePlan(style, step, gridStep)
+    function data:NativePlan(style, step, gridStep, radius, window)
         if style == "blocks" then
             if not precincts then PreparePrecincts() end
             -- Use one grid when a visited map has no precincts, so its
             -- places are represented along with the other visits.
             if missingPrecincts then
                 if not nativeBlocks then
-                    nativeBlocks, blockSnapshot = Paint.NativeSource(cells, style, w * aspect, h, grid)
+                    -- Keep fine blocks around sparse activity, with the
+                    -- standard grid as a bounded fallback for broad coverage.
+                    nativeBlocks, blockSnapshot = BlockSource(100)
+                    if not blockSnapshot then nativeBlocks, blockSnapshot = BlockSource(50) end
                     blockPlans = {}
                 end
                 if not blockPlans[gridStep] then
@@ -438,23 +459,26 @@ function RouteMap.OutingHeat(visits, first, last, geography, aspect)
                 return nativeBlocks, blockPlans[gridStep]
             end
         end
-        local source, commands = self:Plan(style, step)
+        local source, commands = self:Plan(style, step, radius, window)
         return source, { native = true, style = style, commands = commands }
     end
     return data
 end
 
-local function OutingHeatStep(map, box)
+local function OutingHeatScale(map, box)
     local window = box.window
-    local scale = math.max(box.w / ((window[3] - window[1]) * map.width),
+    return math.max(box.w / ((window[3] - window[1]) * map.width),
         box.h / ((window[4] - window[2]) * map.height))
-    return math.max(1, math.min(3, math.floor(2 / scale)))
+end
+
+local function OutingHeatStep(scale)
+    return math.max(1, math.min(3, math.floor(1.4 / scale)))
 end
 
 -- Keep the positive bands, including the fully coloured band of Finished
 -- Map, for a host that must merge several overlapping zone charts.
 function RouteMap.CompileOutingBands(data, style, kit, box, coarseness)
-    local step = OutingHeatStep(data.map, box) * coarseness
+    local step = OutingHeatStep(OutingHeatScale(data.map, box)) * coarseness
     while true do
         local map, plan = data:NativePlan(style, step, coarseness)
         local regions = Paint.Compile(map, { native = true, style = style, commands = plan.commands, bandsOnly = true },
@@ -471,14 +495,19 @@ function RouteMap.PrintOutingHeat(data, paint, window, box, style, art, kit)
     local l, t, r, b = unpack(data.bounds)
     local w, h = r - l, b - t
     box.window = { (window[1] - l) / w, (window[2] - t) / h, (window[3] - l) / w, (window[4] - t) / h }
-    local step, ceiling = OutingHeatStep(data.map, box), math.max(data.map.width, data.map.height)
+    local scale = OutingHeatScale(data.map, box)
+    local step, ceiling = OutingHeatStep(scale), math.max(data.map.width, data.map.height)
+    if style ~= "blocks" and scale > 1.4 then step = scale > 2.8 and .25 or .5 end
+    -- Keep heat legible at a glance and close to its source at detail zoom.
+    -- Whole field pixels keep panning stable and bound the plan cache.
+    local radius = math.max(3, math.min(data.radius, math.floor(14 / scale + .5)))
     local function Draw(compile)
         local resolution, grid = step, 1
         while true do
             local regions, reason = compile(resolution, grid)
             if regions then return paint:Draw(regions) end
             if reason ~= "geometry-budget" or resolution >= ceiling then return false end
-            resolution = math.min(ceiling, math.ceil(resolution * 1.35))
+            resolution = resolution < 1 and resolution * 2 or math.min(ceiling, math.ceil(resolution * 1.35))
             grid = grid + 1
         end
     end
@@ -489,7 +518,7 @@ function RouteMap.PrintOutingHeat(data, paint, window, box, style, art, kit)
         end
     end
     if prepared and Draw(function(resolution)
-        local map, commands = data:Plan(style, resolution)
+        local map, commands = data:Plan(style, resolution, radius, box.window)
         if commands then return Paint.OutingRegions(map, commands, style, box, art) end
     end) then
         for _, sample in ipairs(art) do sample.texture:Hide() end
@@ -499,7 +528,7 @@ function RouteMap.PrintOutingHeat(data, paint, window, box, style, art, kit)
 
     -- Style the client terrain in place when prepared art cannot cover the map.
     paint.available = Draw(function(resolution, grid)
-        local map, plan = data:NativePlan(style, resolution, grid)
+        local map, plan = data:NativePlan(style, resolution, grid, radius, box.window)
         return Paint.Compile(map, plan, kit, box)
     end)
     if not paint.available then paint:Clear() end

@@ -70,6 +70,54 @@ Eq(scoped[1].moments[2], after, "an onset just after the last route sample can s
 Eq(scoped[1].to, 121, "routine combat does not extend the endpoint interval")
 Eq(#RouteMap.Build(nil, { from = 105, to = 150 }, { combat }), 0, "a combat start alone does not establish a route")
 
+Section("a close map keeps nearby observations distinct and on their recorded positions")
+do
+    local Paint = ns.UI.Cartography.Paint
+    local function Stop(from, x)
+        return { kind = "stop", mapID = home, from = from, to = from + 180, seconds = 180, x = x, y = 0.505 }
+    end
+    local records = RouteMap.Build({ segments = { Stop(10, .502), Stop(200, .516) } }, { from = 1, to = 400 })
+    local field = RouteMap.OutingHeat(records, 1, #records, nil, 1)
+    local kit = { Split = function(x, y, r, b, draw) draw(x, y, r, b, 1) end }
+    local function Printed(style, left)
+        left = left or .46
+        local paint = { Draw = function(self, regions) self.regions = regions; return true end }
+        Check(RouteMap.PrintOutingHeat(field, paint, { left, .46, left + .10, .56 },
+            { x = 0, y = 0, w = 420, h = 420 }, style, nil, kit), style .. " renders on a zoomed client map")
+        return function(x, y)
+            local px, py = (x - left) * 4200, (y - .46) * 4200
+            for _, region in ipairs(paint.regions) do
+                if px >= region.x0 and px < region.x1 and py >= region.y0 and py < region.y1 then
+                    return region.ink[4]
+                end
+            end
+        end, paint.regions
+    end
+    local ivory, regions = Printed("ivory")
+    Check(ivory(.502, .505) and ivory(.516, .505), "both stops are visible at their recorded coordinates")
+    Eq(ivory(.509, .505), nil, "two distinct stops in one former grid cell have clear ground between them")
+    Eq(ivory(.502, .515), nil, "a stop leaves background terrain clear a short distance away")
+    local smallest = math.huge
+    for _, region in ipairs(regions) do
+        if region.y0 > 10 and region.y1 < 410 then smallest = math.min(smallest, region.y1 - region.y0) end
+    end
+    Check(smallest < 3, "the edge of the wash has fine detail on a close map")
+    local panned = Printed("ivory", .475)
+    Eq(panned(.5034, .505), ivory(.5034, .505), "panning keeps the same heat at the edge of a stop")
+    local blocks = Printed("blocks")
+    Check(blocks(.502, .505) and blocks(.516, .505), "both stops occupy their own visible Painted Blocks cells")
+    Eq(blocks(.501, .515), nil, "the finer block grid does not fill the old 50-by-50 cell")
+
+    records = RouteMap.Build({ segments = {
+        Road(home, 10, 30, { .465, .5, .495, .5 }),
+        Road(home, 40, 60, { .525, .5, .555, .5 }),
+    } }, { from = 1, to = 80 })
+    field = RouteMap.OutingHeat(records, 1, #records, nil, 1)
+    ivory = Printed("ivory")
+    Check(ivory(.48, .5) and ivory(.54, .5), "the wash follows each recorded stretch between its vertices")
+    Eq(ivory(.51, .5), nil, "the gap between independent stretches stays clear")
+end
+
 Section("a boat puts its own evidence on each zone's visit")
 local boat = { kind = "boat", from = 200, to = 260, levelFrom = 10, levelTo = 10,
     mapID1 = home, x1 = 0.4, y1 = 0.6, mapID2 = away, x2 = 0.7, y2 = 0.5,

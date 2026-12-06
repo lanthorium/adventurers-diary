@@ -80,6 +80,10 @@ Eq(WashAt(ivoryColors, Centre(48, 48)), nil, "Ivory leaves places outside the fi
 Check(WashAt(finishColors, Centre(48, 48)) > WashAt(finishColors, Centre(0, 0)),
     "the finished map subdues open paper and brings back colour with nearby sightings")
 Eq(WashAt(finishColors, Centre(25, 25)), nil, "the strongest band displays the full underlying colours")
+local ivoryPeak = WashAt(ivoryColors, Centre(25, 25))
+local finishedGround = WashAt(finishColors, Centre(48, 48))
+Check(ivoryPeak <= .40 and finishedGround <= .40,
+    "native field styles leave most of the contrast in the underlying map")
 local a, b, c = WashAt(blockColors, Centre(0, 0)), WashAt(blockColors, Centre(10, 10)), WashAt(blockColors, Centre(25, 25))
 Check(a and b and c and a < b and b < c, "Painted Blocks uses fixed 1, 8 and 32 count bands")
 Eq(WashAt(blockColors, Centre(10, 11)), nil, "a painted cell does not spread into its neighbour")

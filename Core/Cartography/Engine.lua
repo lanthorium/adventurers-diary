@@ -46,30 +46,34 @@ function E.FieldAt(snapshot, x, y, radius)
     end
     return total
 end
-local function FieldRuns(snapshot, width, height, radius, step)
+local function FieldRuns(snapshot, width, height, radius, step, ox, oy)
     local nx,ny=math.ceil(width/step),math.ceil(height/step)
     local values,xs,ys={},{},{}
-    for x=0,nx-1 do xs[x+1]=x*step+math.min(step,width-x*step)/2 end
-    for y=0,ny-1 do ys[y+1]=y*step+math.min(step,height-y*step)/2 end
-    for i=1,nx*ny do values[i]=0 end
+    for x=0,nx-1 do xs[x+1]=ox+x*step+math.min(step,width-x*step)/2 end
+    for y=0,ny-1 do ys[y+1]=oy+y*step+math.min(step,height-y*step)/2 end
     local rr=radius*radius
     -- Compact-support splatting: work depends on occupied cells, not every pixel × history.
     for _,p in ipairs(snapshot.points) do
-        local left=math.max(0,math.floor((p.x-radius)/step))
-        local right=math.min(nx-1,math.floor((p.x+radius)/step))
-        local top=math.max(0,math.floor((p.y-radius)/step))
-        local bottom=math.min(ny-1,math.floor((p.y+radius)/step))
+        local left=math.max(0,math.floor((p.x-radius-ox)/step))
+        local right=math.min(nx-1,math.floor((p.x+radius-ox)/step))
+        local top=math.max(0,math.floor((p.y-radius-oy)/step))
+        local bottom=math.min(ny-1,math.floor((p.y+radius-oy)/step))
         local dx={}; for x=left,right do dx[x]=(xs[x+1]-p.x)^2 end
         for y=top,bottom do
             local dy=(ys[y+1]-p.y)^2
             for x=left,right do
                 local q=(dx[x]+dy)/rr
-                if q<1 then local i=y*nx+x+1; values[i]=values[i]+p.w*(1-q)^2 end
+                if q<1 then
+                    local i = y * nx + x + 1
+                    values[i] = (values[i] or 0) + p.w * (1 - q) ^ 2
+                end
             end
         end
     end
-    for i = 1, #values do values[i] = C.Band(values[i], C.FIELD_THRESHOLDS) end
-    return MergeBands(width, height, step, values, true)
+    for i, value in pairs(values) do values[i] = C.Band(value, C.FIELD_THRESHOLDS) end
+    local runs = MergeBands(width, height, step, values, true)
+    for _, run in ipairs(runs) do run.x, run.y = run.x + ox, run.y + oy end
+    return runs
 end
 
 function E.PrecinctRuns(snapshot, precincts, width, height, step)
@@ -100,11 +104,21 @@ end
 
 function E.New()
     local self={cache={},order={},hits=0,builds=0}
-    function self:Runs(snapshot,pack,radius,step)
-        local key = table.concat({ snapshot.key, pack.id, pack.revision, radius, step }, "|")
+    function self:Runs(snapshot,pack,radius,step,window)
+        local left, top, right, bottom = 0, 0, pack.width, pack.height
+        if window then
+            -- Anchor crop edges to the chart grid so changing the viewport
+            -- cannot shift the sample points that are already visible.
+            left = math.max(0, math.floor(window[1] * pack.width / step) * step)
+            top = math.max(0, math.floor(window[2] * pack.height / step) * step)
+            right = math.min(right, math.ceil(window[3] * pack.width / step) * step)
+            bottom = math.min(bottom, math.ceil(window[4] * pack.height / step) * step)
+            if left >= right or top >= bottom then return {} end
+        end
+        local key = table.concat({ snapshot.key, pack.id, pack.revision, radius, step, left, top, right, bottom }, "|")
         local cached=self.cache[key]
         if cached then self.hits=self.hits+1; return cached end
-        local runs=FieldRuns(snapshot,pack.width,pack.height,radius,step)
+        local runs=FieldRuns(snapshot,right-left,bottom-top,radius,step,left,top)
         self.builds=self.builds+1; self.cache[key]=runs; self.order[#self.order+1]=key
         if #self.order>3 then self.cache[table.remove(self.order,1)]=nil end
         return runs

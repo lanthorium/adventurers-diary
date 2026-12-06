@@ -10,10 +10,13 @@ local Blot, Style = ns.UI.InkBlot, ns.Style
 
 -- The client map supplies the illustration. These washes preserve its roads,
 -- labels and exploration state. Band three of Finished Map is left in colour.
+-- The 6 Dec diary plates showed how a heavy wash could obscure terrain even
+-- at a sparse stop. Keep the undertone visible and deepen Ivory with warmer
+-- ink toward the recorded activity.
 local NATIVE_INK = {
-    ivory = { { .98, .92, .79, .28 }, { .98, .92, .79, .45 }, { .98, .92, .79, .62 } },
+    ivory = { { .99, .94, .80, .16 }, { .99, .89, .64, .27 }, { .98, .81, .48, .40 } },
     blocks = { { .65, .16, .18, .40 }, { .60, .11, .14, .57 }, { .53, .07, .11, .72 } },
-    finish = { [0] = { .76, .72, .62, .73 }, { .76, .72, .62, .53 }, { .76, .72, .62, .29 } },
+    finish = { [0] = { .83, .78, .67, .39 }, { .83, .78, .67, .26 }, { .83, .78, .67, .12 } },
 }
 
 function Paint.NativeInk(style, level)
