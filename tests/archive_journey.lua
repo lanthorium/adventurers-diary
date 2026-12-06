@@ -177,6 +177,48 @@ ns.Journey.Level(route, 9, lastDay + 2400, { mapID = 1429, subZone = "Goldshire"
 refresh()
 reading(lastDay, "Estimated level 9 or below", "An Oilskin Parcel")
 
+T.Section("archived outings remember a corroborated change of place")
+ns.db.meta.chronicleAfter = nil
+route.startLevel, route.startedAt = 12, lastDay + T.DAY
+archive.levelObservations = nil
+archive.journal = {
+    { id = 19005, t = lastDay + 210, title = "An Oilskin Parcel", zone = "North Bank" },
+    { id = 19006, t = lastDay + 220, title = "News for the Ferry", zone = "North Bank" },
+}
+archive.areaSeen = {
+    ["area:West Heath:Low Gate"] = lastDay,
+    ["area:West Heath:Border Water"] = lastDay + 60,
+    ["area:North Bank:Border Water"] = lastDay + 65,
+    ["area:North Bank:River Ferry"] = lastDay + 190,
+}
+required[19005], required[19006] = 8, 8
+refresh()
+local moved, movedDetails = reading(lastDay, "Estimated level 12 or below", "Low Gate")
+T.Check(contains(moved, "I went to River Ferry.") and not contains(moved, "I went to Border Water."),
+    "a corroborated new area supplies a later arrival while a repeated border name stays in Details")
+T.Check(contains(movedDetails, "River Ferry at") and contains(movedDetails, "An Oilskin Parcel at"),
+    "expanded Copy retains the exact place and confirming hand-in")
+
+archive.journal = {}
+archive.areaSeen["area:North Bank:Lower Reach"] = lastDay + 240
+refresh()
+local visited = reading(lastDay, "Estimated level 12 or below", "Low Gate")
+T.Check(contains(visited, "I went to River Ferry."), "a second named visit can corroborate an arrival on a quiet route")
+
+archive.areaSeen["area:West Heath:Upper Crossing"] = lastDay + 240
+refresh()
+local ambiguous, ambiguousDetails = reading(lastDay, "Estimated level 12 or below", "Low Gate")
+T.Check(not contains(ambiguous, "I went to River Ferry.") and contains(ambiguousDetails, "River Ferry at"),
+    "a single new area and conflicting observations at the same second cannot explain the route")
+
+archive.areaSeen["area:West Heath:Upper Crossing"] = nil
+archive.areaSeen["area:West Heath:Miller’s Yard"] = lastDay + 300
+archive.areaSeen["area:West Heath:Miller’s Orchard"] = lastDay + 360
+refresh()
+local returned = reading(lastDay, "Estimated level 12 or below", "Low Gate")
+T.Check(contains(returned, "I went to Miller’s Yard.") and not contains(returned, "I went to River Ferry."),
+    "after an observed return, the final corroborated arrival can be back in the opening zone")
+
 T.Section("dated archive reading receipts and quiet readings")
 ns.db.meta.chronicleAfter = nil
 local quietDay, taleDay = noon + T.DAY, noon + 3 * T.DAY

@@ -28,6 +28,56 @@ local function Source(fact, readingAt)
     return line
 end
 
+local function AddArchivedArrivals(scope, journey, add)
+    if scope.kind ~= "day" or scope.forEdition then return end
+    local cutoff = journey and journey.startedAt or math.huge
+    local zonesAt = {}
+    for _, fact in ipairs(scope.chronicle or {}) do
+        if fact.t < cutoff and fact.zone and (fact.kind == "place" or fact.state == "turnedIn") then
+            local zone = zonesAt[fact.t]
+            zonesAt[fact.t] = zone == nil and fact.zone or zone == fact.zone and zone
+        end
+    end
+
+    local day, origin, previousPlace, visit, departure, arrival, proof
+    local function AddArrival()
+        if not arrival then return end
+        local title = Text.Written(arrival.subZone)
+        add("chronicle", Text.Story({ id = "arrival:" .. arrival.id, at = arrival.t,
+            title = title, text = Fmt(L["I went to %s."], title), priority = 51,
+            records = { arrival }, evidence = { departure, proof }, arrival = arrival,
+            sources = { Source(arrival), Source(proof, arrival.t) }, sourceRecords = { arrival, proof } }))
+    end
+    for _, fact in ipairs(scope.chronicle or {}) do
+        local zone = zonesAt[fact.t]
+        if zone and zone == fact.zone then
+            local date = ns.DayStart(fact.t)
+            if date ~= day then
+                AddArrival()
+                day, origin, previousPlace, visit = date, nil, nil, nil
+                departure, arrival, proof = nil, nil, nil
+            end
+            if visit and visit.zone ~= zone then visit = nil end
+            if origin and visit and visit.zone ~= origin.zone and fact.t > visit.t
+                and (fact.state == "turnedIn" or (fact.subZone and fact.subZone ~= visit.subZone)) then
+                departure, arrival, proof = origin, visit, fact
+                origin = visit
+            end
+            if fact.kind == "place" and fact.subZone then
+                origin = origin or fact
+                -- A border area can appear under two zones. Wait for a new
+                -- named place before treating the zone change as an arrival.
+                if not visit and not (previousPlace and previousPlace.zone ~= zone
+                    and previousPlace.subZone == fact.subZone) then visit = fact end
+                previousPlace = fact
+            end
+        elseif zone == false then
+            visit = nil
+        end
+    end
+    AddArrival()
+end
+
 local function Repeat(fact, scope, journey)
     if fact.kind ~= "quest" then return false end
     local match, ambiguous
@@ -820,6 +870,7 @@ function Chapters.AddCandidates(scope, journey, add, phases)
     local links = ChronicleChains(scope, journey, add, retold)
     local anchors = links and ChronicleAnchors(scope, scope.chronicleHistory, links)
     AddChronicle(scope, journey, add, retold, anchors)
+    AddArchivedArrivals(scope, journey, add)
     if scope.kind == "day" then
         Meeting(scope, journey, add)
         InvitedMeeting(scope, journey, add)
