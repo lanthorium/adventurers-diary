@@ -15,6 +15,12 @@ local addonName, ns = ...
 local Roster = {}
 ns.Roster = Roster
 
+-- Only complete party scans in this login can connect two roster observations.
+local partySince, partySeen
+function Roster.ResetPartyEvidence()
+    partySince, partySeen = nil, nil
+end
+
 local function Stored()
     return ns.db.meta.roster
 end
@@ -68,7 +74,16 @@ end
 -- a member who left. `observed` marks a live change relative to a readable
 -- baseline, before any join in this scan can start an adventure.
 function Roster.Update(current, complete, raid, observed)
-    local roster = Stored()
+    local roster, now = Stored(), ns.Now()
+    local size
+    if complete and raid == false then
+        if not partySeen or now - partySeen > 45 then partySince = now end
+        partySeen = now
+        size = 0
+        for _ in pairs(current) do size = size + 1 end
+    else
+        Roster.ResetPartyEvidence()
+    end
 
     local joined = {}
     for guid in pairs(current) do
@@ -101,7 +116,7 @@ function Roster.Update(current, complete, raid, observed)
     for guid in pairs(current) do set[guid] = true end
     ns.Sessions.Roster(set, function(guid) return current[guid].near == true end)
     -- The open dungeon run's members, with when they joined and left (INS-12).
-    ns.Instances.Roster(set, complete)
+    ns.Instances.Roster(set, complete, now, partySince, size)
 
     for i = 1, #joined do
         local guid = joined[i]
@@ -109,7 +124,7 @@ function Roster.Update(current, complete, raid, observed)
         local guild = current[guid].guild
         local row = ns.Interactions.Add(guid, "group_join", {
             theirLevel = record and record.level,
-            context = (raid or guild or observed) and { raid = raid, guild = guild, observed = observed or nil } or nil,
+            context = (raid or guild or observed) and { raid = raid or nil, guild = guild, observed = observed or nil } or nil,
         })
         if reservations[guid] then reservations[guid].sessionID = row and row.session end
     end
@@ -118,7 +133,8 @@ function Roster.Update(current, complete, raid, observed)
         for guid in pairs(roster.members) do
             if not current[guid] then
                 roster.members[guid] = nil
-                ns.Interactions.Add(guid, "group_leave", { context = observed and { observed = true } or nil })
+                local context = observed and { observed = true, partySince = partySince, partyRemaining = size } or nil
+                ns.Interactions.Add(guid, "group_leave", { context = context })
                 ns.Sessions.Departed(guid)
                 ns.Fire("SD_GROUP_LEFT", guid)
             end

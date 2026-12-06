@@ -475,6 +475,21 @@ local function WriteDungeonSentence(visit, facts, sentence)
     return DungeonWords.death(killer, sentence.shortly)
 end
 
+function Text.DungeonEntryParty(visit, facts)
+    local names = {}
+    for i, name in ipairs(facts.names or {}) do names[i] = Text.Written(name) end
+    if #names == 0 then return end
+    local words = Fmt(L["I was in a group with %s."], ns.UI.Format.List(names))
+    if not facts.members then return words end
+    local sources = {}
+    for _, member in ipairs(facts.members) do
+        sources[#sources + 1] = { record = visit, collection = "members",
+            match = { guid = member.guid, joined = member.joined }, fields = { "first", "surname" } }
+    end
+    return words, { Text.Narrative.Claim("instance.entry-party", "recorded-visit-roster", visit.startedAt,
+        words, sources, { visit = visit.id }) }
+end
+
 function Text.WriteDungeonScene(visit, title, facts, paragraphs)
     local written = {}
     for i, paragraph in ipairs(paragraphs) do
@@ -488,20 +503,8 @@ function Text.WriteDungeonScene(visit, title, facts, paragraphs)
                         words, { { record = visit, fields = { "startedAt", "name", "instanceID", "instanceType" } } },
                         { visit = visit.id }) }
                 end }
-                local names = {}
-                for j, name in ipairs(facts.names or {}) do names[j] = Text.Written(name) end
-                if #names > 0 then
-                    sentences[#sentences + 1] = { write = function()
-                        local words = Fmt(L["I was in a group with %s."], ns.UI.Format.List(names))
-                        if not facts.members then return words end
-                        local sources = {}
-                        for _, member in ipairs(facts.members) do
-                            sources[#sources + 1] = { record = visit, collection = "members",
-                                match = { guid = member.guid, joined = member.joined }, fields = { "first", "surname" } }
-                        end
-                        return words, { Text.Narrative.Claim("instance.entry-party", "recorded-visit-roster", visit.startedAt,
-                            words, sources, { visit = visit.id }) }
-                    end }
+                if not facts.entryPartyAlreadyTold then
+                    sentences[#sentences + 1] = { write = function() return Text.DungeonEntryParty(visit, facts) end }
                 end
             else
                 sentences[#sentences + 1] = { write = function() return WriteDungeonSentence(visit, facts, sentence) end }

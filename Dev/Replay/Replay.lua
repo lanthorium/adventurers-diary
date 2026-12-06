@@ -223,7 +223,7 @@ local function calendar(trace, mock)
     end
 end
 
-function Replay.Run(trace, addonRoot, toolRoot, client)
+function Replay.Run(trace, addonRoot, toolRoot, client, beforeReading)
     local mock = client or dofile(toolRoot .. "/tests/wowmock.lua")
     mock.Reset()
     local fixture = dofile(toolRoot .. "/tests/fixtures.lua")
@@ -632,6 +632,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
     end
     clock(trace.duration, true, loading)
 
+    if beforeReading then beforeReading(ns) end
     local outings = reading(ns, scenario)
     assert(ns.JourneyCapture.status.errors == 0, ns.JourneyCapture.status.lastError)
     assert(#logs == 0, logs[1])
