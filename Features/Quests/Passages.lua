@@ -4,6 +4,7 @@ local _, ns = ...
 local Passages = {}
 ns.QuestPassages = Passages
 
+local L = ns.L
 local CURRENT_STATE = { quest_accepted = "accepted", objectives_met = "objectivesMet" }
 local CURRENT_FIELD = { hand_in_npc = "handInNpcID", hand_in_map = "mapID", hand_in_instance = "handInInstanceID" }
 
@@ -17,11 +18,12 @@ local function Compatible(quest, record)
     return quest and (record.gameBuild == quest.build or record.gameBuild == nil and quest.unversioned)
 end
 
-local function Earlier(owner, anchor, quest, state, catalog, cache)
+local function Earlier(owner, anchor, quest, state, catalog, cache, recipient)
     cache.history = cache.history or ns.Journey.Range(ns.Journey.For(owner), "questEpisodes", 0, anchor.t)
     local sameCycle = state ~= "turnedIn"
     for _, prior in ipairs(cache.history) do
-        if prior.questID == quest and prior.state == state and Observed(owner, prior) then
+        if prior.questID == quest and prior.state == state and Observed(owner, prior)
+            and (not recipient or prior.handInNpcID == recipient) then
             if sameCycle and prior.cycle == anchor.cycle or not sameCycle
                 and (quest ~= anchor.questID or prior.cycle ~= anchor.cycle)
                 and Compatible(catalog[quest], prior) then
@@ -192,10 +194,48 @@ function Passages.Select(owner, anchor, from, afterItem)
     end
 end
 
+-- Optional adapters for reviewed completions. A quest/build/variant and its
+-- existing eligibility conditions select verified world facts, not a deed by
+-- themselves. Delivery can refer back to a visible same-attempt item beat only
+-- when the final item change matches the canonical objective index. A featured
+-- reward needs an exact receipt on the anchor, and a personal callback needs
+-- its own retained, earlier hand-in with the verified recipient.
+-- The human-reviewed manuscripts remain in the catalog for archival use.
+local completions = {
+    [6] = {
+        variant = "reviewed-hand-in",
+        delivery = { objective = 1, item = L["Garrick Padfoot’s head"] },
+        canon = L["The bandit had made trouble for the abbey’s farmers and merchants."],
+    },
+    [1706] = {
+        variant = "reviewed-hand-in",
+        rewardItem = 6971, -- Fire Hardened Coif, Forever item ID
+        prior = { quest = 1705, recipient = 1416,
+            words = L["I’d brought him burning blood and burning rock for Furen’s new forging method."] },
+    },
+}
+
+-- Call with the passage and sources returned by Select for this anchor. The
+-- caller renders the returned context alongside independently bound deeds.
+function Passages.Completion(owner, anchor, passage, sources)
+    local data = passage and completions[anchor.questID]
+    if not (data and data.variant == passage.variant) then return end
+    local context, evidence = data.canon, sources
+    if data.prior and ns.Quests.ObservedQuestStep(owner, anchor) then
+        local prior = data.prior
+        local step = Earlier(owner, anchor, prior.quest, "turnedIn", ns.QuestPassageData.quests, {}, prior.recipient)
+        if step then
+            context, evidence = prior.words, {}
+            for i, source in ipairs(sources) do evidence[i] = source end
+            AddSource(evidence, step, "handInNpcID")
+        end
+    end
+    return data, context, evidence
+end
+
 -- Reviewed Forever quest content for dated hand-ins with no native attempt,
 -- recipient or build fields. Quest identity supplies the canonical errand;
 -- the reader still requires dated observations of the stated steps.
-local L = ns.L
 local archived = {
     [92742] = {
         text = L["I brought Alba Fairmoon water samples from the wells at the Jansen Stead and the Molsen Farm."],
@@ -212,4 +252,42 @@ local archived = {
 
 function Passages.Archived(questID)
     return archived[questID]
+end
+
+-- Required objective transitions, checked against the observed objective label.
+-- https://db.icy-veins.com/wow-forever/quests/92753
+-- https://db.icy-veins.com/wow-forever/quests/92819
+-- The first task places the explosives. The second uses the detonator.
+Passages.ObjectiveDeeds = {
+    [92753] = { build = 71139, objective = "Explosives placed", kind = "placedBeside",
+        object = L["the explosives"], landmark = L["the forge in the Deadmines"] },
+    [92819] = { build = 71139, objective = "Detonator used", kind = "triggered",
+        instrument = L["the detonator"], predecessor = 92753 },
+}
+
+function Passages.ObjectiveDeed(owner, journey, milestone)
+    local deed = Passages.ObjectiveDeeds[milestone.questID]
+    if not deed or milestone.gameBuild ~= deed.build or milestone.state ~= "objectivesMet"
+        or not Observed(owner, milestone) then return end
+    local observation = ns.Quests.ObjectiveObservation(journey, milestone)
+    if not observation or not Observed(owner, observation) then return end
+    local changes = observation.changes
+    local goal = changes and #changes == 1 and changes[1]
+    if goal and goal.key == deed.objective and goal.need == 1 and goal.from == 0 and goal.to == 1
+        and goal.wasDone == false and goal.done == true then
+        return deed, observation
+    end
+end
+
+-- The objective log establishes the deed's result, without attributing the
+-- interaction to a particular member of the party.
+function Passages.ObjectiveDeedWords(deed, prior)
+    if deed.kind == "placedBeside" then
+        return ns.Fmt(L["With %1$s in place beside %2$s, I handed in the task."], deed.object, deed.landmark)
+    elseif deed.kind == "triggered" then
+        if prior and prior.kind == "placedBeside" then
+            return ns.Fmt(L["I handed in the task after %1$s by %2$s had been set off."], prior.object, prior.landmark)
+        end
+        return ns.Fmt(L["I handed in the task after %s had been used."], deed.instrument)
+    end
 end

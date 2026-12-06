@@ -215,6 +215,67 @@ local function ArchivedReading(scope, fact, handIns)
     if prior and prior.state == "turnedIn" and prior.t < fact.t then return passage.text, prior end
 end
 
+-- The archive can date a hand-in missed by native capture. Pair it with an
+-- unambiguous disappearance at the same second before using that attempt's
+-- earlier objective evidence. Keep both records in their original domains.
+local function ArchiveObjectiveEvidence(owner, journey, fact, handIns)
+    local passages = ns.QuestPassages
+    local completions = handIns[fact.questID]
+    if not journey or not passages.ObjectiveDeeds[fact.questID] or not completions or #completions ~= 1 then return end
+    local removal
+    for _, record in ipairs(ns.Journey.Range(journey, "questEpisodes", fact.t, fact.t + 1)) do
+        if record.questID == fact.questID then
+            if removal or record.state ~= "unknown" or not ns.Quests.ObservedQuestStep(owner, record) then return end
+            removal = record
+        end
+    end
+    if not removal or not removal.acceptedAt then return end
+    local milestone
+    for _, record in ipairs(ns.Journey.Range(journey, "questEpisodes", removal.acceptedAt, removal.t)) do
+        if record.questID == fact.questID and record.cycle == removal.cycle and record.state == "objectivesMet" then
+            if milestone then return end
+            milestone = record
+        end
+    end
+    if not milestone then return end
+    local deed, observation = passages.ObjectiveDeed(owner, journey, milestone)
+    if not deed then return end
+    for _, later in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", milestone.t + 1, removal.t + 1)) do
+        if later.questID == fact.questID and later.cycle == removal.cycle and later.outcome == "reopened" then return end
+    end
+    return deed, { removal = removal, milestone = milestone, observation = observation }
+end
+
+local function ArchiveOutcome(scope, journey, history, fact, handIns)
+    if scope.forEdition or scope.me ~= ns.ownGUID or fact.state ~= "turnedIn" then return end
+    local deed, current = ArchiveObjectiveEvidence(scope.me, journey, fact, handIns)
+    if not deed then return end
+    local evidence = { current.milestone, current.observation }
+    local prior, priorDeed
+    local previous = handIns[deed.predecessor]
+    if previous and #previous == 1 and previous[1].t < current.removal.acceptedAt then
+        local earlier = previous[1]
+        local earlierArc, currentArc = QuestContext(history, earlier.questID), QuestContext(history, fact.questID)
+        -- When both steps are indexed, respect the indexed chapter order.
+        -- A verified predecessor can also extend an older chapter index.
+        if not (earlierArc and earlierArc.chapterID and currentArc and currentArc.chapterID)
+            or (earlierArc.chapterID == currentArc.chapterID and earlierArc.step + 1 == currentArc.step) then
+            local priorEvidence
+            priorDeed, priorEvidence = ArchiveObjectiveEvidence(scope.me, journey, earlier, handIns)
+            if priorDeed and priorDeed.kind == "placedBeside" and priorEvidence.milestone.t < current.milestone.t then
+                prior = earlier
+                evidence[#evidence + 1] = earlier
+                evidence[#evidence + 1] = priorEvidence.removal
+                evidence[#evidence + 1] = priorEvidence.milestone
+                evidence[#evidence + 1] = priorEvidence.observation
+            else
+                priorDeed = nil
+            end
+        end
+    end
+    return { words = ns.QuestPassages.ObjectiveDeedWords(deed, priorDeed), prior = prior,
+        evidence = evidence, removal = current.removal, observation = current.observation }
+end
 local function ChronicleChains(scope, journey, add, retold)
     local history = scope.chronicleHistory
     if not history then return end
@@ -223,7 +284,10 @@ local function ChronicleChains(scope, journey, add, retold)
         if fact.kind == "quest" and not Repeat(fact, scope, journey) then
             local arc, link = QuestContext(history, fact.questID), links[fact]
             local before, after = EarlierHandInFact(history, fact, scope.from), link and link.after
-            local words, prior = ArchivedReading(scope, fact, handIns)
+            local outcome = ArchiveOutcome(scope, journey, history, fact, handIns)
+            local words, prior
+            if outcome then words, prior = outcome.words, outcome.prior
+            else words, prior = ArchivedReading(scope, fact, handIns) end
             local earlierChapter = before and before.title and fact.title
             local laterChapter = after and after.t >= scope.to
             if words then
@@ -231,14 +295,25 @@ local function ChronicleChains(scope, journey, add, retold)
                 local chain = earlierChapter or laterChapter
                 if not chain then retold[fact] = true end
                 local previousAt = prior and prior.t < scope.from and prior.t or nil
+                local sources = prior and { Source(prior, fact.t), Source(fact) } or { Source(fact) }
+                local sourceRecords = prior and { prior, fact } or { fact }
+                local records = { fact }
+                if outcome then
+                    -- The dated hand-in resolves the matched disappearance.
+                    -- Keep the underlying objective change available in Details.
+                    records[#records + 1] = outcome.removal
+                    local observation = outcome.observation
+                    sources[#sources + 1] = Fmt(L["%1$s at %2$s"], Text.Written(observation.changes[1].key),
+                        ns.UI.Format.Clock(observation.t))
+                    sourceRecords[#sourceRecords + 1] = observation
+                end
                 add("chronicle-chain", Text.Story({ id = chain and ("chain:" .. fact.id) or fact.id,
                     at = fact.t, priority = 56, automatic = true,
                     questDevelopment = "turnedIn",
                     text = words, title = Text.Written(earlierChapter and arc.chapterTitle or fact.title),
-                    records = { fact },
-                    evidence = prior and { Repeat(prior, scope, journey) or prior } or nil,
-                    sources = prior and { Source(prior, fact.t), Source(fact) } or { Source(fact) },
-                    sourceRecords = prior and { prior, fact } or { fact },
+                    records = records,
+                    evidence = outcome and outcome.evidence or prior and { Repeat(prior, scope, journey) or prior } or nil,
+                    sources = sources, sourceRecords = sourceRecords,
                     relatedAt = previousAt or (laterChapter and after.t or nil),
                     relatedLabel = previousAt and L["Read the earlier chapter"]
                         or laterChapter and L["Read the later hand-in"] or nil }))
@@ -281,7 +356,7 @@ end
 
 local function RetryDeath(visit, turn, scope)
     local failed = turn.failures[1]
-    if visit.instanceType ~= "party" or visit.me ~= (scope.me or ns.ownGUID)
+    if (visit.instanceType ~= "party" and visit.instanceType ~= "raid") or visit.me ~= (scope.me or ns.ownGUID)
         or not ConfirmedVictory(turn, scope) or #turn.failures ~= 1
         or type(failed.start) ~= "number" or failed.start < scope.from then return end
     local linked
@@ -345,8 +420,14 @@ local function AfterComeback(visit, turn, scope, next, inDetails)
         end
         return
     end
-    local words = receipt and Fmt(L["I got %1$s before going on to face %2$s, who fell too."], receipt.itemLink, next.title)
-        or Fmt(L["I went on to face %s, who fell too."], next.title)
+    local words
+    if visit.instanceType == "raid" then
+        words = receipt and Fmt(L["I received %1$s before %2$s fell."], receipt.itemLink, next.title)
+            or Fmt(L["Then %s fell."], next.title)
+    else
+        words = receipt and Fmt(L["I got %1$s before going on to face %2$s, who fell too."], receipt.itemLink, next.title)
+            or Fmt(L["I went on to face %s, who fell too."], next.title)
+    end
     local form, unit = "recorded-victory-after-retry", {}
     local victory = Text.EncounterClaim(visit, following, "success", words, form, unit)
     local comeback = Text.EncounterClaim(visit, turn.pull, "success", words, form, unit)
@@ -403,8 +484,9 @@ local function RetryContinuation(visit, turn, scope, journey, episode, first, fu
         and visit.pulls[recovery.wipeIndex] == failed
         and recovery.wipeStart == failed.start and recovery.wipeEnd == failed.stop and failed.stop < turn.pull.start
     if routeDeath then episode.evidence[#episode.evidence + 1] = routeDeath end
-    local condense = closing and turn.at < closing.at
-    if turn.wipe and (first or not full or condense) then
+    local raid = visit.instanceType == "raid"
+    local condense = not raid and closing and turn.at < closing.at
+    if turn.wipe and (raid or first or not full or condense) then
         episode.sceneEnding = function(next)
             if not next.dungeonFinale then
                 return AfterComeback(visit, turn, scope, next, condense and next.runTurn ~= closing)
@@ -415,7 +497,7 @@ local function RetryContinuation(visit, turn, scope, journey, episode, first, fu
         episode.backgroundAfter = function(next)
             return next.runTurn ~= closing and ContinuingVictory(visit, turn, scope, next)
         end
-    elseif turn.wipe and not (first or full) then
+    elseif turn.wipe and not (raid or first or full) then
         episode.backgroundAfter = function(next) return RoutineVictoryAfterRetry(visit, turn, scope, next) end
     end
     return function(previous)
@@ -433,12 +515,16 @@ local function RetryContinuation(visit, turn, scope, journey, episode, first, fu
                 and death.aliveAt >= failed.stop and death.aliveAt < turn.pull.start and death.aliveAt or nil
             local words, place, partySources
             if turn.wipe then
-                place = type(visit.name) == "string" and visit.name ~= ""
-                    and ns.DungeonIn(visit.instanceID, Text.Written(visit.name), "in")
+                local name = type(visit.name) == "string" and visit.name ~= "" and Text.Written(visit.name)
+                place = name and (raid and name or ns.DungeonIn(visit.instanceID, name, "in"))
                 local party
-                if sameGroupRecovered then party, partySources = RecoveryParty(visit, turn.pull, recovery) end
+                if not raid and sameGroupRecovered then party, partySources = RecoveryParty(visit, turn.pull, recovery) end
                 local opening
-                if party then
+                if raid then
+                    opening = place and Fmt(L["I died in %1$s during the fight with %2$s."], place, turn.title)
+                        or Fmt(L["I died in the fight with %s."], turn.title)
+                    opening = opening .. " " .. L["By the end, the whole raid was down."]
+                elseif party then
                     opening = place and Fmt(L["I died %1$s during the fight with %2$s.##dungeon"], place, turn.title)
                         or Fmt(L["I died in the fight with %s."], turn.title)
                     opening = opening .. " " .. party

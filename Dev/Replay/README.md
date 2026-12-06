@@ -94,6 +94,9 @@ that zone has a verified creature and drops.
 
 Gathering supports a curated set of basic mining routes and Durotar
 herbalism. Crafting uses learned Blacksmithing and stock already in bags.
+Use `--crafting-pair` with crafting to make sharpening stones and weightstones
+at the same stop. With `--prior-outings 1` and no questing, the earlier outing
+makes weightstones so the second outing includes a repeat batch.
 World PvP uses a flagged visitor from the opposing faction. Warsong Gulch
 captures entry, some fighting and a match result with an unreadable
 scoreboard. Its flags, detailed scoreboard, matchmaking and queue
@@ -107,9 +110,13 @@ with enUS or enGB settings.
 SDR6 adds a small typed observation boundary to the recorder trace layout.
 The original quest log, roster, position, crafting and receipt rows drive their
 existing production handlers. SDR6 adds a reward panel, encounter events,
-gathering casts and loot windows, outdoor kills and match events. It uses
-the current offline mock, normal production capture handlers and the dated
-diary's Copy this outing action. The standalone recorder continues to write
+gathering casts and loot windows, outdoor kills and match events. A fictional
+quest reward fixture can also use `X|timeMs|quest-loot|questID|itemID|itemName|quantity|arrived|kind`.
+The frame supplies a native quest loot notification and, when `arrived` is
+`1`, a matching copy in the replay bag. Use `gear` or `stack` for the
+inventory path and `0` to test a notification with no confirmed arrival.
+The runner uses the current offline mock, normal production capture handlers
+and the dated diary's Copy this outing action. The standalone recorder continues to write
 its own format.
 
 Use the input counts and notes in evidence.json to see what the simulation

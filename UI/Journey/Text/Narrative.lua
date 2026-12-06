@@ -104,9 +104,9 @@ function Narrative.Earlier(a, b)
     return a.order < b.order
 end
 
-function Narrative.CanJoin(previous, next)
+function Narrative.CanJoin(previous, next, group)
     return previous.compose and previous.compose == next.compose
-        and previous.join and previous.join(previous, next)
+        and previous.join and previous.join(previous, next, group)
 end
 
 function Narrative.Location(beat)
@@ -186,11 +186,12 @@ function Narrative.IsRoutineActivity(beat, owner)
     return beat.routineActivity and not Protected(beat, owner)
 end
 
-function Narrative.RecordedStop(journey, first, from, last, to)
+function Narrative.RecordedStop(journey, first, from, last, to, allowUnnamed)
     if not (journey and first.mapID and first.subZone and first.subZone ~= ""
         and first.mapID == last.mapID and first.subZone == last.subZone) then return end
     local seg = ns.Journey.At(journey, from)
-    if seg and seg.kind == "stop" and seg.mapID == first.mapID and seg.subZone == first.subZone and to <= seg.to then
+    if seg and seg.kind == "stop" and seg.mapID == first.mapID and to <= seg.to
+        and (seg.subZone == first.subZone or allowUnnamed and (not seg.subZone or seg.subZone == "")) then
         return seg
     end
 end
@@ -818,7 +819,7 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
         local opening, beat = nil, beats[i]
         local primary, scenePlan
         i = i + 1
-        if beat.arrival and beats[i] and not (beats[i].key or beats[i].separateFromArrival
+        if beat.arrival and beats[i] and not (beats[i].key or beats[i].separateFromArrival or beats[i].supportingOnly
             or HasNote(beat, owner) or HasNote(beats[i], owner)) and SameArrival(beats[i], beat.arrival) then
             opening, beat = beat, beats[i]
             i = i + 1
@@ -832,7 +833,7 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
         else
             group = { beat }
             while #group < MAX_GROUP and beats[i] and not (HasNote(group[#group], owner) or HasNote(beats[i], owner))
-                and Narrative.CanJoin(group[#group], beats[i]) do
+                and Narrative.CanJoin(group[#group], beats[i], group) do
                 group[#group + 1] = beats[i]
                 i = i + 1
             end
@@ -945,7 +946,13 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 beat = opening
             end
         end
-        if line and line ~= "" then
+        local lead
+        for _, member in ipairs(group) do
+            if not member.supportingOnly or Protected(member, owner) then lead = true; break end
+        end
+        -- An intervening scene can separate a provisional companion from
+        -- its lead. Its own sources still render in Details.
+        if lead and line and line ~= "" then
             local members, seen = {}, {}
             for _, part in ipairs(group) do
                 for _, member in ipairs(part.members or { part }) do

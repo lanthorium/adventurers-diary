@@ -13,6 +13,9 @@ Travel.RANGE = {
     trace = 24,              -- evenly sampled points kept on a completed approach
     note = 65,               -- yards from a mouse/pad choice to a recorded road
     expiry = 8 * 60,          -- a passage cannot hold working evidence indefinitely
+    landmarkExpiry = 12 * 60, -- bounded coverage for longer walks within a zone
+    context = 2 * 60,         -- a road long enough to orient an outing
+    approachContext = 60,     -- minimum duration for a named leg in a quiet outing
     returnTime = 12 * 60,     -- a return to the death's observed place
 }
 
@@ -115,7 +118,7 @@ function Travel.IsCombatContext(rec)
 end
 
 function Travel.Weight(j, rec)
-    if rec.died or Travel.IsCombatContext(rec) then return 0 end
+    if rec.mode == "unknown" or rec.died or Travel.IsCombatContext(rec) then return 0 end
     if rec.retreated or (rec.arrival and rec.leftCombat) then return 4 end
     if rec.foes then return 3 end
     if j and Travel.Previous(j, rec) then return 2 end
@@ -161,6 +164,13 @@ function Travel.NoteAnchor(j, where)
     return known
 end
 
+-- Only capture can bind the two legs. Similar names and overlapping times
+-- in older journeys cannot establish that the sampling continued.
+local function ReturnsAlongRoad(out, back)
+    return out and back.continues and back.continues == out.diaryRecordID
+        and out.t <= back.from and SamePlace(out.arrival, back.origin) and SamePlace(out.origin, back.arrival)
+end
+
 Recap.RegisterMoment("travel", { order = 77, list = "travels", entry = "travels", field = "travel", rank = 5.75, light = true,
     contextOnly = Travel.IsCombatContext,
     fallbackDetail = function(j, rec) return Travel.StoryPriority(j, rec) ~= nil end,
@@ -169,7 +179,7 @@ Recap.RegisterMoment("travel", { order = 77, list = "travels", entry = "travels"
         return { kind = kind, t = rec.t, travel = rec }, rec.mapID, rec.x, rec.y
     end,
     gather = function(j, a, b, e, ctx)
-        local best, weight, priority, earlier, closeCall
+        local best, weight, priority, earlier, closeCall, priorLandmark
         e.roadArrivals = {}
         for _, saved in ipairs(Travel.List(j)) do
             local rec = saved.t >= a and saved.t < b and ns.Custom.Read(saved)
@@ -183,14 +193,29 @@ Recap.RegisterMoment("travel", { order = 77, list = "travels", entry = "travels"
                         if ns.CloseCalls.SameRecord(call, e.gatheringCloseCall) then call = nil end
                     end
                     local story, prior = Travel.StoryPriority(j, rec, call)
-                    if not story and not rec.customOf and rec.origin and rec.arrival then
-                        e.roadArrivals[#e.roadArrivals + 1] = rec
+                    if not (rec.custom or rec.inserted or rec.customOf) and rec.origin and rec.arrival then
+                        if not story and (not rec.landmark or rec.trace) then e.roadArrivals[#e.roadArrivals + 1] = rec end
+                        if rec.landmark and rec.continuous and rec.from >= a then
+                            if not e.landmarkReturn and ReturnsAlongRoad(priorLandmark, rec)
+                                and rec.t - priorLandmark.from >= Travel.RANGE.context then
+                                e.landmarkRoad, e.landmarkReturn = priorLandmark, rec
+                            elseif not e.landmarkRoad and rec.t - rec.from >= Travel.RANGE.approachContext then
+                                e.landmarkRoad = rec
+                            end
+                            priorLandmark = rec
+                        end
                     end
                     local candidate = story or Travel.Weight(nil, rec)
                     if candidate > 0 and (not best or candidate > weight) then
                         best, weight, priority, earlier, closeCall = rec, candidate, story, prior, call
                     end
                 end
+            end
+        end
+        if e.landmarkReturn and not priority and (not best or best == e.landmarkRoad or best == e.landmarkReturn) then
+            for i = #e.roadArrivals, 1, -1 do
+                local road = e.roadArrivals[i]
+                if road == e.landmarkRoad or road == e.landmarkReturn then table.remove(e.roadArrivals, i) end
             end
         end
         if best then

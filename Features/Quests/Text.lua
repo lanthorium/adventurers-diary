@@ -204,15 +204,19 @@ function Text.FinalQuestItem(entry, journey, record)
     local stop = location and location.record
     local scene = stop and stop.kind == "stop"
         and { record = record, stop = stop, withoutPlace = Reading }
-    return words, claims, scene, { item = item, place = place, last = last }
+    return words, claims, scene, { item = item, place = place, last = last, index = change.index }
 end
 
-local function HuntTarget(template, change)
-    if not (type(change) == "table" and type(change.index) == "number" and change.kind == "monster"
+local function CountedGain(change)
+    return type(change) == "table" and type(change.index) == "number"
         and change.wasDone == false and type(change.done) == "boolean"
         and type(change.key) == "string" and type(change.from) == "number" and type(change.need) == "number"
         and type(change.to) == "number" and change.from >= 0 and change.from < change.to and change.to <= change.need
-        and change.done == (change.to == change.need)) then return end
+        and change.done == (change.to == change.need)
+end
+
+local function HuntTarget(template, change)
+    if not (CountedGain(change) and change.kind == "monster") then return end
     -- Read the creature out of the same client wording used to make the
     -- saved key. The log credits the objective, even when the actor is unknown.
     local ok, label = pcall(Fmt, template, "%s", change.to, change.need)
@@ -223,7 +227,7 @@ local function HuntTarget(template, change)
     if name and name ~= "" then return Text.ItemWord(change.need, name) end
 end
 
-local function HuntSource(observation, change)
+local function ObjectiveChangeSource(observation, change)
     return { record = observation, collection = "changes", match = { index = change.index },
         fields = { "$record.questID", "$record.cycle", "$record.from", "$record.t", "$record.mapID", "$record.subZone",
             "kind", "key", "from", "to", "need", "done", "wasDone" } }
@@ -268,7 +272,7 @@ local function FinalQuestHunt(entry, journey, record)
         if latest[occurrence.change.index] == occurrence then
             local name = occurrence.name
             if not seen[name] then names[#names + 1], seen[name] = name, true end
-            claim.sources[#claim.sources + 1] = HuntSource(occurrence.record, occurrence.change)
+            claim.sources[#claim.sources + 1] = ObjectiveChangeSource(occurrence.record, occurrence.change)
         end
     end
     if #names == 0 or title == "" then return end
@@ -781,7 +785,52 @@ local function Compose(group, owner, opening)
     return table.concat(lines, " "), claims, details
 end
 
-local function ApplyPassage(record, candidate, passage, sources, combat)
+local function DeliveryLine(item, recipient, place)
+    if item then
+        return place and Fmt(L["I brought %1$s to %2$s %3$s.##zone"], item, recipient, place)
+            or Fmt(L["I brought %1$s to %2$s."], item, recipient)
+    end
+    return place and Fmt(L["I brought it to %1$s %2$s.##zone"], recipient, place)
+        or Fmt(L["I brought it to %s."], recipient)
+end
+
+local function RealizeCompletion(candidate, passage, sources, facts, context, contextSources)
+    local quest = candidate.quest
+    local record, recipient, place = quest.record, quest.recipient, quest.place
+    local words, claim
+    if facts.delivery and recipient then
+        words = DeliveryLine(facts.delivery.item, recipient, place)
+        claim = QuestClaim(record, words, "canonical-item-delivery", place, nil, recipient)
+    elseif facts.rewardItem and recipient then
+        local name, key, receipt = Text.FeaturedQuestReward(record, facts.rewardItem)
+        if name then
+            words = place and Fmt(L["I received %1$s from %2$s %3$s.##zone"], name, recipient, place)
+                or Fmt(L["I received %1$s from %2$s."], name, recipient)
+            local handIn = QuestClaim(record, words, "quest-reward-from-recipient", place, nil, recipient)
+            local evidence = handIn.sources
+            evidence[#evidence + 1] = receipt
+            claim = Text.Narrative.Claim("quest.reward", "quest-reward-from-recipient", record.t, words, evidence,
+                { quest = record.questID, cycle = record.cycle, item = key })
+            quest.reward = Text.QuestReward(record, key)
+        end
+    end
+    if not words then
+        words = Text.NamedQuestHandIn(record, quest.quoted, place)
+            or (place and Fmt(L["I turned in %1$s %2$s.##zone"], quest.quoted, place) or Fmt(WORDS.turnedIn, quest.title))
+        claim = QuestClaim(record, words, "recorded-quest-milestone", place, nil, recipient)
+    end
+    for _, source in ipairs(sources) do claim.sources[#claim.sources + 1] = source end
+    local claims = { claim }
+    if context and (not facts.prior or recipient) then
+        words = words .. " " .. context
+        claims[2] = Text.Narrative.Claim("quest.completion-context", facts.prior and "recorded-prior-delivery" or "quest-canon",
+            record.t, context, contextSources, { quest = record.questID, cycle = record.cycle,
+                passage = passage.id, variant = passage.variant })
+    end
+    return words, claims
+end
+
+local function ApplyPassage(owner, record, candidate, passage, sources, combat)
     if not passage then return end
 
     if candidate.actors and not candidate.people then
@@ -806,18 +855,25 @@ local function ApplyPassage(record, candidate, passage, sources, combat)
         words, form = table.concat(lines, " "), "research-passage-with-combat"
         arguments.ownKills, arguments.partyKills = combat.own, combat.party
     end
-    local claim = Text.Narrative.Claim("quest.authored-passage", form, record.t, words, sources, arguments)
+    local claims
+    local facts, context, contextSources = ns.QuestPassages.Completion(owner, record, passage, sources)
+    if facts then
+        words, claims = RealizeCompletion(candidate, passage, sources, facts, context, contextSources)
+        candidate.quest.delivery = facts.delivery
+    else
+        claims = { Text.Narrative.Claim("quest.authored-passage", form, record.t, words, sources, arguments) }
+    end
     candidate.researchPassage, candidate.arcPassage = true, passage.promote
 
     -- Keep the separately recorded credit for a shared hand-in.
     if candidate.people then
         candidate.text = words .. " " .. candidate.text
         candidate.claims = candidate.claims or {}
-        table.insert(candidate.claims, 1, claim)
+        for i = #claims, 1, -1 do table.insert(candidate.claims, 1, claims[i]) end
         return
     end
 
-    candidate.text, candidate.claims = words, { claim }
+    candidate.text, candidate.claims = words, claims
     if passage.promote then
         candidate.automatic, candidate.priority = true, math.max(candidate.priority, 56)
         candidate.routineTurnIn = nil
@@ -899,7 +955,10 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
     local sameStop = stop and place and handIn.mapID == stop.mapID and handIn.subZone == stop.subZone
         and handIn.t < stop.to
     local there = sameStop and not recipient and ns.Locale.Is("enUS")
-    local ending = authoredHandIn and candidate.text
+    local delivery = quest.delivery and recipient and not candidate.people and itemWording
+        and quest.delivery.objective == itemWording.index and not itemWording.last
+    local ending = delivery and DeliveryLine(nil, recipient, place)
+        or authoredHandIn and candidate.text
         or recipient and HandInContinuation(place, recipient)
         or there and L["I turned in the quest there."]
         or place and Fmt(L["I turned in the quest %s.##zone"], place) or L["I turned in the quest."]
@@ -927,7 +986,7 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
             for _, source in ipairs(collected.sources) do claim.sources[#claim.sources + 1] = source end
             return claim
         end
-        if authoredHandIn then
+        if authoredHandIn and not delivery then
             local passage = candidate.claims[1]
             local words, unit = passage.words, {}
             -- The manuscript and the receipt occupy the same words. Retain the
@@ -942,7 +1001,14 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
         end
         local wording = setup .. " " .. ending
         local lookup, scenePlan
-        if not (recipient or guest) and itemWording then
+        if delivery and guest then
+            wording = setup .. " " .. HandInContinuation(place, recipient)
+        elseif delivery then
+            local where = collected.form ~= "final-item-at-established-place" and itemWording.place
+            local pickup = where and Fmt(L["I collected %1$s %2$s.##zone"], itemWording.item, where)
+                or Fmt(L["I collected %s."], itemWording.item)
+            wording = pickup .. " " .. ending
+        elseif not (recipient or guest) and itemWording then
             local pickup
             wording, pickup = ItemHandInSentence(itemWording, collected.form ~= "final-item-at-established-place", place, there)
             scenePlan = { joined = wording, actions = {
@@ -963,7 +1029,16 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
             claims[i] = i < index and claim or Text.Narrative.Claim(claim.predicate, claim.form, claim.at,
                 wording, claim.sources, claim.arguments, unit)
         end
-        claims[#claims + 1] = Receipt(wording, there and "hand-in-at-established-place" or "hand-in-after-final-item", unit, recipient)
+        local handInClaim = Receipt(wording, there and "hand-in-at-established-place" or "hand-in-after-final-item", unit, recipient)
+        claims[#claims + 1] = handInClaim
+        if delivery then
+            for _, source in ipairs(candidate.claims[1].sources) do handInClaim.sources[#handInClaim.sources + 1] = source end
+            for i = 2, #candidate.claims do
+                local claim = candidate.claims[i]
+                wording = wording .. " " .. claim.words
+                claims[#claims + 1] = claim
+            end
+        end
         return previous.text:sub(1, #previous.text - #setup) .. wording, "", nil, accepted, claims, omitted, lookup, scenePlan
     end
 end
@@ -977,63 +1052,112 @@ end
 
 -- Tell what happened within one observed stop. A counter sampled at the
 -- stop can include earlier work, so both reads must belong to that stop.
-local function ProgressHunt(entry, journey, record, title)
-    local template = Quests.MonsterTemplate()
-    if entry.kind ~= "day" or not template or record.encounter then return end
-    local names, seen, sources = {}, {}, {}
-    local last = record.t
-    local function Include(observation)
-        if not observation or observation.custom or observation.customOf or observation.inserted then return end
-        for _, change in ipairs(observation.changes or {}) do
-            local combat = type(change) == "table" and change.combat
-            local partyOnly = type(combat) == "table" and combat.own == 0 and type(combat.party) == "number" and combat.party > 0
-            local name = not partyOnly and HuntTarget(template, change)
-            if name and not seen[name] then
-                names[#names + 1], seen[name] = name, true
-                local source = HuntSource(observation, change)
-                local fields = source.fields
-                fields[#fields + 1], fields[#fields + 2] = "combat.own", "combat.party"
-                sources[#sources + 1] = source
-                last = observation.t
+local function ProgressObjective(entry, journey, record, title)
+    if entry.kind ~= "day" or record.encounter then return end
+    local monsterTemplate = Quests.MonsterTemplate()
+    local function Select(observations)
+        local readings = {
+            monster = { names = {}, seen = {}, sources = {} },
+            item = { names = {}, seen = {}, sources = {} },
+        }
+        for _, observation in ipairs(observations) do
+            if observation.outcome then break end
+            if not (observation.custom or observation.customOf or observation.inserted) then
+                for _, change in ipairs(observation.changes or {}) do
+                    local name
+                    -- A collection state comes from one read. Gains from
+                    -- separate reads can have an intervening item loss.
+                    local itemRead = readings.item.observation
+                    if CountedGain(change) and change.kind == "item" and not change.done
+                        and (not itemRead or itemRead == observation) then
+                        local item = Text.Written(change.key)
+                        if item ~= "" then name = Text.ItemWord(change.need, item) end
+                    elseif monsterTemplate and type(change) == "table" and change.kind == "monster" then
+                        local combat = change.combat
+                        local partyOnly = type(combat) == "table" and combat.own == 0
+                            and type(combat.party) == "number" and combat.party > 0
+                        if not partyOnly then name = HuntTarget(monsterTemplate, change) end
+                    end
+                    local reading = name and readings[change.kind]
+                    if reading and not reading.seen[name] then
+                        reading.names[#reading.names + 1], reading.seen[name] = name, true
+                        local source = ObjectiveChangeSource(observation, change)
+                        if change.kind == "monster" then
+                            local fields = source.fields
+                            fields[#fields + 1], fields[#fields + 2] = "combat.own", "combat.party"
+                        end
+                        reading.sources[#reading.sources + 1] = source
+                        reading.at = observation.t
+                        reading.observation = observation
+                    end
+                end
             end
         end
+        -- An observed hunt can tell what I did. Item counters support the
+        -- state of my collection, without identifying how I got the items.
+        if readings.monster.at then return readings.monster, "monster" end
+        if readings.item.at then return readings.item, "item" end
     end
 
     local stop = ns.Journey.At(journey, record.t)
-    local placed = L["%1$s, I hunted %2$s for “%3$s”.##zone"]
-    local where
-    if stop and stop.kind == "stop" and stop.mapID == record.mapID and (not record.subZone or record.subZone == stop.subZone) then
-        where = Text.Narrative.Place(stop, placed == "%1$s, I hunted %2$s for “%3$s”.")
+    local reading, kind
+    local inStop = stop and stop.kind == "stop" and stop.mapID == record.mapID
+        and (not record.subZone or record.subZone == stop.subZone)
+    if inStop then
         local from, through = PlayRange(entry, record.t)
         from, through = from or record.t, through or (record.t + 1)
         through = math.min(through, stop.to + 1)
         local notes = ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, record.t, through)
         if notes[1] then through = notes[1].at end
+        local observations = {}
         for _, observation in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", record.t, through)) do
-            if observation.questID == record.questID and observation.cycle == record.cycle and observation.mapID == stop.mapID
+            if SameAttempt(record, observation) and observation.mapID == stop.mapID
                 and (not observation.subZone or observation.subZone == stop.subZone) and type(observation.from) == "number"
-                and math.max(from, stop.from) <= observation.from and observation.from < observation.t then Include(observation) end
+                and math.max(from, stop.from) <= observation.from and observation.from < observation.t then
+                observations[#observations + 1] = observation
+            end
         end
+        reading, kind = Select(observations)
     end
-    if #names == 0 then
-        where = nil
-        Include(Quests.ObjectiveObservation(journey, record))
+    local placed = reading ~= nil
+    if not reading then
+        reading, kind = Select({ Quests.ObjectiveObservation(journey, record) })
     end
-    if #names == 0 then return end
+    if not reading then return end
 
-    local words = where and Text.Capital(Fmt(placed, where, Text.List(names), title))
-        or Fmt(L["I hunted %1$s for “%2$s”."], Text.List(names), title)
+    local names = Text.List(reading.names)
+    local hunt = kind == "monster"
+    local function AtPlace(template, english, ...)
+        local where = placed and Text.Narrative.Place(stop, template == english)
+        if where then return Text.Capital(Fmt(template, where, ...)), where end
+    end
+    local words, where
+    if hunt then
+        words, where = AtPlace(L["%1$s, I hunted %2$s for “%3$s”.##zone"],
+            "%1$s, I hunted %2$s for “%3$s”.", names, title)
+        words = words or Fmt(L["I hunted %1$s for “%2$s”."], names, title)
+    elseif names == title then
+        -- Some quests are named after the very items they ask for.
+        words, where = AtPlace(L["%1$s, I had some of what I needed for “%2$s”.##zone"],
+            "%1$s, I had some of what I needed for “%2$s”.", title)
+        words = words or Fmt(L["I had some of what I needed for “%s”."], title)
+    else
+        words, where = AtPlace(L["%1$s, I had some of the %2$s I needed for “%3$s”.##zone"],
+            "%1$s, I had some of the %2$s I needed for “%3$s”.", names, title)
+        words = words or Fmt(L["I had some of the %1$s I needed for “%2$s”."], names, title)
+    end
     local unit = {}
-    local claim = QuestClaim(record, words, "recorded-hunt-progress", nil, unit)
+    local claim = QuestClaim(record, words, hunt and "recorded-hunt-progress" or "recorded-item-progress", nil, unit)
     local fields = claim.sources[1].fields
     fields[#fields + 1] = "objective"
-    claim.at = last
-    for _, source in ipairs(sources) do claim.sources[#claim.sources + 1] = source end
+    claim.at = reading.at
+    for _, source in ipairs(reading.sources) do claim.sources[#claim.sources + 1] = source end
     if where then
         claim.sources[#claim.sources + 1] = { record = stop, fields = { "kind", "from", "to", "mapID", "subZone" } }
-        return words, { claim, Text.Narrative.PlaceClaim("quest.place", "recorded-hunt-place", record, stop, stop, last, words, unit) }, last
+        return words, { claim, Text.Narrative.PlaceClaim("quest.place",
+            hunt and "recorded-hunt-place" or "recorded-collection-place", record, stop, stop, reading.at, words, unit) }, reading.at
     end
-    return words, { claim }, last
+    return words, { claim }, reading.at
 end
 
 local function ProgressAt(record, title)
@@ -1355,7 +1479,7 @@ local function Episodes(entry, journey, add)
                 DescribeGuests(candidate, guestStep, guests, guestNames, entry, completionScope)
             end
             if synced then ApplySyncedObjectives(candidate, synced) end
-            ApplyPassage(record, candidate, passage, passageSources, passageCombat)
+            ApplyPassage(owner, record, candidate, passage, passageSources, passageCombat)
             if handInPlace and not recipient and not (record.custom or record.customOf or record.inserted)
                 and candidate.claims and #candidate.claims == 1
                 and candidate.claims[1].predicate == "quest.turned-in"
@@ -1435,9 +1559,9 @@ local function Episodes(entry, journey, add)
             end
             if candidate.questDevelopment == "progress" and not (candidate.outline or candidate.people)
                 and candidate.text == Fmt(WORDS.progress, title) and candidate.claims and #candidate.claims == 1 then
-                local hunt, claims, ended = ProgressHunt(entry, journey, record, title)
-                if hunt then
-                    candidate.text, candidate.claims, candidate.at = hunt, claims, ended
+                local development, claims, ended = ProgressObjective(entry, journey, record, title)
+                if development then
+                    candidate.text, candidate.claims, candidate.at = development, claims, ended
                 else
                     candidate.placeReading = { record = record, write = ProgressAt(record, title) }
                 end

@@ -16,11 +16,103 @@ function run(dir, ...args) {
 const westfall = ["--level", "18", "--zone", "Westfall", "--quest", "12"];
 
 try {
+    run("raid-retry", "generate", "--level", "60", "--zone", "Stranglethorn Vale",
+        "--activities", "raid,loot", "--allow-unreleased", "--wipe", "--seed", "51809");
+    const raidReading = read("raid-retry", "diary.txt");
+    const raidDetails = read("raid-retry", "details.txt");
+    const raidScene = raidReading.split("\n\n").find(paragraph => paragraph.includes("I died"));
+    assert.match(raidScene, /I died in Zul'Gurub during the fight with High Priestess Jeklik\. By the end, the whole raid was down\./);
+    assert.match(raidScene, /back on our feet.*Jeklik fell.*Jeklik's Crusher.*Venoxis fell/);
+    assert.equal((raidReading.match(/I died/g) || []).length, 1);
+    assert.doesNotMatch(raidReading, /last boss|every boss|I went on to face/);
+    assert.match(raidDetails, /I was alive again at \d{2}:\d{2}\.\s+I received Jeklik's Crusher\.\s+[^\n]*received Fang of Venoxis\./);
+    const raidEvidence = json("raid-retry", "evidence.json");
+    const raidDeath = raidEvidence.retained.deaths[0];
+    const [firstRaidReceipt, secondRaidReceipt] = raidEvidence.retained.instanceLoot;
+    assert.ok(raidDeath.t < raidDeath.aliveAt && raidDeath.aliveAt < firstRaidReceipt.time
+        && firstRaidReceipt.time < secondRaidReceipt.time);
+
+    // One slot changes identity before the next pull. Keep the original death and pull outcomes.
+    const raidTrace = read("raid-retry", "trace.sdr");
+    const [, recoveredAt] = raidTrace.match(/^E\|(\d+)\|PLAYER_UNGHOST\|/m);
+    const recoveryRoster = new RegExp(`(^G\\|${recoveredAt}\\|[^\\n]*\\n(?:M\\|[^\\n]*\\n){17}M\\|18\\|)17\\|`, "m");
+    assert.match(raidTrace, recoveryRoster);
+    const changedRoster = raidTrace.replace(recoveryRoster, (_, prefix) => prefix + "99|");
+    const changedRosterPath = join(root, "raid-changed-roster.sdr");
+    writeFileSync(changedRosterPath, changedRoster);
+    run("raid-changed-roster", "replay", changedRosterPath);
+    const personalRecovery = read("raid-changed-roster", "diary.txt");
+    assert.match(personalRecovery, /the whole raid was down\. I got back on my feet, and this time High Priestess Jeklik fell\./);
+    assert.doesNotMatch(personalRecovery, /We got back on our feet/);
+
+    const missingRecoveryPath = join(root, "raid-missing-recovery.sdr");
+    writeFileSync(missingRecoveryPath, changedRoster.replace(/^E\|\d+\|PLAYER_UNGHOST\|[^\n]*\n/m, ""));
+    run("raid-missing-recovery", "replay", missingRecoveryPath);
+    assert.match(read("raid-missing-recovery", "diary.txt"), /the whole raid was down\. High Priestess Jeklik fell on the retry\./);
+    assert.doesNotMatch(read("raid-missing-recovery", "details.txt"), /back on .* feet|I was alive again/);
+    for (const contrast of ["raid-changed-roster", "raid-missing-recovery"]) {
+        assert.deepEqual(json(contrast, "evidence.json").retained.instanceLoot, raidEvidence.retained.instanceLoot);
+    }
+
     run("road-only", "generate", "--level", "1", "--zone", "Dun Morogh", "--activities", "travel",
         "--duration", "13", "--seed", "61001", "--class", "HUNTER");
-    assert.match(read("road-only", "diary.txt"), /I took the road through Dun Morogh\./);
-    assert.doesNotMatch(read("road-only", "details.txt"), /Kharanos|South Gate Outpost/,
-        "a road without retained endpoints cannot name them");
+    assert.match(read("road-only", "diary.txt"), /I went from Kharanos to South Gate Outpost and back\./);
+    assert.equal((read("road-only", "details.txt").match(/South Gate Outpost/g) ?? []).length, 1,
+        "expanded Copy keeps the named return in the account once");
+    const legs = json("road-only", "evidence.json").retained.travels;
+    assert.deepEqual(legs.map(({ origin, arrival }) => [origin.name, arrival.name]),
+        [["Kharanos", "South Gate Outpost"], ["South Gate Outpost", "Kharanos"]]);
+    assert.ok(legs[0].to <= legs[1].from, "the retained legs establish the order");
+
+    run("local-road", "generate", "--level", "17", "--zone", "Westfall", "--activities", "travel", "--seed", "62803");
+    const localLine = "I went from Sentinel Hill to The Jansen Stead";
+    assert.ok(read("local-road", "diary.txt").includes(localLine + " and back."));
+    const localRows = read("local-road", "trace.sdr").trimEnd().split("\n");
+    const awayAt = localRows.findIndex(row => /^E\|\d+\|ZONE_CHANGED\|/.test(row));
+    assert.ok(awayAt > 0);
+    const away = localRows[awayAt - 1].split("|");
+    const awayTime = Number(away[1]);
+    const oneWay = join(root, "one-way.sdr");
+    writeFileSync(oneWay, [...localRows.slice(0, awayAt + 1), `END|${awayTime + 25000}|manual|ok`].join("\n") + "\n");
+    run("one-way", "replay", oneWay);
+    assert.ok(read("one-way", "diary.txt").includes(localLine + "."));
+    assert.doesNotMatch(read("one-way", "details.txt"), /and back/);
+
+    const interrupted = join(root, "interrupted.sdr");
+    const gapStarts = awayTime + 30000;
+    writeFileSync(interrupted, localRows.map(row => {
+        const fields = row.split("|");
+        if (fields[0] === "S" && Number(fields[1]) >= gapStarts && Number(fields[1]) < gapStarts + 20000) {
+            fields[18] = "1"; // AFK during the return leg.
+        }
+        return fields.join("|");
+    }).join("\n") + "\n");
+    run("interrupted", "replay", interrupted);
+    assert.doesNotMatch(read("interrupted", "details.txt"), /and back/);
+    const interruptedLegs = json("interrupted", "evidence.json").retained.travels;
+    assert.ok(interruptedLegs.some(({ origin, arrival }) => origin.name === "Sentinel Hill" && arrival.name === "The Jansen Stead"));
+    assert.ok(interruptedLegs.every(({ continues }) => continues === undefined));
+
+    const stationary = join(root, "stationary.sdr");
+    const home = localRows.find(row => row.startsWith("S|0|")).split("|");
+    writeFileSync(stationary, localRows.map(row => {
+        const fields = row.split("|");
+        if (fields[0] === "S") fields.splice(2, 6, ...home.slice(2, 8));
+        return fields.join("|");
+    }).join("\n") + "\n");
+    run("stationary", "replay", stationary);
+    assert.doesNotMatch(read("stationary", "diary.txt"), /I went from|I took the road/);
+    assert.deepEqual(json("stationary", "evidence.json").retained.travels, []);
+
+    const unnamed = join(root, "unnamed.sdr");
+    writeFileSync(unnamed, readFileSync(oneWay, "utf8").trimEnd().split("\n").map(row => {
+        const fields = row.split("|");
+        if (fields[0] === "S") fields[9] = "~";
+        return fields.join("|");
+    }).join("\n") + "\n");
+    run("unnamed", "replay", unnamed);
+    assert.match(read("unnamed", "diary.txt"), /I took the road through Westfall\./);
+    assert.deepEqual(json("unnamed", "evidence.json").retained.travels, []);
 
     run("road-return", "generate", "--level", "29", "--zone", "Wetlands",
         "--activities", "travel,zone-changes,gathering,crafting,leveling", "--duration", "42", "--seed", "61291");
@@ -47,7 +139,10 @@ try {
     run("quiet-quest", "generate", "--level", "19", "--zone", "The Barrens", "--quest", "867",
         "--activities", "questing,world-pvp,gathering", "--quest-outcome", "unreadable", "--seed", "20507");
     const quietQuest = read("quiet-quest", "diary.txt");
-    assert.match(quietQuest, /I made progress on “Harpy Raiders” at The Dry Hills\./);
+    assert.match(quietQuest, /At The Dry Hills, I had some of the Witchwing Talons I needed for “Harpy Raiders”\./);
+    const quietEvidence = json("quiet-quest", "evidence.json");
+    assert.ok(quietEvidence.retained.questObjectiveObservations.some(row =>
+        row.changes.some(change => change.key === "Witchwing Talon" && change.from < change.to && !change.done)));
     assert.doesNotMatch(quietQuest, /I grouped with|I fought briefly|I beat|I turned in|I handed/);
 
     run("mixed", "generate", ...westfall, "--activities", "questing,dungeon", "--seed", "71", "--wipe");
@@ -181,6 +276,21 @@ try {
     assert.doesNotMatch(read("quiet-work", "diary.txt"), /I took the road/, "stationary work does not suggest a journey");
     assert.doesNotMatch(read("quiet-work", "diary.txt"), /\d+ × Rough Sharpening Stone/);
     assert.match(read("quiet-work", "details.txt"), /\d+ × Rough Sharpening Stone/);
+
+    run("crafting-pair", "generate", "--level", "12", "--zone", "Orgrimmar", "--activities", "crafting",
+        "--crafting-pair", "--prior-outings", "1", "--seed", "61123");
+    const pairedWork = json("crafting-pair", "evidence.json");
+    const [prior, sharpening, weightstone] = pairedWork.retained.workmanship;
+    assert.ok(prior.first && sharpening.first && !weightstone.first);
+    assert.equal(weightstone.recipeID, prior.recipeID);
+    assert.notEqual(weightstone.diaryRecordID, prior.diaryRecordID);
+    assert.match(read("crafting-pair", "outing-02-diary.txt"),
+        /I made Rough Sharpening Stones and Rough Weightstones at Valley of Strength\./);
+    const receipts = pairedWork.outings[1].expandedClaims.flatMap(row => row.claims);
+    for (const batch of [sharpening, weightstone]) {
+        assert.ok(receipts.some(claim => claim.bound && claim.predicate === "work.made"
+            && claim.words === `I made ${batch.quantity} × ${batch.name}.`));
+    }
 
     run("unfinished-handin", "generate", ...westfall, "--activities", "questing", "--quest-outcome", "complete");
     const complete = json("unfinished-handin", "evidence.json");

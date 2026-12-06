@@ -75,7 +75,7 @@ ns.On("SD_TRANSPORT_SAMPLE", function(_, journey, mode, trip, sample)
         if not guid or nextStreaks[guid] or active.companions[guid] or not Allowed(guid)
             or not UnderWay(mode, unit) or not Close(unit, mode) then return end
         local prior = active.streaks[guid]
-        local streak = prior and prior.lastAt == now and prior or Advance(prior, sample, now)
+        local streak = prior and prior.lastAt == now and prior or Advance(prior, mode == "boat" and sample or nil, now)
         nextStreaks[guid] = streak
         if Confirmed(streak, sample, mode) and ns.Characters.ObserveUnit(unit) then
             active.companions[guid] = { firstAt = streak.firstAt, lastAt = now }

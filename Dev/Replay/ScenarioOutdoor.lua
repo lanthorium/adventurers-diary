@@ -58,13 +58,18 @@ local function resolveGathering(config)
         itemID = 2770, item = "Copper Ore", profession = "Mining", minimumSkill = 1 }
 end
 
-local function resolveCrafting()
+local function resolveCrafting(config)
     -- Apprentice has no character-level minimum in the build-71139 catalog.
     -- https://www.60.tools/guides/blacksmithing-leveling-guide
     -- https://bindonforever.com/item/2835 (build 71139 ingredient/recipe)
     -- https://bindonforever.com/spell/2660 (client recipe ID)
-    return { recipeID = 2660, itemID = 2862, item = "Rough Sharpening Stone",
+    local plan = { recipeID = 2660, itemID = 2862, item = "Rough Sharpening Stone",
         profession = "Blacksmithing", professionID = 164, startingSkill = 8, ingredient = "Rough Stone", ingredientID = 2835 }
+    if config.craftingPair then
+        -- https://www.wowhead.com/classic/spell=3115/rough-weightstone
+        plan.second = { recipeID = 3115, itemID = 3239, item = "Rough Weightstone" }
+    end
+    return plan
 end
 
 local function resolveWorldPvP(config)
@@ -131,19 +136,30 @@ local function gather(sim, plan)
     sim:mark("gathering", plan.profession .. " casts, source-scoped " .. plan.node .. " loot windows and owned item receipts")
 end
 
-local function craft(sim, plan)
-    sim:wait(sim:random(35, 90))
+local function craftBatch(sim, plan, product, firstOperation)
     local count = sim:random(2, 5)
-    sim:recipe(plan.recipeID, plan.item, true, plan.itemID, plan.profession, plan.professionID)
+    sim:recipe(product.recipeID, product.item, true, product.itemID, plan.profession, plan.professionID)
     for i = 1, count do
         sim:wait(sim:random(2, 4))
-        sim:crafted(plan.itemID, plan.item, 1, 20, false, nil, 900 + i)
+        sim:crafted(product.itemID, product.item, 1, 20, false, nil, firstOperation + i)
     end
     sim:event("UPDATE_TRADESKILL_CAST_STOPPED")
     sim:wait(sim:random(3, 8))
     sim:event("TRADE_SKILL_CLOSE")
+end
+
+local function craft(sim, plan)
+    sim:wait(sim:random(35, 90))
+    craftBatch(sim, plan, plan, 900)
+    if plan.second then craftBatch(sim, plan, plan.second, 910) end
     sim:wait(sim:random(15, 44))
-    sim:mark("crafting", "Learned Blacksmithing recipe and craft results from Rough Stone already in the character's bags")
+    sim:mark("crafting", plan.second and "Two learned Blacksmithing recipes using materials already in the character's bags"
+        or "Learned Blacksmithing recipe and craft results from Rough Stone already in the character's bags")
+end
+
+function Outdoor.PriorCraft(sim, plan)
+    craftBatch(sim, plan, plan.second, 920)
+    sim:mark("crafting", "Earlier use of one Blacksmithing recipe")
 end
 
 local function worldPvP(sim, plan)

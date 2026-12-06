@@ -155,6 +155,47 @@ Check(Contains(skippedMine.outings[2].main, "I turned in “Moonbrook Espionage�
 Check(#skippedMine.outings[1].links == 0 and #skippedMine.outings[2].links == 0,
     "chapter metadata alone cannot bridge the missing hand-in")
 
+T.Section("Two archived chapters carry only the objective deeds supported by their own attempts")
+do
+    local forge = Fixtures.ArchiveClosure(root, T.mock, nil, "forge")
+    local placing, firing = unpack(forge.outings)
+    Check(Contains(placing.main, "With the explosives in place beside the forge in the Deadmines, I handed in the task."),
+        "the first deed is supported by its matching objective transition: " .. placing.main)
+    Check(not Contains(placing.main, "set off"), "the first hand-in does not tell the later detonation")
+    Check(Contains(firing.main, "I handed in the task after the explosives by the forge in the Deadmines had been set off."),
+        "the later deed recalls the exact earlier placement: " .. firing.main)
+    Check(Contains(placing.expanded, "Destruction in Deadmines at 14:03")
+        and Contains(firing.expanded, "Destruction in Deadmines at 14:01")
+        and Contains(firing.expanded, "Destruction in Deadmines at 14:03 on 15 November"),
+        "both hand-ins retain their own Details with a dated source for the callback: " .. firing.expanded)
+    Check(Contains(placing.expanded, "Explosives placed at 14:02\n\nDestruction in Deadmines at 14:03")
+        and Contains(firing.expanded, "Detonator used at 14:00\n\nDestruction in Deadmines at 14:01")
+        and not Contains(placing.expanded, "gone from my quest log")
+        and not Contains(firing.expanded, "gone from my quest log"),
+        "the exact objective and hand-in stay in order without a second outcome in Details")
+    local related
+    for _, link in ipairs(firing.links) do
+        if link.label == "Read the earlier chapter" then related = link end
+    end
+    Check(related and related.target == placing.handIns[2].t and related.opened == placing.day,
+        "an older chapter index still links a verified follow-up to the exact earlier hand-in")
+    for i, outing in ipairs(forge.outings) do
+        CopyMatchesReading(outing.main, forge.readings[i * 2 - 1], "the chapter uses the normal dated diary")
+        CopyMatchesReading(outing.expanded, forge.readings[i * 2], "the chapter uses the normal expanded reading")
+    end
+    local signal = Fixtures.ArchiveClosure(root, T.mock, nil, "signal")
+    Check(Contains(signal.outings[1].main, "With the signal charge in place beside the watchtower, I handed in the task.")
+        and Contains(signal.outings[2].main, "I handed in the task after the signal charge by the watchtower had been set off."),
+        "the same chapter roles work with a distinct deed and place: " .. signal.outings[2].main)
+    local broken = Fixtures.ArchiveClosure(root, T.mock, nil, "broken").outings[2]
+    Check(Contains(broken.main, "I handed in the task after the fuse had been used.") and not Contains(broken.main, "the watchtower"),
+        "without the preceding hand-in the second deed stands alone: " .. broken.main)
+    for _, variant in ipairs({ "unrelated", "open", "incomplete", "otherTime", "wrongBuild" }) do
+        local result = Fixtures.ArchiveClosure(root, T.mock, nil, variant).outings[2]
+        Check(not Contains(result.main, "set off") and not Contains(result.main, "the fuse"),
+            variant .. " cannot supply the finished chapter deed: " .. result.main)
+    end
+end
 T.Section("A separate archived chapter earns a closing beat with a recorded preceding step")
 local ferry = Fixtures.FerryChapter(root, T.mock)
 local ferryGap = Fixtures.FerryChapter(root, T.mock, true)
@@ -495,7 +536,7 @@ do
         Check(Contains(result.settled, pickup .. " " .. ending), variant .. " stays joined in settled Copy: " .. result.settled)
         CopyMatchesReading(result.main, result.readings[1], variant .. " Copy follows the dated reading")
         if variant == "namedFight" then
-            Check(not Contains(result.main, wolf) and Contains(result.expanded, wolf) and Contains(result.settledExpanded, wolf),
+            Check(not Contains(result.main, wolf) and Contains(result.expanded, wolf) and Contains(result.settledDetails, wolf),
                 "the credited fight is still available in Details before and after settlement")
         end
     end
@@ -510,7 +551,7 @@ do
         { "twoAttempts", "I took on “A Letter for the Watch” and handed it in to Alder Moss at Red Rocks.", true },
     }) do
         local result = Fixtures.QuestWithAnEnding(root, T.mock, example[1])
-        for _, reading in ipairs({ result.main, result.expanded, result.settled, result.settledExpanded }) do
+        for _, reading in ipairs({ result.main, result.expanded, result.settled, result.settledDetails }) do
             local itemAt = reading:find(pickup, 1, true)
             local sideAt = reading:find(example[2], 1, true)
             local receiptAt = reading:find((example[3] and "\n\n" or "\n\nLater, ") .. ending, 1, true)
@@ -554,6 +595,48 @@ local missing = Fixtures.QuestWithAnEnding(root, T.mock, "missingRecipient")
 Check(Contains(missing.settled, passage) and Contains(missing.corrected, pickup .. " Bram Ash was on it too. "
     .. "I turned in the quest at Bloodhoof Village. My reward was Watchkeeper Boots.")
     and not Contains(missing.corrected, ending), "repair keeps an unnamed hand-in and its reward: " .. missing.corrected)
+T.Section("A settled quest repairs the same facts as the draft")
+for _, label in ipairs({ "recipient", "landmark", "deleted" }) do
+    local draft = Fixtures.QuestWithAnEnding(root, T.mock, "campNote", nil, label, true)
+    local book = Fixtures.QuestWithAnEnding(root, T.mock, "campNote", nil, label)
+    if label == "recipient" then
+        Check(Contains(book.settled, "Sella Marsh"), "the generic recipient was published")
+    elseif label == "landmark" then
+        Check(Contains(book.settled, ending) and Contains(book.settledDetails, "Bloodhoof Village"),
+            "the manuscript was published and its hand-in has the recorded landmark")
+    end
+    for _, result in ipairs({ draft, book }) do
+        local first = result.settled and 5 or 3
+        CopyMatchesReading(result.corrected, result.readings[first], label .. " corrected Copy follows the reader")
+        CopyMatchesReading(result.correctedDetails, result.readings[first + 1], label .. " expanded Copy follows the reader")
+        Eq(result.reopened, result.corrected, label .. " survives reopening the diary")
+        Eq(result.reopenedDetails, result.correctedDetails, label .. " survives reopening expanded Copy")
+        Check(Contains(result.corrected, "Ridge Bloom") and Contains(result.corrected, "I mended a strap here."),
+            label .. " keeps the pickup and verbatim unrelated note: " .. result.corrected)
+        if label == "deleted" then
+            Check(not Contains(result.correctedDetails, "Watchkeeper Boots") and not Contains(result.correctedDetails, "handed in")
+                and not Contains(result.correctedDetails, "I turned in"),
+                "deletion removes the unsupported outcome and its dependent reward: " .. result.correctedDetails)
+        else
+            Check(Contains(result.corrected, "Watchkeeper Boots"), label .. " keeps the verified reward: " .. result.corrected)
+            if label == "landmark" then
+                Check(Contains(result.corrected, ending)
+                    and not Contains(result.correctedDetails, "to Sella Marsh at Bloodhoof Village."),
+                    "the eligible manuscript survives and the obsolete hand-in landmark disappears from expanded Copy")
+            elseif label == "recipient" then
+                Check(Contains(result.corrected, "I turned in the quest at Bloodhoof Village."),
+                    "the unnamed hand-in still names the supported place")
+                Check(not Contains(result.correctedDetails, "Sella Marsh"), "the correction removes the recipient from expanded Copy")
+            end
+        end
+    end
+    for text, key in pairs(book.settledBlocks) do
+        if not Contains(text, "Supplies for the Watch") and not Contains(text, "Ridge Bloom") then
+            Eq(book.repairedBlocks[text], key, label .. " preserves unrelated sealed wording, key and anchor: " .. text)
+        end
+    end
+end
+
 local noted = Fixtures.QuestWithAnEnding(root, T.mock, "manuscriptNote")
 Check(Contains(noted.main, pickup .. " Bram Ash was on it too.\n\nYour note\nI kept the empty basket.\n\n" .. ending),
     "an attached note keeps the two parts distinct and in order: " .. noted.main)
@@ -804,6 +887,30 @@ Check(Contains(differentStops.main, "I made Linen Bandages at Red Rocks.")
     and not Contains(differentStops.main, "Heavy Linen Bandage")
     and Contains(differentStops.expanded, "I made 2 × Heavy Linen Bandage."),
     "two visits to the same named place keep the second craft in Details: " .. differentStops.expanded)
+local cooking = Fixtures.ActivityScene(root, T.mock, "craftPair", "cooking")
+Check(Contains(cooking.main, "I made Crocolisk Gumbo and Goblin Deviled Clams at Deepwater Tavern."),
+    "a first craft and a repeat batch at the same stop share one sentence: " .. cooking.main)
+Check(Contains(cooking.expanded, "I made Crocolisk Gumbo.") and Contains(cooking.expanded, "I made 4 × Goblin Deviled Clams."),
+    "expanded Copy keeps both cooking receipts: " .. cooking.expanded)
+local alchemy = Fixtures.ActivityScene(root, T.mock, "craftPair", "alchemy")
+Check(Contains(alchemy.main, "I made Fire Oil and Lesser Mageblood Elixirs at Booty Bay."),
+    "ordinary batches at the same stop share one sentence: " .. alchemy.main)
+Check(Contains(alchemy.expanded, "I made 2 × Fire Oil.") and Contains(alchemy.expanded, "I made 3 × Lesser Mageblood Elixir."),
+    "expanded Copy keeps both alchemy receipts: " .. alchemy.expanded)
+local interruptedCraft = Fixtures.ActivityScene(root, T.mock, "craftPair", "interleaved")
+Check(Contains(interruptedCraft.main, "I reached level 13.") and not Contains(interruptedCraft.main, "and Heavy Linen Bandages")
+    and Contains(interruptedCraft.expanded, "I made 3 × Linen Bandage.")
+    and select(2, interruptedCraft.expanded:gsub("I made 2 × Heavy Linen Bandage%.", "")) == 1,
+    "a level between batches breaks the scene and keeps the unjoined receipt: " .. interruptedCraft.expanded)
+local notedCraft = Fixtures.ActivityScene(root, T.mock, "craftPair", "note")
+Check(Contains(notedCraft.main, "I stopped to fix my boot.") and not Contains(notedCraft.main, "and Heavy Linen Bandages")
+    and Contains(notedCraft.expanded, "I made 3 × Linen Bandage."),
+    "an authored note stays verbatim between independent crafts: " .. notedCraft.expanded)
+local differentProfessions = Fixtures.ActivityScene(root, T.mock, "craftPair", "differentProfession")
+Check(not Contains(differentProfessions.main, "and Heavy Linen Bandages")
+    and Contains(differentProfessions.expanded, "I made 3 × Linen Bandage.")
+    and Contains(differentProfessions.expanded, "I made 2 × Heavy Linen Bandage."),
+    "different recorded professions keep independent receipts: " .. differentProfessions.expanded)
 local lateBatch = Fixtures.ActivityScene(root, T.mock, "craftPair", "lateBatch")
 Check(not Contains(lateBatch.main, "Heavy Linen Bandage") and Contains(lateBatch.expanded, "I made 2 × Heavy Linen Bandage."),
     "a batch that finishes beyond the recorded stop stays in Details: " .. lateBatch.expanded)

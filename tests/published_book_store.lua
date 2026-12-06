@@ -47,11 +47,11 @@ local left = ns.Campfire.Add(route, start + 2, { mapID = 1436, subZone = "Oak Ba
 local right = ns.Campfire.Add(route, start + 3, { mapID = 1436, subZone = "Ford" })
 local leftRef, rightRef = ns.History.Ref(left), ns.History.Ref(right)
 local claim = ns.UI.JourneyText.Narrative.Claim
-local function Joined(leftWords, rightWords, extra)
+local function Joined(leftWords, rightWords, extra, leftFields)
     local support = Book.Dependencies(owner, { leftRef, rightRef })
     local descriptions = {
         claim("campfire.rested", "left-place", left.t, leftWords,
-            { { ref = leftRef, fields = { "subZone" } } }, { place = left.subZone }),
+            { { ref = leftRef, fields = leftFields or { "subZone" } } }, { place = left.subZone }),
         claim("campfire.rested", "right-place", right.t, rightWords,
             { { ref = rightRef, fields = { "subZone" } } }, { place = right.subZone }),
     }
@@ -61,6 +61,7 @@ local function Joined(leftWords, rightWords, extra)
 end
 local supported = Joined("I rested at Oak Bank.", "The fire by the Ford was enough.")
 Check(supported.parts[1].blocks[1].claimsComplete, "every construction has selected historical evidence")
+local located = Joined("I rested at Oak Bank in Westfall.", "The fire by the Ford was enough.", nil, { "subZone", "mapID" })
 local openingVersion = supported.parts[1].blocks[1].claims[1].sources[1].version
 local priorKnowledge = supported.parts[1].blocks[1].claims[1].knowledge
 Check(Book.Write(owner, "e:claims", supported), "the certificate is valid in a dated edition")
@@ -80,6 +81,19 @@ Eq(fixed.text:sub(fixed.claims[2].first, fixed.claims[2].last), "The fire by the
 local enriched = Joined("I rested at Ash Bank.", "I rested at the Ford.", "I explored Westfall.")
 local rejected = Book.RepairEdition(supported, Book.SourceSignature(owner), nil, function() return enriched.parts[1].blocks end)
 Eq(#rejected.parts[1].blocks, 0, "an additional claim cannot use a correction to enter a frozen passage")
+local wider = Joined("I rested at Ash Bank in Westfall.", "I rested at the Ford.", nil, { "subZone", "mapID" })
+local rejectedFields = Book.RepairEdition(supported, Book.SourceSignature(owner), nil,
+    function() return wider.parts[1].blocks end)
+Eq(#rejectedFields.parts[1].blocks, 0, "the same event cannot acquire a previously unselected field during repair")
+left.subZone = nil
+ns.Journey.Touch()
+local zoneOnly = Joined("I rested in Westfall.", "I rested at the Ford.", nil, { "mapID" })
+local narrowed = Book.RepairEdition(located, Book.SourceSignature(owner), nil,
+    function() return zoneOnly.parts[1].blocks end)
+Eq(narrowed.parts[1].blocks[1].text, "I rested in Westfall. The fire by the Ford was enough.",
+    "removing the campfire landmark keeps its zone and the independent literal sentence")
+left.subZone = "Ash Bank"
+ns.Journey.Touch()
 local preview = assert(Book.Preview(owner, "e:claims", changed))
 left.subZone = "Pine Bank"
 ns.Journey.Touch()

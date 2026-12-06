@@ -220,7 +220,8 @@ local function Tick()
     if onTaxi == true then
         Replay(j, ns.BoatCapture.Reset(j))
         local trip = Journey.TakeOff(j, now)
-        ns.Fire("SD_TRANSPORT_SAMPLE", j, "flight", trip)
+        local mapID, x, y = ns.ZoneWhere()
+        ns.Fire("SD_TRANSPORT_SAMPLE", j, "flight", trip, mapID and { t = now, mapID = mapID, x = x, y = y })
         return Skip("on a taxi")
     end
     if onTaxi == nil and Journey.OnTaxi(j) then return Skip("taxi unreadable") end
