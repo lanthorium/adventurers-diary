@@ -71,14 +71,25 @@ local priorWords = {
         L["They were wearing it when a fight ended in victory."] },
 }
 
-local function PriorWords(event, receivedAt)
+local creditedWords = {
+    craft = { L["%1$s made it %2$s.##zone"], L["%1$s made it on %2$s."] },
+    quest = { L["%1$s earned it as a quest reward %2$s.##zone"], L["%1$s earned it as a quest reward on %2$s."] },
+    vendor = { L["%1$s bought it %2$s.##zone"], L["%1$s bought it on %2$s."] },
+    loot = { L["%1$s found it %2$s.##zone"], L["%1$s found it on %2$s."] },
+    wear = { L["%1$s wore it %2$s.##zone"], L["%1$s wore it on %2$s."] },
+    victory = { L["%1$s was wearing it when a fight %2$s ended in victory.##zone"],
+        L["%s was wearing it when a fight ended in victory."] },
+}
+
+local function PriorWords(event, receivedAt, author)
     if type(event) ~= "table" or not ns.JourneyID(event.time) or event.time > receivedAt then return end
-    local templates = priorWords[event.kind]
+    local templates = (author and creditedWords or priorWords)[event.kind]
     if not templates then return end
     if event.kind == "quest" and ns.JourneyID(event.questID) then
         local api = C_QuestLog
         local title = api and api.GetTitleForQuestID and ns.Plain(api.GetTitleForQuestID(event.questID))
         if type(title) == "string" and title ~= "" then
+            if author then return Fmt(L["%1$s earned it for completing “%2$s”."], author, Text.Written(title)) end
             return Fmt(L["They earned it for completing “%s”."], Text.Written(title))
         end
     end
@@ -86,10 +97,40 @@ local function PriorWords(event, receivedAt)
     local zone = map and ns.MapName(map)
     if zone then
         local where = ns.ZoneIn(map, zone)
-        if where then return Fmt(templates[1], where) end
+        if where then return author and Fmt(templates[1], author, where) or Fmt(templates[1], where) end
     end
-    if event.kind == "victory" then return templates[2] end
-    return Fmt(templates[2], ns.UI.Format.DayMonth(event.time, receivedAt))
+    if event.kind == "victory" then return author and Fmt(templates[2], author) or templates[2] end
+    local day = ns.UI.Format.DayMonth(event.time, receivedAt)
+    return author and Fmt(templates[2], author, day) or Fmt(templates[2], day)
+end
+
+local function HistoryField(leg)
+    if type(leg.itemHistory) == "table" and #leg.itemHistory > 0 then return "itemHistory" end
+    if type(leg.itemStory) == "table" and #leg.itemStory > 0 then return "itemStory" end
+end
+
+local function AddHistoryWords(words, leg, field, receivedAt, giver)
+    local function AddFacts(facts, before, author)
+        local start = #words
+        for _, event in ipairs(facts) do
+            local previous = PriorWords(event, before, #words == start and author or nil)
+            if previous then words[#words + 1] = previous end
+        end
+    end
+    if field == "itemStory" then
+        AddFacts(leg.itemStory, receivedAt)
+        return
+    end
+    for _, chapter in ipairs(leg.itemHistory) do
+        if type(chapter) == "table" and ns.JourneyID(chapter.time) and chapter.time <= receivedAt
+            and type(chapter.author) == "string" and chapter.author ~= "" and type(chapter.facts) == "table" then
+            if #chapter.facts > 0 then
+                AddFacts(chapter.facts, chapter.time, Text.Written(chapter.author))
+            elseif chapter.author ~= giver or chapter.time < receivedAt then
+                words[#words + 1] = Fmt(L["%s passed it on."], Text.Written(chapter.author))
+            end
+        end
+    end
 end
 
 local function ItemHistories(row, guid, selected)
@@ -99,16 +140,14 @@ local function ItemHistories(row, guid, selected)
     for _, leg in ipairs(row.context and row.context.received or {}) do
         local ref = ns.History.TradeLineRef(row, "received", leg.slot)
         local item = ItemName(leg)
-        if ref and item and leg.count == 1 and (not selected or selected == leg) and type(leg.itemStory) == "table" then
+        local field = HistoryField(leg)
+        if field and ref and item and leg.count == 1 and (not selected or selected == leg) then
             local words = { Fmt(L["I received %1$s from %2$s, along with its history."], Text.Written(item), Text.Written(name)) }
-            for _, event in ipairs(leg.itemStory) do
-                local previous = PriorWords(event, row.time)
-                if previous then words[#words + 1] = previous end
-            end
+            AddHistoryWords(words, leg, field, row.time, name)
             if #words > 1 then
                 local text = table.concat(words, " ")
                 local claim = Text.Narrative.Claim("item.history-shared", "received-trade-history", row.time, text, {
-                    { ref = ref, fields = { "$counterpart", "$transaction", "$kind", "slot", "link", "count", "itemStory" } },
+                    { ref = ref, fields = { "$counterpart", "$transaction", "$kind", "slot", "link", "count", field } },
                 }, { counterpart = guid, transaction = row.context.tradeId, slot = leg.slot })
                 lines[#lines + 1] = { key = ref, text = text, claims = { claim } }
             end
@@ -189,7 +228,7 @@ local function ConfirmedTrades(ctx)
                 local standalone = quality < 3 and outgoing == true
                 local hasHistory
                 for _, leg in ipairs(c.received or {}) do
-                    if type(leg.itemStory) == "table" and #leg.itemStory > 0 then hasHistory = true; break end
+                    if HistoryField(leg) then hasHistory = true; break end
                 end
                 if quality >= ns.Timeline.UNCOMMON or standalone or hasHistory then
                     local gift = quality >= ns.Timeline.UNCOMMON

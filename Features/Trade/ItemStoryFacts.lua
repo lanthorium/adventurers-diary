@@ -113,6 +113,47 @@ function Facts.Decode(payload, before)
     return #list > 0 and list or nil
 end
 
+function Facts.Author(name)
+    if type(name) == "string" and #name <= 95 and name:match("^[%a\128-\255][%a\128-\255 ']*$")
+        and name:sub(-1) ~= " " then return name end
+end
+
+-- Only an exact received copy can carry an earlier chapter. A newer
+-- handoff supersedes the older receipt even when it brought no story.
+function Facts.Onward(copy, key, at)
+    local owner = ns.ownGUID
+    local options = { subject = { kind = "itemCopy", id = copy },
+        role = "received", domain = "interactions", to = at + 1, checkpoint = false }
+    local latest, leg, ambiguous
+    repeat
+        local query = ns.History.Query(owner, options)
+        if query.status ~= "complete" and not query.cursor then return end
+        for _, row in ipairs(query.rows) do
+            if row.kind == "trade" and (not latest or row.at >= latest.at) then
+                local context = row.record.context
+                for _, item in ipairs(context and context.received or {}) do
+                    if item.itemGUID == copy and item.count == 1 and ns.Upgrades.Key(item.link) == key then
+                        ambiguous, latest, leg = latest and row.at == latest.at, row, item
+                    end
+                end
+            end
+        end
+        options.cursor = query.cursor
+    until not options.cursor
+    if not (leg and not ambiguous and not latest.hidden and not latest.visible
+        and type(leg.itemHistory) == "table") then return end
+    local ref = ns.History.TradeLineRef(latest.record, "received", leg.slot)
+    if not ref or ns.History.IsErased(owner, ref) then return end
+    local chapters = {}
+    for _, chapter in ipairs(leg.itemHistory) do
+        if type(chapter) == "table" and chapter.onward == true and Facts.Author(chapter.author)
+            and ns.JourneyID(chapter.time) and type(chapter.facts) == "table" then
+            chapters[#chapters + 1] = { author = chapter.author, time = chapter.time, payload = Facts.Encode(chapter.facts) or "" }
+        end
+    end
+    return #chapters > 0 and chapters or nil
+end
+
 local function Observed(record)
     return record and not (record.custom or record.customOf or record.inserted or record.hidden)
 end

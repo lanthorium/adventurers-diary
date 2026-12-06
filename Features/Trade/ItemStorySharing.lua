@@ -6,6 +6,7 @@ local Trade = ns.Trade
 local Facts = Trade.ItemStoryFacts
 local Read = Facts.Read
 local PREFIX, LIFE, SKEW, LIMIT = "SDTradeStory1", 15, 5, 12
+local MAX_CHAPTERS = 256
 local registered, generation, sequence = false, 0, 0
 local exchanges = {}
 
@@ -75,9 +76,10 @@ function Trade.AcceptItemSharing(state, contents)
         local exact = contents.exact and contents.exact[slot]
         local copy = exact or held and held.key == item.key and held.guid
         if copy and held ~= false then
-            local payload = Facts.ForCopy(copy, item.key, ns.Now())
-            if payload then
-                offers[slot] = { payload = payload, bagID = not exact and item.id or nil }
+            local now = ns.Now()
+            local payload, prior = Facts.ForCopy(copy, item.key, now), Facts.Onward(copy, item.key, now)
+            if payload or prior then
+                offers[slot] = { payload = payload, prior = prior, bagID = not exact and item.id or nil }
             end
         end
     end
@@ -94,7 +96,7 @@ end
 local function Offers(state)
     local after
     for _, item in pairs(state.offers or {}) do
-        if not item.sent then
+        if not item.chainDone and (not item.sent or item.nextChapter) then
             if not item.bagID then return true end
             if after == nil then after = Facts.Held() or false end
             if after and after[item.bagID] == nil then return true end
@@ -166,13 +168,39 @@ local function Grant(sender, token, arguments)
     if not state or (state.grant and state.grant.token ~= token) then return end
     local grant = state.grant or { token = token, challenge = Token() }
     local now = ns.Now()
-    if (not grant.replied or now > grant.replied)
-        and Send(("A|%s|%s"):format(token, grant.challenge), sender) then
-        grant.replied, state.grant = now, grant
+    if not grant.replied or now > grant.replied then
+        local chapterReady = Send(("A|%s|%s|2"):format(token, grant.challenge), sender)
+        if Send(("A|%s|%s"):format(token, grant.challenge), sender) or chapterReady then
+            grant.replied, state.grant = now, grant
+        end
     end
 end
 
-local function Share(sender, token, challenge)
+local function ShareHistory(state, item, sender, token, challenge, slot)
+    if item.chainDone then return end
+    local prior = item.prior or {}
+    local total = #prior + 1
+    if total > MAX_CHAPTERS then return end
+    local prefix = ("C|%s|%s|%d|"):format(token, challenge, slot)
+    local messages = {}
+    for index = 1, total do
+        local chapter = prior[index]
+        local onward = chapter or ns.Setting("shareTradeItemHistoryOnward") == true
+        local message = prefix .. ("%d|%d|%d|%d|%s|%s"):format(index, total,
+            chapter and chapter.time or state.row.time, onward and 1 or 0,
+            chapter and chapter.author or "", chapter and chapter.payload or item.payload or "")
+        if #message > 240 then return end
+        messages[index] = message
+    end
+    local nextChapter = item.nextChapter or 1
+    while nextChapter <= total and Send(messages[nextChapter], sender) do nextChapter = nextChapter + 1 end
+    item.nextChapter, item.chainDone = nextChapter, nextChapter > total
+end
+
+local function Share(sender, token, arguments)
+    local challenge = arguments:match("^(%d+)|2$")
+    local chain = challenge ~= nil
+    challenge = challenge or arguments
     if not challenge:match("^%d+$") or #challenge > 15 then return end
     local state = Match(sender, function(entry) return entry.requested and token == entry.token end)
     if not state then return end
@@ -180,26 +208,29 @@ local function Share(sender, token, challenge)
     -- ready when the offer first went out.
     local after = Facts.Held()
     for slot, item in pairs(state.offers) do
-        if not item.sent and (not item.bagID or after and after[item.bagID] == nil) then
-            item.sent = Send(("D|%s|%s|%d|%s"):format(token, challenge, slot, item.payload), sender)
+        if not item.bagID or after and after[item.bagID] == nil then
+            if chain then
+                ShareHistory(state, item, sender, token, challenge, slot)
+            elseif item.payload and not (item.sent or item.chainDone) then
+                item.sent = Send(("D|%s|%s|%d|%s"):format(token, challenge, slot, item.payload), sender)
+            end
         end
     end
 end
 
-local function Import(sender, token, arguments)
-    local challenge, slot, payload = arguments:match("^(%d+)|(%d)|(.+)$")
-    if not challenge then return end
+local function Incoming(sender, token, challenge, slot)
     local state = Match(sender, function(entry)
         local grant = entry.grant
         return grant and token == grant.token and challenge == grant.challenge
     end)
     local item = state and state.incoming[tonumber(slot)]
-    if not item or item.leg.itemStory then return end
+    if not item then return end
     local ref = ns.History.TradeLineRef(state.row, "received", item.leg.slot)
     if not ref or ns.History.IsErased(state.row.me, ref) then return end
-    local facts = Facts.Decode(payload, state.row.time)
-    if not facts then return end
-    item.leg.itemStory = facts
+    return state, item
+end
+
+local function Record(state, item)
     if not item.leg.itemGUID then item.leg.itemGUID = item.copy end
     ns.History.RecordRevision(state.row.me, state.row, "interactions", { counterpart = state.guid })
     ns.Touch()
@@ -210,6 +241,46 @@ local function Import(sender, token, arguments)
     end
 end
 
+local function Import(sender, token, arguments)
+    local challenge, slot, payload = arguments:match("^(%d+)|(%d)|(.+)$")
+    if not challenge then return end
+    local state, item = Incoming(sender, token, challenge, slot)
+    if not item or item.leg.itemStory or item.leg.itemHistory then return end
+    local facts = Facts.Decode(payload, state.row.time)
+    if not facts then return end
+    item.leg.itemStory = facts
+    Record(state, item)
+end
+
+local function ImportChapter(sender, token, arguments)
+    local challenge, slot, index, total, at, onward, author, payload =
+        arguments:match("^(%d+)|(%d)|(%d+)|(%d+)|(%d+)|([01])|([^|]*)|(.*)$")
+    if not challenge then return end
+    index, total, at = tonumber(index), tonumber(total), ns.JourneyID(tonumber(at))
+    if not at or index < 1 or index > total or total > MAX_CHAPTERS then return end
+    local state, item = Incoming(sender, token, challenge, slot)
+    if not item or item.leg.itemHistory then return end
+    local direct = index == total
+    if direct then
+        if author ~= "" or math.abs(at - state.row.time) > SKEW then return end
+        author = state.name
+    elseif onward ~= "1" or not Facts.Author(author) or at > state.row.time then
+        return
+    end
+    local facts = payload == "" and {} or Facts.Decode(payload, math.min(at, state.row.time))
+    if not facts or (total == 1 and #facts == 0) then return end
+    local batches = item.chapters or { total = total, count = 0, parts = {} }
+    if batches.total ~= total or batches.parts[index] then return end
+    batches.parts[index] = { author = author, time = direct and state.row.time or at, onward = onward == "1", facts = facts }
+    batches.count, item.chapters = batches.count + 1, batches
+    if batches.count ~= total then return end
+    for i = 2, total do
+        if batches.parts[i].time < batches.parts[i - 1].time then return end
+    end
+    item.leg.itemHistory = batches.parts
+    Record(state, item)
+end
+
 ns.On("PLAYER_LOGIN", function()
     local codes = Enum and Enum.RegisterAddonMessagePrefixResult
     local result = C_ChatInfo and Read(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
@@ -217,12 +288,12 @@ ns.On("PLAYER_LOGIN", function()
         or result == (codes and codes.DuplicatePrefix or 1)
 end)
 
-local commands = { Q = Grant, A = Share, D = Import }
+local commands = { Q = Grant, A = Share, D = Import, C = ImportChapter }
 ns.On("CHAT_MSG_ADDON", function(_, prefix, message, channel, sender)
     if ns.Plain(prefix) ~= PREFIX or ns.Plain(channel) ~= "WHISPER" or not Enabled() then return end
     message, sender = ns.Plain(message), ns.Plain(sender)
     if type(message) ~= "string" or #message > 240 or type(sender) ~= "string" or #sender > 120 then return end
-    local command, token, arguments = message:match("^([QAD])|(%d+)|(.+)$")
+    local command, token, arguments = message:match("^([QADC])|(%d+)|(.+)$")
     if token and #token <= 15 then commands[command](sender, token, arguments) end
 end)
 
@@ -231,7 +302,7 @@ local function Clear()
     generation = generation + 1
 end
 ns.On("SD_SETTING_CHANGED", function(_, key)
-    if key == "shareWithPlayers" or key == "shareTradeItemStories" then Clear() end
+    if key == "shareWithPlayers" or key == "shareTradeItemStories" or key == "shareTradeItemHistoryOnward" then Clear() end
 end)
 ns.On("PLAYER_LEAVING_WORLD", Clear)
 ns.On("SD_DIARY_CHANGED", Clear)

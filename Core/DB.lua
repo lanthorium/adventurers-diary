@@ -141,6 +141,7 @@ local ACCOUNT_SETTINGS = {
     shareWithPlayers = true,
     sharePartyQuestHandIns = true,
     shareTradeItemStories = false,
+    shareTradeItemHistoryOnward = false,
     debug = false,
 }
 

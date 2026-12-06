@@ -162,3 +162,37 @@ ns.SetSetting("keepRoute", false)
 local _, _, _, _, receiptTip = ns.UI.DescribeItem({ kind = "row", row = received, time = received.time }, guid)
 Check(receiptTip and receiptTip:find(sought, 1, true) and receiptTip:find(previous, 1, true),
     "the People trade receipt can show the history with route recording off")
+
+Section("an inherited history credits each contributor in the same item account")
+ns.SetSetting("keepRoute", true)
+mock.now = mock.now + 30
+local spoolID = 90020
+local spool = "|Hitem:90020|h[Silver Spool]|h"
+local relay = Trade({ received = { { name = "Silver Spool", link = spool, count = 1 } } })
+local relayLeg = relay.context.received[1]
+relayLeg.itemHistory = {
+    { author = "Alda Reed", time = mock.now - 200, onward = true,
+        facts = { { kind = "craft", time = mock.now - 400, mapID = map } } },
+    { author = "Cass Vale", time = mock.now - 100, onward = true, facts = {} },
+    { author = partner, time = mock.now, onward = false,
+        facts = { { kind = "wear", time = mock.now - 50, mapID = map } } },
+}
+ns.History.RecordRevision(owner, relay, "interactions", { counterpart = guid })
+ns.Touch()
+local relaySubject = { kind = "item", id = spoolID, label = "Silver Spool" }
+local relayOpening = "I received Silver Spool from " .. partner .. ", along with its history."
+local chain = "Alda Reed made it in Mulgore. Cass Vale passed it on. " .. partner .. " wore it in Mulgore."
+local relayView = Subject.Reading(owner, relaySubject)
+local relayWords = relayView and relayView.rows[1] and relayView.rows[1].words
+Eq(relayWords, relayOpening .. " " .. chain, "each part is credited in order, even a handoff without milestones")
+local relayEntry = recap.Gather(journey, mock.now, mock.now + 1, recap.Context(owner, mock.now + 1))
+local relayDetails = table.concat(Text.Lines(relayEntry, mock.now, nil, true, nil, nil, nil, true), " ")
+Check(relayDetails:find(chain, 1, true), "an ordinary item with inherited history appears in trade Details")
+Check(Subject.Write(owner, relaySubject), "the recipient can write this inherited history")
+local relayWritten = Subject.Reading(owner, relaySubject)
+local relayCopy = Subject.Copy(relayWritten)
+Check(relayCopy and relayCopy:find(chain, 1, true), "native Copy retains the named contributors")
+local relayClaim = relayWritten.edition.parts[1].blocks[1].claims[1]
+Check(relayClaim and relayClaim.sources[1].ref == ns.History.TradeLineRef(relay, "received", relayLeg.slot)
+    and table.concat(relayClaim.sources[1].fields, " "):find("itemHistory", 1, true),
+    "the written version cites the inherited history from the exact received slot")

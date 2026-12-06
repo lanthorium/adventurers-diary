@@ -44,6 +44,12 @@ local function BuildRecording(pane, c)
     page.shareTradeItemStories = Switch(c, L["Share item stories when trading"], "shareTradeItemStories", INDENT, nil,
         L["Exchange the histories of distinctive items when both traders have this on. Applies to every character."])
     DependsOn(page.shareTradeItemStories, "shareWithPlayers")
+    page.shareTradeItemHistoryOnward = Switch(c, L["Let later owners pass on my part of an item’s story"],
+        "shareTradeItemHistoryOnward", 2 * INDENT, nil,
+        L["Give later owners permission to pass on your part of the story, even while you’re offline. This choice applies when you share a story. Turning it off leaves permissions you already gave in place. Applies to every character."])
+    DependsOn(page.shareTradeItemHistoryOnward, function()
+        return Saved().shareWithPlayers and Saved().shareTradeItemStories
+    end)
 
     c:Heading(L["Chat"])
     -- INT-4 asks for the hint to be said in the settings.

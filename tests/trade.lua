@@ -4,10 +4,11 @@
 local T = ...
 local mock, F = T.mock, T.F
 local Section, Check, Eq = T.Section, T.Check, T.Eq
-local sent = {}
+local sent, failSend = {}, nil
 _G.C_ChatInfo = {
     RegisterAddonMessagePrefix = function() return 0 end,
     SendAddonMessage = function(prefix, payload, channel, target)
+        if failSend and failSend(payload) then return 99 end
         sent[#sent + 1] = { prefix, payload, channel, target }
         return 0
     end,
@@ -178,8 +179,9 @@ do
     local function Bag(slot, item, id)
         mock.bags[0][slot] = item and { link = item.link, quality = 2, itemGUID = id }
     end
-    local function Exchange(given, received, up, result)
-        mock.SetUnit("NPC", friend)
+    local function Exchange(given, received, up, result, partner)
+        partner = partner or friend
+        mock.SetUnit("NPC", partner)
         mock.trade = { given = given, received = received }
         mock.fire("TRADE_SHOW")
         mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
@@ -187,7 +189,7 @@ do
         mock.fire("TRADE_CLOSED")
         mock.fire("UI_INFO_MESSAGE", result or 251)
         mock.RunTimers()
-        return Latest(friend.guid, "trade")
+        return Latest(partner.guid, "trade")
     end
     local function Receive(payload, name, channel)
         mock.fire("CHAT_MSG_ADDON", prefix, payload, channel or "WHISPER", name or peer)
@@ -290,6 +292,63 @@ do
     local relicOffer = assert(sent[before + 1][2]:match("^Q|(%d+)|"))
     Receive("A|" .. relicOffer .. "|96")
     Check(sent[#sent][2]:find("|1|quest,", 1, true), "a non-stackable non-equipment item's exact origin is shared")
+
+    Section("onward sharing keeps the original author's separate permission")
+    mock.now = mock.now + 35
+    EmptyBags()
+    local inheritedCopy = "Item-1-INHERITED"
+    local history = Exchange({}, { staff, herb }, function() Bag(1, staff, inheritedCopy) end)
+    Receive(("Q|97|%d|%s"):format(mock.now, receipt))
+    local agreed = assert(sent[#sent][2]:match("^A|97|(%d+)$"))
+    local older = mock.now - 10
+    local header = "C|97|" .. agreed .. "|1|"
+    Receive(header .. ("2|2|%d|0||wear,%d,1412,0"):format(mock.now, mock.now - 2))
+    Eq(history.context.received[1].itemHistory, nil, "partial history is not saved")
+    Receive(header .. ("1|2|%d|0|Mariel Dawn|craft,%d,1412,0"):format(older, older - 10))
+    Eq(history.context.received[1].itemHistory, nil, "a prior chapter without onward consent is rejected")
+    Receive(header .. ("1|2|%d|1|Mariel Dawn|craft,%d,1412,0"):format(older, older - 10))
+    local chapters = history.context.received[1].itemHistory
+    Check(chapters and #chapters == 2, "the receiver reconstructs both permitted chapters in order")
+    Eq(chapters[1].author, "Mariel Dawn", "the original contributor's name survives the relay")
+    Eq(chapters[2].author, peer, "the direct author is taken from the confirmed partner")
+    Eq(chapters[2].onward, false, "direct sharing does not implicitly grant onward sharing")
+
+    mock.now = mock.now + 35
+    local nextFriend = F.Like(F.GARRICK, { name = { "Nell", "Vale" } })
+    before = #sent
+    Exchange({ staff }, {}, EmptyBags, nil, nextFriend)
+    local nextToken = assert(sent[before + 1][2]:match("^Q|(%d+)|"))
+    local offered = #sent
+    Receive("A|" .. nextToken .. "|98|2")
+    Eq(#sent, offered, "the prior trading partner cannot grant a new handoff")
+    failSend = function(message) return message:match("^C|.+|1|2|2|") ~= nil end
+    Receive("A|" .. nextToken .. "|98|2", "Nell Vale")
+    Eq(#sent, offered + 1, "an interruption can leave the chapter exchange partially sent")
+    failSend = nil
+    Receive("A|" .. nextToken .. "|98|2", "Nell Vale")
+    Eq(#sent, offered + 2, "a retry sends the missing chapter without duplicating the first one")
+    Check(sent[#sent - 1][2]:find("|1|2|" .. older .. "|1|Mariel Dawn|", 1, true),
+        "the original permission and attribution travel even when this trader's onward permission is off")
+    Check(sent[#sent][2]:find("|2|2|" .. mock.now .. "|0||", 1, true),
+        "the new handoff stays private to this recipient")
+    for i = before + 1, #sent do
+        Check(not sent[i][2]:find("Alda Reed", 1, true), "the previous partner's private chapter is withheld")
+    end
+    mock.now = mock.now + 35
+    Bag(1, staff, "Item-1-NEW")
+    before = #sent
+    Exchange({ staff }, {}, EmptyBags, nil, nextFriend)
+    Eq(#sent, before, "a legacy story stays private even when its exact copy is traded again")
+
+    ns.SetSetting("shareTradeItemHistoryOnward", true)
+    mock.now = mock.now + 35
+    StaffInBag()
+    before = #sent
+    Exchange({ staff }, {}, EmptyBags)
+    local granted = assert(sent[before + 1][2]:match("^Q|(%d+)|"))
+    Receive("A|" .. granted .. "|99|2")
+    Check(sent[#sent][2]:find("|1|1|" .. mock.now .. "|1||quest,", 1, true),
+        "the separate local preference grants onward permission to a newly shared chapter")
 
     mock.now = mock.now + 35
     StaffInBag()

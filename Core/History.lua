@@ -523,6 +523,18 @@ local function KeepSessionCreatureLabels(raw, record)
     end
 end
 
+local function KeepTradeHistoryCredits(raw, saved)
+    if not (type(raw.itemHistory) == "table" and type(saved.itemHistory) == "table") then return end
+    for i, chapter in ipairs(saved.itemHistory) do
+        local original = raw.itemHistory[i]
+        local author = type(original) == "table" and Word(ns.Plain(original.author))
+        if type(chapter) == "table" and author and #author <= 100 and not author:find("[%c|]")
+            and not author:find("Player-", 1, true) then
+            chapter.author = author
+        end
+    end
+end
+
 local function Durable(row, ref, listed, previous)
     local domain = row.domain
     if authored[domain] or domain == "custom" or domain == "sightings" or row.test or row.record.test then return end
@@ -545,6 +557,19 @@ local function Durable(row, ref, listed, previous)
     end
     local people, subjects = {}, {}
     local record = SnapshotValue(raw, nil, row.owner, people, 10, unnamed)
+    -- Shared trade chapters explicitly carry a credit. The general
+    -- projection continues to omit other arbitrary player-name fields.
+    if domain == "interactions" and record then
+        if row.kind == "received" then
+            KeepTradeHistoryCredits(raw, record)
+        elseif row.kind == "trade" and type(record.context) == "table" and type(record.context.received) == "table" then
+            for i, leg in ipairs(record.context.received) do
+                if type(leg) == "table" and type(raw.context.received[i]) == "table" then
+                    KeepTradeHistoryCredits(raw.context.received[i], leg)
+                end
+            end
+        end
+    end
     if domain == "questEpisodes" and record then record.handInNpcName = handInNpcName end
     if domain == "sessions" and record then KeepSessionCreatureLabels(raw, record) end
     -- Matching item and monster objectives use "key" for the client's label.
