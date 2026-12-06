@@ -1242,7 +1242,7 @@ do
     ns.JournalMemories.SetEncounterNote(ns.ownGUID, { at = later + 60, ref = "test:dated-later", mapID = area.mapID }, laterNote)
     ns.Journey.Touch()
 
-    local function CopyAt(at, expanded)
+    local function CopyAt(at, expanded, trace)
         ns.UI.ShowJournal(nil, "journey")
         ns.UI.RefreshJourneyPage(false)
         Check(ns.UI.YourDiary.OpenOutingAt(at), "open one date of the same chapter")
@@ -1255,7 +1255,7 @@ do
             end
         end
         local beforeCopy = #mock.popups
-        assert(ns.UI.YourDiary.OutingCopyItem(page, entry)).action()
+        assert(ns.UI.YourDiary.OutingCopyItem(page, entry, nil, trace)).action()
         Check(#mock.popups > beforeCopy, "copy the selected dated passage")
         if #mock.popups <= beforeCopy then return "" end
         return mock.popups[#mock.popups].EditBox.text
@@ -1292,11 +1292,22 @@ do
         title = "Two walks through The Barrens",
         through = laterDate.to, parts = { Part(earlierDate, firstText), Part(laterDate, laterText) },
     }), "seal a literal paragraph for each date")
-    local sealedEarlier, sealedLater = CopyAt(first), CopyAt(later)
+    local Decisions = dofile("Dev/Replay/Decisions.lua")
+    local earlyTrace, lateTrace = Decisions.New(ns), Decisions.New(ns)
+    local sealedEarlier, sealedLater = CopyAt(first, false, earlyTrace), CopyAt(later, false, lateTrace)
     Check(sealedEarlier:find(firstText, 1, true) and not sealedEarlier:find(laterText, 1, true),
         "the first date copies its sealed paragraph verbatim")
     Check(sealedLater:find(laterText, 1, true) and not sealedLater:find(firstText, 1, true),
         "the later date copies its sealed paragraph verbatim")
+    local function SealedLines(trace)
+        local lines = {}
+        for _, line in ipairs(trace:Finish().lines) do
+            if line.settled and line.copied then lines[#lines + 1] = line.text end
+        end
+        return table.concat(lines, "\n")
+    end
+    Eq(SealedLines(earlyTrace), firstText, "the early trace attributes only the sealed paragraph on its date")
+    Eq(SealedLines(lateTrace), laterText, "the late trace attributes only the sealed paragraph on its date")
 end
 
 T.Section("a quiet quest and the route share one place in the reading")

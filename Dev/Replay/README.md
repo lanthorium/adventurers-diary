@@ -26,7 +26,7 @@ variable.
 | diary.txt | Copy paragraphs in date order, with a single dateline per diary date and extra space between recorded sittings. |
 | details.txt | Expanded Copy from each dated selection, including its diary text and the start time when Details are present. |
 | outing-NN-diary.txt and outing-NN-details.txt | Unmodified clipboard text for each dated selection. Empty files preserve absent Copy text. |
-| evidence.json | Intended actions, observations offered to capture, retained records and claims the dated renderer exposed. |
+| evidence.json | Intended actions, observations offered to capture, retained records, renderer claims and a decision trace for each dated selection. |
 | revision.json | Addon and adapter Git revisions, dirty paths, hashes of tracked diffs and untracked source inputs, and the trace hash. |
 
 The default seed is 71139. Another seed changes the eligible default quest,
@@ -134,6 +134,23 @@ output. Version comparison is offline evidence. Native delivery, addon
 registration behavior, scoreboard readiness and live rendering still need
 a player-operated WoW session.
 
+Each `outings[].decisionTrace` reports the story candidates and other indexed
+records for that dated reading. `moments` are chronological. Each has a
+`destination` of `main`, `details` or `omitted`, plus a `reason`. A `selection`
+code shows the planner's decision when available, even when composition or a
+settled passage placed the moment differently. For example, `stronger-subject`
+explains why routine activity yielded to the day's main subject.
+
+The one-based `lines` indexes identify directly attributed rows in
+`decisionTrace.lines`. `sourceLines` identify additional rows that use the
+moment's record as evidence. Each row says whether it was included in Copy and
+whether its text was settled. A moment directly shown in both places is listed
+as `main`, with its Details links retained. An omission reason containing
+`without-attributed-line` or `no-attributed-line` records a gap in attribution
+for that date. Some wording has no structured attribution, and observations that never
+became records or candidates are covered by the input summary instead. Older
+addon revisions may have no `decisionTrace`.
+
 ### Calibrate privately
 
 The generator and its shareable fixtures use fictional identities and
@@ -204,13 +221,14 @@ From the Adventurers Diary development checkout with LuaJIT available:
 ```text
 luajit Dev/Replay/run.lua
 luajit Dev/Replay/run.lua --details
+luajit Dev/Replay/run.lua --decisions
 luajit Dev/Replay/run.lua --facts
 luajit tests/run.lua replay replay_recorder replay_groups
 ```
 
 The default example is fictional. It covers a quest accepted at the Crossroads, progress at Thorn Hill, completion during a fight, death, and a turn-in after the quest removal event. The tests remove the turn-in, then verify that the actual addon no longer writes it. Compare the main account and the details before deciding whether the writer selected the right moments.
 
-The default output is the collapsed diary in Markdown. `--details` uses the book's expanded copy. `--facts` emits retained quest transitions as TSV. `--groups` emits retained group joins and leaves as TSV with the trace-local member number, time, map, and any recorded join context. Capture status, including the trace format and end reason when available, goes to stderr. Use `--diagnostics` for the event registrations, retained quest event counts, and individual probe attempts. This mode reads the recording without running the diary. Pass the same trace to different checkouts to compare their behavior.
+The default output is the collapsed diary in Markdown. `--details` uses the book's expanded copy. `--decisions` prints the dated decision trace as Markdown for a scenario or recorder replay. `--facts` emits retained quest transitions as TSV. `--groups` emits retained group joins and leaves as TSV with the trace-local member number, time, map, and any recorded join context. Capture status, including the trace format and end reason when available, goes to stderr. Use `--diagnostics` for the event registrations, retained quest event counts, and individual probe attempts. This mode reads the recording without running the diary. Pass the same trace to different checkouts to compare their behavior.
 
 ```text
 luajit Dev/Replay/run.lua Dev/Replay/Local/outing.lua --addon path/to/baseline > Dev/Replay/Local/baseline.md

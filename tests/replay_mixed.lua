@@ -128,7 +128,7 @@ mock.LoadAddon = function(...)
     ns = loadAddon(...)
     return ns
 end
-local result = Replay.Run(trace, ".", ".", mock)
+local result = Replay.Run(trace, ".", ".", mock, nil, true)
 mock.LoadAddon = loadAddon
 Eq(#(result.workmanship or {}), 1, "the recorder round trip emits one exact crafted output")
 local made = result.workmanship[1]
@@ -178,6 +178,27 @@ for _, outing in ipairs(result.outings) do
 end
 Check(fatality and not unproven, "the production reader only names the corroborated killer")
 Check(certified, "the displayed fatal spell binds to the exact retained revision")
+
+T.Section("the replay explains the path from a recorded moment to the dated reading")
+local gift, detail, omitted
+for _, outing in ipairs(result.outings) do
+    local trace = assert(outing.decisionTrace, "the Copy action did not return a decision trace")
+    for _, moment in ipairs(trace.moments) do
+        for _, index in ipairs(moment.lines) do
+            local line = trace.lines[index]
+            if line.section == "main" and moment.title == "Traveler's Compass" then gift = moment end
+        end
+        for _, index in ipairs(moment.sourceLines or {}) do
+            local line = trace.lines[index]
+            if line.section == "details" and line.text:find("Sharp Bite", 1, true) then detail = moment end
+        end
+        if moment.destination == "omitted" then omitted = moment end
+    end
+    for _, line in ipairs(trace.lines) do Check(line.text ~= "Add note", "the trace excludes note actions") end
+end
+Check(gift and gift.destination == "main" and gift.reason == "ranked-selection", "the exact gift is traced to the main reading")
+Check(detail and detail.destination == "details" and detail.reason == "recorded-detail", "the fatal spell has an attributed Details row")
+Check(omitted and #omitted.lines == 0 and omitted.reason, "a retained moment without a line explains its omission")
 
 local Copy = dofile("tests/fixtures/WetlandsCopy.lua").Copy
 local death = deaths[1]

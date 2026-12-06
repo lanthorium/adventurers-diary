@@ -181,11 +181,29 @@ try {
         "unrelated work should not follow the militia hand-in in the main diary");
     const mining = detail.match(/I came away with 6 × Copper Ore from mining \(3 at \d\d:\d\d and 3 at \d\d:\d\d\)\./g);
     assert.equal(mining?.length, 1, "Details states the total once and keeps both three-ore receipts with their times");
-    const miningClaims = json("story-first", "evidence.json").outings[1].expandedClaims.find(row => row.text === mining[0])?.claims;
+    const storyEvidence = json("story-first", "evidence.json");
+    const miningClaims = storyEvidence.outings[1].expandedClaims.find(row => row.text === mining[0])?.claims;
     assert.equal(miningClaims?.filter(claim => claim.bound && claim.predicate === "gathering.harvested").length, 2,
         "both mining receipts retain their own bound evidence");
     assert.match(detail, /4 × Rough Sharpening Stone/);
     assert.match(detail, /I grouped with Marelaa\./, "the arrival of the group remains available in Details");
+    const workTrace = storyEvidence.outings[1].decisionTrace;
+    const stones = workTrace.moments.find(moment => moment.title === "Rough Sharpening Stone");
+    assert.equal(stones.destination, "details");
+    assert.equal(stones.reason, "stronger-subject");
+    assert.ok([...stones.lines, ...(stones.sourceLines || [])].some(index => {
+        const row = workTrace.lines[index - 1];
+        return row.section === "details" && row.copied && row.text.includes("4 × Rough Sharpening Stone");
+    }), "the trace points to the exact receipt in expanded Copy");
+    const runTrace = storyEvidence.outings[2].decisionTrace;
+    const hammer = runTrace.moments.find(moment => moment.title === "Rhahk'Zor's Hammer");
+    const axe = runTrace.moments.find(moment => moment.title === "Taskmaster Axe");
+    assert.equal(hammer.destination, "main", "the comeback tells the exact personal receipt");
+    assert.ok(hammer.lines.some(index => runTrace.lines[index - 1].text.includes("I got Rhahk'Zor's Hammer")));
+    assert.equal(axe.destination, "details", "a shared visit does not move a companion's receipt into main");
+    const priorTrace = storyEvidence.outings[0].decisionTrace;
+    assert.ok(priorTrace.lines.some(line => line.section === "main" && line.settled && line.copied),
+        "the trace follows the actual settled reading");
 
     // Keep the dungeon and Moonbrook stop, but reach the level five minutes later.
     const trace = read("story-first", "trace.sdr");

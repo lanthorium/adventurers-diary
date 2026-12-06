@@ -124,7 +124,7 @@ function Diary.OutingCopyDateFilter(entry, outing)
     end, Contains
 end
 
-function Diary.OutingCopyItem(page, entry, letter)
+function Diary.OutingCopyItem(page, entry, letter, trace)
     local outing = entry.kind == "day" and entry.outings[page.piece]
     if not outing or page.mode == "full" then return end
     local owner, book, day, at = page.ctx.me, ns.db, entry.day, outing.from
@@ -143,11 +143,20 @@ function Diary.OutingCopyItem(page, entry, letter)
         local refs = {}
         local include, contains
         if not letter then include, contains = Diary.OutingCopyDateFilter(current, selected) end
-        local account = Diary.EntryItems(page.recap, page.now, page.fights, contains)
+        if trace then
+            trace.contains = contains
+            trace.dateRange = contains and ns.JourneyDays.ChapterDate(current, selected)
+        end
+        local account = Diary.EntryItems(page.recap, page.now, page.fights, contains, trace)
         local heading, details, detailDate, precedingPassage
         for _, item in ipairs(account) do
-            if (item.note or item.copyContext or item.readBlock and not item.action or item.publishedHeading)
-                and type(item.text) == "string" and (not include or include(item)) then
+            local copied = (item.note or item.copyContext or item.readBlock and not item.action or item.publishedHeading)
+                and type(item.text) == "string" and (not include or include(item))
+            if trace and type(item.text) == "string" and (copied or not item.action
+                and (item.decisionSources or item.expandedDetail and item.encounter) and (not include or include(item))) then
+                trace:Row(item, copied)
+            end
+            if copied then
                 if item.expandedDetail then
                     if not details then
                         lines[#lines + 1] = L["Details"]

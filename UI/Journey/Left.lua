@@ -461,7 +461,7 @@ local function StoryChoices(add, chapterKey, phase, phaseRef, story, plan, prefe
     end
 end
 
-local function OutingPlan(outing, chapter, now, fights, covered)
+local function OutingPlan(outing, chapter, now, fights, covered, trace)
     local page = YourDiary.page
     local journey = ns.Journey.Mine()
     local phases, published
@@ -472,7 +472,7 @@ local function OutingPlan(outing, chapter, now, fights, covered)
     end
     local chapterKey = chapter and ns.StoryChapters.Key(chapter)
     local preferences = chapterKey and ns.StoryChapters.ReadingPreferences(page.ctx.me, chapter, chapterKey)
-    local plan = Text.PlanOuting(outing, journey, chapter and phases or nil, preferences, chapter and now, fights)
+    local plan = Text.PlanOuting(outing, journey, chapter and phases or nil, preferences, chapter and now, fights, nil, trace)
     return phases, plan, chapterKey, preferences, published
 end
 
@@ -812,14 +812,15 @@ local function SameRecallOuting(recall, day, ref)
     return recall and recall.ref and recall.ref == ref and recall.day == day
 end
 
-local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
+local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, trace)
     local page = YourDiary.page
     local outing = chapter or scope
     local journey = ns.Journey.For(page.ctx.me)
     local Days = ns.JourneyDays
     local book = YourDiary.BookText
     local coverage = chapter and chapter.kind == "day" and not chapter.estimateSlice and book.Coverage(chapter, page.ctx, fights)
-    local phases, plan, _, _, published = OutingPlan(outing, chapter, now, fights, coverage)
+    local phases, plan, _, _, published = OutingPlan(outing, chapter, now, fights, coverage, trace)
+    if trace then trace.from, trace.to = outing.from, outing.to end
     local detailScope = table.concat({ ns.ownGUID or "", outing.kind,
         outing.kind == "day" and 0 or outing.week or outing.level or 0, (chapter and Days.OutingRef(chapter)) or outing.from or 0 }, ":")
     if chapter and chapter.estimateSlice then detailScope = detailScope .. ":" .. chapter.from end
@@ -1168,6 +1169,11 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                     encounter = (not group or #group == 1) and StoryEncounter(episode),
                     publishedBlock = sealed or nil,
                     height = Measure(storyFont, line) + (detail and ENTRY.para or ENTRY.storyGap) }
+                if trace then
+                    row.decisionSources = { moments = detail and trace:DetailMoments(phase, block)
+                            or group or paragraph and paragraph.group or episode and { episode },
+                        origin = origins and origins[i], claims = detail and claims and claims[i] or paragraph and paragraph.claims }
+                end
                 if not detail and #people > 0 then
                     row.readingPeople, row.readingSources = people, ReadingSources(paragraph, writtenBlock, resolve)
                 end
@@ -1694,7 +1700,7 @@ end
 -- no prologue and no closed rubrics (rubrics holds the open one's only),
 -- the rubric `solo`, with whether a level lies `older` and `newer` for
 -- its chevrons (SOLO).
-local function EntryItems(recap, now, fights, copyContains)
+local function EntryItems(recap, now, fights, copyContains, trace)
     local page = YourDiary.page
     local storyFont = Style.FontVariant(FONT.reading, ns.Setting("largeStoryText") and 20 or 18)
     local items, rubrics = {}, {}
@@ -1927,7 +1933,7 @@ local function EntryItems(recap, now, fights, copyContains)
                 SpecialistDetails(page, Add, visit and "run" or "match", specialist, chapter)
             end
             if chapter or e.kind ~= "day" then
-                addOutingDetails = ReadOuting(scope, chapter, now, fights, Add, storyFont, placeRecall)
+                addOutingDetails = ReadOuting(scope, chapter, now, fights, Add, storyFont, placeRecall, trace)
             elseif not specialist and not dayOverview then
                 local names = NamesOf(scope)
                 for _, line in ipairs(Text.Lines(scope, now, fights, true)) do

@@ -55,7 +55,8 @@ local function copyExports(out, result, Replay)
         write(out .. "/" .. prefix .. "-details.txt", outing.expanded or "")
 
         rows[#rows + 1] = { timestamp = outing.at, main = outing.main ~= nil, expanded = outing.expanded ~= nil,
-            mainClaims = outing.mainEvidence, expandedClaims = outing.evidence, filePrefix = prefix }
+            mainClaims = outing.mainEvidence, expandedClaims = outing.evidence, filePrefix = prefix,
+            decisionTrace = outing.decisionTrace }
     end
     write(out .. "/diary.txt", Replay.Diary(result))
     write(out .. "/details.txt", Replay.Diary(result, true))

@@ -51,7 +51,7 @@ local function timerClock(mock, epoch)
     return drain
 end
 
-local function reading(ns, scenario)
+local function reading(ns, scenario, decisions)
     local diary = ns.UI.YourDiary
     ns.UI.ShowJournal(nil, "journey")
     ns.UI.RefreshJourneyPage()
@@ -83,9 +83,10 @@ local function reading(ns, scenario)
     local function copy()
         copied = nil
         local entry = page.recap.entries[page.open]
-        local action = assert(diary.OutingCopyItem(page, entry), "outing has no copy action")
+        local trace = decisions and decisions.New(ns)
+        local action = assert(diary.OutingCopyItem(page, entry, nil, trace), "outing has no copy action")
         local reading = action.action()
-        return copied, copied and type(reading) == "table" and reading or nil
+        return copied, copied and type(reading) == "table" and reading or nil, trace
     end
 
     local function evidence()
@@ -123,15 +124,20 @@ local function reading(ns, scenario)
             end
         end
         if closeDetails then closeDetails() end
-        local main, reading = copy()
+        local main, reading, trace = copy()
         local mainEvidence = evidence()
         local details
         for _, row in ipairs(page.items) do
-            if row.chapterKey == "outing-details" then row.action(); details = copy(); break end
+            if row.chapterKey == "outing-details" then
+                row.action()
+                local expanded, _, expandedTrace = copy()
+                details, trace = expanded, expandedTrace
+                break
+            end
         end
-        if scenario or main or details then
+        if decisions or main or details then
             output[#output + 1] = { at = at, main = main, reading = reading, expanded = details,
-                mainEvidence = mainEvidence, evidence = evidence() }
+                mainEvidence = mainEvidence, evidence = evidence(), decisionTrace = trace and trace:Finish() }
         end
     end
     StaticPopup_Show = oldPopup
@@ -223,7 +229,7 @@ local function calendar(trace, mock)
     end
 end
 
-function Replay.Run(trace, addonRoot, toolRoot, client, beforeReading)
+function Replay.Run(trace, addonRoot, toolRoot, client, beforeReading, traceDecisions)
     local mock = client or dofile(toolRoot .. "/tests/wowmock.lua")
     mock.Reset()
     local fixture = dofile(toolRoot .. "/tests/fixtures.lua")
@@ -633,7 +639,8 @@ function Replay.Run(trace, addonRoot, toolRoot, client, beforeReading)
     clock(trace.duration, true, loading)
 
     if beforeReading then beforeReading(ns) end
-    local outings = reading(ns, scenario)
+    local decisions = (scenario or traceDecisions) and dofile(toolRoot .. "/Dev/Replay/Decisions.lua")
+    local outings = reading(ns, scenario, decisions)
     assert(ns.JourneyCapture.status.errors == 0, ns.JourneyCapture.status.lastError)
     assert(#logs == 0, logs[1])
     local journey = ns.Journey.Mine()

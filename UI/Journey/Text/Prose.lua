@@ -980,7 +980,7 @@ local function QuietStay(paragraph, stop, phase)
     return line
 end
 
-local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint)
+local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace)
     for _, phase in ipairs(phases) do
         if not plan.readings[phase] then
             plan.readings[phase] = ReadPlannedPassage(plan, phase, plan.now, plan.index)
@@ -999,9 +999,15 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint)
         for i, paragraph in ipairs(reading.lineEvidence) do
             if displaced[paragraph] then
                 changed = true
+                if trace then
+                    for _, beat in ipairs(paragraph.group) do
+                        trace:Composition(beat, displaced[paragraph] == "route" and "route-context" or "background-scene")
+                    end
+                end
                 if displaced[paragraph] ~= "route" or not RouteInDetails(paragraph, reading) then
                     local detail = #reading.details + 1
                     reading.details[detail], reading.detailKeys[detail] = paragraph.text, "background:" .. reading.keys[i]
+                    if trace then trace:Detail(phase, reading.detailKeys[detail], paragraph.group) end
                     if type(paragraph.claims) == "table" then reading.detailClaims[detail] = paragraph.claims end
                     reading.detailTimes[detail] = math.max(phase.from, math.min(phase.to - 1, paragraph.beat.at))
                     local record = #paragraph.group == 1 and paragraph.group[1].records
@@ -1223,7 +1229,7 @@ local function PlaceQuietSubjects(visible, choose, owner)
                 if date.routineLoot and rank > date.chosenRank
                     or not date.subject and not date.routineLoot and (progress or episode.quietFight) then
                     if not (#(episode.phase.attempts or {}) > 0 or LeadPassage(episode.phase.passage)) or date.routineLoot then
-                        choose(episode, false, true)
+                        choose(episode, false, "quiet-subject")
                         if episode.chosen then break end
                     end
                 end
@@ -1260,7 +1266,7 @@ local function SelectQuestInterludes(visible, choose)
         if episode.questInterlude then
             for _, span in pairs(windows[ns.DayStart(episode.at)] or {}) do
                 if span.from < episode.at and episode.at < span.to then
-                    choose(episode, false, true)
+                    choose(episode, false, "between-quest-stages")
                     if episode.chosen then episode.interestScore = math.max(56, episode.interestScore) end
                     break
                 end
@@ -1269,7 +1275,7 @@ local function SelectQuestInterludes(visible, choose)
     end
 end
 
-local function PlaceRoutineActivity(plan, phases, routine, owner, choose)
+local function PlaceRoutineActivity(plan, phases, routine, owner, choose, trace)
     if #routine == 0 then return end
     local subjects, dates = {}, {}
     for _, phase in ipairs(phases) do
@@ -1294,23 +1300,26 @@ local function PlaceRoutineActivity(plan, phases, routine, owner, choose)
         local daySubjects = ns.ListFor(subjects, phase)
         local subject = daySubjects[day]
         if not subject and not dates[day] and CanLead(phase, episode) then
-            choose(episode, false, true)
+            choose(episode, false, "quiet-routine-activity")
             if episode.chosen then daySubjects[day] = episode end
         elseif subject then
             local first, second = subject, episode
             if Narrative.Earlier(second, first) then first, second = second, first end
             if Narrative.CanJoin(first, second) then
-                choose(episode, false, true)
+                choose(episode, false, "continues-routine-activity")
             elseif not dates[day] then
                 choose(episode, false)
+            elseif trace then
+                trace:Decision(episode, "stronger-subject")
             end
         elseif dates[day] then
             ns.ListFor(plan.deferredJoins, phase)[day] = true
+            if trace then trace:Decision(episode, "stronger-subject") end
         end
     end
 end
 
-function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkpoint)
+function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkpoint, trace)
     phases = phases or { scope }
     local candidates, selected, hidden, inferences = {}, {}, {}, {}
     local questDetails, lootDates = {}, {}
@@ -1329,6 +1338,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         episode.id = StoryID(episode)
         episode.interestScore, episode.authored = Interest.Score(episode)
         local detail = episode.detailsOnly and not (saved[episode.id] or hidden[episode.id])
+        if trace then trace:Candidate(episode, detail and "details-only") end
         if detail and not (planDatedStory and episode.questDevelopment) then return end
         local quest = episode.quest
         if quest and quest.afterProgress and not episode.follow then
@@ -1443,30 +1453,45 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
                 end
                 if not episode.id or (available[episode.id] == episode and not hidden[episode.id]) then
                     visible[#visible + 1] = episode
+                elseif trace then
+                    trace:Decision(episode, available[episode.id] ~= episode and "duplicate-candidate" or "hidden-by-reader")
                 end
                 break
             end
         end
+        if trace and not episode.phase then trace:Decision(episode, "outside-reading-passage") end
+    end
+    local function Rejected(episode, reason)
+        if trace then trace:Decision(episode, reason) end
     end
     local function Choose(episode, manual, contextual)
         local phase = episode.phase
-        if episode.chosen or hiddenOutcomes[episode.sharedOutcome] then return end
-        if not manual and hidden[episode.followsStory] then return end
-        if not manual and not contextual
-            and (not CanLead(phase, episode) or (plan.episodes[phase] and episode.interestScore < Interest.main)) then
-            return
+        if episode.chosen then return end
+        if hiddenOutcomes[episode.sharedOutcome] or not manual and hidden[episode.followsStory] then
+            return Rejected(episode, "related-story-hidden")
+        end
+        if not manual and not contextual then
+            if not CanLead(phase, episode) then
+                return Rejected(episode, trace and not Interest.Automatic(episode)
+                    and "ineligible-for-automatic-selection" or "cannot-lead-passage")
+            end
+            if plan.episodes[phase] and episode.interestScore < Interest.main then
+                return Rejected(episode, "below-main-threshold")
+            end
         end
         for _, rec in ipairs(episode.records or {}) do
             local original = Original(rec)
-            if plan.claimed[original] or (not manual and hiddenRecords[original]) then return end
+            if plan.claimed[original] then return Rejected(episode, "record-claimed-by-another-story") end
+            if not manual and hiddenRecords[original] then return Rejected(episode, "record-hidden-by-reader") end
         end
         for _, rec in ipairs(episode.evidence or {}) do
-            if not manual and hiddenRecords[Original(rec)] then return end
+            if not manual and hiddenRecords[Original(rec)] then return Rejected(episode, "support-hidden-by-reader") end
         end
         episode.text, episode.claims = Narrative.Words(episode)
         if not episode.companyInScene then episode.outline = nil end
         episode.chosen = true
         episode.manuallyChosen = manual or nil
+        if trace then trace:Decision(episode, manual and "chosen-by-reader" or contextual or "ranked-selection") end
         local primary = plan.episodes[phase]
         if not primary or primary.outingMilestone and not (episode.outingMilestone or primary.manuallyChosen) then
             plan.episodes[phase] = episode
@@ -1507,7 +1532,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         if episode.archivePlace then
             local day = ns.DayStart(episode.at)
             if not archivePlaces[day] then
-                Choose(episode, false, true)
+                Choose(episode, false, "corroborated-archive-arrival")
                 if episode.chosen then archivePlaces[day] = true end
             end
         end
@@ -1516,7 +1541,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     -- Details unless the reader chose that join or attached a note to it.
     for _, episode in ipairs(visible) do
         if episode.partyJoin and ns.JournalMemories.GetEncounterNote(scope.me or ns.ownGUID, episode.id) then
-            Choose(episode, false, true)
+            Choose(episode, false, "attached-note")
         end
     end
     for _, episode in ipairs(visible) do
@@ -1530,7 +1555,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
                 end
             end
             if (before and Narrative.CanJoin(before, episode)) or (after and Narrative.CanJoin(episode, after)) then
-                Choose(episode, false, true)
+                Choose(episode, false, "joins-neighbouring-story")
             end
         end
     end
@@ -1539,7 +1564,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             for _, option in ipairs(plan.options[phase]) do
                 if Interest.Automatic(option) and option.interestScore >= Interest.main
                     and not (planDatedStory and Narrative.IsRoutineActivity(option, owner)) then
-                    Choose(option, false, true)
+                    Choose(option, false, "fallback-after-hidden-story")
                 end
                 if plan.episodes[phase] then break end
             end
@@ -1553,7 +1578,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             if lead then
                 for _, option in ipairs(plan.options[phase]) do
                     if option.researchPassage and option.quest.record == lead then
-                        Choose(option, false, true)
+                        Choose(option, false, "recorded-quest-passage")
                         break
                     end
                 end
@@ -1564,19 +1589,19 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
                 for _, option in ipairs(plan.options[phase]) do
                     local quest = option.routineTurnIn and option.quest
                     if quest and quest.place and not (quest.record.custom or quest.record.customOf or quest.record.inserted) then
-                        Choose(option, false, true)
+                        Choose(option, false, "questing-stop-hand-in")
                     end
                     if plan.episodes[phase] then break end
                 end
             end
         end
         for _, episode in ipairs(visible) do
-            if episode.outingMilestone then Choose(episode, false, true) end
+            if episode.outingMilestone then Choose(episode, false, "outing-milestone") end
         end
         if planDatedStory then PlaceQuietSubjects(visible, Choose, owner) end
         SelectQuestInterludes(visible, Choose)
     end
-    PlaceRoutineActivity(plan, phases, routine, owner, Choose)
+    PlaceRoutineActivity(plan, phases, routine, owner, Choose, trace)
     PlaceEvents(plan, phases)
     local levelLog = scope.kind == "level" or scope.kind == "week"
     if levelLog then
@@ -1599,7 +1624,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         end
         plan.background = Narrative.OutingBackground(phases, activity, scope.me, true)
         for _, episode in ipairs(visible) do
-            if plan.background and plan.background.skip[episode] then Choose(episode, false, true) end
+            if plan.background and plan.background.skip[episode] then Choose(episode, false, "background-summary") end
         end
     elseif scope.kind == "day" then
         plan.background = Narrative.OutingBackground(phases, plan.stories, scope.me)
@@ -1611,7 +1636,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         for _, phase in ipairs(phases) do
             local rest = Interlude(plan.stories[phase], plan.options[phase], plan.background, scope.me)
             if rest then
-                Choose(rest, false, true)
+                Choose(rest, false, "rest-interlude")
                 if rest.chosen then break end
             end
         end
@@ -1658,7 +1683,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
                         end
                     end
                     if same then
-                        Choose(same, false, true)
+                        Choose(same, false, "fallback-account-source")
                         -- A newly claimed source can have been shown as
                         -- context in an earlier passage.
                         if same.chosen then plan.readings = {} end
@@ -1697,7 +1722,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         end
     end
     if now and scope.kind == "day" and not scope.forRepair then
-        ApplyOutdoorOutline(plan, scope, phases, scope.me or ns.ownGUID, checkpoint)
+        ApplyOutdoorOutline(plan, scope, phases, scope.me or ns.ownGUID, checkpoint, trace)
     end
     return plan
 end
