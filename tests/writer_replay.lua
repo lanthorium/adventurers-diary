@@ -155,6 +155,47 @@ Check(Contains(skippedMine.outings[2].main, "I turned in â€œMoonbrook Espionageâ
 Check(#skippedMine.outings[1].links == 0 and #skippedMine.outings[2].links == 0,
     "chapter metadata alone cannot bridge the missing hand-in")
 
+T.Section("Two archived chapters carry only the objective deeds supported by their own attempts")
+do
+    local forge = Fixtures.ArchiveClosure(root, T.mock, nil, "forge")
+    local placing, firing = unpack(forge.outings)
+    Check(Contains(placing.main, "With the explosives in place beside the forge in the Deadmines, I handed in the task."),
+        "the first deed is supported by its matching objective transition: " .. placing.main)
+    Check(not Contains(placing.main, "set off"), "the first hand-in does not tell the later detonation")
+    Check(Contains(firing.main, "I handed in the task after the explosives by the forge in the Deadmines had been set off."),
+        "the later deed recalls the exact earlier placement: " .. firing.main)
+    Check(Contains(placing.expanded, "Destruction in Deadmines at 14:03")
+        and Contains(firing.expanded, "Destruction in Deadmines at 14:01")
+        and Contains(firing.expanded, "Destruction in Deadmines at 14:03 on 15 November"),
+        "both hand-ins retain their own Details with a dated source for the callback: " .. firing.expanded)
+    Check(Contains(placing.expanded, "Explosives placed at 14:02\n\nDestruction in Deadmines at 14:03")
+        and Contains(firing.expanded, "Detonator used at 14:00\n\nDestruction in Deadmines at 14:01")
+        and not Contains(placing.expanded, "gone from my quest log")
+        and not Contains(firing.expanded, "gone from my quest log"),
+        "the exact objective and hand-in stay in order without a second outcome in Details")
+    local related
+    for _, link in ipairs(firing.links) do
+        if link.label == "Read the earlier chapter" then related = link end
+    end
+    Check(related and related.target == placing.handIns[2].t and related.opened == placing.day,
+        "an older chapter index still links a verified follow-up to the exact earlier hand-in")
+    for i, outing in ipairs(forge.outings) do
+        CopyMatchesReading(outing.main, forge.readings[i * 2 - 1], "the chapter uses the normal dated diary")
+        CopyMatchesReading(outing.expanded, forge.readings[i * 2], "the chapter uses the normal expanded reading")
+    end
+    local signal = Fixtures.ArchiveClosure(root, T.mock, nil, "signal")
+    Check(Contains(signal.outings[1].main, "With the signal charge in place beside the watchtower, I handed in the task.")
+        and Contains(signal.outings[2].main, "I handed in the task after the signal charge by the watchtower had been set off."),
+        "the same chapter roles work with a distinct deed and place: " .. signal.outings[2].main)
+    local broken = Fixtures.ArchiveClosure(root, T.mock, nil, "broken").outings[2]
+    Check(Contains(broken.main, "I handed in the task after the fuse had been used.") and not Contains(broken.main, "the watchtower"),
+        "without the preceding hand-in the second deed stands alone: " .. broken.main)
+    for _, variant in ipairs({ "unrelated", "open", "incomplete", "otherTime", "wrongBuild" }) do
+        local result = Fixtures.ArchiveClosure(root, T.mock, nil, variant).outings[2]
+        Check(not Contains(result.main, "set off") and not Contains(result.main, "the fuse"),
+            variant .. " cannot supply the finished chapter deed: " .. result.main)
+    end
+end
 T.Section("A separate archived chapter earns a closing beat with a recorded preceding step")
 local ferry = Fixtures.FerryChapter(root, T.mock)
 local ferryGap = Fixtures.FerryChapter(root, T.mock, true)

@@ -213,3 +213,41 @@ local archived = {
 function Passages.Archived(questID)
     return archived[questID]
 end
+
+-- Required objective transitions, checked against the observed objective label.
+-- https://db.icy-veins.com/wow-forever/quests/92753
+-- https://db.icy-veins.com/wow-forever/quests/92819
+-- The first task places the explosives. The second uses the detonator.
+Passages.ObjectiveDeeds = {
+    [92753] = { build = 71139, objective = "Explosives placed", kind = "placedBeside",
+        object = L["the explosives"], landmark = L["the forge in the Deadmines"] },
+    [92819] = { build = 71139, objective = "Detonator used", kind = "triggered",
+        instrument = L["the detonator"], predecessor = 92753 },
+}
+
+function Passages.ObjectiveDeed(owner, journey, milestone)
+    local deed = Passages.ObjectiveDeeds[milestone.questID]
+    if not deed or milestone.gameBuild ~= deed.build or milestone.state ~= "objectivesMet"
+        or not Observed(owner, milestone) then return end
+    local observation = ns.Quests.ObjectiveObservation(journey, milestone)
+    if not observation or not Observed(owner, observation) then return end
+    local changes = observation.changes
+    local goal = changes and #changes == 1 and changes[1]
+    if goal and goal.key == deed.objective and goal.need == 1 and goal.from == 0 and goal.to == 1
+        and goal.wasDone == false and goal.done == true then
+        return deed, observation
+    end
+end
+
+-- The objective log establishes the deed's result, without attributing the
+-- interaction to a particular member of the party.
+function Passages.ObjectiveDeedWords(deed, prior)
+    if deed.kind == "placedBeside" then
+        return ns.Fmt(L["With %1$s in place beside %2$s, I handed in the task."], deed.object, deed.landmark)
+    elseif deed.kind == "triggered" then
+        if prior and prior.kind == "placedBeside" then
+            return ns.Fmt(L["I handed in the task after %1$s by %2$s had been set off."], prior.object, prior.landmark)
+        end
+        return ns.Fmt(L["I handed in the task after %s had been used."], deed.instrument)
+    end
+end

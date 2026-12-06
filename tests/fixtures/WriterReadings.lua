@@ -206,7 +206,7 @@ function Fixtures.QuestPassageOutings(root, mock, withRecipient, addonRoot)
     return result
 end
 
-local function ArchivedChapter(root, mock, addonRoot, chapterName, chapterID, steps, dates, omitted, annotate)
+local function ArchivedChapter(root, mock, addonRoot, chapterName, chapterID, steps, dates, omitted, annotate, prepare)
     local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
     local F = dofile(root .. "/tests/fixtures.lua")
     mock.Reset()
@@ -224,7 +224,7 @@ local function ArchivedChapter(root, mock, addonRoot, chapterName, chapterID, st
         local chapter = { apiVersion = 4 }
         function chapter:ChapterOf(id)
             for index, step in ipairs(steps) do
-                if step.id == id then return chapterName, index, #steps, nil, chapterID end
+                if step.id == id and not step.unindexed then return chapterName, index, #steps, nil, chapterID end
             end
         end
         local isLoaded = C_AddOns.IsAddOnLoaded
@@ -243,6 +243,7 @@ local function ArchivedChapter(root, mock, addonRoot, chapterName, chapterID, st
         ChronicleCharDB = { done = done, journal = {} }
         ns.db.chronicleArchive = { [ns.ownGUID] = { version = 1, journal = journal, levelEstimates = dates } }
 
+        if prepare then prepare(ns) end
         local diary = ns.UI.YourDiary
         local history = assert(ns.ChronicleBridge.History(ns.ownGUID))
         if annotate then
@@ -282,7 +283,7 @@ local function ArchivedChapter(root, mock, addonRoot, chapterName, chapterID, st
                 links = links, handIns = handIns, detailRows = detailRows }
         end
         local outings = {}
-        for i, date in ipairs(dates) do outings[i] = Read(date.from) end
+        for i, date in ipairs(dates) do outings[i] = Read(date.readAt or date.from) end
         return { outings = outings }
     end)
     result.readings = readings
@@ -315,6 +316,68 @@ function Fixtures.WestfallChain(root, mock, addonRoot, omitMine)
     return result
 end
 
+local function ArchiveObjective(ns, mock, j, step, key, finish, removeAt)
+    local function Objective(done)
+        return { { kind = "object", key = key, have = done and 1 or 0, need = 1, done = done } }
+    end
+    mock.now = step.t - 70
+    ns.Quests.Accept(j, step.id, mock.now, step.title, Objective(false))
+    if finish then
+        mock.now = step.t - 35
+        assert(ns.Quests.Observe(j, step.id, mock.now, step.title, Objective(true)))
+    end
+    if removeAt then
+        mock.now = removeAt
+        local cycle = assert(ns.Quests.Remove(j, step.id, mock.now))
+        assert(ns.Quests.CloseUnknown(j, step.id, cycle, mock.now + ns.Quests.REMOVAL_WAIT))
+    end
+end
+
+function Fixtures.ArchiveClosure(root, mock, addonRoot, variant)
+    local first = os.time({ year = 2026, month = 11, day = 15, hour = 14 })
+    local nextDate = first + 4 * 86400
+    local westfall = variant == "forge"
+    local place = westfall and "Westfall" or "The Foothills"
+    local steps = {
+        { id = westfall and 92752 or 100031, t = first, title = westfall and "Explosive Consultation" or "Ask the Watch", zone = place },
+        { id = westfall and 92753 or 100032, t = first + 180, title = westfall and "Destruction in Deadmines" or "Set the Signal", zone = place },
+        { id = westfall and 92819 or 100033, t = nextDate + 90, title = westfall and "Destruction in Deadmines" or "Light the Signal", zone = place, unindexed = westfall },
+    }
+    local placing, firing = steps[2], steps[3]
+    local firstKey = westfall and "Explosives placed" or "Signal charge placed"
+    local secondKey = westfall and "Detonator used" or "Signal lit"
+    local dates = {
+        { from = first, to = placing.t + 1, low = 14, high = 18 },
+        { from = firing.t, to = firing.t + 1, readAt = variant == "open" and firing.t - 70 or nil, low = 18, high = 19 },
+    }
+    local omitted = variant == "broken" and placing.id or variant == "open" and firing.id
+    if variant == "unrelated" then
+        steps[3] = { id = 100034, t = firing.t, title = firing.title, zone = place }
+    end
+    local function Prepare(ns)
+        GetBuildInfo = function() return "1.60.1", "71139" end
+        if not westfall and ns.QuestPassages.ObjectiveDeeds then
+            local deeds = ns.QuestPassages.ObjectiveDeeds
+            deeds[placing.id] = { build = 71139, objective = firstKey, kind = "placedBeside",
+                object = "the signal charge", landmark = "the watchtower" }
+            deeds[firing.id] = { build = 71139, objective = secondKey, kind = "triggered",
+                object = "the signal", instrument = "the fuse", predecessor = placing.id }
+        end
+        local map = westfall and 1436 or 1424
+        mock.mapID, mock.zone, mock.subZone = map, place, place
+        local j = ns.Journey.Begin(ns.ownGUID, first - 90, 22, map)
+        ArchiveObjective(ns, mock, j, placing, firstKey, true, placing.t)
+        local at = variant ~= "open" and firing.t or nil
+        if variant == "otherTime" then at = firing.t - 10 end
+        if variant == "wrongBuild" then GetBuildInfo = function() return "1.60.1", "69893" end end
+        ArchiveObjective(ns, mock, j, firing, secondKey, variant ~= "incomplete", at)
+        j.sittings = ns.Sittings.Lines({ { from = first, to = placing.t + 1 },
+            { from = firing.t - 70, to = firing.t + 1 } })
+        mock.now = nextDate + 86400
+    end
+    return ArchivedChapter(root, mock, addonRoot, westfall and "Poison in the Soil" or "The Watchtower Signal",
+        westfall and "westfall_forever_poisoned_fields" or "watchtower-signal", steps, dates, omitted, nil, Prepare)
+end
 function Fixtures.FerryChapter(root, mock, omitPrevious, note)
     local start = os.time({ year = 2026, month = 11, day = 10, hour = 14 })
     local steps = {
@@ -993,6 +1056,17 @@ local here = script and script:match("^(.*[/])WriterReadings%.lua$")
 if here then
     local root = here .. "../.."
     local mock = dofile(root .. "/tests/wowmock.lua")
+    if arg[1] == "--archive-closure" then
+        assert(not arg[3], "expected --archive-closure [addonRoot]")
+        for _, variant in ipairs({ "forge", "signal", "broken", "unrelated", "open", "incomplete", "otherTime", "wrongBuild" }) do
+            local result = Fixtures.ArchiveClosure(root, mock, arg[2], variant)
+            io.write("## ", variant, "\n\n")
+            for _, outing in ipairs(result.outings) do
+                io.write("### Diary\n\n", outing.main, "\n\n### Expanded Copy\n\n", outing.expanded, "\n\n")
+            end
+        end
+        return Fixtures
+    end
     if arg[1] == "--westfall-chain" then
         assert(not arg[3], "expected --westfall-chain [addonRoot]")
         local result = Fixtures.WestfallChain(root, mock, arg[2])
