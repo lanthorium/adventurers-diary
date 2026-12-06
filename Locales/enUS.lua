@@ -5006,6 +5006,8 @@ ns.Locale.Add("enUS", {
     ["Around %s"] = "Around %s",
     ["Into %1$s at %2$s"] = "Into %1$s at %2$s",
     ["Another way to %s"] = "Another way to %s",
+    ["I went %1$s %2$s and back.##zone"] = "I went %1$s %2$s and back.",
+    ["I went %1$s %2$s.##zone"] = "I went %1$s %2$s.",
     ["I took the road %1$s %2$s and back.##zone"] = "I took the road %1$s %2$s and back.",
     ["I took the road %s.##through zone"] = "I took the road %s.",
     -- Features/Upgrades/Kind.lua

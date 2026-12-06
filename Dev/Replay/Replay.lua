@@ -151,8 +151,13 @@ local function historyRows(ns, domain)
 end
 
 local function scenarioEvidence(ns, journey)
-    local report = { instances = {}, matches = {}, levels = {}, worldPvP = {}, gathering = {}, creatures = {} }
+    local report = { instances = {}, matches = {}, levels = {}, worldPvP = {}, gathering = {}, creatures = {}, travels = {} }
     report.questObjectiveObservations = journey and journey.questObjectiveObservations or {}
+    for _, row in ipairs(ns.Journey.List(journey, "travels")) do
+        report.travels[#report.travels + 1] = { id = row.diaryRecordID, from = row.from, to = row.t,
+            origin = row.origin, arrival = row.arrival, continuous = row.continuous, landmark = row.landmark,
+            continues = row.continues, mode = row.mode }
+    end
     for _, visit in ipairs(ns.Instances.All() or {}) do
         local row = { name = visit.name, id = visit.instanceID, kind = visit.instanceType,
             pulls = {}, defeats = 0, successes = 0, loot = #(visit.loot or {}) }
