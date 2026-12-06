@@ -87,7 +87,9 @@ Eq(ns.Interactions.For(FRIEND), nil, "forget erases the contact, including any e
 
 Section("recognise thank-yous in the People history")
 local clientIntl = _G.C_Intl
-_G.C_Intl = { ToLower = function(message) return (message:gsub("СПАСИБО", "спасибо")):lower() end }
+_G.C_Intl = { ToLower = function(message)
+    return (message:gsub("СПАСИБО", "спасибо"):gsub("Спасибо", "спасибо")):lower()
+end }
 local lineID = 700
 local function Words(event, message, sender)
     lineID = lineID + 1
@@ -97,9 +99,9 @@ local function Words(event, message, sender)
 end
 
 for _, message in ipairs({
-    "  TYVM!!  ", "omg thank you", "thanks for the help!", "ty! inviting", "thank u",
+    "  TYVM!!  ", "omg thank you", "ty! inviting", "thank u",
     "Vielen Dank!", "merci beaucoup !", "¡Muchas gracias!", "Muito obrigada!", "Grazie mille!",
-    "спасибо за помощь!", "СПАСИБО!", "감사합니다！", "谢谢你！", "謝謝你。", "Dzięki za pomoc!", "Díky!",
+    "СПАСИБО!", "감사합니다！", "谢谢你！", "謝謝你。", "Díky!",
 }) do
     Eq(Words("CHAT_MSG_WHISPER", message), 'They thanked you: "' .. message .. '"',
         "show the directed thank-you with the original text")
@@ -121,6 +123,47 @@ ns.Diary.Add(GUID, { source = "test" })
 Eq(Words("CHAT_MSG_PARTY", "merci"), 'Said in party: "merci"', "the party can contain other addressees")
 Eq(Words("CHAT_MSG_WHISPER", mock.secret("thank you")), 'They whispered', "restricted text stays unreadable")
 
+Section("a thank-you can say what the player helped with")
+local questLink = "|cffffff00|Hquest:9999:15|h[Where Is the Ledger?]|h|r"
+for _, message in ipairs({
+    "Thanks for helping me with my quest!", "ty for the quest help", "Thanks for your help with my quest!",
+    "Thanks for your help with my quest! Can you help with another?",
+    "Thanks for your help with my quest. Can you help with another?",
+    "thx for helping with " .. questLink .. "!", "thanks for your help with " .. questLink,
+    "thanks for helping me finish the quest",
+    "Danke für die Hilfe bei meiner Quest!", "Merci pour ton aide avec ma quête !",
+    "¡Gracias por ayudarme con mi misión!", "Valeu por me ajudar com a missão!",
+    "Grazie per avermi aiutato con la missione!", "Спасибо за помощь с квестом!",
+    "퀘스트 도와줘서 감사합니다!", "谢谢你帮我做任务！", "謝謝你幫我解任務！",
+    "Dzięki za pomoc z questem!", "Díky za pomoc s úkolem!",
+}) do
+    Eq(Words("CHAT_MSG_WHISPER", message), 'They thanked you for helping with a quest: "' .. message .. '"',
+        "show what kind of help the sender credited to the player")
+end
+for _, message in ipairs({
+    "thanks for the help!", "thanks for your help", "ty for helping me", "¡Gracias por ayudarme!", "谢谢你帮我！",
+    "спасибо за помощь!", "Dzięki za pomoc!",
+    "thanks for helping me with that elite", "thanks for the help with |Hitem:117|h[Tough Jerky]|h",
+    "thanks for helping with ||Hquest:9999:15||h[The Missing Ledger]||h",
+}) do
+    Eq(Words("CHAT_MSG_WHISPER", message), 'They thanked you for helping: "' .. message .. '"',
+        "keep general help general")
+end
+for _, message in ipairs({
+    "thanks for the quest", "thanks for linking " .. questLink, "thanks for letting me help with your quest",
+    "thanks for helping Bram with his quest", "thanks for helping me with nothing",
+}) do
+    Eq(Words("CHAT_MSG_WHISPER", message), 'They thanked you: "' .. message .. '"',
+        "mentions, third parties and other links do not establish quest help for the sender")
+end
+local request = "can you help me with my quest?"
+Eq(Words("CHAT_MSG_WHISPER", request), 'They whispered: "' .. request .. '"', "a request is not an outcome")
+local question = "thanks for helping with " .. questLink .. "?"
+Eq(Words("CHAT_MSG_WHISPER", question), 'They whispered: "' .. question .. '"',
+    "distinguish a question about help from punctuation inside a quest title")
+local reverse = "thanks for helping me with my quest!"
+Eq(Words("CHAT_MSG_WHISPER_INFORM", reverse), 'You whispered: "' .. reverse .. '"', "do not reverse who helped")
+
 mock.now = mock.now + 3 * 60 * 60
 Words("CHAT_MSG_WHISPER", "merci pour le coup de main !")
 mock.now = mock.now + 30
@@ -130,7 +173,7 @@ Words("CHAT_MSG_WHISPER", "à bientôt")
 local exchange = ns.Timeline.For(GUID)[1]
 Eq(exchange.kind, "exchange", "the thank-you and reply remain part of a conversation")
 local thanked = exchange.all[1]
-Eq(select(2, ns.UI.DescribeItem(thanked, GUID)), 'They thanked you: "merci pour le coup de main !"',
+Eq(select(2, ns.UI.DescribeItem(thanked, GUID)), 'They thanked you for helping: "merci pour le coup de main !"',
     "expanding the exchange shows who thanked whom and the original words")
 ns.SetSetting("chatLines", 1)
 ns.Interactions.TrimChat()

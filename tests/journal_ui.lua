@@ -46,7 +46,8 @@ ns.db.sessions[102] = {
 ns.Interactions.Add(A, "trade", { time = now - 40 * DAY, theirLevel = 5,
     context = { given = { { link = "[Linen Cloth]", count = 5 } }, moneyReceived = 12345 } })
 ns.db.interactions[A][#ns.db.interactions[A]].zone = "Durotar"
-ns.Interactions.Add(A, "whisper_in", { time = now - 2 * DAY + 60, excerpt = "ty!" })
+local questThanks = "ty for the help with my quest!"
+ns.Interactions.Add(A, "whisper_in", { time = now - 2 * DAY + 60, excerpt = questThanks })
 ns.db.interactions[A][#ns.db.interactions[A]].session = 102
 ns.Interactions.Add(A, "group_leave", { time = now - 3 * DAY })
 
@@ -104,7 +105,7 @@ Eq(sub, "2 quests", "session details: the level is the headline's")
 _, text = ns.UI.DescribeItem(timeline[4], A)
 Check(text:find("gave 5x %[Linen Cloth%]") and text:find("got 1g 23s 45c"), "trade line: " .. text)
 _, text = ns.UI.DescribeItem(timeline[2].all[1], A)
-Check(text:find('"ty!"'), "whisper line: " .. text)
+Check(text:find(questThanks, 1, true), "whisper line: " .. text)
 _, text, sub = ns.UI.DescribeItem(timeline[2], A)
 Eq(text, "Grouped in Thunder Bluff", "a session in a capital, under 15 min")
 Eq(sub, "1 death", "a single message is not counted on the session's details")
@@ -442,7 +443,8 @@ local thankYou
 for _, line in ipairs(P.timeline.data) do
     if line.item and line.item.row and line.item.row.type == "whisper_in" then thankYou = line.text end
 end
-Eq(thankYou, 'They thanked you: "ty!"', "opening the session shows the thank-you with its original text")
+Eq(thankYou, 'They thanked you for helping with a quest: "' .. questThanks .. '"',
+    "opening the session shows the reason for the thanks with the original text")
 
 -- Live search.
 J.search:SetText("nagas")

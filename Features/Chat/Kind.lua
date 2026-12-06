@@ -86,7 +86,7 @@ local THANKS = {
 local THANKS_FOR = {
     "thanks for ", "thank you for ", "thank u for ", "ty for ", "thx for ",
     "danke für ", "vielen dank für ", "merci pour ",
-    "gracias por ", "muchas gracias por ", "obrigado por ", "obrigada por ", "grazie per ", "спасибо за ",
+    "gracias por ", "muchas gracias por ", "obrigado por ", "obrigada por ", "valeu por ", "grazie per ", "спасибо за ",
     "dzięki za ", "dziękuję za ", "díky za ", "děkuji za ", "děkuju za ",
 }
 -- Idiomatic dismissals that use a thank-you form.
@@ -95,29 +95,97 @@ local DISMISSALS = {
     ["niente"] = true, ["nulla"] = true, ["nic"] = true,
 }
 
-local function IsThankYou(excerpt)
-    if not excerpt then return false end
+-- Match what the sender explicitly credits to the recipient. A quest mentioned
+-- elsewhere in a whisper (or a bare quest share) does not identify the help.
+local HELP_REASONS = {
+    ["the help"] = "help", ["your help"] = "help", ["helping"] = "help", ["helping me"] = "help",
+    ["the quest help"] = "quest", ["helping me with my quest"] = "quest",
+    ["helping me with the quest"] = "quest", ["helping with my quest"] = "quest",
+    ["helping with the quest"] = "quest", ["helping with that quest"] = "quest",
+    ["the help with my quest"] = "quest", ["the help with the quest"] = "quest",
+    ["your help with my quest"] = "quest", ["your help with the quest"] = "quest",
+    ["helping me finish my quest"] = "quest", ["helping me finish the quest"] = "quest",
+    ["helping me complete my quest"] = "quest", ["helping me complete the quest"] = "quest",
+    ["die hilfe"] = "help", ["deine hilfe"] = "help", ["die hilfe bei meiner quest"] = "quest",
+    ["die hilfe bei der quest"] = "quest", ["deine hilfe bei der quest"] = "quest",
+    ["ton aide"] = "help", ["le coup de main"] = "help", ["ton aide avec ma quête"] = "quest",
+    ["ton aide pour la quête"] = "quest", ["m'avoir aidé avec ma quête"] = "quest",
+    ["ayudarme"] = "help", ["la ayuda"] = "help", ["ayudarme con mi misión"] = "quest",
+    ["ayudarme con la misión"] = "quest", ["ayudarme con la quest"] = "quest",
+    ["me ajudar"] = "help", ["ajudar"] = "help", ["me ajudar com a missão"] = "quest",
+    ["me ajudar com minha missão"] = "quest", ["ajudar com a quest"] = "quest",
+    ["l'aiuto"] = "help", ["avermi aiutato"] = "help", ["avermi aiutato con la missione"] = "quest",
+    ["помощь"] = "help", ["помощь с квестом"] = "quest", ["помощь с заданием"] = "quest",
+    ["pomoc"] = "help", ["pomoc z questem"] = "quest", ["pomoc w queście"] = "quest",
+    ["pomoc s úkolem"] = "quest", ["pomoc s questem"] = "quest",
+}
+local DIRECT_HELP = {
+    ["도와줘서 감사합니다"] = "help", ["도와줘서 고마워요"] = "help",
+    ["퀘스트 도와줘서 감사합니다"] = "quest", ["퀘스트 도와줘서 고마워요"] = "quest",
+    ["谢谢你帮我"] = "help", ["谢谢你帮我做任务"] = "quest", ["谢谢你帮我完成任务"] = "quest",
+    ["謝謝你幫我"] = "help", ["謝謝你幫我解任務"] = "quest", ["謝謝你幫我做任務"] = "quest",
+}
+local HELP_WITH = {
+    "helping me with ", "helping with ", "the help with ", "your help with ",
+    "helping me finish ", "helping me complete ",
+    "die hilfe bei ", "deine hilfe bei ", "ton aide avec ", "ton aide pour ",
+    "ayudarme con ", "me ajudar com ", "avermi aiutato con ", "помощь с ", "pomoc z ", "pomoc s ",
+}
+
+local function BeginsDismissal(words)
+    return DISMISSALS[words:match("^[^%s,.!]+")]
+end
+
+local function HelpReason(reason)
+    if HELP_REASONS[reason] then return HELP_REASONS[reason] end
+    for _, prefix in ipairs(HELP_WITH) do
+        if reason:sub(1, #prefix) == prefix then
+            local subject = reason:sub(#prefix + 1)
+            if BeginsDismissal(subject) then return end
+            -- The hyperlink must be the thing they say they received help with.
+            local link = subject:gsub("^|c%x%x%x%x%x%x%x%x", ""):gsub("^|cn[%w_]+:", ""):gsub("|r$", "")
+            return link:match("^|hquest:[1-9]%d*:[^|]+|h%[[^|]+%]|h$") and "quest" or "help"
+        end
+    end
+end
+
+local function ThanksKind(excerpt)
+    if not excerpt then return end
     local lower = C_Intl and C_Intl.ToLower or string.lower
     local message = (lower(excerpt) or excerpt):gsub("！", "!"):gsub("。", "."):gsub("%s+", " ")
     message = message:match("^%s*(.-)[.!%s]*$"):gsub("^¡%s*", "")
     -- In chat a complete "ty!" can precede a second thought in the same line.
     local opening = message:match("^([^!]-) *!+ ")
-    if THANKS[message] or THANKS[opening] then return true end
-    if message:find("?", 1, true) or message:find("？", 1, true) then return false end
+    local statement = message:match("^([^!.]-) *%. ") or opening
+    local direct = DIRECT_HELP[message] or DIRECT_HELP[statement]
+    if direct then return direct end
+    if THANKS[message] or THANKS[opening] then return "thanks" end
     for _, prefix in ipairs(THANKS_FOR) do
         if message:sub(1, #prefix) == prefix then
-            local reason = message:match("^[^%s,.!]+", #prefix + 1)
-            return reason ~= nil and not DISMISSALS[reason]
+            local stated = statement and HELP_REASONS[statement:sub(#prefix + 1)]
+            if stated then return stated end
+            local reason = message:sub(#prefix + 1)
+            if reason:match("^[^%s,.!]") and not BeginsDismissal(reason) then
+                -- A question mark inside a link title does not make the whisper a question.
+                local wording = reason:gsub("|h[^|]+|h%[[^|]+%]|h", "")
+                if not wording:find("?", 1, true) and not wording:find("？", 1, true) then
+                    return HelpReason(reason) or "thanks"
+                end
+            end
+            return
         end
     end
-    return false
 end
 
+local THANKS_LABEL = {
+    thanks = L["They thanked {you}"],
+    help = L["They thanked {you} for helping"],
+    quest = L["They thanked {you} for helping with a quest"],
+}
+
 local function IncomingWords(row, guid)
-    local label = L["They whispered"]
-    if row.me and row.me ~= guid and IsThankYou(row.excerpt) then
-        label = ns.UI.Format.You(row.me, L["They thanked {you}"])
-    end
+    local kind = row.me and row.me ~= guid and ThanksKind(row.excerpt)
+    local label = kind and ns.UI.Format.You(row.me, THANKS_LABEL[kind]) or L["They whispered"]
     return Quote(row.excerpt, label)
 end
 

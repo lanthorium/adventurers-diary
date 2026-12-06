@@ -240,8 +240,10 @@ ns.Locale.Add("enUS", {
     ["%1$s reported handing in “%2$s”."] = "%1$s reported handing in “%2$s”.",
     ["%1$s reported finishing the objectives for “%2$s”."] = "%1$s reported finishing the objectives for “%2$s”.",
     -- Features/Chat/Kind.lua
-    ["They whispered"] = "They whispered",
     ["They thanked {you}"] = "They thanked {you}",
+    ["They thanked {you} for helping"] = "They thanked {you} for helping",
+    ["They thanked {you} for helping with a quest"] = "They thanked {you} for helping with a quest",
+    ["They whispered"] = "They whispered",
     ["{You} whispered"] = "{You} whispered",
     ["Said"] = "Said",
     ["Yelled"] = "Yelled",
