@@ -1,5 +1,5 @@
 -- Replay one addon's reader against the fictional captures and real Copy action.
--- texluajit --luaonly tests/fixtures/WriterReadings.lua [--quest-passage|--westfall-chain] [addonRoot]
+-- texluajit --luaonly tests/fixtures/WriterReadings.lua [--quest-passage|--quest-resumption|--westfall-chain] [addonRoot]
 local Fixtures = {}
 
 local function Capture(mock, run, beforeReading)
@@ -27,7 +27,8 @@ local function Capture(mock, run, beforeReading)
                     local detailDate
                     for _, row in ipairs(page.items) do
                         local deathDetail = row.expandedDetail and row.encounter and row.encounter.death and not row.action
-                        if row.text and (row.note or row.readBlock and not row.action or row.publishedHeading or deathDetail) then
+                        if row.text and (row.note or row.copyContext or row.readBlock and not row.action
+                            or row.publishedHeading or deathDetail) then
                             if row.expandedDetail and not reading.detailsStart then
                                 reading.detailsStart = #reading.rows + 1
                             end
@@ -445,7 +446,13 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local unnamed = variant == "unnamed" or variant == "unknownPlace" or variant == "intervening"
             or locatedMilestone or companionLoot or roadBetween or flightApproach or lore
         local correctedRecipient = variant == "manuscript" or variant == "missingRecipient"
-        local manuscript = correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or object or variant == "openManuscript"
+        local namedFight = variant == "namedFight" or variant == "notedFight"
+        local anonymousFight = variant == "anonymousFight"
+        local closeFight = variant == "closeFight"
+        local gift = variant == "interveningGift"
+        local twoAttempts = variant == "twoAttempts"
+        local resumption = namedFight or anonymousFight or closeFight or gift or twoAttempts
+        local manuscript = resumption or correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or object or variant == "openManuscript"
         if manuscript or recap then
             ns.QuestPassageData = {
                 quests = { [quest] = { build = 69893, title = title } },
@@ -542,7 +549,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             if variant ~= "quietCompany" then Party("Bram", "Ash", "Player-4707-00000709", 320, 355, first) end
         end
         if variant ~= "quiet" and variant ~= "quietCompany" then
-            if not roadLore then
+            if not (roadLore or resumption) then
                 local fight = ns.Journey.Append(j, "combatEncounters", { t = start + 260, started = start + 260,
                     ended = start + 270, result = "left", subZone = first.subZone }, first)
                 if companion then ns.Interactions.Add(companion, ns.Witnesses.AID, { time = start + 270, where = first,
@@ -559,6 +566,36 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             if lore and variant ~= "lateLore" then sourceID = RecordLore(330) end
             mock.now = start + 340
             local step = assert(ns.Quests.Observe(j, quest, mock.now, title, Objective(3)))
+            if namedFight or anonymousFight then
+                local fight = ns.Journey.Append(j, "combatEncounters", { t = start + 348, started = start + 348,
+                    ended = start + 355, result = "left", subZone = first.subZone }, first)
+                if namedFight then
+                    ns.Interactions.Add(companion, ns.Witnesses.AID, { time = start + 355, where = first,
+                        context = { started = start + 348, ended = start + 355, action = "kill", grouped = true,
+                            evidence = 1, method = "party_kill", substantial = true, encounter = fight.diaryRecordID,
+                            rank = "normal", name = "Prairie Wolf", npcID = 2958 } })
+                end
+                if variant == "notedFight" then
+                    ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "field-note:fight",
+                        at = start + 353, mapID = map }, "I kept watch by the fence.")
+                end
+            elseif closeFight then
+                ns.Journey.Append(j, "closeCalls", { t = start + 353, pct = 4, seconds = 15,
+                    name = "Prairie Wolf", npcID = 2958 }, first)
+            elseif gift then
+                ns.Interactions.Add(companion, "trade", { time = start + 353, where = first,
+                    context = { tradeId = 84, given = {}, received = {
+                        { link = "|cff0070dd|Hitem:90015|h[Trail Staff]|h|r", count = 1 },
+                    } } })
+            elseif twoAttempts then
+                local otherQuest, otherTitle = 91985, "A Letter for the Watch"
+                ns.Quests.Accept(j, otherQuest, start + 345, otherTitle,
+                    { { kind = "item", key = "Sealed Letter", have = 0, need = 1 } })
+                ns.Quests.Observe(j, otherQuest, start + 350, otherTitle,
+                    { { kind = "item", key = "Sealed Letter", have = 1, need = 1, done = true } })
+                mock.now = start + 365
+                ns.Quests.TurnIn(j, otherQuest, mock.now, otherTitle, 20, 0, { id = 91901, name = "Alder Moss" })
+            end
             if variant == "flightAside" then
                 ns.Journey.Append(j, "closeCalls", { t = start + 295, pct = 4, seconds = 15,
                     name = "Prairie Wolf", npcID = 2958 }, first)
@@ -576,7 +613,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 end
             end
             if variant == "lateLore" then sourceID = RecordLore(345) end
-            if variant ~= "solo" and variant ~= "road" and not unnamed then
+            if variant ~= "solo" and variant ~= "road" and not (unnamed or resumption) then
                 ns.ChapterEvidence.Append(j, { kind = "partyQuest", state = "held", guid = "Player-4707-00000709", nearby = true,
                     me = ns.ownGUID, t = step.t, questID = quest, cycle = step.cycle, title = title }, first)
             end
@@ -617,7 +654,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         ns.Journey.Touch()
         local main = Copy(ns, start, false)
         local expanded = variant ~= "quiet" and Copy(ns, start, true) or nil
-        local settled, blocks, corrected, removedLore, clearedCopy
+        local settled, blocks, corrected, removedLore, clearedCopy, settledExpanded
         if variant == "bookLore" or roadLore or flightLater or locatedMilestone then
             mock.now = mock.now + ns.Sittings.GAP + 120
             local claims = ns.PublishedBook.Claims
@@ -644,7 +681,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             narrative.Compose = compose
             ns.Journey.Touch()
             settled, corrected = Copy(ns, start, false), Copy(ns, start, true)
-        elseif variant == "guest" or correctedRecipient or recap then
+        elseif variant == "guest" or correctedRecipient or recap or resumption then
             mock.now = mock.now + ns.Sittings.GAP + 120
             ns.UI.YourDiary.BookText.Settle(mock.now)
             settled, blocks = Copy(ns, start, false), {}
@@ -654,6 +691,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                     for _, block in ipairs(part.blocks) do blocks[#blocks + 1] = block end
                 end
             end
+            if resumption then settledExpanded = Copy(ns, start, true) end
             if correctedRecipient then
                 local handIn = j.questEpisodes[#j.questEpisodes]
                 if variant == "missingRecipient" then
@@ -666,7 +704,8 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
             end
         end
         return { label = "The watch's supplies (" .. variant .. ")", main = main, expanded = expanded,
-            settled = settled, blocks = blocks, corrected = corrected, removedLore = removedLore, clearedCopy = clearedCopy }
+            settled = settled, settledExpanded = settledExpanded, blocks = blocks, corrected = corrected,
+            removedLore = removedLore, clearedCopy = clearedCopy }
     end)
     result.readings = readings
     return result
@@ -1023,6 +1062,16 @@ if here then
                 local destination = link.opened and os.date("%d %B", link.opened) or "unavailable"
                 io.write("- ", os.date("%d %B", outing.day), " · **", link.label, "** → ", destination, "\n")
             end
+        end
+        return Fixtures
+    end
+    if arg[1] == "--quest-resumption" then
+        assert(not arg[3], "expected --quest-resumption [addonRoot]")
+        for _, variant in ipairs({ "namedFight", "anonymousFight", "closeFight", "interveningGift", "notedFight", "twoAttempts", "bookLore" }) do
+            local result = Fixtures.QuestWithAnEnding(root, mock, variant, arg[2])
+            io.write("## ", result.label, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded, "\n\n")
+            if result.settled then io.write("### Settled Copy\n\n", result.settled, "\n\n") end
+            if result.settledExpanded then io.write("### Settled expanded Copy\n\n", result.settledExpanded, "\n\n") end
         end
         return Fixtures
     end

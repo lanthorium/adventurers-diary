@@ -486,6 +486,44 @@ local older = Fixtures.QuestWithAnEnding(root, T.mock, "olderLootEdition")
 Check(Contains(older.settled, "Tin Ore") and select(2, older.corrected:gsub("Tin Ore", "")) == 1,
     "a published loot line does not also appear in Details: " .. older.corrected)
 
+T.Section("An ordinary fight does not break an observed quest delivery")
+do
+    local ending = "I brought Sella Marsh the blooms she needed for the watch’s lamps."
+    for _, variant in ipairs({ "namedFight", "anonymousFight" }) do
+        local result = Fixtures.QuestWithAnEnding(root, T.mock, variant)
+        Check(Contains(result.main, pickup .. " " .. ending), variant .. " leaves the quest joined: " .. result.main)
+        Check(Contains(result.settled, pickup .. " " .. ending), variant .. " stays joined in settled Copy: " .. result.settled)
+        CopyMatchesReading(result.main, result.readings[1], variant .. " Copy follows the dated reading")
+        if variant == "namedFight" then
+            Check(not Contains(result.main, wolf) and Contains(result.expanded, wolf) and Contains(result.settledExpanded, wolf),
+                "the credited fight is still available in Details before and after settlement")
+        end
+    end
+end
+
+T.Section("The dated story resumes a verified delivery after a meaningful side scene")
+do
+    local ending = "I brought Sella Marsh the blooms she needed for the watch’s lamps."
+    for _, example in ipairs({
+        { "closeFight", "Prairie Wolf" }, { "interveningGift", "I received Trail Staff from Mira Reed." },
+        { "notedFight", "Your note\nI kept watch by the fence.", true },
+        { "twoAttempts", "I took on “A Letter for the Watch” and handed it in to Alder Moss at Red Rocks.", true },
+    }) do
+        local result = Fixtures.QuestWithAnEnding(root, T.mock, example[1])
+        for _, reading in ipairs({ result.main, result.expanded, result.settled, result.settledExpanded }) do
+            local itemAt = reading:find(pickup, 1, true)
+            local sideAt = reading:find(example[2], 1, true)
+            local receiptAt = reading:find((example[3] and "\n\n" or "\n\nLater, ") .. ending, 1, true)
+            Check(itemAt and sideAt and receiptAt and itemAt < sideAt and sideAt < receiptAt,
+                example[1] .. " keeps the intervening moment and supported ending in order: " .. reading)
+            local endingAt = assert(reading:find(ending, receiptAt, true))
+            Check(not reading:find(ending, endingAt + #ending, true), "the ending appears once")
+        end
+        CopyMatchesReading(result.main, result.readings[1], example[1] .. " Copy follows the dated reading")
+        CopyMatchesReading(result.settled, result.readings[3], example[1] .. " Copy follows the settled reading")
+    end
+end
+
 T.Section("The reviewed quest ending tells what happened at the hand-in")
 local ending = "I brought Sella Marsh the blooms she needed for the watch’s lamps."
 local tailored = Fixtures.QuestWithAnEnding(root, T.mock, "manuscript")

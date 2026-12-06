@@ -6589,10 +6589,10 @@ ns.Locale.Add("enUS", {
     ["I flew %1$s, then took the boat %2$s.##zone"] = "I flew %1$s, then took the boat %2$s.",
     ["I took the boat %1$s, then flew %2$s.##zone"] = "I took the boat %1$s, then flew %2$s.",
     ["I went by boat %1$s and on %2$s.##zone"] = "I went by boat %1$s and on %2$s.",
+    ["Later, %s"] = "Later, %s",
     ["A little later, I reached level %d there."] = "A little later, I reached level %d there.",
     ["A little later, I reached level %1$d %2$s.##zone"] = "A little later, I reached level %1$d %2$s.",
     ["A little later, I reached level %d."] = "A little later, I reached level %d.",
-    ["Later, %s"] = "Later, %s",
     ["“%1$s” says %2$s"] = "“%1$s” says %2$s",
     ["%1$s had said %2$s"] = "%1$s had said %2$s",
     -- UI/Journey/Text/Notes.lua
