@@ -60,7 +60,12 @@ ns.JourneyRecap.RegisterMoment("worldMoment", { order = 79, list = LIST, field =
     end,
     searchTerms = function(record, add)
         if record.name then add(record.name) end
+        local eventName = WorldMoments.EventNames[record.worldEvent]
+        if eventName and eventName ~= record.name then add(eventName) end
         if record.kind == "announcement" then add(record.title) end
         if record.kind == "fishingExtravaganza" then add(ns.L["Stranglethorn Fishing Extravaganza"]) end
+        if record.kind == "faireTalk" then add(ns.L["Darkmoon Faire"]) end
+        if record.kind == "noblegardenEgg" then add(ns.L["Noblegarden"]) end
+        if record.kind == "violetDust" then add(ns.L["Violet dust at the campfire"]) end
     end,
 })

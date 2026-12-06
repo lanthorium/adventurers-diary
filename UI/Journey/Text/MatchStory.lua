@@ -77,12 +77,17 @@ end
 function Text.StorySub(story)
     local match = story.match
     if ns.Matches.ObservedExit(match) then
-        return match.duration and match.duration > 0 and Fmt(L["I left after %s"], Text.RunDuration(match.duration))
+        local words = match.duration and match.duration > 0 and Fmt(L["I left after %s"], Text.RunDuration(match.duration))
             or L["I left the battleground##match"]
+        return Text.WithMatchPromotion(match, words)
     end
     local minutes = math.max(1, math.floor(story.T / 60 + 0.5))
-    if story.won == true then return ns.Plural(minutes, L["Won in a minute|Won in %s minutes##plural"], minutes) end
-    if story.won == false then return ns.Plural(minutes, L["Lost in a minute|Lost in %s minutes##plural"], minutes) end
+    if story.won == true then
+        return Text.WithMatchPromotion(match, ns.Plural(minutes, L["Won in a minute|Won in %s minutes##plural"], minutes))
+    end
+    if story.won == false then
+        return Text.WithMatchPromotion(match, ns.Plural(minutes, L["Lost in a minute|Lost in %s minutes##plural"], minutes))
+    end
     return Text.MatchSubtitle(match)
 end
 
@@ -308,8 +313,17 @@ function Text.MatchTurningPoint(match, through, from)
         local words = won and L["My side won the match."] or L["My side lost the match."]
         if not objective and (ns.Matches.MAPS[match.map] or match.mapName and match.mapName ~= "") then
             local name = Text.Written(Text.MatchMap(match))
-            words = Fmt(won and L["My side won in %s."] or L["My side lost in %s."], name)
+            if match.callToArms == true then
+                words = Fmt(won and L["My side won the Call to Arms match in %s."]
+                    or L["My side lost the Call to Arms match in %s."], name)
+                fields[#fields + 1] = "callToArms"
+            else
+                words = Fmt(won and L["My side won in %s."] or L["My side lost in %s."], name)
+            end
             fields[#fields + 1], fields[#fields + 2] = "map", "mapName"
+        elseif match.callToArms == true then
+            words = won and L["My side won the Call to Arms match."] or L["My side lost the Call to Arms match."]
+            fields[#fields + 1] = "callToArms"
         end
         Add(words, "battleground.result", endedAt, fields)
     end

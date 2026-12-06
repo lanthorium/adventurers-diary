@@ -112,9 +112,18 @@ end
 Section("during play: names, not numbers")
 
 board, secret = WarsongBoard(), true
+GetNumBattlegroundTypes = function() return 2 end
+C_PvP.GetBattlegroundInfo = function(index)
+    if index == 1 then return { name = "Arathi Basin", isRandom = false, isHoliday = true } end
+    return { name = "Warsong Gulch", isRandom = false, isHoliday = true }
+end
 Enter(489, "Warsong Gulch")
 local m = Matches.Current()
 Check(m, "entering Warsong Gulch opened no match")
+Eq(m.callToArms, true, "the played battleground has a native holiday flag")
+Check(ns.UI.JourneyText.MatchLine(m):find("Call to Arms", 1, true), "the match's diary label retains the promotion")
+Check(ns.UI.JourneyText.MatchSubtitle(m):find("Call to Arms", 1, true), "opening the match directly retains the promotion")
+GetNumBattlegroundTypes, C_PvP.GetBattlegroundInfo = nil, nil
 Eq(m.map, 489, "the map id")
 Eq(m.faction, 0, "the user's side (Horde)")
 Eq(m.state, "open", "state while it runs")
@@ -178,6 +187,8 @@ secret = false
 for _ = 1, 3 do mock.RunTimers() end
 Eq(m.state, "complete", "the readable board did not close the match")
 Eq(Matches.Won(m), true, "a Horde win read as lost")
+Eq(ns.UI.JourneyText.MatchTurningPoint(m), "My side won the Call to Arms match in Warsong Gulch.",
+    "the native result carries its promotion into the written account")
 Eq(closed[#closed], m, "SD_MATCH_CLOSED not fired")
 local rows = Matches.Players(m)
 local byName = {}

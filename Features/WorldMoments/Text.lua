@@ -5,10 +5,24 @@
 local _, ns = ...
 local WorldMoments, Text, L, Fmt = ns.WorldMoments, ns.UI.JourneyText, ns.L, ns.Fmt
 
+local EVENT_ACTIONS = {
+    violetDust = { L["I threw violet dust into a campfire."], L["Violet dust at the campfire"], "spellID" },
+    faireTalk = { L["I spoke to Sayge at the Darkmoon Faire."], L["Darkmoon Faire"], "npcID" },
+    noblegardenEgg = { L["I opened one of the Noblegarden eggs."], L["Noblegarden"], "objectID" },
+}
+
 local function AnnouncementWords(rec)
-    if type(rec.title) ~= "string" or (rec.state ~= "began" and rec.state ~= "ended") then return end
+    if type(rec.title) ~= "string" then return end
     local title = Text.Written(rec.title)
     if title == "" then return end
+    if rec.state == "reported" then
+        local speaker = Text.Written(rec.name)
+        local line = rec.source == "nearby" and speaker ~= ""
+            and Fmt(L["I heard %1$s bring word of %2$s."], speaker, title)
+            or Fmt(L["Word reached me of %s."], title)
+        return line, Fmt(L["News of %s"], title)
+    end
+    if rec.state ~= "began" and rec.state ~= "ended" then return end
     local began = rec.state == "began"
     if rec.source == "nearby" then
         local label = Fmt(began and L["Opening announced for the %s"] or L["End announced for the %s"], title)
@@ -40,6 +54,8 @@ local function FallenObservation(rec, through)
 end
 
 local function Words(rec, through, atFirstObservation)
+    local action = EVENT_ACTIONS[rec.kind]
+    if action then return action[1], action[2] end
     if rec.kind == "announcement" then return AnnouncementWords(rec) end
     if rec.kind == "fishingExtravaganza" then
         if rec.state == "fished" then
@@ -132,7 +148,10 @@ end
 
 local function Claim(rec, form, words)
     local fields
-    if rec.kind == "announcement" then
+    local action = EVENT_ACTIONS[rec.kind]
+    if action then
+        fields = { "kind", "t", action[3], "mapID" }
+    elseif rec.kind == "announcement" then
         fields = { "kind", "t", "title", "state", "source", "name" }
     elseif rec.kind == "fishingExtravaganza" then
         fields = { "kind", "state", "t", "itemID", "caughtAt", "source", "tastyfishNative", "tastyfishJournal",

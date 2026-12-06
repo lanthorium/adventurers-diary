@@ -1009,6 +1009,17 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
             while savedNotes[noteIndex] and savedNotes[noteIndex].at <= at do
                 local note = savedNotes[noteIndex]
                 noteIndex = noteIndex + 1
+                local calendar
+                if note.marker and type(note.calendarHolidays) == "table" then
+                    local holidays = {}
+                    for _, title in ipairs(note.calendarHolidays) do
+                        if type(title) == "string" and title ~= "" then holidays[#holidays + 1] = Text.Written(title) end
+                    end
+                    if #holidays > 0 then
+                        hasDetails = true
+                        calendar = expanded and Fmt(L["The calendar listed %s."], table.concat(holidays, ", "))
+                    end
+                end
                 local context = detailMoments[note.ref]
                 if not studyEncounters[note.ref] and not displayed[note.ref]
                     and not (expanded and (context or recordedDetails[note.ref]))
@@ -1032,8 +1043,9 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                     elseif note.marker and note.subject then
                         anchor = anchor .. "\n" .. Fmt(L["Recently spotted %s"], Text.Written(note.subject))
                     end
+                    if calendar then anchor = anchor .. "\n" .. calendar end
                     AddPassage({ text = anchor, font = storyFont, height = Measure(storyFont, anchor) + ENTRY.para,
-                        copyContext = note.note and true,
+                        copyContext = (note.note or calendar) and true,
                         copySource = context and context.encounter.ref or death and ns.History.Ref(death, "deathHistory"),
                         readKey = "encounter:" .. note.ref, readAt = note.at, readPassage = phaseRef, encounter = note,
                         dateAnchor = note.at })

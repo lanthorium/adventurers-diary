@@ -108,7 +108,8 @@ function YourDiary.DrawArathi(_, match, back)
     K.Begin(bg)
     bg.match, bg.session, bg.story = match, nil, nil
     local map = Text.MatchMap(match)
-    local sub = match.state == "open" and not match.completeAt and L["Match in progress"] or Text.MatchSubtitle(match)
+    local sub = match.state == "open" and not match.completeAt
+        and Text.WithMatchPromotion(match, L["Match in progress"]) or Text.MatchSubtitle(match)
     local box, fs = K.Title(bg, map, { name = map, instanceID = match.map }, sub)
     K.Hit(bg, box, function(self) K.Tip(self, map, { sub }) end).pad = { kind = "title", key = "title", words = fs }
     local at = ns.MatchPage.MATCH.back

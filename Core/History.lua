@@ -364,7 +364,7 @@ end
 local label = {}
 for key in ("type kind state outcome title name itemName recipeName zone subZone mapName profession skill"
     .. " beast family link item source directContact quest questTitle ability spellName faction"
-    .. " signal result boss spell status rank direction winner payment subject environment"):gmatch("%S+") do
+    .. " signal result boss spell status rank direction winner payment subject environment worldEvent"):gmatch("%S+") do
     label[key] = true
 end
 local omit = { custom = true, customOf = true, notes = true, note = true, nextNote = true, text = true,

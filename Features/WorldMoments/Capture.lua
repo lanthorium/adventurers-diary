@@ -71,8 +71,10 @@ local function RememberRare(j, active, id, name, dead, deliberate, now, where)
     -- if the client happens to report the same spawn identity.
     if not record or (wasDead and not dead) then
         if not where.mapID then return end
+        local event = WorldMoments.EventCreatures[id]
         record = WorldMoments.Add(j, { kind = dead and "rareFallen" or "rare", npcID = id, name = name, t = now,
-            spawnGUID = active.guid, direct = deliberate == true, directAtStart = deliberate == true }, where)
+            spawnGUID = active.guid, direct = deliberate == true, directAtStart = deliberate == true,
+            worldEvent = event and event.mapID == where.mapID and event.event or nil }, where)
     elseif dead and not wasDead then
         record.fallenAt, record.fallenWhere = now, where
         if deliberate then record.fallenDirectAt = now end
@@ -106,7 +108,8 @@ local function Observe(unit, deliberate, expectedGUID)
     local class = UnitClassification and ns.Plain(UnitClassification(unit))
     if expectedGUID and type(class) ~= "string" then return end
     local rare = type(class) == "string" and RARE[class]
-    if not rare then
+    local event = deliberate and WorldMoments.EventCreatures[id]
+    if not rare and not event then
         ForgetRare(unit)
         if not deliberate then return end
     end
@@ -114,7 +117,7 @@ local function Observe(unit, deliberate, expectedGUID)
     if deliberate and not expectedGUID and where.mapID then
         recentSubject = { j = j, mapID = where.mapID, t = now, name = name }
     end
-    if not rare then return end
+    if not (rare or event and where.mapID == event.mapID) then return end
     local active = TrackRare(unit, guid)
     local dead = UnitIsDeadOrGhost and ns.Plain(UnitIsDeadOrGhost(unit))
     if type(dead) ~= "boolean" then return end

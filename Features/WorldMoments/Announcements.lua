@@ -42,13 +42,30 @@ local function PublicTitle(title)
     return event
 end
 
-local function Read(text, system)
+local function Read(text, system, npcID, event)
     local locale = GetLocale()
     if locale ~= "enUS" and locale ~= "enGB" then return end
     if type(text) ~= "string" or #text > 240 or text:find("[%c|]") then return end
     local line = text:gsub("…", " "):gsub("%.%.%.+", " "):gsub(" +", " ")
         :gsub("^ +", ""):gsub("[%s%.!]+$", "")
     local lower = line:lower()
+    -- These are the game's heralds. A creature mentioning the arena or the
+    -- warchief in unrelated dialogue does not identify a public occasion.
+    if event == "CHAT_MSG_MONSTER_YELL" then
+        if npcID == 14508 and lower:find("extra treasure", 1, true) and lower:find("gurubashi arena", 1, true) then
+            return ns.L["the Gurubashi Arena chest contest"], "reported"
+        end
+        if npcID == 269863 and (lower:find("rend blackhand has been slain", 1, true)
+            or lower:find("have slain rend blackhand", 1, true)
+            or lower:find("have slain warchief rend blackhand", 1, true)
+            or lower:find("have killed warchief rend blackhand", 1, true)) then
+            return ns.L["the fall of Rend Blackhand"], "reported"
+        end
+    end
+    if npcID == 12580 and (event == "CHAT_MSG_MONSTER_SAY" or event == "CHAT_MSG_MONSTER_YELL")
+        and (lower == "follow me, friends. to stormwind keep" or lower == "the masquerade is over, lady prestor") then
+        return ns.L["the Great Masquerade"], "reported"
+    end
     local start, realm
     if system then
         start = lower:match("^realm%-wide announcement:%s*()") or lower:match("^realm announcement:%s*()")
@@ -96,7 +113,7 @@ local function Receive(event, text, sender, ...)
         npcID = ns.NpcID(guid)
         if not npcID then return end
     end
-    local title, state, realm = Read(ns.Plain(text), system)
+    local title, state, realm = Read(ns.Plain(text), system, npcID, event)
     if not title then return end
 
     local unit = not system and Nearby(guid)

@@ -75,7 +75,7 @@ local function Long(seconds)
 end
 
 -- The match page's subtitle pairs the result and duration when known.
-function Text.MatchSubtitle(match)
+local function ResultAndTime(match)
     local time = match.duration and match.duration > 0 and Long(match.duration)
     if ns.Matches.ObservedExit(match) then
         return time and Fmt(L["Left after %s"], time) or L["Left the battleground##match"]
@@ -85,6 +85,14 @@ function Text.MatchSubtitle(match)
     if won == false then return time and Fmt(L["Lost, after %s"], time) or L["Lost##match"] end
     if match.state == "left" and time then return Fmt(L["%s recorded##match duration"], time) end
     return time and Fmt(L["Result unknown, %s"], time) or L["Result unknown"]
+end
+
+function Text.MatchSubtitle(match)
+    return Text.WithMatchPromotion(match, ResultAndTime(match))
+end
+
+function Text.WithMatchPromotion(match, words)
+    return match.callToArms == true and Fmt(L["%s, Call to Arms"], words) or words
 end
 
 -- A ticket's result in the hand: "Won", "Lost", "Left the battleground", "Result unknown".
@@ -232,7 +240,8 @@ function Text.EveningLine(n)
     return ns.Plural(n, L["Battlegrounds, %s match|Battlegrounds, %s matches##plural"], Said(n))
 end
 function Text.MatchLine(match)
-    return Fmt(L["%1$s, %2$s##match"], Text.MatchMap(match), Text.TicketResult(match, true))
+    local line = Fmt(L["%1$s, %2$s##match"], Text.MatchMap(match), Text.TicketResult(match, true))
+    return Text.WithMatchPromotion(match, line)
 end
 
 Text.MATCH = {

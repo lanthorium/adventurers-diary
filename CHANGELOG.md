@@ -13,6 +13,8 @@
 - _Your Diary_ remembers what you set out and gained at camp.
 - _Your Diary_ remembers new PvP ranks and Legacy challenges.
 - _Your Diary_ remembers how many Speckled Tastyfish you caught in the Stranglethorn Fishing Extravaganza, what you traded to Jang, and whether you earned a winning place.
+- _Your Diary_ remembers festival encounters, event quests and Call to Arms matches.
+  - Mark a moment to keep the holidays listed on the calendar.
 
 ## [1.0.0]
 

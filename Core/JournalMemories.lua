@@ -337,7 +337,8 @@ function Memories.SetEncounterNote(me, encounter, text)
         boss = existing and existing.boss or PlaceName(encounter.boss),
         x = marker and existing.x, y = marker and existing.y,
         subject = marker and existing.subject, zone = marker and existing.zone, subZone = marker and existing.subZone,
-        placeName = marker and existing.placeName, placeID = marker and existing.placeID }
+        placeName = marker and existing.placeName, placeID = marker and existing.placeID,
+        calendarHolidays = marker and existing.calendarHolidays }
     PutEncounterNote(me, ref, record)
     return true
 end

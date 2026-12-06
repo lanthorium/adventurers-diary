@@ -253,7 +253,24 @@ end)
 
 -- QuestSort ID from the Forever quest data. A generic seasonal sort does
 -- not identify an event, even when an announcement was recently heard.
-local WORDS = { [-364] = L["I turned in “%s” for the Darkmoon Faire."] }
+local FAIR_SORT = -364
+local FAIR_NPCS = { [14828] = true, [14829] = true, [14833] = true, [14841] = true }
+local QUEST_FOR = {
+    winterVeil = L["the Feast of Winter Veil##event"],
+    lunarFestival = L["the Lunar Festival##event"],
+    newYearFireworks = L["the New Year fireworks##event"],
+    loveIsInTheAir = L["Love is in the Air##event"],
+    childrensWeek = L["Children’s Week##event"],
+    midsummer = L["the Midsummer Fire Festival##event"],
+    harvestFestival = L["the Harvest Festival##event"],
+    hallowsEnd = L["Hallow’s End##event"],
+    gurubashi = L["the Gurubashi Arena contest##event"],
+    warEffort = L["the Ahn’Qiraj War Effort##event"],
+    scourge = L["the Scourge Invasion##event"],
+    abyssalCouncil = L["the Abyssal Council investigation##event"],
+    plaguelandsTowers = L["the Eastern Plaguelands tower defence##event"],
+    silithyst = L["the Silithyst competition##event"],
+}
 
 ns.On("SD_OWN_QUEST_HAND_IN_RECORDED", function(_, journey, record)
     if ns.dbReadOnly or Journey.Kept() ~= journey or record.state ~= "turnedIn" then return end
@@ -266,10 +283,18 @@ ns.On("SD_OWN_QUEST_HAND_IN_RECORDED", function(_, journey, record)
         end
         return
     end
-    local sort = ns.QuestieBridge.QuestSort(record.questID)
-    if not sort or not WORDS[sort] then return end
-    record.eventQuestSort = sort
-    Journey.Revise(journey, QUESTS, record)
+    local event = WorldMoments.EventQuest[record.questID]
+    if not event and FAIR_NPCS[record.handInNpcID] and (record.mapID == 1429 or record.mapID == 1412) then
+        event = "darkmoon"
+    end
+    if not event and ns.QuestieBridge.QuestSort(record.questID) == FAIR_SORT then
+        record.eventQuestSort = FAIR_SORT
+        event = "darkmoon"
+    end
+    if event then
+        record.worldEvent = event
+        Journey.Revise(journey, QUESTS, record)
+    end
 end)
 
 Text.RegisterLines("world-participation", { at = 83.5, lines = function() end,
@@ -282,14 +307,30 @@ Text.RegisterLines("world-participation", { at = 83.5, lines = function() end,
                 { { record = record, fields = { "t", "questID", "cycle", "state" } } })
             return { id = id, text = line, title = L["A winning place in the fishing contest"], claims = { claim }, priority = 62 }
         end
-        local words = WORDS[record.eventQuestSort]
-        if not words then return end
+        local event = record.worldEvent or record.eventQuestSort == FAIR_SORT and "darkmoon"
+        local eventName = WorldMoments.EventNames[event]
+        if not eventName then return end
         local title = Text.Written(record.title)
-        if title == "" then return end
-        local line = Fmt(words, title)
-        local claim = Text.Narrative.Claim("quest.event-hand-in", "recorded-event-quest-sort", record.t, line,
-            { { record = record, fields = { "t", "questID", "cycle", "title", "state", "eventQuestSort" } } },
-            { quest = record.questID, cycle = record.cycle, questSort = record.eventQuestSort })
+        if title == "" then
+            -- The event and quest share a name on these hand-ins.
+            if event ~= "masquerade" and event ~= "darrowshire" and event ~= "bloodmaster" then return end
+            title = eventName
+        end
+        local occasion = QUEST_FOR[event]
+        local line = Fmt(L["I turned in “%s”."], title)
+        local questName = title:gsub("’", "'")
+        local sameName = questName == eventName:gsub("’", "'")
+            or ns.Locale.Is("enUS") and questName:gsub("^The ", "") == eventName
+        if not sameName and title ~= occasion then
+            if event == "darkmoon" then
+                line = Fmt(L["I turned in “%s” for the Darkmoon Faire."], title)
+            elseif occasion then
+                line = Fmt(L["I turned in “%1$s” for %2$s."], title, occasion)
+            end
+        end
+        local claim = Text.Narrative.Claim("quest.event-hand-in", "recorded-event-quest", record.t, line,
+            { { record = record, fields = { "t", "questID", "cycle", "title", "state", "worldEvent", "eventQuestSort",
+                "handInNpcID", "mapID" } } }, { quest = record.questID, cycle = record.cycle, event = event })
         -- Use the ordinary quest's story ID and source. The event version
         -- can lead on a quiet hand-in; richer quest beats retain priority.
         return { id = id, text = line, title = title, claims = { claim } }

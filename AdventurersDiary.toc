@@ -595,12 +595,15 @@ Features/Rares/Text.lua
 Features/Rares/Memorable.lua
 Features/Rares/Capture.lua
 Features/WorldMoments/Kind.lua
+Features/WorldMoments/EventData.lua
 Features/WorldMoments/Text.lua
 Features/WorldMoments/Mark.lua
 Features/WorldMoments/Capture.lua
 Features/WorldMoments/Announcements.lua
 Features/WorldMoments/Participation.lua
 Features/WorldMoments/FishingRewards.lua
+Features/WorldMoments/Calendar.lua
+Features/WorldMoments/EventActions.lua
 Features/OutingAtmosphere/Kind.lua
 Features/OutingAtmosphere/Text.lua
 Features/OutingAtmosphere/Capture.lua

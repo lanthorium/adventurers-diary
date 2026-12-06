@@ -513,12 +513,30 @@ end
 
 local finishedHere = false   -- this match ended while we are still inside
 
+local function CallToArms(name)
+    if type(name) ~= "string" or name == "" or not (C_PvP and C_PvP.GetBattlegroundInfo) then return end
+    local count = Call(GetNumBattlegroundTypes)
+    if type(count) ~= "number" or count < 1 or count > 64 then return end
+    local promoted
+    for index = 1, count do
+        local info = Call(C_PvP.GetBattlegroundInfo, index)
+        if type(info) == "table" and P(info.name) == name and P(info.isRandom) == false then
+            -- A differently named queue cannot establish this match's event.
+            -- Matching localized names also avoid joining Map and UiMap IDs.
+            if P(info.isHoliday) ~= true then return end
+            promoted = true
+        end
+    end
+    return promoted
+end
+
 local function Open(info)
     local level = P(UnitLevel("player"))
     local match, new = Matches.Enter({ map = info.map, mapName = info.mapName,
         faction = FactionIndex((UnitFactionGroup("player"))),
         level = type(level) == "number" and level or nil }, ns.Now())
     if new then
+        match.callToArms = CallToArms(info.mapName)
         ns.Debug("Match opened: %s (%s).", tostring(info.mapName), tostring(info.map))
         -- The meter's sessions so far are the world's; the match's start after.
         if C_DamageMeter then match.meter = { from = Highest() } end
