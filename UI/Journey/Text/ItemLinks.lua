@@ -101,6 +101,10 @@ local function Names(records)
         if read then
             local kind = read.kind
             One(read, kind == "craft" or kind == "fish")
+            if kind == "learn" and read.recipeID and ns.Workmanship then
+                local output = ns.JourneyID(ns.Plain(read.outputItemID)) or ns.Workmanship.RecipeOutputID(read.recipeID)
+                Add(nil, output, String(read.name) or String(read.recipeName))
+            end
             if type(read.was) == "table" then One(read.was) else Add(read.was) end
             List(read.yield)
             List(read.loot)

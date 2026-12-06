@@ -66,11 +66,10 @@ local function Recipe(id, forCraft)
     if not (id and skill and skill.GetRecipeInfo) then return nil end
     local info = PlainTable(skill.GetRecipeInfo(id))
     if not info then return nil end
-    local output = forCraft and skill.GetRecipeOutputItemData and PlainTable(skill.GetRecipeOutputItemData(id))
     local profession = skill.GetProfessionInfoByRecipeID and PlainTable(skill.GetProfessionInfoByRecipeID(id))
     return {
         id = id, name = Word(info.name), learned = ns.Plain(info.learned) == true,
-        output = output and (Positive(output.itemID) or Work.ItemID(Word(output.hyperlink))),
+        output = forCraft and Work.RecipeOutputID(id),
         profession = profession and Word(profession.professionName),
         skillLine = profession and Positive(profession.professionID),
     }
@@ -355,7 +354,7 @@ local function Learned(id, confirmed)
             learning[id] = nil
             local name = recipe and recipe.name or (C_Spell and C_Spell.GetSpellName and Word(C_Spell.GetSpellName(id)))
             Work.Add(j, { kind = "learn", t = ticket.t, level = ticket.level, recipeID = id,
-                observed = ticket.observed,
+                observed = ticket.observed, outputItemID = Work.RecipeOutputID(id),
                 recipeName = name, name = name, profession = recipe and recipe.profession,
                 skillLine = recipe and recipe.skillLine }, ticket.where)
         elseif tries < 2 then

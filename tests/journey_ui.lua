@@ -3949,3 +3949,61 @@ do
     Check(not Any(Texts(), "Linen Bandage"), "folding details hides the routine craft")
     ns.UI.CloseJournal()
 end
+
+Section("recipe lessons link their outputs in the dated reader")
+do
+    T.BlankDiary()
+    local start = now - 600
+    mock.now = now
+    mock.SetUnit("player", F.Like(SELF, { level = 35 }))
+    ns.db.journey[SELF.guid] = nil
+    local road = ns.Journey.Begin(SELF.guid, start, 35, 1446)
+    road.segments[#road.segments + 1] = {
+        kind = "stop", from = start, to = now, mapID = 1446, seconds = 600, levelFrom = 35, levelTo = 35,
+    }
+    local skill = C_TradeSkillUI
+    C_TradeSkillUI = { GetRecipeSchematic = function(id)
+        if id == 7929 then return { outputItemID = 6451 } end
+    end }
+    local place = { mapID = 1446, zone = "Tanaris" }
+    ns.Workmanship.Add(road, { kind = "learn", t = start + 60, level = 35,
+        recipeID = 7929, name = "Heavy Silk Bandage", recipeName = "Heavy Silk Bandage" }, place)
+    ns.Workmanship.Add(road, { kind = "learn", t = start + 220, level = 35, outputItemID = 8544,
+        recipeID = 10840, name = "Mageweave Bandage", recipeName = "Mageweave Bandage" }, place)
+    ns.Workmanship.Add(road, { kind = "learn", t = start + 390, level = 35,
+        recipeID = 7418, name = "Enchant Bracer - Minor Health", recipeName = "Enchant Bracer - Minor Health" }, place)
+
+    local Copy = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+    local function Inspect(copied, sealed)
+        local lesson, captured, enchant
+        for i, item in ipairs(page.items) do
+            if item.text and item.text:find("Heavy Silk Bandage", 1, true) then lesson = i end
+            if item.text and item.text:find("Mageweave Bandage", 1, true) then captured = i end
+            if item.text and item.text:find("Enchant Bracer - Minor Health", 1, true) then enchant = i end
+        end
+        local item = lesson and page.items[lesson]
+        Check(item and item.itemLinks and item.itemLinks[1].payload == "item:6451",
+            "an older First Aid lesson links the item identified by its recorded recipe")
+        Check(not sealed or (item and item.publishedBlock), "the older lesson was read in a settled edition")
+        Check(captured and page.items[captured].itemLinks and page.items[captured].itemLinks[1].payload == "item:8544",
+            "a captured output links even while the recipe API has no result for it")
+        Check(enchant and not page.items[enchant].itemLinks, "a recipe without a known output remains plain")
+        Check(copied:find("I learned Heavy Silk Bandage in Tanaris.", 1, true)
+            and not copied:find("sditem:", 1, true), "Copy preserves the original plain prose")
+        if item and item.itemLinks then
+            page.entries:Reveal(lesson)
+            local row = page.entries:RowOf(lesson)
+            row.scripts.OnHyperlinkEnter(row, "sditem:item:6451")
+            Eq(GameTooltip.link, "item:6451", "hovering the lesson opens the crafted item's tooltip")
+            row.scripts.OnHyperlinkLeave(row)
+        end
+    end
+
+    Inspect(Copy(ns, start + 60, false), false)
+    mock.now = now + ns.Sittings.GAP + 120
+    ns.UI.YourDiary.BookText.Settle(mock.now)
+    ns.UI.RefreshJourneyPage(false)
+    Inspect(Copy(ns, start + 60, false), true)
+    C_TradeSkillUI = skill
+    ns.UI.CloseJournal()
+end

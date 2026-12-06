@@ -57,6 +57,24 @@ function Work.Name(link)
     return type(link) == "string" and link:match("|h%[(.-)%]|h") or nil
 end
 
+function Work.RecipeOutputID(recipeID)
+    local skill = C_TradeSkillUI
+    if not (skill and ns.JourneyID(ns.Plain(recipeID))) then return end
+    if skill.GetRecipeOutputItemData then
+        local ok, output = pcall(skill.GetRecipeOutputItemData, recipeID)
+        output = ok and ns.Plain(output)
+        if type(output) == "table" then
+            local id = ns.JourneyID(ns.Plain(output.itemID)) or ns.JourneyID(Work.ItemID(ns.Plain(output.hyperlink)))
+            if id then return id end
+        end
+    end
+    if skill.GetRecipeSchematic then
+        local ok, schematic = pcall(skill.GetRecipeSchematic, recipeID, false)
+        schematic = ok and ns.Plain(schematic)
+        if type(schematic) == "table" then return ns.JourneyID(ns.Plain(schematic.outputItemID)) end
+    end
+end
+
 -- A new visit is spatially separate or separated in play. Use map yards
 -- where both positions are known; a name alone can group only a short batch.
 local function SamePlace(rec, where)
@@ -248,7 +266,7 @@ function Work.Add(j, rec, where, batch)
         for _, old in ipairs(list) do
             if old.kind == "learn" and old.recipeID == rec.recipeID then
                 local changed
-                for _, key in ipairs({ "profession", "skillLine", "recipeName", "name" }) do
+                for _, key in ipairs({ "profession", "skillLine", "recipeName", "name", "outputItemID" }) do
                     if not old[key] and rec[key] then old[key], changed = rec[key], true end
                 end
                 if changed then Journey.Revise(j, LIST, old) end

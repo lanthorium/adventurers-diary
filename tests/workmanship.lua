@@ -190,6 +190,7 @@ Eq(Count(), 0, "a selection, started craft, or guild spell is not a completed re
 mock.fire("LEARNED_SPELL_IN_SKILL_LINE", 3275, 129, false)
 mock.fire("LEARNED_SPELL_IN_SKILL_LINE", 3275, 129, false)
 Eq(Count(), 1, "the learned recipe stays as one record")
+Eq(Last().outputItemID, 1251, "the lesson keeps the recipe's output before anything is crafted")
 mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. "x3.")
 Craft(1251, bandage, 1)
 Craft(1251, bandage, 2)
