@@ -17,7 +17,7 @@ _G.ItemLocation = {
 }
 _G.C_Item.GetItemGUID = function(item) return item and item.itemGUID end
 _G.C_Item.GetItemLink = function(item) return item and item.link end
-_G.C_Item.GetItemMaxStackSizeByID = function(id) return (id == 2570 or id == 4496 or id == 4327) and 1 or 20 end
+_G.C_Item.GetItemMaxStackSizeByID = function(id) return (id == 2570 or id == 4496 or id == 4327 or id == 90088) and 1 or 20 end
 _G.C_Item.GetItemLinkByGUID = function(guid)
     for _, item in pairs(mock.equipped) do if item.itemGUID == guid then return item.link end end
 end
@@ -648,10 +648,11 @@ Check(Last() == longBatch and longBatch.quantity == 5 and longBatch.recipeID == 
     "a long uninterrupted batch lost recipe linkage or completed results")
 mock.fire("UPDATE_TRADESKILL_CAST_STOPPED", false)
 mock.fire("TRADE_SKILL_CRAFT_BEGIN", 3275)
-mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. ".") -- Delayed echo of the previous batch's last result.
+mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. ".")
 mock.fire("UPDATE_TRADESKILL_CAST_STOPPED", false)
 Step(3)
-Check(Last() == longBatch and longBatch.quantity == 5, "an old echo turned a cancelled batch into a completed one")
+Check(Last() ~= longBatch and Last().quantity == 1 and longBatch.quantity == 5,
+    "a receipt across a new begin stays independent even within the prompt window")
 mock.fire("TRADE_SKILL_CRAFT_BEGIN", 3275)
 mock.fire("CHAT_MSG_LOOT", "You create: " .. bandage .. "x2.")
 Step(3)
@@ -961,12 +962,16 @@ do
     local product = Link(90080, "Sungrass Tonic")
     mock.fire("CHAT_MSG_LOOT", "You create: " .. product .. ".")
     Step(3)
-    Check(Last().first and not Last().recipeID, "the first anonymous receipt is new")
+    Check(Last().first and Last().firstProduct and not Last().firstRecipe and not Last().recipeID,
+        "the first anonymous receipt establishes the product alone")
     recipes[77760] = { itemID = 90080, name = "Sungrass Tonic", skill = "Alchemy", id = 171 }
     Step(121)
     mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77760)
     Craft(90080, product, 1)
-    Check(Last().recipeID == 77760 and not Last().first, "identifying the recipe cannot make the observed product new again")
+    Check(Last().recipeID == 77760 and Last().firstRecipe and not Last().firstProduct and not Last().first,
+        "the first confirmed recipe use does not make the product new again")
+    local _, recipeTip = Work.Tip(Last(), mock.now)
+    Eq(recipeTip[2], "Your first recorded use of the Sungrass Tonic recipe.", "the card can show the distinct recipe first")
     mock.fire("TRADE_SKILL_CLOSE")
 
     local known = Link(90081, "Riverleaf Tonic")
@@ -975,7 +980,9 @@ do
         Step(121)
         mock.fire("TRADE_SKILL_CRAFT_BEGIN", id)
         Craft(90081, known, 1)
-        Check(Last().recipeID == id and Last().first, "a different confirmed recipe can have its own first use")
+        Check(Last().recipeID == id and Last().first and Last().firstRecipe,
+            "a different confirmed recipe can have its own first use")
+        Eq(Last().firstProduct, id == 77761 or nil, "two recipes share one first observed product")
         mock.fire("TRADE_SKILL_CLOSE")
     end
     Step(121)
@@ -987,13 +994,31 @@ do
     local pending = Link(90084, "Silverleaf Tonic")
     recipes[77764] = { itemID = 90084, name = "Silverleaf Tonic", skill = "Alchemy", id = 171 }
     mock.fire("CHAT_MSG_LOOT", "You create: " .. pending .. ".")
-    mock.now = mock.now + 3 -- Observe the later result before the earlier receipt timer runs.
+    mock.now = mock.now + 1 -- The new attempt starts before the earlier receipt timer runs.
     mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77764)
     Craft(90084, pending, 1)
     local history = Work.List(j)
     Check(history[#history - 1].first and not history[#history - 1].recipeID
         and Last().recipeID == 77764 and not Last().first, "receipt timing cannot move the first flag to later work")
     Step(3)
+end
+
+Section("legacy craft records and seen keys establish history without rewriting the old entry")
+do
+    Step(121)
+    local product = Link(90091, "Copperleaf Tonic")
+    local saved = { kind = "craft", t = mock.now - 200, endedAt = mock.now - 200,
+        itemID = 90091, recipeID = 77765, recipeName = "Copperleaf Tonic", first = true, quantity = 1 }
+    ns.Journey.Append(j, "workmanship", saved, {})
+    j.workmanshipSeen["recipe:77765"] = true
+    recipes[77765] = { itemID = 90091, name = "Copperleaf Tonic", skill = "Alchemy", id = 171 }
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77765)
+    Craft(90091, product, 1)
+    Check(not Last().firstProduct and not Last().firstRecipe, "legacy confirmed work counts for both firsts")
+    Check(saved.first and not saved.firstProduct and not saved.firstRecipe, "the legacy record keeps its saved fields")
+    local _, legacyTip = Work.Tip(saved, mock.now)
+    Eq(legacyTip[2], "Your first recorded use of the Copperleaf Tonic recipe.", "the original tooltip still reads")
+    mock.fire("TRADE_SKILL_CLOSE")
 end
 
 Section("late chat echoes preserve exact result quantities and separate observed attempts")
@@ -1021,6 +1046,8 @@ do
     Check(Last() == second and second.quantity == 4, "a new attempt's chat survives an unmatched result for the same product")
 
     Step(60)
+    recipes[77766] = { itemID = 90083, name = "Fine Linen", skill = "Tailoring", id = 197 }
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77766)
     Craft(90083, nil, 2)
     local unnamed = Last()
     local link = Link(90083, "Fine Linen")
@@ -1029,6 +1056,7 @@ do
     Step(3)
     Check(Last() == unnamed and unnamed.quantity == 2 and unnamed.name == "Fine Linen" and unnamed.link == link,
         "the matching chat supplies a missing label without adding quantity")
+    mock.fire("TRADE_SKILL_CLOSE")
 
     Step(60)
     local yarn = Link(90085, "Fine Yarn")
@@ -1041,6 +1069,47 @@ do
     mock.fire("CHAT_MSG_LOOT", "You create: " .. yarn .. ".")
     Step(3)
     Eq(prompt.quantity, 3, "prefer the prompt echo match so a later independent receipt survives")
+end
+
+Section("ambiguous receipts keep their own quantity and physical items keep their original provenance")
+do
+    Step(60)
+    local product = Link(90086, "Fine Twine")
+    Craft(90086, product, 1)
+    local unscoped = Last()
+    Step(3)
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. product .. ".")
+    Step(3)
+    Eq(unscoped.quantity, 2, "two late observations without a witnessed recipe attempt stay recorded")
+
+    Step(60)
+    recipes[77767] = { itemID = 90087, name = "Fine Thread", skill = "Tailoring", id = 197 }
+    local thread = Link(90087, "Fine Thread")
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77767)
+    Craft(90087, thread, 1, nil, { operationID = 970 })
+    Craft(90087, thread, 1, nil, { operationID = 971 })
+    local crowded = Last()
+    Step(3)
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. thread .. ".")
+    Step(3)
+    Eq(crowded.quantity, 3, "a late receipt that fits two results is kept without choosing either")
+    mock.fire("TRADE_SKILL_CLOSE")
+
+    Step(60)
+    local cloak, variant = Link(90088, "Woollen Cloak"), Link(90088, "Woollen Cloak", 19)
+    local guid = "Item-1-0-290"
+    recipes[77768] = { itemID = 90088, name = "Woollen Cloak", skill = "Tailoring", id = 197 }
+    mock.fire("TRADE_SKILL_CRAFT_BEGIN", 77768)
+    mock.fire("CHAT_MSG_LOOT", "You create: " .. variant .. ".")
+    Craft(90088, cloak, 1, guid)
+    local exact = Work.CraftedCopy(j, guid)
+    Step(3)
+    Check(Last() ~= exact and Last().link == variant and not Last().itemGUID,
+        "a prompt chat receipt for a conflicting variant is kept without a physical identity")
+    Check(exact and exact.link == cloak and exact.quantity == 1, "the original physical copy keeps native provenance")
+    Check(Last().firstProduct and Last().firstRecipe and not exact.firstProduct and not exact.firstRecipe,
+        "settlement order does not move the firsts onto the later native result")
+    mock.fire("TRADE_SKILL_CLOSE")
 end
 
 Section("logout saves confirmed craft receipts still waiting for a matching result")

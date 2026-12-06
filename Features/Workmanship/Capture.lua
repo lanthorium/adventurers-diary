@@ -6,7 +6,7 @@ local Work, Journey = ns.Workmanship, ns.Journey
 local CRAFT_WINDOW, ECHO_WINDOW, LATE_ECHO_WINDOW = 45, 2, 10
 local begun, fish, fishLoot, equippedReady, loadingWorld
 local craftAttempt = 0
-local receipts, echo = {}, {}
+local receipts, results = {}, {}
 local seenSignals, learning, enchants, bandages = {}, {}, {}, {}
 
 local function PlainTable(value)
@@ -42,13 +42,13 @@ end
 
 local function Reset(keepResults)
     begun, fish, fishLoot, bandages = nil, nil, nil, {}
-    craftAttempt = craftAttempt + 1
     if keepResults then
         for id, ticket in pairs(learning) do
             if not ticket.confirmed then learning[id] = nil end
         end
     else
-        receipts, echo, seenSignals, learning, enchants = {}, {}, {}, {}, {}
+        craftAttempt = 0
+        receipts, results, seenSignals, learning, enchants = {}, {}, {}, {}, {}
     end
 end
 
@@ -116,53 +116,67 @@ local function Capture(link, itemID, quantity)
         quality = C_Item and C_Item.GetItemQualityByID and Positive(C_Item.GetItemQualityByID(itemID)) or nil }
 end
 
-local function LateEcho(result, receipt)
-    if result.attempt ~= receipt.attempt then return false end
-    local a, b = result.where, receipt.where
-    if (a.mapID and b.mapID and a.mapID ~= b.mapID)
-        or (a.subZone and b.subZone and a.subZone ~= b.subZone)
+local function Compatible(result, receipt)
+    if result.attempt ~= receipt.attempt or result.itemID ~= receipt.itemID
         or (result.quality and receipt.quality and result.quality ~= receipt.quality) then return false end
     local original = result.link and result.link:match("|H(item:[^|]+)|h")
     local echoed = receipt.link and receipt.link:match("|H(item:[^|]+)|h")
     return not (original and echoed) or original == echoed
 end
 
--- Either channel can arrive first, and one can aggregate more items than
--- the other. Spend each observed quantity once on the opposite channel.
--- Only an already recorded result can match a late receipt. A new craft
--- begin can distinguish attempts even if they share one displayed batch.
-local function Consume(stream, receipt, resultJourney)
-    local remaining, link = receipt.quantity, nil
-    -- Prefer prompt results before spending older matches in the same attempt.
-    for pass = 1, resultJourney and 2 or 1 do
-        local i = 1
-        while i <= #stream do
-            local event = stream[i]
-            local elapsed = receipt.t - event.t
-            if resultJourney and elapsed > LATE_ECHO_WINDOW then
-                table.remove(stream, i)
-            elseif remaining > 0 and elapsed >= 0 and event.itemID == receipt.itemID
-                and (pass == 1 and elapsed <= ECHO_WINDOW
-                    or pass == 2 and elapsed > ECHO_WINDOW and LateEcho(event, receipt)) then
-                local matched = math.min(remaining, event.remaining)
-                remaining, event.remaining = remaining - matched, event.remaining - matched
-                link = link or event.link
-                if resultJourney and not event.link then
-                    event.link = receipt.link
-                    local record = event.record
-                    if record and not record.link then
-                        record.link, record.name = receipt.link, record.name or Work.Name(receipt.link)
-                        Journey.Revise(resultJourney, "workmanship", record)
-                    end
-                end
-                if event.remaining == 0 then table.remove(stream, i) else i = i + 1 end
-            else
-                i = i + 1
-            end
+local function Spend(j, result, receipt)
+    local matched = math.min(result.remaining, receipt.remaining)
+    result.remaining, receipt.remaining = result.remaining - matched, receipt.remaining - matched
+    if not result.link then
+        result.link = receipt.link
+        local record = result.record
+        if record and not record.link then
+            record.link, record.name = receipt.link, record.name or Work.Name(receipt.link)
+            Journey.Revise(j, "workmanship", record)
         end
-        if remaining == 0 then break end
     end
-    return remaining, link
+end
+
+-- Either channel can arrive first, and a prompt line can aggregate several
+-- results or divide one. Each unit can corroborate the other channel once.
+local function MatchPrompt(j, observed, isResult)
+    local candidates = isResult and receipts or results
+    local i, matched = 1, false
+    while observed.remaining > 0 and i <= #candidates do
+        local candidate = candidates[i]
+        local result = isResult and observed or candidate
+        local receipt = isResult and candidate or observed
+        local elapsed = observed.t - candidate.t
+        if elapsed >= 0 and elapsed <= ECHO_WINDOW and Compatible(result, receipt) then
+            Spend(j, result, receipt)
+            matched = true
+            if candidate.remaining == 0 then table.remove(candidates, i) else i = i + 1 end
+        else
+            i = i + 1
+        end
+    end
+    return matched
+end
+
+-- Neither a result operation ID nor a chat line ID is shared across the
+-- channels. A late echo needs one compatible result within a witnessed
+-- recipe attempt, without a place conflict, that can explain the whole line.
+local function MatchLate(j, receipt)
+    local candidate
+    for i, result in ipairs(results) do
+        local a, b = result.where, receipt.where
+        if receipt.t - result.t > ECHO_WINDOW and result.recipe and Compatible(result, receipt)
+            and (not (a.mapID and b.mapID) or a.mapID == b.mapID)
+            and (not (a.subZone and b.subZone) or a.subZone == b.subZone) then
+            if candidate then return end
+            candidate = i
+        end
+    end
+    local result = results[candidate]
+    if result and result.remaining >= receipt.remaining then
+        Spend(j, result, receipt)
+        if result.remaining == 0 then table.remove(results, candidate) end
+    end
 end
 
 local function WriteCraftReceipt(j, rec)
@@ -170,17 +184,48 @@ local function WriteCraftReceipt(j, rec)
     Write(j, "craft", rec)
 end
 
-local function FlushExpiredReceipts(j, now)
+local function FlushReceipts(j, now)
     local i = 1
     while i <= #receipts do
         local pending = receipts[i]
-        if now - pending.t > ECHO_WINDOW then
+        if not now or now - pending.t > ECHO_WINDOW then
             table.remove(receipts, i)
             WriteCraftReceipt(j, pending)
         else
             i = i + 1
         end
     end
+end
+
+local function ObserveCraft(j, rec, isResult)
+    -- Settle older independent observations before a later result can
+    -- claim the first recorded product. Timers may run after the next event.
+    FlushReceipts(j, rec.t)
+    for i = #results, 1, -1 do
+        if rec.t - results[i].t > LATE_ECHO_WINDOW then table.remove(results, i) end
+    end
+    rec.remaining = rec.quantity
+    local matched = MatchPrompt(j, rec, isResult)
+    if isResult then
+        rec.record = Write(j, "craft", rec)
+        if rec.record and rec.remaining > 0 then results[#results + 1] = rec end
+        return
+    end
+    if not matched then MatchLate(j, rec) end
+    if rec.remaining == 0 then return end
+    rec.recipe, rec.batch = Context(rec.itemID, rec.t)
+    rec.observed = Work.Observed(j)
+    receipts[#receipts + 1] = rec
+    ns.After(ECHO_WINDOW, function()
+        if Live() ~= j then return end
+        for i, pending in ipairs(receipts) do
+            if pending == rec then
+                table.remove(receipts, i)
+                WriteCraftReceipt(j, rec)
+                break
+            end
+        end
+    end)
 end
 
 local function EnchantID(link)
@@ -248,17 +293,7 @@ local function Crafted(_, data)
     rec.recipe, rec.batch = Context(itemID, rec.t)
     if exactCopy and rec.quantity == 1 then rec.itemGUID = guid end
     if rec.itemGUID and Work.CraftedCopy(j, rec.itemGUID) then return end
-    -- Timers can run late. An older independent receipt must enter history
-    -- before the later result checks whether this is the first craft.
-    FlushExpiredReceipts(j, rec.t)
-    local remaining, echoLink = Consume(receipts, rec)
-    rec.link = rec.link or echoLink
-    rec.record = Write(j, "craft", rec)
-    if rec.record and remaining > 0 then
-        Consume(echo, { t = rec.t, quantity = 0 }, j)
-        rec.remaining = remaining
-        echo[#echo + 1] = rec
-    end
+    ObserveCraft(j, rec, true)
 end
 
 local function Receipt(text, multiple, single)
@@ -275,21 +310,7 @@ local function Created(j, text, line)
     if not quantity then return true end
     local rec = Capture(link, itemID, quantity)
     if Seen(line and ("receipt:" .. line), rec.t) then return true end
-    rec.remaining = Consume(echo, rec, j)
-    if rec.remaining == 0 then return true end
-    rec.recipe, rec.batch = Context(itemID, rec.t)
-    rec.observed = Work.Observed(j)
-    receipts[#receipts + 1] = rec
-    ns.After(ECHO_WINDOW, function()
-        if Live() ~= j then return end
-        for i, pending in ipairs(receipts) do
-            if pending == rec then
-                table.remove(receipts, i)
-                WriteCraftReceipt(j, rec)
-                break
-            end
-        end
-    end)
+    ObserveCraft(j, rec, false)
     return true
 end
 
@@ -300,6 +321,7 @@ end
 
 Optional("TRADE_SKILL_CRAFT_BEGIN", function(_, id)
     local j = Live()
+    if j then FlushReceipts(j) end
     craftAttempt = craftAttempt + 1
     id = Positive(id)
     local now = ns.Now()
@@ -679,9 +701,7 @@ ns.On("PLAYER_ENTERING_WORLD", function()
 end)
 ns.On("PLAYER_LOGOUT", function()
     local j = Live()
-    if j then
-        for _, rec in ipairs(receipts) do WriteCraftReceipt(j, rec) end
-    end
+    if j then FlushReceipts(j) end
     loadingWorld = false
     Loading()
 end)

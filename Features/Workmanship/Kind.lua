@@ -167,26 +167,59 @@ local function FishingVisit(list, new, where)
     end
 end
 
-local function FirstWork(j, rec, list)
-    local product = rec.itemID and (rec.kind .. ":" .. rec.itemID)
+local function FirstCraft(j, seen, rec, list)
+    local product = rec.itemID and ("product:" .. rec.itemID)
+    local anonymous = rec.itemID and ("craft:" .. rec.itemID)
     local recipe = rec.recipeID and ("recipe:" .. rec.recipeID)
-    local key = recipe or product
-    if not key then return end
-    local seen = j.workmanshipSeen or {}
-    j.workmanshipSeen = seen
-    local earlier = seen[key] or seen[product]
-    if not earlier and not recipe and rec.kind == "craft" then
-        -- Earlier saves recorded a known recipe under its recipe key alone.
-        -- Its retained output still establishes that the product was made.
+    local productSeen = seen[product] or seen[anonymous]
+    local recipeSeen = seen[recipe]
+    local delayed = rec.observed and rec.observed < (j.workmanshipOrder or 0)
+    local laterProduct, laterRecipe
+    if delayed or (product and not productSeen) or (recipe and not recipeSeen) then
+        -- Historical saves may only have one of the keys. Read the actual
+        -- retained observations. A staged receipt may also settle after a
+        -- later, independent result that initially held either first.
         for i = #list, 1, -1 do
             local old = list[i]
-            if old and old.kind == "craft" and old.itemID == rec.itemID and not old.inserted then
-                earlier = true
-                break
+            if old.kind == "craft" and not (old.inserted or old.customOf) then
+                local later = delayed and old.observed and old.observed > rec.observed
+                if product and old.itemID == rec.itemID then
+                    productSeen = true
+                    if later and old.firstProduct then laterProduct = old end
+                end
+                if recipe and old.recipeID == rec.recipeID then
+                    recipeSeen = true
+                    if later and old.firstRecipe then laterRecipe = old end
+                end
+                if (not product or (productSeen and (not delayed or laterProduct)))
+                    and (not recipe or (recipeSeen and (not delayed or laterRecipe))) then break end
             end
         end
     end
-    rec.first = not earlier or nil
+    rec.firstProduct = product and (not productSeen or laterProduct ~= nil) or nil
+    rec.firstRecipe = recipe and (not recipeSeen or laterRecipe ~= nil) or nil
+    if laterProduct then
+        laterProduct.firstProduct = nil
+        if not (recipe and laterProduct.recipeID) then laterProduct.first = nil end
+    end
+    if laterRecipe then laterRecipe.firstRecipe, laterRecipe.first = nil, nil end
+    if laterProduct then Journey.Revise(j, LIST, laterProduct) end
+    if laterRecipe and laterRecipe ~= laterProduct then Journey.Revise(j, LIST, laterRecipe) end
+    -- Keep the established story selection policy while recording both
+    -- facts. A recipe appearing after anonymous work is not a new product.
+    rec.first = (recipe and rec.firstRecipe and not seen[anonymous] or not recipe and rec.firstProduct) or nil
+    local key = recipe or anonymous
+    if key then seen[key] = true end
+    if product then seen[product] = true end
+end
+
+local function FirstWork(j, rec, list)
+    local seen = j.workmanshipSeen or {}
+    j.workmanshipSeen = seen
+    if rec.kind == "craft" then FirstCraft(j, seen, rec, list); return end
+    if not rec.itemID then return end
+    local key = "fish:" .. rec.itemID
+    rec.first = not seen[key] or nil
     seen[key] = true
 end
 
@@ -231,6 +264,11 @@ function Work.Add(j, rec, where, batch)
             and (kind ~= "fish" or ns.DayStart(last.t) == ns.DayStart(rec.t))
             and SamePlace(last, where) then
             last.quantity = last.quantity + rec.quantity
+            if kind == "craft" then
+                last.first = last.first or rec.first
+                last.firstProduct = last.firstProduct or rec.firstProduct
+                last.firstRecipe = last.firstRecipe or rec.firstRecipe
+            end
             if rec.t < last.t or (rec.t == last.t and rec.observed and last.observed and rec.observed < last.observed) then
                 Journey.Retime(j, LIST, last, rec.t)
                 last.level, last.observed = rec.level, rec.observed

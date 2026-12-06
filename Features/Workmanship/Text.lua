@@ -71,7 +71,7 @@ end
 local function Detail(rec)
     local name = Work.Title(rec)
     if rec.first and name and rec.kind == "fish" then return Fmt(L["Your first recorded catch of %s."], name) end
-    if rec.first and rec.recipeID and rec.recipeName and rec.kind == "craft" then
+    if (rec.firstRecipe or rec.first) and rec.recipeID and rec.recipeName and rec.kind == "craft" then
         return Fmt(L["Your first recorded use of the %s recipe."], Text.Written(rec.recipeName))
     end
 end

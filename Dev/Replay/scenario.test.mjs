@@ -319,7 +319,8 @@ try {
     const lateCraft = json("late-craft-receipt", "evidence.json");
     const [unknownRecipe, repeatRecipe] = lateCraft.retained.workmanship;
     assert.deepEqual(lateCraft.retained.workmanship.map(row => row.quantity), [2, 3]);
-    assert.ok(unknownRecipe.first && !unknownRecipe.recipeID && repeatRecipe.recipeID && !repeatRecipe.first);
+    assert.ok(unknownRecipe.firstProduct && !unknownRecipe.firstRecipe && !unknownRecipe.recipeID);
+    assert.ok(repeatRecipe.firstRecipe && repeatRecipe.recipeID && !repeatRecipe.firstProduct && !repeatRecipe.first);
     const repeatDecision = lateCraft.outings[1].decisionTrace;
     const workMoments = repeatDecision.moments.filter(row => row.kind === "workmanship");
     assert.deepEqual(workMoments.map(row => [row.at, row.destination]), [[repeatRecipe.t, "main"]]);

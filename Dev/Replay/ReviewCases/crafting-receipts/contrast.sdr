@@ -7,7 +7,7 @@ X|0|identity|Demerith|Alliance|WARRIOR|1|Human|1
 W|104000|2660|Rough%20Sharpening%20Stone|1|2862|Blacksmithing|164
 C|106000|2862|Rough%20Sharpening%20Stone|2|~|901|20|0
 E|106000|UPDATE_TRADESKILL_CAST_STOPPED|~|~|~|~
-W|108000|2660|Rough%20Sharpening%20Stone|1|2862|Blacksmithing|164
-X|110000|craft-receipt|2862|Rough%20Sharpening%20Stone|2
+W|107000|2660|Rough%20Sharpening%20Stone|1|2862|Blacksmithing|164
+X|108000|craft-receipt|2862|Rough%20Sharpening%20Stone|2
 S|660000|1436|0.56|0.47|430903.33333333|430040|0|Westfall|Sentinel%20Hill|18|0|0|0|0|none|~|~|0|0|0
 END|660000|manual|ok
