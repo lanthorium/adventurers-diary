@@ -698,8 +698,35 @@ do
     Outing(crossed, "Red Rocks")
     Record(crossed + 30, 92209, "A Trail in the Grass", "progress", "Red Rocks", { index = 1, from = 0, to = 1, need = 3 })
     PartialHunt(crossed + 30, crossed - 5, 92209, 1, "Ridge scouts slain", "Red Rocks")
+    local collection = first + 128 * T.DAY
+    local function ItemCredit(at, before, id, cycle, label, from, to, index)
+        diary.Journey.Append(route, "questObjectiveObservations", {
+            questID = id, cycle = cycle, t = at, from = before,
+            changes = { { index = index or 1, kind = "item", key = label, from = from, to = to, need = 8,
+                wasDone = false, done = to == 8 } },
+        }, { mapID = mapID, subZone = "Red Rocks" })
+    end
+    Outing(collection, "Red Rocks")
+    Record(collection + 35, 92210, "Supplies for the Crossing", "progress", "Red Rocks",
+        { index = 1, from = 0, to = 1, need = 8 })
+    ItemCredit(collection + 35, collection - 5, 92210, 92210, "Gnoll Paw", 0, 1)
+    ItemCredit(collection + 55, collection + 35, 92210, 92210, "Gnoll Paw", 1, 2)
+    ItemCredit(collection + 75, collection + 55, 92210, 92210, "Gnoll Paw", 2, 3)
+    ItemCredit(collection + 85, collection + 75, 92210, 92010, "Borrowed Satchel", 0, 1)
+    ItemCredit(collection + 95, collection + 85, 92210, 92210, "Gnoll Paw", 3, 0)
+    ItemCredit(collection + 105, collection + 95, 92210, 92210, "Copper Nail", 0, 1, 2)
+    local unnamed, crossing, subgoal = first + 144 * T.DAY, first + 160 * T.DAY, first + 176 * T.DAY
+    Outing(unnamed, "Red Rocks")
+    Record(unnamed + 30, 92211, "Tools for the Ferry", "progress", "Red Rocks", { index = 1, from = 0, to = 1, need = 8 })
+    ItemCredit(unnamed + 30, unnamed + 15, 92211, 92211, "", 0, 1)
+    Outing(crossing, "Red Rocks")
+    Record(crossing + 30, 92212, "Kit for the Ferry", "progress", "Red Rocks", { index = 1, from = 0, to = 1, need = 8 })
+    ItemCredit(crossing + 30, crossing - 5, 92212, 92212, "Copper Nail", 0, 1)
+    Outing(subgoal, "Red Rocks")
+    Record(subgoal + 30, 92213, "Mending the Ferry", "progress", "Red Rocks", { index = 1, from = 7, to = 8, need = 8 })
+    ItemCredit(subgoal + 30, subgoal + 15, 92213, 92213, "Copper Nail", 7, 8)
     route.sittings = diary.Sittings.Lines(sittings)
-    mock.now = crossed + 245
+    mock.now = subgoal + 245
     diary.Journey.Touch()
 
     local function ReadingContains(reading, words, why)
@@ -735,4 +762,22 @@ do
     local unplaced = Copy(diary, crossed, false)
     ReadingContains(unplaced, "I hunted Ridge scouts for “A Trail in the Grass”.", "exact quest progress can name the target without a place")
     Check(not unplaced:find("At Red Rocks, I hunted", 1, true), "a reading across the arrival cannot establish where the hunt happened")
+    local collected = Copy(diary, collection, false)
+    ReadingContains(collected, "At Red Rocks, I had some of the Gnoll Paws I needed for “Supplies for the Crossing”.",
+        "repeated partial item credit names the objective once after comparable reads within the stop")
+    Check(not collected:find("Borrowed Satchel", 1, true) and not collected:find("last", 1, true),
+        "another attempt and an unfinished objective cannot supply a last item")
+    Eq(select(2, collected:gsub("Gnoll Paws", "")), 1, "routine increments do not repeat collection prose")
+    Check(not collected:find("Copper Nails", 1, true), "the earlier paws and later nails were never held together")
+    ReadingContains(Copy(diary, unnamed, false), "I made progress on “Tools for the Ferry” at Red Rocks.",
+        "an unnamed objective leaves generic progress")
+    local crossedItem = Copy(diary, crossing, false)
+    ReadingContains(crossedItem, "I had some of the Copper Nails I needed for “Kit for the Ferry”.",
+        "a count change spanning arrival can name the collection without placing it")
+    Check(not crossedItem:find("At Red Rocks, I had", 1, true), "reading across arrival supplies no collection place")
+    local completedSubgoal = Copy(diary, subgoal, false)
+    ReadingContains(completedSubgoal, "I made progress on “Mending the Ferry” at Red Rocks.",
+        "one finished objective does not establish a partial collection or completed quest")
+    Check(not completedSubgoal:find("last", 1, true) and not completedSubgoal:find("ready", 1, true),
+        "a partially finished quest cannot claim readiness or the last quest item")
 end

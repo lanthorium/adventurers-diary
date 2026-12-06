@@ -47,7 +47,10 @@ try {
     run("quiet-quest", "generate", "--level", "19", "--zone", "The Barrens", "--quest", "867",
         "--activities", "questing,world-pvp,gathering", "--quest-outcome", "unreadable", "--seed", "20507");
     const quietQuest = read("quiet-quest", "diary.txt");
-    assert.match(quietQuest, /I made progress on “Harpy Raiders” at The Dry Hills\./);
+    assert.match(quietQuest, /At The Dry Hills, I had some of the Witchwing Talons I needed for “Harpy Raiders”\./);
+    const quietEvidence = json("quiet-quest", "evidence.json");
+    assert.ok(quietEvidence.retained.questObjectiveObservations.some(row =>
+        row.changes.some(change => change.key === "Witchwing Talon" && change.from < change.to && !change.done)));
     assert.doesNotMatch(quietQuest, /I grouped with|I fought briefly|I beat|I turned in|I handed/);
 
     run("mixed", "generate", ...westfall, "--activities", "questing,dungeon", "--seed", "71", "--wipe");

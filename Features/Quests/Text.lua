@@ -207,12 +207,16 @@ function Text.FinalQuestItem(entry, journey, record)
     return words, claims, scene, { item = item, place = place, last = last }
 end
 
-local function HuntTarget(template, change)
-    if not (type(change) == "table" and type(change.index) == "number" and change.kind == "monster"
+local function CountedGain(change)
+    return type(change) == "table" and type(change.index) == "number"
         and change.wasDone == false and type(change.done) == "boolean"
         and type(change.key) == "string" and type(change.from) == "number" and type(change.need) == "number"
         and type(change.to) == "number" and change.from >= 0 and change.from < change.to and change.to <= change.need
-        and change.done == (change.to == change.need)) then return end
+        and change.done == (change.to == change.need)
+end
+
+local function HuntTarget(template, change)
+    if not (CountedGain(change) and change.kind == "monster") then return end
     -- Read the creature out of the same client wording used to make the
     -- saved key. The log credits the objective, even when the actor is unknown.
     local ok, label = pcall(Fmt, template, "%s", change.to, change.need)
@@ -223,7 +227,7 @@ local function HuntTarget(template, change)
     if name and name ~= "" then return Text.ItemWord(change.need, name) end
 end
 
-local function HuntSource(observation, change)
+local function ObjectiveChangeSource(observation, change)
     return { record = observation, collection = "changes", match = { index = change.index },
         fields = { "$record.questID", "$record.cycle", "$record.from", "$record.t", "$record.mapID", "$record.subZone",
             "kind", "key", "from", "to", "need", "done", "wasDone" } }
@@ -268,7 +272,7 @@ local function FinalQuestHunt(entry, journey, record)
         if latest[occurrence.change.index] == occurrence then
             local name = occurrence.name
             if not seen[name] then names[#names + 1], seen[name] = name, true end
-            claim.sources[#claim.sources + 1] = HuntSource(occurrence.record, occurrence.change)
+            claim.sources[#claim.sources + 1] = ObjectiveChangeSource(occurrence.record, occurrence.change)
         end
     end
     if #names == 0 or title == "" then return end
@@ -977,63 +981,112 @@ end
 
 -- Tell what happened within one observed stop. A counter sampled at the
 -- stop can include earlier work, so both reads must belong to that stop.
-local function ProgressHunt(entry, journey, record, title)
-    local template = Quests.MonsterTemplate()
-    if entry.kind ~= "day" or not template or record.encounter then return end
-    local names, seen, sources = {}, {}, {}
-    local last = record.t
-    local function Include(observation)
-        if not observation or observation.custom or observation.customOf or observation.inserted then return end
-        for _, change in ipairs(observation.changes or {}) do
-            local combat = type(change) == "table" and change.combat
-            local partyOnly = type(combat) == "table" and combat.own == 0 and type(combat.party) == "number" and combat.party > 0
-            local name = not partyOnly and HuntTarget(template, change)
-            if name and not seen[name] then
-                names[#names + 1], seen[name] = name, true
-                local source = HuntSource(observation, change)
-                local fields = source.fields
-                fields[#fields + 1], fields[#fields + 2] = "combat.own", "combat.party"
-                sources[#sources + 1] = source
-                last = observation.t
+local function ProgressObjective(entry, journey, record, title)
+    if entry.kind ~= "day" or record.encounter then return end
+    local monsterTemplate = Quests.MonsterTemplate()
+    local function Select(observations)
+        local readings = {
+            monster = { names = {}, seen = {}, sources = {} },
+            item = { names = {}, seen = {}, sources = {} },
+        }
+        for _, observation in ipairs(observations) do
+            if observation.outcome then break end
+            if not (observation.custom or observation.customOf or observation.inserted) then
+                for _, change in ipairs(observation.changes or {}) do
+                    local name
+                    -- A collection state comes from one read. Gains from
+                    -- separate reads can have an intervening item loss.
+                    local itemRead = readings.item.observation
+                    if CountedGain(change) and change.kind == "item" and not change.done
+                        and (not itemRead or itemRead == observation) then
+                        local item = Text.Written(change.key)
+                        if item ~= "" then name = Text.ItemWord(change.need, item) end
+                    elseif monsterTemplate and type(change) == "table" and change.kind == "monster" then
+                        local combat = change.combat
+                        local partyOnly = type(combat) == "table" and combat.own == 0
+                            and type(combat.party) == "number" and combat.party > 0
+                        if not partyOnly then name = HuntTarget(monsterTemplate, change) end
+                    end
+                    local reading = name and readings[change.kind]
+                    if reading and not reading.seen[name] then
+                        reading.names[#reading.names + 1], reading.seen[name] = name, true
+                        local source = ObjectiveChangeSource(observation, change)
+                        if change.kind == "monster" then
+                            local fields = source.fields
+                            fields[#fields + 1], fields[#fields + 2] = "combat.own", "combat.party"
+                        end
+                        reading.sources[#reading.sources + 1] = source
+                        reading.at = observation.t
+                        reading.observation = observation
+                    end
+                end
             end
         end
+        -- An observed hunt can tell what I did. Item counters support the
+        -- state of my collection, without identifying how I got the items.
+        if readings.monster.at then return readings.monster, "monster" end
+        if readings.item.at then return readings.item, "item" end
     end
 
     local stop = ns.Journey.At(journey, record.t)
-    local placed = L["%1$s, I hunted %2$s for “%3$s”.##zone"]
-    local where
-    if stop and stop.kind == "stop" and stop.mapID == record.mapID and (not record.subZone or record.subZone == stop.subZone) then
-        where = Text.Narrative.Place(stop, placed == "%1$s, I hunted %2$s for “%3$s”.")
+    local reading, kind
+    local inStop = stop and stop.kind == "stop" and stop.mapID == record.mapID
+        and (not record.subZone or record.subZone == stop.subZone)
+    if inStop then
         local from, through = PlayRange(entry, record.t)
         from, through = from or record.t, through or (record.t + 1)
         through = math.min(through, stop.to + 1)
         local notes = ns.JournalMemories.EncounterNotes(entry.me or ns.ownGUID, record.t, through)
         if notes[1] then through = notes[1].at end
+        local observations = {}
         for _, observation in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", record.t, through)) do
-            if observation.questID == record.questID and observation.cycle == record.cycle and observation.mapID == stop.mapID
+            if SameAttempt(record, observation) and observation.mapID == stop.mapID
                 and (not observation.subZone or observation.subZone == stop.subZone) and type(observation.from) == "number"
-                and math.max(from, stop.from) <= observation.from and observation.from < observation.t then Include(observation) end
+                and math.max(from, stop.from) <= observation.from and observation.from < observation.t then
+                observations[#observations + 1] = observation
+            end
         end
+        reading, kind = Select(observations)
     end
-    if #names == 0 then
-        where = nil
-        Include(Quests.ObjectiveObservation(journey, record))
+    local placed = reading ~= nil
+    if not reading then
+        reading, kind = Select({ Quests.ObjectiveObservation(journey, record) })
     end
-    if #names == 0 then return end
+    if not reading then return end
 
-    local words = where and Text.Capital(Fmt(placed, where, Text.List(names), title))
-        or Fmt(L["I hunted %1$s for “%2$s”."], Text.List(names), title)
+    local names = Text.List(reading.names)
+    local hunt = kind == "monster"
+    local function AtPlace(template, english, ...)
+        local where = placed and Text.Narrative.Place(stop, template == english)
+        if where then return Text.Capital(Fmt(template, where, ...)), where end
+    end
+    local words, where
+    if hunt then
+        words, where = AtPlace(L["%1$s, I hunted %2$s for “%3$s”.##zone"],
+            "%1$s, I hunted %2$s for “%3$s”.", names, title)
+        words = words or Fmt(L["I hunted %1$s for “%2$s”."], names, title)
+    elseif names == title then
+        -- Some quests are named after the very items they ask for.
+        words, where = AtPlace(L["%1$s, I had some of what I needed for “%2$s”.##zone"],
+            "%1$s, I had some of what I needed for “%2$s”.", title)
+        words = words or Fmt(L["I had some of what I needed for “%s”."], title)
+    else
+        words, where = AtPlace(L["%1$s, I had some of the %2$s I needed for “%3$s”.##zone"],
+            "%1$s, I had some of the %2$s I needed for “%3$s”.", names, title)
+        words = words or Fmt(L["I had some of the %1$s I needed for “%2$s”."], names, title)
+    end
     local unit = {}
-    local claim = QuestClaim(record, words, "recorded-hunt-progress", nil, unit)
+    local claim = QuestClaim(record, words, hunt and "recorded-hunt-progress" or "recorded-item-progress", nil, unit)
     local fields = claim.sources[1].fields
     fields[#fields + 1] = "objective"
-    claim.at = last
-    for _, source in ipairs(sources) do claim.sources[#claim.sources + 1] = source end
+    claim.at = reading.at
+    for _, source in ipairs(reading.sources) do claim.sources[#claim.sources + 1] = source end
     if where then
         claim.sources[#claim.sources + 1] = { record = stop, fields = { "kind", "from", "to", "mapID", "subZone" } }
-        return words, { claim, Text.Narrative.PlaceClaim("quest.place", "recorded-hunt-place", record, stop, stop, last, words, unit) }, last
+        return words, { claim, Text.Narrative.PlaceClaim("quest.place",
+            hunt and "recorded-hunt-place" or "recorded-collection-place", record, stop, stop, reading.at, words, unit) }, reading.at
     end
-    return words, { claim }, last
+    return words, { claim }, reading.at
 end
 
 local function ProgressAt(record, title)
@@ -1435,9 +1488,9 @@ local function Episodes(entry, journey, add)
             end
             if candidate.questDevelopment == "progress" and not (candidate.outline or candidate.people)
                 and candidate.text == Fmt(WORDS.progress, title) and candidate.claims and #candidate.claims == 1 then
-                local hunt, claims, ended = ProgressHunt(entry, journey, record, title)
-                if hunt then
-                    candidate.text, candidate.claims, candidate.at = hunt, claims, ended
+                local development, claims, ended = ProgressObjective(entry, journey, record, title)
+                if development then
+                    candidate.text, candidate.claims, candidate.at = development, claims, ended
                 else
                     candidate.placeReading = { record = record, write = ProgressAt(record, title) }
                 end
