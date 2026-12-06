@@ -382,11 +382,8 @@ for _, item in ipairs(page.items) do
     if item.readKey == "chapter-heading" then heading = item end
     if item.readKey == "chapter-time" then chapterTime = item end
 end
-local chapter = Day().outings[page.piece]
 Eq(heading and heading.text, "The Forgotten Well", "the published title leads the dated chapter")
-Eq(chapterTime and chapterTime.text, ns.UI.Format.Clock(chapter.from), "the clock time has its own line")
-Check(heading and chapterTime and select(2, heading.font:GetFont()) > select(2, chapterTime.font:GetFont()),
-    "the place leads the clock time visually")
+Eq(chapterTime, nil, "the reading starts at the named place without a clock heading")
 Eq(page.dayHistory:GetText(), "Entries", "the reading page offers the date index in plain language")
 local earlierKey = "day:" .. Day().day
 page.dayHistory:Click()

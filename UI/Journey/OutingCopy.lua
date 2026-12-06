@@ -144,7 +144,7 @@ function Diary.OutingCopyItem(page, entry, letter)
         local include, contains
         if not letter then include, contains = Diary.OutingCopyDateFilter(current, selected) end
         local account = Diary.EntryItems(page.recap, page.now, page.fights, contains)
-        local details, detailDate, precedingPassage
+        local heading, details, detailDate, precedingPassage
         for _, item in ipairs(account) do
             if (item.note or item.copyContext or item.readBlock and not item.action or item.publishedHeading)
                 and type(item.text) == "string" and (not include or include(item)) then
@@ -172,8 +172,9 @@ function Diary.OutingCopyItem(page, entry, letter)
                         if source then refs[source] = true end
                     end
                 end
-                lines[#lines + 1] = Plain(item.text)
-                precedingPassage = item.readBlock and not item.note and lines[#lines]
+                local text = Plain(item.text)
+                if item.publishedHeading then heading = text else lines[#lines + 1] = text end
+                precedingPassage = item.readBlock and not item.note and text
                 local support = item.titleSupport or item.publishedBlock and item.publishedBlock.support
                     or item.detailEvidence and item.detailEvidence.support
                 for source in pairs(support or {}) do refs[source] = true end
@@ -182,15 +183,29 @@ function Diary.OutingCopyItem(page, entry, letter)
         end
         if #lines == 0 then return end
         local date = Format.ShortDate(day, true)
+        local reading
+        local dated = not letter and ns.JourneyDays.ChapterDate(current, selected)
+        if dated and not details then
+            -- The same paragraphs can be read together under a single date.
+            local first = dated.ranges and dated.ranges[1]
+            local last = dated.ranges and dated.ranges[#dated.ranges]
+            reading = { day = day, date = date, heading = heading, text = table.concat(lines, "\n\n"),
+                firstSitting = first and first.sitting and first.sitting.from,
+                lastSitting = last and last.sitting and last.sitting.from }
+        end
+        if heading then table.insert(lines, 1, heading) end
         if letter then
             table.insert(lines, 1, L["Dear …,"])
             table.insert(lines, 1, LetterDateline(Diary.OpenPieceOf(current) or selected, date, refs))
             lines[#lines + 1] = L["Until next time,"]
         else
-            local dated = ns.JourneyDays.ChapterDate(current, selected)
-            table.insert(lines, 1, ns.Fmt(L["%1$s, %2$s"], date, Format.Clock(dated.from)))
+            if details then
+                date = ns.Fmt(L["%1$s, %2$s"], date, Format.Clock(dated.from))
+            end
+            table.insert(lines, 1, date)
         end
         Diary.ShowOutingCopy(label, table.concat(lines, "\n\n"), owner, refs)
+        return reading
     end }
 end
 

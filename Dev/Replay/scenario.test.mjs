@@ -90,6 +90,8 @@ try {
     run("caverns-comeback", "generate", "--level", "18", "--zone", "The Barrens",
         "--activities", "dungeon,leveling", "--wipe", "--seed", "71");
     const caverns = read("caverns-comeback", "diary.txt");
+    assert.equal(caverns.match(/^\d+ [A-Z][a-z]{2} \d{4}$/gm)?.length, 1,
+        "a dungeon and level-up in a single sitting share one date heading");
     assert.match(caverns, /in Wailing Caverns during the fight with [^\n]+\. None of us was left standing\. We got back on our feet, and this time [^\n]+ fell\./);
     assert.match(caverns, /I reached level 19 once I was outside Wailing Caverns\./);
 
@@ -120,6 +122,13 @@ try {
         && claim.words.includes("Defias Trappers and Defias Smugglers")),
         "the named hunt remains bound to the archived objective evidence");
     const firstReading = read("both-visits", "diary.txt");
+    assert.deepEqual(firstReading.match(/^\d+ Nov 2026$/gm), ["29 Nov 2026", "30 Nov 2026"]);
+    assert.doesNotMatch(firstReading, /^.*\b\d{2}:\d{2}/m, "the story does not open every short chapter with a clock");
+    assert.match(firstReading, /Cookie was the last boss to fall\.\n\nAfter leaving The Deadmines, I reached level 19 at Moonbrook\./);
+    assert.match(firstReading, /I reached level 19 at Moonbrook\.\n\n\nI grouped with/,
+        "the separate sitting has more space without another timestamp");
+    assert.match(read("both-visits", "outing-03-diary.txt"), /^30 Nov 2026\n\nThe Deadmines\n\n/);
+    assert.match(read("both-visits", "outing-03-details.txt"), /^30 Nov 2026, 06:22\n\n/);
     assert.match(firstReading, /At Jangolode Mine, I hunted Defias Trappers and Defias Smugglers for “The People's Militia”\./);
     const progressClaims = bothEvidence.outings[0].mainClaims.flatMap(block => block.claims);
     assert.ok(progressClaims.some(claim => claim.bound && claim.predicate === "quest.progressed"
@@ -164,9 +173,9 @@ try {
     assert.notEqual(handIn.cycle, start[0].cycle);
     const firstDay = read("history", "outing-01-diary.txt");
     const secondDay = read("history", "outing-02-diary.txt");
-    assert.match(firstDay, /^29 Nov 2026, 18:00/);
+    assert.match(firstDay, /^29 Nov 2026\n\n/);
     assert.doesNotMatch(firstDay, /Gryan Stoutmantle|30 November/);
-    assert.match(secondDay, /^30 Nov 2026, 06:00[\s\S]+Gryan Stoutmantle/);
+    assert.match(secondDay, /^30 Nov 2026\n\n[\s\S]+Gryan Stoutmantle/);
     assert.doesNotMatch(secondDay, /29 November/);
 
     run("revision", "replay", join(root, "repeat", "trace.sdr"));

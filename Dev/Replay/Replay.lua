@@ -84,8 +84,8 @@ local function reading(ns, scenario)
         copied = nil
         local entry = page.recap.entries[page.open]
         local action = assert(diary.OutingCopyItem(page, entry), "outing has no copy action")
-        action.action()
-        return copied
+        local reading = action.action()
+        return copied, copied and type(reading) == "table" and reading or nil
     end
 
     local function evidence()
@@ -123,13 +123,16 @@ local function reading(ns, scenario)
             end
         end
         if closeDetails then closeDetails() end
-        local main = copy()
+        local main, reading = copy()
         local mainEvidence = evidence()
         local details
         for _, row in ipairs(page.items) do
             if row.chapterKey == "outing-details" then row.action(); details = copy(); break end
         end
-        if scenario or main or details then output[#output + 1] = { at = at, main = main, expanded = details, mainEvidence = mainEvidence, evidence = evidence() } end
+        if scenario or main or details then
+            output[#output + 1] = { at = at, main = main, reading = reading, expanded = details,
+                mainEvidence = mainEvidence, evidence = evidence() }
+        end
     end
     StaticPopup_Show = oldPopup
     return output
@@ -632,16 +635,40 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
         events = #trace.frames }
 end
 
-function Replay.Markdown(result, expanded)
-    local parts = {}
+function Replay.Diary(result, expanded, markdown)
+    local sections, day, lastSitting = {}, nil
+    local function Start(date)
+        sections[#sections + 1] = markdown and ("## " .. date) or date
+    end
     for _, outing in ipairs(result.outings) do
-        local passage = expanded and outing.expanded or outing.main
-        if passage then
-            local date, prose = passage:match("^(.-)\n\n(.*)$")
-            parts[#parts + 1] = date and ("## " .. date .. "\n\n" .. prose) or passage
+        local reading = not expanded and outing.reading
+        if reading then
+            local breakBefore = day == reading.day and lastSitting and reading.firstSitting
+                and lastSitting ~= reading.firstSitting
+            if day ~= reading.day then
+                day = reading.day
+                Start(reading.date)
+                if reading.heading then sections[#sections + 1] = reading.heading end
+            end
+            if breakBefore and markdown then sections[#sections + 1] = "* * *" end
+            sections[#sections + 1] = (breakBefore and not markdown and "\n" or "") .. reading.text
+            lastSitting = reading.lastSitting
+        else
+            local passage
+            if expanded then passage = outing.expanded or (markdown and outing.main) else passage = outing.main end
+            if passage then
+                -- An older target checkout may supply only its clipboard string.
+                day = nil
+                sections[#sections + 1] = markdown and passage:gsub("^(.-)\n\n", "## %1\n\n", 1) or passage
+            end
         end
     end
-    return table.concat(parts, "\n\n") .. (#parts > 0 and "\n" or "")
+    return table.concat(sections, "\n\n")
+end
+
+function Replay.Markdown(result, expanded)
+    local text = Replay.Diary(result, expanded, true)
+    return text ~= "" and text .. "\n" or ""
 end
 
 function Replay.Facts(result)

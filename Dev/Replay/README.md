@@ -23,8 +23,9 @@ variable.
 | --- | --- |
 | trace.sdr | Fictional API observations and events with timestamps. The fixed UTC offset is embedded. |
 | settings.json | Seed, resolved character, build, locale, duration, plans and trace hash. |
-| diary.txt and details.txt | Default Copy and expanded Copy from the dated diary. The expanded file includes the full expanded copy, including its diary text. |
-| outing-NN-diary.txt and outing-NN-details.txt | Unmodified clipboard text for each dated selection. Aggregate files put two newlines between selections. Empty files preserve absent Copy text. |
+| diary.txt | Copy paragraphs in date order, with a single dateline per diary date and extra space between recorded sittings. |
+| details.txt | Expanded Copy from each dated selection, including its diary text and the start time when Details are present. |
+| outing-NN-diary.txt and outing-NN-details.txt | Unmodified clipboard text for each dated selection. Empty files preserve absent Copy text. |
 | evidence.json | Intended actions, observations offered to capture, retained records and claims the dated renderer exposed. |
 | revision.json | Addon and adapter Git revisions, dirty paths, hashes of tracked diffs and untracked source inputs, and the trace hash. |
 

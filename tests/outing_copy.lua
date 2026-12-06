@@ -1193,10 +1193,12 @@ do
         and not earlier:find("Scout Ash", 1, true), "earlier Copy keeps its own note and leaves the later hand-in to the later date")
     Check(closing:find(laterNote, 1, true) and closing:find("Scout Ash", 1, true)
         and not closing:find(firstNote, 1, true), "later Copy keeps the later note and hand-in")
-    Eq(closing:match("^.-\n"), ns.UI.Format.ShortDate(ns.DayStart(later), true) .. ", "
-        .. ns.UI.Format.Clock(later) .. "\n", "the later header uses the later session time")
+    local laterDate = ns.UI.Format.ShortDate(ns.DayStart(later), true)
+    Eq(closing:match("^.-\n"), laterDate .. "\n", "ordinary Copy heads the later passage with its selected date")
     local earlierDetails = CopyAt(first, true)
     local laterDetails = CopyAt(later, true)
+    Eq(laterDetails:match("^.-\n"), laterDate .. ", " .. ns.UI.Format.Clock(later) .. "\n",
+        "expanded Copy retains the selected session time")
     Check(earlierDetails:find("\n\nDetails\n\n", 1, true) and earlierDetails:find("I made progress", 1, true)
         and not earlierDetails:find("Scout Ash", 1, true), "earlier Details keep the earlier quest progress")
     Check(laterDetails:find("\n\nDetails\n\n", 1, true) and not laterDetails:find("I made progress", 1, true)

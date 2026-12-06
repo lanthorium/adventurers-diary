@@ -112,11 +112,14 @@ Check(receiptSupport, "the dated trade passage depends on the same retained rece
 Eq(printedDuelResults.lost, ns.History.Ref(earlier), "the duel loss belongs to the earlier occurrence")
 Check(printedDuelResults.won and printedDuelResults.won ~= printedDuelResults.lost, "the victory binds to the separate rematch")
 Eq(tradeLineClaim, ns.History.TradeLineRef(trade, "given", 1), "transfer wording binds to the exact outgoing trade item")
-Check(Has(before, sealed.title), "Copy uses the same published heading as the reader")
-Check(sealed.titleClaimsComplete, "the dated heading certifies its displayed place and time")
+local heading = sealed.titleClaims[1].arguments.label
+Check(before:find(ns.UI.Format.ShortDate(entry.day, true) .. "\n\n" .. heading .. "\n\n", 1, true) == 1,
+    "Copy starts with the date and recorded place")
+Check(not Has(before, sealed.title), "the old clock heading stays in the edition without interrupting the reading")
+Check(sealed.titleClaimsComplete, "the sealed heading still certifies its place and time")
 Eq(sealed.titleClaims[1].predicate, "heading.subject", "the title records a specific place claim")
 Eq(sealed.titleClaims[1].sources[1].fields[1], "subZone", "the venue comes from its retained stop label")
-Eq(sealed.titleClaims[2].predicate, "heading.started-at", "the displayed clock is supported independently")
+Eq(sealed.titleClaims[2].predicate, "heading.started-at", "the stored clock is supported independently")
 Eq(sealed.titleClaims[2].sources[1].fields[1], "from", "the recorded stop start licenses that clock")
 local read = {}
 for _, item in ipairs(page.items) do
@@ -125,6 +128,13 @@ for _, item in ipairs(page.items) do
     end
 end
 Eq(before:match("^.-\n\n(.*)$"), table.concat(read, "\n\n"), "the sealed dated reading and Copy share every displayed paragraph")
+
+T.Section("an older outing keeps its dated place without repeating its clock")
+local headingClaims, claimsComplete = sealed.titleClaims, sealed.titleClaimsComplete
+sealed.titleClaims, sealed.titleClaimsComplete = nil, nil
+local legacyCopy = Copy(start)
+Eq(legacyCopy, before, "the native copy still has the recorded place without the old clock heading")
+sealed.titleClaims, sealed.titleClaimsComplete = headingClaims, claimsComplete
 
 T.Section("literal paragraph search uses the exact published block")
 local hits = Book.FindPassages(owner, "won the rematch", Diary.PlainOutingText)

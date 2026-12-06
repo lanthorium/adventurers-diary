@@ -1736,13 +1736,12 @@ local function EntryItems(recap, now, fights, copyContains)
             end
             if chapter then
                 local publishedTitle, titleSupport
-                if not chapter.estimateSlice then publishedTitle, titleSupport = YourDiary.BookText.Title(chapter, page.ctx.me) end
-                local place, _, named = ChapterTitle(chapter, false)
-                if (publishedTitle or named) and not chapter.multiDate then
-                    local time = ns.UI.Format.Clock(chapter.from)
-                    Add({ text = time, font = CHRONICLE_DATE, readKey = "chapter-time", height = Measure(CHRONICLE_DATE, time) + 3 })
+                if not chapter.estimateSlice then
+                    publishedTitle, titleSupport = YourDiary.BookText.Title(chapter, page.ctx.me, true)
                 end
-                local title = publishedTitle or place
+                local place, _, named = ChapterTitle(chapter, false)
+
+                local title = publishedTitle or (named and place) or Text.Day(e.day, now)
                 Add({ text = title, font = CHRONICLE_TITLE, readKey = "chapter-heading",
                     publishedHeading = publishedTitle ~= nil, titleSupport = titleSupport,
                     height = Measure(CHRONICLE_TITLE, title) + (#pieces > 1 and 5 or ENTRY.storyGap) })

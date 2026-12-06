@@ -545,7 +545,8 @@ do
         local action = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
         action.action()
         local expanded = mock.popups[#mock.popups].EditBox.text
-        Check(Has(expanded, account) and Has(expanded, "Details"), "expanded Copy keeps the account intact: " .. expanded)
+        local paragraphs = assert(account:match("^.-\n\n(.+)$"), "ordinary Copy has paragraphs after the date")
+        Check(Has(expanded, paragraphs) and Has(expanded, "Details"), "expanded Copy keeps the account intact: " .. expanded)
 
         if errand.id == 3633 then
             local passage = shippedCatalog.passages[errand.id][1]

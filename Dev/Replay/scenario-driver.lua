@@ -47,18 +47,18 @@ local function generate(out)
     dump(out .. "/settings.json", config)
 end
 
-local function copyExports(out, result)
-    local rows, main, details = {}, {}, {}
+local function copyExports(out, result, Replay)
+    local rows = {}
     for i, outing in ipairs(result.outings) do
         local prefix = ("outing-%02d"):format(i)
         write(out .. "/" .. prefix .. "-diary.txt", outing.main or "")
         write(out .. "/" .. prefix .. "-details.txt", outing.expanded or "")
-        main[#main + 1], details[#details + 1] = outing.main, outing.expanded
+
         rows[#rows + 1] = { timestamp = outing.at, main = outing.main ~= nil, expanded = outing.expanded ~= nil,
             mainClaims = outing.mainEvidence, expandedClaims = outing.evidence, filePrefix = prefix }
     end
-    write(out .. "/diary.txt", table.concat(main, "\n\n"))
-    write(out .. "/details.txt", table.concat(details, "\n\n"))
+    write(out .. "/diary.txt", Replay.Diary(result))
+    write(out .. "/details.txt", Replay.Diary(result, true))
     return rows
 end
 
@@ -90,7 +90,7 @@ local function replay(out, path, addon)
     assert(trace.version == "SDR6", "the scenario runner expects a fictional SDR6 trace; use Dev/Replay/run.lua for a recorder export")
     local Replay = dofile(here .. "/Replay.lua")
     local result = Replay.Run(trace, addon, root)
-    local outings = copyExports(out, result)
+    local outings = copyExports(out, result, Replay)
     local evidence = result.scenarioEvidence
     evidence.quests, evidence.groups, evidence.instanceLoot = result.quests, result.groups, result.loot
     evidence.workmanship, evidence.deaths = result.workmanship, result.deaths

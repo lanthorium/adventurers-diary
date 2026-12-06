@@ -255,13 +255,29 @@ local function ClosedThrough(ranges, cutoff)
     return through
 end
 
-function Reading.Title(chapter, owner)
+function Reading.Title(chapter, owner, forReading)
     if not chapter.from then return end
     local function SafeTitle(edition)
         if edition.titleSupport then
             edition = Book.RepairHeading(edition, Book.SourceSignature(owner), function()
                 return Heading(chapter, owner)
             end)
+        end
+        if forReading then
+            -- The stored heading still certifies the original place and time.
+            -- In the reading, use the place label certified by that heading.
+            for _, claim in ipairs(edition.titleClaims or {}) do
+                if claim.predicate == "heading.subject" and claim.form == "recorded-heading-label" then
+                    return claim.arguments.label, edition.titleSupport
+                end
+            end
+            if edition.title == edition.fallbackTitle then return end
+            -- Older entries may have a generated heading without claims.
+            if edition.title == Diary.ChapterTitle(chapter, true) then
+                local place, _, named = Diary.ChapterTitle(chapter, false)
+                if named then return place, edition.titleSupport end
+                return
+            end
         end
         return edition.title, edition.titleSupport
     end
