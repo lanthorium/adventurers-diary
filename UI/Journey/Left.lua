@@ -136,7 +136,7 @@ local function NamesOf(e, story)
     return names
 end
 
-local function Linked(line, names)
+local function Linked(line, names, wholeName)
     local marks, people = {}, {}
     local function Keep(mark)
         marks[#marks + 1] = mark
@@ -147,6 +147,7 @@ local function Linked(line, names)
     line = line:gsub("|H[^|]*|h.-|h", Keep)
     for _, n in ipairs(names) do
         local pattern = n.name:gsub("%p", "%%%0")
+        if wholeName then pattern = "%f[%w\128-\255]" .. pattern .. "%f[^%w\128-\255]" end
         local count
         line, count = line:gsub(pattern, function()
             return Keep(LINK:format(n.guid, n.name))
@@ -154,6 +155,45 @@ local function Linked(line, names)
         if count > 0 then people[#people + 1] = n end
     end
     return (line:gsub("\001(%d+)\002", function(k) return marks[tonumber(k)] end)), people
+end
+
+local function LinkedTravellers(line, claims, evidence, incomplete, resolve)
+    local sources = {}
+    for _, claim in ipairs(claims or {}) do
+        if claim.predicate == "social.travelled-together" or claim.predicate == "social.travel-sightings" then
+            for _, binding in ipairs(claim.sources) do
+                local source = binding.ref or binding.record
+                if source then sources[source] = true end
+            end
+        end
+    end
+    if not incomplete and not next(sources) then return end
+
+    local labels, names = {}, {}
+    for record in pairs(evidence) do
+        local ref = ns.History.Ref(record)
+        -- A settled paragraph can retain an exact travel record even when
+        -- the landing was on the boundary of the claim's time range.
+        local row = incomplete and ref and resolve(ref)
+        if sources[record] or sources[ref] or row and row.domain == "sharedTravel" then
+            local guid = record.guid
+            local name = Text.Written(Text.Who(guid))
+            if name ~= "" then
+                if labels[name] == nil then labels[name] = guid
+                elseif labels[name] ~= guid then labels[name] = false end
+            end
+        end
+    end
+    for name, guid in pairs(labels) do
+        if guid and ns.UI.Journal.Route(guid) then names[#names + 1] = { name = name, guid = guid } end
+    end
+    table.sort(names, function(a, b) return #a.name > #b.name end)
+    local ink, people = Linked(line, names, true)
+    if #people == 0 then return end
+    table.sort(people, function(a, b)
+        return ink:find("|Hsdperson:" .. a.guid .. "|h", 1, true) < ink:find("|Hsdperson:" .. b.guid .. "|h", 1, true)
+    end)
+    return ink, people
 end
 
 local QUEST_LINK = "|Hsdquest:%d|h|cff" .. Style.HEX.accent .. "%s|r|h"
@@ -1170,8 +1210,14 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                 if writtenBlock and not sealed and next(evidence) == nil then
                     evidence = ReadingSources(paragraph, nil, resolveItem)
                 end
-                local itemText, itemLinks = ItemLinks.Render(questText or (chapter and line or linked), evidence)
-                local linkedText, copySource = itemText or questText, nil
+                local travellerText, personLinks
+                if chapter then
+                    local bindings = detail and claims and claims[i] or (writtenBlock or paragraph or {}).claims
+                    travellerText, personLinks = LinkedTravellers(questText or line, bindings, evidence,
+                        sealed and not sealed.claimsComplete, resolveItem)
+                end
+                local itemText, itemLinks = ItemLinks.Render(travellerText or questText or (chapter and line or linked), evidence)
+                local linkedText, copySource = itemText or travellerText or questText, nil
                 if fact then
                     local function InsertSource() return fact.text .. " " end
                     line = line:gsub(sourceMarker, InsertSource)
@@ -1179,7 +1225,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                     copySource = ns.ReadingSources.Ref(fact.id)
                 end
                 local row = { text = chapter and line or linked, font = storyFont,
-                    linked = linkedText, quests = quests, itemLinks = itemLinks, copySource = copySource,
+                    linked = linkedText, quests = quests, itemLinks = itemLinks, personLinks = personLinks, copySource = copySource,
                     readKey = (detail and "detail:" or "passage:") .. phase.from .. ":" .. block,
                     readBlock = block, readAt = phase.from, readPassage = phaseRef, readSourceAt = episode and episode.at,
                     expandedDetail = detail, detailEvidence = detail and claims and detailEvidence(line, claims[i]),

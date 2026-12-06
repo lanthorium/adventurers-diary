@@ -246,6 +246,10 @@ words = mock.popups[#mock.popups].EditBox.text
 Check(words:find("I followed Alda Reed for a stretch.", 1, true), "Copy credits the followed player")
 
 Section("different stretches of a flight keep both names without implying shared company")
+local segment
+ns.On("SD_TRANSPORT_FINISHED", function(_, _, kind, _, _, trip)
+    if kind == "flight" then segment = trip end
+end)
 mock.now = ns.DayStart(mock.now) + T.DAY + 3600
 At(1444, .310, .395, 0)
 mock.onTaxi = true
@@ -258,14 +262,68 @@ Land()
 Eq(#Records(), 7, "the travellers are recorded on the same flight")
 local early, late = Records()[6], Records()[7]
 Check(early.seenTo < late.seenFrom or late.seenTo < early.seenFrom, "their observed flight windows do not overlap")
+Check(segment and segment.to == early.t, "the landings match the recorded flight and sightings")
+mock.mapNames[1426] = "Dun Morogh"
+Journey.Append(Journey.Mine(), ns.OutingAtmosphere.weatherList, {
+    kind = "snow", condition = "heavy-snow", t = segment.from + 1, flightID = segment.diaryRecordID,
+}, { mapID = 1426, x = .5, y = .5 })
 mock.now = mock.now + 60
 ns.UI.RefreshJourneyPage(false)
 Check(Diary.OpenOutingAt(early.t), "the separate sightings have a dated outing")
 page = ns.UI.JourneyPage()
 assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
 words = mock.popups[#mock.popups].EditBox.text
-Check(words:find("On the flight to Wetlands, I saw Mira Walker, then Alda Reed.", 1, true),
-    "Copy tells the separate sightings in recorded order: " .. words)
+local flightSentence = "On the flight to Wetlands, I saw Mira Walker, then Alda Reed."
+local weatherSentence = "I saw heavy snow in Dun Morogh along the way."
+Check(words:find(flightSentence .. " " .. weatherSentence, 1, true),
+    "Copy tells the separate sightings and weather in the same paragraph: " .. words)
+
+local function TravelRow(sentence)
+    for index, item in ipairs(page.items) do
+        if item.text and item.text:find(sentence, 1, true) then
+            page.entries:Reveal(index)
+            return page.entries:RowOf(index), item
+        end
+    end
+end
+
+local function CheckFlightLinks()
+    local travelRow, item = TravelRow(flightSentence .. " " .. weatherSentence)
+    Check(travelRow, "the ordered flight is visible in the dated reader")
+    local ink = travelRow.text:GetText()
+    Check(ink:find("|Hsdperson:" .. mira.guid .. "|h", 1, true), "Mira's flight sighting is linked")
+    Check(ink:find("|Hsdperson:" .. alda.guid .. "|h", 1, true), "Alda's flight sighting is linked")
+    Eq(item.text, ns.UI.JourneyText.Written(ink), "links keep the original visible wording")
+    return travelRow, item
+end
+
+local travelRow, item = CheckFlightLinks()
+travelRow.scripts.OnHyperlinkClick(travelRow, "sdperson:" .. mira.guid)
+Eq(ns.UI.Journal.glimpse, mira.guid, "mouse opens the sighted stranger's glimpse")
+Check(Diary.ReturnFromPerson(), "return to the flight from the glimpse")
+travelRow, item = CheckFlightLinks()
+travelRow.scripts.OnHyperlinkClick(travelRow, "sdperson:" .. alda.guid)
+Eq(ns.UI.Journal.selected, alda.guid, "mouse opens the saved traveller's People page")
+Check(Diary.ReturnFromPerson(), "return to the flight from the People page")
+
+do
+    local Pad, journal = ns.UI.Pad, ns.UI.JournalFrame()
+    mock.pad.ui, mock.pad.enabled, mock.pad.devices = true, true, { 1 }
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    Pad.Opened(journal)
+    local catcher = Pad.Catcher(journal)
+    local function Press(key) mock.PadPress(catcher, key, true); mock.PadPress(catcher, key, false) end
+    local focus = Pad.Scope("yourdiary").focus
+    Check(focus:Focus(item.readKey, "left"), "the controller can focus the flight passage")
+    Press("PAD1")
+    Check(Pad.Menu.IsOpen(), "A offers both linked names")
+    Press("PAD1")
+    Eq(ns.UI.Journal.glimpse, mira.guid, "the first controller choice opens the first sighting's glimpse")
+    Press("PAD2")
+    Eq(ns.UI.JournalView(), "journey", "controller Back returns to the flight")
+    mock.pad.ui = false
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+end
 
 local outside = early.seenFrom < late.seenFrom and early or late
 local seenFrom = outside.seenFrom
@@ -276,7 +334,7 @@ Check(Diary.OpenOutingAt(early.t), "open the flight whose company lacks a matchi
 page = ns.UI.JourneyPage()
 assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
 words = mock.popups[#mock.popups].EditBox.text
-Check(words:find("I flew to Wetlands.\n\nI saw Alda Reed and Mira Walker during the flight.", 1, true),
+Check(words:find("I flew to Wetlands. " .. weatherSentence .. "\n\nI saw Alda Reed and Mira Walker during the flight.", 1, true),
     "an observation outside that flight cannot borrow its destination: " .. words)
 outside.seenFrom = seenFrom
 
@@ -313,6 +371,7 @@ Check(words:find("I saw Alda Reed and Mira Walker during the flight.", 1, true),
 outside.seenFrom = seenFrom
 
 Section("a ferry account can say in what order I saw people")
+Check(ns.Diary.Add(mira.guid, { quiet = true }), "the second traveller also has a saved People page")
 local journey = Journey.Mine()
 local sailed = ns.DayStart(mock.now) + T.DAY + 3600
 local landed = sailed + 90
@@ -332,3 +391,17 @@ assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
 words = mock.popups[#mock.popups].EditBox.text
 Check(words:find("On the ferry to Wetlands, I saw Mira Walker, then Alda Reed.", 1, true),
     "the crossing tells the observed order without putting both people together: " .. words)
+local ferryRow = TravelRow("On the ferry to Wetlands, I saw Mira Walker, then Alda Reed.")
+Check(ferryRow and ferryRow.text:GetText():find("|Hsdperson:" .. mira.guid .. "|h", 1, true),
+    "the ferry account links the recorded sighting too")
+
+Section("a settled travel paragraph still links its recorded travellers")
+journey.sittings = ns.Sittings.Lines({ { from = segment.from - 5, to = segment.to }, { from = sailed, to = landed } })
+Journey.Touch()
+Diary.BookText.Settle(mock.now)
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(early.t), "reopen the settled flight")
+page = ns.UI.JourneyPage()
+local _, settled = CheckFlightLinks()
+Check(settled.publishedBlock and not settled.publishedBlock.claimsComplete,
+    "the visible links resolve from the support of an incomplete settled block")

@@ -958,20 +958,24 @@ function scope.build(f)
             prompt = PROMPT.open, press = function() YourDiary.EditMemorySearch(page) end })
     end
     local function OpenReadingLinks(index, data)
-        local quests = {}
+        local actions = {}
+        for _, person in ipairs(data.personLinks or {}) do
+            actions[#actions + 1] = { label = person.name, press = function() YourDiary.FollowPerson(person.guid) end }
+        end
         for _, quest in ipairs(data.quests or {}) do
-            quests[#quests + 1] = { label = quest.title, press = function() YourDiary.MemoryHistory.OpenSubject(quest) end }
+            actions[#actions + 1] = { label = quest.title, press = function() YourDiary.MemoryHistory.OpenSubject(quest) end }
         end
         if data.passage or data.placeLink then
-            quests[#quests + 1] = { label = L["Read the source"], press = function() scope.Cross(data) end }
+            actions[#actions + 1] = { label = L["Read the source"], press = function() scope.Cross(data) end }
         end
-        return ns.UI.JourneyText.ItemLinks.Choose(page.entries:RowOf(index), data.itemLinks, quests)
+        return ns.UI.JourneyText.ItemLinks.Choose(page.entries:RowOf(index), data.itemLinks, actions)
     end
     local entry = page.recap.entries[page.open]
     local datedReading = page.daily or (entry and entry.estimateLow)
     for index, data in ipairs(page.items) do
         if data.zone then zones = zones + 1 end
         local key
+        local links = data.quests or data.itemLinks or data.personLinks
         local tall = page.entries.smooth and data.height and data.height > page.entries.smooth
         local prose = not page.readHistory and not page.routeMap and not data.action
             and (datedReading or tall) and (data.readKey or (data.note and data.memoryKey and ("memory:" .. data.memoryKey))
@@ -981,14 +985,14 @@ function scope.build(f)
             key = data.linked and KeyOf(data) or prose
         elseif YourDiary.Opens(data) then
             key = KeyOf(data, zones)
-        elseif prose or data.itemLinks then
+        elseif prose or links then
             key = prose or data.readKey
         end
         if key then
             f:Add("left", {
                 key = key, index = index, data = data, rubric = rubric, prose = not not prose,
                 available = function() return true end,
-                press = (data.quests or data.itemLinks) and function() OpenReadingLinks(index, data) end or not prose and function()
+                press = links and function() OpenReadingLinks(index, data) end or not prose and function()
                     if data.later then
                         YourDiary.ToPerson(data.later.guid)
                     else
@@ -1510,7 +1514,7 @@ function scope.legend()
         local back = { "PAD2", L["Cancel preview"] }
         return at.prose and { back } or { PROMPT.open, back }
     end
-    if at.prose then return (d.quests or d.itemLinks) and { PROMPT.open } or {} end
+    if at.prose then return (d.quests or d.itemLinks or d.personLinks) and { PROMPT.open } or {} end
     if d.storyEditing then return { PROMPT.open, { "PAD2", L["Back to passage"] } } end
     if page and page.readHistory then
         return { PROMPT.open, { "PAD2", page.dayHistory:GetText() } }
