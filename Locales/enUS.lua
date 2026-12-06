@@ -5929,7 +5929,6 @@ ns.Locale.Add("enUS", {
     ["Marked at %s"] = "Marked at %s",
     ["Recently spotted %s"] = "Recently spotted %s",
     ["Add a note to “%s”"] = "Add a note to “%s”",
-    ["Place study"] = "Place study",
     ["Return visit"] = "Return visit",
     ["Earlier visit on %s"] = "Earlier visit on %s",
     ["Between visits, I was at %s."] = "Between visits, I was at %s.",

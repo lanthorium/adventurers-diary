@@ -11,7 +11,7 @@ Both originals were made individually with the built-in ImageGen tool from the b
 
 ## Contextual place studies
 
-An outing without a landmark drawing or dated return can show one panoramic illustration from the Date archive. A settled stop or an atlas observation can select the illustration for a supported shared-map destination. A recorded landing or road endpoint can support the regional illustration. The location and dated place study caption sit over the faded artwork in the relevant passage. The [archive artwork register](ArtSources.md) covers the original masters and export process.
+An outing without a landmark drawing or dated return can show one panoramic illustration from the Date archive. A settled stop or an atlas observation can select the illustration for a supported shared-map destination. A recorded landing or road endpoint can support the regional illustration. The recorded place and date appear together below the artwork in the relevant passage. The [archive artwork register](ArtSources.md) covers the original masters and export process.
 
 ## Dungeons
 

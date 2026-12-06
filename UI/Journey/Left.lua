@@ -787,11 +787,11 @@ end
 
 -- Ink studies sit in the measure of the reading, with bare paper around
 -- the drawing and its own dated caption below. The map stays on its page.
-local STUDY_ART = { width = STORY_WIDTH, height = STORY_WIDTH / 4, under = 5 }
--- The Date archive's panorama has a 170 px ink strip on a 512 × 256
--- texture. Keep its proportions and soften the wash under the caption.
-local STUDY_BACKGROUND = { height = math.floor(STORY_WIDTH * 170 / 512 + 0.5),
-    inset = 12, alpha = 0.56, top = 43 / 256, bottom = 213 / 256 }
+local STUDY_ART = { height = STORY_WIDTH / 4, alpha = 1, top = 0, bottom = 1 }
+local STUDY_ART_GAP = 5
+-- Crop the Date archive's 512 × 256 panorama to its 170 px ink strip.
+local STUDY_PANORAMA = { height = STORY_WIDTH * 170 / 512,
+    alpha = 0.56, top = 43 / 256, bottom = 213 / 256 }
 
 local function AvailableStudyArt(page, path)
     if not path then return end
@@ -1032,11 +1032,12 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                     if line:find(name, 1, true) then named = true; break end
                 end
                 local caption
-                if path or returned then
-                    local title = returned and L["Return visit"] or L["Place study"]
-                    local date = returned and ns.DayStart(study.earlierAt) == ns.DayStart(study.at) and when or day
-                    caption = Fmt(L["%1$s, %2$s"], title, date)
+                if returned then
+                    local date = ns.DayStart(study.earlierAt) == ns.DayStart(study.at) and when or day
+                    caption = Fmt(L["%1$s, %2$s"], L["Return visit"], date)
                     if not named then caption = name .. "\n" .. caption end
+                elseif path then
+                    caption = named and day or Fmt(L["%1$s, %2$s"], name, day)
                 elseif not named then
                     caption = visit
                 end
@@ -1045,7 +1046,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                     AddPassage({ text = caption, font = font, study = study, studyTexture = path,
                         readKey = key, readAt = phase.from,
                         readPassage = phaseRef, readSourceAt = study.at, encounter = encounter,
-                        height = Measure(font, caption) + ENTRY.storyGap + (path and STUDY_ART.height + STUDY_ART.under or 0) })
+                        height = Measure(font, caption) + ENTRY.storyGap + (path and STUDY_ART.height + STUDY_ART_GAP or 0) })
                 end
                 if encounter then
                     local note = notes.GetEncounterNote(owner, encounter.ref)
@@ -1269,15 +1270,11 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
         WriteNotesThrough(math.huge)
         if context and context.at >= phase.from and context.at < phase.to then
             local date = ns.UI.Format.DayMonth(context.at, now)
-            local caption = Text.Written(context.name) .. "\n" .. Fmt(L["%1$s, %2$s"], L["Place study"], date)
+            local caption = Fmt(L["%1$s, %2$s"], Text.Written(context.name), date)
             local font = NoteHand(caption)
-            local pad = STUDY_BACKGROUND.inset
-            local captionHeight = Measure(font, caption, STORY_WIDTH - 2 * pad)
-            local backgroundHeight = math.max(STUDY_BACKGROUND.height, captionHeight + 2 * pad)
             AddPassage({ text = caption, font = font, study = context, studyTexture = context.texture,
                 readKey = "study:" .. context.key, readAt = phase.from, readPassage = phaseRef, readSourceAt = context.at,
-                studyBackgroundHeight = backgroundHeight, studyCaptionOffset = (backgroundHeight - captionHeight) / 2 - pad,
-                height = backgroundHeight + ENTRY.storyGap })
+                height = STUDY_PANORAMA.height + STUDY_ART_GAP + Measure(font, caption) + ENTRY.storyGap })
             context = nil
         end
         if day and not placeLinked then
@@ -2692,23 +2689,14 @@ local function UpdateEntryRow(row, item)
         local inset = item.note and NOTE_INSET or item.storyCheck and STORY_CHECK_INSET or 0
         local top = item.topPad or 0
         if item.studyTexture then
+            local art = item.study.kind == "context" and STUDY_PANORAMA or STUDY_ART
             row.studyArt:ClearAllPoints()
             row.studyArt:SetPoint("TOPLEFT", row, "TOPLEFT", ENTRY.indent, -top)
             row.studyArt:SetTexture(item.studyTexture)
-            if item.studyBackgroundHeight then
-                row.studyArt:SetSize(STORY_WIDTH, item.studyBackgroundHeight)
-                row.studyArt:SetDrawLayer("BACKGROUND")
-                row.studyArt:SetTexCoord(0, 1, STUDY_BACKGROUND.top, STUDY_BACKGROUND.bottom)
-                row.studyArt:SetAlpha(STUDY_BACKGROUND.alpha)
-                pad = STUDY_BACKGROUND.inset
-                top = top + item.studyCaptionOffset
-            else
-                row.studyArt:SetSize(STUDY_ART.width, STUDY_ART.height)
-                row.studyArt:SetDrawLayer("ARTWORK")
-                row.studyArt:SetTexCoord(0, 1, 0, 1)
-                row.studyArt:SetAlpha(1)
-                top = top + STUDY_ART.height + STUDY_ART.under
-            end
+            row.studyArt:SetSize(STORY_WIDTH, art.height)
+            row.studyArt:SetTexCoord(0, 1, art.top, art.bottom)
+            row.studyArt:SetAlpha(art.alpha)
+            top = top + art.height + STUDY_ART_GAP
         end
         row.text:SetPoint("TOPLEFT", ENTRY.indent + inset + pad, -top - pad)
         row.text:SetWidth(STORY_WIDTH - inset - 2 * pad)

@@ -154,12 +154,15 @@ end
 Check(studyRow, "the contextual study is visible in the reading list")
 local art, caption = studyRow.studyArt.recorded, studyRow.text.recorded
 local artPoint, captionPoint = art.points[1].args, caption.points[1].args
-Check(artPoint[3] <= captionPoint[1] and artPoint[3] + art.width >= captionPoint[1] + caption.width,
-    "the background spans the location caption")
-Check(artPoint[4] >= captionPoint[2] and artPoint[4] - art.height <= captionPoint[2] - studyRow.text:GetStringHeight(),
-    "the caption fits vertically within the background")
-Check(studyRow.studyArt:IsShown() and art.layer == "BACKGROUND" and caption.layer == "OVERLAY",
-    "the location text is drawn over its illustration")
+local format = ns.UI.Format
+Eq(studyRow.text:GetText(), ns.Fmt(ns.L["%1$s, %2$s"], "Ratchet", format.DayMonth(coast.from, mock.now)),
+    "the caption identifies the recorded place and date")
+Check(studyRow.studyArt:IsShown() and artPoint[4] - art.height > captionPoint[2],
+    "the location caption has clear paper beneath the illustration")
+Check(math.abs(art.height - art.width * 170 / 512) < 1,
+    "the illustration keeps its panorama proportions")
+Check(-captionPoint[2] + studyRow.text:GetStringHeight() <= studyRow.item.height,
+    "the caption fits in the scrollable row")
 Check(regional[1].texture:find("Chapters\\ratchet.tga", 1, true), "the reader uses the archive's panoramic Ratchet illustration")
 
 page.studyArtAvailable[regional[1].texture] = false
