@@ -37,6 +37,16 @@ The fictional Ironforge outing groups two routine hand-ins and brings a tablet t
 
 The pickup variants compare a matching single item, a different objective item and a player note between pickup and delivery. The confirmed hand-in and reward share one timed Details line. The report regenerates a settled scene and shows how it repairs when either the pickup or delivery evidence is removed.
 
+## Read witnessed hand-ins and quest endings
+
+~~~text
+luajit tests/fixtures/WriterReadings.lua --quest-endings
+luajit tests/fixtures/WriterReadings.lua --quest-endings /path/to/pinned-export
+luajit tests/run.lua writer_replay
+~~~
+
+The report compares passive witnesses with independently confirmed joint hand-ins. It also contrasts a busy outing with three verified pickups and named hand-ins against an outing with a separate quest attempt. The same-title cases use recorded prerequisite evidence, corroborated adjacent index stages, or the title alone. The settled prerequisite case shows the fallback after the earlier hand-in is removed.
+
 ## Read the complete Westfall chain
 
 ~~~text

@@ -878,6 +878,47 @@ local function ApplyRecordedDelivery(owner, candidate, acceptance, acceptanceInD
     end
 end
 
+local function ApplyQuestStage(candidate, prior, accepted, objectives, objectivePlace, owner)
+    local quest = candidate.quest
+    local record, place, recipient = quest.record, quest.place, quest.recipient
+    local part = Fmt(L["the next part of %s"], quest.quoted)
+    local words = recipient and Text.NamedQuestHandIn(record, part, place)
+        or place and Fmt(L["I turned in %1$s %2$s.##zone"], part, place)
+        or Fmt(L["I turned in %s."], part)
+    local function Claims(line)
+        local unit = {}
+        local stage = QuestClaim(record, line, "next-recorded-quest-stage", place, unit, recipient)
+        stage.sources[#stage.sources + 1] = { record = prior, fields = { "questID", "cycle", "state", "title", "t" } }
+        if accepted and accepted.prerequisiteHandIn == prior.diaryRecordID
+            and accepted.prerequisiteQuestID == prior.questID then
+            stage.sources[#stage.sources + 1] = { record = accepted,
+                fields = { "questID", "cycle", "state", "t", "prerequisiteHandIn", "prerequisiteQuestID" } }
+        end
+        local claims = { stage }
+        if accepted and accepted.title == record.title and accepted.t < record.t then
+            claims[2] = QuestClaim(accepted, line, "recorded-quest-acceptance", nil, unit)
+        end
+        return claims, unit
+    end
+    candidate.text, candidate.claims = words, Claims(words)
+    candidate.join, candidate.compose, candidate.routineTurnIn = nil, nil, nil
+    quest.handIn, quest.namedHandIn, quest.afterProgress = nil, nil, nil
+    if not recipient and objectives and (not (place or objectivePlace)
+        or place and objectivePlace and record.mapID == objectives.mapID and record.subZone == objectives.subZone) then
+        candidate.follow = function(previous)
+            local claim = previous.claims and #previous.claims == 1 and previous.claims[1]
+            if previous.objectiveCompletion ~= objectives or not claim or claim.form ~= "recorded-objective-state"
+                or claim.words ~= previous.text or previous.manuallyChosen or previous.authored or candidate.manuallyChosen
+                or #ns.JournalMemories.EncounterNotes(owner, previous.at, record.t + 1) > 0 then return end
+            local combined = place and Fmt(L["I finished %1$s and turned it in %2$s.##zone"], part, place)
+                or Fmt(L["I finished %s and turned it in."], part)
+            local claims, unit = Claims(combined)
+            table.insert(claims, 1, QuestClaim(objectives, combined, "recorded-objective-state", objectivePlace, unit))
+            return combined, "", nil, nil, claims
+        end
+    end
+end
+
 local function RealizeCompletion(candidate, passage, sources, facts, context, contextSources)
     local quest = candidate.quest
     local record, recipient, place = quest.record, quest.recipient, quest.place
@@ -1361,11 +1402,14 @@ local function QuestEpisode(entry, journey, episode, add)
         end
         local continuation = QuestContinuation(journey, entry, record)
         local later = continuation and continuation.t > record.t
-        local accepted, nativePrior = start or episode.start
-        if entry.kind == "day" and turnedIn and accepted and accepted.title == record.title and accepted.t < record.t
-            and Quests.ObservedQuestStep(owner, record) then
+        local accepted, nativePrior, stagePrior = start or episode.start
+        local nativeHandIn = entry.kind == "day" and turnedIn and Quests.ObservedQuestStep(owner, record)
+        if nativeHandIn and accepted and accepted.title == record.title and accepted.t < record.t then
             local prior = Quests.PreviousHandIn(owner, accepted)
-            if prior and prior.title and prior.t < PlayRange(entry, record.t) then nativePrior = prior end
+            if prior and prior.title then
+                if prior.t < PlayRange(entry, record.t) then nativePrior = prior
+                elseif prior.title == record.title then stagePrior = prior end
+            end
         end
         local previousStep = turnedIn and not nativePrior and ns.StoryChapters.EarlierQuestStep(entry, record)
         local earlierStep = not start and previousStep
@@ -1596,12 +1640,12 @@ local function QuestEpisode(entry, journey, episode, add)
                 Text.QuestRegroup(entry, record, candidate)
                 local acceptance = start or statedStart
                 if entry.kind == "day" and recipient and record.mapID and candidate.text == line
-                    and not (finale or finishedChain or previousStep or companionFact or witnessNames or episode.metObjectives
+                    and not (finale or finishedChain or previousStep or companionFact or candidate.people or episode.metObjectives
                         or record.custom or record.customOf or record.inserted)
                     and (not acceptance or acceptance.title == record.title and acceptance.t < record.t
                         and ns.DayStart(acceptance.t) == ns.DayStart(record.t)) then
                     beat.namedHandIn = true
-                    if acceptance then
+                    if acceptance and not sourceLines then
                         local words = Fmt(L["I took on “%s” earlier that day."], title)
                         beat.acceptanceDetail = { text = words,
                             claims = { QuestClaim(acceptance, words, "recorded-quest-acceptance") } }
@@ -1661,6 +1705,13 @@ local function QuestEpisode(entry, journey, episode, add)
                 candidate.sourceClaims[#candidate.sources] = { retryClaim }
             end
             if not passageCombat then DescribeCombat(candidate, entry, record) end
+            if nativeHandIn and candidate.text == line and not (passage or finale or retry or record.handInItem
+                or previousStep or start or candidate.follow or candidate.people or statedCompanion or earlierItem) then
+                local prior = stagePrior or ns.StoryChapters.PreviousQuestStage(entry, journey, record)
+                if prior and prior.t >= (entry.from or record.t) then
+                    ApplyQuestStage(candidate, prior, statedStart, objectives, objectivePlace, owner)
+                end
+            end
             if earlierItem and not candidate.follow then
                 local acceptance = statedStart and statedStart.title == record.title and statedStart.t < objectives.t
                 local ordinary = not passage and candidate.text == line and not (candidate.people or statedCompanion
@@ -1737,6 +1788,12 @@ local function QuestEpisode(entry, journey, episode, add)
                     candidate.text, candidate.claims, candidate.at = development, claims, ended
                 else
                     candidate.placeReading = { record = record, write = ProgressAt(record, title) }
+                end
+            end
+            if nativeHandIn and recipient then
+                local work = EarlierWork(journey, owner, record)
+                if work and work.state == "objectivesMet" and work.title == record.title then
+                    candidate.endsQuestWork = work
                 end
             end
             add(Text.Story(candidate))

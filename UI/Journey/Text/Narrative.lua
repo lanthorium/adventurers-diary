@@ -353,9 +353,21 @@ end
 -- Retain it with the scene so its encounter and source remain available.
 local function RecipientSighting(beat, next, owner, journey)
     local sighting, quest = beat.recipientSighting, next and next.quest
-    if not (owner and sighting and quest and (quest.namedHandIn or quest.observedDelivery) and quest.place
+    if not (owner and sighting and quest and quest.recipient and quest.place
         and sighting.npcID == quest.record.handInNpcID and next.at - beat.at <= RECIPIENT_SIGHTING_WINDOW)
         or Protected(beat, owner) or Protected(next, owner) then return end
+    -- A hand-in can name the recipient even when its story is too
+    -- consequential to group with unrelated quest receipts.
+    local named = quest.namedHandIn or quest.observedDelivery
+    if not named then
+        for _, claim in ipairs(next.claims or {}) do
+            if claim.predicate == "quest.turned-in" and claim.arguments and claim.arguments.npc == sighting.npcID then
+                named = true
+                break
+            end
+        end
+    end
+    if not named then return end
     return Narrative.RecordedStop(journey, sighting, beat.at, quest.record, next.at, true)
         and #ns.JournalMemories.EncounterNotes(owner, beat.at, next.at + 1) == 0
 end
@@ -1074,8 +1086,12 @@ local function QuestInterlude(scene)
 end
 
 local function PlanQuestResult(scenes)
-    local items, plan, strength, resolved = {}, nil, 0, false
+    local items, endings, plan, strength, resolved = {}, {}, nil, 0, false
     for _, scene in ipairs(scenes) do
+        local confirmed = {}
+        for _, beat in ipairs(scene.paragraph.group) do
+            if beat.endsQuestWork then confirmed[beat.endsQuestWork] = true end
+        end
         for _, claim in ipairs(scene.paragraph.claims or {}) do
             local facts = claim.arguments
             if facts and facts.quest and ns.JourneyID(facts.cycle) then
@@ -1090,6 +1106,14 @@ local function PlanQuestResult(scenes)
                         if earlier.scene == scene then
                             scene.rank = math.max(88, scene.rank)
                         else
+                            if claim.predicate == "quest.turned-in" then
+                                for _, source in ipairs(earlier.claim.sources) do
+                                    if confirmed[Narrative.Source(source.record)] then
+                                        endings[#endings + 1] = { pickup = earlier.scene.paragraph, handIn = scene.paragraph }
+                                        break
+                                    end
+                                end
+                            end
                             local value = 1 + (earlier.claim.arguments.subzone and 2 or 0) + (facts.subzone and 1 or 0)
                             if value > strength then
                                 strength = value
@@ -1112,7 +1136,7 @@ local function PlanQuestResult(scenes)
         end
         first.questPlan, last.questPlan = plan, plan
     end
-    return resolved
+    return resolved, endings
 end
 
 local function Zone(map)
@@ -1288,7 +1312,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
             if not scene.protected and scene.rank < 50 then background = background + 1 end
             if scene.companyOpening and not orientation then orientation = scene end
         end
-        local resolved = PlanQuestResult(scenes)
+        local resolved, endings = PlanQuestResult(scenes)
         if #scenes > BUSY_DATE and background >= 3 then
             table.sort(scenes, function(a, b)
                 if a.rank ~= b.rank then return a.rank > b.rank end
@@ -1320,6 +1344,13 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
                 end
             end
             table.sort(scenes, function(a, b) return a.order < b.order end)
+            -- The limit chooses what to set up. A named ending already
+            -- proved by a visible pickup can keep its own chronological slot.
+            local keep = {}
+            for _, ending in ipairs(endings) do
+                if not displaced[ending.pickup] then keep[ending.handIn] = true end
+            end
+            for paragraph in pairs(keep) do displaced[paragraph] = nil end
         end
         local hasScene, hasQuestDevelopment
         for _, scene in ipairs(scenes) do

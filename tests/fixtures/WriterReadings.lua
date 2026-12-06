@@ -266,13 +266,26 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
             mock.SetUnit("questnpc", { name = { name }, guid = ("Creature-0-0-0-0-%s-00000001"):format(creature),
                 isPlayer = false })
         end
-        if variant == "ironforge" or variant == "briefOnly" then
+        local witnessedMilestone = variant == "witnessedMilestone"
+        local witnessed = variant == "witnessed" or variant == "jointWitness" or witnessedMilestone
+        local witnessLog, witness = {}, "Player-0-EDC7"
+        if witnessed then
+            ns.Characters.Observe(witness, { first = "Mira", surname = "Reed" })
+            ns.Sessions.New({ startedAt = start, endedAt = start + 600, questTurnIns = witnessLog })
+        end
+        local function Witness(questID)
+            if witnessed then
+                witnessLog[#witnessLog + 1] = { t = mock.now, questID = questID, participants = { [witness] = "nearby" } }
+            end
+        end
+        if variant == "ironforge" or variant == "briefOnly" or witnessed then
             mock.subZone = "The Commons"
             for i, name in ipairs({ "Harper Wick", "Tamsin Deepwell" }) do
                 mock.now = start + i * 30
                 Dialog(92901 + i, name, 12501 + i)
                 mock.fire("QUEST_COMPLETE")
                 mock.fire("QUEST_TURNED_IN", dialogID, 300, 700)
+                Witness(92901 + i)
             end
         end
         local pickup = variant == "pickup" or variant == "otherPickup" or variant == "interruptedPickup"
@@ -281,7 +294,7 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
         mock.now, mock.subZone = pickup and start + 210 or start + 330, pickup and "The Commons" or place
         Dialog(quest, npc, npcID)
         mock.fire("QUEST_DETAIL")
-        local event = variant == "completedEvent" and { text = "The accord is ready to present", type = "event",
+        local event = (variant == "completedEvent" or witnessedMilestone) and { text = "The accord is ready to present", type = "event",
             numFulfilled = 0, numRequired = 1, finished = false }
         if pickup then
             event = { text = objectiveItem .. ": 0/1", type = "item", numFulfilled = 0, numRequired = 1, finished = false }
@@ -290,10 +303,11 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
             mock.quests = { { questID = quest, title = title, objectives = event and { event } or {} } }
             mock.fire("QUEST_ACCEPTED", 1, quest)
         end
-        if ironforge and not pickup then
+        local function Sighting()
             ns.Journey.Append(j, "worldMoments", { kind = "rare", name = npc, t = mock.now, npcID = npcID,
                 direct = true, subZone = place, mapID = map })
         end
+        if ironforge and not (pickup or witnessedMilestone) then Sighting() end
         mock.now = pickup and start + 240 or start + 350
         if event then
             event.numFulfilled, event.finished = 1, true
@@ -301,6 +315,10 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
             mock.fire("QUEST_LOG_UPDATE")
             mock.RunTimers()
             mock.now = start + 360
+            if witnessedMilestone then
+                Sighting()
+                mock.now = mock.now + 2
+            end
         end
         mock.subZone = place
         if variant == "interruptedPickup" then
@@ -309,7 +327,7 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
                 { ref = ("quest-objectives:%s:%s"):format(quest, objective.cycle), at = objective.t },
                 "I checked the seal before leaving.")
         end
-        if variant ~= "briefOnly" then mock.fire("QUEST_PROGRESS") end
+        if variant ~= "briefOnly" and not witnessed then mock.fire("QUEST_PROGRESS") end
         if variant == "differentNpc" then Dialog(quest, npc, npcID + 10) end
         if variant == "differentCycle" then
             ns.Quests.BreakContinuity(j)
@@ -325,6 +343,13 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
                 mock.SetUnit("questnpc", nil)
             end
             mock.fire("QUEST_TURNED_IN", quest, 500, 1400)
+            Witness(quest)
+            if variant == "jointWitness" then
+                local handIn = j.questEpisodes[#j.questEpisodes]
+                ns.Journey.Append(j, "chapterEvidence", { kind = "partyQuestHandIn", t = mock.now,
+                    me = ns.ownGUID, guid = witness, nearby = true, joint = true, peerAt = mock.now,
+                    questID = quest, cycle = handIn.cycle, mapID = map })
+            end
         end
         mock.now = start + 601
         local trace = dofile(root .. "/Dev/Replay/Decisions.lua").New(ns)
@@ -371,6 +396,95 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
         return { label = variant, main = main, expanded = expanded, item = captured, brief = brief,
             trace = decisions, handInAt = handIn and handIn.t,
             settled = settled, regenerated = regenerated, corrected = corrected, correctedDetails = correctedDetails }
+    end)
+    result.readings = readings
+    return result
+end
+
+function Fixtures.QuestEndings(root, mock, variant, addonRoot)
+    local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
+    local F = dofile(root .. "/tests/fixtures.lua")
+    mock.Reset()
+    local result, readings = Capture(mock, function()
+        local at = os.time({ year = 2026, month = 11, day = 25, hour = 14 })
+        local map, place = 1432, "Thelsamar"
+        mock.now, mock.mapID, mock.zone, mock.subZone = at, map, "Loch Modan", place
+        mock.mapNames[map] = mock.zone
+        mock.SetUnit("player", F.Like(F.SELF, { level = 21 }))
+        local ns = mock.LoadAddon(addonRoot or root)
+        mock.fire("ADDON_LOADED", ns.addonName)
+        ns.db.settings.keepRoute, ns.db.settings.introSeen = true, true
+        mock.fire("PLAYER_LOGIN")
+        local j = ns.Journey.Begin(ns.ownGUID, at, 21, map)
+        j.segments = { { kind = "stop", from = at, to = at + 600, seconds = 600, mapID = map,
+            subZone = place, x = 0.6, y = 0.4, levelFrom = 21, levelTo = 21, diaryRecordID = ns.NewJourneyID() } }
+        j.sittings = ns.Sittings.Lines({ { from = at, to = at + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() } })
+        local quests = { { "The Lost Lantern", "Watch Lantern", "Keeper Finch" },
+            { "The Reedmere Ledger", "Field Ledger", "Ranger Mere" },
+            { "A Cracked Seal", "Slate Seal", "Lookout Ash" } }
+        local function Stage(id, title, time, cycle, state)
+            return ns.Journey.Append(j, "questEpisodes", { questID = id, title = title, cycle = cycle, t = at + time,
+                state = state, subZone = place })
+        end
+        local stagePrior
+        if variant == "stages" or variant == "chronicleStages" or variant == "unlinkedStages" then
+            local title = "The Road Ledger"
+            local first = Stage(93301, title, 30, 101, "turnedIn")
+            local step = Stage(93302, title, 40, 102, "accepted")
+            local ending = Stage(93302, title, 90, 102, "turnedIn")
+            ending.acceptedAt, step.acceptedAt = step.t, step.t
+            ending.handInNpcID, ending.handInNpcName = 93302, "Keeper Finch"
+            if variant == "stages" then
+                step.prerequisiteQuestID, step.prerequisiteHandIn = first.questID, first.diaryRecordID
+                stagePrior = first
+            elseif variant == "chronicleStages" then
+                local loaded = C_AddOns.IsAddOnLoaded
+                C_AddOns = setmetatable({ IsAddOnLoaded = function(name)
+                    return name == "ForeverChronicle" or loaded(name)
+                end }, { __index = C_AddOns })
+                local arc = { apiVersion = 4, ChapterOf = function(_, id)
+                    return title, id - 93300, 2, nil, "road-ledger"
+                end }
+                LibStub = { GetLibrary = function(_, name) if name == "Chronicle-1.0" then return arc end end }
+                ChronicleDB = { version = 1, quests = {
+                    [93301] = { id = 93301, title = title }, [93302] = { id = 93302, title = title },
+                } }
+                ChronicleCharDB = { journal = {
+                    { id = 93301, t = first.t }, { id = 93302, t = ending.t },
+                }, done = { [93301] = true, [93302] = true } }
+                ns.db.settings.useChronicle = true
+            end
+        else
+            for i, q in ipairs(quests) do
+                local id, cycle, offset = 93310 + i, 110 + i, 65 + i * 10
+                local pickup = Stage(id, q[1], offset, cycle, "objectivesMet")
+                ns.Journey.Append(j, "questObjectiveObservations", { questID = id, cycle = cycle, t = pickup.t,
+                    from = pickup.t - 2, subZone = place, changes = { { index = 1, kind = "item", key = q[2],
+                        from = 0, to = 1, need = 1, done = true, wasDone = false } } })
+            end
+            for i, q in ipairs(quests) do
+                local cycle = variant == "differentAttempt" and i == #quests and 200 or 110 + i
+                local ending = Stage(93310 + i, q[1], 120 + i * 10, cycle, "turnedIn")
+                ending.handInNpcID, ending.handInNpcName, ending.moneyReward = 93320 + i, q[3], 500
+            end
+            for i, name in ipairs({ "Roadside Repairs", "Chest at the Gate", "The Empty Satchel", "Plans for the Mill" }) do
+                Stage(93330 + i, name, 180 + i * 10, 130 + i, "objectivesMet")
+            end
+        end
+        mock.now = at + 601
+        local main, expanded = Copy(ns, at, false), Copy(ns, at, true)
+        local settled, corrected
+        if stagePrior then
+            mock.now = mock.now + ns.Sittings.GAP + 120
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            settled = Copy(ns, at, false)
+            assert(j.questEpisodes[1] == stagePrior)
+            table.remove(j.questEpisodes, 1)
+            ns.History.EraseRevision(ns.ownGUID, ns.History.Ref(stagePrior))
+            ns.Journey.Touch()
+            corrected = Copy(ns, at, false)
+        end
+        return { main = main, expanded = expanded, settled = settled, corrected = corrected }
     end)
     result.readings = readings
     return result
@@ -1317,6 +1431,20 @@ local here = script and script:match("^(.*[/])WriterReadings%.lua$")
 if here then
     local root = here .. "../.."
     local mock = dofile(root .. "/tests/wowmock.lua")
+    if arg[1] == "--quest-endings" then
+        assert(not arg[3], "expected --quest-endings [addonRoot]")
+        for _, case in ipairs({ "witnessed", "witnessedMilestone", "jointWitness", "busy", "differentAttempt",
+            "stages", "chronicleStages", "unlinkedStages" }) do
+            local witness = case == "witnessed" or case == "jointWitness" or case == "witnessedMilestone"
+            local result = witness and Fixtures.QuestDelivery(root, mock, case, arg[2])
+                or Fixtures.QuestEndings(root, mock, case, arg[2])
+            io.write("## ", case, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded, "\n\n")
+            if result.settled then
+                io.write("### Settled Copy\n\n", result.settled, "\n\n### Repaired Copy\n\n", result.corrected, "\n\n")
+            end
+        end
+        return Fixtures
+    end
     if arg[1] == "--quest-delivery" then
         assert(not arg[3], "expected --quest-delivery [addonRoot]")
         for _, variant in ipairs({ "ironforge", "supplies", "completedEvent", "pickup", "otherPickup", "removedPickup",

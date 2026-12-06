@@ -239,6 +239,30 @@ function Chapters.EarlierQuestStep(scope, record)
     end
 end
 
+function Chapters.PreviousQuestStage(scope, journey, record)
+    local history = scope.chronicleHistory
+    if not history then return end
+    local links = ChronicleLinks(history)
+    local priorFact
+    for _, fact in ipairs(scope.chronicle or {}) do
+        if fact.kind == "quest" and fact.questID == record.questID and math.abs(fact.t - record.t) <= 3 then
+            local previous = links[fact] and links[fact].before
+            if priorFact or not (previous and previous.title == record.title) then return end
+            priorFact = previous
+        end
+    end
+    if not priorFact then return end
+    local prior
+    for _, other in ipairs(ns.Journey.Range(journey, "questEpisodes", priorFact.t - 3, priorFact.t + 4)) do
+        if other.questID == priorFact.questID and other.state == "turnedIn" and other.t < record.t
+            and other.title == record.title and ns.Quests.ObservedQuestStep(scope.me or ns.ownGUID, other) then
+            if prior then return end
+            prior = other
+        end
+    end
+    return prior
+end
+
 function Chapters.EarlierHandIn(previous, record, nameCurrent)
     local days = math.floor((ns.DayStart(record.t) - ns.DayStart(previous.t)) / ns.DAY + 0.5)
     local when = L["earlier that day"]

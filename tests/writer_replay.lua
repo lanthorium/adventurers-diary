@@ -320,6 +320,42 @@ do
     end
 end
 
+T.Section("Witnessed hand-ins and quest endings keep their own evidence")
+do
+    local witnessed = Fixtures.QuestDelivery(root, T.mock, "witnessed")
+    Check(Contains(witnessed.main, "“Heirlooms of the Hall” to Harper Wick and “Rest for the Watch” to Tamsin Deepwell")
+        and not Contains(witnessed.main, "I spotted Warden Redstone"),
+        "nearby witnesses neither split ordinary hand-ins nor repeat a verified recipient: " .. witnessed.main)
+    Check(Contains(witnessed.expanded, "Mira Reed was nearby for the hand-in of “The Copper Accord”"),
+        "the witnessed hand-in remains searchable in Details")
+    local milestone = Fixtures.QuestDelivery(root, T.mock, "witnessedMilestone")
+    Check(Contains(milestone.main, "I handed in “The Copper Accord” to Warden Redstone in The High Seat.")
+        and not Contains(milestone.main, "I spotted Warden Redstone"),
+        "a named quest milestone absorbs the sighting without becoming a routine receipt: " .. milestone.main)
+    local joint = Fixtures.QuestDelivery(root, T.mock, "jointWitness")
+    Check(Contains(joint.main, "Mira Reed and I handed in “The Copper Accord”."),
+        "an independently confirmed shared hand-in keeps the shared action")
+    local busy = Fixtures.QuestEndings(root, T.mock, "busy")
+    for _, recipient in ipairs({ "Keeper Finch", "Ranger Mere", "Lookout Ash" }) do
+        Check(Contains(busy.main, recipient), "the crowded passage closes each visible, verified quest: " .. busy.main)
+    end
+    local separate = Fixtures.QuestEndings(root, T.mock, "differentAttempt")
+    Check(not Contains(separate.main, "Lookout Ash") and Contains(separate.expanded, "Lookout Ash"),
+        "an independent attempt cannot borrow an earlier pickup's prominence: " .. separate.expanded)
+    local stages = Fixtures.QuestEndings(root, T.mock, "stages")
+    Check(Contains(stages.main, "I handed in the next part of “The Road Ledger” to Keeper Finch"),
+        "an observed prerequisite distinguishes the later same-title hand-in: " .. stages.main)
+    Check(Contains(stages.settled, "the next part") and not Contains(stages.corrected, "the next part")
+        and Contains(stages.corrected, "I took on “The Road Ledger” and handed it in to Keeper Finch"),
+        "erasing the earlier proof preserves the standalone hand-in in the repaired reading: " .. stages.corrected)
+    local chronicle = Fixtures.QuestEndings(root, T.mock, "chronicleStages")
+    Check(Contains(chronicle.main, "I handed in the next part of “The Road Ledger” to Keeper Finch"),
+        "two matching own hand-ins can corroborate adjacent indexed stages: " .. chronicle.main)
+    local unlinked = Fixtures.QuestEndings(root, T.mock, "unlinkedStages")
+    Check(not Contains(unlinked.main, "next part") and Contains(unlinked.main, "and handed it in to Keeper Finch"),
+        "two matching titles alone do not establish sequence: " .. unlinked.main)
+end
+
 T.Section("Separate outings follow recorded milestones of the same quest attempt")
 local attempt = Fixtures.QuestAttempt(root, T.mock, "milestones")
 local firstLink, nextLink, lastLink = attempt.opening.links[1] or {}, attempt.middle.links[1] or {}, attempt.closing.links[1] or {}
