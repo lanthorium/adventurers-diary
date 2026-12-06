@@ -105,23 +105,13 @@ local function LetterDateline(outing, date, refs)
     return date
 end
 
--- Keep the complete chapter's composition and sealed paragraphs. Copy
--- selects the rows displayed for this date without composing them again.
+-- The dated reading supplies ownership before Copy formats the account.
 function Diary.OutingCopyDateFilter(entry, outing)
     if not outing or not outing.multiDate then return end
-    local slice = ns.JourneyDays.ChapterDate(entry, outing)
-    local ranges = slice.ranges or { slice }
-    local function Contains(at)
-        if type(at) ~= "number" then return end
-        for _, range in ipairs(ranges) do
-            if range.from <= at and at < range.to then return true end
-        end
-    end
+    local date = Diary.BookText.DateScope(entry, outing)
     return function(item)
-        if item.readBlock == "chapter-date" then return end
-        if item.publishedHeading then return Contains(outing.from) end
-        return Contains(item.detailAt or item.readAt or item.copyAt or item.encounter and item.encounter.at)
-    end, Contains
+        return item.readBlock ~= "chapter-date" and date.Contains(item.dateAnchor)
+    end, date
 end
 
 function Diary.OutingCopyItem(page, entry, letter, trace)
@@ -141,13 +131,13 @@ function Diary.OutingCopyItem(page, entry, letter, trace)
         local Format = ns.UI.Format
         local lines = {}
         local refs = {}
-        local include, contains
-        if not letter then include, contains = Diary.OutingCopyDateFilter(current, selected) end
+        local include, copyDate
+        if not letter then include, copyDate = Diary.OutingCopyDateFilter(current, selected) end
         if trace then
-            trace.contains = contains
-            trace.dateRange = contains and ns.JourneyDays.ChapterDate(current, selected)
+            trace.contains = copyDate and copyDate.Contains
+            trace.dateRange = copyDate and copyDate.slice
         end
-        local account = Diary.EntryItems(page.recap, page.now, page.fights, contains, trace)
+        local account = Diary.EntryItems(page.recap, page.now, page.fights, copyDate, trace)
         local heading, details, detailDate, precedingPassage
         for _, item in ipairs(account) do
             local copied = (item.note or item.copyContext or item.readBlock and not item.action or item.publishedHeading)
@@ -191,9 +181,9 @@ function Diary.OutingCopyItem(page, entry, letter, trace)
             end
         end
         if #lines == 0 then return end
-        local date = Format.ShortDate(day, true)
+        local date = Format.ShortDate(copyDate and copyDate.day or day, true)
         local reading
-        local dated = not letter and ns.JourneyDays.ChapterDate(current, selected)
+        local dated = not letter and (copyDate and copyDate.slice or ns.JourneyDays.ChapterDate(current, selected))
         if dated and not details then
             -- The same paragraphs can be read together under a single date.
             local first = dated.ranges and dated.ranges[1]

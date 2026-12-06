@@ -461,21 +461,6 @@ local function StoryChoices(add, chapterKey, phase, phaseRef, story, plan, prefe
     end
 end
 
-local function OutingPlan(outing, chapter, now, fights, covered, trace)
-    local page = YourDiary.page
-    local journey = ns.Journey.Mine()
-    local phases, published
-    if chapter and covered and #covered > 0 then
-        phases, published = YourDiary.BookText.Phases(chapter, journey, page.ctx, covered)
-    else
-        phases = chapter and ns.JourneyDays.Passages(chapter, journey, page.ctx) or { outing }
-    end
-    local chapterKey = chapter and ns.StoryChapters.Key(chapter)
-    local preferences = chapterKey and ns.StoryChapters.ReadingPreferences(page.ctx.me, chapter, chapterKey)
-    local plan = Text.PlanOuting(outing, journey, chapter and phases or nil, preferences, chapter and now, fights, nil, trace)
-    return phases, plan, chapterKey, preferences, published
-end
-
 -- Keep the account uninterrupted. Its related reading and longer details
 -- follow the prose and any words the player has written.
 local function EditEncounterNote(owner, encounter)
@@ -499,6 +484,7 @@ local function EncounterNote(add, owner, encounter, font, note, study, studyLabe
         add({ text = words, note = true, noteCard = note.card, font = hand,
             height = Measure(hand, words, STORY_WIDTH - NOTE_INSET - 2 * pad) + ENTRY.storyGap + 2 * pad,
             readKey = "encounter-note:" .. encounter.ref, encounter = encounter,
+            dateAnchor = note.at or encounter.at,
             studyContext = study, studyLabel = studyLabel })
     end
     if owner == ns.ownGUID and not ns.dbReadOnly then
@@ -818,8 +804,9 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
     local journey = ns.Journey.For(page.ctx.me)
     local Days = ns.JourneyDays
     local book = YourDiary.BookText
-    local coverage = chapter and chapter.kind == "day" and not chapter.estimateSlice and book.Coverage(chapter, page.ctx, fights)
-    local phases, plan, _, _, published = OutingPlan(outing, chapter, now, fights, coverage, trace)
+    local reading = chapter and book.Chapter(page, chapter, false, trace)
+    local phases = reading and reading.phases or { outing }
+    local plan = reading and reading.plan or Text.PlanOuting(outing, journey, nil, nil, nil, fights, nil, trace)
     if trace then trace.from, trace.to = outing.from, outing.to end
     local detailScope = table.concat({ ns.ownGUID or "", outing.kind,
         outing.kind == "day" and 0 or outing.week or outing.level or 0, (chapter and Days.OutingRef(chapter)) or outing.from or 0 }, ":")
@@ -870,7 +857,13 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
     for _, phase in ipairs(phases) do
         local day = chapter and page.days and Days.DateOf(page.days, phase.from)
         local phaseRef = chapter and Days.PassageRef(chapter, phase)
-        local story = Text.OutingStory(phase, now, fights, plan)
+        local story, passageAnchor
+        if reading then
+            story, passageAnchor = book.Passage(page, reading, phase)
+        else
+            story = Text.OutingStory(phase, now, fights, plan)
+            passageAnchor = phase.from
+        end
         local owner, notes = page.ctx.me, ns.JournalMemories
         local displayed, encounterRefs, studyEncounters, studies = {}, {}, {}, {}
         while outdoor[nextStudy] and outdoor[nextStudy].at < phase.to do
@@ -889,11 +882,6 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
             if writer.detailActions then writer.detailActions(phase, owner, savedNotes, detailActions) end
         end
         local deaths = ns.Journey.DeathHistory and ns.Journey.DeathHistory(owner, phase.from, phase.to) or {}
-        if published and published[phase] then
-            story = book.Project(story, published[phase], phase, plan.options and plan.options[phase])
-        elseif chapter and not chapter.estimateSlice then
-            story = book.DraftStory(chapter, story, phase)
-        end
         -- Compose from the source after selecting the current reading. An
         -- edition does not retain a second copy of an acquired document.
         local sceneFact = Text.Narrative.SourceFact(story, journey, sceneSources)
@@ -940,6 +928,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
         local names = NamesOf(phase, story)
         local first = true
         local function AddPassage(item)
+            item.dateAnchor = item.dateAnchor or passageAnchor
             previousScene = nil
             if chapter and first and hasPassage then
                 item.topPad = PASSAGE_GAP
@@ -979,7 +968,8 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                     AddPassage({ text = anchor, font = storyFont, height = Measure(storyFont, anchor) + ENTRY.para,
                         copyContext = note.note and true,
                         copySource = context and context.encounter.ref or death and ns.History.Ref(death, "deathHistory"),
-                        readKey = "encounter:" .. note.ref, readAt = note.at, readPassage = phaseRef, encounter = note })
+                        readKey = "encounter:" .. note.ref, readAt = note.at, readPassage = phaseRef, encounter = note,
+                        dateAnchor = note.at })
                     if expanded and death and note.note then deathAnchors[note.ref] = anchor end
                     EncounterNote(AddPassage, owner, note, FONT.secondary, note)
                 end
@@ -1146,7 +1136,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                         questText, quests = LinkedQuests(line, resolve, writtenBlock, paragraph)
                     end
                 end
-                local sealed = published and published[phase] and writtenBlock
+                local sealed = reading and reading.published[phase] and writtenBlock
                 local evidence = sealed and ItemLinks.FromBlock(owner, sealed, resolveItem)
                     or ReadingSources(paragraph, writtenBlock, resolveItem, claims and claims[i], origins and origins[i])
                 if writtenBlock and not sealed and next(evidence) == nil then
@@ -1413,6 +1403,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                 -- several events keep their original order after dated facts.
                 local rows = {}
                 local function Detail(item, claims)
+                    item.dateAnchor = item.detailAt or (item.encounter and item.encounter.at) or passageAnchor
                     rows[#rows + 1] = { item = item, at = item.detailAt, order = #rows + 1, claims = claims }
                 end
                 if levelBounds then
@@ -1463,7 +1454,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                     local rendered
                     Write(function(item)
                         if item.detailEvidence and item.detailEvidence.claimsComplete then
-                            item.detailAt, item.readSourceAt = first.at, first.at
+                            item.detailAt, item.readSourceAt, item.dateAnchor = first.at, first.at, first.at
                             rendered = { item = item, at = first.at }
                         end
                     end, { words }, { first.item.readBlock }, true, { claims })
@@ -1647,7 +1638,9 @@ function YourDiary.ManagementItems(page, entry)
     if letter then Line(letter.text, FONT.body, letter.key, letter.action) end
     YourDiary.PublishedBookItems(page, entry, Published)
     if chapter then
-        local phases, plan, key, preferences = OutingPlan(chapter, chapter, page.now, page.fights)
+        local journey = ns.Journey.For(page.ctx.me)
+        local phases = ns.JourneyDays.Passages(chapter, journey, page.ctx)
+        local plan, key, preferences = YourDiary.BookText.ChapterPlan(page, chapter, journey, phases)
         for _, phase in ipairs(phases) do
             local story = Text.OutingStory(phase, page.now, page.fights, plan)
             local choices = {}
@@ -1700,7 +1693,7 @@ end
 -- no prologue and no closed rubrics (rubrics holds the open one's only),
 -- the rubric `solo`, with whether a level lies `older` and `newer` for
 -- its chevrons (SOLO).
-local function EntryItems(recap, now, fights, copyContains, trace)
+local function EntryItems(recap, now, fights, copyDate, trace)
     local page = YourDiary.page
     local storyFont = Style.FontVariant(FONT.reading, ns.Setting("largeStoryText") and 20 or 18)
     local items, rubrics = {}, {}
@@ -1814,6 +1807,7 @@ local function EntryItems(recap, now, fights, copyContains, trace)
                 local title = publishedTitle or (named and place) or Text.Day(e.day, now)
                 Add({ text = title, font = CHRONICLE_TITLE, readKey = "chapter-heading",
                     publishedHeading = publishedTitle ~= nil, titleSupport = titleSupport,
+                    dateAnchor = chapter.from,
                     height = Measure(CHRONICLE_TITLE, title) + (#pieces > 1 and 5 or ENTRY.storyGap) })
                 if #pieces > 1 then
                     local position = ns.Fmt(L["Chapters (%1$d of %2$d)"], page.piece, #pieces)
@@ -1944,18 +1938,18 @@ local function EntryItems(recap, now, fights, copyContains, trace)
             -- the prose. Other sittings keep their own words, and the
             -- full map keeps the level-wide account; nothing is removed.
             local source = scope
-            if copyContains then
+            if copyDate then
                 -- The chapter's first quote may belong to a different date.
                 -- Choose the first quote on the copied date before formatting it.
                 source = { notes = {} }
                 for _, note in ipairs(scope.notes or {}) do
-                    if copyContains(note.time) then source.notes[#source.notes + 1] = note end
+                    if copyDate.Contains(note.time) then source.notes[#source.notes + 1] = note end
                 end
             end
             local quote, more = Text.Note(source)
             if quote then
                 local hand = NoteHand(quote)
-                Add({ text = quote, font = hand, note = true, readKey = "quote", copyAt = source.notes[1].time,
+                Add({ text = quote, font = hand, note = true, readKey = "quote", dateAnchor = source.notes[1].time,
                     height = Measure(hand, quote, STORY_WIDTH - NOTE_INSET) + (more and ENTRY.more or ENTRY.storyGap) })
                 if more then
                     Add({ text = more, font = FONT.small, height = Measure(FONT.small, more) + ENTRY.para })
@@ -1980,7 +1974,7 @@ local function EntryItems(recap, now, fights, copyContains, trace)
                         local pad = memory.card and NOTE_CARD_PAD or 0
                         local height = memory.note and Measure(font, text, STORY_WIDTH - NOTE_INSET - 2 * pad)
                             + ENTRY.storyGap + 2 * pad or Measure(font, text) + ENTRY.para
-                        Add({ text = text, font = font, note = memory.note, noteCard = memory.card, copyAt = memory.copyAt,
+                        Add({ text = text, font = font, note = memory.note, noteCard = memory.card, dateAnchor = memory.copyAt,
                             memoryKey = memory.key, height = height })
                     end
                 end

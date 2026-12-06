@@ -577,6 +577,61 @@ function Reading.PreviewCoverage(chapter, ctx, fights, passages)
     return Coverage(chapter, ctx, fights, nil, true, passages)
 end
 
+-- The selected diary date owns whole reading ranges. A sitting can cross
+-- civil midnight and a chapter can return on a later diary date.
+function Reading.DateScope(entry, outing)
+    local slice = Days.ChapterDate(entry, outing)
+    local ranges = slice.ranges or { slice }
+    return { day = entry.day, slice = slice, Contains = function(at)
+        if type(at) ~= "number" then return end
+        for _, range in ipairs(ranges) do
+            if range.from <= at and at < range.to then return true end
+        end
+    end }
+end
+
+function Reading.ChapterPlan(page, chapter, journey, phases, trace)
+    local key = ns.StoryChapters.Key(chapter)
+    local preferences = key and ns.StoryChapters.ReadingPreferences(page.ctx.me, chapter, key)
+    local plan = Text.PlanOuting(chapter, journey, phases, preferences, page.now, page.fights, nil, trace)
+    return plan, key, preferences
+end
+
+function Reading.Chapter(page, chapter, preview, trace)
+    local journey = Journey.For(page.ctx.me)
+    local passages, covered
+    if preview then
+        passages = Days.Passages(chapter, journey, page.ctx, true)
+        covered = Reading.PreviewCoverage(chapter, page.ctx, page.fights, passages)
+    else
+        if chapter.kind == "day" and not chapter.estimateSlice then
+            covered = Reading.Coverage(chapter, page.ctx, page.fights)
+        end
+        passages = Days.Passages(chapter, journey, page.ctx)
+    end
+    local phases, published = passages, {}
+    if covered and #covered > 0 then
+        phases, published = Reading.Phases(chapter, journey, page.ctx, covered, passages)
+    end
+    return { chapter = chapter, phases = phases, published = published,
+        plan = Reading.ChapterPlan(page, chapter, journey, phases, trace) }
+end
+
+-- A prose block belongs to its passage. Its evidence can recall an
+-- observation from another time without moving the paragraph to that date.
+function Reading.Passage(page, reading, phase, date)
+    local anchor = phase.from
+    if date and not date.Contains(anchor) then return end
+    local story = Text.OutingStory(phase, page.now, page.fights, reading.plan)
+    local part = reading.published[phase]
+    if part then
+        story = Reading.Project(story, part, phase, reading.plan.options and reading.plan.options[phase])
+    elseif not reading.chapter.estimateSlice then
+        story = Reading.DraftStory(reading.chapter, story, phase)
+    end
+    return story, anchor
+end
+
 -- The player's existing passage choices authorize changing that passage.
 -- Reuse its saved scope and leave every other sealed part literal.
 function Reading.ApplyChoice(chapter, phase, ctx, fights)

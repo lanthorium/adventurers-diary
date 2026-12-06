@@ -1220,7 +1220,7 @@ do
 end
 
 T.Section("Copy uses the selected date of a shared chapter")
-do
+local function SharedChapterDates()
     ns.WipeData()
     local first = ns.DayStart(mock.now) + 5 * T.DAY + 9 * 3600
     local later = first + T.DAY + 2 * 3600
@@ -1237,7 +1237,10 @@ do
         state = "progress", title = "A Letter for the Watch", objective = { index = 1, from = 0, to = 1, need = 2 } }, area)
     ns.Journey.Append(story, "questEpisodes", { t = later + 100, questID = id, cycle = 1,
         state = "turnedIn", title = "A Letter for the Watch", handInNpcID = 99799, handInNpcName = "Scout Ash" }, area)
-    local firstNote, laterNote = "The wind bent the dry grass.", "A quieter walk back."
+    ns.Journey.Append(story, "gathering", { t = later + 200, gatheredAt = later + 203, zone = area.zone,
+        subZone = area.subZone, skill = "mining", outcome = "gathered", subject = "Copper Vein",
+        yield = { { itemID = 2770, name = "Copper Ore", count = 2 } } }, area)
+    local firstNote, laterNote = "The wind bent the dry grass.", "A quieter walk back, past the | marks."
     ns.JournalMemories.SetEncounterNote(ns.ownGUID, { at = first + 60, ref = "test:dated-first", mapID = area.mapID }, firstNote)
     ns.JournalMemories.SetEncounterNote(ns.ownGUID, { at = later + 60, ref = "test:dated-later", mapID = area.mapID }, laterNote)
     ns.Journey.Touch()
@@ -1285,10 +1288,72 @@ do
     local firstText, laterText = "I crossed the hills before dawn.", "I found Scout Ash waiting by the road."
     local function Part(slice, line)
         return { from = slice.from, to = slice.to, blocks = {
-            { at = slice.from, text = line, key = "story", support = {}, people = {}, stories = {} },
+            { at = slice.from + 40, text = line, key = "story", support = {}, people = {}, stories = {} },
         } }
     end
-    Check(ns.PublishedBook.Write(ns.ownGUID, ns.JourneyDays.OutingRef(chapter), {
+    local book, key = ns.PublishedBook, ns.JourneyDays.OutingRef(chapter)
+    local prefix = { title = "Two walks through The Barrens", through = earlierDate.to,
+        parts = { Part(earlierDate, firstText) } }
+    Check(book.Write(ns.ownGUID, key, prefix), "seal only the earlier reading")
+    local function ArchiveTo(at)
+        page.dayHistory:Click()
+        page.archive.modeButtons.list:Click()
+        local list = page.archive.list
+        for i, row in ipairs(list.data) do
+            if row.day == ns.DayStart(at) then
+                list:Reveal(i)
+                list:RowOf(i):Click()
+                local excerpt = page.archive.details.excerpt
+                Eq(book.Get(ns.ownGUID, key), prefix, "preview keeps the saved prefix intact")
+                page.archive.continue:Click()
+                Eq(page.recap.entries[page.open].day, row.day, "continue opens the selected diary date")
+                Eq(ns.JourneyDays.OutingRef(page.recap.entries[page.open].outings[page.piece]), key,
+                    "either date opens the same chapter")
+                return excerpt
+            end
+        end
+    end
+    local function CopyOpened(letter)
+        local action = assert(ns.UI.YourDiary.OutingCopyItem(page, page.recap.entries[page.open], letter))
+        action.action()
+        return mock.popups[#mock.popups].EditBox.text
+    end
+    for _, at in ipairs({ first, later }) do
+        local excerpt = ArchiveTo(at)
+        Check(excerpt and excerpt:find(at == first and firstText or "Scout Ash", 1, true),
+            "the archive previews prose from the selected date: " .. tostring(excerpt))
+        local early, continuation
+        for _, row in ipairs(page.items) do
+            if row.text == firstText then early = row.text end
+            if row.readBlock and row.text and row.text:find("Scout Ash", 1, true) then continuation = row.text end
+        end
+        Check(early and continuation, "the chapter still reads the literal prefix and live continuation together")
+        local main = CopyOpened()
+        local expected, other = at == first and early or continuation, at == first and continuation or early
+        Eq(excerpt, expected, "the archive shows the same prose as the selected date in the reader")
+        Check(expected and main:find(expected, 1, true) and other and not main:find(other, 1, true),
+            "dated Copy keeps the displayed paragraph for the selected date")
+        local ownNote, otherNote = at == first and firstNote or laterNote, at == first and laterNote or firstNote
+        Check(main:find(ownNote, 1, true) and not main:find(otherNote, 1, true), "dated Copy keeps the player's exact words")
+        for _, row in ipairs(page.items) do
+            if row.chapterKey == "outing-details" then row.action(); break end
+        end
+        local details = CopyOpened()
+        local ownDetail, otherDetail = at == first and "I made progress" or "Copper Ore", at == first and "Copper Ore" or "I made progress"
+        Check(details:find("\n\nDetails\n\n", 1, true) and details:find(ownDetail, 1, true)
+            and not details:find(otherDetail, 1, true), "expanded Copy keeps each date's Details: " .. details)
+        local letter = CopyOpened(true)
+        for _, words in ipairs({ early, continuation, firstNote, laterNote, "I made progress", "Copper Ore" }) do
+            Check(letter:find(words, 1, true), "the letter keeps the whole chapter: " .. words)
+        end
+        if os.getenv("SD_DATED_READING_REPORT") then
+            print("ARCHIVE\n" .. tostring(excerpt) .. "\nDATED COPY\n" .. main .. "\nDATED DETAILS\n" .. details
+                .. "\nFULL LETTER\n" .. letter)
+        end
+        ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails)
+    end
+
+    Check(book.Write(ns.ownGUID, key, {
         title = "Two walks through The Barrens",
         through = laterDate.to, parts = { Part(earlierDate, firstText), Part(laterDate, laterText) },
     }), "seal a literal paragraph for each date")
@@ -1309,6 +1374,7 @@ do
     Eq(SealedLines(earlyTrace), firstText, "the early trace attributes only the sealed paragraph on its date")
     Eq(SealedLines(lateTrace), laterText, "the late trace attributes only the sealed paragraph on its date")
 end
+SharedChapterDates()
 
 T.Section("a quiet quest and the route share one place in the reading")
 do

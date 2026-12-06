@@ -594,7 +594,11 @@ ns.UI.RefreshJourneyPage(false)
 Check(Diary.OpenOutingAt(overnight), "the starting time opens the overnight account")
 local openingDate = Day().day
 page.dayHistory:Click()
+Check(SelectArchiveDay("day:" .. openingDate), "the calendar includes the opening date")
+local openingExcerpt = page.archive.details.excerpt
 Check(SelectArchiveDay("day:" .. midnight), "the calendar includes the continuation's date")
+Check(openingExcerpt and page.archive.details.excerpt == openingExcerpt,
+    "a civil midnight link previews the same diary date as the opening sitting")
 page.archive.continue:Click()
 Eq(Day().day, openingDate, "the other date opens the same account")
 Eq(Day().outings[page.piece].from, overnight, "the continuation opens the recorded outing")

@@ -25,6 +25,16 @@ local function Capture(mock, run, beforeReading)
                     local dated = outing and outing.multiDate and { rows = {} }
                     reading.dated = dated
                     local detailDate
+                    local include = dated and diary.OutingCopyDateFilter and diary.OutingCopyDateFilter(entry, outing)
+                    if dated and not include then
+                        -- Older addon snapshots lack the shared date filter.
+                        include = function(row)
+                            if row.readBlock == "chapter-date" then return end
+                            local at = row.publishedHeading and outing.from
+                                or row.detailAt or row.readAt or row.copyAt or row.encounter and row.encounter.at
+                            return at and ns.JourneyDays.DateOf(page.days, at) == entry.day
+                        end
+                    end
                     for _, row in ipairs(page.items) do
                         local deathDetail = row.expandedDetail and row.encounter and row.encounter.death and not row.action
                         if row.text and (row.note or row.copyContext or row.readBlock and not row.action
@@ -37,13 +47,9 @@ local function Capture(mock, run, beforeReading)
                                 reading.rows[#reading.rows + 1] = detailDate
                             end
                             reading.rows[#reading.rows + 1] = row.text
-                            if dated and row.readBlock ~= "chapter-date" then
-                                local at = row.publishedHeading and outing.from
-                                    or row.detailAt or row.readAt or row.copyAt or row.encounter and row.encounter.at
-                                if at and ns.JourneyDays.DateOf(page.days, at) == entry.day then
-                                    if row.expandedDetail and not dated.detailsStart then dated.detailsStart = #dated.rows + 1 end
-                                    dated.rows[#dated.rows + 1] = row.text
-                                end
+                            if include and include(row) then
+                                if row.expandedDetail and not dated.detailsStart then dated.detailsStart = #dated.rows + 1 end
+                                dated.rows[#dated.rows + 1] = row.text
                             end
                         end
                     end

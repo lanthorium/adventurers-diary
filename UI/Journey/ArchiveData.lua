@@ -184,35 +184,16 @@ local function Excerpt(text, authored)
     return Text.Written(clipped)
 end
 
-local function ChapterExcerpt(page, entry, chapter, index, journey)
+local function ChapterExcerpt(page, entry, outing, chapter)
     local book = Diary.BookText
-    local passages = Days.Passages(chapter, journey, page.ctx, true)
-    local coverage = book.PreviewCoverage(chapter, page.ctx, page.fights, passages)
-    local phases, published = book.Phases(chapter, journey, page.ctx, coverage, passages)
-    local key = ns.StoryChapters.Key(chapter)
-    local prefs = key and ns.StoryChapters.ReadingPreferences(page.ctx.me, chapter, key)
-    local plan = Text.PlanOuting(chapter, journey, phases, prefs, page.now, page.fights)
-    local dated = Days.ChapterDate(entry, entry.outings[index])
-    local function WithinDay(at)
-        for _, range in ipairs(dated.ranges) do
-            if range.from <= at and at < range.to then return true end
-        end
-    end
-    for _, phase in ipairs(phases) do
-        if phase.from < dated.to and phase.to > dated.from then
-            local story = Text.OutingStory(phase, page.now, page.fights, plan)
-            if published[phase] then
-                story = book.Project(story, published[phase], phase, plan.options and plan.options[phase])
-            elseif not (story.keys[1] or ""):match("^s1:") then
-                story = book.DraftStory(chapter, story, phase)
-            end
-            for i, line in ipairs(story.lines) do
-                local block = story.lineBlocks and story.lineBlocks[i]
-                local episode = story.lineStories and story.lineStories[i]
-                if WithinDay((block and block.at) or (episode and episode.at) or phase.from) then
-                    local excerpt = Excerpt(line)
-                    if excerpt then return excerpt end
-                end
+    local dated = book.DateScope(entry, outing)
+    local reading = book.Chapter(page, chapter, true)
+    for _, phase in ipairs(reading.phases) do
+        local story = book.Passage(page, reading, phase, dated)
+        if story then
+            for _, line in ipairs(story.lines) do
+                local excerpt = Excerpt(line)
+                if excerpt then return excerpt end
             end
         end
     end
@@ -257,7 +238,7 @@ function ArchiveData.Details(page, catalog, row, preferredChapter)
                 key = "chapter:" .. (Days.OutingRef(outing) or from) }
         end
         local i = preferred > 0 and preferred or #pieces
-        details.excerpt = ChapterExcerpt(page, entry, pieces[i], i, journey)
+        details.excerpt = ChapterExcerpt(page, entry, entry.outings[i], pieces[i])
             or (not pieces[i].multiDate and Excerpt(Text.DayPassage(pieces[i], page.now, page.fights)))
     end
     for _, link in ipairs(entry.continuations or {}) do
@@ -268,7 +249,7 @@ function ArchiveData.Details(page, catalog, row, preferredChapter)
                 from = link.from, continuation = link }
             if not details.continuation then
                 details.continuation = link
-                if #entry.outings == 0 then details.excerpt = ChapterExcerpt(page, origin, piece, i, journey) end
+                if #entry.outings == 0 then details.excerpt = ChapterExcerpt(page, origin, origin.outings[i], piece) end
             end
         end
     end
