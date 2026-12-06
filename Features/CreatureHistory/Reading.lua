@@ -163,7 +163,7 @@ local function LootNote(row)
         if receipt.quest or (ns.Timeline.Quality(receipt.link) or 0) >= 3 then
             local item = ns.SafeGUID(receipt.recipient) and History.LootName(receipt.link)
             if item and receipt.recipient == row.me then
-                mine = mine or Fmt(receipt.quest and L["I took %s from it for a quest."] or L["I took %s from it."], item)
+                mine = mine or Fmt(receipt.quest and L["I picked up %s for a quest."] or L["I picked up %s."], item)
             elseif item and not party then
                 local name = ns.Characters.FullName(receipt.recipient)
                 party = name and Fmt(L["%1$s came away with %2$s."], name, item)

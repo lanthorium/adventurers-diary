@@ -411,8 +411,8 @@ ns.Locale.Add("enUS", {
     ["I brought it down."] = "I brought it down.",
     ["I fought it %s.##zone"] = "I fought it %s.",
     ["I fought it."] = "I fought it.",
-    ["I took %s from it for a quest."] = "I took %s from it for a quest.",
-    ["I took %s from it."] = "I took %s from it.",
+    ["I picked up %s for a quest."] = "I picked up %s for a quest.",
+    ["I picked up %s."] = "I picked up %s.",
     ["%1$s came away with %2$s."] = "%1$s came away with %2$s.",
     ["A party member came away with %s."] = "A party member came away with %s.",
     -- Features/Deaths/Kind.lua

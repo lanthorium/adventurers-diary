@@ -250,7 +250,7 @@ for _, item in ipairs(detail and detail[3].items or {}) do
     if item.link == oldDrop.link then oldCount = item.count end
 end
 Eq(oldCount, 1, "a different, historical corpse with the same item stays unknown")
-Eq(History.FieldNote(scoutProfile, ns.ownGUID), ("I took Find 200 from it for a quest. %s came away with Find 201."):format(companion),
+Eq(History.FieldNote(scoutProfile, ns.ownGUID), ("I picked up Find 200 for a quest. %s came away with Find 201."):format(companion),
     "a noteworthy receipt names only its confirmed recipient")
 
 mock.groupSize = 2
@@ -337,8 +337,8 @@ local lootNote = { encounters = {
         { link = partyDrop.link, recipient = "Player-1-0000FACE", count = 1, quest = true },
     } },
 } }
-Eq(Note(lootNote), "I took Scout's Ring from it. A party member came away with Find 201.",
-    "a notable find names its source and credits an unnamed party recipient separately")
+Eq(Note(lootNote), "I picked up Scout's Ring. A party member came away with Find 201.",
+    "a notable find reads naturally under the creature's name and credits the party recipient separately")
 local allyLoot = { kind = "loot", time = base, me = F.GARRICK.guid,
     loot = { { link = selfDrop.link } }, lootReceipts = { { link = selfDrop.link, count = 1 } } }
 Eq(History.EncounterLoot(allyLoot)[1].label, "Recipient unknown", "a receipt without a readable recipient stays unknown")
