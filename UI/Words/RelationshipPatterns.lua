@@ -16,8 +16,6 @@ local function PlacedWords(L)
         teammatesMonths = L["We’ve played on the same side over the months, including %s.##zone"],
         opponentsWeeks = L["We’ve played on opposing sides over the weeks, including %s.##zone"],
         opponentsMonths = L["We’ve played on opposing sides over the months, including %s.##zone"],
-        opponentsThenTeammates = L["We were opponents %1$s. Later, we played on the same side %2$s.##zone"],
-        teammatesThenOpponents = L["We played on the same side %1$s. Later, we met on opposing sides %2$s.##zone"],
         tradeWeeks = L["We’ve kept trading over the weeks, including %s.##zone"],
         tradeMonths = L["We’ve kept trading over the months, including %s.##zone"],
         duelWeeks = L["We’ve kept meeting for duels over the weeks, including %s.##zone"],
@@ -114,7 +112,10 @@ InstanceThread("raid", "raids")
 
 local function MatchThread(side, pools, teammates)
     Story.RegisterThread(side, { pools = pools, anchor = teammates,
-        history = function(profile) return profile.matches and profile.matches[side] end,
+        history = function(profile)
+            local matches = Story.MatchHistory(profile)
+            return matches and matches[side]
+        end,
         role = function(history)
             if teammates and history.count >= 2 then return L["battleground teammate##relationship"] end
             if not teammates and ns.CountKeys(history.days) >= 2 then return L["battleground opponent##relationship"] end
@@ -135,29 +136,8 @@ local function MatchThread(side, pools, teammates)
             offer(AnArea(words, plain, match.mapName), "battleground", 8, match.endedAt, thread.count)
         end })
 end
-MatchThread("with", { "company", "battleground" }, true)
-MatchThread("against", { "battleground" }, false)
-
-Story.RegisterPattern(function(_, threads, pools, offer)
-    local board, with, against = pools.battleground, threads.with, threads.against
-    if not (board and board.span and with and with.count >= 2 and against and against.count >= 2) then return end
-    local allied, opposing = with.history.latest.mapName, against.history.latest.mapName
-    local placed = allied and allied ~= "" and opposing and opposing ~= ""
-    local words, text
-    if Story.Precedes(against, with) then
-        words = P.opponentsThenTeammates
-        text = placed and Fmt(words.text, In(words, nil, opposing), In(words, nil, allied))
-            or L["We met on opposing sides. Later, we played as teammates."]
-    elseif Story.Precedes(with, against) then
-        words = P.teammatesThenOpponents
-        text = placed and Fmt(words.text, In(words, nil, allied), In(words, nil, opposing))
-            or L["We played as teammates. Later, we met on opposing sides."]
-    else
-        text = Months(board) and L["Over the months, we’ve played as teammates and as opponents."]
-            or L["Over the weeks, we’ve played as teammates and as opponents."]
-    end
-    offer(text, "battleground", 11, board.last)
-end)
+MatchThread("with", COMPANY, true)
+MatchThread("against", nil, false)
 
 local function FrequentPlace(history)
     local name, best, most

@@ -20,8 +20,6 @@ local function PlacedWords(L)
         duel = L["I remember our duels %s.##zone"],
         duelWins = L["We’ve both won duels %s.##zone"],
         visitReturn = L["We’ve been back %s together.##zone"],
-        mixedSides = L["We were teammates %1$s and on opposite sides %2$s.##zone"],
-        bothSides = L["We’ve been teammates and opponents %s.##zone"],
         teammates = L["We’ve played on the same side %s more than once.##zone"],
         opponents = L["We’ve met on opposing sides %s more than once.##zone"],
     }
@@ -91,7 +89,7 @@ local function Dated(days)
     for day in pairs(days) do ordered[#ordered + 1] = day end
     table.sort(ordered)
     local n = #ordered
-    local result = { count = n, first = ordered[1], last = ordered[n] }
+    local result = { count = n, last = ordered[n] }
     -- Two dates at either end keep an isolated early or late encounter from
     -- giving a busy spell a misleadingly long history.
     if n >= 5 then
@@ -99,10 +97,6 @@ local function Dated(days)
         if span >= 7 * ns.DAY then result.span = span end
     end
     return result
-end
-
-function RelationshipStory.Precedes(earlier, later)
-    return earlier and later and earlier.count >= 2 and later.count >= 2 and earlier.last < later.first
 end
 
 local function WritePatterns(profile, offer)
@@ -265,37 +259,31 @@ local function InstanceScenes(history, raid, offer)
     end
 end
 
-local function MatchScenes(matches, offer)
-    if not matches then return end
-    local team, rival = matches.with and matches.with.latest, matches.against and matches.against.latest
-    if team and rival and team.mapName and team.mapName ~= "" and rival.mapName and rival.mapName ~= ""
-        and team.mapName ~= rival.mapName then
-        local words = P.mixedSides
-        offer(Fmt(words.text, In(words, nil, team.mapName), In(words, nil, rival.mapName)),
-            "battleground", 6, math.max(team.endedAt, rival.endedAt))
-    end
-    local function Side(history, other, sameSide)
-        if not history then return end
-        for zone, place in pairs(history.places) do
-            local opposite = other and other.places[zone]
-            if opposite and sameSide then
-                offer(Fmt(P.bothSides.text, In(P.bothSides, nil, zone)), "battleground", 6,
-                    math.max(place.last, opposite.last))
-            elseif place.count >= 2 then
-                local words = sameSide and P.teammates or P.opponents
-                offer(Fmt(words.text, In(words, nil, zone)), "battleground", 5, place.last)
-            end
+-- Conflicting sides cannot establish a relationship. Keep both recorded
+-- counts available to Details without assigning either side in the story.
+function RelationshipStory.MatchHistory(profile)
+    local matches = profile.matches
+    if matches and not (matches.with and matches.against) then return matches end
+end
+
+local function MatchScenes(profile, offer)
+    local matches = RelationshipStory.MatchHistory(profile)
+    local history = matches and (matches.with or matches.against)
+    if not history then return end
+    local sameSide = matches.with ~= nil
+    local words = sameSide and P.teammates or P.opponents
+    for zone, place in pairs(history.places) do
+        if place.count >= 2 then
+            offer(Fmt(words.text, In(words, nil, zone)), "battleground", 5, place.last)
         end
-        local match = history.latest
-        local plain = sameSide and L["We were on the same side in a battleground."]
-            or L["We were on opposing sides in a battleground."]
-        local placed = sameSide and L["We were on the same side %s.##zone"]
-            or L["We were on opposing sides %s.##zone"]
-        local where = match.mapName and match.mapName ~= "" and ns.ZoneIn(nil, match.mapName)
-        offer(where and Fmt(placed, where) or plain, "battleground", where and 4 or 3, match.endedAt)
     end
-    Side(matches.with, matches.against, true)
-    Side(matches.against, matches.with, false)
+    local match = history.latest
+    local plain = sameSide and L["We were on the same side in a battleground."]
+        or L["We were on opposing sides in a battleground."]
+    local placed = sameSide and L["We were on the same side %s.##zone"]
+        or L["We were on opposing sides %s.##zone"]
+    local where = match.mapName and match.mapName ~= "" and ns.ZoneIn(nil, match.mapName)
+    offer(where and Fmt(placed, where) or plain, "battleground", where and 4 or 3, match.endedAt)
 end
 
 local function Recollections(guid, owner, profile, offer)
@@ -359,7 +347,7 @@ function RelationshipStory.Lines(guid, owner, profile)
     OtherPatterns(profile.activities, established, Offer)
     InstanceScenes(profile.dungeons, false, Offer)
     InstanceScenes(profile.raids, true, Offer)
-    MatchScenes(profile.matches, Offer)
+    MatchScenes(profile, Offer)
     Recollections(guid, owner, profile, Offer)
 
     table.sort(candidates, Stronger)

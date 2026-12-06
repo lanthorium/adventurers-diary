@@ -106,7 +106,7 @@ end
 Has(Tooltip(lateRuns), "I’ve had their company on outings across the months.", "duration belongs to the overall relationship")
 Check(not Tooltip(lateRuns):find("boss fights over", 1, true), "recent dungeon visits do not span the months")
 
-T.Section("opponents have their own history and can later turn up as teammates")
+T.Section("opponents have their own history, and conflicting sides do not tell a story")
 local rival = "Player-1-0000A420"
 ns.Characters.Observe(rival, { first = "Gorse" })
 local function RivalMatch(daysAgo, side, place)
@@ -118,15 +118,17 @@ for _, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do RivalMatch(daysAgo, 1, "Warso
 Has(Tooltip(rival), "Battleground opponent", "repeated recorded opponents earn a factual role")
 Has(Tooltip(rival), "We’ve played on opposing sides over the weeks, including in Warsong Gulch.",
     "a sustained rivalry stands on its own")
-RivalMatch(4, 0, "Arathi Basin")
-RivalMatch(2, 0, "Arathi Basin")
-Has(Tooltip(rival), "We were opponents in Warsong Gulch. Later, we played on the same side in Arathi Basin.",
-    "separate repeated periods support a change of side")
-local laterOpponent = RivalMatch(1, 1, "Warsong Gulch")
-Has(Tooltip(rival), "Over the weeks, we’ve played as teammates and as opponents.",
-    "interleaved sides do not imply a one-way change")
-ns.Matches.Remove(laterOpponent.id)
-Has(Tooltip(rival), "Later, we played on the same side", "removing a match recomputes role order")
+local firstConflict = RivalMatch(4, 0, "Arathi Basin")
+local secondConflict = RivalMatch(2, 0, "Arathi Basin")
+Eq(Tooltip(rival), "", "conflicting sides do not establish a battleground role or story")
+ns.Diary.Add(rival, { quiet = true })
+local rivalDetails = table.concat(ns.UI.PersonText.RelationshipDetails(ns.People.Stats(rival)), "\n")
+Has(rivalDetails, "We were on the same side in 2 battleground matches.", "Details retain the exact teammate count")
+Has(rivalDetails, "We were on opposing sides in 5 battleground matches.", "Details retain the exact opponent count")
+ns.Matches.Remove(firstConflict.id)
+ns.Matches.Remove(secondConflict.id)
+Has(Tooltip(rival), "We’ve played on opposing sides over the weeks, including in Warsong Gulch.",
+    "removing the conflicting matches restores the supported rivalry")
 
 T.Section("recurring exchanges and duels can stand alone")
 local merchant, spar = "Player-1-0000A421", "Player-1-0000A422"
@@ -312,7 +314,7 @@ OlderOuting(123460, t - 3 * T.DAY, "nearby")
 Has(Tooltip(legacy), "Questing buddy", "older group and nearby records can support the label together")
 Has(Tooltip(legacy), "I remember them from my quests in The Barrens.", "the older nearby milestones support a place")
 
-T.Section("mixed histories keep distinct activities and both sides of a rivalry")
+T.Section("a brief battleground history with conflicting sides leaves other memories intact")
 local mixed = "Player-1-0000A409"
 ns.Characters.Observe(mixed, { first = "Linden" })
 local function Match(at, side, owner, name)
@@ -328,9 +330,7 @@ local conflict = Match(t - 300, 0)
 conflict.players[#conflict.players + 1] = ns.Matches.Pack({ guid = mixed, side = 1 })
 ns.Interactions.Add(mixed, "trade", { time = t - 500, where = { zone = "Mulgore" } })
 local crossed = Tooltip(mixed)
-Has(crossed, "Battleground teammate", "repeated same-side matches support a role")
-Eq(crossed, "Battleground teammate\nWe were teammates in Warsong Gulch and on opposite sides in Arathi Basin.",
-    "teammate and rival histories retain the right sides and battlegrounds")
+Eq(crossed, "We traded in Mulgore.", "an unrelated memory still appears when battleground sides disagree")
 ns.Matches.Remove(enemy.id)
 Has(Tooltip(mixed), "We’ve played on the same side in Warsong Gulch more than once.",
     "the earlier set of matches replaces the removed one")
