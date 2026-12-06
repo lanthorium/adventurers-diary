@@ -208,7 +208,26 @@ local function FromStartingStop(e, stop)
     end
 end
 
-local ROAD_CONTEXT = 2 * 60
+local ROAD_CONTEXT = Travel.RANGE.context
+
+local function LandmarkRoad(entry, add)
+    local road, back = entry.landmarkRoad, entry.landmarkReturn
+    if entry.kind ~= "day" or not road then return end
+    local template = back and L["I went %1$s %2$s and back.##zone"] or L["I went %1$s %2$s.##zone"]
+    local english = template == "I went %1$s %2$s and back." or template == "I went %1$s %2$s."
+    local words = Fmt(template, ns.ZoneIn(nil, Text.Written(road.origin.name), "from", english),
+        ns.ZoneIn(nil, Text.Written(road.arrival.name), "to", english))
+    local ending = back or road
+    local sources = {
+        { record = road, fields = { "from", "t", "origin", "arrival", "landmark", "continuous" } },
+        back and { record = back, fields = { "from", "t", "origin", "arrival", "landmark", "continuous", "continues" } } or nil,
+    }
+    add(Text.Story({ id = ("landmark-road:%d:%d"):format(ending.t, ending.mapID), text = words, at = ending.t,
+        mapID = ending.mapID, title = L["On the road"], priority = back and 51 or 42, interlude = true,
+        records = { road, back }, claims = { Text.Narrative.Claim("route.travelled",
+            back and "recorded-landmark-return" or "recorded-landmark-road", ending.t, words, sources) } }))
+    return true
+end
 
 local function RoadZone(seg)
     return seg and seg.kind == "road" and seg.mapID and (ns.ZoneOf(seg.mapID) or seg.mapID)
@@ -243,7 +262,15 @@ local function RecordedDetour(entry, journey)
 end
 
 local function RecordedRoadReading(entry, journey, add)
-    if not journey or entry.kind ~= "day" or #(entry.travels or {}) > 0 or #(entry.roadArrivals or {}) > 0 then return end
+    if not journey or entry.kind ~= "day" or #(entry.travels or {}) > 0 then return end
+    local arrivals = entry.roadArrivals or {}
+    if #arrivals > 0 then
+        if not entry.landmarkReturn then return end
+        for _, road in ipairs(arrivals) do
+            if road.origin.mapID ~= road.arrival.mapID then return end
+        end
+        return LandmarkRoad(entry, add)
+    end
     local first, away, back, home, other = RecordedDetour(entry, journey)
     if back then
         local template = L["I took the road %1$s %2$s and back.##zone"]
@@ -256,7 +283,10 @@ local function RecordedRoadReading(entry, journey, add)
             title = L["On the road"], priority = 51, interlude = true,
             evidence = records, claims = { Text.Narrative.Claim("route.travelled", "recorded-zone-detour", back.from, words,
                 sources, { fromMap = first.mapID, toMap = away.mapID }) } }))
+    elseif entry.landmarkReturn then
+        LandmarkRoad(entry, add)
     elseif #(entry.stops or {}) == 0 and #(entry.partyJoins or {}) == 0 and #(entry.company or {}) == 0 then
+        if LandmarkRoad(entry, add) then return end
         local road = entry.longestRoad and entry.longestRoad.seg
         local zone = RoadZone(road)
         local name = zone and Text.MapName(zone)
@@ -288,6 +318,9 @@ Text.RegisterLines("travel", { at = 80, lines = Lines, activityOpening = Activit
     end
     local rec = e.travels and e.travels[1]
     if not rec then return RecordedRoadReading(e, journey, add) end
+    if e.landmarkReturn and not e.travelPriority and (rec == e.landmarkRoad or rec == e.landmarkReturn) then
+        return LandmarkRoad(e, add)
+    end
     if rec.custom or rec.inserted or rec.customOf then return end
     local outline, sources = RoadStory(e)
     if not outline then return end

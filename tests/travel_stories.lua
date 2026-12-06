@@ -434,6 +434,39 @@ local deathStory = "travel:" .. loss.diaryRecordID
 plan = text.PlanOuting(withArrival, j, nil, { selected = { passage = deathStory } })
 Eq(plan.episodes[withArrival].id, deathStory, "the earlier story ID still lets a player keep the death in the main story")
 
+Section("a connected return in a known mode only supplies one passage")
+ns.Fire("SD_ROAD_PAUSE", "AFK")
+At(60, 1000, 1000, camp)
+local start = mock.now
+for i = 1, 16 do At(5, 1000 + i * 20, 1000, i < 15 and camp or ford) end
+local outward = Last()
+for _ = 1, 4 do At(5, 1320, 1000, ford) end
+for i = 1, 16 do At(5, 1320 - i * 20, 1000, i < 15 and ford or camp) end
+local home = Last()
+Eq(home.continues, outward.diaryRecordID, "a brief observed stop at the turnaround keeps the two legs connected")
+Eq(home.mode, "foot", "a verified mode stays in the travel evidence")
+local route = ns.JourneyRecap.Gather(j, start, mock.now + 1, {})
+route.kind = "day"
+plan = text.PlanOuting(route, j)
+reading = text.OutingStory(route, mock.now, nil, plan)
+local namedReturn = "I went from Greywind Camp to Stonebrook Ford and back."
+Check(table.concat(reading.lines, " "):find(namedReturn, 1, true), "one named return carries both connected legs")
+Check(not table.concat(reading.details, " "):find(namedReturn, 1, true), "the return is not repeated in Details")
+
+local oldRoute = { segments = {}, travels = {} }
+for i, rec in ipairs({ outward, home }) do
+    local old = {}
+    for key, value in pairs(rec) do old[key] = value end
+    old.landmark, old.continues = nil, nil
+    oldRoute.travels[i] = old
+end
+route = ns.JourneyRecap.Gather(oldRoute, start, mock.now + 1, {})
+route.kind = "day"
+plan = text.PlanOuting(route, oldRoute)
+reading = text.OutingStory(route, mock.now, nil, plan)
+Check(not table.concat(reading.lines, " "):find("and back", 1, true),
+    "legacy endpoints without captured continuity do not claim a return")
+
 Section("a road note snaps to the recorded stretch")
 local from = mock.now + 20
 j.segments[#j.segments + 1] = { kind = "road", from = from, to = from + 120,

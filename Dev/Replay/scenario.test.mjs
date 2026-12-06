@@ -18,9 +18,63 @@ const westfall = ["--level", "18", "--zone", "Westfall", "--quest", "12"];
 try {
     run("road-only", "generate", "--level", "1", "--zone", "Dun Morogh", "--activities", "travel",
         "--duration", "13", "--seed", "61001", "--class", "HUNTER");
-    assert.match(read("road-only", "diary.txt"), /I took the road through Dun Morogh\./);
-    assert.doesNotMatch(read("road-only", "details.txt"), /Kharanos|South Gate Outpost/,
-        "a road without retained endpoints cannot name them");
+    assert.match(read("road-only", "diary.txt"), /I went from Kharanos to South Gate Outpost and back\./);
+    assert.equal((read("road-only", "details.txt").match(/South Gate Outpost/g) ?? []).length, 1,
+        "expanded Copy keeps the named return in the account once");
+    const legs = json("road-only", "evidence.json").retained.travels;
+    assert.deepEqual(legs.map(({ origin, arrival }) => [origin.name, arrival.name]),
+        [["Kharanos", "South Gate Outpost"], ["South Gate Outpost", "Kharanos"]]);
+    assert.ok(legs[0].to <= legs[1].from, "the retained legs establish the order");
+
+    run("local-road", "generate", "--level", "17", "--zone", "Westfall", "--activities", "travel", "--seed", "62803");
+    const localLine = "I went from Sentinel Hill to The Jansen Stead";
+    assert.ok(read("local-road", "diary.txt").includes(localLine + " and back."));
+    const localRows = read("local-road", "trace.sdr").trimEnd().split("\n");
+    const awayAt = localRows.findIndex(row => /^E\|\d+\|ZONE_CHANGED\|/.test(row));
+    assert.ok(awayAt > 0);
+    const away = localRows[awayAt - 1].split("|");
+    const awayTime = Number(away[1]);
+    const oneWay = join(root, "one-way.sdr");
+    writeFileSync(oneWay, [...localRows.slice(0, awayAt + 1), `END|${awayTime + 25000}|manual|ok`].join("\n") + "\n");
+    run("one-way", "replay", oneWay);
+    assert.ok(read("one-way", "diary.txt").includes(localLine + "."));
+    assert.doesNotMatch(read("one-way", "details.txt"), /and back/);
+
+    const interrupted = join(root, "interrupted.sdr");
+    const gapStarts = awayTime + 30000;
+    writeFileSync(interrupted, localRows.map(row => {
+        const fields = row.split("|");
+        if (fields[0] === "S" && Number(fields[1]) >= gapStarts && Number(fields[1]) < gapStarts + 20000) {
+            fields[18] = "1"; // AFK during the return leg.
+        }
+        return fields.join("|");
+    }).join("\n") + "\n");
+    run("interrupted", "replay", interrupted);
+    assert.doesNotMatch(read("interrupted", "details.txt"), /and back/);
+    const interruptedLegs = json("interrupted", "evidence.json").retained.travels;
+    assert.ok(interruptedLegs.some(({ origin, arrival }) => origin.name === "Sentinel Hill" && arrival.name === "The Jansen Stead"));
+    assert.ok(interruptedLegs.every(({ continues }) => continues === undefined));
+
+    const stationary = join(root, "stationary.sdr");
+    const home = localRows.find(row => row.startsWith("S|0|")).split("|");
+    writeFileSync(stationary, localRows.map(row => {
+        const fields = row.split("|");
+        if (fields[0] === "S") fields.splice(2, 6, ...home.slice(2, 8));
+        return fields.join("|");
+    }).join("\n") + "\n");
+    run("stationary", "replay", stationary);
+    assert.doesNotMatch(read("stationary", "diary.txt"), /I went from|I took the road/);
+    assert.deepEqual(json("stationary", "evidence.json").retained.travels, []);
+
+    const unnamed = join(root, "unnamed.sdr");
+    writeFileSync(unnamed, readFileSync(oneWay, "utf8").trimEnd().split("\n").map(row => {
+        const fields = row.split("|");
+        if (fields[0] === "S") fields[9] = "~";
+        return fields.join("|");
+    }).join("\n") + "\n");
+    run("unnamed", "replay", unnamed);
+    assert.match(read("unnamed", "diary.txt"), /I took the road through Westfall\./);
+    assert.deepEqual(json("unnamed", "evidence.json").retained.travels, []);
 
     run("road-return", "generate", "--level", "29", "--zone", "Wetlands",
         "--activities", "travel,zone-changes,gathering,crafting,leveling", "--duration", "42", "--seed", "61291");
