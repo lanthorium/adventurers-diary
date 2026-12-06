@@ -140,18 +140,35 @@ Journey.Touch()
 ns.UI.RefreshJourneyPage(false)
 local regional = Studies(third + 25)
 Eq(#regional, 1, "an outing without a landmark drawing gets one contextual study")
-Eq(regional[1].kind, "context", "the archive stamp is geographic context")
+Eq(regional[1].kind, "context", "the archive illustration is geographic context")
 Eq(regional[1].record, coast, "Ratchet is grounded in the saved stop")
 Eq(regional[1].name, "Ratchet", "the exact shared-map destination supplies the title")
-Check(regional[1].texture:find("Stamps\\ratchet.tga", 1, true), "the reader uses the archive's Ratchet stamp")
+local studyRow
+for index, item in ipairs(page.items) do
+    if item.study == regional[1] then
+        page.entries:Reveal(index)
+        studyRow = page.entries:RowOf(index)
+        break
+    end
+end
+Check(studyRow, "the contextual study is visible in the reading list")
+local art, caption = studyRow.studyArt.recorded, studyRow.text.recorded
+local artPoint, captionPoint = art.points[1].args, caption.points[1].args
+Check(artPoint[3] <= captionPoint[1] and artPoint[3] + art.width >= captionPoint[1] + caption.width,
+    "the background spans the location caption")
+Check(artPoint[4] >= captionPoint[2] and artPoint[4] - art.height <= captionPoint[2] - studyRow.text:GetStringHeight(),
+    "the caption fits vertically within the background")
+Check(studyRow.studyArt:IsShown() and art.layer == "BACKGROUND" and caption.layer == "OVERLAY",
+    "the location text is drawn over its illustration")
+Check(regional[1].texture:find("Chapters\\ratchet.tga", 1, true), "the reader uses the archive's panoramic Ratchet illustration")
 
 page.studyArtAvailable[regional[1].texture] = false
 local fallback = Studies(third + 25)
-Eq(#fallback, 1, "an unloaded destination stamp can fall back to another recorded study")
+Eq(#fallback, 1, "an unloaded destination illustration can fall back to another recorded study")
 Eq(fallback[1].record, inland, "the fallback uses the actual later stop")
 Eq(fallback[1].name, "The Barrens", "the regional stamp does not claim another landmark")
 page.studyArtAvailable[fallback[1].texture] = false
-Eq(#Studies(third + 25), 0, "missing stamps leave the normal reading without reserved art")
+Eq(#Studies(third + 25), 0, "missing illustrations leave the normal reading without reserved art")
 
 T.Section("only recorded outdoor evidence within scope supplies a context sketch")
 local endAt = third + 1020
@@ -167,7 +184,7 @@ local context = assert(ns.Illustrations.Context(j, partial, resolve))
 Eq(context.record, road, "the route ending is the source")
 Eq(context.at, endAt, "the place study anchors to the observed endpoint")
 Eq(context.name, "The Barrens", "a road uses the regional title")
-Check(context.texture:find("Stamps\\the-barrens.tga", 1, true), "the zone drawing stays a regional reference")
+Check(context.texture:find("Chapters\\the-barrens.tga", 1, true), "the zone drawing stays a regional reference")
 partial.chapterRanges = { { from = third + 900, to = third + 950 } }
 Eq(ns.Illustrations.Context(j, partial, resolve), nil, "a road outside the visible date ranges stays out of the reading")
 partial.chapterRanges = nil

@@ -854,8 +854,10 @@ end
 -- Ink studies sit in the measure of the reading, with bare paper around
 -- the drawing and its own dated caption below. The map stays on its page.
 local STUDY_ART = { width = STORY_WIDTH, height = STORY_WIDTH / 4, under = 5 }
--- The Date stamp sits beside its caption in the measure of the reading.
-local STUDY_STAMP = { size = 46, gap = 9 }
+-- The Date archive's panorama has a 170 px ink strip on a 512 × 256
+-- texture. Keep its proportions and soften the wash under the caption.
+local STUDY_BACKGROUND = { height = math.floor(STORY_WIDTH * 170 / 512 + 0.5),
+    inset = 12, alpha = 0.56, top = 43 / 256, bottom = 213 / 256 }
 
 local function AvailableStudyArt(page, path)
     if not path then return end
@@ -1325,11 +1327,13 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             local date = ns.UI.Format.DayMonth(context.at, now)
             local caption = Text.Written(context.name) .. "\n" .. Fmt(L["%1$s, %2$s"], L["Place study"], date)
             local font = NoteHand(caption)
-            local captionHeight = Measure(font, caption, STORY_WIDTH - STUDY_STAMP.size - STUDY_STAMP.gap)
+            local pad = STUDY_BACKGROUND.inset
+            local captionHeight = Measure(font, caption, STORY_WIDTH - 2 * pad)
+            local backgroundHeight = math.max(STUDY_BACKGROUND.height, captionHeight + 2 * pad)
             AddPassage({ text = caption, font = font, study = context, studyTexture = context.texture,
                 readKey = "study:" .. context.key, readAt = phase.from, readPassage = phaseRef, readSourceAt = context.at,
-                studyCaptionOffset = math.max(0, (STUDY_STAMP.size - captionHeight) / 2),
-                height = math.max(STUDY_STAMP.size, captionHeight) + ENTRY.storyGap })
+                studyBackgroundHeight = backgroundHeight, studyCaptionOffset = (backgroundHeight - captionHeight) / 2 - pad,
+                height = backgroundHeight + ENTRY.storyGap })
             context = nil
         end
         if day and not placeLinked then
@@ -2728,12 +2732,18 @@ local function UpdateEntryRow(row, item)
             row.studyArt:ClearAllPoints()
             row.studyArt:SetPoint("TOPLEFT", row, "TOPLEFT", ENTRY.indent, -top)
             row.studyArt:SetTexture(item.studyTexture)
-            if item.studyCaptionOffset then
-                row.studyArt:SetSize(STUDY_STAMP.size, STUDY_STAMP.size)
-                inset = inset + STUDY_STAMP.size + STUDY_STAMP.gap
+            if item.studyBackgroundHeight then
+                row.studyArt:SetSize(STORY_WIDTH, item.studyBackgroundHeight)
+                row.studyArt:SetDrawLayer("BACKGROUND")
+                row.studyArt:SetTexCoord(0, 1, STUDY_BACKGROUND.top, STUDY_BACKGROUND.bottom)
+                row.studyArt:SetAlpha(STUDY_BACKGROUND.alpha)
+                pad = STUDY_BACKGROUND.inset
                 top = top + item.studyCaptionOffset
             else
                 row.studyArt:SetSize(STUDY_ART.width, STUDY_ART.height)
+                row.studyArt:SetDrawLayer("ARTWORK")
+                row.studyArt:SetTexCoord(0, 1, 0, 1)
+                row.studyArt:SetAlpha(1)
                 top = top + STUDY_ART.height + STUDY_ART.under
             end
         end

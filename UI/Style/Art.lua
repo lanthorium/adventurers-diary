@@ -162,9 +162,9 @@ function Style.ChapterPlaceArtwork(mapID, place, capital)
 end
 
 function Style.ChapterStudyArtwork(mapID, place)
-    local _, stamp, subject = Style.ChapterPlaceArtwork(mapID, place)
+    local art, _, subject = Style.ChapterPlaceArtwork(mapID, place)
     local name = type(subject) == "number" and ns.MapName(subject) or subject
-    if stamp and type(name) == "string" and name ~= "" then return stamp, name end
+    if art and type(name) == "string" and name ~= "" then return art, name end
 end
 
 --------------------------------------------------------------------------
