@@ -132,6 +132,7 @@ C_QuestLog.IsQuestFlaggedCompleted = function() return false end
 _G.LOOT_ITEM_SELF = "You receive loot: %s."
 _G.IsFishingLoot = function() return true end
 mock.mapID, mock.zone, mock.subZone = 1434, "Stranglethorn Vale", "The Wild Shore"
+mock.mapNames[1434] = mock.zone
 mock.now = calendarBase + 60
 ns._test.JourneyTick()
 
@@ -162,6 +163,17 @@ local function ResultCount()
     return count
 end
 
+local function Heading(at)
+    ns.UI.ShowJournal(nil, "journey")
+    Check(Diary.OpenOutingAt(at), "open the observed outing")
+    local title
+    for _, row in ipairs(ns.UI.JourneyPage().items) do
+        if row.readKey == "chapter-heading" then title = row.text; break end
+    end
+    ns.UI.CloseJournal()
+    return title
+end
+
 local function Review(label, at)
     if not os.getenv("AD_FISHING_READINGS") then return end
     print(label .. "\n" .. Copy(at) .. "\n\n" .. Copy(at, true))
@@ -181,6 +193,7 @@ Fish(19807, "Speckled Tastyfish", true)
 copied = Copy(firstCatch)
 _, mentions = copied:gsub("I fished in the Stranglethorn Fishing Extravaganza", "")
 Eq(mentions, 1, "native catches without an addon callback write one participation passage")
+Eq(Heading(firstCatch), "Stranglethorn Fishing Extravaganza", "the confirmed catch opens a named chapter")
 Check(not Contains(copied, "without a winning place"), "an ongoing tournament has no loss")
 
 mock.fire("CHAT_MSG_MONSTER_YELL", "We have a winner!", "Riggle Bassbait",
@@ -213,6 +226,7 @@ mock.fire("QUEST_TURNED_IN", angler, 100, 0)
 copied = Copy(winning.t)
 _, mentions = copied:gsub("a winning place", "")
 Eq(mentions, 1, "one personal hand-in yields one winning passage without an NPC dialog")
+Eq(Heading(winning.t), "Stranglethorn Fishing Extravaganza", "a winning hand-in also opens a named chapter")
 Review("EXTRAVAGANZA WIN", winning.t)
 mock.now = calendarBase + 3 * 3600 + 60
 mock.RunTimers()
@@ -268,3 +282,49 @@ _, mentions = copied:gsub("Riggle Bassbait", "")
 Eq(mentions, 1, "the verified quest dialogue and win share one hand-in in expanded Copy")
 Check(Contains(copied, "a winning place") and not Contains(copied, "without a winning place"),
     "the corrected reading includes only the winning outcome")
+
+T.Section("the optional fishing journal can recover a dated tournament catch along the recorded route")
+calendarBase = calendarBase + 7 * T.DAY
+mock.now = calendarBase + 5400
+local journey = Journey.Mine()
+local route = journey.segments
+route[#route + 1] = { kind = "stop", from = calendarBase + 30, to = calendarBase + 300, seconds = 270,
+    mapID = 1434, subZone = "The Wild Shore", levelFrom = 25, levelTo = 25, x = .3, y = .4 }
+local archivedAt = calendarBase + 120
+ns.Sittings.Note(journey, calendarBase + 30)
+ns.Sittings.Note(journey, calendarBase + 299)
+Journey.Touch()
+Diary.BookText.Settle(mock.now)
+local covered
+for key in pairs(ns.PublishedBook.Editions(ns.ownGUID)) do
+    for _, part in ipairs(ns.PublishedBook.Get(ns.ownGUID, key).parts) do
+        if part.from <= archivedAt and part.to > archivedAt then covered = true end
+    end
+end
+Check(covered, "the catch time already belongs to a settled diary passage")
+local journal = { [19807] = { c = 1, firstCatch = { at = archivedAt, map = 1434 } } }
+_G.TheFishingLog = { On = function() end, cdb = { profile = { journal = journal } } }
+mock.fire("ADDON_LOADED", "TheFishingLog")
+mock.fire("PLAYER_ENTERING_WORLD")
+Eq(Heading(archivedAt), "Stranglethorn Fishing Extravaganza", "a retained personal catch recovers the chapter")
+Check(Contains(Copy(archivedAt), "I fished in the Stranglethorn Fishing Extravaganza"),
+    "the recovered chapter reads even when an older edition covers that time")
+copied = Copy(archivedAt, true)
+_, mentions = copied:gsub("I fished in the Stranglethorn Fishing Extravaganza", "")
+Eq(mentions, 1, "recovery is idempotent and appears once in expanded Copy")
+Check(not Contains(copied, "winning place"), "an archived catch supplies no outcome")
+Review("EXTRAVAGANZA RECOVERED FROM A PERSONAL CATCH", archivedAt)
+
+local observed = Journey.Range(Journey.Mine(), "worldMoments", archivedAt, archivedAt + 1)
+Eq(#observed, 1, "the character keeps a single receipt for the recovered catch")
+ns.Custom.Hide(observed[1])
+mock.fire("PLAYER_ENTERING_WORLD")
+Eq(#Journey.Range(Journey.Mine(), "worldMoments", archivedAt, archivedAt + 1), 1,
+    "a hidden receipt cannot be reimported")
+
+local noRoute = calendarBase + 6000
+mock.now = noRoute + 60
+journal[19803] = { c = 1, firstCatch = { at = noRoute, map = 1434 } }
+mock.fire("PLAYER_ENTERING_WORLD")
+Eq(#Journey.Range(Journey.Mine(), "worldMoments", noRoute, mock.now + 1), 0,
+    "a catch without corroborating place coverage does not create an old diary entry")

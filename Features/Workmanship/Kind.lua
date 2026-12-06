@@ -443,8 +443,9 @@ ns.JourneyRecap.RegisterMoment("workmanship", {
     contextOnly = function(rec) return BandageUse(rec) or (rec.kind == "wornGift" and not rec.recipient) end,
     chapterEvidence = function(rec)
         if rec.kind == "craft" or rec.kind == "enchant" or rec.kind == "fish" then
+            local name = rec.profession or (rec.kind == "fish" and ns.L["Fishing"])
             return { kind = "profession", key = "profession:" .. (rec.profession or rec.kind),
-                id = rec.diaryRecordID or rec.t, name = rec.profession }
+                id = rec.diaryRecordID or rec.t, name = name }
         end
     end,
     moment = function(j, rec, own)

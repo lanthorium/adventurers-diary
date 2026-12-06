@@ -200,6 +200,10 @@ local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
         local period = periods[periodIndex]
         if period and period.first.base.order > base.order then period = nil end
         local starts = { { at = base.from, period = period } }
+        if period and period.first.kind == "world-event" and period.first.base == base and period.first.at > base.from then
+            starts[1].period = nil
+            starts[2] = { at = period.first.at, period = period }
+        end
         while period and periods[periodIndex + 1] and periods[periodIndex + 1].first.base == base do
             local previous = period
             periodIndex = periodIndex + 1
@@ -223,6 +227,9 @@ local function GroupChapters(bases, periods, readRef, allocate, checkpoint)
                 outing = { from = from, to = to, sitting = base.sitting, ref = ref, observed = {},
                     focusZone = period and period.first.zone or outdoor and outdoor.zone,
                     focusName = period and period.first.name,
+                    focusKind = period and period.first.kind,
+                    focusTopic = period and period.first.topic,
+                    focusPlace = period and period.first.place,
                     focusSource = period and period.first.source or outdoor and outdoor.source,
                     chapterArrival = start.arrival, ranges = {} }
                 if period then period.outing = outing end
@@ -370,6 +377,7 @@ function Days.Build(j, ctx, recap)
         end
         if pursuit and pursuit.id and (zone or pursuit.key or pursuit.area or pursuit.arc) then
             pursuit.at, pursuit.zone, pursuit.source, pursuit.base = at, zone, source, outing
+            pursuit.place = subZone
             pursuit.area = pursuit.area or (pursuit.kind == "quest" and zone and ns.MapName(zone))
             pursuit.key = pursuit.key or (pursuit.kind .. ":" .. (zone or pursuit.area or pursuit.arc))
             pursuit.order = pursuit.accepted and 1 or pursuit.progress and 2 or 3
@@ -445,7 +453,7 @@ function Days.Build(j, ctx, recap)
         local source = rec.customOf or rec
         local passage = not context and CardPassage(rec, spec, authored) or nil
         if passage then passage.t = at end
-        local pursuit = not authored and spec and spec.chapterEvidence and spec.chapterEvidence(rec)
+        local pursuit = not authored and spec and spec.chapterEvidence and spec.chapterEvidence(rec, j)
         if not context or (pursuit and rec.mapID) or (spec.readingAnchor and spec.readingAnchor(rec)) then
             Observe(at, rec.mapID, nil, rec.subZone, passage, nil, Ref("card", source.diaryRecordID), nil, pursuit)
         end
@@ -487,7 +495,7 @@ function Days.Build(j, ctx, recap)
             if fact.kind == "quest" then
                 local arc, step = QuestArc(fact.questID)
                 pursuit = { kind = "quest", id = fact.questID, handIn = true, arc = arc, step = step,
-                    area = fact.zone, name = fact.zone, chronicleRef = fact.id }
+                    area = fact.zone, name = fact.zone, topic = fact.title, chronicleRef = fact.id }
             end
             Observe(fact.t, fact.mapID, nil, fact.subZone, nil, nil, nil, fact, pursuit)
         end
@@ -1269,6 +1277,7 @@ function Days.Prepare(index, entry, j, ctx)
             piece.sitting, piece.many = outing.sitting, #index.dates[outing.day].outings > 1
             piece.chapterRanges, piece.multiDate = outing.ranges, outing.multiDate
             piece.focusZone, piece.focusName, piece.focusSource = outing.focusZone, outing.focusName, outing.focusSource
+            piece.focusKind, piece.focusTopic, piece.focusPlace = outing.focusKind, outing.focusTopic, outing.focusPlace
             piece.chapterArrival = outing.chapterArrival
             piece.reunionRecall = ns.DiaryRecall.Reunion(index, outing, ctx)
             local current = index.dates[Days.DateOf(index, ctx.now)]

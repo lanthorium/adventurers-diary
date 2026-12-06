@@ -628,7 +628,12 @@ function Reading.Passage(page, reading, phase, date)
     local story = Text.OutingStory(phase, page.now, page.fights, reading.plan)
     local part = reading.published[phase]
     if part then
-        story = Reading.Project(story, part, phase, reading.plan.options and reading.plan.options[phase])
+        local published = Reading.Project(story, part, phase, reading.plan.options and reading.plan.options[phase])
+        -- New evidence can establish an event chapter inside an older edition.
+        -- If the edition has no text in its opening, the new reading can fill it.
+        if #published.lines > 0 or reading.chapter.focusKind ~= "world-event" or phase.from ~= reading.chapter.from then
+            story = published
+        end
     elseif not reading.chapter.estimateSlice then
         story = Reading.DraftStory(reading.chapter, story, phase)
     end

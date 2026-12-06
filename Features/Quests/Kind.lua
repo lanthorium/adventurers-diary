@@ -650,10 +650,11 @@ end
 
 ns.JourneyRecap.RegisterMoment("quest", { order = 51, list = HISTORY, readingOnly = true,
     contextOnly = function(rec) return not rec.title end,
-    chapterEvidence = function(rec)
+    chapterEvidence = function(rec, journey)
         local state = rec.state
         if state ~= "accepted" and state ~= "progress" and state ~= "objectivesMet" and state ~= "turnedIn" then return end
-        return { kind = "quest", id = rec.questID, cycle = rec.cycle, accepted = state == "accepted",
+        local event = ns.WorldMoments.FishingChapter(rec, journey)
+        return event or { kind = "quest", id = rec.questID, cycle = rec.cycle, topic = rec.title, accepted = state == "accepted",
             progress = state == "progress" or state == "objectivesMet", handIn = state == "turnedIn" }
     end,
     excerpt = function(rec) if rec.state == "turnedIn" then return "quest", rec.title end end,

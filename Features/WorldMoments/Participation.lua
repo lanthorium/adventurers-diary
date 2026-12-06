@@ -2,8 +2,10 @@
 -- hand-in or a verified tournament catch adds what they did themselves.
 local _, ns = ...
 local Journey, Text, L, Fmt = ns.Journey, ns.UI.JourneyText, ns.L, ns.Fmt
+local WorldMoments = ns.WorldMoments
 local QUESTS = "questEpisodes"
 local MASTER_ANGLER = 8193
+local STRANGLETHORN = 1434
 local TOURNAMENT_FISH = { [19803] = true, [19805] = true, [19806] = true, [19807] = true }
 local START, POOLS_CLOSE, HAND_INS_CLOSE = 14 * 60, 16 * 60, 17 * 60
 local SAME_TOURNAMENT = 4 * 3600
@@ -18,9 +20,53 @@ local function SundayMinute()
 end
 
 local function FishingMoment(journey, at, state)
-    for _, record in ipairs(ns.WorldMoments.Recent(journey, at - SAME_TOURNAMENT, at + 1)) do
+    for _, record in ipairs(WorldMoments.Recent(journey, at - SAME_TOURNAMENT, at + 1)) do
         if record.kind == "fishingExtravaganza" and record.state == state
             and not (record.custom or record.inserted or record.customOf) then return record end
+    end
+end
+
+function WorldMoments.FishingChapter(record, journey)
+    if record.custom or record.customOf or record.inserted then return end
+    local caught = record.kind == "fishingExtravaganza" and record.state == "fished"
+    local won = record.questID == MASTER_ANGLER and record.state == "turnedIn"
+    if not (caught or won) then return end
+    local first = won and FishingMoment(journey, record.t, "fished") or record
+    local day = ns.DayStart((first or record).t)
+    return { kind = "world-event", key = "fishing-extravaganza:" .. day, id = record.diaryRecordID or record.t,
+        name = L["Stranglethorn Fishing Extravaganza"], decisive = true }
+end
+
+-- The optional fishing journal retains the character's first genuine catch
+-- of a species. The diary's own route has to corroborate its zone and time.
+-- Older records can establish participation without a historical result.
+function WorldMoments.RecoverFishingCatch(journey, journal)
+    local catches = {}
+    for id in pairs(TOURNAMENT_FISH) do
+        local entry = ns.Plain(journal[id])
+        local catch = type(entry) == "table" and ns.Plain(entry.firstCatch)
+        local at = type(catch) == "table" and ns.Plain(catch.at)
+        local map = type(catch) == "table" and ns.Plain(catch.map)
+        if type(at) == "number" and at > 0 and at <= ns.Now() and map == STRANGLETHORN then
+            local seg, routeMap = Journey.At(journey, at)
+            if seg and (seg.kind == "road" or seg.kind == "stop") and at >= seg.from and at <= seg.to
+                and ns.ZoneOf(routeMap) == STRANGLETHORN then
+                catches[#catches + 1] = { t = at, itemID = id }
+            end
+        end
+    end
+    table.sort(catches, function(a, b) return a.t < b.t or (a.t == b.t and a.itemID < b.itemID) end)
+    for _, catch in ipairs(catches) do
+        local known
+        for _, record in ipairs(WorldMoments.Recent(journey, catch.t - SAME_TOURNAMENT, catch.t + SAME_TOURNAMENT)) do
+            if record.kind == "fishingExtravaganza" and record.state == "fished"
+                and not (record.customOf or record.inserted) then known = true; break end
+        end
+        if not known then
+            -- The original route already supplies the sitting.
+            catch.kind, catch.state, catch.source = "fishingExtravaganza", "fished", "catchJournal"
+            Journey.Append(journey, "worldMoments", catch, { mapID = STRANGLETHORN })
+        end
     end
 end
 

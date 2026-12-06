@@ -118,7 +118,7 @@ local function Claim(rec, form, words)
     if rec.kind == "announcement" then
         fields = { "kind", "t", "title", "state", "source", "name" }
     elseif rec.kind == "fishingExtravaganza" then
-        fields = { "kind", "state", "t", "itemID", "caughtAt" }
+        fields = { "kind", "state", "t", "itemID", "caughtAt", "source" }
     elseif rec.kind == "rare" or rec.kind == "rareFallen" then
         fields = { "kind", "t", "name", "npcID", "direct", "directAt", "directAtStart", "fallenAt", "fallenDirectAt",
             "mapID", "zone", "subZone" }

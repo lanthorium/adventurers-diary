@@ -414,8 +414,10 @@ ns.JourneyRecap.RegisterMoment("gathering", {
     timeOf = TimeOf,
     order = 72, list = LIST, entry = "gatheringLead", field = "gather", rank = 5, light = true, outingActivity = true,
     chapterEvidence = function(rec)
+        local name = rec.skill == "herbalism" and ns.L["Herbalism"] or rec.skill == "mining" and ns.L["Mining"]
+            or rec.skill == "skinning" and ns.L["Skinning"]
         if rec.outcome == "gathered" and rec.skill and rec.skill ~= "loot" then
-            return { kind = "profession", key = "profession:" .. rec.skill, id = rec.diaryRecordID or rec.t }
+            return { kind = "profession", key = "profession:" .. rec.skill, id = rec.diaryRecordID or rec.t, name = name }
         end
     end,
     gather = function(j, a, b, e, ctx)

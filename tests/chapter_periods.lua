@@ -181,6 +181,14 @@ Eq(errands.ref, returned.ref, "two simultaneous hand-ins stay with the existing 
 local tailoring = At(index, work)
 Eq(tailoring.focusName, "Tailoring", "sustained crafting establishes a different pursuit in the same zone")
 Eq(tailoring.from, work, "the new activity opens at its first recorded work")
+Days.Prepare(index, index.dates[returned.day], j, select(2, ns.JourneyRecap.For(me)))
+local _, _, questChapter = At(index, fourth + 500)
+local _, _, craftChapter = At(index, work)
+local chapters = index.dates[returned.day].pieces
+Check(Diary.ChapterLabel(chapters[questChapter]):find("Field notes 204", 1, true),
+    "a quest chapter names the recorded work that opened it")
+Check(Diary.ChapterLabel(chapters[craftChapter]):find("Tailoring in Duskwood", 1, true),
+    "the adjacent profession chapter identifies the change of activity and its place")
 
 T.Section("an exact quest hand-in elsewhere can close the original pursuit on a later date")
 j = { segments = {}, marks = {}, test = true }

@@ -35,6 +35,7 @@ function WorldMoments.Recent(j, from, to)
 end
 
 ns.JourneyRecap.RegisterMoment("worldMoment", { order = 79, list = LIST, field = "worldMoment", rank = 5.5, light = true,
+    chapterEvidence = function(record, journey) return WorldMoments.FishingChapter(record, journey) end,
     moment = function(_, record)
         if record.kind == "announcement" and record.source ~= "nearby" then return end
         if record.kind == "fishingExtravaganza" and record.state ~= "fished" then return end

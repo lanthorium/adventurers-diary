@@ -308,8 +308,34 @@ local function ChapterTitle(piece, includeTime)
     return name, source, fallback
 end
 
-local function ChapterLabel(piece)
-    return (not piece.estimateSlice and YourDiary.BookText.Title(piece, piece.me or ns.ownGUID)) or ChapterTitle(piece, true)
+local function ChapterFocusTitle(piece)
+    if piece.focusKind == "world-event" then return piece.focusName end
+    local zone = piece.focusZone and ns.MapName(piece.focusZone)
+    local place = Text.Written(zone or piece.focusName)
+    if piece.focusKind == "quest" and place ~= "" then
+        local quest = Text.Written(piece.focusTopic)
+        if quest ~= "" then return Fmt(L["%1$s, “%2$s”##chapter quest"], place, quest) end
+        local words = L["Questing %s##zone"]
+        return Fmt(words, ns.ZoneIn(piece.focusZone, place, nil, words == "Questing %s"))
+    end
+    if piece.focusKind == "profession" and piece.focusName then
+        local subZone = Text.Written(piece.focusPlace)
+        place = subZone ~= "" and subZone or Text.Written(zone)
+        local activity = Text.Written(piece.focusName)
+        if place == "" then return activity end
+        local words = L["%1$s %2$s##zone, chapter profession"]
+        local mapID = subZone == "" and piece.focusZone or nil
+        return Fmt(words, activity, ns.ZoneIn(mapID, place, nil, words == "%1$s %2$s"))
+    end
+end
+
+local function ChapterLabel(piece, withoutTime)
+    local focus = not piece.estimateSlice and ChapterFocusTitle(piece)
+    if focus then
+        return (withoutTime or piece.multiDate) and focus or Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(piece.from), focus)
+    end
+    return (not piece.estimateSlice and YourDiary.BookText.Title(piece, piece.me or ns.ownGUID, withoutTime))
+        or ChapterTitle(piece, not withoutTime)
 end
 
 function YourDiary.RevealPassageAt(entry, chapterIndex, at, atTop)
@@ -1804,9 +1830,11 @@ local function EntryItems(recap, now, fights, copyDate, trace)
                 end
                 local place, _, named = ChapterTitle(chapter, false)
 
-                local title = publishedTitle or (named and place) or Text.Day(e.day, now)
+                local focus = not chapter.estimateSlice and (#pieces > 1 or chapter.focusKind == "world-event")
+                    and ChapterFocusTitle(chapter)
+                local title = focus or publishedTitle or (named and place) or Text.Day(e.day, now)
                 Add({ text = title, font = CHRONICLE_TITLE, readKey = "chapter-heading",
-                    publishedHeading = publishedTitle ~= nil, titleSupport = titleSupport,
+                    publishedHeading = not focus and publishedTitle ~= nil, titleSupport = not focus and titleSupport or nil,
                     dateAnchor = chapter.from,
                     height = Measure(CHRONICLE_TITLE, title) + (#pieces > 1 and 5 or ENTRY.storyGap) })
                 if #pieces > 1 then

@@ -160,15 +160,29 @@ local function Connect()
     api:On("TFL_MATCH_FINISHED", Finished)
 end
 
+local function RecoverContestCatch()
+    local j = Journey()
+    local character = source and Table(source.cdb)
+    local profile = character and Table(character.profile)
+    local journal = profile and Table(profile.journal)
+    if j and journal then ns.WorldMoments.RecoverFishingCatch(j, journal) end
+end
+
 ns.On("ADDON_LOADED", function(_, name)
-    if name == addonName or name == ADDON then Connect() end
+    if name == addonName or name == ADDON then
+        Connect()
+        if name == ADDON then RecoverContestCatch() end
+    end
 end)
 
 local function Reset()
     cast, contest = nil, nil
 end
 ns.On("PLAYER_LEAVING_WORLD", Reset)
-ns.On("PLAYER_ENTERING_WORLD", Reset)
+ns.On("PLAYER_ENTERING_WORLD", function()
+    Reset()
+    RecoverContestCatch()
+end)
 ns.On("PLAYER_LOGOUT", Reset)
 ns.On("SD_SETTING_CHANGED", function(_, key)
     if key == "keepRoute" then Reset() end

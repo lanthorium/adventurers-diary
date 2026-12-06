@@ -227,7 +227,7 @@ function ArchiveData.Details(page, catalog, row, preferredChapter)
     local journey = ns.Journey.For(catalog.owner)
     local details = { place = row.place, chapters = {}, preferred = preferred, revision = revision }
     local function Title(piece)
-        return Diary.BookText.Title(piece, catalog.owner) or Diary.ChapterTitle(piece, false)
+        return Diary.ChapterLabel(piece, true)
     end
     if #entry.outings > 0 then
         local pieces = Days.Prepare(catalog.index, entry, journey, page.ctx).pieces
