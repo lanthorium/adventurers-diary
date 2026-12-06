@@ -357,8 +357,8 @@ for _, variant in ipairs({ "solo", "guest", "open", "note", "quiet", "quietCompa
         Check(Contains(result.main, camp), "quiet and annotated campsite moments remain visible")
     end
     if variant == "quietCompany" then
-        Check(Contains(result.main, "I spent almost the whole outing with Mira Reed."),
-            "the companion introduces the quiet outing without replacing its one activity")
+        Check(not Contains(result.main, "Mira Reed") and Contains(result.expanded, "Mira Reed"),
+            "the one activity leads while observed company remains available in expanded Copy: " .. result.main)
     end
     if variant == "road" then
         Check(Contains(result.main, "I reached Mulgore. " .. wolf),

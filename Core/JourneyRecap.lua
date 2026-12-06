@@ -360,7 +360,7 @@ local function NearbyTime(spans)
         seconds = seconds + math.max(0, span[2] - math.max(last, span[1]))
         last = math.max(last, span[2])
     end
-    return seconds, last
+    return seconds
 end
 
 local function People(e, ctx, includeEnd)
@@ -419,10 +419,10 @@ local function People(e, ctx, includeEnd)
             e.partyCompany[#e.partyCompany + 1] = person
         end
         if person.partySpans then
-            local seconds, through = NearbyTime(person.partySpans)
+            local seconds = NearbyTime(person.partySpans)
             if seconds >= 5 * 60 and seconds > (e.to - e.from) / 2 and ns.Characters.FullName(person.guid) then
                 e.partyCompanions = e.partyCompanions or {}
-                e.partyCompanions[person.guid] = { seconds = seconds, through = through, sources = person.partySources }
+                e.partyCompanions[person.guid] = { sources = person.partySources }
             end
             person.partySpans, person.partySources = nil, nil
         end

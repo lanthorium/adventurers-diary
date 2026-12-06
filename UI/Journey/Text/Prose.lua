@@ -1394,9 +1394,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
 
     local companyScope = {
         approach = scope.partyApproach, exit = scope.partyExit, hidden = hidden,
-        companions = scope.partyCompanions, from = scope.from, to = scope.to,
-        partial = (scope.outingFrom and scope.outingFrom ~= scope.from)
-            or (scope.outingTo and scope.outingTo ~= scope.to),
+        companions = scope.partyCompanions,
     }
     local plan = { episodes = {}, stories = {}, claimed = {}, options = {}, hidden = {},
         phaseKeys = {}, priorArrivals = {}, priorPlaces = {}, companyIntroduced = {}, companyScope = companyScope, journey = journey,
@@ -1603,6 +1601,18 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
                 if rest.chosen then break end
             end
         end
+        -- Company without a deed of its own can carry a quiet outing.
+        -- Across a busier outing it belongs in Details, including when its
+        -- first recorded presence was in an earlier, quieter passage.
+        for _, stories in pairs(plan.stories) do
+            for _, story in ipairs(stories) do
+                if not (story.fallback or plan.background and plan.background.skip[story]) then
+                    companyScope.hasStory = true
+                    break
+                end
+            end
+            if companyScope.hasStory then break end
+        end
     end
     local arrival, placeShown
     for _, phase in ipairs(phases) do
@@ -1727,39 +1737,19 @@ local function ObservedJoin(row)
     return row and row.context and row.context.observed == true
 end
 
-local function CompanyForm(scope, evidence)
-    if scope.partial then return L["I was with %s."] end
-    local duration = scope.to - scope.from
-    -- Dated outings end one second past their last recorded observation.
-    -- The final tick may close a continuous span, but never fills a gap inside it.
-    if evidence.seconds == duration or (evidence.through == scope.to - 1 and evidence.seconds == duration - 1) then
-        return L["I spent the whole outing with %s."]
-    end
-    if evidence.seconds >= duration * 0.95 then return L["I spent almost the whole outing with %s."] end
-    return L["I spent most of the outing with %s."]
-end
-
 local function RegularCompany(e, scope, earlier, inScene, add)
-    local groups, byForm, people = {}, {}, nil
+    local names, people, sources, at = {}, {}, {}, nil
     for _, person in ipairs(e.partyCompany or {}) do
         local evidence = scope.companions[person.guid]
         local name = evidence and not (inScene[person.guid] or EarlierCompany(earlier, person.guid, e)) and Who(person.guid)
         if name then
-            local form = CompanyForm(scope, evidence)
-            local group = byForm[form]
-            if not group then
-                group = { form = form, names = {}, people = {}, sources = {}, at = person.partyNearAt }
-                byForm[form], groups[#groups + 1] = group, group
-            end
-            group.names[#group.names + 1], group.people[#group.people + 1] = Text.Written(name), person.guid
-            for _, source in ipairs(evidence.sources) do group.sources[#group.sources + 1] = source end
-            group.at = math.min(group.at, person.partyNearAt)
-            people = people or {}
-            people[#people + 1] = person.guid
+            names[#names + 1], people[#people + 1] = Text.Written(name), person.guid
+            for _, source in ipairs(evidence.sources) do sources[#sources + 1] = source end
+            at = math.min(at or person.partyNearAt, person.partyNearAt)
         end
     end
-    for _, group in ipairs(groups) do
-        local context = add(Fmt(group.form, List(group.names)), "company", group.at, nil, group.sources, group.people)
+    if #people > 0 then
+        local context = add(Fmt(L["I was with %s."], List(names)), "company", at, nil, sources, people)
         context.regularCompany = true
     end
     return people
@@ -2114,7 +2104,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
         local company, sources, people
         if e.kind == "day" then
             BoundaryCompany(e, companyScope, stories, named, companyInScene, Context)
-            if companions then
+            if companions and not (companyScope.hasStory or lead or fallback) then
                 for _, guid in ipairs(RegularCompany(e, companyScope, earlierCompany, companyInScene, Context) or {}) do
                     companyPeople[#companyPeople + 1] = guid
                 end

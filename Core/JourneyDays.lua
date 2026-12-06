@@ -1068,6 +1068,7 @@ function Days.Passages(piece, j, ctx, preview)
     end
     local passages, seen, namedCompany = {}, {}, {}
     local ranges, ri = piece.chapterRanges or {}, 1
+    local detailDate
     for i, start in ipairs(starts) do
         local from = start.at
         local to = starts[i + 1] and starts[i + 1].at or piece.to
@@ -1087,6 +1088,10 @@ function Days.Passages(piece, j, ctx, preview)
             if InOuting(phase, visit.startedAt) then phase.attempts[#phase.attempts + 1] = visit end
         end
         People(phase, ctx)
+        -- Copy filters Details by date. A companion already mentioned on
+        -- an earlier date still belongs to the evidence on this date.
+        local day = ns.DayStart(from)
+        if day ~= detailDate then seen, detailDate = {}, day end
         FirstMention(phase.people, seen)
         FirstMention(phase.company, namedCompany)
         phase.runs = {}

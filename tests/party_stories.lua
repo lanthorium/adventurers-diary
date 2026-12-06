@@ -234,9 +234,10 @@ regular.participants[alder].near = { { e + 180, e + 300 } }
 Journey.Touch()
 ns.UI.RefreshJourneyPage(false)
 prose = ReadParty()
-Check(not prose:find("most of the outing", 1, true), "a short spell nearby cannot frame the whole outing")
+Check(not prose:find(regularLine, 1, true) and not prose:find("I was with Alder.", 1, true),
+    "a short spell nearby cannot frame the whole outing")
 
-Section("companion wording follows coverage across the outing")
+Section("the recorded crossing carries company without a duration report")
 -- This case exercises the company summary independently of the quest scene.
 for i, step in ipairs(j.questEpisodes) do
     if step.questID == errand.questID then table.remove(j.questEpisodes, i); break end
@@ -252,17 +253,16 @@ regular.participants[ilya] = {
 Journey.Touch()
 ns.UI.RefreshJourneyPage(false)
 prose = ReadParty()
-local almost = "I spent almost the whole outing with Alder."
-local most = "I spent most of the outing with Ilya."
-Check(prose:find(almost, 1, true) and prose:find(most, 1, true),
-    "near-total and majority company get their own wording, without counting overlapping observations twice: " .. prose)
+local crossing = "I was with Alder in Mulgore and later in The Barrens."
+Check(prose:find(crossing, 1, true) and not prose:find("of the outing with", 1, true),
+    "the recorded crossing names the companion without a duration estimate: " .. prose)
 
 regular.participants[alder].near = { { e - 50, e + 100 }, { e + 600, e + 1200 } }
 Journey.Touch()
 ns.UI.RefreshJourneyPage(false)
 prose = ReadParty()
-Check(prose:find("I spent the whole outing with Alder.", 1, true) and not prose:find(almost, 1, true),
-    "touching observations cover the entire outing, including its final recorded second: " .. prose)
+Check(prose:find(crossing, 1, true) and not prose:find("of the outing with", 1, true),
+    "closing a sampling gap leaves the recorded crossing as the account of company: " .. prose)
 
 local latestRecap, latestCtx = ns.JourneyRecap.For(ns.ownGUID)
 local latestDays = Days.Build(j, latestCtx, latestRecap)
@@ -301,3 +301,43 @@ local objectivesAt = prose:find(completed, 1, true)
 local handInAt = prose:find("I turned in “Tools for the Mill” at Bloodhoof Village.", 1, true)
 Check(objectivesAt and handInAt and objectivesAt < handInAt,
     "a later hand-in in the same cycle keeps the named company at the completion: " .. prose)
+
+Section("recorded errands lead on consecutive dates with the same companion")
+local firstErrand = e + T.DAY
+local activeSittings = ns.Sittings.List(j)
+for i, title in ipairs({ "A Letter for the Watch", "A Parcel for the Mill" }) do
+    local from = firstErrand + (i - 1) * T.DAY
+    activeSittings[#activeSittings + 1] = { from = from, to = from + 600 }
+    j.segments[#j.segments + 1] = { kind = "stop", from = from, to = from + 600, mapID = spot.mapID,
+        subZone = "Red Rocks", levelFrom = 12, levelTo = 12 }
+    local close = i == 1 and from + 580 or from + 600
+    ns.Sessions.New({ source = "group", startedAt = from, endedAt = from + 600, participants = {
+        [alder] = { since = from, last = from + 600, seconds = 600, near = { { from, close } } },
+    } })
+    Journey.Append(j, "questEpisodes", { questID = 94040 + i, cycle = i, title = title, t = from + 200,
+        state = "turnedIn", subZone = "Red Rocks", handInNpcID = 94050, handInNpcName = "Renn Reed" }, spot)
+end
+local quietCompany = firstErrand + 2 * T.DAY
+activeSittings[#activeSittings + 1] = { from = quietCompany, to = quietCompany + 600 }
+j.segments[#j.segments + 1] = { kind = "stop", from = quietCompany, to = quietCompany + 600, mapID = spot.mapID,
+    subZone = "Red Rocks", levelFrom = 12, levelTo = 12 }
+ns.Sessions.New({ source = "group", startedAt = quietCompany, endedAt = quietCompany + 600, participants = {
+    [alder] = { since = quietCompany, last = quietCompany + 600, seconds = 600,
+        near = { { quietCompany, quietCompany + 580 } } },
+} })
+j.sittings = ns.Sittings.Lines(activeSittings)
+mock.now = quietCompany + 650
+Journey.Touch()
+ns.UI.RefreshJourneyPage(false)
+local CopyOuting = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+for i, title in ipairs({ "A Letter for the Watch", "A Parcel for the Mill" }) do
+    local at = firstErrand + (i - 1) * T.DAY + 200
+    prose = CopyOuting(ns, at, false)
+    Check(prose:find("I handed in “" .. title .. "”", 1, true) and not prose:find("Alder", 1, true),
+        "an individual errand leads even when the companion was nearby throughout or nearly throughout: " .. prose)
+    local expanded = CopyOuting(ns, at, true)
+    Check(expanded:find("Alder", 1, true), "dated Details retain the observed company: " .. expanded)
+end
+prose = CopyOuting(ns, quietCompany + 100, false)
+Check(prose:find("I was with Alder.", 1, true) and not prose:find("of the outing with", 1, true),
+    "a quiet outing can still tell who was there without inferring any separation: " .. prose)
