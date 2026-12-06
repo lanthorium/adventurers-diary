@@ -476,7 +476,7 @@ function Fixtures.QuestAttempt(root, mock, variant, addonRoot)
     return result
 end
 
-function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
+function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot, correction, draft)
     local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
     local F = dofile(root .. "/tests/fixtures.lua")
     local result, readings = Capture(mock, function()
@@ -508,7 +508,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         local unnamed = variant == "unnamed" or variant == "unknownPlace" or variant == "intervening"
             or locatedMilestone or companionLoot or roadBetween or flightApproach or lore
         local correctedRecipient = variant == "manuscript" or variant == "missingRecipient"
-        local manuscript = correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or object or variant == "openManuscript"
+        local manuscript = correction == "landmark" or correctedRecipient or variant == "manuscriptNote" or variant == "differentRecipient" or object or variant == "openManuscript"
         if manuscript or recap then
             ns.QuestPassageData = {
                 quests = { [quest] = { build = 69893, title = title } },
@@ -672,7 +672,7 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
         end
         mock.now = start + 500
         local contribution = ns.Campfire.RecordSiteMoment(j, "contributed", 1307229, "Camp Chair", last)
-        if variant == "campNote" then
+        if variant == "campNote" or correction then
             ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "campsite:" .. contribution.diaryRecordID,
                 at = mock.now, mapID = map }, "I mended a strap here.")
         end
@@ -728,7 +728,43 @@ function Fixtures.QuestWithAnEnding(root, mock, variant, addonRoot)
                 corrected = Copy(ns, start, false)
             end
         end
+        local correctedDetails, reopened, reopenedDetails, settledDetails, settledBlocks, repairedBlocks
+        if correction then
+            local function SavedBlocks()
+                local parts = {}
+                for _, edition in pairs(ns.PublishedBook.Editions(ns.ownGUID) or {}) do
+                    for _, part in ipairs(edition.parts) do
+                        for _, block in ipairs(part.blocks) do parts[block.text] = block.key .. ":" .. block.at end
+                    end
+                end
+                return parts
+            end
+            if not draft then
+                mock.now = mock.now + ns.Sittings.GAP + 120
+                ns.UI.YourDiary.BookText.Settle(mock.now)
+                settled, settledDetails = Copy(ns, start, false), Copy(ns, start, true)
+                settledBlocks = SavedBlocks()
+                assert(next(settledBlocks), "the outing settled before correction")
+            end
+            local handIn = j.questEpisodes[#j.questEpisodes]
+            if correction == "deleted" then
+                local ref = ns.History.Ref(handIn)
+                table.remove(j.questEpisodes)
+                ns.History.EraseRevision(ns.ownGUID, ref)
+                ns.Journey.Touch()
+            else
+                if correction == "landmark" then handIn.subZone = nil
+                else handIn.handInNpcID, handIn.handInNpcName = nil, nil end
+                ns.Journey.Revise(j, "questEpisodes", handIn)
+            end
+            corrected, correctedDetails = Copy(ns, start, false), Copy(ns, start, true)
+            repairedBlocks = SavedBlocks()
+            ns.UI.JournalFrame():Hide()
+            reopened, reopenedDetails = Copy(ns, start, false), Copy(ns, start, true)
+        end
         return { label = "The watch's supplies (" .. variant .. ")", main = main, expanded = expanded,
+            settledDetails = settledDetails, correctedDetails = correctedDetails, reopened = reopened,
+            reopenedDetails = reopenedDetails, settledBlocks = settledBlocks, repairedBlocks = repairedBlocks,
             settled = settled, blocks = blocks, corrected = corrected, removedLore = removedLore, clearedCopy = clearedCopy }
     end)
     result.readings = readings

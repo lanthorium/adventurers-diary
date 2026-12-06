@@ -557,6 +557,48 @@ local missing = Fixtures.QuestWithAnEnding(root, T.mock, "missingRecipient")
 Check(Contains(missing.settled, passage) and Contains(missing.corrected, pickup .. " Bram Ash was on it too. "
     .. "I turned in the quest at Bloodhoof Village. My reward was Watchkeeper Boots.")
     and not Contains(missing.corrected, ending), "repair keeps an unnamed hand-in and its reward: " .. missing.corrected)
+T.Section("A settled quest repairs the same facts as the draft")
+for _, label in ipairs({ "recipient", "landmark", "deleted" }) do
+    local draft = Fixtures.QuestWithAnEnding(root, T.mock, "campNote", nil, label, true)
+    local book = Fixtures.QuestWithAnEnding(root, T.mock, "campNote", nil, label)
+    if label == "recipient" then
+        Check(Contains(book.settled, "Sella Marsh"), "the generic recipient was published")
+    elseif label == "landmark" then
+        Check(Contains(book.settled, ending) and Contains(book.settledDetails, "Bloodhoof Village"),
+            "the manuscript was published and its hand-in has the recorded landmark")
+    end
+    for _, result in ipairs({ draft, book }) do
+        local first = result.settled and 5 or 3
+        CopyMatchesReading(result.corrected, result.readings[first], label .. " corrected Copy follows the reader")
+        CopyMatchesReading(result.correctedDetails, result.readings[first + 1], label .. " expanded Copy follows the reader")
+        Eq(result.reopened, result.corrected, label .. " survives reopening the diary")
+        Eq(result.reopenedDetails, result.correctedDetails, label .. " survives reopening expanded Copy")
+        Check(Contains(result.corrected, "Ridge Bloom") and Contains(result.corrected, "I mended a strap here."),
+            label .. " keeps the pickup and verbatim unrelated note: " .. result.corrected)
+        if label == "deleted" then
+            Check(not Contains(result.correctedDetails, "Watchkeeper Boots") and not Contains(result.correctedDetails, "handed in")
+                and not Contains(result.correctedDetails, "I turned in"),
+                "deletion removes the unsupported outcome and its dependent reward: " .. result.correctedDetails)
+        else
+            Check(Contains(result.corrected, "Watchkeeper Boots"), label .. " keeps the verified reward: " .. result.corrected)
+            if label == "landmark" then
+                Check(Contains(result.corrected, ending)
+                    and not Contains(result.correctedDetails, "to Sella Marsh at Bloodhoof Village."),
+                    "the eligible manuscript survives and the obsolete hand-in landmark disappears from expanded Copy")
+            elseif label == "recipient" then
+                Check(Contains(result.corrected, "I turned in the quest at Bloodhoof Village."),
+                    "the unnamed hand-in still names the supported place")
+                Check(not Contains(result.correctedDetails, "Sella Marsh"), "the correction removes the recipient from expanded Copy")
+            end
+        end
+    end
+    for text, key in pairs(book.settledBlocks) do
+        if not Contains(text, "Supplies for the Watch") and not Contains(text, "Ridge Bloom") then
+            Eq(book.repairedBlocks[text], key, label .. " preserves unrelated sealed wording, key and anchor: " .. text)
+        end
+    end
+end
+
 local noted = Fixtures.QuestWithAnEnding(root, T.mock, "manuscriptNote")
 Check(Contains(noted.main, pickup .. " Bram Ash was on it too.\n\nYour note\nI kept the empty basket.\n\n" .. ending),
     "an attached note keeps the two parts distinct and in order: " .. noted.main)
