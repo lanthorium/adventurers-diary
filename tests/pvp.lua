@@ -565,3 +565,54 @@ for _, version in ipairs(repairedFacts[deathRef].versions) do
 end
 Check(repairedFacts[markRef].redacted, "the historical version of the false fight is also blocked")
 Check(not repairedFacts["r:" .. otherMark].redacted, "the confirmed fight revision was preserved")
+
+Section("an interrupted cast survives as a PvP contact without an invented result")
+do
+    local route = assert(ns.Journey.Kept())
+    mock.now = mock.now + 300
+    mock.fire("PLAYER_REGEN_DISABLED")
+    local seen = ns.WorldPvP.ObserveContact and ns.WorldPvP.ObserveContact(FOE, {
+        action = "interrupt", direction = "incoming", time = ns.Now(), spellID = 8004,
+    })
+    Check(seen, "an attributed hostile action is accepted")
+    mock.now = mock.now + 4
+    mock.fire("PLAYER_REGEN_ENABLED")
+    mock.RunTimers()
+    local contacts = ns.Journey.List(route, "pvpContacts")
+    local contact = contacts[#contacts]
+    Check(contact and contact.guid == FOE and contact.incomingInterrupt and contact.survived,
+        "the attack and the observed survival live on the attacker's contact")
+    Eq(T.Rows(FOE, "pvp_kill"), 0, "surviving does not grant a kill")
+    Eq(T.Rows(FOE, "pvp_death"), 0, "surviving does not grant a death")
+
+    mock.now = mock.now + 30
+    mock.fire("PLAYER_REGEN_DISABLED")
+    Check(ns.WorldPvP.ObserveContact(FOE, { action = "interrupt", direction = "incoming", time = ns.Now() }))
+    ns.ForgetEverywhere(FOE)
+    mock.now = mock.now + 4
+    mock.fire("PLAYER_REGEN_ENABLED")
+    mock.RunTimers()
+    Eq(#ns.Journey.List(route, "pvpContacts"), 0, "a pending contact cannot restore a forgotten player")
+end
+
+Section("native personal kill and death recap can retain the same encounter")
+do
+    mock.now = mock.now + 300
+    mock.inCombat = true
+    mock.SetUnit("target", HOSTILE)
+    mock.fire("PLAYER_REGEN_DISABLED")
+    mock.fire("PARTY_KILL", SELF.guid, FOE)
+    mock.now = mock.now + 1
+    mock.fire("PLAYER_DEAD")
+    recaps.latest = Blow(FOE, "Romulus", mock.now, "Ambush")
+    mock.inCombat = false
+    mock.fire("PLAYER_REGEN_ENABLED")
+    local route = assert(ns.Journey.Kept())
+    local rows = {}
+    for _, mark in ipairs(route.marks) do
+        if mark.encounterID and mark.t >= mock.now - 1 then rows[#rows + 1] = mark end
+    end
+    Eq(#rows, 2, "both confirmed outcomes link to the observed combat window")
+    Check(ns.WorldPvP.MutualOutcome(route, rows[1], rows[2], FOE),
+        "the kill and the fatal recap identify the same opponent and encounter")
+end

@@ -194,10 +194,11 @@ local function SeriousAid(w, entry, j)
     return substantial
 end
 
-local function OutingAidDetails(e)
+local function OutingAidDetails(e, _, _, _, original)
     local lines, seen = {}, {}
     for _, w in ipairs(e.observedAid or {}) do
-        local line = Witnesses.JournalAid(w)
+        local pvp = ns.WorldPvP and ns.WorldPvP.AidContact(original or e, w)
+        local line = not pvp and Witnesses.JournalAid(w)
         if line and not seen[line] then
             seen[line] = true
             lines[#lines + 1] = line

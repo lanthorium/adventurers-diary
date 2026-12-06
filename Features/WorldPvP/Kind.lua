@@ -54,6 +54,30 @@ local WorldPvP = {}
 ns.WorldPvP = WorldPvP
 
 local KILL, DEATH = "pvp_kill", "pvp_death"
+local Journey = ns.Journey
+local CONTACTS = "pvpContacts"
+WorldPvP.contacts = CONTACTS
+
+local function RemoveContacts(journey, remove)
+    local records = Journey.List(journey, CONTACTS)
+    for i = #records, 1, -1 do
+        if remove(records[i]) then table.remove(records, i) end
+    end
+end
+
+WorldPvP.contactHistory = Journey.RegisterList(CONTACTS, {
+    cap = 200,
+    forget = function(journey, guid)
+        RemoveContacts(journey, function(record) return not guid or record.guid == guid end)
+    end,
+    prune = function(journey, now)
+        local cutoff = ns.Cutoff(now)
+        RemoveContacts(journey, function(record)
+            return record.t < cutoff and not ns.Diary.IsDiary(record.guid)
+        end)
+    end,
+})
+ns.JourneyRecap.RegisterMoment("pvp-contact", { order = 24, list = CONTACTS, readingOnly = true })
 
 --------------------------------------------------------------------------
 -- The People rows
@@ -169,20 +193,30 @@ ns.Rows.Register(DEATH, { fight = "death", plate = 1, moment = Always, reason = 
 -- `victim` died to the user, or to group member `by`.
 -- Each fight is also a mark on the user's own route (JRN-10), which keeps
 -- the outcome after a stranger's row has gone.
-function WorldPvP.Kill(victim, by)
+local function ResultMark(outcome, guid, row, where, encounterID)
+    if not row then return end
+    local mark = Journey.Fought(outcome, guid, row, where)
+    if mark and ns.JourneyID(encounterID) then
+        mark.encounterID = encounterID
+        Journey.RecordRevision(Journey.Kept(), mark, "marks")
+    end
+    return mark
+end
+
+function WorldPvP.Kill(victim, by, encounterID)
     local where = ns.Where()
     local row = ns.Interactions.Add(victim, KILL, { hostile = true, where = where, context = { by = ns.SafeGUID(by) } })
-    if row then ns.Journey.Fought("won", victim, row, where) end
+    ResultMark("won", victim, row, where, not by and encounterID or nil)
     return row
 end
 
 -- A confirmed death is a PvP fight only if another player landed the blow.
-function WorldPvP.Died(killer, time, where)
+function WorldPvP.Died(killer, time, where, encounterID)
     local guid = killer and killer.source == "recap" and killer.player and ns.SafeGUID(killer.guid)
     if not guid or guid == ns.ownGUID then return nil end
     ns.Characters.ObserveGUID(guid)
     local row = ns.Interactions.Add(guid, DEATH,
         { hostile = true, time = time, where = where, session = false, context = { spell = killer.spell } })
     if not row then return nil end
-    return { row = row, mark = ns.Journey.Fought("lost", guid, row, where) }
+    return { row = row, mark = ResultMark("lost", guid, row, where, encounterID) }
 end

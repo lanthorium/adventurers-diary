@@ -587,7 +587,13 @@ Features/Duels/Mark.lua
 Features/Duels/Slip.lua
 Features/Duels/Capture.lua
 Features/WorldPvP/Kind.lua
+Features/WorldPvP/Health.lua
+Features/WorldPvP/Meter.lua
 Features/WorldPvP/Capture.lua
+Features/WorldPvP/Actions.lua
+Features/WorldPvP/Aid.lua
+Features/WorldPvP/Continuity.lua
+Features/WorldPvP/Text.lua
 Features/SharedAdventures/Memorable.lua
 Features/SharedAdventures/Stories.lua
 Features/Rares/Kind.lua

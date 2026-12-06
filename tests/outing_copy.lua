@@ -1435,6 +1435,145 @@ do
         "expanded Copy puts the timed outdoor fight before the later stop: " .. copy)
 end
 
+T.Section("world PvP contacts and independent killing blows read in order")
+do
+    ns.WipeData()
+    local function ExpandedCopy()
+        for _ = 1, 2 do
+            for _, item in ipairs(page.items) do
+                if item.chapterKey == "outing-details" and page.outingDetails ~= item.detailScope then
+                    item.action()
+                    break
+                end
+            end
+        end
+        assert(ns.UI.YourDiary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+        return mock.popups[#mock.popups].EditBox.text
+    end
+    local at = ns.DayStart(mock.now) + 2 * T.DAY + 9 * 3600
+    mock.now = at + 601
+    local route = ns.Journey.Begin(ns.ownGUID, at, 20, westfall.mapID)
+    route.sittings = ns.Sittings.Lines({ { from = at, to = at + 600,
+        id = ns.NewJourneyID(), entryID = ns.NewJourneyID() } })
+    route.segments = { Stop(at, 600) }
+    local attacker, opponent = T.F.HOSTILE.guid, T.F.STRANGER.guid
+    ns.Characters.Observe(attacker, { first = "Fenn", surname = "Alder" })
+    ns.Characters.Observe(opponent, { first = "Holt", surname = "Rowan" })
+    local originalContact = ns.Journey.Append(route, "pvpContacts", {
+        t = at + 90, guid = attacker, incomingInterrupt = { at = at + 90, spellID = 8004 },
+        healthAtPct = 22, survived = true, combatStartedAt = at + 75, combatEndedAt = at + 100,
+    }, westfall)
+    local fight = assert(ns.Journey.Fight(route, "won", opponent, at + 200, westfall))
+    local row = assert(ns.Interactions.Add(opponent, "pvp_kill", { hostile = true, time = fight.t }))
+    row.fightMarkID = fight.diaryRecordID
+    ns.Journey.Touch()
+    local main = CopyBody(at)
+    Check(main:find("Fenn Alder interrupted my cast", 1, true), "the interrupted cast can lead the diary: " .. main)
+    local expanded = ExpandedCopy()
+    local first = expanded:find("Fenn Alder interrupted my cast", 1, true)
+    local later = expanded:find("I beat Holt Rowan", 1, true)
+    Check(first and later and first < later, "the attack and the later kill retain their actors and order: " .. expanded)
+    Check(expanded:find("22%", 1, true), "expanded Copy attributes the sampled health to the interruption")
+    Check(expanded:find("I was still alive when combat ended.", 1, true), "expanded Copy retains the observed survival: " .. expanded)
+    if os.getenv("AD_PVP_SAMPLE") then io.write("MAIN COPY\n", main, "\nEXPANDED COPY\n", expanded, "\n") end
+
+    local laterDay = at + T.DAY
+    mock.now = laterDay + 601
+    local laterSittings = ns.Sittings.List(route)
+    laterSittings[#laterSittings + 1] = { from = laterDay, to = laterDay + 600,
+        id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    route.sittings = ns.Sittings.Lines(laterSittings)
+    route.segments[#route.segments + 1] = Stop(laterDay, 600)
+    ns.Journey.Append(route, "pvpContacts", {
+        t = laterDay + 100, guid = attacker, damageTaken = 166, damageDealt = 100, survived = true,
+        combatStartedAt = laterDay + 80, combatEndedAt = laterDay + 100, meterSession = 31,
+    }, westfall)
+    local helper = T.F.FRIEND.guid
+    ns.Characters.Observe(helper, { first = "Mira", surname = "Reed" })
+    ns.Interactions.Add(helper, ns.Witnesses.AID, { where = westfall, time = laterDay + 100,
+        context = { evidence = 1, method = "meter", action = "heal", amount = 80, encounter = 12,
+            started = laterDay + 80, ended = laterDay + 100, meterSession = 31 } })
+
+    local win = assert(ns.Journey.Fight(route, "won", opponent, laterDay + 220, westfall))
+    local loss = assert(ns.Journey.Fight(route, "lost", opponent, laterDay + 221, westfall))
+    win.encounterID, loss.encounterID = 145, 145
+    local killed = assert(ns.Interactions.Add(opponent, "pvp_kill", { hostile = true, time = win.t }))
+    local died = assert(ns.Interactions.Add(opponent, "pvp_death", { hostile = true, time = loss.t }))
+    killed.fightMarkID, died.fightMarkID = win.diaryRecordID, loss.diaryRecordID
+    ns.Journey.RecordRevision(route, win, "marks")
+    ns.Journey.RecordRevision(route, loss, "marks")
+    ns.Journey.Touch()
+    local follow = CopyBody(laterDay)
+    Check(follow:find("I traded blows with Fenn Alder.", 1, true)
+        and follow:find("They’d interrupted one of my casts before.", 1, true),
+        "a later observed exchange adapts to the exact earlier encounter: " .. follow)
+    Check(follow:find("Holt Rowan and I landed killing blows on each other", 1, true)
+        and not follow:find("I beat Holt Rowan", 1, true),
+        "the main account tells both confirmed outcomes in one turn: " .. follow)
+    local full = ExpandedCopy()
+    Check(full:find("I landed the killing blow on Holt Rowan.", 1, true)
+        and full:find("Holt Rowan landed the killing blow on me.", 1, true),
+        "the native expanded Copy retains both receipts: " .. full)
+    local helped = full:find("Mira healed me.", 1, true)
+    local dealt = full:find("I landed the killing blow on Holt Rowan.", 1, true)
+    Check(helped and dealt and helped < dealt and not full:find("saved me", 1, true),
+        "proven aid is credited without assuming rescue: " .. full)
+    if os.getenv("AD_PVP_SAMPLE") then io.write("FOLLOW-UP COPY\n", follow, "\nEXPANDED FOLLOW-UP\n", full, "\n") end
+
+    local third = laterDay + T.DAY
+    mock.now = third + 601
+    local thirdSittings = ns.Sittings.List(route)
+    thirdSittings[#thirdSittings + 1] = { from = third, to = third + 600,
+        id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    route.sittings = ns.Sittings.Lines(thirdSittings)
+    route.segments[#route.segments + 1] = Stop(third, 600)
+    ns.Journey.Append(route, "pvpContacts", {
+        t = third + 90, guid = attacker, incomingInterrupt = { at = third + 90 },
+        outgoingInterrupt = { at = third + 93 }, combatStartedAt = third + 80, combatEndedAt = third + 100,
+    }, westfall)
+    local groupedWin = assert(ns.Journey.Fight(route, "won", opponent, third + 200, westfall))
+    local groupedRow = assert(ns.Interactions.Add(opponent, "pvp_kill", {
+        hostile = true, time = groupedWin.t, context = { by = helper },
+    }))
+    groupedRow.fightMarkID = groupedWin.diaryRecordID
+    ns.Journey.Touch()
+    local groupCopy = CopyBody(third)
+    Check(groupCopy:find("Fenn Alder interrupted my cast. I interrupted theirs later.", 1, true),
+        "timed actions can be told in the observed order: " .. groupCopy)
+    Check(groupCopy:find("Mira Reed landed the killing blow.", 1, true)
+        and not groupCopy:find("I beat Holt Rowan", 1, true),
+        "the group result credits the player who landed the blow: " .. groupCopy)
+    if os.getenv("AD_PVP_SAMPLE") then io.write("GROUP COPY\n", groupCopy, "\n") end
+
+    ns.Diary.Add(attacker)
+    ns.Diary.Add(opponent)
+    mock.now = third + 600 + ns.Sittings.GAP + 120
+    ns.Journey.Touch()
+    ns.UI.YourDiary.BookText.Settle(mock.now)
+    local sealed = CopyBody(at)
+    local key = ns.JourneyDays.OutingRef(page.recap.entries[page.open].outings[page.piece])
+    Check(ns.PublishedBook.Get(ns.ownGUID, key), "the PvP account settles through the normal diary")
+    Check(sealed:find("Fenn Alder interrupted my cast while I was low on health.", 1, true),
+        "the sealed reading retains the attributed observation: " .. sealed)
+    originalContact.healthAtPct = nil
+    ns.Journey.Revise(route, "pvpContacts", originalContact)
+    local repaired = CopyBody(at)
+    Check(repaired:find("Fenn Alder interrupted my cast.", 1, true)
+        and repaired:find("I beat Holt Rowan", 1, true)
+        and not repaired:find("low on health", 1, true),
+        "the normal saved-edition repair removes the corrected health claim and preserves both actors: " .. repaired)
+    if os.getenv("AD_PVP_SAMPLE") then io.write("REPAIRED COPY\n", repaired, "\n") end
+
+    loss.encounterID = nil
+    ns.Journey.RecordRevision(route, loss, "marks")
+    ns.Journey.Touch()
+    local separate = CopyBody(laterDay)
+    Check(separate:find("I landed the killing blow on Holt Rowan.", 1, true)
+        and separate:find("I lost to Holt Rowan.", 1, true)
+        and not separate:find("killing blows on each other", 1, true),
+        "when the common fight link breaks, repair keeps the independent confirmed victory: " .. separate)
+end
+
 T.Section("expanded Copy combines adjacent gathering receipts with their exact amounts")
 do
     ns.WipeData()
