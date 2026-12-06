@@ -1474,7 +1474,24 @@ end
 
 Text.RegisterLines("quest", { at = 51, outing = false, lines = Lines, episodes = Episodes })
 
-local function ObjectiveReading(entry, record)
+local function LaterObjectiveResolution(entry, record)
+    if not ns.JourneyID(record.cycle) then return end
+    local owner = entry.me or ns.ownGUID
+    for _, later in ipairs(entry.questEpisodes or {}) do
+        if (later.state == "objectivesMet" or later.state == "turnedIn") and later.t > record.t
+            and SameAttempt(record, later) and Quests.ObservedQuestStep(owner, later) then
+            return later, "state"
+        end
+    end
+    for _, later in ipairs(entry.questObjectiveObservations or {}) do
+        if later.outcome == "readyAgain" and later.t > record.t and SameAttempt(record, later)
+            and not (later.custom or later.customOf or later.inserted) then
+            return later, "outcome"
+        end
+    end
+end
+
+local function ObjectiveReading(entry, record, passage)
     if record.outcome == "reopened" or record.outcome == "readyAgain" then
         local title = Text.Written(record.title)
         if title == "" then return end
@@ -1498,25 +1515,31 @@ local function ObjectiveReading(entry, record)
     if title == "" or remaining == "" then return end
     local count = record.lastObjectiveCount
     local fields = { "questID", "cycle", "t", "title", "lastObjective" }
+    local resolution, field = LaterObjectiveResolution(passage or entry, record)
     local words
     if type(count) == "number" and count > 0 and count % 1 == 0 then
         local amount = ns.Locale.Is("enUS") and Text.WORDS[count] or tostring(count)
-        words = Fmt(L["I still needed %1$s more for the “%2$s” objective in “%3$s”."], amount, remaining, title)
+        words = Fmt(resolution and L["Earlier, I still needed %1$s more for the “%2$s” objective in “%3$s”."]
+            or L["I still needed %1$s more for the “%2$s” objective in “%3$s”."], amount, remaining, title)
         fields[#fields + 1] = "lastObjectiveCount"
     else
-        words = Fmt(L["I still had to finish the “%2$s” objective for “%1$s”."], title, remaining)
+        words = Fmt(resolution and L["Earlier, I still had to finish the “%2$s” objective for “%1$s”."]
+            or L["I still had to finish the “%2$s” objective for “%1$s”."], title, remaining)
+    end
+    local sources = { { record = record, fields = fields } }
+    if resolution then
+        sources[2] = { record = resolution, fields = { "questID", "cycle", "t", field } }
     end
     local claim = Text.Narrative.Claim("quest.last-objective", "recorded-last-objective", record.t, words,
-        { { record = record, fields = fields } },
-        { quest = record.questID, cycle = record.cycle })
-    return words, claim, title
+        sources, { quest = record.questID, cycle = record.cycle })
+    return words, claim, title, resolution
 end
 
-local function ObjectiveLines(entry)
+local function ObjectiveLines(entry, _, _, _, passage)
     local blocks, includedLast = {}, false
     for _, record in ipairs(entry.questObjectiveObservations or {}) do
         if record.outcome or not includedLast then
-            local words, claim = ObjectiveReading(entry, record)
+            local words, claim = ObjectiveReading(entry, record, passage)
             if words then
                 blocks[#blocks + 1] = { key = tostring(record.diaryRecordID), text = words, claims = { claim } }
                 if record.lastObjective then includedLast = true end
@@ -1536,12 +1559,13 @@ local function LastObjectiveEpisodes(entry, _, add)
         end
     end
     for _, record in ipairs(entry.questObjectiveObservations or {}) do
-        local words, claim, title = ObjectiveReading(entry, record)
+        local words, claim, title, resolution = ObjectiveReading(entry, record)
         if words then
             add(Text.Story({ id = ("quest-last-objective:%s:%s"):format(record.questID, record.diaryRecordID),
                 at = record.t, title = title, text = words, priority = 50,
                 records = { record }, claims = { claim },
-                automatic = record.outcome ~= nil or not completed[record.cycle] or completed[record.cycle] < record.t }))
+                automatic = record.outcome ~= nil or not resolution
+                    and (not completed[record.cycle] or completed[record.cycle] < record.t) }))
         end
     end
 end

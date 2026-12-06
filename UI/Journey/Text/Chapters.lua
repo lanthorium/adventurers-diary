@@ -320,21 +320,31 @@ local function RoutineVictoryAfterRetry(visit, turn, scope, next)
         and following.pull.id ~= turn.pull.id
 end
 
-local function AfterComeback(visit, turn, scope, next)
+local function ContinuingVictory(visit, turn, scope, next)
     if not RoutineVictoryAfterRetry(visit, turn, scope, next) then return end
     local following = next.runTurn.pull
     if following.start < turn.pull.confirmedAt then return end
-    local inside
     for _, span in ipairs(visit.spans or {}) do
         if type(span.from) == "number" and span.from <= turn.pull.start
             and (not span.to or (type(span.to) == "number" and following.confirmedAt <= span.to)) then
-            inside = span
-            break
+            return following, span
         end
     end
-    if not inside then return end
+end
 
+local function AfterComeback(visit, turn, scope, next, inDetails)
+    local following, inside = ContinuingVictory(visit, turn, scope, next)
+    if not following then return end
     local receipt = Text.ComebackReceipt(visit, turn.pull, following)
+    if inDetails then
+        if receipt then
+            local words = Fmt(L["I got %s."], receipt.itemLink)
+            local proof = receipt.claims[1]
+            return words, { Text.Narrative.Claim(proof.predicate, proof.form, proof.at, words,
+                proof.sources, proof.arguments) }, true
+        end
+        return
+    end
     local words = receipt and Fmt(L["I got %1$s before going on to face %2$s, who fell too."], receipt.itemLink, next.title)
         or Fmt(L["I went on to face %s, who fell too."], next.title)
     local form, unit = "recorded-victory-after-retry", {}
@@ -354,7 +364,28 @@ local function AfterComeback(visit, turn, scope, next)
     return words, claims
 end
 
-local function RetryContinuation(visit, turn, scope, journey, episode, first, full)
+local function RecoveryParty(visit, pull, recovery)
+    local count = recovery.memberCount
+    if type(count) ~= "number" or count < 1 or count > 4 or type(recovery.members) ~= "table" then return end
+    local names, seen = {}, {}
+    local sources = { { record = visit, collection = "pulls", match = { id = pull.id, start = pull.start },
+        fields = { "groupRecovery.members", "groupRecovery.memberCount" } } }
+    for _, member in ipairs(visit.members or {}) do
+        if recovery.members[member.guid] == true and member.guid ~= visit.me and not seen[member.guid]
+            and type(member.first) == "string" and member.first ~= "" then
+            seen[member.guid] = true
+            names[#names + 1] = Text.Written(ns.JoinName(member.first, member.surname))
+            sources[#sources + 1] = { record = visit, collection = "members",
+                match = { guid = member.guid, joined = member.joined }, fields = { "first", "surname" } }
+        end
+    end
+    if #names ~= count then return end
+    table.sort(names)
+    return ns.Plural(count, L["By the end, %s was down too.|By the end, %s were down too.##plural"],
+        ns.UI.Format.List(names)), sources
+end
+
+local function RetryContinuation(visit, turn, scope, journey, episode, first, full, closing)
     local death = RetryDeath(visit, turn, scope)
     if not death or death.name or death.killerGUID or death.environment then return end
     local routeDeath
@@ -367,13 +398,24 @@ local function RetryContinuation(visit, turn, scope, journey, episode, first, fu
     end
     local owner = scope.me or ns.ownGUID
     local notes = ns.JournalMemories.GetEncounterNote
+    local failed, recovery = turn.failures[1], turn.pull.groupRecovery
+    local sameGroupRecovered = turn.wipe and type(recovery) == "table"
+        and visit.pulls[recovery.wipeIndex] == failed
+        and recovery.wipeStart == failed.start and recovery.wipeEnd == failed.stop and failed.stop < turn.pull.start
     if routeDeath then episode.evidence[#episode.evidence + 1] = routeDeath end
-    if turn.wipe and (first or not full) then
+    local condense = closing and turn.at < closing.at
+    if turn.wipe and (first or not full or condense) then
         episode.sceneEnding = function(next)
-            if not next.dungeonFinale then return AfterComeback(visit, turn, scope, next) end
+            if not next.dungeonFinale then
+                return AfterComeback(visit, turn, scope, next, condense and next.runTurn ~= closing)
+            end
         end
     end
-    if turn.wipe and not (first or full) then
+    if turn.wipe and condense then
+        episode.backgroundAfter = function(next)
+            return next.runTurn ~= closing and ContinuingVictory(visit, turn, scope, next)
+        end
+    elseif turn.wipe and not (first or full) then
         episode.backgroundAfter = function(next) return RoutineVictoryAfterRetry(visit, turn, scope, next) end
     end
     return function(previous)
@@ -385,21 +427,26 @@ local function RetryContinuation(visit, turn, scope, journey, episode, first, fu
             and not (previous.manuallyChosen or previous.authored or notes(owner, previous.id)
                 or episode.manuallyChosen or episode.authored or notes(owner, episode.id)
                 or notes(owner, "death:" .. death.id)) then
-            local failed, unit = turn.failures[1], {}
+            local unit = {}
             local before, after = RetryReturn(visit, death, failed, turn.pull)
-            local recovery = turn.pull.groupRecovery
-            local sameGroupRecovered = turn.wipe and type(recovery) == "table"
-                and visit.pulls[recovery.wipeIndex] == failed
-                and recovery.wipeStart == failed.start and recovery.wipeEnd == failed.stop and failed.stop < turn.pull.start
             local alive = turn.wipe and type(death.aliveAt) == "number" and death.aliveAt > death.t
                 and death.aliveAt >= failed.stop and death.aliveAt < turn.pull.start and death.aliveAt or nil
-            local words, place
+            local words, place, partySources
             if turn.wipe then
                 place = type(visit.name) == "string" and visit.name ~= ""
                     and ns.DungeonIn(visit.instanceID, Text.Written(visit.name), "in")
-                local opening = place
-                    and Fmt(L["I died %1$s during the fight with %2$s. None of us was left standing.##dungeon"], place, turn.title)
-                    or Fmt(L["I died in the fight with %s. None of us was left standing."], turn.title)
+                local party
+                if sameGroupRecovered then party, partySources = RecoveryParty(visit, turn.pull, recovery) end
+                local opening
+                if party then
+                    opening = place and Fmt(L["I died %1$s during the fight with %2$s.##dungeon"], place, turn.title)
+                        or Fmt(L["I died in the fight with %s."], turn.title)
+                    opening = opening .. " " .. party
+                else
+                    opening = place
+                        and Fmt(L["I died %1$s during the fight with %2$s. None of us was left standing.##dungeon"], place, turn.title)
+                        or Fmt(L["I died in the fight with %s. None of us was left standing."], turn.title)
+                end
                 local closing = sameGroupRecovered and L["We got back on our feet, and this time %s fell."]
                     or after and L["I made it back inside, and this time %s fell."]
                     or alive and L["I got back on my feet, and this time %s fell."]
@@ -446,6 +493,10 @@ local function RetryContinuation(visit, turn, scope, journey, episode, first, fu
                             fields = { "groupRecovery.wipeIndex", "groupRecovery.wipeStart", "groupRecovery.wipeEnd" } },
                     }, { visit = visit.id, encounter = turn.pull.id }, unit)
                 end
+                if partySources then
+                    claims[#claims + 1] = Text.Narrative.Claim("encounter.recovery-party", "recorded-wipe-and-retry-roster",
+                        failed.stop, words, partySources, { visit = visit.id, encounter = turn.pull.id }, unit)
+                end
                 claims[#claims + 1] = victory
             end
             return words, "", nil, nil, claims
@@ -472,8 +523,7 @@ local function FirstRunFinale(visit, scope, turns, total)
     if counted == total and last == turns[#turns] then return last end
 end
 
-local function FirstRunProgress(visit, scope, turns, total, full)
-    local finale = full and FirstRunFinale(visit, scope, turns, total)
+local function RunProgress(visit, scope, finale)
     local function Compose(group)
         local events = {}
         for i, episode in ipairs(group) do
@@ -549,11 +599,16 @@ local function SpecialistStories(scope, journey, add, phases)
             add("dungeon-story", Text.Story(story))
         end
         local turns = Text.RunTurningPoints and Text.RunTurningPoints(visit) or {}
-        local full, progress
+        local full, finale, closing, progress
         if #turns > 0 then
             local _, total, cleared = ns.DungeonRun.Bosses(visit)
             full = cleared
-            if first then progress = FirstRunProgress(visit, scope, turns, total, full) end
+            if full then finale = FirstRunFinale(visit, scope, turns, total) end
+            -- A partial record can end on its last observed victory without
+            -- calling it a full clear or reciting every preceding encounter.
+            local last = turns[#turns]
+            closing = finale or (#last.failures == 0 and scope.from <= last.at and ConfirmedVictory(last, scope) and last or nil)
+            if first or finale then progress = RunProgress(visit, scope, finale) end
             storied[visit] = true
         elseif story then
             storied[visit] = true
@@ -583,7 +638,7 @@ local function SpecialistStories(scope, journey, add, phases)
                 chapterFrom = turn == related and at or nil, chapterTo = turn == related and turn.at or nil,
                 relatedAt = turn == related and at or nil, relatedLabel = turn == related and L["Read the earlier attempt"] or nil }
             if turn ~= related then
-                episode.follow = RetryContinuation(visit, turn, scope, journey, episode, first, full)
+                episode.follow = RetryContinuation(visit, turn, scope, journey, episode, first, full, closing)
             end
             if progress then progress(episode, turn) end
             add("run-turn", Text.Story(episode))

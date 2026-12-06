@@ -133,7 +133,7 @@ local function RecoveredWipe(wipe, id, secret)
     for guid in pairs(wipe.group) do
         if not alive[guid] then return end
     end
-    return wipe.pull
+    return wipe.pull, alive, size
 end
 
 ns.On("PLAYER_LEAVING_WORLD", function() observedStart = nil end)
@@ -142,9 +142,9 @@ ns.On("ZONE_CHANGED_NEW_AREA", function() observedStart = nil end)
 ns.On("ENCOUNTER_START", function(_, id, name)
     local secret
     id, name, secret = Readable(id, name)
-    local recoveredFrom = RecoveredWipe(pendingWipe, id, secret)
+    local recoveredFrom, recoveredGroup, recoveredSize = RecoveredWipe(pendingWipe, id, secret)
     pendingWipe = nil
-    local pull = Instances.Pull(id, name, secret, nil, recoveredFrom)
+    local pull = Instances.Pull(id, name, secret, nil, recoveredFrom, recoveredGroup, recoveredSize)
     observedStart = not secret and (id or name) and pull or nil
     if pull then
         local _, visit = Instances.Inside()

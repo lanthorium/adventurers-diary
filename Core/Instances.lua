@@ -515,19 +515,23 @@ end
 
 -- A boss was pulled. `id` and `name` are nil when the client kept them
 -- secret, and `secret` says so.
-function Instances.Pull(id, name, secret, now, recoveredFrom)
+function Instances.Pull(id, name, secret, now, recoveredFrom, recoveredGroup, recoveredSize)
     local inside, visit = Instances.Inside()
     if not inside then return nil end
     local previousIndex = #visit.pulls
     local previous = visit.pulls[previousIndex]
     local pull = AddPull(visit, id, name, secret, now)
     if not pull then return nil end
-    -- Capture has matched two complete group observations. Keep the link
-    -- to the exact wipe so the reading can verify it without saving another roster.
+    -- Capture matched two complete group observations. Keep the link to
+    -- the exact wipe and the observed members of a small party.
     if recoveredFrom and recoveredFrom == previous and not (secret or previous.secret)
         and id and previous.id == id and previous.outcome == "failure" and previous.groupDown == true
         and type(previous.start) == "number" and type(previous.stop) == "number" and previous.stop < pull.start then
         pull.groupRecovery = { wipeIndex = previousIndex, wipeStart = previous.start, wipeEnd = previous.stop }
+        if visit.instanceType == "party" and recoveredGroup and recoveredSize <= 5 then
+            recoveredGroup[visit.me] = nil
+            pull.groupRecovery.members, pull.groupRecovery.memberCount = recoveredGroup, recoveredSize - 1
+        end
     end
     visit.pull = #visit.pulls
     ns.History.RecordRevision(visit.me, visit, "visits")
@@ -877,6 +881,10 @@ function Instances.Forget(guid)
             for i = #list, 1, -1 do
                 if list[i].guid == guid then table.remove(list, i) end
             end
+        end
+        for _, pull in ipairs(visit.pulls or {}) do
+            local recovery = pull.groupRecovery
+            if recovery and recovery.members then recovery.members[guid] = nil end
         end
         for _, drop in ipairs(visit.rolls or {}) do
             if drop.need then drop.need[guid] = nil end

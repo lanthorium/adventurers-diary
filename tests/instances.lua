@@ -114,6 +114,8 @@ local run, failed, won = Encounter("same")
 local proof = won.groupRecovery
 Check(proof and run.pulls[proof.wipeIndex] == failed and proof.wipeStart == failed.start and proof.wipeEnd == failed.stop,
     "the reordered party was fully alive at the observed retry and the exact wipe is saved")
+Check(proof and proof.members and proof.members[F.STRANGER.guid] and proof.members[F.GARRICK.guid]
+    and not proof.members[owner], "the recovery identifies the observed companions, excluding the narrator")
 local snapshot = ns.History.ResolveAt(owner, ns.History.Ref(run, "visits"), ns.HistoryRevisions.Current(owner))
 Check(snapshot and snapshot.record.pulls[2].groupRecovery
     and snapshot.record.pulls[2].groupRecovery.wipeEnd == failed.stop,
@@ -122,3 +124,6 @@ for _, variant in ipairs({ "replacement", "unreadable", "still down" }) do
     local _, _, retry = Encounter(variant)
     Eq(retry.groupRecovery, nil, variant .. " cannot establish a full recovery of the original party")
 end
+Instances.Forget(F.STRANGER.guid)
+Check(proof.members[F.STRANGER.guid] == nil and proof.members[F.GARRICK.guid] and proof.memberCount == 2,
+    "forgetting erases the companion and leaves no apparent complete roster")

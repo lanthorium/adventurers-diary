@@ -883,12 +883,14 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 local ending, from = beats[i], follower.at
                 if owner and follower.sceneEnding and ending and not Protected(ending, owner)
                     and #ns.JournalMemories.EncounterNotes(owner, from, ending.at + 1) == 0 then
-                    local words, endingClaims = follower.sceneEnding(ending)
+                    local words, endingClaims, inDetails = follower.sceneEnding(ending)
                     if words then
                         line = line .. " " .. words
                         AddClaims(claims, endingClaims)
-                        group[3], i, from = ending, i + 1, ending.at
-                        ending = beats[i]
+                        if not inDetails then
+                            group[3], i, from = ending, i + 1, ending.at
+                            ending = beats[i]
+                        end
                     end
                 end
                 while owner and follower.backgroundAfter and ending and not Protected(ending, owner)

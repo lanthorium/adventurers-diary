@@ -60,11 +60,10 @@ try {
     assert.match(story, /At The Molsen Farm, I finished hunting Defias Trappers and Defias Smugglers for “The People's Militia”\./);
     assert.match(story, /returned to Gryan Stoutmantle[^\n]+Defias trappers and smugglers/);
     const comeback = read("story-first", "outing-03-diary.txt").split("\n\n").slice(1);
-    assert.deepEqual(comeback, [
-        "I died in The Deadmines during the fight with Rhahk'Zor. None of us was left standing. "
-        + "We got back on our feet, and this time Rhahk'Zor fell. "
-        + "I got Rhahk'Zor's Hammer before going on to face Sneed, who fell too.",
-    ]);
+    assert.equal(comeback.length, 1);
+    assert.match(comeback[0], /^I died in The Deadmines during the fight with Rhahk'Zor\. By the end, [^.]+ were down too\./);
+    assert.ok(comeback[0].endsWith("We got back on our feet, and this time Rhahk'Zor fell. "
+        + "I got Rhahk'Zor's Hammer before going on to face Sneed, who fell too."));
     assert.match(read("story-first", "outing-03-details.txt"), /I was alive again at 06:25/);
     assert.match(read("story-first", "outing-03-details.txt"), /Marelca received Taskmaster Axe/);
     assert.doesNotMatch(story, /Taskmaster Axe/);
@@ -92,8 +91,10 @@ try {
     const caverns = read("caverns-comeback", "diary.txt");
     assert.equal(caverns.match(/^\d+ [A-Z][a-z]{2} \d{4}$/gm)?.length, 1,
         "a dungeon and level-up in a single sitting share one date heading");
-    assert.match(caverns, /in Wailing Caverns during the fight with [^\n]+\. None of us was left standing\. We got back on our feet, and this time [^\n]+ fell\./);
+    assert.match(caverns, /in Wailing Caverns during the fight with [^\n]+\. By the end, [^.]+ were down too\. We got back on our feet, and this time [^\n]+ fell\./);
     assert.match(caverns, /I reached level 19 once I was outside Wailing Caverns\./);
+    assert.equal(caverns.match(/I (?:was in a group|grouped) with [^.]+\./g)?.length, 1,
+        "an encounter with the same companions does not introduce them again after the approach");
 
     run("full-first-run", "generate", ...westfall,
         "--activities", "questing,dungeon,loot,gathering,crafting,travel", "--prior-outings", "1",
@@ -133,7 +134,8 @@ try {
     const progressClaims = bothEvidence.outings[0].mainClaims.flatMap(block => block.claims);
     assert.ok(progressClaims.some(claim => claim.bound && claim.predicate === "quest.progressed"
         && claim.words.includes("At Jangolode Mine, I hunted")), "the first outing binds the named hunt to retained evidence");
-    assert.match(firstReading, /We got back on our feet, and this time Rhahk'Zor fell\. I got Rhahk'Zor's Hammer before going on to face Sneed, who fell too\./);
+    assert.match(firstReading, /I died in The Deadmines[^\n]+ By the end, Marelaa, Marelba, Marelca and Marelda were down too\./);
+    assert.match(firstReading, /We got back on our feet, and this time Rhahk'Zor fell\. I got Rhahk'Zor's Hammer\./);
     const victories = firstRows.flatMap(row => {
         const encounter = row.match(/^X\|(\d+)\|encounter\|\d+\|([^|]+)\|[^|]*\|[^|]*\|success$/);
         return encounter ? [{ at: Number(encounter[1]), boss: decodeURIComponent(encounter[2]) }] : [];
@@ -143,9 +145,23 @@ try {
     const moonbrookLevel = firstRows.find(row => /^E\|\d+\|PLAYER_LEVEL_UP\|19\|/.test(row));
     assert.ok(penultimate.at < finale.at && finale.at < Number(moonbrookLevel.split("|")[1]),
         "the first run records VanCleef, Cookie, then the level-up in timestamp order");
-    assert.match(firstReading, /I made it past Gilnid, Mr\. Smite, Captain Greenskin and Edwin VanCleef\./);
+    assert.doesNotMatch(read("both-visits", "outing-03-diary.txt"), /Sneed|Gilnid|Mr\. Smite|Captain Greenskin|Edwin VanCleef/);
+    const fullDetails = read("both-visits", "outing-03-details.txt");
+    for (const [index, victory] of victories.slice(1, -1).entries()) {
+        const at = fullDetails.indexOf(victory.boss);
+        assert.ok(at >= 0 && (index === 0 || fullDetails.indexOf(victories[index].boss) < at),
+            "Details keeps the routine victories in encounter order");
+    }
     assert.match(firstReading, /Cookie was the last boss to fall\.[\s\S]*After leaving The Deadmines, I reached level 19 at Moonbrook\.[\s\S]*We ran The Deadmines again\./);
     assert.doesNotMatch(firstReading, /The encounter with .* ended in victory|Taskmaster Axe/);
+
+    const partialPath = join(root, "partial-long.sdr");
+    writeFileSync(partialPath, read("full-first-run", "trace.sdr").replace(/^X\|\d+\|encounter\|2746\|[^\n]*\n/gm, ""));
+    run("partial-long", "replay", partialPath);
+    const partial = read("partial-long", "outing-03-diary.txt");
+    assert.match(partial, /I got Rhahk'Zor's Hammer\.[\s\S]*Edwin VanCleef fell\./);
+    assert.doesNotMatch(partial, /Sneed|Gilnid|Mr\. Smite|Captain Greenskin|Cookie|last boss/);
+    assert.match(read("partial-long", "outing-03-details.txt"), /Sneed fell\.[\s\S]*Captain Greenskin fell\./);
 
     run("quiet-work", "generate", "--level", "18", "--zone", "Westfall", "--activities", "crafting");
     assert.match(read("quiet-work", "diary.txt"), /I made[^\n]+Rough Sharpening Stone/,

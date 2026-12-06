@@ -320,7 +320,20 @@ Eq(Recent(90007, "objectivesMet").cycle, Recent(90007, "accepted").cycle,
     "the original continuous acceptance supports the compatibility completion beat")
 local finished = Text.OutingStory(Outing(nearEndAt, mock.now + 1), mock.now)
 Check(not table.concat(finished.lines, " "):find(lastGoal, 1, true), "a same-outing resolution leads the story")
-Check(table.concat(finished.details, " "):find(lastGoal, 1, true), "the earlier near-end detail is still readable")
+local pastGoal = "Earlier, I still needed two more for the “Oak Plank” objective in “Two Supplies”."
+Check(table.concat(finished.details, " "):find(pastGoal, 1, true),
+    "Details anchors the resolved objective before the completion already told above: " .. table.concat(finished.details, " "))
+local earlier = Text.OutingStory(nearEnd, mock.now)
+Check(table.concat(earlier.lines, " "):find(lastGoal, 1, true)
+    and not table.concat(earlier.lines, " "):find(pastGoal, 1, true),
+    "an earlier reading still ends on the open objective even after later completion")
+local anotherAttempt = Outing(nearEndAt, mock.now + 1)
+local completion = anotherAttempt.questEpisodes[1]
+anotherAttempt.questEpisodes = { setmetatable({ cycle = ns.NewJourneyID() }, { __index = completion }) }
+local different = Text.OutingStory(anotherAttempt, mock.now)
+Check(table.concat(different.lines, " "):find(lastGoal, 1, true)
+    and not table.concat(different.details, " "):find(pastGoal, 1, true),
+    "completion of a different quest attempt cannot resolve this objective")
 mock.now = mock.now + 5
 Supplies(3, 2)
 mock.quests[1].objectives[1] = mock.secret({})
@@ -375,6 +388,15 @@ do
     local prose = table.concat(Text.Lines(week, weekContext.now, nil, true), " ")
     local loss, recovery = prose:find("no longer ready", 1, true), prose:find("ready once more", 1, true)
     Check(loss and recovery and loss < recovery, "weekly prose follows the loss with the recovery")
+
+    Observe(2, 1)
+    Observe(3, 1)
+    local lastOpen = mock.now
+    Check(LastObservation().lastObjective == "Oak Plank", "reopened work can leave one known objective")
+    Observe(3, 3)
+    local regained = Text.OutingStory(Outing(lastOpen, mock.now + 1), mock.now)
+    Check(table.concat(regained.details, " "):find(pastGoal, 1, true),
+        "readiness regained in the same attempt anchors the intermediate detail too")
 end
 
 T.Section("reloading starts a fresh unknown cycle for previously active work")
