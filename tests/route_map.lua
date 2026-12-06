@@ -6,6 +6,20 @@ local J, Diary, Pad = ns.Journey, ns.UI.YourDiary, ns.UI.Pad
 local RouteMap = Diary.RouteMap
 local home, away = 1412, 1413
 
+local function NativeHeat(plate, style)
+    local paint = plate and plate.cartography
+    if not (paint and paint.available) then return end
+    local alphas = {}
+    for band = 0, 3 do
+        local _, _, _, alpha = ns.UI.Cartography.Paint.NativeInk(style, band)
+        if alpha then alphas[alpha] = true end
+    end
+    for _, texture in ipairs(paint.over) do
+        local color = texture.recorded.calls.SetColorTexture
+        if texture:IsShown() and color and alphas[color[4]] then return texture end
+    end
+end
+
 local function Road(mapID, from, to, pts, level)
     return { kind = "road", mapID = mapID, from = from, to = to, pts = J.PackPoints(pts),
         levelFrom = level or 10, levelTo = level or 10 }
@@ -191,8 +205,14 @@ do
     local function Draw() return RouteMap.DrawAdventure(page, localVisits, 1, slot, function() end) end
     Check(Draw(), "the two visits open on a common chart")
     local atlas = page.adventure
-    Check(atlas.cartography.active == 0 and not atlas.cartography.available,
-        "an outing with unregistered artwork has no substitute paint")
+    Check(atlas.cartography.active > 0 and atlas.cartography.available,
+        "an outing uses the selected Cartography treatment on native artwork")
+    local bare = { right = CreateFrame("Frame", nil, UIParent) }
+    mock.mapArt[continent] = nil
+    Check(RouteMap.DrawAdventure(bare, localVisits, 1, slot, function() end)
+        and bare.adventure.cartography.active > 0,
+        "the registered outing keeps its shading when the chart artwork is unavailable")
+    mock.mapArt[continent] = true
     local function Shows(mapID)
         local function In(surface)
             for _, tile in ipairs(surface.tiles) do
@@ -452,6 +472,10 @@ do
     Draw(1.8, .42, .15)
     local visible = Terrain()
     Check(#visible > 0, "close zoom prints terrain through an actually explored native mask")
+    local heat = NativeHeat(plate, "ivory")
+    Check(heat and heat.recorded.layer == visible[1].recorded.layer
+        and heat.recorded.sublevel > visible[1].recorded.sublevel,
+        "Cartography stays visible over close-zoom terrain")
     for _, texture in ipairs(visible) do
         local mask = texture:GetMaskTexture(1)
         Check(mask and mask:GetTexture() == maskFile and mask:IsShown(),
@@ -606,6 +630,11 @@ local second = Road(away, start + 140, start + 260, { 0.53, 0.53, 0.55, 0.53, 0.
 local third = Road(home, start + 280, start + 360, { 0.66, 0.49, 0.63, 0.48 }, 25)
 for _, seg in ipairs({ first, second, third }) do j.segments[#j.segments + 1] = seg end
 J.Touch()
+local continued = { from = first.from, to = third.to, chapterRanges = {
+    { from = second.from, to = second.to }, { from = third.to - 1, to = third.to },
+} }
+Check(RouteMap.ScopedHeat(away, continued, {}, 1), "a continued chapter includes activity in its recorded range")
+Eq(RouteMap.ScopedHeat(home, continued, {}, 1), nil, "a chapter illustration excludes intervening activity")
 local words = "Waited on the hill until the patrol turned."
 local where = { mapID = away, x = 0.55, y = 0.53, from = second.from, to = second.to }
 local sameSpot = ns.Custom.Insert("travelnote", { description = "Took the ridge this time." }, where)
@@ -617,6 +646,20 @@ ns.UI.ShowJournal()
 ns.UI.SetJournalView("journey")
 local page, book = ns.UI.JourneyPage(), ns.UI.JournalFrame()
 local entry, piece = page.open, page.piece
+local store = ns.Cartography.Store
+Check(NativeHeat(page.plates[1], "ivory"), "an inline illustration uses native Ivory Reserves")
+store.SetPreferred("blocks")
+Check(NativeHeat(page.plates[1], "blocks"), "changing Cartography repaints the inline illustration")
+Diary.OpenFull(home, entry)
+local full = page.plates[1]
+Check(page.mode == "full" and NativeHeat(full, "blocks"), "the expanded zone page uses the same Cartography style")
+full:ZoomAt(1)
+local fullZoom = full.look.goal.f
+store.SetPreferred("finish")
+Check(NativeHeat(full, "finish") and full.look.goal.f == fullZoom,
+    "changing Cartography repaints the zone while retaining its zoom")
+Diary.OpenLevel(entry)
+store.SetPreferred("auto")
 page.entries:SetOffset(3)
 local offset = page.entries.offset
 Check(offset > 0, "setup: the diary has a nonzero scroll position")

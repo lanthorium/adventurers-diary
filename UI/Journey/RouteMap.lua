@@ -416,7 +416,7 @@ function RouteMap.OutingHeat(visits, first, last, geography, aspect)
             return map, fields[step]
         end
         if not precincts then PreparePrecincts() end
-        if #precincts == 0 then return map, nil end
+        if missingPrecincts then return map, nil end
         if not plans[step] then
             plans[step] = Cartography.Engine.PrecinctRuns(locations, precincts, map.width, map.height, step)
         end
@@ -466,38 +466,44 @@ function RouteMap.CompileOutingBands(data, style, kit, box, coarseness)
     end
 end
 
-function RouteMap.PrintOutingHeat(data, paint, window, box, style, art)
+function RouteMap.PrintOutingHeat(data, paint, window, box, style, art, kit)
     paint.available = false
-    if not data or not art or #art == 0 or not Paint.HasOutingArt() then paint:Clear(); return false end
-    for _, sample in ipairs(art) do
-        if Paint.OutingFile(sample.file, "draft") then paint.available = true; break end
-    end
-    if not paint.available then paint:Clear(); return false end
     local l, t, r, b = unpack(data.bounds)
     local w, h = r - l, b - t
     box.window = { (window[1] - l) / w, (window[2] - t) / h, (window[3] - l) / w, (window[4] - t) / h }
-    -- The reference grid is smaller than the native chart at close zoom.
-    -- Make its bands finer before projecting them onto the page.
-    local step = OutingHeatStep(data.map, box)
-    while true do
-        local map, commands = data:Plan(style, step)
-        if not commands then break end
-        local regions = Paint.OutingRegions(map, commands, style, box, art)
-        if regions then
-            local drawn = paint:Draw(regions)
-            if drawn then
-                for _, sample in ipairs(art) do sample.texture:Hide() end
-            else
-                paint.available = false
-            end
-            return drawn
+    local step, ceiling = OutingHeatStep(data.map, box), math.max(data.map.width, data.map.height)
+    local function Draw(compile)
+        local resolution, grid = step, 1
+        while true do
+            local regions, reason = compile(resolution, grid)
+            if regions then return paint:Draw(regions) end
+            if reason ~= "geometry-budget" or resolution >= ceiling then return false end
+            resolution = math.min(ceiling, math.ceil(resolution * 1.35))
+            grid = grid + 1
         end
-        if step >= math.max(map.width, map.height) then break end
-        step = math.min(math.max(map.width, map.height), math.ceil(step * 1.35))
     end
-    paint:Clear()
-    paint.available = false
-    return false
+    local prepared = art and #art > 0 and Paint.HasOutingArt()
+    if prepared then
+        for _, sample in ipairs(art) do
+            if not Paint.OutingFile(sample.file, "draft") then prepared = false; break end
+        end
+    end
+    if prepared and Draw(function(resolution)
+        local map, commands = data:Plan(style, resolution)
+        if commands then return Paint.OutingRegions(map, commands, style, box, art) end
+    end) then
+        for _, sample in ipairs(art) do sample.texture:Hide() end
+        paint.available = true
+        return true
+    end
+
+    -- Style the client terrain in place when prepared art cannot cover the map.
+    paint.available = Draw(function(resolution, grid)
+        local map, plan = data:NativePlan(style, resolution, grid)
+        return Paint.Compile(map, plan, kit, box)
+    end)
+    if not paint.available then paint:Clear() end
+    return paint.available
 end
 
 function RouteMap.OutingRange(visits, index)
@@ -513,12 +519,11 @@ function RouteMap.Key(visits, index, overview, day)
     local first, last = index, index
     if overview then first, last = RouteMap.OutingRange(visits, index) end
     if overview and day then first, last = 1, #visits end
-    local hasRoad, hasStop, hasNote = false, false, false
+    local hasRoad, hasNote = false, false
     for i = first, last do
         local visit = visits[i]
         local roads = overview and #RouteMap.VisitGeometry(visit).paths or #visit.sheet.roads
         hasRoad = hasRoad or roads > 0
-        hasStop = hasStop or #visit.sheet.stops > 0
         if not overview then
             for _, moment in ipairs(visit.moments) do
                 if moment.kind == "travelnote" then hasNote = true; break end
@@ -531,7 +536,6 @@ function RouteMap.Key(visits, index, overview, day)
         words[#words + 1] = L["Ink lines trace your road."]
         words[#words + 1] = L["Arrows show direction."]
     end
-    if hasStop then words[#words + 1] = L["Ink blots mark stops."] end
     if hasNote then words[#words + 1] = L["Paper slips mark your road notes."] end
     return table.concat(words, " ")
 end
@@ -752,7 +756,7 @@ function RouteMap.Build(journey, scope, moments, owner, outing)
             if kind == "road" then
                 if from == seg.from and to == seg.to then
                     Add(seg.mapID, from, to, "roads", Journey.RoadWithin(seg, from, to))
-                else
+                elseif InScope(seg.from) or InScope(seg.to) then
                     -- Historic roads keep an ordered line with times for the
                     -- two ends only. A dated slice can place the known sample,
                     -- but cannot assign the intervening vertices to that date.
@@ -857,19 +861,31 @@ end
 
 -- A continued chapter can contain disjoint play ranges. Its bounding
 -- times alone do not identify observations belonging to that chapter.
-function RouteMap.ScopeVisits(journey, scope, ctx)
-    local moments = ns.JourneyRecap.Moments(journey, scope, ctx, "review")
+local function BuildScope(journey, scope, moments, owner)
     if not scope.chapterRanges or #scope.chapterRanges < 2 then
-        return RouteMap.Build(journey, scope, moments, ctx.me)
+        return RouteMap.Build(journey, scope, moments, owner)
     end
     local visits = { reviewParts = {} }
     for i, range in ipairs(scope.chapterRanges) do
         local from, to = math.max(scope.from, range.from), math.min(scope.to, range.to)
         if from < to then
-            AppendVisits(visits, RouteMap.Build(journey, { from = from, to = to }, moments, ctx.me, scope), scope, i)
+            AppendVisits(visits, RouteMap.Build(journey, { from = from, to = to }, moments, owner, scope), scope, i)
         end
     end
     return visits
+end
+
+function RouteMap.ScopeVisits(journey, scope, ctx)
+    local moments = ns.JourneyRecap.Moments(journey, scope, ctx, "review")
+    return BuildScope(journey, scope, moments, ctx.me)
+end
+
+function RouteMap.ScopedHeat(mapID, scope, moments, aspect)
+    local visits = {}
+    for _, visit in ipairs(BuildScope(Journey.Mine(), scope, moments, ns.ownGUID)) do
+        if visit.mapID == mapID then visits[#visits + 1] = visit end
+    end
+    return RouteMap.OutingHeat(visits, 1, #visits, nil, aspect)
 end
 
 -- A chapter can continue for several dates. Draw the selected date's

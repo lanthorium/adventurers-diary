@@ -2043,26 +2043,26 @@ Eq(plate.counts.areas, 11, "the same quest giver twice is not one pool")
 Eq(plate.pools, plate.areas, "the pools are not also the areas")
 local by = {}
 for _, pool in ipairs(plate.pools) do by[pool.seg] = pool end
-for _, key in ipairs({ "quads", "dots", "dabs", "pools", "droplets", "stops", "areas", "roads", "step", "flights",
+for _, key in ipairs({ "quads", "dots", "stops", "areas", "roads", "step", "flights",
     "dashes", "pins", "pinsMoved", "meetings", "dungeons", "labels", "marks", "fallback", "textures" }) do
     Check(type(plate.counts[key]) == "number", "the plate does not count its " .. key)
 end
 
--- Short stops without a death are droplets: one dot of tint, a tooltip.
+-- Short stops retain their compact tooltips on the modern heatmap.
 local drop = by[quest]
 Check(drop and drop.droplet and drop.kind == "questing", "a 40 s quest stop is not a droplet")
 Eq(drop.more, 1, "the second visit is not counted in the droplet")
 Check(by[minute].droplet, "a minute's stay is not a droplet")
 Check(by[died] and not by[died].droplet, "a stop with a death became a droplet")
-local dropDiscs, deathless = 0, true
+local deathless = true
 for _, pool in ipairs(plate.pools) do
-    deathless = deathless and pool.droplet == (not pool.stains and pool.seconds < Ink.POOL.droplet and pool.deaths == 0)
+    deathless = deathless and pool.droplet == (not pool.stains and pool.seconds < 120 and pool.deaths == 0)
 end
 Check(deathless, "a droplet is not exactly a short stay without a death or a fight")
+Check(plate.cartography and plate.cartography.active > 0, "the area uses the Cartography heatmap")
 for _, prim in ipairs(plate.prims) do
-    if prim.of == drop then dropDiscs = dropDiscs + 1 end
+    Check(prim.part == "road" and not prim.of, "the trail contains only its road, without overpainted stop ink")
 end
-Eq(dropDiscs, 1, "a droplet is not one dot")
 said = Tooltips(plate)
 Check(Any(said, "^Quest Giver Camp"), "the droplet has no tooltip")
 Check(Any(said, "^Razor Hill$") and Any(said, "^Razor Hill Inn"), "the pools have no tooltips")
@@ -2103,50 +2103,6 @@ Check(long.ground.a1 == short.ground.a1 and long.ground.a2 == short.ground.a2,
     "an hour's fight covered more ground than five minutes'")
 Check(by[minute].e.a1 == long.ground.a1 and by[minute].e.a2 == long.ground.a2, "a minute's footprint is not an hour's")
 Check(long.e.a1 > short.e.a1 and short.e.a1 >= short.ground.a1, "an hour's fight's stain is not the larger")
-Check(long.T > short.T + 0.3, ("an hour is not inked darker: %.2f against %.2f"):format(long.T, short.T))
-local function Ink_(pool)
-    local passes, wash = 0, 0
-    for _, prim in ipairs(plate.prims) do
-        if prim.of == pool and prim.layer == Ink.LAYER.dab then passes = passes + 1 end
-        if prim.of == pool and prim.layer == Ink.LAYER.wash then wash = prim.a end
-    end
-    return passes, wash
-end
-local longPasses, longWash = Ink_(long)
-local shortPasses, shortWash = Ink_(short)
-Check(longPasses > shortPasses and longWash > shortWash, "a long fight has no darker heart or a paler stain")
-
--- No pool's ink leaves its ground: no disc past its footprint by more
--- than its anti-aliased edge; a fight's stain, a blot of quads, no further
--- past its ground than its bumps reach (Ink.STAIN's sigma and wobble).
-local worst, past = -math.huge, 0
-for _, prim in ipairs(plate.prims) do
-    local e = prim.of and prim.of.e
-    if e and prim.k == "d" then
-        for k = 0, 15 do
-            local a = 2 * math.pi * k / 16
-            local c, s = math.cos(prim.th), math.sin(prim.th)
-            local u, v = prim.rx * math.cos(a), prim.ry * math.sin(a)
-            local x, y = prim.x + u * c - v * s, prim.y + u * s + v * c
-            -- Along the ray from the middle: never less than the true gap.
-            local dx, dy = x - e.x, y - e.y
-            local d = math.sqrt(dx * dx + dy * dy)
-            if d > 1e-9 and prim.of.e.a1 == prim.of.e.a2 then
-                worst = math.max(worst, d - Ink.Extent(e, dx / d, dy / d))
-            end
-        end
-    elseif e and prim.k == "q" then
-        Check(prim.of.kind == "fighting" and prim.of.stains, "a pool's quad that is not a fight's stain")
-        for k = 1, 4 do
-            local dx, dy = prim["x" .. k] - e.x, prim["y" .. k] - e.y
-            local d = math.sqrt(dx * dx + dy * dy)
-            if d > 1e-9 then past = math.max(past, d - Ink.Extent(e, dx / d, dy / d)) end
-        end
-    end
-end
-Check(worst <= Ink.POOL.edge + 1e-6, ("a dab reached %.2f px past its footprint"):format(worst))
-Check(past > 0 and past <= Ink.STAIN.sigma + Ink.STAIN.warp[1], ("a fight's stain reached %.2f px out"):format(past))
-
 -- The spread's form: the inn's pool along its measured angle, longer than wide.
 local sx, sy = 0.02 * fullW, 0.006 * fullH
 local A2, C2, B2 = sx * sx, sy * sy, 0.4 * sx * sy
@@ -2290,11 +2246,8 @@ ns.UI.OpenZoneSheet(1441)
 local cap = Ink.CAP
 Eq(plate.counts.stops, cap.stops, "the stops passed their cap")
 Check(plate.counts.areas <= cap.stops and plate.counts.areas > 50, "the pools of a busy zone")
-Check(plate.counts.droplets > 0 and plate.counts.pools > 0,
-    ("a busy zone: %d droplets, %d pools"):format(plate.counts.droplets, plate.counts.pools))
-Check(plate.counts.quads <= cap.quads and plate.counts.dots <= cap.dots and plate.counts.dabs <= cap.dabs,
-    ("a cap was passed: %d quads, %d dots, %d dabs"):format(plate.counts.quads, plate.counts.dots, plate.counts.dabs))
-Check(plate.counts.dabs > cap.dabs - Ink.POOL.perPool, "the busy zone did not reach its dabs: " .. plate.counts.dabs)
+Check(plate.counts.quads <= cap.quads and plate.counts.dots <= cap.dots,
+    ("a cap was passed: %d quads, %d dots"):format(plate.counts.quads, plate.counts.dots))
 Check(plate.counts.step > Ink.ROAD.step, "the dense road's step did not grow")
 Eq(plate.counts.labels, 0, "a busy zone's pools are named on the map")
 Check(plate.hover.used <= 200 + plate.counts.pins + plate.counts.meetings + plate.counts.flights + 10,
@@ -2307,9 +2260,9 @@ do
     local share = ns.UI.JourneyPlate.Share(small.slot)
     small:Draw(ns.JourneyRecap.SheetFor(SELF.guid, 1441), page.recap.entries[3],
         ns.UI.JourneyPlate.Window(1441, 0.5, 0.5, 200, 124, true), { cap = share })
-    Check(small.counts.quads <= math.floor(cap.quads * share) and small.counts.dabs <= math.floor(cap.dabs * share)
+    Check(small.counts.quads <= math.floor(cap.quads * share) and small.counts.dots <= math.floor(cap.dots * share)
         and small.counts.stops <= math.floor(cap.stops * share),
-        ("a small plate passed its share: %d quads, %d dabs"):format(small.counts.quads, small.counts.dabs))
+        ("a small plate passed its share: %d quads, %d dots"):format(small.counts.quads, small.counts.dots))
     Eq(small.counts.corners, 0, "a plate held by glue alone has corners")
     Check(small.counts.glue > 0 and small.counts.lift > 0, "a glued plate's glue and lifted corner")
 end
@@ -2319,8 +2272,8 @@ local printed, AddMessage = {}, DEFAULT_CHAT_FRAME.AddMessage
 DEFAULT_CHAT_FRAME.AddMessage = function(_, msg) printed[#printed + 1] = tostring(msg) end
 SlashCmdList.ADVENTURERSDIARY("journey")
 DEFAULT_CHAT_FRAME.AddMessage = AddMessage
-Check(Any(printed, ("plate 1, Thousand Needles: drawn in [%%d.]+ ms; %d textures; %d quads, %d dots, %d dabs"):format(
-    plate.counts.textures, plate.counts.quads, plate.counts.dots, plate.counts.dabs)),
+Check(Any(printed, ("plate 1, Thousand Needles: drawn in [%%d.]+ ms; %d textures; %d quads, %d dots"):format(
+    plate.counts.textures, plate.counts.quads, plate.counts.dots)),
     "/sd journey does not report the plate's drawing")
 Check(Any(printed, "right page: a zone's full page"), "/sd journey does not say what the right page shows")
 

@@ -824,13 +824,13 @@ local function New(parent, slot)
     -- The print's darkened edges, over the art and under all the ink;
     -- placed about the card's middle, not the picture's, so they stay at
     -- the neat line while a full page pans (VIGNETTE).
-    local vignettePool = Pool("BORDER", 5, function(t) t.anchorTo = nil end, content)
+    local vignettePool = Pool("BORDER", 6, function(t) t.anchorTo = nil end, content)
     plate.vignettes = vignettePool
     -- The trail: a pool of quads and one of discs for each of its layers
     -- (InkTrail's LAYER), quads and discs apart, so a texture is always the
     -- one thing.
     local trailQuads, trailDiscs, trailPools = {}, {}, {}
-    for _, name in ipairs({ "wash", "halo", "road", "dab", "rim", "spatter", "nib", "direction" }) do
+    for _, name in ipairs({ "halo", "road", "spatter", "direction" }) do
         local sublevel = Trail.LAYER[name]
         trailQuads[sublevel], trailDiscs[sublevel] = Pool("ARTWORK", sublevel, nil, content),
             Pool("ARTWORK", sublevel, nil, content)
@@ -1666,19 +1666,22 @@ local function New(parent, slot)
     -- it while the reader looks closer. Keep the reprint in the map's layers,
     -- beneath the vignette and the road ink.
     local heatKit = {
-        Pool = function(_, sublevel) return Pool("BORDER", sublevel + 4, nil, content) end,
+        Pool = function(_, sublevel) return Pool("BORDER", sublevel + 6, nil, content) end,
         Split = function(x0, y0, x1, y1, draw) Split(x0, y0, x1, y1, draw, true) end,
         Bend = Bend,
     }
     local function DrawCartography(data, window, style, art)
         if not data then
-            if plate.cartography then plate.cartography:Clear() end
+            if plate.cartography then
+                plate.cartography:Clear()
+                plate.cartography.available = false
+            end
             return
         end
         plate.cartography = plate.cartography or Cartography.Paint.New(heatKit)
         local x, y, r, b = unpack(plate.box)
         ns.UI.YourDiary.RouteMap.PrintOutingHeat(data, plate.cartography, window,
-            { x = x, y = y, w = r - x, h = b - y }, style, art)
+            { x = x, y = y, w = r - x, h = b - y }, style, terrainPool.used == 0 and art, heatKit)
     end
 
     -- A shaped preview yields to the rectangle if trimming a corner would
@@ -1835,6 +1838,11 @@ local function New(parent, slot)
         end
         if plate.atlasMask then
             plate.atlasMask:SetShown(plate.outline ~= nil)
+            if plate.cartography then
+                for _, pool in ipairs({ plate.cartography.base, plate.cartography.over }) do
+                    for i = 1, pool.used do MaskTexture(pool[i]) end
+                end
+            end
             for _, pool in ipairs(TEXTURES) do
                 for i = 1, pool.used do
                     local texture = pool[i]
@@ -1927,7 +1935,7 @@ local function New(parent, slot)
         trace.weight = Trail.RoadWeight(pixelsPerUnit, trace.opts.route)
         local prims, built, pools = Trail.Build(trace.sheet, trace.box, trace.opts)
         local counts = plate.counts
-        for _, key in ipairs({ "quads", "dots", "dabs", "pools", "droplets", "stops", "roads", "step", "arrows" }) do
+        for _, key in ipairs({ "quads", "dots", "stops", "roads", "step", "arrows" }) do
             counts[key] = built[key]
         end
         counts.areas = #pools
@@ -1936,8 +1944,7 @@ local function New(parent, slot)
     end
 
     local function PaintTrace()
-        -- Keep a small allowance onto the neat line. A road crossing it
-        -- is clipped exactly; pool dabs still use their normal allowance.
+        -- Allow the ink onto the neat line. Clip any road crossing its edge.
         local b = plate.box
         local function Inside(prim)
             local x0, y0, x1, y1
@@ -2733,6 +2740,7 @@ local function New(parent, slot)
         if ex then Mark(ex, ey, false, L["End of this road"], "road-end") end
     end
 
+    local heatScope
     function plate:Draw(sheet, entry, window, opts)
         opts = opts or {}
         local started = debugprofilestop and debugprofilestop()
@@ -2750,9 +2758,18 @@ local function New(parent, slot)
         for _, pool in ipairs(ALL) do pool:Begin() end
 
         if self.atlas then self.reach = nil else DrawMount() end
-        local treatment = opts.route and Cartography.NativeStyle(Store.Preferred())
+        local heat = opts.cartography
+        if mapID and entry and not opts.route then
+            if not heatScope or heatScope.entry ~= entry or heatScope.sheet ~= sheet or heatScope.moments ~= opts.moments then
+                local width, height = LayerSize(mapID)
+                heatScope = { entry = entry, sheet = sheet, moments = opts.moments,
+                    data = ns.UI.YourDiary.RouteMap.ScopedHeat(mapID, entry, opts.moments, width / height) }
+            end
+            heat = heatScope.data
+        end
+        local treatment = heat and Cartography.NativeStyle(Store.Preferred())
         local At, fullW, fullH, art = DrawArt(mapID, window, opts.box, treatment, opts.route and opts.terrain)
-        DrawCartography(opts.cartography, window, treatment, art)
+        DrawCartography(heat, window, treatment, art)
 
         -- Yards serve only stops saved before shapes were kept.
         local yards = ns.Journey.MapYards(mapID)
@@ -2886,6 +2903,7 @@ local function New(parent, slot)
         frame:SetFrameLevel(content:GetFrameLevel() + (level or 1))
         frame.anchorTo = pivot
         local kit = { frame = frame, Place = Place, Quad = Quad, PlaceText = PlaceText, Width = Width }
+        kit.Bend, kit.Split = heatKit.Bend, heatKit.Split
         function kit.Pool(layer, sublevel) return Pool(layer, sublevel, nil, frame) end
         function kit.Prim(prim, texture) return DrawPrim(prim, texture) end
         function kit.Text(font)

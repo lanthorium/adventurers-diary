@@ -1,48 +1,15 @@
--- The zone sheet's ink trail (JRN-14), its arithmetic alone
--- (UI/Ink/Trail.lua, and its pen, UI/Ink/Pen.lua): the user's rule that a
--- longer stay never makes the ground larger, no ink outside a footprint,
--- seamless strokes that are never dashed, droplets, pace, merging and the
--- caps. Pure functions over
--- plain tables, so nothing here needs a sheet; tests/journey_ui.lua checks
--- the same promises as drawn on one.
+-- Road drawing and stop accounts, independent of the Cartography paint.
 
 local T = ...
 local Section, Check, Eq = T.Section, T.Check, T.Eq
 local ns = T.Boot()
 local Ink = ns.UI.InkTrail
 local Pen = ns.UI.Pen
-local POOL, FOOT, CAP, LAYER = Ink.POOL, Ink.FOOT, Ink.CAP, Ink.LAYER
+local FOOT, CAP, LAYER = Ink.FOOT, Ink.CAP, Ink.LAYER
 
 -- A 500 x 340 map, as if the whole of it were on the sheet.
 local box = { at = function(x, y) return x * 500, y * 340 end, fullW = 500, fullH = 340, pxPerYard = 0.1 }
 
--- How far a disc reaches past footprint `e`, in px: the most any point of
--- its edge lies outside the ellipse, measured to the nearest point of the
--- ellipse's outline (sampled every half degree).
-local function Past(e, prim)
-    local outline = {}
-    local c, s = math.cos(e.theta), math.sin(e.theta)
-    for k = 0, 719 do
-        local a = 2 * math.pi * k / 720
-        local u, v = e.a1 * math.cos(a), e.a2 * math.sin(a)
-        outline[#outline + 1] = { e.x + u * c - v * s, e.y + u * s + v * c }
-    end
-    local most = -math.huge
-    local pc, ps = math.cos(prim.th), math.sin(prim.th)
-    for k = 0, 35 do
-        local a = 2 * math.pi * k / 36
-        local u, v = prim.rx * math.cos(a), prim.ry * math.sin(a)
-        local x, y = prim.x + u * pc - v * ps, prim.y + u * ps + v * pc
-        if Ink.Reach(e, x, y) > 1 then
-            local near = math.huge
-            for _, o in ipairs(outline) do near = math.min(near, (o[1] - x) ^ 2 + (o[2] - y) ^ 2) end
-            most = math.max(most, math.sqrt(near))
-        end
-    end
-    return most
-end
-
---------------------------------------------------------------------------
 Section("time never touches the ground")
 
 local shaped = { kind = "stop", from = 100, to = 160, x = 0.5, y = 0.5, sdx = 0.008, sdy = 0.004, rho = 0.3,
@@ -51,13 +18,6 @@ local e1 = Ink.Footprint(shaped, 250, 170, 500, 340, 0.1)
 shaped.seconds, shaped.to = 7200, 7300
 local e2 = Ink.Footprint(shaped, 250, 170, 500, 340, 0.1)
 Check(e1.a1 == e2.a1 and e1.a2 == e2.a2 and e1.theta == e2.theta, "a footprint changed with time")
-
--- The stay's score at its anchors.
-for _, anchor in ipairs({ { 120, 0.17 }, { 600, 0.44 }, { 3600, 0.84 }, { 7200, 1 }, { 36000, 1 } }) do
-    Check(math.abs(Ink.TimeScore(anchor[1]) - anchor[2]) < 0.01,
-        ("T at %d s is %.3f, not %.2f"):format(anchor[1], Ink.TimeScore(anchor[1]), anchor[2]))
-end
-Eq(Ink.TimeScore(0), 0, "no time is no ink")
 
 --------------------------------------------------------------------------
 Section("main road weight follows screen pixels")
@@ -111,72 +71,6 @@ for _, dir in ipairs({ { 1, 0 }, { 0, 1 }, { 0.6, -0.8 } }) do
     local d = Ink.Extent(lean, dir[1], dir[2])
     Check(math.abs(Ink.Reach(lean, lean.x + dir[1] * d, lean.y + dir[2] * d) - 1) < 1e-9, "Reach and Extent disagree")
 end
-
---------------------------------------------------------------------------
-Section("a pool's ink stays on its ground, darker the longer")
-
-local function PoolOf(e, seconds, kind)
-    local out = {}
-    Ink.Pool(out, { e = e, T = Ink.TimeScore(seconds), kind = kind or "stayed", seconds = seconds }, 1, { dabs = 999 })
-    return out
-end
-local big = Ink.Footprint({ sdx = 0.02, sdy = 0.012, rho = 0.3 }, 250, 170, 500, 340, 0.1)
-for _, case in ipairs({ { e1, 180 }, { e1, 7200 }, { big, 180 }, { big, 7200 },
-    { Ink.Footprint({ r = 10 }, 50, 50, 500, 340, 0.1), 3600 } }) do
-    local e = case[1]
-    local worst, stray = -math.huge, 0
-    for _, prim in ipairs(PoolOf(e, case[2], case[3])) do
-        if prim.k == "d" then
-            worst = math.max(worst, Past(e, prim))
-        else
-            stray = stray + 1
-        end
-    end
-    -- Give or take the outline's sampling (0.01 px).
-    Check(worst <= POOL.edge + 0.01, ("a dab reached %.3f px past its footprint"):format(worst))
-    -- A pool is discs only (a fight's streaks went with its stain, 9 Nov).
-    Eq(stray, 0, "quads in a pool")
-end
-
-local short, long = PoolOf(e1, 180), PoolOf(e1, 7200)
-Check(#long > #short, "a long stay has no more passes than a short one")
-local function Coverage(prims, e)
-    local keep = 1
-    for _, p in ipairs(prims) do
-        if p.k == "d" and (p.x - e.x) ^ 2 + (p.y - e.y) ^ 2 < 1 then keep = keep * (1 - p.a) end
-    end
-    return 1 - keep
-end
-Check(Coverage(long, e1) > Coverage(short, e1) + 0.2, "a long stay is not darker at its middle")
-local function Wash(prims)
-    for _, p in ipairs(prims) do if p.layer == LAYER.wash then return p.a end end
-end
-Check(Wash(long) > Wash(short), "a long stay's wash is not darker")
--- A big pool's rim closes with time: more rim dabs for a long stay.
-local function Rim(prims)
-    local n = 0
-    for _, p in ipairs(prims) do if p.layer == LAYER.rim then n = n + 1 end end
-    return n
-end
-Check(Rim(PoolOf(big, 7200)) > Rim(PoolOf(big, 180)), "a long stay's rim is not more closed")
--- A small one has a nib, darker the longer; a big one none.
-local function Nib(prims)
-    for _, p in ipairs(prims) do if p.layer == LAYER.nib then return p.a end end
-end
-Check(Nib(long) and Nib(long) > Nib(short), "a small pool's nib is not darker for a long stay")
-Eq(Nib(PoolOf(big, 600)), nil, "a big pool has a nib")
--- The room is kept.
-local capped = {}
-Check(Ink.Pool(capped, { e = big, T = 1, kind = "stayed", seconds = 7200 }, 1, { dabs = 10 }) <= 10 and #capped <= 10,
-    "a pool passed its room")
--- The same pool is the same ink every time.
-local again = PoolOf(big, 600)
-local once = PoolOf(big, 600)
-local moved = #once ~= #again
-for i = 1, #once do
-    moved = moved or once[i].x ~= again[i].x or once[i].y ~= again[i].y or once[i].a ~= again[i].a
-end
-Check(not moved, "a pool's ink moved between drawings")
 
 --------------------------------------------------------------------------
 Section("a stroke is seamless and never dashed")
@@ -233,13 +127,13 @@ do
     for _, point in ipairs(tip.points) do furthest = math.max(furthest, point.x) end
     Eq(furthest, 100, "a turnaround keeps the point at which the player turned")
     local cornerInk = {}
-    Ink.Road(cornerInk, { cutStart = true, cutEnd = true }, { 0, 0, 100, 0, 0, 0 }, 0.45, {}, 5,
+    Ink.Road(cornerInk, { cutStart = true, cutEnd = true }, { 0, 0, 100, 0, 0, 0 }, 0.45, 5,
         { quads = 100, dots = 100, step = 24 })
     Check(HasRound(cornerInk, 100, 0), "a turnaround's separate rails have a rounded join")
     Check(not HasRound(cornerInk, 0, 0), "a viewport cut has no artificial cap")
     local clipped, insufficient = {}, {}
-    Ink.Road(clipped, { cutStart = true, cutEnd = true }, { 0, 0, 60, 0 }, 0.45, {}, 5, { quads = 15, dots = 0 })
-    local count = Ink.Road(insufficient, {}, { 0, 0, 60, 0 }, 0.45, {}, 5, { quads = 14, dots = 0 })
+    Ink.Road(clipped, { cutStart = true, cutEnd = true }, { 0, 0, 60, 0 }, 0.45, 5, { quads = 15, dots = 0 })
+    local count = Ink.Road(insufficient, {}, { 0, 0, 60, 0 }, 0.45, 5, { quads = 14, dots = 0 })
     Eq(count, 0, "a narrow primitive budget cannot turn a long route into a partial route")
     Eq(#insufficient, 0, "an omitted route has no disconnected artifacts")
     local first, last = clipped[1], clipped[#clipped]
@@ -308,7 +202,7 @@ Eq(q[1], Ink.ROAD.pace.base, "a road too short to judge is not the usual pressur
 local function Weight(seconds)
     local o = {}
     local _, dots = Ink.Road(o, { from = 0, to = seconds }, { 0, 0, 200, 0 }, Ink.Pace({ { from = 0, to = seconds } ,
-        { from = 0, to = 20 } }, { { 0, 0, 200, 0 }, { 0, 0, 200, 0 } })[1], {}, 7, { quads = 999, dots = 999 })
+        { from = 0, to = 20 } }, { { 0, 0, 200, 0 }, { 0, 0, 200, 0 } })[1], 7, { quads = 999, dots = 999 })
     local width = 0
     for _, prim in ipairs(o) do
         if prim.k == "q" and prim.layer == LAYER.road then
@@ -322,25 +216,20 @@ local briskW, briskDots = Weight(20)
 Check(slowW > briskW and slowDots > briskDots, "a slow road is not heavier than a brisk one")
 
 --------------------------------------------------------------------------
-Section("droplets, merging, joins")
+Section("stop accounts and continuous roads")
 
 local sheet = { stops = {
     { kind = "stop", from = 0, to = 60, seconds = 60, x = 0.2, y = 0.2, r = 15 },
     { kind = "stop", from = 200, to = 230, seconds = 30, x = 0.6, y = 0.6, r = 15, act = { deaths = 1, combat = 20 } },
 }, roads = {} }
-local _, c, pools = Ink.Build(sheet, box, { kind = function() return "stayed" end })
-Check(c.droplets == 1 and c.pools == 1, "droplets and pools miscounted")
+local stopInk, _, pools = Ink.Build(sheet, box, { kind = function() return "stayed" end })
+Eq(#pools, 2, "both stops keep their tooltip accounts")
 for _, pool in ipairs(pools) do
     Eq(pool.droplet, pool.deaths == 0, "a stop with a death became a droplet")
 end
-for _, prim in ipairs(Ink.Build(sheet, box, { kind = function() return "stayed" end })) do
-    if prim.of and prim.of.droplet then
-        Check(prim.k == "d" and math.abs(2 * prim.rx - POOL.drop) < 1e-9, "a droplet is not one small dot")
-    end
-end
+Eq(#stopInk, 0, "stays and deaths add no legacy shading to the trail")
 
--- Two short stays on one spot are one pool: their time adds to the ink, and
--- together they are no droplet; another kind on the spot stays apart.
+-- Two visits to one place share an account. A different activity keeps its own.
 local twice = { stops = {
     { kind = "stop", from = 0, to = 90, seconds = 90, x = 0.5, y = 0.5, r = 30 },
     { kind = "stop", from = 500, to = 590, seconds = 90, x = 0.501, y = 0.5, r = 30 },
@@ -351,34 +240,27 @@ Eq(tc.stops, 3, "the stops considered")
 Eq(#tpools, 2, "the same spot twice is not one pool")
 local merged = tpools[2]
 Check(merged.more == 1 and merged.seconds == 180 and not merged.droplet, "the merged pool's time: " .. merged.seconds)
-Check(merged.T == Ink.TimeScore(180), "the merged pool's ink is not its whole time")
 
 -- Without a kind given, JourneyText says (it loads after InkTrail).
 local _, _, kinds = Ink.Build({ stops = { { kind = "stop", from = 0, to = 900, seconds = 900, x = 0.5, y = 0.5,
     r = 30, act = { combat = 600 } } }, roads = {} }, box)
 Eq(kinds[1].kind, "fighting", "the kind is not JourneyText's")
 
--- A road between two stops hands over to them and swells at their edges:
--- no line deep inside either, and drops flicked out of the long one.
+-- The roads still reach their observed endpoints beneath the heat.
 local joined = { stops = {
     { kind = "stop", from = 0, to = 3600, seconds = 3600, x = 0.2, y = 0.5, sdx = 0.02, sdy = 0.02, rho = 0 },
     { kind = "stop", from = 3700, to = 4300, seconds = 600, x = 0.8, y = 0.5, sdx = 0.02, sdy = 0.02, rho = 0 },
 }, roads = { { from = 3600, to = 3700, pts = { 0.2, 0.5, 0.5, 0.52, 0.8, 0.5 } } } }
-local jprims, _, jpools = Ink.Build(joined, box, { kind = function() return "stayed" end })
-local widest, drops, deepest = 0, 0, math.huge
+local jprims = Ink.Build(joined, box, { kind = function() return "stayed" end })
+local first, last
 for _, prim in ipairs(jprims) do
     if prim.k == "q" and prim.layer == LAYER.road then
-        for _, pool in ipairs(jpools) do
-            deepest = math.min(deepest, Ink.Reach(pool.e, (prim.x1 + prim.x3) / 2, (prim.y1 + prim.y3) / 2))
-        end
-        widest = math.max(widest, math.abs(prim.y1 - prim.y4))
-    elseif prim.layer == LAYER.spatter and prim.r == Ink.TINT.stayed[1] then
-        drops = drops + 1
+        first, last = first or prim, prim
     end
 end
-Check(deepest > Ink.ROAD.handOver - 0.3, "the line runs on inside a pool: " .. deepest)
-Check(widest > Ink.ROAD.width[1] + Ink.ROAD.width[2] * 0.45 + 0.3, "the line does not swell into its stops")
-Check(drops >= 2, "no drops flicked out of the stops: " .. drops)
+Check(first and last, "the route retains its full stroke between stops")
+Eq((first.x1 + first.x4) / 2, 100, "the route begins at the recorded departure")
+Eq((last.x2 + last.x3) / 2, 400, "the route reaches the recorded arrival")
 
 do
     local nearbyFight = { kind = "stop", from = 140, to = 500, seconds = 360, x = 0.35, y = 0.25,
@@ -405,7 +287,7 @@ for _, seed in ipairs({ 1791000000, 2 ^ 40 }) do
 end
 
 --------------------------------------------------------------------------
-Section("a fight is a stain: one blot, never a droplet, growing and darker the longer")
+Section("a fight groups nearby records for map interactions")
 do
 
     local STAIN = Ink.STAIN
@@ -422,54 +304,17 @@ do
         for k = 1, #xy, 2 do pts[#pts + 1], pts[#pts + 2] = xy[k] / 500, xy[k + 1] / 340 end
         return { from = from, to = to, pts = pts, act = combat and { combat = combat } or nil }
     end
-    -- Each pool's pieces by layer, and how far its ink reaches past its ground.
-    local function Pieces(prims, pool)
-        local by, past = {}, 0
-        for _, prim in ipairs(prims) do
-            if prim.of == pool then
-                by[prim.layer] = (by[prim.layer] or 0) + 1
-                for k = 1, prim.k == "q" and 4 or 0 do
-                    local x, y = prim["x" .. k], prim["y" .. k]
-                    local dx, dy = x - pool.e.x, y - pool.e.y
-                    local d = math.sqrt(dx * dx + dy * dy)
-                    if d > 1e-6 then past = math.max(past, d - Ink.Extent(pool.e, dx / d, dy / d)) end
-                end
-            end
-        end
-        return by, past
-    end
-
     -- The anchors of a fight's score.
     for _, anchor in ipairs({ { 60, 0.20 }, { 120, 0.32 }, { 300, 0.52 }, { 900, 0.81 }, { 1800, 1 }, { 7200, 1 } }) do
         Check(math.abs(Ink.FightScore(anchor[1]) - anchor[2]) < 0.01,
             ("F at %d s is %.3f, not %.2f"):format(anchor[1], Ink.FightScore(anchor[1]), anchor[2]))
     end
 
-    -- A minute's fight on the way: no droplet, but a stain several times a
-    -- droplet across, of blot pieces, that the road goes into and comes out
-    -- of (no free ends: the line is not broken at the fight, 9 Nov).
-    local onTheWay = { stops = { Fight(100, 250, 170, 60, 45) }, roads = {
-        Road(0, 100, { 150, 170, 200, 170, 250, 170 }), Road(160, 260, { 250, 170, 300, 170, 350, 170 }) } }
-    local wprims, wc, wpools = Ink.Build(onTheWay, box, { kind = Fought })
-    local stain = wpools[1]
-    Check(stain.stains and not stain.droplet and wc.droplets == 0, "a minute's fight is a droplet")
-    Check(2 * math.min(stain.e.a1, stain.e.a2) >= 2 * STAIN.least[1] and 2 * stain.e.a2 > 2.5 * POOL.drop,
-        ("a minute's fight is not a stain: %.1f px across"):format(2 * stain.e.a2))
-    local wby, wpast = Pieces(wprims, stain)
-    Check((wby[LAYER.wash] or 0) > 4 and not wby[LAYER.nib], "a minute's fight is not a blot")
-    Check(not wby[LAYER.dab], "a minute's fight has a dark heart already")
-    Check(wpast <= STAIN.sigma + STAIN.warp[1], ("a stain's ink reached %.2f px past its ground"):format(wpast))
-    local inside, roadBeads = math.huge, 0
-    for _, prim in ipairs(wprims) do
-        if prim.layer == LAYER.road then
-            if prim.k == "q" then
-                inside = math.min(inside, Ink.Reach(stain.e, (prim.x1 + prim.x3) / 2, (prim.y1 + prim.y3) / 2))
-            else
-                roadBeads = roadBeads + 1
-            end
-        end
-    end
-    Check(inside > Ink.ROAD.stainHandOver - 0.3, "the line runs on inside a fight's stain: " .. inside)
+    local onTheWay = { stops = { Fight(100, 250, 170, 60, 45) }, roads = {} }
+    local fightInk, _, fights = Ink.Build(onTheWay, box, { kind = Fought })
+    local fight = fights[1]
+    Check(fight.stains and not fight.droplet, "a short fight keeps a combat tooltip")
+    Eq(#fightInk, 0, "a fight adds no legacy shading to the trail")
 
     -- A quarter of an hour round one spot: six fights close together, the roads
     -- between fought on, a quest handed in between pulls (some fighting in it),
@@ -495,7 +340,7 @@ do
         if seg.act and (seg.act.questsOut or 0) > 0 then return "questing" end
         return Fought(seg)
     end
-    local gprims, gc, gpools = Ink.Build(Grind(20), box, { kind = Kinds })
+    local gprims, _, gpools = Ink.Build(Grind(20), box, { kind = Kinds })
     Eq(#gpools, 1, "a quarter of an hour's fighting round one spot is not one stain")
     local grind = gpools[1]
     Eq(grind.more, 6, "the stain does not hold every stop on it")
@@ -509,19 +354,8 @@ do
         return n
     end
     Eq(Rust(gprims), Rust((Ink.Build(Grind(nil), box, { kind = Kinds }))), "the roads into the stain sprinkled rust")
-    local gby, gpast = Pieces(gprims, grind)
-    Check((gby[LAYER.dab] or 0) > 0 and (gby[LAYER.rim] or 0) > (wby[LAYER.rim] or 0),
-        "a long fight's stain has no darker heart")
-    Check(gpast <= STAIN.sigma + STAIN.warp[1], ("a stain's ink reached %.2f px past its ground"):format(gpast))
-    Check(grind.e.a1 > stain.e.a1 + 5 and 2 * grind.e.a1 <= FOOT.most
-        and grind.e.a1 <= STAIN.aspect * grind.e.a2 + 1e-9,
-        ("a long fight's stain is not larger, within its most and aspect: %.1f by %.1f"):format(grind.e.a1, grind.e.a2))
-    for _, prim in ipairs(gprims) do
-        if prim.of == grind and prim.layer == LAYER.wash then
-            Check(prim.a > STAIN.ink[1][2] + STAIN.ink[1][3] * 0.6, "a long fight's stain is not deeper")
-            break
-        end
-    end
+    Check(grind.e.a1 > fight.e.a1 and 2 * grind.e.a1 <= FOOT.most,
+        "the grouped fight has a bounded hit area")
 
     -- The stain's account, for its tooltip (9 Nov, in the client: it told
     -- only its longest stop): every stop and fought road in it, its deaths
@@ -610,18 +444,6 @@ do
     Eq(lines[3], "First saw someone", "a spot's first sighting kept over a second note")
     Eq(lines[4], "On 1 Oct from 06:00 to 06:45, level 20", "a spot's foot")
 
-    -- The same ground fought on a minute and an hour: the hour's larger. And a
-    -- fight with no room for its blot is its ground once, in rust.
-    local function Lone(seconds)
-        local _, _, pools = Ink.Build({ stops = { Fight(0, 250, 170, seconds, seconds) }, roads = {} }, box,
-            { kind = Fought })
-        return pools[1]
-    end
-    Check(Lone(3600).e.a1 > Lone(60).e.a1 and Lone(3600).e.a1 >= Lone(600).e.a1, "a fight does not grow with its time")
-    local tight = {}
-    Eq(Ink.Stain(tight, Lone(3600), 1, { dabs = 5 }), 1, "a stain with no room is not one wash")
-    Check(#tight == 1 and tight[1].k == "d" and tight[1].layer == LAYER.wash, "a stain with no room is not its ground")
-
     -- Apart: fights far from one another stay their own; a fight's stain
     -- never spans more than STAIN.span, however long the grind along a road;
     -- a stop without fighting on a stain stays its own pool.
@@ -664,11 +486,10 @@ for i = 1, 500 do
         seconds = 150 + i, x = (i % 25) / 25, y = math.floor(i / 25) / 20, r = 15 }
 end
 local bprims, bc = Ink.Build(busy, box, { kind = function() return "stayed" end })
-Check(bc.quads <= CAP.quads and bc.dots <= CAP.dots and bc.dabs <= CAP.dabs,
-    ("a cap was passed: %d quads, %d dots, %d dabs"):format(bc.quads, bc.dots, bc.dabs))
+Check(bc.quads <= CAP.quads and bc.dots <= CAP.dots,
+    ("a cap was passed: %d quads, %d dots"):format(bc.quads, bc.dots))
 Eq(bc.stops, CAP.stops, "the stops considered passed their cap")
 Check(bc.step > Ink.ROAD.step, "the step did not grow under the cap")
-Check(bc.dabs > CAP.dabs - POOL.perPool, "the busy sheet did not reach its dabs")
 local quads, discs = 0, 0
 local unordered = 0
 for i, prim in ipairs(bprims) do
@@ -691,9 +512,9 @@ ROAD.wobble, ROAD.flicker = 0, 0
 -- road-layer discs (beads). `fresh` leaves its start free (a pen set down).
 local function Profile(flat, p, fresh, room)
     local out = {}
-    local ends = fresh and {} or { first = { e = { x = -1e4, y = -1e4, a1 = 3, a2 = 3, theta = 0 }, T = 0,
-        tint = Ink.TINT.stayed } }
-    local _, dots = Ink.Road(out, { from = 0, to = 300 }, flat, p, ends, 5, room or { quads = 9999, dots = 9999 })
+    local room = room or { quads = 9999, dots = 9999 }
+    room.continuedFrom = not fresh
+    local _, dots = Ink.Road(out, { from = 0, to = 300 }, flat, p, 5, room)
     local path = Ink.RoadPath(flat, ROAD.step)
     local P, total = path.points, path.length
     local M = Pen.Mitres(P)
@@ -960,7 +781,7 @@ do
         "the folds do not take the light by how they face it")
     -- The print: its edges darkened under the ink, toned (tinted in the
     -- mock: it cannot desaturate).
-    Eq(#On(plate.content, "BORDER", 5), 4, "the print has no darkened edges")
+    Eq(plate.vignettes.used, 4, "the print has no darkened edges")
     Eq(plate.toned, "tinted", "the art is not toned where it cannot be desaturated")
 
     -- Laid flat: no shadow, edges, glue, vignette or folds; the corners
@@ -970,7 +791,7 @@ do
     c = plate.counts
     Eq(c.shadow + c.core + c.edges + c.glue + c.folds + c.lift, 0, "laid flat, the plate keeps its depth")
     Eq(c.corners, 4, "laid flat, the photo corners are gone")
-    Eq(#On(plate.content, "BORDER", 5), 0, "laid flat, the print keeps its darkened edges")
+    Eq(plate.vignettes.used, 0, "laid flat, the print keeps its darkened edges")
     Eq(#On(plate.sheet, "BACKGROUND", -7), 0, "laid flat, a shadow band is still shown")
     ns.SetSetting("flatSheets", false)
 

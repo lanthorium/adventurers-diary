@@ -12,6 +12,8 @@ ns.UI.OpenMap = Bridge
 local AZEROTH, REFRESH, OPEN_TRIES, PIN = 947, 0.10, 10, 23
 local FULL_MAP = { 0, 0, 1, 1 }
 local HEAT_RESOLUTIONS = { 1, 2, 4, 8 }
+local ROUTE_LAYERS = { Trail.LAYER.halo, Trail.LAYER.road, Trail.LAYER.spatter,
+    Trail.LAYER.worldDirectionRim, Trail.LAYER.worldDirection }
 local watch, overlay, active, request
 
 local function Read(fn, ...)
@@ -145,7 +147,7 @@ local function MakeOverlay(canvas)
     root.spots, root.leaders = Textures(5), Textures(6)
     root.drawFlights = Route.NewFlightInk(root)
     root.quads, root.discs = {}, {}
-    for layer = Trail.LAYER.wash, Trail.LAYER.worldDirection do
+    for _, layer in ipairs(ROUTE_LAYERS) do
         root.quads[layer], root.discs[layer] = Textures(layer), Textures(layer)
     end
     root.inkKit = {
@@ -331,7 +333,7 @@ local function PaintRoutes(root, visits, pixel, window, pixelsPerUnit)
         end
     end
     root.spots:Begin()
-    for layer = Trail.LAYER.wash, Trail.LAYER.worldDirection do
+    for _, layer in ipairs(ROUTE_LAYERS) do
         root.quads[layer]:Begin()
         root.discs[layer]:Begin()
     end
@@ -344,11 +346,10 @@ local function PaintRoutes(root, visits, pixel, window, pixelsPerUnit)
                 (window[3] - x) / w, (window[4] - y) / h } or FULL_MAP
             local function At(u, v) return x + u * w, y + v * h end
             local prims = Route.VisitInk(visit, crop, { at = At, fullW = w, fullH = h }, pixelsPerUnit, 1 / shown, "world")
-            local opacity = visit.selected and 1 or 0.76
             for _, prim in ipairs(prims) do
                 local pool = prim.k == "q" and root.quads or root.discs
                 local tex = pool[prim.layer]:Next()
-                tex:SetShown(Trail.PaintPrimitive(prim, tex, root.inkKit, prim.part == "road" and 1 or opacity))
+                tex:SetShown(Trail.PaintPrimitive(prim, tex, root.inkKit))
             end
             local colour = visit.selected and Style.RUBRIC or Style.INK_STRONG
             for k = 1, #visit.spots, 2 do
@@ -360,7 +361,7 @@ local function PaintRoutes(root, visits, pixel, window, pixelsPerUnit)
             end
         end
     end
-    for layer = Trail.LAYER.wash, Trail.LAYER.worldDirection do
+    for _, layer in ipairs(ROUTE_LAYERS) do
         root.quads[layer]:Finish()
         root.discs[layer]:Finish()
     end

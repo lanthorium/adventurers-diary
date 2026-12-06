@@ -435,11 +435,6 @@ end
 
 local function OutingControls(page)
     if page.outingFit then return end
-    Store.Subscribe(page, function(owner)
-        if owner.routeMap and owner.outingPreferred ~= Store.Preferred() and ns.UI.JournalShowing("journey") then
-            ns.UI.RedrawJourneyPage()
-        end
-    end)
     page.outingFit = Style.Link(page.right, Style.FONT.body, function() YourDiary.FitOuting() end)
     page.foot.key = Style.Text(page.outingFit, Style.FONT.small)
     page.foot.key:SetWordWrap(true)
@@ -492,9 +487,7 @@ function YourDiary.DrawRouteMap()
     local view = route.view or goal
     local foot = page.foot
     local mapName = ns.MapName(visit.mapID) or Fmt(L["Map %s"], visit.mapID)
-    local preferred = Store.Preferred()
     local caption = YourDiary.OutingCaption(true)
-    page.outingPreferred = preferred
     page.onOutingArtwork = function(available)
         local text = YourDiary.OutingCaption(available)
         foot.meta:SetText(text)

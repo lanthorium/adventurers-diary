@@ -177,11 +177,9 @@ Check(escape.AdventurersDiaryIntroTour and not escape.AdventurersDiaryJournalFra
 local plate = Tour.plate
 Eq(plate.hasArt, false, "the tour's plate printed map art")
 Check(#Tour.layers.roadA.textures > 10, "the road was not inked")
-Check(#Tour.layers.roadB.textures > 10 and #Tour.layers.pool.textures > 10, "version B's road and pool not inked")
-for _, key in ipairs({ "wash", "dab", "rim" }) do
-    Check(#Tour.layers.pool.parts[key] > 0, "the pool has no " .. key)
-end
-Check(Tour.layers.roadA.frame:IsShown() and not Tour.layers.pool.frame:IsShown(), "step 1 shows the wrong layers")
+Check(#Tour.layers.roadB.textures > 10, "version B's road is inked")
+Check(Tour.layers.heat and Tour.layers.heat.paint.active > 0, "the fight uses the Cartography heatmap")
+Check(Tour.layers.roadA.frame:IsShown() and not Tour.layers.heat.frame:IsShown(), "step 1 shows only the first road")
 Eq(Tour.layers.pin7.number:GetText(), "7", "pin 7 has no number")
 
 -- The plate shows, on the sheet's paper and inside it, under the strips and
@@ -250,7 +248,8 @@ for n = 2, 5 do
     if n == 2 then
         -- The pool and the road under it show in ink, the pouch is drawn,
         -- and the find card's box is at the card's own strength.
-        Check(Inked(Tour.layers.pool) == #Tour.layers.pool.list, "step 2's pool does not all show")
+        Check(Visible(Tour.layers.heat.frame) and Tour.layers.heat.frame:GetAlpha() == 1,
+            "step 2 reveals the fight's heatmap")
         Check(Inked(Tour.layers.roadB) == #Tour.layers.roadB.list, "step 2's road does not all show")
         Check(Tour.layers.pouch.marks.ink.used > 0, "the pouch is not on the plate")
         Eq(Tour.layers.roadB.frame:GetAlpha(), 0.55, "the road recedes gently under the fight")
@@ -259,10 +258,6 @@ for n = 2, 5 do
         Check(Tour.boxes.find.x + Tour.boxes.find.w < Tour.boxes.bram.x,
             "the first-green card would overlap the later witness")
         Eq(Tour.strips.find.fade, 1, "the find card's box is not at full strength")
-        -- A fight's pool: read as fighting from what was done there, in
-        -- the trail's rust.
-        Eq(Tour.poolKind, "fighting", "the pool is not a fight's")
-        Eq(Tour.poolTint, ns.UI.InkTrail.TINT.fighting, "the pool is not in the fight's rust")
     elseif n == 3 then
         for _, key in ipairs({ "bram", "thex" }) do
             Check(Visible(Tour.layers[key].frame) and Tour.layers[key].marks.ink.used > 0, key .. "'s ring is not drawn")
@@ -310,7 +305,7 @@ Section("the progress marks: back to a step, shown complete")
 Tour.progress.marks[2].button:Click()
 Eq(Tour.step, 2, "a passed mark did not go back to its step")
 Eq(host.scripts.OnUpdate, nil, "a step gone back to plays its entrance")
-Eq(Tour.layers.pool.frame:GetAlpha(), 1, "the step gone back to is not at full strength")
+Eq(Tour.layers.heat.frame:GetAlpha(), 1, "the step gone back to is not at full strength")
 Check(Tour.strips.find:IsShown(), "the find card is not on the step gone back to")
 Check(not Tour.progress.marks[3].button:IsShown(), "a mark to come takes clicks")
 Tour.progress.marks[4].button:Click()
@@ -541,7 +536,7 @@ for n = 1, 5 do
     end
     if n < 4 then Tour.strips.step.foot:Click() elseif n == 4 then Tour.strips.thex.aside:Click() end
 end
-Eq(Tour.layers.pool.frame:GetAlpha(), Tour.BACK, "flat: the pool is not laid back")
+Eq(Tour.layers.heat.frame:GetAlpha(), Tour.BACK, "flat: the heatmap is not laid back")
 view.onPutAway("LeftButton")
 ns.db.settings.flatSheets = false
 Eq(ns.db.settings.introSeen, true, "flat: putting it away is not seeing it")

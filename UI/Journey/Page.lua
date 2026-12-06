@@ -854,6 +854,20 @@ end
 local function BuildPage(parent, panel)
     local page = { parent = parent, plates = {}, sheets = {}, moments = {}, mode = "plates", links = {} }
     YourDiary.page = page
+    local store = ns.Cartography.Store
+    local preferred = store.Preferred()
+    store.Subscribe(page, function()
+        local current = store.Preferred()
+        if preferred == current then return end
+        preferred = current
+        if ns.UI.JournalShowing("journey") then
+            local plate = page.plates[1]
+            if not page.routeMap and page.mode == "full" and plate and plate.look then
+                page.fullView = plate.look.goal
+            end
+            ns.UI.RedrawJourneyPage()
+        end
+    end)
     local INK = Style.INK
 
     -- The character.

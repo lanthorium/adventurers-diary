@@ -129,7 +129,7 @@ local function Native(view, mapID)
     end
 end
 
-local function Picture(view, surface, mapID, window, x, y, width, height, viewport)
+local function Picture(view, surface, mapID, window, x, y, width, height, clip)
     local layer, pieces = Native(view, mapID)
     local tiles, areas = surface.tiles, surface.areas
     tiles:Begin()
@@ -167,17 +167,19 @@ local function Picture(view, surface, mapID, window, x, y, width, height, viewpo
     tiles:Finish()
     areas:Finish()
     surface.terrainTiles:Finish()
-    if printed and view.outingHeat then
+    local terrain = surface.terrainTiles.used > 0
+    if (printed or terrain or surface == view) and view.outingHeat then
         local paint = surface.paint or Cartography.Paint.New(surface.heatKit)
         surface.paint = paint
-        Route.PrintOutingHeat(view.outingHeat, paint, viewport,
-            { x = 0, y = 0, w = view:GetWidth(), h = view:GetHeight() }, view.style, art)
+        Route.PrintOutingHeat(view.outingHeat, paint, clip,
+            { x = x, y = y, w = width, h = height, masks = surface.masks },
+            view.style, not terrain and art, surface.heatKit)
         view.cartography.active = view.cartography.active + paint.active
         view.cartography.available = view.cartography.available or paint.available
     elseif surface.paint then
         surface.paint:Clear()
     end
-    return printed or surface.terrainTiles.used > 0
+    return printed or terrain
 end
 
 local function Intersection(a, b)
@@ -226,7 +228,7 @@ local function PaintArt(view, window, at)
         end
         local w, h = mr - ml, mb - mt
         local crop = { (left - ml) / w, (top - mt) / h, (right - ml) / w, (bottom - mt) / h }
-        return Picture(view, surface, mapID, crop, x, y, u - x, v - y, window)
+        return Picture(view, surface, mapID, crop, x, y, u - x, v - y, clip)
     end
     local details = view.details
     details:Begin()
@@ -481,7 +483,8 @@ local function New(parent)
             Place(mask, view, x, view.artY + y * view.stretch, w, h * view.stretch)
         end, surface.terrainTiles, view.kit, TINT)
         surface.heatKit = {
-            Pool = function(_, sublevel) return Textures(surface, "BORDER", sublevel + 2) end,
+            Pool = function(_, sublevel) return Textures(surface, "BORDER", sublevel + 4) end,
+            Split = function(x0, y0, x1, y1, draw) draw(x0, y0, x1, y1, 1) end,
             Bend = function(tex, x0, y0, x1, y1) Place(tex, view, x0, y0, x1 - x0, y1 - y0) end,
         }
     end
@@ -504,7 +507,7 @@ local function New(parent)
     end
     view.leaders, view.spots = InkTextures(6), InkTextures(5)
     view.inkQuads, view.inkDiscs, view.inkPools = {}, {}, {}
-    for layer = Trail.LAYER.wash, Trail.LAYER.direction do
+    for _, layer in ipairs({ Trail.LAYER.halo, Trail.LAYER.road, Trail.LAYER.direction, Trail.LAYER.spatter }) do
         local quads, discs = InkTextures(layer), InkTextures(layer)
         view.inkQuads[layer], view.inkDiscs[layer] = quads, discs
         view.inkPools[#view.inkPools + 1] = quads

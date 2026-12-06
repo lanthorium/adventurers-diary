@@ -117,10 +117,9 @@ local function Stats(j)
         if plate:IsShown() and plate.buildMs then
             plates = plates + 1
             local c, share = plate.counts or {}, plate.share or 1
-            Line("plate %d, %s: drawn in %.1f ms; %d textures; %d quads, %d dots, %d dabs (caps %d, %d, %d)%s",
+            Line("plate %d, %s: drawn in %.1f ms; %d textures; %d quads, %d dots (caps %d, %d)%s",
                 i, MapName(plate.mapID), plate.buildMs, c.textures or 0, c.quads or 0, c.dots or 0,
-                c.dabs or 0, math.floor(cap.quads * share), math.floor(cap.dots * share),
-                math.floor(cap.dabs * share),
+                math.floor(cap.quads * share), math.floor(cap.dots * share),
                 (c.fallback or 0) > 0 and (", %d as rectangles"):format(c.fallback) or "")
         end
     end

@@ -55,7 +55,8 @@ function Paint.Compile(pack,plan,K,box,budget)
                 if plan.bandsOnly then
                     out[#out + 1] = { level = command.level, x0 = a, y0 = b, x1 = c, y1 = d }
                 elseif ink then
-                    out[#out + 1] = { ink = ink, x0 = a, y0 = b, x1 = c, y1 = d, light = light or 1 }
+                    out[#out + 1] = { ink = ink, x0 = a, y0 = b, x1 = c, y1 = d, light = light or 1,
+                        masks = box.masks }
                 end
                 return
             end
@@ -138,7 +139,7 @@ function Paint.HasOutingArt()
     local version, build = GetBuildInfo()
     local locale = GetLocale()
     local metadata = C_AddOns and C_AddOns.GetAddOnMetadata
-    return (locale == "enUS" or locale == "enGB") and version .. "." .. build == material.client
+    return version and build and (locale == "enUS" or locale == "enGB") and version .. "." .. build == material.client
         and metadata and metadata(addonName, "X-Outing-Art-Revision") == material.revision
 end
 

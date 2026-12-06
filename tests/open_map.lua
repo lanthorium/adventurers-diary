@@ -185,7 +185,7 @@ Check(#arrows >= 2 and arrows[1].recorded.calls.SetColorTexture[1] > 0.9,
 local rim = PaintAt(layers.worldDirectionRim)
 Check(#rim == #arrows and rim[1].recorded.calls.SetColorTexture[1] < 0.4,
     "a dark outline sets each gold chevron apart from both land and sea")
-Check(#wash > 0, "a recorded stay leaves a blot")
+Eq(#wash, 0, "a recorded stay has only Cartography heat, with no second wash in the route overlay")
 Eq(#PaintAt(5), 0, "a stay already drawn in ink does not get a second dot")
 local crossing = false
 for _, stroke in ipairs(road) do

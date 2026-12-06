@@ -7,7 +7,7 @@
 -- The sheet is a real loose sheet (UI/Paper/Sheet.lua), laid the way the map
 -- sheet is (UI/Map/HeatSheet.lua), and on it a reduced Your Diary plate,
 -- built up one layer a step: a short road in ink, two level pins, a
--- pool where you fought, a first green's pouch and its card, a rescue's
+-- heatmap where you fought, a first green's pouch and its card, a rescue's
 -- mark and the card of the stranger who saved you, a ring and a strip for
 -- Thex, each a real piece of the page (UI/Journey/Plate.lua's card and its
 -- layers, UI/Ink/Trail.lua's ink, UI/Paper/Strip.lua's strips, the find card
@@ -93,12 +93,8 @@ local LEVEL = { lines = 20, strips = 25 }
 -- The made-up road, fed to the real ink (UI/Ink/Trail.lua's Ink.Build) in
 -- 0..1 of the plate's art box (424 by 323 px). A: the road alone (step 1).
 -- B: the road, a 30-minute stop spent fighting and the road on (steps 2 to
--- 5); B's road lies on A's within a pixel. The stop says what was done there
--- as a recorded one does (its `act`: 15 of its 30 minutes in combat), and
--- its kind and tint come of that through the plate's own reading
--- (UI/Journey/Text/Tips.lua's StopKind: "fighting", Ink.TINT's rust).
--- `yards` how far a pixel of the box is (the trail's pxPerYard).
--- (2 Nov 2026, the user: the pool a fight, not a quest.)
+-- 5); B's road lies on A's within a pixel. Its stop supplies the position
+-- and intensity for the example's Cartography layer.
 local ROUTE = {
     A = { stops = {}, roads = {
         { from = 0, to = 700, pts = { 0.05, 0.88, 0.12, 0.84, 0.20, 0.78, 0.27, 0.72, 0.34, 0.66, 0.44, 0.60,
@@ -109,7 +105,6 @@ local ROUTE = {
             { from = 0, to = 300, pts = { 0.05, 0.88, 0.12, 0.84, 0.20, 0.78, 0.27, 0.72, 0.32, 0.68 } },
             { from = 2100, to = 2600, pts = { 0.36, 0.64, 0.44, 0.60, 0.53, 0.57, 0.62, 0.52, 0.71, 0.44,
                 0.80, 0.36, 0.90, 0.26, 0.96, 0.20 } } } },
-    yards = 0.1,
 }
 -- The marks, in px of the art box (y down): where the level began (6) and
 -- the next was reached (7), the first green's pouch, where Bram saved you
@@ -158,7 +153,7 @@ local STEPS = {
     { heading = L["Adventurers Diary"],
         words = function() return L["Wherever you go, the diary marks your path. Each level you reach gets a page like this."] end },
     { heading = L["What you did"],
-        words = function() return L["Red splats show where you've fought. Memorable moments, such as finding your first green item, are shown in cards."] end },
+        words = function() return L["Map shading shows the places you visited. Cards remember moments like finding your first green item."] end },
     { heading = L["Who you met"],
         words = function()
             return Fmt(L["Any player you interact with, is written down automatically, like Bram and Thex. After %s their data is deleted."],
@@ -197,8 +192,7 @@ local ITEM = { icon = "Interface\\Icons\\INV_Bracer_07", whats = { "uncommon" } 
 -- `arrive` its arrival, UI/Paper/Sheet.lua's ARRIVE): when each piece starts
 -- and ends. The road shown in its build order at an even pace, pin 7
 -- stamped (alpha 0 to 1, scale `stamp` to 1) as the line reaches it; a
--- pool's wash, dabs (in their build order), rim (round the pool) and drops
--- as it is left; leaders drawn as the pen goes; strips laid on (alpha, and a
+-- heatmap fades in; leaders draw as the pen goes; strips slide into place (a
 -- slide from `slide` px). The step strip says its piece last (`say`), once
 -- what it tells of has landed (the user's round of 2 Nov 2026, in the
 -- client): the old words fade off at once (`out`), the new come in after
@@ -207,7 +201,7 @@ local ITEM = { icon = "Interface\\Icons\\INV_Bracer_07", whats = { "uncommon" } 
 local MOTION = {
     arrive = 240, stamp = 0.7, stampTime = 140, slide = { -3, -8 }, out = 200, back = 300,
     [1] = { road = { 240, 1000 }, pin = 760, say = { 1000, 1220 }, leader = { 1220, 1460 } },
-    [2] = { wash = { 0, 200 }, dab = { 120, 480 }, rim = { 420, 640 }, drops = { 640, 720 }, pouch = 720,
+    [2] = { heat = { 0, 640 }, pouch = 720,
         findLeader = { 800, 1000 }, card = { 900, 1120 }, say = { 1120, 1300 } },
     [3] = { bram = 0, thex = 150, bramLeader = { 300, 540 }, bramStrip = { 500, 760 }, thexLeader = { 620, 860 },
         thexStrip = { 820, 1080 }, say = { 1080, 1300 } },
@@ -366,8 +360,11 @@ local function Build(parent)
         layers[key] = { frame = frame, kit = kit, list = {}, pools = {} }
         return layers[key]
     end
-    for _, key in ipairs({ "roadA", "roadB" }) do Layer(key, 1) end
-    Layer("pool", 2)
+    local cartography = ns.UI.Cartography
+    local heat = Layer("heat", 1)
+    heat.paint = cartography.Paint.New(heat.kit)
+    local engine = ns.Cartography.Engine.New()
+    for _, key in ipairs({ "roadA", "roadB" }) do Layer(key, 2) end
     for _, key in ipairs({ "pin6", "pin7", "pouch", "bram", "thex" }) do Layer(key, 3) end
     Tour.layers = layers
 
@@ -788,44 +785,19 @@ local function Build(parent)
         -- Plated, UI/Journey/Caption.lua). (2 Nov 2026, in the client: left
         -- hidden, the sheet showed its strips and leaders on bare paper.)
         plate:Show()
-        -- Its ink, made up: the two roads and the pool, each on its layer.
-        local box = { at = function(x, y) return plate.At(x, y) end, fullW = art.w, fullH = art.h,
-            pxPerYard = ROUTE.yards }
-        local opts = { kind = ns.UI.JourneyText.StopKind, pixelsPerUnit = ns.UI.Scale.PixelsPerUnit(plate.content) }
-        local primsA = Ink.Build(ROUTE.A, box, opts)
-        local primsB, _, pools = Ink.Build(ROUTE.B, box, opts)
-        local road, pool = {}, {}
-        for _, prim in ipairs(primsB) do
-            if prim.part == "pool" then pool[#pool + 1] = prim else road[#road + 1] = prim end
-        end
-        for _, key in ipairs({ "roadA", "roadB", "pool" }) do layers[key].list = {} end
-        Ink2(layers.roadA, primsA)
-        Ink2(layers.roadB, road)
-        Ink2(layers.pool, pool)
-        -- The pool's pieces by what they are, for its entrance: wash, dabs
-        -- (as made), rim (round the pool), and the drops as it is left.
-        local L, e = Ink.LAYER, pools[1] and pools[1].e or { x = 0, y = 0 }
-        local parts = { wash = {}, dab = {}, rim = {}, drops = {} }
-        for _, each in ipairs(layers.pool.list) do
-            local l = each.prim.layer
-            local into = (l == L.wash or l == L.halo) and parts.wash or l == L.dab and parts.dab
-                or (l == L.rim or l == L.nib) and parts.rim or parts.drops
-            into[#into + 1] = each
-        end
-        local function Angle(p)
-            local x = p.k == "q" and (p.x1 + p.x2 + p.x3 + p.x4) / 4 or p.x
-            local y = p.k == "q" and (p.y1 + p.y2 + p.y3 + p.y4) / 4 or p.y
-            return math.atan2(y - e.y, x - e.x)
-        end
-        table.sort(parts.rim, function(a, b) return Angle(a.prim) < Angle(b.prim) end)
-        for key, list in pairs(parts) do
-            local textures = {}
-            for i, each in ipairs(list) do textures[i] = each.texture end
-            parts[key] = textures
-        end
-        layers.pool.parts = parts
-        -- For the tests: what the pool was read as (its kind, its tint).
-        Tour.poolKind, Tour.poolTint = pools[1] and pools[1].kind, pools[1] and pools[1].tint
+        local box = { at = plate.At, fullW = art.w, fullH = art.h }
+        local opts = { pixelsPerUnit = ns.UI.Scale.PixelsPerUnit(plate.content) }
+        layers.roadA.list, layers.roadB.list = {}, {}
+        Ink2(layers.roadA, (Ink.Build(ROUTE.A, box, opts)))
+        Ink2(layers.roadB, (Ink.Build(ROUTE.B, box, opts)))
+
+        local stop, grid = ROUTE.B.stops[1], ns.Heat.GRID
+        local cell = math.floor(stop.y * grid) * grid + math.floor(stop.x * grid)
+        local x, y, right, bottom = unpack(plate.box)
+        local style = cartography.NativeStyle(ns.Cartography.Store.Preferred())
+        local _, regions = cartography.Paint.PrepareNative(engine, { [cell] = stop.act.combat / 60 }, style,
+            heat.kit, { x = x, y = y, w = right - x, h = bottom - y }, grid)
+        if regions then heat.paint:Draw(regions) else heat.paint:Clear() end
         for _, key in ipairs({ "pin6", "pin7", "pouch", "bram", "thex" }) do layers[key]:Draw(1) end
 
         -- The strips, where the sheet takes their boxes.
@@ -850,20 +822,20 @@ local function Build(parent)
         Alpha("roadB", n >= 2 and BACK or nil)
         Alpha("pin6", n == 1 and 1 or BACK)
         Alpha("pin7", n == 1 and 1 or BACK)
-        local poolA = n == 2 and 1 or (n > 2 and BACK or nil)
-        Alpha("pool", poolA)
-        Alpha("pouch", poolA)
+        local activityAlpha = n == 2 and 1 or (n > 2 and BACK or nil)
+        Alpha("heat", activityAlpha)
+        Alpha("pouch", activityAlpha)
         local bramA = n == 3 and 1 or (n > 3 and BACK or nil)
         Alpha("bram", bramA)
         Alpha("thex", n >= 3 and 1 or nil)
-        for _, key in ipairs({ "roadA", "roadB", "pool" }) do Reveal(layers[key].textures or {}, 1) end
+        for _, key in ipairs({ "roadA", "roadB" }) do Reveal(layers[key].textures or {}, 1) end
         for _, key in ipairs({ "pin6", "pin7", "pouch", "bram", "thex" }) do layers[key]:Draw(1) end
 
         local function StripAt(strip, a)
             strip:SetShown(a ~= nil)
             if a then strip:SetAlpha(a) end
         end
-        StripAt(find, poolA)
+        StripAt(find, activityAlpha)
         StripAt(bram, bramA)
         if n >= 3 then
             thex:SetNote(ThexNote(n))
@@ -963,16 +935,12 @@ local function Build(parent)
             Back("roadB")
             Back("pin6")
             Back("pin7")
-            local parts = layers.pool.parts
-            for _, key in ipairs({ "wash", "dab", "rim", "drops" }) do
-                local list = parts[key]
-                Track(M[key][1], M[key][2], function(t) Reveal(list, t) end, true)
-            end
+            Track(M.heat[1], M.heat[2], function(t) heat.frame:SetAlpha(t) end, true)
             Stamp("pouch", M.pouch)
             Pen(LINES.find, M.findLeader)
             Lay(find, M.card)
         elseif n == 3 then
-            for _, key in ipairs({ "pool", "pouch" }) do Back(key) end
+            for _, key in ipairs({ "heat", "pouch" }) do Back(key) end
             Back(nil, find)
             Stamp("bram", M.bram)
             Stamp("thex", M.thex)

@@ -1,43 +1,8 @@
--- Your Diary's map plates (JRN-14, JRN-21): the ink trail's arithmetic. The road
--- and its stops are one trail of ink, as a pen would leave it following
--- you across the map, built from the only two things the sheet draws them
--- with (UI/Journey/Plate.lua puts them on the paper):
---   quad  a texture with its four corners moved (K.Quad), so a stroke is a
---         chain of trapezoids that share their edges: no gaps, no overlaps,
---         no beads of doubled ink at the joints
---   disc  the circle art (Style.Disc), placed and turned (K.Place): washes,
---         dabs, sprinkles and droplets
---
--- What it says:
---   the pen moves   a road is a line, and its pressure is your pace against
---                   the sheet's own brisk pace: a brisk ride a thin, dry line
---                   fading where the ink ran short (never broken into dashes:
---                   dashes are flights on this sheet), a slow walk with fights
---                   on the way a full, wet one with ink sprinkled either side
---   the pen stays   a stop is inked inside the ground you covered, its
---                   footprint the measured spread at two standard deviations.
---                   A longer stay never makes it larger: the time goes into
---                   the ink, more passes (darker, browner), a coffee-ring rim
---                   that closes, a darker nib on a small one, and drops flicked
---                   onto the road as you leave. A stop of under two minutes
---                   without a death is a droplet, one dot of its tint
---   the fight       a fight is a stain of rust instead (STAIN): the fights
---                   near one another run together into one blot that grows
---                   and darkens the longer you fought there, never a droplet
---   the join       the line swells and darkens for a few pixels where it
---                   leaves or enters a stop, and inside the stop the pool's
---                   ink takes over, so roads and stops read as one trail
---
--- Pure arithmetic over plain tables, no client calls: Build turns a sheet's
--- stops and roads into primitives in sheet pixels, in draw order, so the
--- whole of it is tested off the client (tests/ink_trail.lua). Every look is
--- a named number below.
---
--- The pen it draws the roads with, and the geometry and primitives it
--- shares with the page's leaders and the cards, are ns.UI.Pen
--- (UI/Ink/Pen.lua, loaded first).
+-- Draw the recorded roads and their directions on diary maps. Stop
+-- footprints still group nearby activity for map tooltips and death marks.
+-- Cartography owns the heat layer beneath these strokes.
 
-local addonName, ns = ...
+local _, ns = ...
 
 local Style = ns.Style
 local Pen = ns.UI.Pen
@@ -50,20 +15,8 @@ local PEN = Pen.PEN
 -- Tuning
 --------------------------------------------------------------------------
 
--- What was done at a stop, by its tint (UI/Journey/Text/Tips.lua's
--- StopKind; nil is "stayed"): rust for a fight, ochre for quests, moss for
--- rest, sepia for a plain stay. The sheet's key and glyphs take theirs from
--- here.
-Ink.TINT = {
-    fighting = { 0.62, 0.20, 0.07 },
-    questing = { 0.68, 0.49, 0.10 },
-    resting = { 0.30, 0.39, 0.21 },
-    stayed = { 0.38, 0.23, 0.08 },
-}
-
--- A stay's ink, T from 0 to 1: log(1 + minutes / `knee`) against `full`
--- minutes. 2 min 0.17, 10 min 0.44, 30 min 0.67, 1 h 0.84, 2 h and more 1.
-local TIME = { knee = 2, full = 120 }
+-- Rust for combat along a road and for the battleground story's fight art.
+Ink.TINT = { fighting = { 0.62, 0.20, 0.07 } }
 
 -- A stop's footprint: its ellipse at `sigmas` standard deviations of the
 -- measured spread (sdx, sdy, rho on the map), or, for a stop saved before
@@ -74,88 +27,12 @@ local TIME = { knee = 2, full = 120 }
 -- `yards` across a map whose size the client will not say.
 local FOOT = { sigmas = 2, rootTwo = math.sqrt(2), least = 6, aspect = 4, most = 80, yards = 5000 }
 
--- A stop's ink. Under `droplet` seconds without a death: one dot `drop`
--- across, at dropAlpha by its time. Otherwise, all of it inside the
--- footprint:
---   wash    the footprint once, at wash[1] + wash[2] * T
---   passes  1 to `layers` of them by T, each a set of dabs at `layerAlpha`
---           (radius dab[1] of the short semi-axis, within dab[2]..dab[3]
---           px, `spacing` radii apart on a hex grid, jittered `jitter`,
---           their middles `inset` radii in from the edge), each pass
---           `deepen` nearer the ink: a long stay is darker and browner-
---           black, a short one pale and in its tint. A footprint too small
---           for dabs (short semi-axis under `tiny`) takes a `copy` of
---           itself per pass instead, a hair off its middle (`wander` px)
---   rim     on a footprint at least `rimAt` across: dabs `rimStep` px apart
---           on the edge, rimDab px, at rim[1] + rim[2] * T, `rimDark`
---           toward the ink, broken where the noise is under -1 + 2 *
---           `rimGap` * (1 - T): a short stay's rim is broken, a long one's
---           closed. (A fight's rim threw a streak out of it every few dabs;
---           a fight is a stain now, STAIN below, 9 Nov)
---   nib     on a footprint under `nibBelow` across: a dark core `nib` px in
---           radius at nibAlpha[1] + nibAlpha[2] * T
--- No dab reaches more than `edge` px past the footprint (its anti-aliasing).
--- At most `perPool` dabs a pool, and near the sheet's cap each pool still
--- to come keeps one. A stop whose middle lies within `merge` of a longer
--- stop's reach, of the same kind, is part of it: its time adds to the ink,
--- never to the ground.
-local POOL = { droplet = 120, drop = 3.2, dropAlpha = { 0.55, 0.85 }, wash = { 0.22, 0.33 },
-    layers = 5, layerAlpha = 0.20, dab = { 0.5, 0.9, 5 }, spacing = 1.25, inset = 0.5, jitter = 0.35,
-    deepen = 0.10, tiny = 2.6, copy = 0.85, wander = 0.25, rimAt = 7.5, rimStep = 1.25, rimDab = { 0.45, 0.8 },
-    rim = { 0.10, 0.70 }, rimDark = 0.55, rimGap = 0.45, nibBelow = 7.5, nib = 1.3,
-    nibAlpha = { 0.35, 0.60 }, merge = 0.6, perPool = 160, edge = 0.4 }
+-- A short stop has a smaller tooltip target. Stops of the same kind
+-- whose centres overlap share one account.
+local STOP = { short = 120, merge = 0.6 }
 
--- A fight's stain (9 Nov, in the client, Ratchet to Northwatch: a fight
--- of a minute on the way was a 3 px droplet sitting on the road and
--- breaking its line, read as a glitch; a quarter of an hour round
--- Northwatch was a scatter of droplets, small rust pools with their
--- streaks, and rust sprinkles on the roads between, not one place). A
--- fight is never a droplet and never a pool of dabs. Its ink is a blot
--- (UI/Ink/Blot.lua) that runs together and deepens:
---   ground  the fight's stops whose footprints come within `join` px of
---           each other are one stain, while it stays within `span` px
---           across (a long grind along a road is still several). A stop
---           with any fighting in it whose middle lies on a stain is part
---           of it whatever its kind (a quest handed in between pulls),
---           and a road with fighting on it that left or reached a stain
---           adds its fighting to the stain, not rust sprinkles to the
---           road. The stain's ground is the ellipse holding its stops'
---           (their spread at `sigmas` standard deviations about the middle
---           of where the fighting went, no longer than `aspect` times its
---           width, then stretched along the axis a stop lies out on until
---           it holds each stop's middle and `hold` of its footprint)
---   time    the fight's score F, 0..1: log(1 + minutes of fighting /
---           score.knee) against score.full minutes. 1 min 0.20, 2 min
---           0.32, 5 min 0.52, 15 min 0.81, 30 min 1. Unlike a stay, a
---           fight grows with it (the user's ask, 9 Nov: "ink accumulating
---           in one spot, growing and deepening the longer they fought"):
---           its ground `bleed` * F px wider, at least least[1] +
---           least[2] * F px in radius (a minute's fight 9 px across, three
---           droplets), at most most[1] + most[2] * F (so a short fight on
---           wide ground is still small) and FOOT.most across, at most
---           `aspect` times as long as wide
---   blot    bumps `sigma` px on a hex grid `spacing` sigmas apart, the
---           ground shrunk by `inset` sigmas, so the first level's edge
---           falls about on the ground's: a lone bump is a stain 2.9 sigma
---           across. Its cores are the bumps within core[1] + core[2] * F
---           of the ground's reach and the stops' middles, at strength
---           0.5 + 0.5 * F at the heart, fading out to the core's edge (a
---           bump outside it 0.4): the deeper levels take them only from their
---           `from`, so a short fight is one even rust, a long one browns
---           and blackens at its heart. levels { sigma, edge, from, full }
---           and their `ink` { r, g, b toward INK_STRONG, alpha[1] +
---           alpha[2] * F }; a dried `rim` px wide at rimAlpha[1] +
---           rimAlpha[2] * F, `rimDark` toward the ink; the field wobbles
---           `warp` { px, wave }; a grid of `step` px, or coarser so that
---           at most `across` samples span it (a big stain is quick to
---           draw), at most `cap` pieces (InkBlot coarsens the grid to keep
---           to it); where that has no room, or the grid had to grow past
---           `coarsest` times its step (the shape lost), the ground once in
---           rust (a wash)
--- Its layers are a pool's: the first level as its wash (under the road,
--- which hands over to it inside stainHandOver of its reach), the first
--- core as its dabs, the deepest and the rim as its rim. So the tour's
--- pool comes in as a pool does, wash, dabs, rim (UI/Windows/Intro/Tour.lua).
+-- Geometry for a grouped fight's account and interactive footprint.
+-- Match Story also uses the ink settings for its illustrated timeline.
 local STAIN = { join = 8, span = 64, sigmas = 1.5, hold = 0.6, score = { knee = 1, full = 30 }, least = { 4.2, 1.6 },
     most = { 6, 30 }, bleed = 4, aspect = 2.5, sigma = 2.9, spacing = 1.7, inset = 0.9, core = { 0.4, 0.45 },
     levels = { { sigma = 2.9, edge = 0.34, from = 0, full = 0 }, { sigma = 2.2, edge = 0.42, from = 0.55, full = 1 },
@@ -178,12 +55,6 @@ local STAIN = { join = 8, span = 64, sigmas = 1.5, hold = 0.6, score = { knee = 
 --             under `dryGap`. Never dashes, never two hairlines (a pixel
 --             apart they read as a railway)
 --   wet halo  over `haloAbove`: `halo` px wider at `haloAlpha`
---   joins     over `swell` px past a stop's edge it swells by `swellWidth`
---             * (0.5 + T) px and `swellAlpha` * T. It meets the pool at a
---             fixed fraction of the footprint (`handOver`, or
---             `stainHandOver` for a fight). A stop qualifies when the
---             recorded road end is within `poolRoom` px of it and its
---             time is within `gap` seconds.
 --   free end  lifts over `lift` px to `liftTo` of the width, with a round
 --             tip. A view cut stays a stroke at its full local width.
 -- Ordinary joints share a mitre. Turnarounds and short, steep elbows
@@ -191,9 +62,9 @@ local STAIN = { join = 8, span = 64, sigmas = 1.5, hold = 0.6, score = { knee = 
 local ROAD = { step = 4, stepGrow = 2, stepMost = 24, stepRoom = 1.35, rounding = 8, corner = 0.26,
     width = { 0.9, 1.05 }, alpha = { 0.48, 0.34 }, darkest = 0.88, wobble = 0.13, wobbleScale = 10,
     flicker = 0.08, flickerScale = 14, routeWeight = 1.3, routeAlpha = 0.12,
-    dryBelow = 0.3, dryWidth = 0.75, dryGap = -0.45, dryScale = 3, dryFade = 0.3, handOver = 0.8, haloAbove = 0.6,
-    halo = 1.4, haloAlpha = 0.10, swell = 9, swellWidth = 0.6, swellAlpha = 0.17, lift = 4, liftTo = 0.45,
-    miter = 2, gap = 120, poolRoom = 1.25, stainHandOver = 0.9,
+    dryBelow = 0.3, dryWidth = 0.75, dryGap = -0.45, dryScale = 3, dryFade = 0.3, haloAbove = 0.6,
+    halo = 1.4, haloAlpha = 0.10, lift = 4, liftTo = 0.45,
+    miter = 2, gap = 120, poolRoom = 1.25,
     pace = { base = 0.45, gain = 0.35, ref = 0.75, least = 15, short = 8 } }
 
 -- The Duskwood reference's red-brown pen, light casing and notched heads.
@@ -223,23 +94,19 @@ end
 -- one to a stretch (so they never clump), either side, `gap` px off the
 -- line's edge plus |gauss| * (spread[1] + spread[2] * p); radius size[1] +
 -- size[2] * u px; alpha alpha[1] - alpha[2] * distance, at least `least`.
--- Out of a stop: exit[1] + exit[2] * T drops within `exitReach` px past its
--- edge, in its tint. A road with fighting on the way: one rust drop for
--- every `rustEvery` seconds of it, at most `rustMost`.
+-- Combat on the road uses rust ink unless grouped with a stop's fight.
 local SPATTER = { per100 = { 1.5, 9 }, gap = 0.5, spread = { 0.8, 2.2 }, size = { 0.35, 0.45 },
-    alpha = { 0.80, 0.08 }, least = 0.25, exit = { 1, 5 }, exitReach = 10, rustEvery = 12, rustMost = 10 }
+    alpha = { 0.80, 0.08 }, least = 0.25, rustEvery = 12, rustMost = 10 }
 
--- What a sheet draws at most: road quads, sprinkles, the pools' dabs, and
--- the stops it considers, longest first. Past a cap the rest is left off.
-local CAP = { quads = 1800, dots = 700, dabs = 1400, stops = 400 }
+-- Limit road geometry and the number of stop records used for map details.
+local CAP = { quads = 1800, dots = 700, stops = 400 }
 
 -- Draw order, bottom up: the sublevels within ARTWORK, all under the
 -- sheet's creases (4), so the trail folds with the paper.
-local LAYER = { wash = -6, halo = -5, road = -4, dab = -3, rim = -2, spatter = -1, nib = 0, direction = 1,
+local LAYER = { wash = -6, halo = -5, road = -4, dab = -3, rim = -2, spatter = -1, direction = 1,
     worldDirectionRim = 2, worldDirection = 3 }
 
-Ink.TIME, Ink.FOOT, Ink.POOL, Ink.ROAD, Ink.SPATTER, Ink.CAP, Ink.LAYER = TIME, FOOT, POOL, ROAD, SPATTER, CAP,
-    LAYER
+Ink.FOOT, Ink.ROAD, Ink.SPATTER, Ink.CAP, Ink.LAYER = FOOT, ROAD, SPATTER, CAP, LAYER
 Ink.STAIN = STAIN
 
 --------------------------------------------------------------------------
@@ -291,13 +158,7 @@ end
 
 local function Gauss(rand) return (rand() + rand() + rand() - 1.5) * 2 end
 
--- A stay's ink, 0..1, from its seconds.
-function Ink.TimeScore(seconds)
-    local m = (seconds or 0) / 60
-    return Clamp(log(1 + m / TIME.knee) / log(1 + TIME.full / TIME.knee), 0, 1)
-end
-
--- A fight's ink, 0..1, from its seconds of fighting (STAIN.score).
+-- Combat duration sets the reach of a grouped fight's tooltip.
 function Ink.FightScore(seconds)
     local m, K = (seconds or 0) / 60, STAIN.score
     return Clamp(log(1 + m / K.knee) / log(1 + K.full / K.knee), 0, 1)
@@ -418,50 +279,8 @@ local function RoadPath(flat, step, budget)
 end
 Ink.RoadPath = RoadPath
 
--- Find the first exit (or last entry) of the endpoint's pool. The inward
--- part is contiguous; a road that passes through that pool again stays
--- visible on its later pass. Intersect the actual edge instead of hiding
--- a whole quad with its width increasing as the map gets busier.
-local function PoolBoundary(points, pool, start, reach)
-    local i, step = start and 1 or #points, start and 1 or -1
-    local a = points[i]
-    if Ink.Reach(pool.e, a.x, a.y) >= reach then return a.s end
-    for k = i + step, start and #points or 1, step do
-        local b = points[k]
-        if Ink.Reach(pool.e, b.x, b.y) >= reach then
-            local lo, hi = 0, 1
-            for _ = 1, 9 do
-                local cut = (lo + hi) / 2
-                if Ink.Reach(pool.e, a.x + (b.x - a.x) * cut, a.y + (b.y - a.y) * cut) < reach then
-                    lo = cut
-                else
-                    hi = cut
-                end
-            end
-            return a.s + (b.s - a.s) * (lo + hi) / 2
-        end
-        a = b
-    end
-    return a.s
-end
-
-local function RoadWindow(points, first, last)
-    if first == points[1].s and last == points[#points].s then return points end
-    local x, y = Along(points, first)
-    local out = { { x = x, y = y, s = first } }
-    for _, point in ipairs(points) do
-        if point.s > first and point.s < last then out[#out + 1] = point end
-    end
-    x, y = Along(points, last)
-    out[#out + 1] = { x = x, y = y, s = last }
-    return out
-end
-
--- One road's ink: its line (`flat`, its points on the sheet) at pressure
--- `p`, and its sprinkles. `ends` = { first, last }: the pools it left and
--- reached, or nil. `room` = { quads, dots, step }. Returns the quads and
--- dots made.
-function Ink.Road(out, road, flat, p, ends, seed, room)
+-- Draw a full road at its recorded extent. A view cut retains its width.
+function Ink.Road(out, road, flat, p, seed, room)
     local R, S = ROAD, SPATTER
     local weight = room.weight or 1
     local style = room.routeStyle or OUTING
@@ -473,40 +292,13 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
     if #P < 2 then return 0, 0 end
     local rand = Pen.Random(seed * 31 + 7)
 
-    local first = not road.cutStart and ends.first
-    local last = not road.cutEnd and ends.last
-    local startFree = not (road.cutStart or first or room.continuedFrom)
-    local endFree = not (road.cutEnd or last or room.continuedTo)
-    local outAt = first and PoolBoundary(P, first, true, 1)
-    local inAt = last and PoolBoundary(P, last, false, 1)
-    local startS = first and PoolBoundary(P, first, true, first.stains and R.stainHandOver or R.handOver) or 0
-    local endS = last and PoolBoundary(P, last, false, last.stains and R.stainHandOver or R.handOver) or total
-    if endS - startS < 1e-6 then return 0, 0 end
-    P = RoadWindow(P, startS, endS)
+    local startFree = not (road.cutStart or room.continuedFrom)
+    local endFree = not (road.cutEnd or room.continuedTo)
     -- A partial stroke would look like a gap in the record. Retain a
     -- complete one or leave it for a narrower view with more room.
     if #P - 1 > room.quads then return 0, 0 end
 
-    -- How much of a stop's ink is still on the pen at s, 0..1, and whose.
-    local function Swell(s)
-        local best, pool = 0, nil
-        if outAt then
-            local d = s - outAt
-            local w = d <= 0 and 1 or max(0, 1 - d / R.swell) ^ 2
-            if w > best then best, pool = w, first end
-        end
-        if inAt then
-            local d = inAt - s
-            local w = d <= 0 and 1 or max(0, 1 - d / R.swell) ^ 2
-            if w > best then best, pool = w, last end
-        end
-        return best, pool
-    end
-
-    -- Each vertex's width and alpha: the pace's weight, wobbling, shaped
-    -- by the pen (its nib's angle, the ink a curve draws), swelling at a
-    -- stop's edge, kept within the pen's widths, and lifting at a free end.
-    -- A dry pen draws `dryWidth` of it.
+    -- Width and alpha follow pace and the pen's flow and lift.
     local dry = not room.route and p < R.dryBelow
     local base = (R.width[1] + R.width[2] * p) * (dry and R.dryWidth or 1)
     local ink = R.alpha[1] + R.alpha[2] * p
@@ -518,11 +310,6 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
         local w = base * (1 + R.wobble * Ink.Noise(seed, s / R.wobbleScale))
             * nib[i] * F.straight * load[i] ^ F.widthGain
         local a = ink * (1 + R.flicker * Ink.Noise(seed + 7, s / R.flickerScale)) * (1 + F.alphaGain * (load[i] - 1))
-        local k, pool = Swell(s)
-        if pool then
-            w = w + R.swellWidth * k * (0.5 + pool.T)
-            a = a + R.swellAlpha * k * pool.T
-        end
         w = Clamp(w, PEN.width[1], PEN.width[2])
         -- A free end: the pen lifts.
         if startFree and s < R.lift then w = w * (R.liftTo + (1 - R.liftTo) * s / R.lift) end
@@ -548,7 +335,7 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
     if dry then
         -- A dry pen: fading where the ink ran short, never gone.
         for i, pt in ipairs(P) do
-            if Swell(pt.s) < 0.3 and Ink.Noise(seed + 101, pt.s / R.dryScale) < R.dryGap then
+            if Ink.Noise(seed + 101, pt.s / R.dryScale) < R.dryGap then
                 A[i] = A[i] * R.dryFade
             end
         end
@@ -581,22 +368,20 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
         end
     end
     for _, bead in ipairs(Pen.Beads(path.curve)) do
-        if bead.s > startS and bead.s < endS then
+        if bead.s > 0 and bead.s < total then
             local i = IndexAt(bead.s)
             if not rounded[i] then Bead(bead.x, bead.y, i, B.size) end
         end
     end
 
-    -- Sprinkles along it, more the slower it went; none inside a pool.
+    -- Sprinkles follow the road, denser at slower speeds.
     local function Drop(s, colour, spread, a0)
-        if dots >= room.dots or s < startS or s > endS then return end
+        if dots >= room.dots then return end
         local x, y, nx, ny = Along(P, s)
         local i = IndexAt(s)
         local side = rand() < 0.5 and 1 or -1
         local d = W[i] / 2 + S.gap + abs(Gauss(rand)) * spread
         x, y = x + nx * side * d, y + ny * side * d
-        if first and Ink.Reach(first.e, x, y) < 1 then return end
-        if last and Ink.Reach(last.e, x, y) < 1 then return end
         local r = S.size[1] + S.size[2] * rand()
         Disc(out, LAYER.spatter, x, y, r, r, 0, colour, Clamp(a0 - S.alpha[2] * d, S.least, 0.9))
         dots = dots + 1
@@ -605,15 +390,6 @@ function Ink.Road(out, road, flat, p, ends, seed, room)
     local strata = max(0, floor(total * per100 / 100 + 0.5))
     for k = 0, strata - 1 do
         Drop((k + rand()) * total / max(strata, 1), INK, S.spread[1] + S.spread[2] * p, S.alpha[1])
-    end
-    -- Drops flicked out of the stops it joins, more the longer the stay.
-    for _, which in ipairs({ { first, outAt, 1 }, { last, inAt, -1 } }) do
-        local pool, at, dir = which[1], which[2], which[3]
-        if pool and at then
-            for _ = 1, floor(S.exit[1] + S.exit[2] * pool.T + 0.5) do
-                Drop(Clamp(at + dir * rand() * S.exitReach, 0, total), pool.tint, 1.5, 0.85)
-            end
-        end
     end
     -- Rust where it fought on the way, unless the fight's stain at its end
     -- took it in (room.rust false).
@@ -691,107 +467,6 @@ local function DrawDirections(out, tracks, pixels, share, style)
         end
     end
     return #taken
-end
-
---------------------------------------------------------------------------
--- A stop
---------------------------------------------------------------------------
-
--- One stop's ink, all inside its footprint. `pool` = { e, T, kind, seconds,
--- droplet }; `room` = { dabs }. Returns the dabs used. A fight is no pool:
--- Ink.Build draws it with Ink.Stain.
-function Ink.Pool(out, pool, seed, room)
-    local Q = POOL
-    local e, T, kind = pool.e, pool.T, pool.kind
-    local tint = Ink.TINT[kind] or Ink.TINT.stayed
-    local INK = Style.INK_STRONG
-    local rand = Pen.Random(seed * 13 + 5)
-    local used = 0
-    if room.dabs <= 0 then return 0 end
-
-    if pool.droplet then
-        local r = Q.drop / 2
-        Disc(out, LAYER.nib, e.x, e.y, r, r, 0, tint,
-            Q.dropAlpha[1] + (Q.dropAlpha[2] - Q.dropAlpha[1]) * Clamp((pool.seconds or 0) / Q.droplet, 0, 1), pool)
-        return 1
-    end
-
-    -- The wash: the footprint once.
-    Disc(out, LAYER.wash, e.x, e.y, e.a1, e.a2, e.theta, tint, Q.wash[1] + Q.wash[2] * T, pool)
-    used = used + 1
-
-    -- The passes: more of them the longer the stay, on the same ground.
-    local passes = 1 + floor((Q.layers - 0.001) * T)
-    local rho = Clamp(Q.dab[1] * e.a2, Q.dab[2], Q.dab[3])
-    for l = 1, passes do
-        local c = Toward(tint, INK, Q.deepen * l)
-        if e.a2 < Q.tiny then
-            -- Too small for dabs: the footprint again, a hair off.
-            if used < room.dabs then
-                local j = Q.wander
-                Disc(out, LAYER.dab, e.x + (rand() - 0.5) * j * 2, e.y + (rand() - 0.5) * j * 2,
-                    e.a1 * Q.copy, e.a2 * Q.copy, e.theta, c, Q.layerAlpha + 0.04, pool)
-                used = used + 1
-            end
-        else
-            local step = Q.spacing * rho
-            local ox, oy = rand() * step, rand() * step
-            local ia1, ia2 = max(e.a1 - Q.inset * rho, 0.5), max(e.a2 - Q.inset * rho, 0.5)
-            local row = 0
-            local v = -e.a2 + oy
-            while v <= e.a2 do
-                local u = -e.a1 + ox + ((row % 2 == 1) and step / 2 or 0)
-                while u <= e.a1 do
-                    local ju = u + (rand() - 0.5) * 2 * Q.jitter * step
-                    local jv = v + (rand() - 0.5) * 2 * Q.jitter * step
-                    local r = rho * (0.8 + 0.4 * rand())
-                    -- Its middle within the inset, and all of it within the
-                    -- footprint, give or take its anti-aliased edge: inside
-                    -- the footprint shrunk about its middle by `fit`, every
-                    -- point lies at least (1 - fit) * a2 from the edge,
-                    -- however long the footprint is.
-                    local fit = 1 - (r - Q.edge) / e.a2
-                    local fa1, fa2 = min(ia1, e.a1 * fit), min(ia2, e.a2 * fit)
-                    if fa1 > 0 and fa2 > 0 and (ju / fa1) ^ 2 + (jv / fa2) ^ 2 <= 1 and used < room.dabs then
-                        local x, y = FromLocal(e, ju, jv)
-                        Disc(out, LAYER.dab, x, y, r, r, 0, c, Q.layerAlpha, pool)
-                        used = used + 1
-                    end
-                    u = u + step
-                end
-                v = v + step * 0.866
-                row = row + 1
-            end
-        end
-    end
-
-    if 2 * e.a2 >= Q.rimAt then
-        -- The rim: a coffee ring, broken for a short stay, closed for a long one.
-        local a, b = e.a1, e.a2
-        local perimeter = pi * (3 * (a + b) - sqrt((3 * a + b) * (a + 3 * b)))
-        local n = max(8, math.ceil(perimeter / Q.rimStep))
-        local c = Toward(tint, INK, Q.rimDark)
-        local alpha = Q.rim[1] + Q.rim[2] * T
-        for i = 1, n do
-            if used >= room.dabs then break end
-            local phi = 2 * pi * (i - 1 + 0.3 * rand()) / n
-            local gap = Ink.Noise(seed + 3, i * 0.45) < -1 + 2 * Q.rimGap * (1 - T)
-            if not gap then
-                local r = Q.rimDab[1] + (Q.rimDab[2] - Q.rimDab[1]) * rand()
-                -- On the edge, never more than `edge` px past it.
-                local q = min(0.92 + 0.04 * Gauss(rand), 1 + (Q.edge - r) / b)
-                local x, y = FromLocal(e, a * cos(phi) * q, b * sin(phi) * q)
-                Disc(out, LAYER.rim, x, y, r, r, 0, c, alpha, pool)
-                used = used + 1
-            end
-        end
-    elseif used < room.dabs then
-        -- A small stop: the pen's nib rested here, darker the longer.
-        Disc(out, LAYER.nib, e.x, e.y, Q.nib, Q.nib, 0, Toward(tint, INK, 0.55), Q.nibAlpha[1] + Q.nibAlpha[2] * T,
-            pool)
-        used = used + 1
-    end
-    return used
 end
 
 --------------------------------------------------------------------------
@@ -878,8 +553,8 @@ function Ink.Ground(list)
     return g
 end
 
--- The stain's ground drawn: its ground, grown with the fight's score F,
--- within its least, FOOT.most and STAIN.aspect.
+-- The fight's interactive footprint grows with its score, within the bounds
+-- used to separate nearby groups.
 local function Grown(g, F)
     local least = STAIN.least[1] + STAIN.least[2] * F
     local most = min(STAIN.most[1] + STAIN.most[2] * F, FOOT.most / 2)
@@ -889,10 +564,7 @@ local function Grown(g, F)
     return { x = g.x, y = g.y, a1 = a1, a2 = a2, theta = g.theta }
 end
 
--- One fight's ink: a blot over its ground (STAIN), deepening with its
--- fighting. `pool` = { e (its ground, grown), F, tint, segs, stains (the
--- footprints of its stops, { e, w }) }; `room` = { dabs }. Returns the
--- pieces used.
+-- An illustration for the battleground timeline. It is not part of map ink.
 function Ink.Stain(out, pool, seed, room)
     local Q = STAIN
     if room.dabs <= 0 then return 0 end
@@ -965,28 +637,18 @@ end
 -- The sheet
 --------------------------------------------------------------------------
 
--- `sheet` = { stops, roads } (Core/JourneyRecap's sheet: segments as
--- Journey.All gives them, roads in time order). `box` = { at(x, y) -> px,
--- py or nil, fullW, fullH, pxPerYard }. `opts`: points(road) -> its flat
--- map points, kind(stop) -> its kind, pressure (a road's own, for the
--- ladder in the checks), cap (a share of CAP, for a plate smaller than a
--- page: UI/Journey/Plate.lua). Returns the primitives in draw order (each
--- with `n`, its place as made, and `part`, "road" or "pool"), the counts
--- { quads, dots, dabs, pools, droplets, stops, roads, step, length, brisk },
--- and the pools, longest first: { seg, segs (every stop drawn as it, its
--- own first), kind, e, T, seconds, deaths, more, droplet, tint; a stain's
--- also stains, ground, combat (its stops' and roads' fighting) and roads
--- (the fought roads it took in, or nil) }.
+-- Return road primitives and counts, plus the stop groups used by the
+-- plate's tooltips and death markers.
 function Ink.Build(sheet, box, opts)
     opts = opts or {}
     local out = {}
-    local counts = { quads = 0, dots = 0, dabs = 0, pools = 0, droplets = 0, stops = 0, roads = 0 }
+    local counts = { quads = 0, dots = 0, stops = 0, roads = 0 }
     local points = opts.points or function(seg) return seg.pts end
     local KindOf = opts.kind or DefaultKind
     local CAP = CAP
     if opts.cap and opts.cap < 1 then
         local share = max(opts.cap, 0)
-        CAP = { quads = floor(CAP.quads * share), dots = floor(CAP.dots * share), dabs = floor(CAP.dabs * share),
+        CAP = { quads = floor(CAP.quads * share), dots = floor(CAP.dots * share),
             stops = floor(CAP.stops * share) }
     end
 
@@ -1028,7 +690,7 @@ function Ink.Build(sheet, box, opts)
                             ground = Joins(Append(pool.stains, { { e = e, w = combat } }))
                         end
                         if ground then into = pool end
-                    elseif Ink.Reach(pool.e, x, y) < POOL.merge then
+                    elseif Ink.Reach(pool.e, x, y) < STOP.merge then
                         into = pool
                     end
                     if into then break end
@@ -1044,7 +706,7 @@ function Ink.Build(sheet, box, opts)
                 end
             else
                 local pool = { seg = seg, segs = { seg }, kind = kind, seconds = seconds, deaths = deaths, more = 0,
-                    e = e, tint = Ink.TINT[kind] or Ink.TINT.stayed, combat = combat }
+                    e = e, combat = combat }
                 if kind == "fighting" then
                     pool.stains = { { e = e, w = combat } }
                     pool.ground = Ink.Ground(pool.stains)
@@ -1109,8 +771,8 @@ function Ink.Build(sheet, box, opts)
     end
     pools = kept
     for _, pool in ipairs(pools) do
-        pool.T = Ink.TimeScore(pool.seconds)
-        pool.droplet = not pool.stains and pool.seconds < POOL.droplet and pool.deaths == 0
+        pool.droplet = not pool.stains and pool.seconds < STOP.short and pool.deaths == 0
+        pool.drawn = true
     end
 
     -- The roads on the sheet, and each one's pressure.
@@ -1162,14 +824,16 @@ function Ink.Build(sheet, box, opts)
 
     -- A road fought on that left or reached a stain: its fighting is the
     -- stain's, not sprinkles of rust on the road. Then each stain's score,
-    -- and its ground as drawn, grown with it: what the roads hand over to.
-    local ends, intoStain = {}, {}
+    -- and its footprint for the map's hit targets.
+    local intoStain = {}
     for i, road in ipairs(roads) do
-        ends[i] = { first = Near(road, pts[i], true), last = Near(road, pts[i], false) }
         local combat = road.act and road.act.combat or 0
-        local stain = ends[i].first and ends[i].first.stains and ends[i].first
-            or ends[i].last and ends[i].last.stains and ends[i].last
-        if combat > 0 and stain then
+        local stain
+        if combat > 0 then
+            local first, last = Near(road, pts[i], true), Near(road, pts[i], false)
+            stain = first and first.stains and first or last and last.stains and last
+        end
+        if stain then
             stain.combat = stain.combat + combat
             stain.roads = stain.roads or {}
             stain.roads[#stain.roads + 1] = road
@@ -1226,7 +890,7 @@ function Ink.Build(sheet, box, opts)
                 weight = weight, path = paths[i], rust = not intoStain[i], route = opts.route,
                 routeStyle = routeStyle, pixels = pixels,
                 continuedFrom = Continues(i - 1, i), continuedTo = Continues(i, i + 1) }
-            local q, d, track = Ink.Road(out, road, pts[i], pressure[i], ends[i], floor(road.from or i) % 9973, room)
+            local q, d, track = Ink.Road(out, road, pts[i], pressure[i], floor(road.from or i) % 9973, room)
             counts.quads, counts.dots = counts.quads + q, counts.dots + d
             if q > 0 then counts.roads = counts.roads + 1 end
             if q > 0 and opts.route then driven[#driven + 1] = track end
@@ -1234,25 +898,8 @@ function Ink.Build(sheet, box, opts)
     end
     if opts.route then counts.arrows = DrawDirections(out, driven, pixels, opts.cap, routeStyle) end
 
-    -- The pools, longest first, each keeping one dab for every pool still
-    -- to come: past the cap a short stay is at least its wash or its dot.
-    local roadsMade = #out
-    for i, pool in ipairs(pools) do
-        local room = { dabs = min(pool.stains and STAIN.cap or POOL.perPool, CAP.dabs - counts.dabs - (#pools - i)) }
-        if room.dabs <= 0 then break end
-        local Draw = pool.stains and Ink.Stain or Ink.Pool
-        counts.dabs = counts.dabs + Draw(out, pool, floor(pool.seg.from or 0) % 9973, room)
-        pool.drawn = true
-        if pool.droplet then counts.droplets = counts.droplets + 1 else counts.pools = counts.pools + 1 end
-    end
-
-    -- A steady draw order: by layer, then as made. Each says what made it
-    -- (`part`: "road" or "pool"), for a drawing that shows the two apart (the
-    -- tour's plate, UI/Windows/Intro/Tour.lua, lays the road back as the pool
-    -- comes in).
     for i, prim in ipairs(out) do
-        prim.n = i
-        prim.part = i <= roadsMade and "road" or "pool"
+        prim.n, prim.part = i, "road"
     end
     table.sort(out, function(a, b)
         if a.layer ~= b.layer then return a.layer < b.layer end
