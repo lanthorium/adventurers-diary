@@ -243,7 +243,9 @@ function ArchiveData.Details(page, catalog, row, preferredChapter)
         local origin, i = Days.OutingAt(catalog.index, link.from)
         if origin and origin.day == link.day and (not link.ref or Days.OutingRef(origin.outings[i]) == link.ref) then
             local piece = Days.Prepare(catalog.index, origin, journey, page.ctx).pieces[i]
-            details.chapters[#details.chapters + 1] = { key = "continued:" .. (Days.OutingRef(origin.outings[i]) or link.from), title = Title(piece),
+            local heading = origin.chapterHeadings and origin.chapterHeadings[i]
+            details.chapters[#details.chapters + 1] = {
+                key = "continued:" .. (Days.OutingRef(origin.outings[i]) or link.from), title = Diary.ChapterLabel(piece, true, heading),
                 from = link.from, continuation = link }
             if not details.continuation then
                 details.continuation = link
