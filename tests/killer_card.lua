@@ -246,6 +246,9 @@ local pic = card.picture
 Eq(model.recorded.width, pic.w - 2 * Card.KILLER.mount.inset, "the model sits inside the mount")
 Eq(card.printEdge.recorded.width, pic.w, "the mount fills the picture's room")
 Check(not card.print:IsShown(), "the model and the print are both visible")
+Check(card.backdrop and card.backdrop:IsShown()
+    and card.backdrop:GetTexture() == ns.Style.JOURNAL_ART.creatureHabitats.grassland,
+    "the plate's model uses Creature View's scenery for the recorded death")
 local anchor = model.recorded.points[1].args
 Check(anchor[1] == card and math.abs(anchor[3] - pic.X) < 1e-9 and math.abs(anchor[4] - pic.Y) < 1e-9,
     "the model is not at the picture's room")
@@ -354,23 +357,34 @@ end
 Section("a reused card waits for the requested display")
 do
     local reused = Card.New(page.right)
-    reused:SetKiller({ name = "Mottled Boar", count = 1, display = 71 }, 1, now)
+    reused:SetKiller({ name = "Mottled Boar", count = 1, display = 71, death = { mapID = 1418 } }, 1, now)
     reused:Layout(10, 10, 150)
     local m = reused.model
     Eq(m:GetAlpha(), 1, "the established model is visible")
+    Check(reused.backdrop and reused.backdrop:IsShown()
+        and reused.backdrop:GetTexture() == ns.Style.JOURNAL_ART.creatureHabitats.badlands,
+        "the Badlands model uses its rocky scenery")
     local setDisplay, pending = m.SetDisplayInfo
     m.SetDisplayInfo = function(self, id)
         pending = id
         self.display = 71
     end
-    reused:SetKiller({ name = "Prairie Wolf", count = 1, display = 72 }, 2, now)
+    reused:SetKiller({ name = "Prairie Wolf", count = 1, display = 72, death = { mapID = 1426 } }, 2, now)
     reused:Layout(10, 10, 150)
     Eq(pending, 72, "the new creature's display was requested")
     m.scripts.OnModelLoaded(m)
     Eq(m:GetAlpha(), 0, "a previous model cannot flash on the new creature's card")
+    Check(not reused.backdrop or not reused.backdrop:IsShown(), "the old scenery is hidden while the new model loads")
     setDisplay(m, pending)
     m.scripts.OnModelLoaded(m)
     Eq(m:GetAlpha(), 1, "the matching model becomes visible on load")
+    Check(reused.backdrop and reused.backdrop:IsShown()
+        and reused.backdrop:GetTexture() == ns.Style.JOURNAL_ART.creatureHabitats.snow,
+        "the newly revealed model has the scenery for its own encounter")
+    reused:SetKiller({ name = "Prairie Wolf", count = 1, display = 72, death = {} }, 3, now)
+    reused:Layout(10, 10, 150)
+    Check(reused.printPaper:IsShown() and (not reused.backdrop or not reused.backdrop:IsShown()),
+        "a legacy death without a place uses the neutral mount")
     reused:Hide()
 end
 
@@ -445,10 +459,11 @@ Section("the ladder: print, name alone, and left off")
 -- A client without model lighting uses the print from the start.
 mock.modelLacks = { SetLight = true }
 local fogless = Card.New(page.right)
-fogless:SetKiller({ name = "Mottled Boar", count = 1, display = 77, mark = { 0, 0 } }, "x", now)
+fogless:SetKiller({ name = "Mottled Boar", count = 1, display = 77, mark = { 0, 0 }, death = { mapID = 1418 } }, "x", now)
 Eq(fogless.mode, "print", "the print was skipped without model lighting")
 fogless:Layout(10, 10, 150)
 Check(fogless.print:IsShown() and fogless.printEdge:IsShown(), "the print is not drawn")
+Check(not fogless.backdrop or not fogless.backdrop:IsShown(), "the native print uses its own background")
 Check(not fogless.model:IsShown(), "the unlit model is visible")
 mock.modelLacks = nil
 
@@ -473,7 +488,7 @@ Check(plain.model == nil, "a model was made for a card with no picture")
 Eq(plain.name:GetText(), "Mottled Boar", "the name is not written")
 -- With a picture the card is the picture's height taller.
 local inked = Card.New(page.right)
-inked:SetKiller({ name = "Mottled Boar", count = 1, display = 77, mark = { 0, 0 } }, "x", now)
+inked:SetKiller({ name = "Mottled Boar", count = 1, display = 77, mark = { 0, 0 }, death = { mapID = 1418 } }, "x", now)
 local wInk, hInk = inked:Layout(10, 10, 150)
 Eq(hInk - hPlain, Card.KILLER.picture.h + Card.KILLER.picture.gap, "the picture's room")
 Check(wInk >= Card.KILLER.picture.w + 15, "the card is narrower than its picture")
@@ -482,10 +497,13 @@ Check(wInk >= Card.KILLER.picture.w + 15, "the card is narrower than its picture
 inked:Layout(10, 10, 122)
 Eq(inked.picture.w .. "x" .. inked.picture.h, "62x42", "the narrow column's picture")
 Check(inked.tapeRect[1] >= inked.picture.x + inked.picture.w / 2, "the tape lies on the narrow picture")
+Check(inked.backdrop:IsShown() and inked.backdrop.recorded.points[1].args[1] == inked.model,
+    "the scenery follows the model's viewport in the narrow picture")
 -- Laid flat: straight.
 ns.SetSetting("flatSheets", true)
 inked:Layout(10, 10, 150)
 Eq(inked.turn, 0, "a card laid flat is turned")
+Check(inked.printPaper:IsShown() and not inked.backdrop:IsShown(), "flat paper uses the neutral mount")
 ns.SetSetting("flatSheets", false)
 
 -- No room in the margin: the card is left off and the caption names the

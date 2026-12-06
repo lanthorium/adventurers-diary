@@ -290,6 +290,9 @@ Eq(card.name:GetText(), "Plainstrider", "the card's creature")
 Eq(card:Deed(), "fought against three", "the card's deed")
 Eq(card.mode, "model", "the card has no model")
 Eq(card.model.model.SetDisplayInfo[1], 1961, "the model is not drawn from the close call's display")
+Check(card.backdrop and card.backdrop:IsShown()
+    and card.backdrop:GetTexture() == ns.Style.JOURNAL_ART.creatureHabitats.grassland,
+    "the model uses Creature View's scenery for the recorded close call")
 local link
 for _, l in ipairs(page.links) do if l.strip == card then link = l end end
 Check(link and link.mark == plate.foe.mark, "the card has no leader to the close call's cross")

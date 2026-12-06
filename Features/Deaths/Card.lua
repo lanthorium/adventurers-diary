@@ -370,7 +370,7 @@ end
 function KillerCard.New(parent)
     local hooks = {}
     local card = ns.UI.PaperStrip(parent, hooks)
-    local requestedModel, requestedCreature, light
+    local requestedModel, requestedCreature, light, backdropReady
     for _, face in ipairs(FACES) do
         for name, fn in pairs(face.methods or {}) do card[name] = fn end
     end
@@ -379,14 +379,16 @@ function KillerCard.New(parent)
     -- picture is ready, so a pending request leaves no empty frame.
     card.printEdge = card:CreateTexture(nil, "ARTWORK", nil, 1)
     card.printPaper = card:CreateTexture(nil, "ARTWORK", nil, 2)
+    card.backdrop = card:CreateTexture(nil, "ARTWORK", nil, 3)
     card.print = card:CreateTexture(nil, "ARTWORK", nil, 3)
-    for _, texture in ipairs({ card.printEdge, card.printPaper, card.print }) do
+    for _, texture in ipairs({ card.printEdge, card.printPaper, card.backdrop, card.print }) do
         if texture.SetSnapToPixelGrid then
             texture:SetSnapToPixelGrid(false)
             texture:SetTexelSnappingBias(0)
         end
         texture:Hide()
     end
+    card.backdrop:SetAlpha(0.65)
 
     local function ShowMount(show)
         card.printEdge:SetShown(show)
@@ -429,6 +431,7 @@ function KillerCard.New(parent)
             and Displays(model, request.display)) then return false end
         if not DrawModel(model, card.facing, light) then return false end
         ShowMount(true)
+        card.backdrop:SetShown(backdropReady == true)
         model:SetAlpha(1)
         return true
     end
@@ -441,6 +444,7 @@ function KillerCard.New(parent)
             card.model = ok and model or false
             if card.model then
                 model:SetFrameLevel(card:GetFrameLevel() + 1)
+                card.backdrop:SetAllPoints(model)
                 Try(model, "EnableMouse", false)
                 model:Hide()
                 -- A load may reset what was set before it: set again.
@@ -532,6 +536,8 @@ function KillerCard.New(parent)
             model:Hide()
         end
         card.print:Hide()
+        card.backdrop:Hide()
+        backdropReady = false
         ShowMount(false)
         if not pic or card.mode == "loading" then return end
 
@@ -550,6 +556,19 @@ function KillerCard.New(parent)
             model:ClearAllPoints()
             model:SetPoint("CENTER", card, "CENTER", pic.X, pic.Y)
             model:SetSize(w, h)
+
+            -- The same scenery as Creature View, sampled for this encounter.
+            -- Crop the square artwork to the picture without stretching it.
+            local encounter = k.death or k.call
+            if encounter and not card.flat then
+                local art = ns.UI.Journal.Creatures.Backdrop({ encounter })
+                if art and card.backdrop:SetTexture(art) ~= false then
+                    local trim = (1 - math.min(1, h / w)) / 2
+                    card.backdrop:SetTexCoord(0, 1, trim, 1 - trim)
+                    backdropReady = true
+                end
+            end
+
             local display = card.display
             if not requestedModel or requestedModel.display ~= display then
                 -- A pooled frame can still be holding the last creature.
