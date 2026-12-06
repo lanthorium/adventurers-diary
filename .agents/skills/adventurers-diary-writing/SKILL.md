@@ -18,7 +18,10 @@ Use the current repo’s [copywriter skill](../../../.claude/skills/copywriter/S
 3. **Compose before polishing.** Give a paragraph one subject and follow the supported order. Join observations that belong to the same experience. Use connective words for the relation the evidence establishes. “Then” needs known order, “because” needs cause, and “again” needs a prior occurrence within scope. Make the ending the last meaningful known state. Prefer specific everyday verbs and clear sentences. Let sentence shape vary with what happened. Use variant wording only when it preserves the same meaning and scope.
 4. **Read the book in order.** Read the complete changed outing on its own, read the surrounding generated entries in order, and include a later recurrence if one exists. A reader should know where they are, who acted and what changed without remembering the play session. Carry threads forward with the smallest identifying reminder and the new development. Watch for repeated propositions, identical openings and endings, relisted companions, lost changes of company, and feature blocks that interrupt chronology. A quiet or unresolved day needs no forced arc. Date and Level are ways into the same diary. Keep useful date and place cues visible, keep the note with its moment, and let maps, names and Details help readers revisit the account. Preserve the reader’s place and existing return paths when changing the reading surface.
 
-When the evidence confirms what happened, state the action directly and confidently in the narrator’s voice. If Auction House mail confirms a purchase, write “I bought Silk Cloth at the Auction House.” Keep the receipt in Details. If the mail only confirms that an item arrived, say it arrived.
+State confirmed actions and outcomes directly in the narrator’s voice. Keep
+the source in Details unless how the narrator learned something matters to the
+story. When the evidence is incomplete, state the narrower fact it supports
+and make any uncertainty that affects the story clear.
 
 ## Improve the generator and verify the reading
 
