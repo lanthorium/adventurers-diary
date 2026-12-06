@@ -65,23 +65,15 @@ local function History(entry, profile)
     return profile.activities[entry.id]
 end
 
-local function AddThreadText(profile, field, add)
+function RelationshipStory.AddDetails(profile, add)
     for _, entry in ipairs(threads) do
-        local words = entry.spec[field]
+        local words = entry.spec.details
         if words then
             local history = History(entry, profile)
             local text = history and words(history)
             if text then add(text) end
         end
     end
-end
-
-function RelationshipStory.AddRoles(profile, add)
-    AddThreadText(profile, "role", add)
-end
-
-function RelationshipStory.AddDetails(profile, add)
-    AddThreadText(profile, "details", add)
 end
 
 local function Dated(days)
@@ -96,7 +88,86 @@ local function Dated(days)
         local span = ordered[n - 1] - ordered[2]
         if span >= 7 * ns.DAY then result.span = span end
     end
-    return result
+    return result, ordered
+end
+
+local ROLE_WINDOW = 42 * ns.DAY
+
+local function LatestRecurringDay(ordered)
+    for i = #ordered, 2, -1 do
+        if ordered[i] - ordered[i - 1] < ROLE_WINDOW then return ordered[i] end
+    end
+end
+
+local function DaysInWindow(days, latest)
+    if not latest then return 0 end
+    local recent = 0
+    for day in pairs(days) do
+        if day <= latest and day > latest - ROLE_WINDOW then recent = recent + 1 end
+    end
+    return recent
+end
+
+function RelationshipStory.Roles(profile)
+    local roles = {}
+    local latest
+    for order, entry in ipairs(threads) do
+        local spec = entry.spec
+        local history = spec.role and History(entry, profile)
+        local text = history and spec.role(history, profile)
+        if text then
+            local role, ordered = Dated(history.days)
+            role.text, role.days, role.order, role.adventure = text, history.days, order, spec.adventure
+            roles[#roles + 1] = role
+            local day = LatestRecurringDay(ordered)
+            if day and (not latest or day > latest) then latest = day end
+        end
+    end
+
+    -- One fresh outing, even with an old record of the same kind, cannot
+    -- advance the window or take over the heading.
+    local sustained
+    for _, role in ipairs(roles) do
+        role.recent = DaysInWindow(role.days, latest)
+        sustained = sustained or role.recent >= 3
+    end
+
+    local adventureDays, adventureKinds = {}, 0
+    for _, role in ipairs(roles) do
+        if role.adventure and role.count >= 2 and (not sustained or role.recent >= 2) then
+            adventureKinds = adventureKinds + 1
+            for day in pairs(role.days) do adventureDays[day] = true end
+        end
+    end
+
+    local companion = adventureKinds >= 2 and Dated(adventureDays)
+    if companion and companion.span then
+        companion.text = companion.span >= 60 * ns.DAY and L["long-time adventuring companion##relationship"]
+            or L["regular adventuring companion##relationship"]
+        companion.recent, companion.order = DaysInWindow(adventureDays, latest), 0
+        roles[#roles + 1] = companion
+    else
+        companion = nil
+    end
+
+    table.sort(roles, function(a, b)
+        local aRecent, bRecent = math.max(1, a.recent), math.max(1, b.recent)
+        if aRecent ~= bRecent then return aRecent > bRecent end
+        if a.count ~= b.count then return a.count > b.count end
+        return a.order < b.order
+    end)
+
+    local labels = {}
+    for _, role in ipairs(roles) do
+        if (not sustained or role.recent > 0) and not (companion and role.adventure) then
+            labels[#labels + 1] = role.text
+            if #labels == 3 then break end
+        end
+    end
+    if #labels == 0 and profile.partyDays >= 3 then
+        labels[1] = L["regular party companion##relationship"]
+    end
+    return labels
 end
 
 local function WritePatterns(profile, offer)

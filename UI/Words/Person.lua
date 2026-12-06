@@ -96,43 +96,27 @@ function PersonText.Tally(s)
 end
 
 local INSTANCES = {
-    { key = "dungeons", role = L["dungeon companion##relationship"],
+    { key = "dungeons",
         shared = L["We were together for a boss fight in %d dungeon run.|We were together for boss fights in %d dungeon runs.##plural"],
         roster = L["We were grouped during %d dungeon visit of mine.|We were grouped during %d of my dungeon visits.##plural"],
         other = L["We were also grouped during another dungeon visit of mine.|We were also grouped during %d other dungeon visits of mine.##plural"] },
-    { key = "raids", role = L["raid companion##relationship"],
+    { key = "raids",
         shared = L["We were together for a boss fight in %d raid.|We were together for boss fights in %d raids.##plural"],
         roster = L["We were grouped during %d raid I joined.|We were grouped during %d of my raids.##plural"],
         other = L["We were also grouped during another raid I joined.|We were also grouped during %d other raids I joined.##plural"] },
 }
 
 local ACTIVITIES = {
-    { key = "travel", role = L["travel companion##relationship"],
+    { key = "travel",
         count = L["We shared part of %d journey.|We shared part of %d journeys.##plural"] },
-    { key = "duel", role = L["duelling partner##relationship"],
+    { key = "duel",
         count = L["We duelled on %d occasion.|We duelled on %d separate occasions.##plural"] },
-    { key = "trade", role = L["trading partner##relationship"], spread = true,
+    { key = "trade",
         count = L["We traded %d time.|We traded %d times.##plural"] },
 }
 
 function PersonText.Relationship(profile)
-    local roles = {}
-    local function Add(role)
-        if #roles < 3 then roles[#roles + 1] = role end
-    end
-    if profile.questing then Add(L["questing buddy##relationship"]) end
-    for _, words in ipairs(INSTANCES) do
-        if profile[words.key].shared >= 2 then Add(words.role) end
-    end
-    ns.UI.RelationshipStory.AddRoles(profile, Add)
-    for _, words in ipairs(ACTIVITIES) do
-        local history = profile.activities[words.key]
-        if history and history.count >= 2 and (not words.spread or ns.CountKeys(history.days) >= 2) then
-            Add(words.role)
-        end
-    end
-    if #roles == 0 and profile.partyDays >= 3 then Add(L["regular party companion##relationship"]) end
-    local role = Format.List(roles)
+    local role = Format.List(ns.UI.RelationshipStory.Roles(profile))
     return role and Capital(role)
 end
 

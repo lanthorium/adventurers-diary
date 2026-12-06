@@ -145,6 +145,73 @@ Eq(Tooltip(merchant), "Trading partner\nWe’ve kept trading over the weeks, inc
 Eq(Tooltip(spar), "Duelling partner\nWe’ve kept meeting for duels over the weeks, including in Feralas.",
     "duel history supports sparring without assigning defeat to a retreat")
 
+T.Section("inferred roles grow with company and follow a sustained change in activity")
+local evolving = "Player-1-0000A425"
+ns.Characters.Observe(evolving, { first = "Sorrel" })
+ns.Diary.Add(evolving, { quiet = true, tags = { "friend" }, note = "Meet at the bridge" })
+local function Heading() return mock.UnitTooltip(evolving)[1] end
+for i, daysAgo in ipairs({ 160, 150, 108, 76, 46, 44 }) do
+    ns.Interactions.Add(evolving, "group_quest", { time = t - daysAgo * T.DAY,
+        where = { zone = "Feralas" }, context = { questID = i } })
+end
+Has(Heading(), "Questing buddy", "a long history of one activity is still specific")
+local function CompanyRun(at)
+    return ns.Instances.New({ instanceType = "party", instanceID = 34, name = "The Stockade",
+        startedAt = at - 600, endedAt = at,
+        members = { { guid = evolving, joined = at - 600, sharedEncounterAt = at - 20 } },
+        pulls = { { name = "Test Keeper", start = at - 60, stop = at - 20, killed = true } },
+    })
+end
+CompanyRun(t - 76 * T.DAY)
+CompanyRun(t - 76 * T.DAY + 900)
+Check(not Heading():lower():find("adventuring companion", 1, true), "one dungeon day does not widen the relationship")
+local laterRun = CompanyRun(t - 44 * T.DAY + 300)
+local seasoned = Heading()
+Has(seasoned, "Long-time adventuring companion", "sustained questing and dungeons earn a broader role")
+Check(not seasoned:lower():find("dungeon companion", 1, true), "the umbrella replaces overlapping labels")
+Eq(mock.UnitTooltip(evolving)[2], "Meet at the bridge", "a change in inferred roles preserves the note")
+Eq(ns.Diary.Get(evolving).tags[1], "friend", "the player's own tag is preserved")
+mock.now = t + 60 * T.DAY
+Eq(Heading(), seasoned, "a pause with no new evidence keeps the same relationship")
+mock.now = t
+ns.Instances.Remove(laterRun.id)
+Check(not Heading():lower():find("adventuring companion", 1, true), "removing the supporting run reverses the grouping")
+CompanyRun(t - 44 * T.DAY + 300)
+local function NewTrade(daysAgo, id)
+    ns.Interactions.Add(evolving, "trade", { time = t - daysAgo * T.DAY, context = { tradeId = id } })
+end
+NewTrade(200, 100)
+for id = 1, 8 do NewTrade(9, id) end
+Eq(Heading(), seasoned, "a busy day and one distant trade do not change the established relationship")
+NewTrade(5, 9)
+NewTrade(1, 10)
+Has(Heading(), "Trading partner", "repeated recent trades can become the current role")
+Check(not Heading():lower():find("adventuring companion", 1, true), "older company makes room for the new pattern")
+local retained = table.concat(ns.UI.PersonText.RelationshipDetails(ns.People.Stats(evolving)), "\n")
+Has(retained, "6 different quests", "Details still keeps the earlier quest count")
+Has(retained, "3 dungeon runs", "Details still keeps the earlier dungeon count")
+for i, daysAgo in ipairs({ 8, 4, 2 }) do
+    ns.Interactions.Add(evolving, "group_quest", { time = t - daysAgo * T.DAY,
+        where = { zone = "Feralas" }, context = { questID = i + 20 } })
+end
+Has(Heading(), "Questing buddy", "recent questing resumes without inheriting the older dungeon pattern")
+Check(not Heading():lower():find("adventuring companion", 1, true), "stale dungeon days cannot widen the current role")
+CompanyRun(t - 4 * T.DAY)
+CompanyRun(t - 2 * T.DAY)
+Has(Heading(), "Long-time adventuring companion", "two renewed activities restore the durable companion role")
+
+local combatBuddy = "Player-1-0000A426"
+ns.Characters.Observe(combatBuddy, { first = "Vetch" })
+for _, daysAgo in ipairs({ 8, 4, 2 }) do
+    ns.Interactions.Add(combatBuddy, "helped_you", { time = t - daysAgo * T.DAY, context = {} })
+end
+Check(not Tooltip(combatBuddy):find("Combat companion", 1, true), "unconfirmed help earns no combat role")
+for _, daysAgo in ipairs({ 7, 3, 1 }) do
+    ns.Interactions.Add(combatBuddy, "helped_you", { time = t - daysAgo * T.DAY,
+        context = { evidence = 1, method = "party_kill", action = "kill" } })
+end
+Has(Tooltip(combatBuddy), "Combat companion", "confirmed aid across outings can stand on its own")
+
 T.Section("open-world opponents require confirmed personal encounters")
 local hostile = "Player-1-0000A423"
 ns.Characters.Observe(hostile, { first = "Flint" })

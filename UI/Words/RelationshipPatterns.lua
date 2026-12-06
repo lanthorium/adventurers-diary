@@ -55,9 +55,17 @@ local function QuestPlaces(places)
 end
 
 local COMPANY = { "company" }
-Story.RegisterThread("quest", { pools = COMPANY, history = function(profile) return { days = profile.questDays } end })
+Story.RegisterThread("quest", { pools = COMPANY, adventure = true,
+    history = function(profile) return { days = profile.questDays } end,
+    role = function(_, profile) if profile.questing then return L["questing buddy##relationship"] end end,
+})
 Story.RegisterThread("group", { history = function(profile) return { days = profile.groupDays } end })
-for _, id in ipairs({ "aid", "campfire", "travel" }) do Story.RegisterThread(id, { pools = COMPANY }) end
+Story.RegisterThread("aid", { pools = COMPANY, adventure = true,
+    role = function(history)
+        if ns.CountKeys(history.days) >= 3 then return L["combat companion##relationship"] end
+    end,
+})
+Story.RegisterThread("campfire", { pools = COMPANY })
 
 Story.RegisterPattern(function(profile, threads, pools, offer)
     local company = pools.company
@@ -93,8 +101,10 @@ Story.RegisterPattern(function(profile, threads, pools, offer)
     end
 end)
 
-local function InstanceThread(family, key)
-    Story.RegisterThread(family, { pools = COMPANY, anchor = true, history = function(profile) return profile[key] end,
+local function InstanceThread(family, key, label)
+    Story.RegisterThread(family, { pools = COMPANY, anchor = true, adventure = true,
+        history = function(profile) return profile[key] end,
+        role = function(history) if history.shared >= 2 then return label end end,
         write = function(thread, offer)
             local visit = thread.history.latestShared
             local months = Months(thread)
@@ -107,8 +117,8 @@ local function InstanceThread(family, key)
             offer(where and Fmt(words.text, where) or plain, family, 8, visit.endedAt, thread.count)
         end })
 end
-InstanceThread("dungeon", "dungeons")
-InstanceThread("raid", "raids")
+InstanceThread("dungeon", "dungeons", L["dungeon companion##relationship"])
+InstanceThread("raid", "raids", L["raid companion##relationship"])
 
 local function MatchThread(side, pools, teammates)
     Story.RegisterThread(side, { pools = pools, anchor = teammates,
@@ -138,6 +148,9 @@ local function MatchThread(side, pools, teammates)
 end
 MatchThread("with", COMPANY, true)
 MatchThread("against", nil, false)
+Story.RegisterThread("travel", { pools = COMPANY, adventure = true,
+    role = function(history) if history.count >= 2 then return L["travel companion##relationship"] end end,
+})
 
 local function FrequentPlace(history)
     local name, best, most
@@ -148,19 +161,27 @@ local function FrequentPlace(history)
     if best and most >= 2 then return name, best.mapID end
 end
 
-Story.RegisterThread("trade", { write = function(thread, offer)
-    local months = Months(thread)
-    local name, mapID = FrequentPlace(thread.history)
-    local words = months and P.tradeMonths or P.tradeWeeks
-    local plain = months and L["We’ve kept trading over the months."] or L["We’ve kept trading over the weeks."]
-    offer(AnArea(words, plain, name, mapID), "trade", 8, thread.last, thread.count)
-end })
+Story.RegisterThread("duel", {
+    role = function(history) if history.count >= 2 then return L["duelling partner##relationship"] end end,
+    write = function(thread, offer)
+        local months = Months(thread)
+        local name, mapID = FrequentPlace(thread.history)
+        local words = months and P.duelMonths or P.duelWeeks
+        local plain = months and L["We’ve kept meeting for duels over the months."]
+            or L["We’ve kept meeting for duels over the weeks."]
+        offer(AnArea(words, plain, name, mapID), "duel", 8, thread.last, thread.count)
+    end,
+})
 
-Story.RegisterThread("duel", { write = function(thread, offer)
-    local months = Months(thread)
-    local name, mapID = FrequentPlace(thread.history)
-    local words = months and P.duelMonths or P.duelWeeks
-    local plain = months and L["We’ve kept meeting for duels over the months."]
-        or L["We’ve kept meeting for duels over the weeks."]
-    offer(AnArea(words, plain, name, mapID), "duel", 8, thread.last, thread.count)
-end })
+Story.RegisterThread("trade", {
+    role = function(history)
+        if ns.CountKeys(history.days) >= 2 then return L["trading partner##relationship"] end
+    end,
+    write = function(thread, offer)
+        local months = Months(thread)
+        local name, mapID = FrequentPlace(thread.history)
+        local words = months and P.tradeMonths or P.tradeWeeks
+        local plain = months and L["We’ve kept trading over the months."] or L["We’ve kept trading over the weeks."]
+        offer(AnArea(words, plain, name, mapID), "trade", 8, thread.last, thread.count)
+    end,
+})
