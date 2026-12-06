@@ -87,8 +87,9 @@ function Text.QuestReward(record, toldItem)
     end
     if #parts == 0 then return end
     local value = Format.List(parts)
-    return function(questTitle)
-        local words = questTitle and Fmt(L["For %1$s, I received %2$s."], questTitle, value)
+    return function(questTitle, time)
+        local words = time and Fmt(L["I turned in %1$s at %2$s and received %3$s."], questTitle, time, value)
+            or questTitle and Fmt(L["For %1$s, I received %2$s."], questTitle, value)
             or toldItem and Fmt(L["I received %s."], value) or Fmt(L["My reward was %s."], value)
         return words, Text.Narrative.Claim("quest.reward", "confirmed-quest-reward", record.t, words,
             sources, { quest = record.questID, cycle = record.cycle })

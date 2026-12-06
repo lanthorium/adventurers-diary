@@ -4674,6 +4674,7 @@ ns.Locale.Add("enUS", {
     ["I handed in the task after %1$s by %2$s had been set off."] = "I handed in the task after %1$s by %2$s had been set off.",
     ["I handed in the task after %s had been used."] = "I handed in the task after %s had been used.",
     -- Features/Quests/Rewards.lua
+    ["I turned in %1$s at %2$s and received %3$s."] = "I turned in %1$s at %2$s and received %3$s.",
     ["For %1$s, I received %2$s."] = "For %1$s, I received %2$s.",
     ["I received %s."] = "I received %s.",
     ["My reward was %s."] = "My reward was %s.",

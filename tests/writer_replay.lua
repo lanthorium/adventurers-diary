@@ -267,6 +267,28 @@ do
     local supplies = Fixtures.QuestDelivery(root, T.mock, "supplies")
     Check(Contains(supplies.main, "I brought the Watch Lanterns to Keeper Finch at Thelsamar."),
         "a different quest and counted stack use the same writer: " .. supplies.main)
+    local pickup = Fixtures.QuestDelivery(root, T.mock, "pickup")
+    Check(Contains(pickup.main, "I collected the Copper Tablet in The Commons. I brought it to Warden Redstone in The High Seat."),
+        "pickup and matched delivery use one continuous account: " .. pickup.main)
+    Check(Contains(pickup.expanded, "I turned in “The Copper Accord” at 14:06 and received 14s.")
+        and not Contains(pickup.expanded, "For “The Copper Accord”, I received"),
+        "the hand-in has one dated receipt in Details: " .. pickup.expanded)
+    Check(Contains(pickup.settled, "I brought it to Warden Redstone")
+        and Contains(pickup.corrected, "I collected Copper Tablet for “The Copper Accord”")
+        and Contains(pickup.corrected, "I handed it in to Warden Redstone")
+        and Contains(pickup.correctedDetails, "My reward was 14s."),
+        "settled repair restores the objective and generic hand-in if the delivery proof is removed: " .. pickup.corrected)
+    Eq(pickup.regenerated, pickup.settled, "explicit regeneration produces the same grounded scene")
+    local removed = Fixtures.QuestDelivery(root, T.mock, "removedPickup")
+    Check(Contains(removed.corrected, delivery) and not Contains(removed.corrected, "I collected"),
+        "deleting pickup evidence makes the settled delivery name its item on its own: " .. removed.corrected)
+    local separate = Fixtures.QuestDelivery(root, T.mock, "otherPickup")
+    Check(Contains(separate.main, "I collected Vault Seal") and Contains(separate.main, delivery),
+        "the objective cannot lend its item identity to a distinct delivery: " .. separate.main)
+    local noted = Fixtures.QuestDelivery(root, T.mock, "interruptedPickup")
+    Check(Contains(noted.main, "I checked the seal before leaving.") and Contains(noted.main, delivery)
+        and not Contains(noted.main, "I brought it to"),
+        "the player's note interrupts the flow and the resumed delivery states its object: " .. noted.main)
     for _, variant in ipairs({ "briefOnly", "noSubmission", "differentNpc", "differentCycle", "cancelled", "unconfirmed" }) do
         local thin = Fixtures.QuestDelivery(root, T.mock, variant)
         Check(thin.brief and not thin.item and not Contains(thin.main, "I brought"),

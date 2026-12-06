@@ -35,6 +35,8 @@ luajit tests/run.lua writer_replay
 
 The fictional Ironforge outing groups two routine hand-ins and brings a tablet to a warden seen in the same room. The Loch Modan outing delivers a stack of lanterns. Compare both readings with the brief-only, cancelled, mismatched and unconfirmed dialogs. The report includes complete Copy, expanded Details, what the dialog capture retained, and the settled Ironforge reading before and after a factual correction to the item.
 
+The pickup variants compare a matching single item, a different objective item and a player note between pickup and delivery. The confirmed hand-in and reward share one timed Details line. The report regenerates a settled scene and shows how it repairs when either the pickup or delivery evidence is removed.
+
 ## Read the complete Westfall chain
 
 ~~~text

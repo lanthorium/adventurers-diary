@@ -777,7 +777,7 @@ local function CloseQuestStop(group, next, line, claims, owner, journey)
     return line, joined, words
 end
 
-local function WithQuestRewards(line, claims, members, detail)
+local function WithQuestRewards(line, claims, members, rewardDetail, grouped)
     local handIns, rewards = 0, nil
     for _, member in ipairs(members) do
         local quest = member.quest
@@ -793,9 +793,11 @@ local function WithQuestRewards(line, claims, members, detail)
     local joined = {}
     AddClaims(joined, claims)
     for _, quest in ipairs(rewards) do
-        local words, claim = quest.reward((detail or handIns > 1) and quest.quoted or nil)
+        local detail = grouped or quest.observedDelivery
+        local time = quest.observedDelivery and ns.UI.Format.Clock(quest.record.t)
+        local words, claim = quest.reward((detail or handIns > 1) and quest.quoted or nil, time)
         if detail then
-            detail(quest, words, claim)
+            rewardDetail(quest, words, claim)
         else
             line = line .. " " .. words
             joined[#joined + 1] = claim
@@ -997,9 +999,8 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 end
             end
             previousAt = group[#group].endAt or group[#group].at
-            local delivery = beat.quest and beat.quest.observedDelivery
-            line, claims = WithQuestRewards(line, claims, members,
-                (delivery or routineHandIns or sighting and #members == 2) and RewardDetail)
+            line, claims = WithQuestRewards(line, claims, members, RewardDetail,
+                routineHandIns or sighting and #members == 2)
             if levelEnding then
                 line = line .. " " .. levelEnding
                 for _, claim in ipairs(group[#group].claims) do

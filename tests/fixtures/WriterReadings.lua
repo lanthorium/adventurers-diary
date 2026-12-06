@@ -269,25 +269,39 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
                 mock.fire("QUEST_TURNED_IN", dialogID, 300, 700)
             end
         end
-        mock.now, mock.subZone = start + 330, place
+        local pickup = variant == "pickup" or variant == "otherPickup" or variant == "interruptedPickup"
+            or variant == "removedPickup"
+        local objectiveItem = variant == "otherPickup" and "Vault Seal" or item
+        mock.now, mock.subZone = pickup and start + 210 or start + 330, pickup and "The Commons" or place
         Dialog(quest, npc, npcID)
         mock.fire("QUEST_DETAIL")
         local event = variant == "completedEvent" and { text = "The accord is ready to present", type = "event",
             numFulfilled = 0, numRequired = 1, finished = false }
+        if pickup then
+            event = { text = objectiveItem .. ": 0/1", type = "item", numFulfilled = 0, numRequired = 1, finished = false }
+        end
         if variant == "ironforge" or variant == "differentCycle" or event then
             mock.quests = { { questID = quest, title = title, objectives = event and { event } or {} } }
             mock.fire("QUEST_ACCEPTED", 1, quest)
         end
-        if ironforge then
+        if ironforge and not pickup then
             ns.Journey.Append(j, "worldMoments", { kind = "rare", name = npc, t = mock.now, npcID = npcID,
                 direct = true, subZone = place, mapID = map })
         end
-        mock.now = start + 350
+        mock.now = pickup and start + 240 or start + 350
         if event then
             event.numFulfilled, event.finished = 1, true
+            if pickup then event.text = objectiveItem .. ": 1/1" end
             mock.fire("QUEST_LOG_UPDATE")
             mock.RunTimers()
             mock.now = start + 360
+        end
+        mock.subZone = place
+        if variant == "interruptedPickup" then
+            local objective = assert(j.questEpisodes[#j.questEpisodes])
+            ns.JournalMemories.SetEncounterNote(ns.ownGUID,
+                { ref = ("quest-objectives:%s:%s"):format(quest, objective.cycle), at = objective.t },
+                "I checked the seal before leaving.")
         end
         if variant ~= "briefOnly" then mock.fire("QUEST_PROGRESS") end
         if variant == "differentNpc" then Dialog(quest, npc, npcID + 10) end
@@ -310,18 +324,34 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
         local main, expanded = Copy(ns, start, false), Copy(ns, start, true)
         local handIn = j.questEpisodes and j.questEpisodes[#j.questEpisodes]
         local captured = handIn and handIn.handInItem
-        local settled, corrected, correctedDetails
-        if variant == "ironforge" then
+        local settled, regenerated, corrected, correctedDetails
+        if variant == "ironforge" or variant == "pickup" or variant == "removedPickup" then
             mock.now = mock.now + ns.Sittings.GAP + 120
             ns.UI.YourDiary.BookText.Settle(mock.now)
-            settled = Copy(ns, start, false)
-            handIn.handInItem = nil
-            ns.Journey.Revise(j, "questEpisodes", handIn)
+            local page
+            settled, page = Copy(ns, start, false)
+            if variant == "pickup" then
+                local diary = ns.UI.YourDiary
+                local proposal = assert(diary.BookRewritePreview(page, page.recap.entries[page.open]))
+                assert(diary.BookRewriteAccept(proposal))
+                regenerated = Copy(ns, start, false)
+            end
+            if variant == "removedPickup" then
+                local index = #j.questEpisodes - 1
+                local objective = assert(j.questEpisodes[index])
+                assert(objective.state == "objectivesMet")
+                table.remove(j.questEpisodes, index)
+                ns.History.EraseRevision(ns.ownGUID, ns.History.Ref(objective))
+                ns.Journey.Touch()
+            else
+                handIn.handInItem = nil
+                ns.Journey.Revise(j, "questEpisodes", handIn)
+            end
             corrected, correctedDetails = Copy(ns, start, false), Copy(ns, start, true)
         end
         local brief = ns.Journey.QuestBrief(j, quest)
         return { label = variant, main = main, expanded = expanded, item = captured, brief = brief,
-            settled = settled, corrected = corrected, correctedDetails = correctedDetails }
+            settled = settled, regenerated = regenerated, corrected = corrected, correctedDetails = correctedDetails }
     end)
     result.readings = readings
     return result
@@ -1270,14 +1300,17 @@ if here then
     local mock = dofile(root .. "/tests/wowmock.lua")
     if arg[1] == "--quest-delivery" then
         assert(not arg[3], "expected --quest-delivery [addonRoot]")
-        for _, variant in ipairs({ "ironforge", "supplies", "completedEvent", "briefOnly", "noSubmission", "differentNpc",
+        for _, variant in ipairs({ "ironforge", "supplies", "completedEvent", "pickup", "otherPickup", "removedPickup",
+            "interruptedPickup", "briefOnly", "noSubmission", "differentNpc",
             "differentCycle", "cancelled", "unconfirmed" }) do
             local result = Fixtures.QuestDelivery(root, mock, variant, arg[2])
             io.write("## ", variant, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded, "\n\n",
                 "Captured brief: ", result.brief and result.brief.summary or "none", "\n",
                 "Confirmed dialog item: ", result.item and (result.item.count .. " × " .. result.item.name) or "none", "\n\n")
             if result.settled then
-                io.write("### Settled Copy\n\n", result.settled, "\n\n### Repaired Copy\n\n", result.corrected,
+                io.write("### Settled Copy\n\n", result.settled, "\n\n")
+                if result.regenerated then io.write("### Regenerated Copy\n\n", result.regenerated, "\n\n") end
+                io.write("### Repaired Copy\n\n", result.corrected,
                     "\n\n### Repaired expanded Copy\n\n", result.correctedDetails, "\n\n")
             end
         end
