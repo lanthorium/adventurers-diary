@@ -276,12 +276,23 @@ function Book.Claims(owner, text, descriptions, support, recordRef, resolve, thr
     if not (descriptions and ns.History.Version) then return end
     local claims, search, previous = {}, 1, nil
     resolve = resolve or ns.History.Resolver(owner)
-    local missed
+    local missed, placed
     for _, description in ipairs(descriptions) do
         if checkpoint then checkpoint() end
-        local words = description.words
+        local words, span = description.words, description.span
         local first, last
-        if previous and previous.words == words and previous.unit == description.unit and description.unit then
+        if span then
+            -- A position belongs to the exact emitted paragraph. Never
+            -- search for the same words elsewhere when that layout changed.
+            if type(span) == "table" and span.text == text and Time(span.first) and Time(span.last) and span.first % 1 == 0
+                and span.last % 1 == 0 and span.first <= span.last and span.last <= #text
+                and (span.first >= search or span == placed and search == span.last + 1)
+                and text:sub(span.first, span.last) == words then
+                first, last = span.first, span.last
+                search, placed = last + 1, span
+            end
+        elseif previous and not previous.span and previous.words == words and previous.unit == description.unit
+            and description.unit then
             first, last = previous.first, previous.last
         elseif type(words) == "string" and #words > 0 then
             first, last = text:find(words, search, true)
@@ -294,7 +305,7 @@ function Book.Claims(owner, text, descriptions, support, recordRef, resolve, thr
             if first then search = last + 1 end
         end
         if first and Time(description.at) and (not through or description.at < through) then
-            previous = { words = words, first = first, last = last, unit = description.unit }
+            previous = { words = words, first = first, last = last, unit = description.unit, span = span }
             local bindings, knowledge = {}
             for _, source in ipairs(description.sources) do
                 if checkpoint then checkpoint() end

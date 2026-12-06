@@ -135,6 +135,7 @@ local function Blocks(story, phase, checkpoint)
     for i, line in ipairs(story.lines) do
         if checkpoint then checkpoint() end
         local paragraph = story.lineEvidence and story.lineEvidence[i]
+        local descriptions = paragraph and paragraph.claims
         local anchor = paragraph and paragraph.beat.at or phase.from
         local support, people, stories = {}, {}, {}
         local function Use(record)
@@ -155,7 +156,7 @@ local function Blocks(story, phase, checkpoint)
         if paragraph then
             for _, beat in ipairs(paragraph.group) do Beat(beat) end
             if paragraph.opening and paragraph.opening.key then Beat(paragraph.opening) end
-            for _, claim in ipairs(paragraph.claims or {}) do
+            for _, claim in ipairs(descriptions or {}) do
                 for _, source in ipairs(claim.sources) do
                     if source.record then
                         Use(source.record)
@@ -178,7 +179,9 @@ local function Blocks(story, phase, checkpoint)
             for _, who in ipairs(phase.additions or {}) do people[who.guid] = true end
         end
         people[phase.me] = nil
-        local claims, complete = Book.Claims(owner, line, paragraph and paragraph.claims, support, function(record)
+        -- Bind against the raw line that will be stored, including any client
+        -- markup that was present when the sentence positions were emitted.
+        local claims, complete = Book.Claims(owner, line, descriptions, support, function(record)
             return RecordRef(owner, Text.Narrative.Source(record), nil, sourceSignature)
         end, resolve, phase.to, nil, checkpoint)
         out[i] = { key = tostring(story.keys[i] or i), text = line, support = support, people = people,

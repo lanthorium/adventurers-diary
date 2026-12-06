@@ -246,7 +246,7 @@ ReturnCase()
 for _, control in ipairs({ "travel", "hand-in", "removal", "failure", "absence" }) do ReturnCase(control) end
 
 T.Section("a confirmed return recalls an exact earlier deed in the diary and Copy")
-do
+local function ConfirmedReturn(duplicateWords)
     ns.UI.CloseJournal()
     ns.WipeData()
     local returned = ns.DayStart(mock.now) + T.DAY + 36000
@@ -290,7 +290,7 @@ do
         for _, row in ipairs(page.items) do
             if row.text and row.readBlock and not row.action then lines[#lines + 1] = row.text end
         end
-        return copied, table.concat(lines, "\n")
+        return copied, table.concat(lines, "\n"), page
     end
     local opening = Read(hunt)
     Check(opening:find("Mira Reed brought down Ashfang.", 1, true), "the earlier outing credits the recorded killer")
@@ -340,6 +340,50 @@ do
     local busy = Read(returned)
     Check(busy:find(callback, 1, true), "a confirmed reminder earns room in the busy main reading: " .. busy)
 
+    local book, history = ns.PublishedBook, ns.History
+    local reunionKey = "I grouped with %s again."
+    local deedKey = "%1$s had brought down %2$s on an earlier outing."
+    local originalReunion, originalDeed = ns.L[reunionKey], ns.L[deedKey]
+    local writtenSentence, note, chapter, day, key
+    if duplicateWords then
+        T.Section("coincident localized sentences keep their own exact byte ranges through settlement and repair")
+        local template = '“Écho”\194\160|cffe3be72|Hitem:5187|h[%s]|h|r ||.'
+        ns.L[reunionKey], ns.L[deedKey] = template, template:gsub("%%s", "%%2$s")
+        rare.name = "Mira Reed"
+        history.RecordRevision(me, before, "sessions")
+        writtenSentence = ns.Fmt(template, rare.name)
+        callback = writtenSentence .. " " .. writtenSentence
+        local plain = '“Écho”\194\160[Mira Reed] |.'
+        local _, _, page = Read(returned)
+        chapter = Diary.OpenPieceOf(page.recap.entries[page.open])
+        day, key = ns.DayStart(chapter.from), Days.OutingRef(chapter)
+        note = "I pencilled a star | à côté."
+        Check(Memories.SetOutingNote(me, day, chapter.from, note, key), "attach the author's note to the return")
+        local duplicate, rendered = Read(returned)
+        Check(rendered:find(callback, 1, true), "both identical marked-up sentences appear in the reader")
+        Check(duplicate:find(plain .. " " .. plain, 1, true) and duplicate:find(note, 1, true),
+            "Copy removes client markup and preserves the UTF-8 words and literal bars")
+
+        local narrative = ns.UI.JourneyText.Narrative
+        local ref = history.Ref(returnedSession, "sessions")
+        local claim = narrative.Claim("party.reunited", "recorded-party-reunion", reunion.time, writtenSentence,
+            { { ref = ref, fields = { "source" } } }, { companion = friend })
+        local lines, proof = narrative.Write({ { { text = writtenSentence }, { text = writtenSentence, claims = { claim } } } },
+            nil, true)
+        local support = book.Dependencies(me, { ref })
+        local exact, complete = book.Claims(me, lines[1], proof[1], support)
+        Check(exact and not complete, "a claim on the second sentence leaves the identical unclaimed first sentence uncovered")
+        Eq(exact[1].first, #writtenSentence + 2, "the emitter binds the second occurrence by byte offset")
+        Eq(exact[1].last, #callback, "the span includes the last byte of the sentence")
+        Check(not book.Claims(me, " " .. lines[1], proof[1], support),
+            "a stale emitted layout cannot bind to an occurrence in different bytes")
+        local legacy = book.Claims(me, writtenSentence, { claim }, support, nil, nil, nil, true)
+        Check(legacy and legacy[1].first == 1 and legacy[1].last == #writtenSentence,
+            "a unique legacy description still binds across the same marked-up bytes")
+        Check(not book.Claims(me, lines[1], { claim }, support, nil, nil, nil, true),
+            "strict legacy lookup rejects an ambiguous occurrence of those bytes")
+    end
+
     mock.now = returned + 2400 + ns.Sittings.GAP + 121
     Diary.BookText.Settle(mock.now)
     local written
@@ -355,6 +399,52 @@ do
         "the settled account ties the reminder to both sessions and the companion")
     Check(written.claimsComplete and #written.claims == 2,
         "the reunion and lookback each have their own evidence: " .. tostring(written.claimsComplete))
+    if duplicateWords then
+        local reunionClaim, deedClaim = unpack(written.claims)
+        Eq(written.text, callback, "settlement stores the raw localized bytes")
+        Eq(reunionClaim.first, 1, "the reunion starts at the first literal byte")
+        Eq(reunionClaim.last, #writtenSentence, "the first sentence includes its punctuation and markup")
+        Eq(deedClaim.first, #writtenSentence + 2, "the recalled deed starts after the separating space")
+        Eq(deedClaim.last, #written.text, "the second sentence reaches the last literal byte")
+        Eq(reunionClaim.sources[1].ref, history.Ref(returnedSession, "sessions"), "the first sentence cites the reunion")
+        Eq(deedClaim.sources[3].ref, history.Ref(before, "sessions"), "the second sentence cites the earlier encounter")
+        for _, claim in ipairs(written.claims) do
+            for _, source in ipairs(claim.sources) do
+                local recorded = history.ResolveAt(me, source.ref, claim.knowledge)
+                Check(recorded and recorded.knownFrom == source.version, "the span cites the exact retained source version")
+            end
+        end
+        Check(Read(returned, true):find(Diary.PlainOutingText(callback), 1, true),
+            "expanded Copy reads the same two settled sentences")
+        -- A fresh rendering would change both sentences. Factual repair may
+        -- only replace the one whose evidence changed.
+        ns.L[reunionKey] = "Neue Fassung: %s."
+        rare.name = "Cendre"
+        ns.History.RecordRevision(me, before, "sessions")
+        local repairedWords = writtenSentence .. " " .. ns.Fmt(ns.L[deedKey], "Mira", rare.name)
+        local repaired, rendered = Read(returned)
+        Check(rendered:find(repairedWords, 1, true), "reading keeps the first literal sentence and corrects the second")
+        local correctedBlock
+        for _, part in ipairs(book.Get(me, key).parts) do
+            for _, block in ipairs(part.blocks) do
+                if block.key == written.key and block.at == written.at then correctedBlock = block; break end
+            end
+        end
+        Check(correctedBlock and correctedBlock.claimsComplete and correctedBlock.text == repairedWords,
+            "factual repair stores the corrected literal at the original anchor")
+        Eq(correctedBlock.claims[1].sources[1].version, reunionClaim.sources[1].version,
+            "repair retains the unchanged reunion's original certificate")
+        Check(correctedBlock.claims[2].sources[3].version ~= deedClaim.sources[3].version,
+            "the corrected deed cites the updated source version")
+        Check(repaired:find(Diary.PlainOutingText(repairedWords), 1, true) and repaired:find(note, 1, true)
+            and not repaired:find("Neue Fassung", 1, true), "main Copy preserves the original phrasing and author's note")
+        local expanded = Read(returned, true)
+        Check(expanded:find(Diary.PlainOutingText(repairedWords), 1, true) and expanded:find(note, 1, true),
+            "expanded Copy reads the same factual correction and unchanged note")
+        Eq(Memories.GetOuting(me, day, chapter.from, key).note, note, "repair leaves the authored note verbatim")
+        ns.L[reunionKey], ns.L[deedKey] = originalReunion, originalDeed
+        return
+    end
     Check(Read(returned):find(callback, 1, true), "Copy retains the reminder after settlement")
 
     p.rares = {}
@@ -363,3 +453,5 @@ do
     Check(corrected:find(returnedToParty, 1, true) and not corrected:find("Ashfang", 1, true),
         "correcting the earlier record removes the reminder and keeps the reunion: " .. corrected)
 end
+ConfirmedReturn()
+ConfirmedReturn(true)

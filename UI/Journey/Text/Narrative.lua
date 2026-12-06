@@ -37,19 +37,35 @@ end
 
 -- Turn a story outline into paragraphs. A sentence can supply its words
 -- and claims together once the outline has chosen where it belongs.
-function Narrative.Write(outline, context)
+function Narrative.Write(outline, context, claimSpans)
     local lines, claims = {}, {}
     for _, paragraph in ipairs(outline) do
-        local sentences, evidence = {}, {}
+        local sentences, evidence, bytes = {}, {}, 0
         for _, unit in ipairs(paragraph) do
             local words, supports = Sentence(unit, context)
             if words and words ~= "" then
                 sentences[#sentences + 1] = words
-                AddClaims(evidence, supports)
+                if claimSpans then
+                    local span = { first = bytes + 1, last = bytes + #words }
+                    for _, claim in ipairs(supports or {}) do
+                        local located = {}
+                        for key, value in pairs(claim) do located[key] = value end
+                        located.span = span
+                        evidence[#evidence + 1] = located
+                    end
+                    bytes = span.last + 1 -- The space before the next sentence.
+                else
+                    AddClaims(evidence, supports)
+                end
             end
         end
         if #sentences > 0 then
-            lines[#lines + 1] = table.concat(sentences, " ")
+            local line = table.concat(sentences, " ")
+            if claimSpans then
+                -- A later rewrite must never reuse positions from different bytes.
+                for _, claim in ipairs(evidence) do claim.span.text = line end
+            end
+            lines[#lines + 1] = line
             claims[#lines] = #evidence > 0 and evidence or nil
         end
     end
@@ -59,8 +75,8 @@ end
 function Narrative.Words(beat, context)
     local outline = beat.outline
     if not outline then return beat.text, beat.claims end
-    if #outline == 1 then return Sentence(outline[1], context) end
-    local lines, claims = Narrative.Write({ outline }, context)
+    if #outline == 1 and not outline.claimSpans then return Sentence(outline[1], context) end
+    local lines, claims = Narrative.Write({ outline }, context, outline.claimSpans)
     return lines[1], claims[1]
 end
 
@@ -75,6 +91,7 @@ function Narrative.ReunionOutline(recall, name)
         return words, { Narrative.Claim("party.reunited", "recorded-party-reunion", recall.at, words,
             { reunion }, { companion = recall.guid }) }
     end } }
+    outline.claimSpans = true
     local deed = recall.deed
     if deed then
         local link = { record = recall.session, fields = { path .. ".reunion.priorAt" } }
