@@ -281,7 +281,7 @@ end
 
 local function RetryDeath(visit, turn, scope)
     local failed = turn.failures[1]
-    if visit.instanceType ~= "party" or visit.me ~= (scope.me or ns.ownGUID)
+    if (visit.instanceType ~= "party" and visit.instanceType ~= "raid") or visit.me ~= (scope.me or ns.ownGUID)
         or not ConfirmedVictory(turn, scope) or #turn.failures ~= 1
         or type(failed.start) ~= "number" or failed.start < scope.from then return end
     local linked
@@ -345,8 +345,14 @@ local function AfterComeback(visit, turn, scope, next, inDetails)
         end
         return
     end
-    local words = receipt and Fmt(L["I got %1$s before going on to face %2$s, who fell too."], receipt.itemLink, next.title)
-        or Fmt(L["I went on to face %s, who fell too."], next.title)
+    local words
+    if visit.instanceType == "raid" then
+        words = receipt and Fmt(L["I received %1$s before %2$s fell."], receipt.itemLink, next.title)
+            or Fmt(L["Then %s fell."], next.title)
+    else
+        words = receipt and Fmt(L["I got %1$s before going on to face %2$s, who fell too."], receipt.itemLink, next.title)
+            or Fmt(L["I went on to face %s, who fell too."], next.title)
+    end
     local form, unit = "recorded-victory-after-retry", {}
     local victory = Text.EncounterClaim(visit, following, "success", words, form, unit)
     local comeback = Text.EncounterClaim(visit, turn.pull, "success", words, form, unit)
@@ -403,8 +409,9 @@ local function RetryContinuation(visit, turn, scope, journey, episode, first, fu
         and visit.pulls[recovery.wipeIndex] == failed
         and recovery.wipeStart == failed.start and recovery.wipeEnd == failed.stop and failed.stop < turn.pull.start
     if routeDeath then episode.evidence[#episode.evidence + 1] = routeDeath end
-    local condense = closing and turn.at < closing.at
-    if turn.wipe and (first or not full or condense) then
+    local raid = visit.instanceType == "raid"
+    local condense = not raid and closing and turn.at < closing.at
+    if turn.wipe and (raid or first or not full or condense) then
         episode.sceneEnding = function(next)
             if not next.dungeonFinale then
                 return AfterComeback(visit, turn, scope, next, condense and next.runTurn ~= closing)
@@ -415,7 +422,7 @@ local function RetryContinuation(visit, turn, scope, journey, episode, first, fu
         episode.backgroundAfter = function(next)
             return next.runTurn ~= closing and ContinuingVictory(visit, turn, scope, next)
         end
-    elseif turn.wipe and not (first or full) then
+    elseif turn.wipe and not (raid or first or full) then
         episode.backgroundAfter = function(next) return RoutineVictoryAfterRetry(visit, turn, scope, next) end
     end
     return function(previous)
@@ -433,12 +440,16 @@ local function RetryContinuation(visit, turn, scope, journey, episode, first, fu
                 and death.aliveAt >= failed.stop and death.aliveAt < turn.pull.start and death.aliveAt or nil
             local words, place, partySources
             if turn.wipe then
-                place = type(visit.name) == "string" and visit.name ~= ""
-                    and ns.DungeonIn(visit.instanceID, Text.Written(visit.name), "in")
+                local name = type(visit.name) == "string" and visit.name ~= "" and Text.Written(visit.name)
+                place = name and (raid and name or ns.DungeonIn(visit.instanceID, name, "in"))
                 local party
-                if sameGroupRecovered then party, partySources = RecoveryParty(visit, turn.pull, recovery) end
+                if not raid and sameGroupRecovered then party, partySources = RecoveryParty(visit, turn.pull, recovery) end
                 local opening
-                if party then
+                if raid then
+                    opening = place and Fmt(L["I died in %1$s during the fight with %2$s."], place, turn.title)
+                        or Fmt(L["I died in the fight with %s."], turn.title)
+                    opening = opening .. " " .. L["By the end, the whole raid was down."]
+                elseif party then
                     opening = place and Fmt(L["I died %1$s during the fight with %2$s.##dungeon"], place, turn.title)
                         or Fmt(L["I died in the fight with %s."], turn.title)
                     opening = opening .. " " .. party
