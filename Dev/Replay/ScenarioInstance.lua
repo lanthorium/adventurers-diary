@@ -8,7 +8,7 @@ local profiles = {
     {
         id = 36, name = "The Deadmines", zone = "Westfall", entrance = "Moonbrook",
         map = 291, entry = { 0.2991, 0.1329 }, bossIDs = { 2741, 2742 },
-        fullBossIDs = { 2741, 2742, 2743, 2745, 2744, 2746, 2747 }, floors = { [292] = true },
+        fullBossIDs = { 2741, 2742, 2743, 2745, 2744, 2747, 2746 }, floors = { [292] = true },
         faction = "Alliance", outdoor = { 1436, 0.42, 0.72 },
         lootNames = { [5187] = { "Rhahk'Zor's Hammer", 2 }, [5194] = { "Taskmaster Axe", 3 } },
     },

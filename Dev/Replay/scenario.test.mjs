@@ -125,8 +125,17 @@ try {
     assert.ok(progressClaims.some(claim => claim.bound && claim.predicate === "quest.progressed"
         && claim.words.includes("At Jangolode Mine, I hunted")), "the first outing binds the named hunt to retained evidence");
     assert.match(firstReading, /We got back on our feet, and this time Rhahk'Zor fell\. I got Rhahk'Zor's Hammer before going on to face Sneed, who fell too\./);
-    assert.match(firstReading, /I made it past Gilnid, Mr\. Smite, Captain Greenskin and Cookie\./);
-    assert.match(firstReading, /Edwin VanCleef was the last boss to fall\.[\s\S]*After leaving The Deadmines, I reached level 19 at Moonbrook\.[\s\S]*We ran The Deadmines again\./);
+    const victories = firstRows.flatMap(row => {
+        const encounter = row.match(/^X\|(\d+)\|encounter\|\d+\|([^|]+)\|[^|]*\|[^|]*\|success$/);
+        return encounter ? [{ at: Number(encounter[1]), boss: decodeURIComponent(encounter[2]) }] : [];
+    }).sort((a, b) => a.at - b.at);
+    const [penultimate, finale] = victories.slice(-2);
+    assert.deepEqual([penultimate.boss, finale.boss], ["Edwin VanCleef", "Cookie"]);
+    const moonbrookLevel = firstRows.find(row => /^E\|\d+\|PLAYER_LEVEL_UP\|19\|/.test(row));
+    assert.ok(penultimate.at < finale.at && finale.at < Number(moonbrookLevel.split("|")[1]),
+        "the first run records VanCleef, Cookie, then the level-up in timestamp order");
+    assert.match(firstReading, /I made it past Gilnid, Mr\. Smite, Captain Greenskin and Edwin VanCleef\./);
+    assert.match(firstReading, /Cookie was the last boss to fall\.[\s\S]*After leaving The Deadmines, I reached level 19 at Moonbrook\.[\s\S]*We ran The Deadmines again\./);
     assert.doesNotMatch(firstReading, /The encounter with .* ended in victory|Taskmaster Axe/);
 
     run("quiet-work", "generate", "--level", "18", "--zone", "Westfall", "--activities", "crafting");
