@@ -167,7 +167,7 @@ Use the helpers; don't hand-format numbers or dates.
 
 ## 6. How to work
 
-For generated book prose, use the [Adventurer’s Diary writing skill](../../../.agents/skills/adventurers-diary-writing/SKILL.md) and follow **Fix generated diary writing in the addon** in `AGENTS.md`. Review the generated passage within its outing and alongside neighbouring entries. Use this skill for the register, house terms and localisation.
+For generated book prose, read the [Adventurer’s Diary writing skill](../../../.agents/skills/adventurers-diary-writing/SKILL.md) and its [writer regression guide](../../../.agents/skills/adventurers-diary-writing/references/writer-regressions.md). Follow **Fix generated diary writing in the addon** in `AGENTS.md`. Review the generated passage within its outing and alongside neighbouring entries. Use this skill for the register, house terms and localisation.
 
 **Writing new copy**
 
@@ -180,7 +180,8 @@ For generated book prose, use the [Adventurer’s Diary writing skill](../../../
 4. Check fit: long names and translations of zones are long; test with the
    longest realistic values (“Hillsbrad Foothills”, an 18-character name).
 5. Search `tests/` for the old string. The suite asserts copy; update the
-   assertions with it, then run `/opt/homebrew/bin/luajit tests/run.lua`.
+   assertions with it, then run `luajit tests/run.lua`. On Windows, see the
+   [offline runner instructions](../../../Dev/WriterProof/README.md#settle-and-repair-published-wording).
 
 **`audit <file or area>`**
 

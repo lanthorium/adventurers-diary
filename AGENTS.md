@@ -5,6 +5,21 @@ groups, trades, whispers, fights, deaths, sightings, reunions — and presents t
 plus your own journey (levels, firsts, zones, sessions), as a hand-written,
 paper-styled journal. Open with `/sd`.
 
+## Read before working
+
+Use the instructions in the Adventurer’s Diary development checkout. If your
+chat starts in an AddOns folder, a parent workspace, or an older checkout,
+open this file from the primary repository before working or delegating.
+Reopen the current instructions when resuming older diary-writing work.
+
+For any task that can change what an entry captures, selects, says, or shows,
+read the [diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md)
+and its [writer regression guide](.agents/skills/adventurers-diary-writing/references/writer-regressions.md)
+before proposing a fix. This includes headings, chapter boundaries,
+archive and settled readings, Details, and Copy. Every diary-writing or
+review handoff must point to these files and the applicable role skill.
+Report which regression checks apply and what the replay established.
+
 ## Target game: WoW Forever
 
 This is **WoW Forever** (currently in beta): a classic-era game (classic content,
@@ -67,7 +82,13 @@ Use the [Adventurer’s Diary illustration skill](.agents/skills/adventurers-dia
 
 **Every piece of feedback on a generated entry is feedback on the writing system.** Treat the entry as a reproduction case. Ask what shared rule would produce the intended result for this entry and every other entry with comparable evidence across the diary. Never tune an individual entry, hard-code a preferred story, or add a special case to match a reviewed example.
 
-Use the [Adventurer’s Diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md) when changing what the diary captures, selects, says or shows in the reading flow. It defines what belongs in a scene, how neighbouring entries read together and what to send for editorial review.
+Identify the earliest failing stage before changing code. Keep observation
+reconciliation in the feature, scene selection and ordering in the planner,
+and phrasing in the shared locale-aware writer. Use typed facts and exact
+source bindings for claims and repair. Keep capture identity, chapter
+boundaries, dated headings and rendered receipt groups independent where
+their evidence differs. Reuse shared reading and navigation rules across
+the journal, archive and Copy.
 
 When you generate a [scenario sample](Dev/Replay/README.md#generate-a-fictional-outing) to evaluate diary writing, delegate to [`diary_player_reviewer`](.codex/agents/diary_player_reviewer.toml) as soon as the first rendered sample is available. Give the reviewer the bundle path so they can read the complete diary and expanded Details in order and check them against the encounter evidence and trace. Use the feedback to guide the next revision or report the findings when the task is review only. Send the revised reading back after any fixes to the shared writing rules.
 
@@ -84,13 +105,14 @@ is known. Use proximity wording only when physical closeness matters to what
 happened. Credit each person's action by name when it helps the reader and
 write "we both" only when the diary has evidence for both people's actions.
 
-Keep the names of other addons out of generated diary prose, titles, Details, and copied diary text in every locale. Describe the in-world event or evidence in the diary’s voice. Tell each auction sale in one concise sentence.
+Keep the names of other addons out of generated diary prose, titles, Details, and copied diary text in every locale. State confirmed actions directly. Keep the receipt or source channel in Details unless it matters to the story. Tell each auction sale in one concise sentence.
 
-**Treat collected entries as read-only reproduction material.** Never
-manually rewrite or backfill a collected entry, including text in
-SavedVariables, settled editions, exports, or replay output. Make the
-improvement in the production addon so it generates better writing from the
-available evidence. Keep player-authored notes verbatim.
+**Treat collected entries as read-only evidence.** Leave the game client to
+the player. Keep client launch, inspection, and interaction outside agent
+work. Never manually rewrite or backfill a collected
+entry, including text in SavedVariables, settled editions, exports, or
+replay output. Use a private, isolated copy for regeneration or repair
+tests. Keep player-authored notes verbatim and attached to the right moment.
 
 1. Reproduce the problem through the normal diary writer using synthetic
    records or a private read-only replay. Identify which stage needs a
@@ -126,6 +148,13 @@ available evidence. Keep player-authored notes verbatim.
    text in fixtures or private read-only replays. Preserve the collected
    original. Any refresh of a real settled entry happens through the
    player's existing in-addon workflow.
+
+Read the affected entry with its neighbouring readings before judging
+repetition or the flow of a quest. A polished example, feature test, merge,
+or installed build speaks to a different stage. Completion requires the
+requested production result and the evidence and review that establish it.
+Record durable lessons in the existing guide and keep their fictional
+reproductions available to the next agent.
 
 The completed dungeon generator is one example. `UI/Journey/Text/DungeonStory.lua`
 checks recorded evidence and builds an ordered outline of sentence roles

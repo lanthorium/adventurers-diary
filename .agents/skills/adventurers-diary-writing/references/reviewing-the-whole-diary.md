@@ -1,5 +1,8 @@
 # Reviewing the whole diary
 
+Apply the [writer regression guide](writer-regressions.md) to the specific
+evidence, composition and reading paths under review.
+
 ## Read at three scales
 
 | Scale | What to check |

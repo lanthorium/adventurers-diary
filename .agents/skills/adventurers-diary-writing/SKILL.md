@@ -7,6 +7,8 @@ description: Improve or review the shared Adventurer’s Diary writing system in
 
 **Improve the writing system for the whole diary.** Treat a collected story as read-only reproduction material. Identify the shared rule that would improve it and every comparable story, implement that rule in the addon, and show the actual generated result. Never manually rewrite or backfill a collected entry, hard-code its story, or hand-edit generated output.
 
+Read [the repository instructions](../../../AGENTS.md) and the [writer regression guide](references/writer-regressions.md) before planning or reviewing a diary change. Follow the relevant checks across neighbouring readings and through the same production surfaces the player uses. Use the guide to carry fixes across features that share the same cause.
+
 Write a personal diary an adventurer in Azeroth could have kept. Months later, the player should recognise what happened, who mattered and how one experience led into another where the record connects them. The book’s warmth comes from particular people, places and deeds. Its voice is quiet, observant and plain.
 
 Use the current repo’s [copywriter skill](../../../.claude/skills/copywriter/SKILL.md) for British English, house terms, interface registers and localisation. Use this skill for narrative decisions, including what the page leads with and how pages read in sequence. For plate work, also follow the [plates skill](../../../.claude/skills/plates/SKILL.md).

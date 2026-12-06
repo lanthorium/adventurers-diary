@@ -1,0 +1,135 @@
+# Diary writer regression guide
+
+Read this guide before changing or reviewing generated diary writing. The rules
+come from the twelve diary implementation audits, the review of manually
+improved entries, and the later architecture and full-book replays. Use the
+replay cases to carry each lesson to a different outing and across features
+that share its cause. Reproduce a historical finding on current code before
+treating it as a current defect.
+
+## Find the stage that needs the change
+
+1. **Capture and reconciliation.** Compare the observed event with what the
+   addon kept. Identify the owner, actor, time, place, event identity, attempt,
+   and outcome at the precision the record establishes. Reconcile duplicate
+   signals inside the owning feature. Preserve ambiguous and independent
+   receipts. Keep source records and any legacy fields needed by existing readers.
+2. **Reading scope and scene plan.** Use the shared chapter and dated reading
+   to determine what the reader is looking at. Feature writers propose facts and
+   their evidence. The planner chooses the lead, chronology, groups, callbacks,
+   and main and Details placement. Inspect the
+   [decision trace](../../../../Dev/Replay/README.md#run-the-example-or-compare-versions)
+   before changing wording to compensate for a missing or displaced fact.
+3. **Realisation and repair.** Write from typed facts with the shared locale
+   grammar and whole-sentence templates. Bind each claim to the exact emitted
+   span and source records as it is written. Keep feature dependencies in the
+   owning feature and use existing shared writer contracts. Extend an existing
+   plan or data contract when several fixtures demonstrate the same limitation.
+   Verify a narrow production path before generalising a wider redesign.
+
+## Evidence and attribution
+
+| What the audits exposed | Shared rule and contrast to check |
+| --- | --- |
+| Early entries were compelling in a reconstruction even when the addon retained much less. | Reconstruct from dated observations. Make an approximate level a labelled range or one-sided bound with its basis in Details. For missing or conflicting evidence, keep the date or supported event and leave the level unassigned. Keep authored notes word for word. A date-less archive fact cannot create a dated scene or supply a personal recollection. |
+| Quest instructions and catalogue passages sometimes became claims about what the player had done. | Use the quest writing for purpose and verified game context. Use recorded achievement or receipt for the player’s action. A brief, offer, acceptance, partial progress, readiness, hand-in, reward and reversal each need their own evidence. Typed quest metadata can name an item or actor. Verify the relevant attempt, content version and action-specific confirmation before saying it was collected, delivered or received. An archive can supply the outcome it actually records. A title-only hand-in supports a plain turn-in. |
+| Partial collections appeared as vague progress, or an observed increase became a confident loot claim. | Use a known objective label and the recorded state. A log comparison can establish that the narrator had some of an item. Exact pickup, kill, last item, order, place, and companion credit need their corresponding observations. Check a loss or reversal, a comparison spanning travel, and a distinct attempt. |
+| A quest vanished from the log, stayed ready across a transition, or later resumed. | Distinguish a readable disappearance with unknown outcome from an unreadable or missing observation. Use a fresh readable state for a readiness reminder at a meaningful transition. Preserve uncertainty across recording gaps. Only narrate a later outcome at its recorded time. |
+| A native receipt and a chat line could count a craft twice, and later metadata could create a second first. | Reconcile only an unambiguous receipt, using the same observed craft attempt, matching quantities and compatible result identity in either event order. Time and matching product narrow the candidates. Keep distinct product history, first confirmed recipe use, and exact item-copy identity. Test a genuine second craft, a missing recipe, and delayed, reordered or ambiguous receipts. |
+| A witness, party roster, or route observation became evidence for a deed or duration. | Separate membership, local presence, continuous travel, witness and confirmed participation. For “with them here and later there”, require location evidence at both places. Use exact duration only where observations establish it. Treat unavailable roster or presence as unknown. Keep nearby witness credit with its timed receipt, and use “we both” only for separately supported deeds. |
+| A party member’s deed, a foe’s kill, or a remembered relationship supplied more certainty than the record. | Attribute credit, opposition, defeat, or aid to the recorded actor. Let relationship preferences select among supported deeds while keeping attribution, chronology and outcomes intact. A group’s result cannot establish an individual’s participation. Name and link recorded people according to the reader’s existing People and privacy rules. |
+| Event listings, public announcements and personal results can arrive on different channels. | A calendar listing or announcement establishes the event or stated public outcome. Use attributable recorded action for participation and a confirmed result for a personal win, placement or payout. Preserve an unknown outcome when the record stops early. Check announcement-only, participation-only, and confirmed-result cases. |
+| The narrator sounded uncertain after a confirmed purchase, sale or other result. | State the confirmed action directly in first person. Keep the receipt and source channel in Details unless they matter to the story. Give each sale one concise sentence. Link supplies and prices to a quest only when purchases, quantities and objective progress support the link. Distinguish quest spending from other recorded purchases. Keep loot, rewards, gifts, trades, purchases and equipping distinct. |
+
+## Composition and reading order
+
+| What the audits exposed | Shared rule and contrast to check |
+| --- | --- |
+| A polished excerpt passed review while consecutive days all opened with company duration. | Lead with a memorable deed, meeting, return, obstacle or change. Introduce a steady cast once where continuity is supported. Give arrivals and departures their place in the sequence. A quiet outing can simply name the company. Keep routine duration in Details. Read several consecutive days with the same companion, including a quiet day and an actual change of company. |
+| Routine hand-ins read like a transaction list, and a recipient sighting repeated the hand-in. | Group compatible routine errands in order while preserving individual titles, recipients and timed rewards in Details. Fold a sighting into a named hand-in when identity, local stop and interval agree. Passive witnesses alone leave grouping available. Confirmed joint work, a meaningful interruption or a note can require a separate beat. Leave major outcomes room to be read once. |
+| A pickup and delivery repeated the item, a reward looked like a second copy, or a busy scene budget hid the ending. | Plan the pickup and result together using exact item, attempt, source, order and stop evidence. Use a brief reference back to an item when its identity is clear. Consolidate only the same receipt and keep a distinct reward. When a selected objective setup has a verified ending, check that the planner still shows that ending after other scenes compete for space. |
+| Quests lost their thread across interruptions, chapters, or adjacent same-title stages. | Keep genuine interludes in time and resume the quest with the smallest useful callback. Keep incidental fights or other receipts in Details when appropriate. Link attempts by recorded attempt or verified prerequisite chain evidence. A matching title or adjacent index alone cannot establish continuity. Phrase a same-title next stage only when the observations corroborate it. Earlier receipts may stay in Details when they merely orient the reader. |
+| Travel appeared as disconnected place lines or invented a turnaround, continuous company, or causation. | Name the most useful observed place once while the route still supports it. Join approaches, arrivals, adjacent transports and returns when actual route segments, place and ordering agree. Same-zone return needs evidence of the outward and return legs. Keep gaps, stops and meaningful interruptions visible. Group repeated same-person follow observations within the scene and keep their individual times. Weave observed weather into its supported scene when it adds context. |
+| Raids and dungeons became equal-weight lists, or a clean victory never reached main Copy. | Give a meaningful first visit or recorded outcome enough space. Keep routine repeat runs brief. A comeback can join death, failed pull, recovery, retry and later victory only where each part is supported. Unknown recovery can move straight to the retry. Check clean and failed runs, changed rosters, the actual last boss, and whether a clear or personal participation is supported. |
+| Routine same-stop work was split, or combining it erased precise receipt lookup. | Group compatible crafting batches by observed actor, profession, stop and sequence. For gathering, group adjacent matching activity and material when helpful. Keep the underlying quantity, time and original source for each receipt. Separate changed place or actor, route transitions, meaningful action and authored notes. A loot line alone does not count distinct nodes. |
+| A broad activity heading misled the reader, and a heading fix merged away a quest ending. | Use the selected date’s evidence and preserve a genuinely sustained gathering or crafting focus at its recorded place. Use local place on a quiet continuation. Allow a supported quest heading to orient a mixed reading. Keep the existing boundary unless the evidence and complete reading justify a change. Check the actual rendered heading, surrounding prose, navigation labels and prior outcomes. |
+| Names such as “Medicine Mans” and “Subchieves” survived in story or counted Details. | Inflect the common noun with shared locale grammar while preserving the recorded name and singular form. Use real irregular and regular noun rules and test compounds, exceptions and unchanged forms. Check both hunt prose and counted receipts. Respect locale hooks and avoid string substitutions tied to one creature or chapter. |
+
+## Dated reading and settled repair
+
+- Give the Date reader, Archive excerpt, and dated Copy one owner for ordered
+  reading scope. Keep Level and related history navigation on the same recorded
+  moment. A chapter can span dates, while each dated reading owns only its
+  appropriate blocks and heading. Whole-chapter, letter and export paths may
+  have different intended scope. Verify both same-date navigation and an
+  overnight continuation, including an Archive continuation link.
+- Verify live and settled readings when either can contain the affected scene.
+  Normal rereads preserve settled wording. Exercise regeneration or factual
+  repair on a private copy through the addon. If a location, recipient, time,
+  name, or other fact changes, repair the claim it supports and its dependent
+  wording. Keep independent actions, rewards, notes and neighbouring blocks.
+  Deleting the actual outcome can remove dependent claims. Repeated identical
+  sentences, UTF-8 and WoW markup need exact source spans rather than a search
+  for the first matching words. Preserve legacy passages and their safe fallback.
+- Compare the displayed heading, the intended scope of Copy, and the exact
+  evidence separately. The archive, current reader, settled text, and replay
+  wrappers can use different headings or sources. Measure the actual player
+  surface, including grouped receipts and chronology where needed. Keep note
+  text and the referenced encounter unchanged.
+
+## Evidence of completion
+
+1. Use the same input, mock and time zone for before and after comparisons.
+   Reproduce the issue through the normal reader or Copy. Check that the
+   scenario's emitted trace matches its intended event order before changing
+   the writer. Trace the earliest failing stage and record where the fix lives.
+   A hand-written example can describe the goal. The generated reading proves
+   whether the addon can produce it.
+2. Keep the original or a fictional reproduction, a different qualifying case,
+   and a contrast in the
+   [scenario review runner](../../../../Dev/Replay/README.md#verify-a-diary-correction)
+   or the [production Copy fixtures](../../../../Dev/WriterProof/README.md).
+   Include consequential variants such as missing evidence, separate attempts,
+   genuine interruptions, quiet repeats, or a settled repair as appropriate.
+   Assert the visible outcome through a normal entry point.
+3. Give the independent reviewer the user’s actual request, the before and
+   after complete readings, the relevant adjoining entries and source evidence.
+   Ask them to verify the applicable rows above, including events that could
+   disappear behind a heading, grouping or ranking change. Give them the first
+   rendered sample and send substantive changes back. On integrated `main`,
+   compare the complete output and relevant evidence with the reviewed candidate.
+   Reuse matching review evidence and have the reviewer check meaningful deltas.
+4. Report the exact committed revision, fixture or case, affected surfaces,
+   review, and remaining gaps. Identify whether a bug report shows the installed
+   build, current writer, or retained edition. Offline replay can prove what
+   the addon wrote with the supplied inputs. Distinguish native capture,
+   rendering, install state, and what the user verified in their client.
+   Leave the client to the player. Preserve unrelated work and keep real
+   inputs, notes, exports and generated reports private and out of Git.
+5. Keep source exports and raw Lua inputs out of directories scanned by
+   source-wide gates. Git ignore alone does not exclude them from a filesystem
+   scan. Verify on a pinned clean source snapshot when the working tree has
+   other agents’ changes. Reproduce baseline failures on comparable input and
+   rerun affected checks after the fix. Never let a successful feature test
+   stand in for the integrated reading and review.
+
+### Start with existing proof
+
+- [WriterReadings](../../../../tests/fixtures/WriterReadings.lua) supports
+  `--quest-passage`, `--quest-delivery`, `--quest-endings`,
+  `--quest-resumption`, `--archive-closure`, `--westfall-chain` and
+  `--travel-sequence` for complete fictional diary and Details.
+- [Tracked scenario cases](../../../../Dev/Replay/ReviewCases) include
+  `same-stop-crafting` and `crafting-receipts`. Follow the decision trace.
+  Use `node Dev/Replay/scenario.mjs review CASE --main` for one committed case
+  and `node Dev/Replay/scenario.mjs review --main` for every tracked case.
+- [OutingClosing](../../../../tests/fixtures/OutingClosing.lua) covers hunts,
+  hand-ins, arrival and closing work. [Chapter tests](../../../../tests/chapter_periods.lua)
+  cover incidental gathering, evidenced pursuits, local heading changes and
+  date continuations. [Archive tests](../../../../tests/diary_archive.lua)
+  exercise navigation and continuation labels.
+- [Published](../../../../Dev/WriterProof/Published.lua) and
+  [RepairSlices](../../../../Dev/WriterProof/RepairSlices.lua) exercise
+  settled reread and correction, supporting claims, authored notes and
+  encounter slices. The [whole-diary review reference](reviewing-the-whole-diary.md)
+  contains fictional examples of how to read an ordered sequence.
