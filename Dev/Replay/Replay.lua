@@ -240,6 +240,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
     local titles, zoneState = {}, nil
     local group, groupUnits, companions = {}, {}, {}
     local recipes, itemTraits, trade, tradeCursor, recap = {}, {}, nil, nil, nil
+    local questItems = {}
     local function gameItem(id, name, quality)
         if name then
             local colour = quality and ("|cnREPLAY_IQ%d:"):format(quality) or ""
@@ -278,8 +279,14 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
         C_Item = setmetatable({
             GetItemMaxStackSizeByID = function(id) if itemTraits[id] then return itemTraits[id].maximum end end,
             IsEquippableItem = function(id) if itemTraits[id] then return itemTraits[id].equippable end end,
-            DoesItemExist = function(location) return location ~= nil and location == tradeCursor end,
-            GetItemGUID = function(location) return location == tradeCursor and tradeCursor and tradeCursor.guid end,
+            DoesItemExist = function(location)
+                return location ~= nil and (location == tradeCursor or questItems[location] ~= nil)
+            end,
+            GetItemGUID = function(location)
+                if tradeCursor and location == tradeCursor then return tradeCursor.guid end
+                local item = questItems[location]
+                return item and item.guid
+            end,
             GetItemLink = function(location) return location == tradeCursor and tradeCursor and tradeCursor.link end,
         }, { __index = C_Item })
         C_Cursor = { GetCursorItem = function() return tradeCursor end }
@@ -310,7 +317,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
         if zoneState.instanceType then return mock.inInstance, zoneState.instanceType end
     end
     local difficultyID, difficultyName
-    local rewards, offer, notes = nil, nil, {}
+    local rewards, offer, notes, locations = nil, nil, {}, {}
     GetInstanceInfo = function()
         return mock.instanceName, mock.instanceType, difficultyID, difficultyName, nil, nil, nil, mock.instanceID
     end
@@ -342,6 +349,23 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
     end
 
     if scenario then
+        local containerInfo = C_Container.GetContainerItemInfo
+        C_Container.GetContainerItemInfo = function(bag, slot)
+            local info = containerInfo(bag, slot)
+            local item = bag == 0 and questItems[locations[slot]]
+            if item then info.stackCount = item.quantity end
+            return info
+        end
+        ItemLocation = {
+            CreateFromBagAndSlot = function(_, bag, slot)
+                if bag == 0 then return locations[slot] end
+            end,
+        }
+        local eventValid = C_EventUtils and C_EventUtils.IsEventValid
+        C_EventUtils = { IsEventValid = function(event)
+            if event == "QUEST_LOOT_RECEIVED" then return true end
+            if eventValid then return eventValid(event) end
+        end }
         GetQuestID = function() return rewards end
         -- Observe the after-hook used by the production group-loot capture.
         local oldHook = hooksecurefunc
@@ -389,6 +413,22 @@ function Replay.Run(trace, addonRoot, toolRoot, client)
             rewards = a[1]
             mock.SetUnit("questnpc", { guid = creature(a[2], 1), name = { a[3] }, isPlayer = false })
             mock.fire("QUEST_COMPLETE")
+        elseif name == "quest-loot" then
+            local link = gameItem(a[2], a[3])
+            mock.fire("QUEST_LOOT_RECEIVED", a[1], link, a[4])
+            if a[5] == 1 then
+                local bag = mock.bags[0]
+                local slot = #bag + 1
+                local location = {}
+                local guid = ("Item-REPLAY-%08X"):format(slot)
+                locations[slot] = location
+                questItems[location] = { guid = guid, quantity = a[4] }
+                local gear = a[6] == "gear"
+                itemTraits[a[2]] = { equippable = gear }
+                if gear then mock.itemInfo[a[2]] = { equipLoc = "INVTYPE_HEAD", classID = 4, subclassID = 3 } end
+                bag[slot], bag.size = { link = link, quality = 1 }, math.max(slot, bag.size)
+                mock.fire("BAG_UPDATE_DELAYED")
+            end
         elseif name == "kill" then
             local npc = a[2] == "npc"
             local guid = npc and creature(a[3], a[6] or 1) or ("Player-9998-%08X"):format(a[3])

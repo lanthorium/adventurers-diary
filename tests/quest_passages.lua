@@ -655,3 +655,124 @@ do
         "settled Copy also removes the unsupported callback and keeps the later hand-in: " .. reread)
     _G.LibQuestieDB = previousDB
 end
+
+T.Section("typed quest endings bind each deed to its own evidence")
+do
+    local function occurrences(words, name)
+        local _, n = words:gsub(name, "")
+        return n
+    end
+    local function armourOuting(offset, receipt, earlier, seal)
+        local at = ns.DayStart(mock.now) + 2 * T.DAY + offset
+        local visits = ns.Sittings.List(journey)
+        local visit = { from = at, to = at + 600, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+        local location = { mapID = 1453, zone = "Stormwind City", subZone = "Dwarven District", x = .60, y = .34 }
+        local halt = Stop(at)
+        halt.mapID, halt.subZone = location.mapID, location.subZone
+        visits[#visits + 1], journey.segments[#journey.segments + 1] = visit, halt
+        journey.sittings = ns.Sittings.Lines(visits)
+        if earlier then
+            ns.Journey.Append(journey, "questEpisodes", { t = at - 3600, questID = 1705, cycle = 71,
+                state = "turnedIn", title = "Burning Blood", gameBuild = 71139, handInNpcID = 1416 }, location)
+        end
+        local handIn = ns.Journey.Append(journey, "questEpisodes", { t = at + 30, questID = 1706, cycle = 72,
+            state = "turnedIn", title = "Grimand's Armor", gameBuild = 71139,
+            handInNpcID = 1416, handInNpcName = "Grimand Elmore" }, location)
+        if receipt then
+            ns.Quests.RecordItemReward(journey, {
+                questID = 1706, link = "|Hitem:6971|h[Fire Hardened Coif]|h",
+            }, handIn.t, handIn.t)
+            ns.Quests.RecordItemReward(journey, {
+                questID = 1706, link = "|Hitem:990088|h[Smith's Hammer]|h",
+            }, handIn.t, handIn.t)
+        end
+        mock.now = at + 100
+        if seal then
+            mock.now = visit.to + ns.Sittings.GAP + 121
+            Diary.BookText.Settle(mock.now)
+        end
+        return Copy(at), handIn, at, ("e:%.0f"):format(visit.entryID)
+    end
+
+    local noReceipt = armourOuting(36000, false, false)
+    Check(Has(noReceipt, "Grimand Elmore") and not Has(noReceipt, "Fire Hardened Coif")
+        and not Has(noReceipt, "materials"), "the hand-in is all that survives without a receipt or earlier delivery: " .. noReceipt)
+    local credited, handIn = armourOuting(36000, true, false)
+    Eq(occurrences(credited, "Fire Hardened Coif"), 1, "the same receipt appears once in Copy")
+    Check(Has(credited, "from Grimand Elmore") and Has(credited, "Smith's Hammer")
+        and not Has(credited, "materials"), "the coif, recipient and different reward have independent evidence: " .. credited)
+    Eq(#handIn.itemRewards, 2, "both original receipts survive writing")
+    local withDelivery, _, at, key = armourOuting(36000, true, true, true)
+    Check(Has(withDelivery, "burning blood and burning rock") and Has(withDelivery, "Furen"),
+        "an earlier recorded hand-in can supply the materials: " .. withDelivery)
+    Eq(occurrences(withDelivery, "Fire Hardened Coif"), 1, "adding context does not repeat the reward")
+    local edition = assert(Book.Get(owner, key))
+    local featured, callback, otherReward
+    for _, part in ipairs(edition.parts) do
+        for _, block in ipairs(part.blocks) do
+            for _, claim in ipairs(block.claims or {}) do
+                if claim.form == "quest-reward-from-recipient" then featured = claim end
+                if claim.form == "recorded-prior-delivery" then callback = claim end
+                if claim.form == "confirmed-quest-reward" then otherReward = claim end
+            end
+        end
+    end
+    Check(featured and featured.arguments.item == "6971:0", "the published reward names the receipt by item identity")
+    local receipt
+    for _, source in ipairs(featured and featured.sources or {}) do
+        if source.collection == "itemRewards" then receipt = source.match.link end
+    end
+    Check(receipt and receipt:find("6971", 1, true), "the reward binds the exact receipt")
+    local otherSource = otherReward and otherReward.sources[2]
+    Check(otherSource and otherSource.collection == "itemRewards" and otherSource.match.link:find("990088", 1, true),
+        "the other reward binds its own receipt independently of the featured item")
+    Check(callback and callback.sources[1].ref ~= callback.sources[2].ref,
+        "the personal callback binds both the present and earlier hand-ins")
+    Eq(Copy(at), withDelivery, "settled Copy reads the same account again")
+
+    local realize = ns.QuestPassages.Completion
+    ns.QuestPassages.Completion = function() end
+    local old, _, oldAt = armourOuting(36000, true, false, true)
+    ns.QuestPassages.Completion = realize
+    Check(occurrences(old, "Fire Hardened Coif") == 2, "the older manuscript and reward were both published")
+    Eq(Copy(oldAt), old, "enabling the typed writer leaves an unmodified publication sealed")
+end
+
+T.Section("a delivery refers to a visible objective item and keeps both places")
+do
+    local at = ns.DayStart(mock.now) + 2 * T.DAY + 36000
+    local stop = Stop(at)
+    stop.mapID, stop.subZone = 1429, "Northshire Vineyards"
+    stop.to, stop.seconds = at + 180, 180
+    local destination = Stop(at + 200)
+    destination.mapID, destination.subZone = 1429, "Northshire Abbey"
+    journey.segments[#journey.segments + 1] = stop
+    journey.segments[#journey.segments + 1] = destination
+    local visits = ns.Sittings.List(journey)
+    visits[#visits + 1] = { from = at, to = at + 800, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    journey.sittings = ns.Sittings.Lines(visits)
+    local quest = { id = 6, title = "Bounty on Garrick Padfoot" }
+    local function snapshot(have)
+        return { { kind = "item", key = "Garrick's Head", need = 1, have = have, done = have == 1 } }
+    end
+    mock.now, mock.mapID, mock.zone, mock.subZone = at + 20, 1429, "Elwynn Forest", stop.subZone
+    ns.Quests.Accept(journey, quest.id, mock.now, quest.title, snapshot(0))
+    mock.now = at + 80
+    ns.Quests.Observe(journey, quest.id, mock.now, quest.title, snapshot(1))
+    mock.now, mock.subZone = at + 220, destination.subZone
+    HandIn(quest, "71139", deputy)
+    local account = Copy(at)
+    Check(Has(account, "I collected Garrick's Head at Northshire Vineyards.")
+        and Has(account, "I brought it to Deputy Willem at Northshire Abbey."),
+        "the pickup and delivery keep both established places with one item reference: " .. account)
+    Check(not Has(account, "Garrick Padfoot’s head") and not Has(account, "I killed"),
+        "the joined hand-in does not repeat the item or invent a kill")
+    local page = ns.UI.JourneyPage()
+    for _, row in ipairs(page.items) do
+        if row.chapterKey == "outing-details" then row.action(); break end
+    end
+    assert(Diary.OutingCopyItem(page, page.recap.entries[page.open])).action()
+    local expanded = mock.popups[#mock.popups].EditBox.text
+    Check(Has(expanded, "I handed in “Bounty on Garrick Padfoot” to Deputy Willem at Northshire Abbey."),
+        "the named hand-in remains available in expanded Copy: " .. expanded)
+end

@@ -204,7 +204,7 @@ function Text.FinalQuestItem(entry, journey, record)
     local stop = location and location.record
     local scene = stop and stop.kind == "stop"
         and { record = record, stop = stop, withoutPlace = Reading }
-    return words, claims, scene, { item = item, place = place, last = last }
+    return words, claims, scene, { item = item, place = place, last = last, index = change.index }
 end
 
 local function CountedGain(change)
@@ -785,7 +785,52 @@ local function Compose(group, owner, opening)
     return table.concat(lines, " "), claims, details
 end
 
-local function ApplyPassage(record, candidate, passage, sources, combat)
+local function DeliveryLine(item, recipient, place)
+    if item then
+        return place and Fmt(L["I brought %1$s to %2$s %3$s.##zone"], item, recipient, place)
+            or Fmt(L["I brought %1$s to %2$s."], item, recipient)
+    end
+    return place and Fmt(L["I brought it to %1$s %2$s.##zone"], recipient, place)
+        or Fmt(L["I brought it to %s."], recipient)
+end
+
+local function RealizeCompletion(candidate, passage, sources, facts, context, contextSources)
+    local quest = candidate.quest
+    local record, recipient, place = quest.record, quest.recipient, quest.place
+    local words, claim
+    if facts.delivery and recipient then
+        words = DeliveryLine(facts.delivery.item, recipient, place)
+        claim = QuestClaim(record, words, "canonical-item-delivery", place, nil, recipient)
+    elseif facts.rewardItem and recipient then
+        local name, key, receipt = Text.FeaturedQuestReward(record, facts.rewardItem)
+        if name then
+            words = place and Fmt(L["I received %1$s from %2$s %3$s.##zone"], name, recipient, place)
+                or Fmt(L["I received %1$s from %2$s."], name, recipient)
+            local handIn = QuestClaim(record, words, "quest-reward-from-recipient", place, nil, recipient)
+            local evidence = handIn.sources
+            evidence[#evidence + 1] = receipt
+            claim = Text.Narrative.Claim("quest.reward", "quest-reward-from-recipient", record.t, words, evidence,
+                { quest = record.questID, cycle = record.cycle, item = key })
+            quest.reward = Text.QuestReward(record, key)
+        end
+    end
+    if not words then
+        words = Text.NamedQuestHandIn(record, quest.quoted, place)
+            or (place and Fmt(L["I turned in %1$s %2$s.##zone"], quest.quoted, place) or Fmt(WORDS.turnedIn, quest.title))
+        claim = QuestClaim(record, words, "recorded-quest-milestone", place, nil, recipient)
+    end
+    for _, source in ipairs(sources) do claim.sources[#claim.sources + 1] = source end
+    local claims = { claim }
+    if context and (not facts.prior or recipient) then
+        words = words .. " " .. context
+        claims[2] = Text.Narrative.Claim("quest.completion-context", facts.prior and "recorded-prior-delivery" or "quest-canon",
+            record.t, context, contextSources, { quest = record.questID, cycle = record.cycle,
+                passage = passage.id, variant = passage.variant })
+    end
+    return words, claims
+end
+
+local function ApplyPassage(owner, record, candidate, passage, sources, combat)
     if not passage then return end
 
     if candidate.actors and not candidate.people then
@@ -810,18 +855,25 @@ local function ApplyPassage(record, candidate, passage, sources, combat)
         words, form = table.concat(lines, " "), "research-passage-with-combat"
         arguments.ownKills, arguments.partyKills = combat.own, combat.party
     end
-    local claim = Text.Narrative.Claim("quest.authored-passage", form, record.t, words, sources, arguments)
+    local claims
+    local facts, context, contextSources = ns.QuestPassages.Completion(owner, record, passage, sources)
+    if facts then
+        words, claims = RealizeCompletion(candidate, passage, sources, facts, context, contextSources)
+        candidate.quest.delivery = facts.delivery
+    else
+        claims = { Text.Narrative.Claim("quest.authored-passage", form, record.t, words, sources, arguments) }
+    end
     candidate.researchPassage, candidate.arcPassage = true, passage.promote
 
     -- Keep the separately recorded credit for a shared hand-in.
     if candidate.people then
         candidate.text = words .. " " .. candidate.text
         candidate.claims = candidate.claims or {}
-        table.insert(candidate.claims, 1, claim)
+        for i = #claims, 1, -1 do table.insert(candidate.claims, 1, claims[i]) end
         return
     end
 
-    candidate.text, candidate.claims = words, { claim }
+    candidate.text, candidate.claims = words, claims
     if passage.promote then
         candidate.automatic, candidate.priority = true, math.max(candidate.priority, 56)
         candidate.routineTurnIn = nil
@@ -903,7 +955,10 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
     local sameStop = stop and place and handIn.mapID == stop.mapID and handIn.subZone == stop.subZone
         and handIn.t < stop.to
     local there = sameStop and not recipient and ns.Locale.Is("enUS")
-    local ending = authoredHandIn and candidate.text
+    local delivery = quest.delivery and recipient and not candidate.people and itemWording
+        and quest.delivery.objective == itemWording.index and not itemWording.last
+    local ending = delivery and DeliveryLine(nil, recipient, place)
+        or authoredHandIn and candidate.text
         or recipient and HandInContinuation(place, recipient)
         or there and L["I turned in the quest there."]
         or place and Fmt(L["I turned in the quest %s.##zone"], place) or L["I turned in the quest."]
@@ -931,7 +986,7 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
             for _, source in ipairs(collected.sources) do claim.sources[#claim.sources + 1] = source end
             return claim
         end
-        if authoredHandIn then
+        if authoredHandIn and not delivery then
             local passage = candidate.claims[1]
             local words, unit = passage.words, {}
             -- The manuscript and the receipt occupy the same words. Retain the
@@ -946,7 +1001,14 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
         end
         local wording = setup .. " " .. ending
         local lookup, scenePlan
-        if not (recipient or guest) and itemWording then
+        if delivery and guest then
+            wording = setup .. " " .. HandInContinuation(place, recipient)
+        elseif delivery then
+            local where = collected.form ~= "final-item-at-established-place" and itemWording.place
+            local pickup = where and Fmt(L["I collected %1$s %2$s.##zone"], itemWording.item, where)
+                or Fmt(L["I collected %s."], itemWording.item)
+            wording = pickup .. " " .. ending
+        elseif not (recipient or guest) and itemWording then
             local pickup
             wording, pickup = ItemHandInSentence(itemWording, collected.form ~= "final-item-at-established-place", place, there)
             scenePlan = { joined = wording, actions = {
@@ -967,7 +1029,16 @@ local function ContinueAfterItem(candidate, objective, item, itemWording, accept
             claims[i] = i < index and claim or Text.Narrative.Claim(claim.predicate, claim.form, claim.at,
                 wording, claim.sources, claim.arguments, unit)
         end
-        claims[#claims + 1] = Receipt(wording, there and "hand-in-at-established-place" or "hand-in-after-final-item", unit, recipient)
+        local handInClaim = Receipt(wording, there and "hand-in-at-established-place" or "hand-in-after-final-item", unit, recipient)
+        claims[#claims + 1] = handInClaim
+        if delivery then
+            for _, source in ipairs(candidate.claims[1].sources) do handInClaim.sources[#handInClaim.sources + 1] = source end
+            for i = 2, #candidate.claims do
+                local claim = candidate.claims[i]
+                wording = wording .. " " .. claim.words
+                claims[#claims + 1] = claim
+            end
+        end
         return previous.text:sub(1, #previous.text - #setup) .. wording, "", nil, accepted, claims, omitted, lookup, scenePlan
     end
 end
@@ -1408,7 +1479,7 @@ local function Episodes(entry, journey, add)
                 DescribeGuests(candidate, guestStep, guests, guestNames, entry, completionScope)
             end
             if synced then ApplySyncedObjectives(candidate, synced) end
-            ApplyPassage(record, candidate, passage, passageSources, passageCombat)
+            ApplyPassage(owner, record, candidate, passage, passageSources, passageCombat)
             if handInPlace and not recipient and not (record.custom or record.customOf or record.inserted)
                 and candidate.claims and #candidate.claims == 1
                 and candidate.claims[1].predicate == "quest.turned-in"
