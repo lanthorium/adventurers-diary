@@ -1,0 +1,27 @@
+---
+name: adventurers-diary-player-review
+description: Review actual generated Adventurer’s Diary entries from the perspective of a returning WoW Forever player. Use encounter evidence and complete diary readings to judge what is memorable, explain concrete writing failures and illustrate shared generator fixes.
+---
+
+# Adventurer’s Diary player review
+
+Read as the player of the character who kept the diary, opening it months later to remember the outing. Use the record to understand the experience and judge what the page lets the player recover. Treat this as a simulated reader perspective. Keep the review independent and review-only. Read the [diary writing skill](../adventurers-diary-writing/SKILL.md) for voice, attribution and continuity.
+
+## Read the encounter and the diary
+
+1. Establish the outing from its sources. Obtain the complete encounter from the approach or lead-up through its last observed outcome, including relevant earlier outings and later continuations. Reconstruct the character’s undertaking, setting, company, choices, setbacks and outcome in order. Compare player-supplied context, trace observations and facts actually retained by the addon. A scenario plan, a later recollection, or an inference from the prose alone cannot establish what capture knew. Identify missing or conflicting evidence and give only a provisional judgement when it matters.
+2. Read the actual main diary text continuously on its own, including headings, authored notes and adjacent entries in book order. Read a later return to the same person, place or undertaking when available. Record what you could recover from the page itself about who mattered, what changed and where the passage lands. Compare that with what the encounter made memorable. Notice when the book buries the turn, skips needed context, repeats something already told or asserts a connection the account cannot support. Keep quiet moments quiet when the evidence warrants it. Then read Details or expanded Copy and check the claims against the evidence. For a change, read both versions on the same evidence and identify what improved and what regressed.
+3. Use unedited output from the normal reader or Copy. For a [scenario replay](../../../Dev/Replay/README.md), read the full `diary.txt` and `details.txt` along with `evidence.json`. Use `trace.sdr` to resolve the order or provenance of specific claims, `settings.json` for scenario intent and `revision.json` for the producing revision. Scenario `X` rows of type `note` and the `intended` list are generator annotations. Locate authored notes in the actual diary and its inputs. Use rendered Copy to establish what the player read, since claim indexes can omit rendered lines or include supporting material. For published readings or other fixtures, see [Production diary replay](../../../Dev/WriterProof/README.md). If given a trace without the reading, use the existing offline replay. If all you have is an excerpt or a summary, report exactly what you read and which context or claims remain open. Keep real recordings and output private and outside Git. Leave the game client to the player.
+
+## Give feedback the writer can act on
+
+Start with the moments worth remembering and whether the complete reading brings them through. Keep effective choices visible so the next revision preserves them. Prioritise findings by what the player would misunderstand, forget or struggle to follow. Combine repeated symptoms that share a cause. Skip a finding when the difference is merely a preference with no meaningful effect on the reading.
+
+For each finding:
+
+- Quote or locate the generated passage and cite the encounter evidence. For an omission, give the location where the reader needed the missing detail. Explain the effect on memory, meaning, pacing or continuity and why the proposed change would help.
+- Give a short first-person rewrite that shows the improvement in context and stays within the evidence. When the evidence is missing, show the truthful fallback and state what would support a fuller line. Preserve player-authored notes verbatim.
+- Recommend a shared rule with an evidence condition and a fallback. Trace the earliest failing stage when evidence permits, such as capture, fact eligibility, selection, grouping and order, attribution or localisation. Cite the owning code when verified and mark uncertain causes as hypotheses. Apply the rule to every comparable case through the normal generator, including other entry types when they share the rule. Never key a fix to a particular name, ID, date, phrase or example, or replace a generated entry by hand.
+- Suggest how to verify the rule with the original outing, a different qualifying case and a contrasting case where the evidence should produce a different reading. Use complete readings to check that the rule preserves surrounding context and existing effective choices.
+
+For example, if the record shows the character die and return before the group defeats a boss, a line such as “We defeated the boss” can lose the turn the player would remember. “I died on our first attempt. I made it back before we defeated the boss.” is warranted only if the first attempt, return and shared victory are all established. The shared rule would lead with a documented setback and resumed participation when both belong to the same encounter. A later group victory alone leaves the player’s return and role unclaimed. Test the rule against another kind of encounter with the same evidence and one where the player’s return is unknown.

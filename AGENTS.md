@@ -69,6 +69,8 @@ Use the [Adventurer’s Diary illustration skill](.agents/skills/adventurers-dia
 
 Use the [Adventurer’s Diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md) when changing what the diary captures, selects, says or shows in the reading flow. It defines what belongs in a scene, how neighbouring entries read together and what to send for editorial review.
 
+For reviews of generated diary entries and before completing changes that affect their story, delegate an independent player-perspective review to [`diary_player_reviewer`](.codex/agents/diary_player_reviewer.toml). If the session cannot select named personas, give a review-only subagent the [player review skill](.agents/skills/adventurers-diary-player-review/SKILL.md). Give the reviewer the user's request, the actual encounter evidence, and the complete generated reading in sequence, with before and after readings for a change. The same reviewer can fulfil the existing copywriter review requirement by also applying the copywriter skill. If subagents are unavailable, use the player review skill yourself and disclose that the review was not independent.
+
 Write all generated diary prose in first person. The player character is the
 default author. When the circumstances support it, another person may contribute
 an entry to the player character's diary. Clearly credit the guest author and
