@@ -725,8 +725,13 @@ do
     Outing(subgoal, "Red Rocks")
     Record(subgoal + 30, 92213, "Mending the Ferry", "progress", "Red Rocks", { index = 1, from = 7, to = 8, need = 8 })
     ItemCredit(subgoal + 30, subgoal + 15, 92213, 92213, "Copper Nail", 7, 8)
+    local ore = first + 192 * T.DAY
+    Outing(ore, "Red Rocks")
+    Record(ore + 30, 92214, "Ore for the Ferry", "progress", "Red Rocks", { index = 1, from = 0, to = 1, need = 8 })
+    ItemCredit(ore + 30, ore + 15, 92214, 92214, "Copper Ore", 0, 1)
+    Record(ore + 75, 92214, "Ore for the Ferry", "unknown", "Red Rocks")
     route.sittings = diary.Sittings.Lines(sittings)
-    mock.now = subgoal + 245
+    mock.now = ore + 245
     diary.Journey.Touch()
 
     local function ReadingContains(reading, words, why)
@@ -780,4 +785,6 @@ do
         "one finished objective does not establish a partial collection or completed quest")
     Check(not completedSubgoal:find("last", 1, true) and not completedSubgoal:find("ready", 1, true),
         "a partially finished quest cannot claim readiness or the last quest item")
+    ReadingContains(Copy(diary, ore, false), "At Red Rocks, I had some of the Copper Ore I needed for “Ore for the Ferry”.",
+        "a single unit of a mass-noun item remains a partial collection when the quest leaves the log")
 end

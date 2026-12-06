@@ -1093,14 +1093,17 @@ local function ProgressObjective(entry, journey, record, title, cutoff)
             local erased = ref and ns.History.IsErased(entry.me or ns.ownGUID, ref)
             if not (observation.custom or observation.customOf or observation.inserted or erased) then
                 for _, change in ipairs(observation.changes or {}) do
-                    local name
+                    local name, pluralItem
                     -- A collection state comes from one read. Gains from
                     -- separate reads can have an intervening item loss.
                     local itemRead = readings.item.observation
                     if CountedGain(change) and change.kind == "item" and not change.done
                         and (not itemRead or itemRead == observation) then
                         local item = Text.Written(change.key)
-                        if item ~= "" then name = Text.ItemWord(change.need, item) end
+                        if item ~= "" then
+                            name = Text.ItemWord(change.need, item)
+                            pluralItem = name ~= item
+                        end
                     elseif monsterTemplate and type(change) == "table" and change.kind == "monster" then
                         local combat = change.combat
                         local partyOnly = type(combat) == "table" and combat.own == 0
@@ -1120,7 +1123,7 @@ local function ProgressObjective(entry, journey, record, title, cutoff)
                         reading.observation = observation
                         -- The removal closes the scene. Ordinary collecting
                         -- can continue past the comparison used for its prose.
-                        reading.one = cutoff and change.kind == "item" and #observation.changes == 1 and change.to == 1
+                        reading.one = cutoff and pluralItem and #observation.changes == 1 and change.to == 1
                     end
                 end
             end
