@@ -610,6 +610,7 @@ local function Scenes(beats, details, detailClaims, owner)
             scene.objectiveCompletion = first == last and first.fact.objectiveCompletion or nil
             scene.backgroundCombat = backgroundCombat
             scene.routineCombat = routineCombat
+            scene.meaningfulCombat = first.encounter ~= nil and not (routineCombat or progress or last.fact.objectiveCompletion)
             scene.questItem = last.fact.itemScene and last.fact.itemScene.record
             scene.questProgress = progress and { id = progress.id, cycle = progress.cycle,
                 started = progress.started, afterSetup = table.concat(afterSetup, " ") }
@@ -784,11 +785,19 @@ local function WithQuestRewards(line, claims, members)
     return line, joined
 end
 
-local function QuestItemFollower(beats, index, item, owner, roadOpening)
+local function QuestBackground(beat, owner, outdoor)
+    if not ((beat.routineLoot or outdoor and beat.routineCombat)
+        and not (beat.arrival or Protected(beat, owner))) then return end
+    for _, member in ipairs(beat.members or {}) do
+        if Protected(member, owner) then return end
+    end
+    return true
+end
+
+local function QuestItemFollower(beats, index, item, owner, roadOpening, outdoor)
     if not (owner and item.questItem) then return index end
     local following = index
-    while beats[following] and beats[following].routineLoot and not (beats[following].arrival
-        or Protected(beats[following], owner)) do
+    while beats[following] and QuestBackground(beats[following], owner, outdoor) do
         following = following + 1
     end
     local handIn = beats[following]
@@ -852,7 +861,7 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
         end
         local next = beats[i]
         local followIndex
-        if #group == 1 then followIndex = QuestItemFollower(beats, i, beat, owner, roadOpening) end
+        if #group == 1 then followIndex = QuestItemFollower(beats, i, beat, owner, roadOpening, journey ~= nil) end
         local follower = followIndex and beats[followIndex]
         if #group == 1 and follower and follower.follow and not (HasNote(beat, owner) or HasNote(follower, owner)
             or HandInBatch(beats, followIndex, owner, journey)) then
@@ -868,7 +877,7 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                     routineDetails[#routineDetails + 1] = omittedSetup
                     detailClaims[#routineDetails] = omittedClaims
                 end
-                -- Once the observed hand-in joins, the intervening loot remains in dated Details.
+                -- Intervening routine actions keep their own time in Details.
                 for receiptIndex = i, followIndex - 1 do
                     local receipt = beats[receiptIndex]
                     local detail = #routineDetails + 1
@@ -962,7 +971,8 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
                 claims = claims, scenePlan = scenePlan,
                 startAt = (opening or group[1]).at, endAt = previousAt, noteAnchor = beat.noteAnchor,
                 backgroundCombat = #group == 1 and beat.backgroundCombat,
-                routineCombat = #group == 1 and beat.routineCombat }
+                routineCombat = #group == 1 and beat.routineCombat,
+                meaningfulCombat = #group == 1 and beat.meaningfulCombat }
         end
     end
     return paragraphs, routineDetails, detailClaims, detailMetadata
@@ -1001,6 +1011,11 @@ local function ForegroundRank(paragraph)
     return best
 end
 
+local function QuestInterlude(scene)
+    return scene.questInterlude and not (scene.incidental or scene.routineLoot)
+        and (scene.rank >= ns.StoryInterest.main or scene.paragraph.meaningfulCombat)
+end
+
 local function PlanQuestResult(scenes)
     local items, plan, strength, resolved = {}, nil, 0, false
     for _, scene in ipairs(scenes) do
@@ -1010,10 +1025,11 @@ local function PlanQuestResult(scenes)
                 local key = facts.quest .. ":" .. facts.cycle
                 if claim.predicate == "quest.objectives-met" and facts.item then
                     items[key] = { scene = scene, claim = claim }
-                elseif claim.predicate == "quest.turned-in" then
+                elseif claim.predicate == "quest.turned-in" or claim.predicate == "quest.authored-passage"
+                    and scene.paragraph.beat.followsQuestItem then
                     local earlier = items[key]
                     if earlier and earlier.claim.at < claim.at then
-                        resolved = true
+                        resolved = resolved or claim.predicate == "quest.turned-in"
                         if earlier.scene == scene then
                             scene.rank = math.max(88, scene.rank)
                         else
@@ -1034,8 +1050,7 @@ local function PlanQuestResult(scenes)
         for i = first.order + 1, last.order - 1 do
             local scene = scenes[i]
             local paragraph = scene.paragraph
-            if scene.questInterlude and not (scene.incidental or scene.routineLoot) and scene.rank >= ns.StoryInterest.main
-                and paragraph.startAt > plan.from and paragraph.endAt < plan.to
+            if QuestInterlude(scene) and paragraph.startAt > plan.from and paragraph.endAt < plan.to
                 and (not plan.interlude or scene.rank > plan.interlude.rank) then plan.interlude = scene end
         end
         first.questPlan, last.questPlan = plan, plan
@@ -1125,10 +1140,51 @@ local function OutlineRoute(scenes, displaced, stayedInZone, continuesPlace)
     end
 end
 
+local function ResumeQuest(paragraph, owner)
+    local first = paragraph.claims and paragraph.claims[1]
+    if not (first and first.at == paragraph.beat.at
+        and (first.predicate == "quest.turned-in" or first.predicate == "quest.authored-passage")
+        and first.words and first.words:sub(1, 2) == "I " and paragraph.text:sub(1, #first.words) == first.words
+        and not Protected(paragraph.beat, owner)) then return end
+    local words = ns.Fmt(L["Later, %s"], first.words)
+    local claims = {}
+    for i, claim in ipairs(paragraph.claims) do
+        claims[i] = claim.words == first.words and RewordClaim(claim, words, claim.unit) or claim
+    end
+    paragraph.claims = claims
+    paragraph.text = words .. paragraph.text:sub(#first.words + 1)
+    return paragraph.text
+end
+
+-- Refer back to the last visible pickup only after the outline has kept a
+-- distinct side scene between it and its verified hand-in. An unrelated
+-- quest or author's note leaves the ending's standalone wording in place.
+local function ResumeAfterInterludes(scenes, displaced, resumed, owner)
+    local pickup, side
+    for _, scene in ipairs(scenes) do
+        local paragraph = scene.paragraph
+        if not displaced[paragraph] then
+            local beat = paragraph.beat
+            if pickup and beat.followsQuestItem == pickup and side and side.endAt < beat.at
+                and #ns.JournalMemories.EncounterNotes(owner, pickup.t, beat.at + 1) == 0 then
+                resumed[paragraph] = ResumeQuest(paragraph, owner)
+            end
+            for _, member in ipairs(paragraph.group) do
+                if member.quest or member.questDevelopment or member.questProgress then pickup, side = nil, nil end
+            end
+            if beat.questItem and not Protected(beat, owner) then
+                pickup, side = beat.questItem, nil
+            elseif pickup and paragraph.startAt > pickup.t and QuestInterlude(scene) then
+                side = paragraph
+            end
+        end
+    end
+end
+
 -- Outline a date in reading order, across route passage boundaries.
 -- A line's evidence and its authored annotation travel with the line.
 function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continuesPlace, checkpoint)
-    local dates, displaced, covered, quiet = {}, {}, {}, {}
+    local dates, displaced, covered, quiet, resumed = {}, {}, {}, {}, {}
     for _, phase in ipairs(phases) do
         local reading = readings[phase]
         for _, paragraph in ipairs(reading and reading.lineEvidence or {}) do
@@ -1136,7 +1192,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
             local date = ns.DayStart(paragraph.startAt)
             local scenes = ns.ListFor(dates, date)
             local protected, incidental, opening = paragraph.noteAnchor ~= nil, true, false
-            local routineLoot, questDevelopment, questInterlude = true, false, false
+            local routineLoot, questDevelopment, questInterlude = true, false, paragraph.meaningfulCombat
             for _, beat in ipairs(paragraph.group) do
                 if Protected(beat, owner) or beat.arcPassage then protected = true end
                 if beat.key and beat.records and not protected then
@@ -1243,6 +1299,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
             end
         end
         OutlineRoute(scenes, displaced, stayedInZone, continuesPlace)
+        ResumeAfterInterludes(scenes, displaced, resumed, owner)
         local only
         for _, scene in ipairs(scenes) do
             if not displaced[scene.paragraph] then
@@ -1255,7 +1312,7 @@ function Narrative.OutdoorOutline(phases, readings, owner, stayedInZone, continu
             if stop then quiet[only] = stop end
         end
     end
-    return displaced, quiet
+    return displaced, quiet, resumed
 end
 
 -- Give the current reading a cue from its actual neighbour. The manuscript

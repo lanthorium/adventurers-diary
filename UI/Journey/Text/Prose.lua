@@ -979,12 +979,12 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint)
             plan.readings[phase] = ReadPlannedPassage(plan, phase, plan.now, plan.index)
         end
     end
-    local displaced, quiet = Narrative.OutdoorOutline(phases, plan.readings, owner, function(arrival, through)
+    local displaced, quiet, resumed = Narrative.OutdoorOutline(phases, plan.readings, owner, function(arrival, through)
         return UninterruptedArrival(scope, arrival, through)
     end, function(stop, at)
         return ContinuesPlace(scope, stop, at)
     end, checkpoint)
-    if not (next(displaced) or next(quiet)) then return end
+    if not (next(displaced) or next(quiet) or next(resumed)) then return end
     local fields = { "lines", "keys", "lineStories", "lineGroups", "lineEvidence", "lineNotes" }
     for _, phase in ipairs(phases) do
         local reading = plan.readings[phase]
@@ -1002,6 +1002,7 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint)
                 end
             else
                 if quiet[paragraph] then reading.lines[i] = QuietStay(paragraph, quiet[paragraph], phase) or reading.lines[i] end
+                if resumed[paragraph] then reading.lines[i] = resumed[paragraph] end
                 kept = kept + 1
                 for _, beat in ipairs(paragraph.group) do visible[beat.id or beat] = true end
                 for _, field in ipairs(fields) do reading[field][kept] = reading[field][i] end

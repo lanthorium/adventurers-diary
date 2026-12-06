@@ -249,8 +249,9 @@ Text.RegisterLines("close", { at = 70, run = "combat", lines = CloseCalls.Lines,
         if not CloseCalls.ContextOnly(call) and not call.inserted and not call.custom
             and not CloseCalls.SameRecord(call, e.gatheringCloseCall) and not CloseCalls.SameRecord(call, e.travelCloseCall) then
             local line, sources = CloseCalls.JournalStory(call)
+            local priority = Priority(call)
             add(Text.Story({ text = line, at = call.t, title = CloseCalls.Heading(), records = { call },
-                priority = Priority(call), sources = sources }))
+                priority = priority, sources = sources, questInterlude = priority >= 50 }))
         end
     end
 end })
