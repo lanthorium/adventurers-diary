@@ -198,12 +198,16 @@ T.Check(contains(moved, "I went to River Ferry.") and not contains(moved, "I wen
     "a corroborated new area supplies a later arrival while a repeated border name stays in Details")
 T.Check(contains(movedDetails, "River Ferry at") and contains(movedDetails, "An Oilskin Parcel at"),
     "expanded Copy retains the exact place and confirming hand-in")
+local _, handInReceipts = movedDetails:gsub("An Oilskin Parcel at ", "")
+T.Eq(handInReceipts, 1, "expanded Copy keeps one receipt for the hand-in that confirms the arrival")
 
 archive.journal = {}
 archive.areaSeen["area:North Bank:Lower Reach"] = lastDay + 240
 refresh()
-local visited = reading(lastDay, "Estimated level 12 or below", "Low Gate")
+local visited, visitedDetails = reading(lastDay, "Estimated level 12 or below", "Low Gate")
 T.Check(contains(visited, "I went to River Ferry."), "a second named visit can corroborate an arrival on a quiet route")
+local _, placeReceipts = visitedDetails:gsub("Lower Reach at ", "")
+T.Eq(placeReceipts, 1, "expanded Copy keeps one receipt for the place that confirms the arrival")
 
 archive.areaSeen["area:West Heath:Upper Crossing"] = lastDay + 240
 refresh()

@@ -46,7 +46,7 @@ local function AddArchivedArrivals(scope, journey, add)
         add("chronicle", Text.Story({ id = "arrival:" .. arrival.id, at = arrival.t,
             title = title, text = Fmt(L["I went to %s."], title), priority = 51,
             records = { arrival }, evidence = { departure, proof }, arrival = arrival,
-            sources = { Source(arrival), Source(proof, arrival.t) }, sourceRecords = { arrival, proof } }))
+            sources = { Source(arrival) }, sourceRecords = { arrival } }))
     end
     for _, fact in ipairs(scope.chronicle or {}) do
         local zone = zonesAt[fact.t]
