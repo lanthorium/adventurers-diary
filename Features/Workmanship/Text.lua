@@ -314,7 +314,7 @@ local function FirstCatch(rec, name)
 end
 
 local function RecipePlace(rec)
-    if rec.zone and rec.zone ~= "" then return ns.ZoneIn(rec.mapID, Text.Written(rec.zone)) end
+    if rec.mapID and rec.zone and rec.zone ~= "" then return ns.ZoneIn(rec.mapID, Text.Written(rec.zone)) end
     return CraftPlace(rec, "at")
 end
 
@@ -325,7 +325,8 @@ end
 local function JoinRecipes(previous, following)
     local a, b = previous.records[1], following.records[1]
     return previous.recipePlace and previous.recipePlace == following.recipePlace and a.mapID == b.mapID
-        and a.subZone == b.subZone and a.skillLine == b.skillLine and following.at - previous.at <= 120
+        and (a.mapID or a.zone == b.zone) and a.subZone == b.subZone and a.skillLine == b.skillLine
+        and following.at - previous.at <= 120
 end
 
 local function LearnedClaim(record, words, where, unit)

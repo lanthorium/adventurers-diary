@@ -128,6 +128,32 @@ do
     Eq(lines[2], "I learned Copper Tonic in Stormwind City.", "two places did not keep their own recipe")
 end
 
+Section("mapless recipe learning uses the recorded local place")
+do
+    local from = mock.now
+    local learned = {
+        { kind = "learn", recipeID = 30, name = "Forest Tonic", t = from, zone = "Pinehall Keep",
+            subZone = "South Gate", skillLine = 171 },
+        { kind = "learn", recipeID = 31, name = "Copper Tonic", t = from + 15, zone = "Pinehall Keep",
+            subZone = "South Gate", skillLine = 171 },
+    }
+    local outing = { kind = "day", at = from, from = from, to = from + 300, workmanship = learned,
+        stops = {}, fights = {}, people = {} }
+    local function Read() return table.concat(ns.UI.JourneyText.OutingLines(outing, outing.to), " ") end
+    Eq(Read(), "I learned Forest Tonic and Copper Tonic at South Gate.",
+        "the two pre-entry recipes use the recorded local place when there is no map")
+    learned[2].zone = "Stonewall"
+    Eq(Read(), "I learned Forest Tonic at South Gate. I learned Copper Tonic at South Gate.",
+        "a common subzone label cannot join observations from different mapless zones")
+    learned[1].zone, learned[1].subZone = "Silvergrove", "Amber Terrace"
+    learned[2] = nil
+    Eq(Read(), "I learned Forest Tonic at Amber Terrace.", "a separate mapless observation uses its own subzone")
+    learned[1].subZone = nil
+    Eq(Read(), "I learned Forest Tonic in Silvergrove.", "a mapless row without a subzone keeps the broader place")
+    learned[1].mapID, learned[1].zone, learned[1].subZone = 1455, "Ironforge", "The Forlorn Cavern"
+    Eq(Read(), "I learned Forest Tonic in Ironforge.", "a mapped recipe still uses its zone")
+end
+
 Section("expanded dated details collect every compatible craft batch")
 do
     local from = mock.now
