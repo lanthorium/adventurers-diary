@@ -4,6 +4,7 @@
 
 ### Shiny new Things
 
+- _Your Diary_ records outdoor weather you can add notes to.
 - _Your Diary_ remembers riding lessons and your first recorded ride.
 - _Your Diary_ tells when you put new class abilities to use.
 - _Your Diary_ remembers failed quests and counts your retries.

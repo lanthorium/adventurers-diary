@@ -912,6 +912,7 @@ ns.Locale.Add("enUS", {
     ["It was pouring at the time."] = "It was pouring at the time.",
     ["I spent some time underwater."] = "I spent some time underwater.",
     ["I was out in a downpour."] = "I was out in a downpour.",
+    ["Other weather"] = "Other weather",
     -- Features/ProfessionCaps/Memorable.lua
     ["Mastery in %1$s"] = "Mastery in %1$s",
     ["Skill reached 300"] = "Skill reached 300",

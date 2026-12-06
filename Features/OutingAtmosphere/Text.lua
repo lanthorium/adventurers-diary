@@ -83,4 +83,24 @@ local function AddContext(scope, journey, phases, plan)
     if selected then Context(selected, condition, evidence, evidenceClock) end
 end
 
-Text.RegisterLines("outing-atmosphere", { at = 90, lines = function() end, refinePlan = AddContext })
+local WEATHER_NAMES = { rain = L["Rain"], snow = L["Snow"], sandstorm = L["Sandstorm"], other = L["Other weather"] }
+
+local function DetailMoments(scope, owner, add)
+    local journey = ns.Journey.For(owner)
+    for _, record in ipairs(ns.Journey.Range(journey, Atmosphere.weatherList, scope.from, scope.to)) do
+        local name, ref = WEATHER_NAMES[record.kind], ns.History.Ref(record)
+        if name and ref then
+            local place = Narrative.Place(record)
+            local title = place and Fmt(L["%1$s %2$s##zone"], name, place) or name
+            local words = Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(record.t), title)
+            local claim = Narrative.Claim("outing.weather", "recorded-weather-detail", record.t, words,
+                { { record = record, fields = { "kind", "t", "mapID", "subZone" } } })
+            add({ encounter = { ref = ref, at = record.t, mapID = record.mapID }, words = words, claims = { claim },
+                recordedDetail = true })
+        end
+    end
+end
+
+Text.RegisterLines("outing-atmosphere", {
+    at = 90, lines = function() end, refinePlan = AddContext, detailMoments = DetailMoments,
+})

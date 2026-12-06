@@ -906,6 +906,18 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             if encounter then Remember(encounter) end
         end
         for _, anchor in pairs(story.lineNotes or {}) do Remember(anchor) end
+        local moments, detailMoments = {}, {}
+        -- Detail providers supply an encounter, its words and any claims.
+        -- Keep the words with a saved note even while Details is closed.
+        local function AddDetailMoment(moment)
+            if Remember(moment.encounter) then
+                moments[#moments + 1] = moment
+                detailMoments[moment.encounter.ref] = moment
+            end
+        end
+        for _, writer in ipairs(Text.Paragraphs()) do
+            if writer.detailMoments then writer.detailMoments(phase, owner, AddDetailMoment) end
+        end
         local hidden, recordedDetails = {}, {}
         for _, episode in ipairs(plan.hidden and plan.hidden[phase] or {}) do
             if episode.id then hidden[episode.id] = true end
@@ -930,9 +942,10 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             while savedNotes[noteIndex] and savedNotes[noteIndex].at <= at do
                 local note = savedNotes[noteIndex]
                 noteIndex = noteIndex + 1
+                local context = detailMoments[note.ref]
                 if not studyEncounters[note.ref] and not displayed[note.ref]
-                    and not (expanded and recordedDetails[note.ref])
-                    and (note.card or not hidden[note.ref] and not encounterRefs[note.ref]) then
+                    and not (expanded and (context or recordedDetails[note.ref]))
+                    and (context or note.card or not hidden[note.ref] and not encounterRefs[note.ref]) then
                     displayed[note.ref] = true
                     local death
                     if note.death then
@@ -943,7 +956,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                     local place = note.mapID and ns.MapName(note.mapID) or note.placeName and note.zone
                     local clock = ns.UI.Format.Clock(note.at)
                     if note.marker then clock = Fmt(L["Marked at %s"], clock) end
-                    local anchor = note.boss and note.boss:gsub("|", "||")
+                    local anchor = context and context.words or note.boss and note.boss:gsub("|", "||")
                         or death and DeathWords(death) or (place and Fmt(L["%1$s, %2$s"], clock, place)) or clock
                     if note.placeName then
                         local name = note.placeName:gsub("|", "||")
@@ -953,7 +966,8 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                         anchor = anchor .. "\n" .. Fmt(L["Recently spotted %s"], Text.Written(note.subject))
                     end
                     AddPassage({ text = anchor, font = storyFont, height = Measure(storyFont, anchor) + ENTRY.para,
-                        copyContext = note.note and true, copySource = death and ns.History.Ref(death, "deathHistory"),
+                        copyContext = note.note and true,
+                        copySource = context and context.encounter.ref or death and ns.History.Ref(death, "deathHistory"),
                         readKey = "encounter:" .. note.ref, readAt = note.at, readPassage = phaseRef, encounter = note })
                     if expanded and death and note.note then deathAnchors[note.ref] = anchor end
                     EncounterNote(AddPassage, owner, note, FONT.secondary, note)
@@ -1235,7 +1249,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             end
         end
         local sources, sourceKeys, sourceClaims, sourceTimes, shown = {}, {}, {}, {}, {}
-        local moments, deathDetails = {}, {}
+        local deathDetails = {}
         for _, death in ipairs(deaths) do
             local encounter = { ref = "death:" .. death.id, at = death.t, mapID = death.mapID, death = true }
             Remember(encounter)

@@ -183,6 +183,7 @@ local FILES = {
     "paper_grain",
     "weather_spots",
     "outing_atmosphere",
+    "outing_weather_notes",
     "diary_scale",
     "minimap",
     "sightings",
