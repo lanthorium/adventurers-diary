@@ -56,6 +56,123 @@ local function Since()
     return PositiveInteger(ns.db.meta and ns.db.meta.chronicleAfter)
 end
 
+-- Work only with dated, character-owned evidence. A quest requirement
+-- constrains its hand-in and what follows; an observed level constrains
+-- both sides of its timestamp. Nothing here creates a route or level-up.
+function Bridge.LevelEvidence(owner, history, now)
+    if not Enabled(owner) or not history or #history.dated == 0 then return end
+    local archive, route = Archive(owner), ns.Journey.For(owner)
+    local cap, since = ns.Journey.MaxLevel(), Since()
+    local first = route and PositiveInteger(route.startedAt)
+    local points, byTime, requirements, dated = {}, {}, {}, {}
+    local function Point(at)
+        local point = byTime[at]
+        if not point then
+            point = { at = at }
+            byTime[at] = point
+            points[#points + 1] = point
+        end
+        return point
+    end
+    local function Observation(at, level)
+        local point = Point(at)
+        if point.level and point.level ~= level then return false end
+        point.level = level
+        return true
+    end
+    -- A v1 backfill can supply levelObservations as { t, level } points.
+    -- The older shape leaves this field absent and is still readable.
+    local observations = archive and ns.Plain(archive.levelObservations)
+    for _, row in ipairs(type(observations) == "table" and observations or {}) do
+        if type(row) == "table" then
+            local at, level = PositiveInteger(row.t), PositiveInteger(row.level)
+            if at and at <= now and (not since or at > since) and (not first or at <= first)
+                and level and level <= cap and not Observation(at, level) then return end
+        end
+    end
+    local initial = first and PositiveInteger(route.startLevel)
+    local observedAt
+    if initial and initial > 1 and initial <= cap and first <= now and (not since or first > since) then
+        observedAt = first
+    elseif first then
+        -- Old routes used 1 when the real login level was unreadable.
+        -- Prefer the first dated native level-up to that ambiguous default.
+        for rawLevel, pin in pairs(route.levels or {}) do
+            local level = PositiveInteger(rawLevel)
+            local at = type(pin) == "table" and PositiveInteger(pin.at)
+            if level and level <= cap and at and at >= first and at <= now and (not since or at > since)
+                and (not observedAt or at < observedAt or at == observedAt and level < initial) then
+                observedAt, initial = at, level
+            end
+        end
+    end
+    if observedAt and not Observation(observedAt, initial) then return end
+    for _, fact in ipairs(history.dated) do
+        if fact.t > now or (first and fact.t >= first) then break end
+        dated[#dated + 1] = fact.t
+        if fact.kind == "quest" and fact.state == "turnedIn" then
+            local minimum = requirements[fact.questID]
+            if minimum == nil then
+                minimum = PositiveInteger(ns.QuestieBridge.QuestRequiredLevel(fact.questID))
+                requirements[fact.questID] = minimum or false
+            end
+            if minimum and minimum > 1 and minimum <= cap then
+                local point = Point(fact.t)
+                point.minimum = math.max(point.minimum or 1, minimum)
+            end
+        end
+    end
+    if #dated == 0 or #points == 0 then return end
+    table.sort(points, function(a, b) return a.at < b.at end)
+    local low, source = 1, nil
+    for _, point in ipairs(points) do
+        if point.minimum and point.minimum > low then low, source = point.minimum, "quest" end
+        -- Conflicting evidence cannot justify reconstructing this archive.
+        if point.level then
+            if point.level < low then return end
+            low, source = point.level, "level"
+        end
+        point.low, point.source = low, source
+    end
+    local high
+    for i = #points, 1, -1 do
+        local point = points[i]
+        high = point.level or high
+        point.high = high
+    end
+    return { points = points, dated = dated, first = first, cap = cap }
+end
+
+local function LowerBound(rows, at, timeOf)
+    local lo, hi = 1, #rows + 1
+    while lo < hi do
+        local mid = math.floor((lo + hi) / 2)
+        if timeOf(rows[mid]) < at then lo = mid + 1 else hi = mid end
+    end
+    return lo
+end
+
+local function Timestamp(point) return point.at end
+local function Identity(value) return value end
+
+function Bridge.ReconstructedLevels(evidence, from, to)
+    if not evidence or from >= to or (evidence.first and to > evidence.first) then return end
+    local dated, points = evidence.dated, evidence.points
+    local fact = dated[LowerBound(dated, from, Identity)]
+    if not fact or fact >= to then return end
+    -- Bound the whole reading. In particular a later quest cannot raise the
+    -- earlier part's floor, even when both moments share the same date.
+    local before = points[LowerBound(points, from + 1, Timestamp) - 1]
+    local after = points[LowerBound(points, to - 1, Timestamp)]
+    local low, high = before and before.low or 1, after and after.high
+    if high == evidence.cap then high = nil end
+    if low == 1 and not high then return end
+    local observed = high ~= nil or before and before.source == "level"
+    if low == evidence.cap then high = low end
+    return { low = low, high = high, lowerOnly = not high, upperOnly = low == 1 and high ~= 1,
+        quest = before and before.source == "quest", level = observed }
+end
+
 -- Estimates are private, dated annotations on an archive. The route and its
 -- level-up records continue to carry only observations.
 function Bridge.EstimateSpans(owner, from, to)

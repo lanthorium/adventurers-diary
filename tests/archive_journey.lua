@@ -1,0 +1,178 @@
+local T = ...
+local ns = T.Boot()
+local Diary, mock = ns.UI.YourDiary, T.mock
+local owner = ns.ownGUID
+local noon = ns.DayStart(mock.now) - 9 * T.DAY + 12 * 3600
+local nextDay, lastDay = noon + 2 * T.DAY, noon + 4 * T.DAY
+local archive = {
+    version = 1,
+    journal = {
+        { id = 19001, t = noon + 90, title = "The Miller’s Letter", zone = "Eastwood" },
+        { id = 19002, t = nextDay + 70, title = "The Broken Sluice", zone = "Eastwood" },
+        { id = 19003, t = lastDay, title = "Salt for the Watch", zone = "West Heath" },
+        { id = 19004, title = "An Undated Delivery", zone = "West Heath" },
+    },
+    areaSeen = { ["area:Eastwood:Willow Mill"] = noon,
+        ["area:Eastwood:Lower Sluice"] = nextDay, ["area:West Heath:Low Gate"] = lastDay + 90 },
+    levelObservations = { { t = noon - 30, level = 4 }, { t = nextDay + 180, level = 8 } },
+}
+local required = { [19001] = 4, [19002] = 6, [19003] = 9, [19004] = 55 }
+_G.LibQuestieDB = { RequireContract = function(version) return version == 3 end, Quest = {
+    Get = function(id, field) if field == "requiredLevel" then return required[id] end end,
+} }
+ns.db.chronicleArchive = { [owner] = archive }
+ns.Journey.Begin(owner, noon + 6 * T.DAY, 12, 1429)
+ns.UI.ShowJournal(nil, "journey")
+local page = ns.UI.JourneyPage()
+local function refresh()
+    ns.Touch()
+    ns.UI.RefreshJourneyPage(false)
+    if not page.daily then Diary.ToggleOrder() end
+end
+local function read(at, expanded)
+    local opened = Diary.OpenOutingAt(at)
+    if not opened then return "" end
+    for _, item in ipairs(page.items) do
+        if item.chapterKey == "outing-details" then
+            if (page.outingDetails == item.detailScope) ~= expanded then item.action() end
+            break
+        end
+    end
+    local previous, copied = StaticPopup_Show, ""
+    StaticPopup_Show = function(which, ...)
+        if which ~= "ADVENTURERS_DIARY_COPY_OUTING" then return previous(which, ...) end
+        return { EditBox = { SetMultiLine = function() end, SetFocus = function() end,
+            HighlightText = function() end, SetText = function(_, text) copied = text end } }
+    end
+    local action = Diary.OutingCopyItem(page, page.recap.entries[page.open])
+    if action then action.action() end
+    StaticPopup_Show = previous
+    return copied
+end
+local function contains(text, phrase)
+    return text:find(phrase, 1, true) ~= nil
+end
+local function reading(at, label, title)
+    local initial, details = read(at, false), read(at, true)
+    local entry = page.recap.entries[page.open]
+    local ref = entry.outings[page.piece].ref
+    Diary.ToggleOrder()
+    local level = page.recap.entries[page.open]
+    if os.getenv("AD_ARCHIVE_PROOF") then
+        local rubric = page.items[page.rubrics[page.open]]
+        print("DATE\n" .. initial .. "\n\nEXPANDED DATE\n" .. details)
+        print("\nLEVEL LEDGER\n" .. (rubric.title or "") .. "\n\nLEVEL\n" .. read(at, false))
+        if not page.daily then print("\nEXPANDED LEVEL\n" .. read(at, true)) end
+        print("\nOUTING REFERENCE\n" .. ref .. "\n")
+    end
+    T.Check(contains(initial, label), "Date Copy carries the evidence bounds for " .. title)
+    T.Check(contains(initial, title), "Date Copy tells the dated hand-in " .. title)
+    T.Check(not page.daily and level.kind == "day" and level.day == entry.day and level.outings[page.piece].ref == ref,
+        "Level opens the same archived outing " .. title)
+    T.Eq(read(at, false), initial, "ordinary Copy preserves the same events and uncertainty in Level")
+    T.Eq(read(at, true), details, "expanded Copy preserves the same dated evidence in Level")
+    T.Check(not page.daily, "reopening the archived moment stays in Level")
+    T.Eq(#level.pieces, #level.outings, "Level prepares only the projected dated chapters")
+    Diary.ToggleOrder()
+    T.Check(page.daily and page.recap.entries[page.open].day == entry.day
+        and page.recap.entries[page.open].outings[page.piece].ref == ref,
+        "returning to Date keeps the same archived outing")
+    return initial, details
+end
+
+T.Section("an older archive carries its own reading through Date and Level")
+refresh()
+local canPrint = os.getenv("AD_ARCHIVE_BASELINE")
+if canPrint then
+    for _, at in ipairs({ noon, nextDay, lastDay }) do
+        print("DATE\n" .. read(at, false) .. "\n\nEXPANDED DATE\n" .. read(at, true))
+        Diary.ToggleOrder()
+        local rubric = page.items[page.rubrics[page.open]]
+        print("\nLEVEL LEDGER\n" .. (rubric.title or "") .. "\n")
+        if not page.daily then Diary.ToggleOrder() end
+    end
+    return
+end
+local main = reading(noon, "Estimated level 4–8", "The Miller’s Letter")
+T.Check(contains(main, "Willow Mill"), "the recorded place orients the opening without an authored note")
+reading(nextDay, "Estimated level 4–8", "The Broken Sluice")
+reading(lastDay, "Estimated level 9–12", "Salt for the Watch")
+T.Check(not contains(read(lastDay, true), "An Undated Delivery"),
+    "a quest without a date supplies neither dated prose nor a level requirement")
+
+local dated, k = Diary.OutingAt(noon)
+local authored = "Leave the letter dry. | Exactly as written."
+T.Check(ns.JournalMemories.SetOutingNote(owner, dated.day, dated.outings[k].from, authored, dated.outings[k].ref),
+    "a player can keep a note on the archived outing")
+refresh()
+local _, details = reading(noon, "Estimated level 4–8", "The Miller’s Letter")
+T.Check(contains(details, authored), "Copy keeps the player’s note verbatim")
+
+T.Section("a separate archive sequence and conflicting records")
+archive.journal = { { id = 19005, t = nextDay, title = "An Oilskin Parcel", zone = "North Bank" },
+    { id = 19006, t = lastDay, title = "News for the Ferry", zone = "North Bank" } }
+archive.areaSeen = { ["area:North Bank:River Ferry"] = nextDay + 40 }
+archive.levelObservations = { { t = nextDay - 60, level = 5 }, { t = lastDay + 60, level = 10 } }
+required[19005], required[19006] = 5, 8
+refresh()
+reading(nextDay, "Estimated level 5–10", "An Oilskin Parcel")
+reading(lastDay, "Estimated level 8–10", "News for the Ferry")
+required[19006] = 14
+refresh()
+local conflicting = read(lastDay, true)
+T.Check(contains(conflicting, "News for the Ferry") and not contains(conflicting, "Estimated level"),
+    "conflicting records withhold the estimate and preserve the dated deed")
+if os.getenv("AD_ARCHIVE_PROOF") then print("CONFLICTING ARCHIVE\n" .. conflicting .. "\n") end
+
+T.Section("a place and undated hand-in cannot place the character at a level")
+local route = ns.Journey.Mine()
+route.startLevel = ns.Journey.MaxLevel()
+archive.journal = { { id = 19004, title = "An Undated Delivery" } }
+archive.levelObservations = nil
+refresh()
+local thin = read(nextDay + 40, true)
+T.Check(contains(thin, "River Ferry") and not contains(thin, "An Undated Delivery")
+    and not contains(thin, "Estimated level"), "thin archive keeps the place without a guessed level or date")
+if os.getenv("AD_ARCHIVE_PROOF") then print("THIN ARCHIVE\n" .. thin .. "\n") end
+
+T.Section("one-sided bounds use only dated evidence")
+local cap = ns.Journey.MaxLevel()
+archive.journal[1] = { id = 19005, t = lastDay, title = "An Oilskin Parcel" }
+archive.levelObservations = { { t = nextDay + 60, level = 5 }, { t = mock.now + 1, level = 11 } }
+required[19005] = 8
+refresh()
+reading(nextDay + 40, "Estimated level 5 or below", "River Ferry")
+reading(lastDay, "Estimated level 8 or above", "An Oilskin Parcel")
+T.Check(not contains(read(lastDay, false), "I reached level"), "a bound never becomes a dated level-up")
+required[19005] = cap
+refresh()
+local capped = read(lastDay, false)
+T.Check(contains(capped, "Estimated level " .. cap) and not contains(capped, "or above"),
+    "a requirement at the cap cannot imply levels above it")
+ns.db.meta.chronicleAfter = nextDay + 80
+refresh()
+T.Check(not Diary.OutingAt(nextDay + 40), "the reset barrier removes earlier evidence and its navigation")
+T.Check(contains(read(lastDay, true), "Based on quest requirements."),
+    "later retained requirements can still bound a dated reading")
+
+T.Section("an archived outing before recording began on the same book date")
+route.startedAt, route.startLevel = lastDay + 1800, 12
+route.sittings = ns.Sittings.Lines({ { from = lastDay + 1800, to = lastDay + 3000 } })
+ns.Journey.Level(route, 13, lastDay + 2400, { mapID = 1429, subZone = "Goldshire" })
+required[19005] = 8
+refresh()
+reading(lastDay, "Estimated level 8–12", "An Oilskin Parcel")
+local observed = read(lastDay + 2400, false)
+T.Check(contains(observed, "I reached level 13") and not contains(observed, "Estimated level"),
+    "the native outing on the same date retains its observed level")
+
+T.Section("an older route started with an unreadable level")
+route.startLevel, route.levels = 1, {}
+archive.journal[1] = { id = 19005, t = lastDay, title = "An Oilskin Parcel" }
+required[19005] = nil
+refresh()
+T.Check(not contains(read(lastDay, false), "Estimated level 1"),
+    "the old default does not establish a level-one ceiling")
+ns.Journey.Level(route, 9, lastDay + 2400, { mapID = 1429, subZone = "Goldshire" })
+refresh()
+reading(lastDay, "Estimated level 9 or below", "An Oilskin Parcel")

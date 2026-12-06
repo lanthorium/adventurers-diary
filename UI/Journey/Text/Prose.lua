@@ -1472,6 +1472,23 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     end
     local InTime = Narrative.Earlier
     table.sort(visible, InTime)
+    -- Give a recovered date one observed place if its own route is missing.
+    -- Keep it at the time it was seen, including when it follows the deed.
+    local archivePlaces = {}
+    for _, episode in ipairs(visible) do
+        if episode.archivePlace and episode.chosen then
+            archivePlaces[ns.DayStart(episode.at)] = true
+        end
+    end
+    for _, episode in ipairs(visible) do
+        if episode.archivePlace then
+            local day = ns.DayStart(episode.at)
+            if not archivePlaces[day] then
+                Choose(episode, false, true)
+                if episode.chosen then archivePlaces[day] = true end
+            end
+        end
+    end
     -- Deeds introduce their actors. The separate roster receipt remains in
     -- Details unless the reader chose that join or attached a note to it.
     for _, episode in ipairs(visible) do

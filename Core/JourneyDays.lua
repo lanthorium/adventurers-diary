@@ -593,7 +593,8 @@ function Days.Build(j, ctx, recap)
     end
     return { entries = entries, zones = recap and recap.zones, dates = byDate, maps = maps, sittings = sittings, byOuting = byOuting,
         byLegacy = byLegacy, bySittingRange = bySittingRange, byGapRange = byGapRange, factTimes = facts,
-        owner = ctx.me, book = ns.db, wipeGeneration = ns.wipeGeneration, chronicle = history }
+        owner = ctx.me, book = ns.db, wipeGeneration = ns.wipeGeneration, chronicle = history,
+        levelEvidence = ns.ChronicleBridge.LevelEvidence(ctx.me, history, ctx.now) }
 end
 
 function Days.OutingRef(outing) return outing and outing.ref end

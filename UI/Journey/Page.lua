@@ -1533,28 +1533,60 @@ local function EstimatedStages(page, day, spans, route, finish, opening)
     if #stages > 1 or (singleLevels and #stages == 1) then return stages end
 end
 
+-- Reuse the dated chapters, including a separate older outing on the
+-- date recording began. The native outing already has a place in Level.
+local function ReconstructedDate(index, day, bridge)
+    local evidence = index.levelEvidence
+    local bounds = bridge.ReconstructedLevels(evidence, day.from, day.to)
+    local reading = {}
+    if not bounds then
+        local first = evidence and evidence.first
+        if not (first and day.from < first and first < day.to) then return end
+        local outings, dates, from, to = {}, {}
+        for _, outing in ipairs(day.outings) do
+            local slice = Days.ChapterDate(day, outing)
+            if slice.to <= first then
+                outings[#outings + 1], dates[outing] = outing, slice
+                from, to = math.min(from or slice.from, slice.from), math.max(to or slice.to, slice.to)
+            end
+        end
+        bounds = from and bridge.ReconstructedLevels(evidence, from, to)
+        if not bounds then return end
+        reading.from, reading.to, reading.outings, reading.chapterDates = from, to, outings, dates
+        reading.pieces = false
+    end
+    reading.estimateLow, reading.estimateHigh, reading.levelBounds = bounds.low, bounds.high, bounds
+    return setmetatable(reading, { __index = day })
+end
+
 LevelIndex = function(page)
     if page.levelOrder then return page.levelOrder end
     local levels, route = page.levelRecap, ns.Journey.Mine()
     local bridge, owner = ns.ChronicleBridge, page.ctx.me
+    if not page.days and not bridge.HasHistory(owner) then return levels end
     local observed = route and route.startedAt or page.now
-    if not bridge.EstimatedLevels(owner, 0, observed) then return levels end
+    local index = DayIndex(page)
+    if not index.levelEvidence and not bridge.EstimatedLevels(owner, 0, observed) then return levels end
     local entries, estimatedDates = {}, {}
-    for _, day in ipairs(DayIndex(page).entries) do
+    for _, day in ipairs(index.entries) do
         local finish = math.min(day.to, observed)
         local spans = day.from < finish and #day.outings > 0 and bridge.EstimateSpans(owner, day.from, finish)
+        local readings
         if spans and #spans > 0 then
-            local readings = EstimatedStages(page, day, spans, route, finish, #entries == 0)
+            readings = EstimatedStages(page, day, spans, route, finish, #entries == 0)
             if not readings and finish == day.to then
                 local low, high = bridge.EstimatedLevels(owner, day.from, finish)
                 readings = { setmetatable({ estimateLow = low, estimateHigh = high }, { __index = day }) }
             end
-            if readings then
-                estimatedDates[day.day] = readings
-                for _, entry in ipairs(readings) do
-                    entry.index = #entries + 1
-                    entries[entry.index] = entry
-                end
+        elseif #day.outings > 0 then
+            local reading = ReconstructedDate(index, day, bridge)
+            if reading then readings = { reading } end
+        end
+        if readings then
+            estimatedDates[day.day] = readings
+            for _, entry in ipairs(readings) do
+                entry.index = #entries + 1
+                entries[entry.index] = entry
             end
         end
     end
