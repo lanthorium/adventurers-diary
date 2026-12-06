@@ -123,10 +123,12 @@ local function Record(j, questID, cycle, state, at, where, objective, outcome)
         local prior = PrerequisiteHandIn(j, questID, at)
         if prior then record.prerequisiteQuestID, record.prerequisiteHandIn = prior.questID, prior.diaryRecordID end
     end
-    if outcome then
-        record.curated, record.xpReward, record.moneyReward = outcome.curated, outcome.xp, outcome.money
+    if outcome or state == "objectivesMet" then
         local build = GetBuildInfo and select(2, GetBuildInfo())
         record.gameBuild = tonumber(build)
+    end
+    if outcome then
+        record.curated, record.xpReward, record.moneyReward = outcome.curated, outcome.xp, outcome.money
         record.handInInstanceID = (where or ns.Where()).instanceID
         local npc = outcome.npc
         if npc then record.handInNpcID, record.handInNpcName = npc.id, npc.name end

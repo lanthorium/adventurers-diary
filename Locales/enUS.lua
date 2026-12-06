@@ -4661,6 +4661,12 @@ ns.Locale.Add("enUS", {
     ["I brought Alba Fairmoon water samples from the wells at the Jansen Stead and the Molsen Farm."] = "I brought Alba Fairmoon water samples from the wells at the Jansen Stead and the Molsen Farm.",
     ["The well samples had turned up toxic metals. I reported back on the Defias mines Alba Fairmoon had sent me to investigate."] = "The well samples had turned up toxic metals. I reported back on the Defias mines Alba Fairmoon had sent me to investigate.",
     ["The search for what had poisoned Westfall’s wells took me on to Moonbrook. I reported back on signs of mining there."] = "The search for what had poisoned Westfall’s wells took me on to Moonbrook. I reported back on signs of mining there.",
+    ["the explosives"] = "the explosives",
+    ["the forge in the Deadmines"] = "the forge in the Deadmines",
+    ["the detonator"] = "the detonator",
+    ["With %1$s in place beside %2$s, I handed in the task."] = "With %1$s in place beside %2$s, I handed in the task.",
+    ["I handed in the task after %1$s by %2$s had been set off."] = "I handed in the task after %1$s by %2$s had been set off.",
+    ["I handed in the task after %s had been used."] = "I handed in the task after %s had been used.",
     -- Features/Quests/Rewards.lua
     ["For %1$s, I received %2$s."] = "For %1$s, I received %2$s.",
     ["My reward was %s."] = "My reward was %s.",
