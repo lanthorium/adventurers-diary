@@ -134,6 +134,10 @@ local function Record(j, questID, cycle, state, at, where, objective, outcome)
         if npc then
             record.handInNpcID, record.handInNpcName = npc.id, npc.name
             record.handInItem = npc.item
+            if npc.requirements and ns.AuctionSales then
+                record.questPurchases = ns.AuctionSales.MatchQuest(j, questID, cycle, at, npc.requirements)
+                if record.questPurchases then record.handInRequirements = npc.requirements end
+            end
         end
     end
     Journey.Append(j, HISTORY, record, where)
@@ -667,6 +671,8 @@ ns.JourneyRecap.RegisterMoment("quest", { order = 51, list = HISTORY, readingOnl
     searchTerms = function(rec, add)
         add(rec.title)
         add(rec.handInNpcName)
+        local eventName = ns.WorldMoments.EventNames[rec.worldEvent]
+        if eventName then add(eventName) end
     end })
 
 local function ReadableObjective(record)

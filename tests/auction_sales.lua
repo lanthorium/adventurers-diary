@@ -242,3 +242,187 @@ end
 Eq(chosen, saleID, "a later premium does not discard the reader's explicit choice")
 scope, plan = OutingPlan({ hidden = { [saleID] = true } })
 Eq(plan.hidden[scope][1] and plan.hidden[scope][1].id, saleID, "a hidden sale can still be restored")
+
+T.Section("auction ingredients belong to the quest that used them")
+local questID, requirements, hooks, bags = nil, {}, {}, {}
+GetQuestID = function() return questID end
+GetNumQuestItems = function() return #requirements end
+GetQuestItemInfo = function(_, i)
+    local item = requirements[i]
+    return item.name, nil, item.quantity, nil, nil, item.id
+end
+GetInboxItem = function(i, slot)
+    local mail = mailbox[i]
+    if mail.id and slot == 1 then return mail.item, mail.id, nil, mail.count end
+end
+GetQuestReward = function()
+    hooks.GetQuestReward()
+end
+TakeInboxItem = function(i, slot)
+    if hooks.TakeInboxItem then hooks.TakeInboxItem(i, slot) end
+end
+C_Item.GetItemCount = function(id) return bags[id] or 0 end
+hooksecurefunc = function(name, hook)
+    if name == "GetQuestReward" or name == "TakeInboxItem" then hooks[name] = hook end
+end
+mock.fire("PLAYER_LOGIN")
+mock.SetUnit("questnpc", { name = { "Cook Bram" }, guid = "Creature-0-0-0-0-115-00000001", isPlayer = false })
+local function Collecting(id, title, ingredients, have)
+    local objectives = {}
+    for i, item in ipairs(ingredients) do
+        local count = have[i] or 0
+        objectives[i] = { type = "item", text = ("%s: %d/%d"):format(item.name, count, item.quantity),
+            numFulfilled = count, numRequired = item.quantity, finished = count == item.quantity }
+    end
+    mock.quests = { { questID = id, title = title, objectives = objectives } }
+    mock.fire("QUEST_LOG_UPDATE")
+    mock.RunTimers()
+end
+local function AuctionQuest(daysLater, id, title, ingredients, prices, gains, expected, total, otherPurchase)
+    local opening = start + daysLater * day
+    mock.now = opening
+    questID, requirements, bags = id, ingredients, {}
+    ns.Fire("SD_WORLD_SETTLED")
+    Collecting(id, title, ingredients, {})
+    mock.fire("QUEST_ACCEPTED", 1, id)
+    mock.now = opening + 75
+    mailbox = {}
+    for i, item in ipairs(ingredients) do
+        if prices[i] then
+            local receipt = Mail("buyer", item.name, prices[i], 0, item.bought or item.quantity, mock.now + 30 * day)
+            receipt.id, receipt.uncollected = item.receiptID or item.id, item.uncollected
+            mailbox[#mailbox + 1] = receipt
+            if item.split then mailbox[#mailbox + 1] = receipt end
+        end
+    end
+    if otherPurchase then mailbox[#mailbox + 1] = otherPurchase end
+    mock.fire("MAIL_CLOSED")
+    mock.fire("MAIL_SHOW")
+    mock.fire("MAIL_INBOX_UPDATE")
+    mock.now = opening + 77
+    while #mailbox > 0 do
+        TakeInboxItem(1, 1)
+        local receipt = table.remove(mailbox, 1)
+        if not receipt.uncollected then bags[receipt.id] = (bags[receipt.id] or 0) + receipt.count end
+        mock.fire("MAIL_INBOX_UPDATE")
+        if #mailbox > 0 then mock.fire("BAG_UPDATE_DELAYED") end
+    end
+    mock.now = opening + 79
+    Collecting(id, title, ingredients, gains)
+    -- The log can show the objective gain before the delayed bag event.
+    mock.now = opening + 80
+    mock.fire("BAG_UPDATE_DELAYED")
+    mock.now = opening + 350
+    local full = {}
+    for i, item in ipairs(ingredients) do full[i] = item.quantity end
+    Collecting(id, title, ingredients, full)
+    mock.now = opening + 500
+    mock.fire("QUEST_PROGRESS")
+    mock.fire("QUEST_COMPLETE")
+    GetQuestReward()
+    mock.fire("QUEST_TURNED_IN", id, 100, 0)
+    mock.quests = {}
+    page.outingDetails = nil
+    ns.UI.RefreshJourneyPage(false)
+    Check(Diary.OpenOutingAt(opening), "open the quest outing")
+    local copyItem = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
+    copyItem.action()
+    local mainText = mock.popups[#mock.popups].EditBox.text
+    for _, item in ipairs(Diary.EntryItems(page.recap, page.now, page.fights)) do
+        if item.chapterKey == "outing-details" then item.action(); break end
+    end
+    copyItem.action()
+    local detailsText = mock.popups[#mock.popups].EditBox.text
+    if os.getenv("AD_PRINT_QUEST_PURCHASE_READINGS") == "1" then
+        print(("\n%s\nMAIN\n%s\nDETAILS\n%s"):format(title, mainText, detailsText))
+    end
+    if expected then
+        Check(mainText:find(expected, 1, true), "Copy tells the evidence-supported relationship")
+    else
+        Check(detailsText:find("My mail showed I’d bought", 1, true), "the separate invoice stays readable")
+    end
+    Check(mainText:find("handed in", 1, true) or mainText:find("turned in", 1, true)
+        or mainText:find("I brought", 1, true), "the main reading keeps the quest outcome")
+    Check(detailsText:find(total, 1, true), "expanded Copy gives the sum of confirmed purchases once")
+    if expected then
+        Check(not mainText:find("My mail showed I’d bought", 1, true), "the linked receipt does not repeat the quest prose")
+    else
+        Check(not mainText:find("For the hand-in, I’d bought", 1, true),
+            "a similar-looking invoice stays independent of the quest")
+    end
+    return opening
+end
+StaticPopup_Show = function(...)
+    local dialog = showPopup(...)
+    dialog.EditBox = { SetMultiLine = function() end, SetText = function(self, value) self.text = value end,
+        SetFocus = function() end, HighlightText = function() end }
+    return dialog
+end
+local pouch = Mail("buyer", "Empty Pouch", 250, 0, 1, start + 34 * day + 75)
+pouch.id = 90030
+local stew = AuctionQuest(4, 99001, "Bram’s Stew", {
+    { name = "Clam Meat", quantity = 10, id = 5503 },
+    { name = "Fresh Eggs", quantity = 6, id = 6889 },
+    { name = "Alterac Swiss", quantity = 20, id = 8932 },
+}, { 700, 1200, 11800 }, { 10, 6, 20 },
+    "I’d bought 10 × Clam Meat, 6 × Fresh Eggs and 20 × Alterac Swiss at auction for 1g 37s.",
+    "My auction purchases came to 1g 39s 50c.", pouch)
+AuctionQuest(5, 99002, "Pitch for the Wharf", {
+    { name = "Pine Pitch", quantity = 4, id = 90031, bought = 2, split = true },
+    { name = "Iron Nails", quantity = 8, id = 90032, bought = 3 },
+}, { 175, 600 }, { 4, 3 }, "I’d bought 4 × Pine Pitch and 3 × Iron Nails at auction for 9s 50c.",
+    "My auction purchases came to 9s 50c.")
+AuctionQuest(6, 99003, "Fletching Practice", {
+    { name = "Plain Feather", quantity = 4, id = 90033, receiptID = 90034 },
+}, { 850 }, { 4 }, nil, "My auction purchases came to 8s 50c.")
+AuctionQuest(7, 99004, "Canvas for the Tents", {
+    { name = "Canvas Roll", quantity = 4, id = 90035, uncollected = true },
+}, { 900 }, { 4 }, nil, "My auction purchases came to 9s.")
+
+T.Section("settled quest purchases retain their receipt and quest evidence")
+local stewEntry = ns.JourneyRecap.Gather(journey, stew, stew + 501,
+    { me = ns.ownGUID, sessions = {}, notes = {}, visits = {} }, nil, true)
+stewEntry.kind = "day"
+local stewPlan = ns.UI.JourneyText.PlanOuting(stewEntry, journey)
+local clams
+for _, choice in ipairs(stewPlan.options[stewEntry]) do
+    if choice.kind == "auctionPurchase" and choice.records[1].item == "Clam Meat" then clams = choice end
+end
+Check(clams and clams.id, "a linked receipt keeps its existing story choice")
+stewPlan = ns.UI.JourneyText.PlanOuting(stewEntry, journey, nil, { selected = { receipt = clams.id } })
+local choseReceipt, stillTellsQuest
+for _, story in ipairs(stewPlan.stories[stewEntry]) do
+    if story.manuallyChosen and story.id == clams.id then choseReceipt = true end
+    if story.kind == "quest" and story.text:find("For the hand-in, I’d bought", 1, true) then stillTellsQuest = true end
+end
+Check(choseReceipt and stillTellsQuest, "a reader's receipt choice does not take the quest hand-in out of the diary")
+
+mock.now = mock.now + ns.Sittings.GAP + 120
+Diary.BookText.Settle(mock.now)
+local settled
+for _, edition in pairs(ns.PublishedBook.Editions(ns.ownGUID) or {}) do
+    for _, part in ipairs(edition.parts) do
+        for _, block in ipairs(part.blocks) do
+            if block.text:find("20 × Alterac Swiss at auction for 1g 37s", 1, true) then settled = block end
+        end
+    end
+end
+Check(settled and settled.claimsComplete, "the settled quest passage binds all purchase and turn-in claims")
+ns.UI.RefreshJourneyPage(false)
+Check(Diary.OpenOutingAt(stew), "the earlier settled outing still opens")
+local settledCopy = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
+settledCopy.action()
+Check(mock.popups[#mock.popups].EditBox.text:find(settled.text, 1, true),
+    "Copy uses the settled passage with the exact purchase wording")
+local clamReceipt = clams.records[1]
+clamReceipt.gross = clamReceipt.gross + 1
+ns.Journey.Revise(journey, ns.AuctionSales.purchases, clamReceipt)
+ns.UI.RefreshJourneyPage(false)
+settledCopy = assert(Diary.OutingCopyItem(page, page.recap.entries[page.open]))
+settledCopy.action()
+local repaired = mock.popups[#mock.popups].EditBox.text
+Check(repaired:find("20 × Alterac Swiss at auction for 1g 37s 1c", 1, true),
+    "factual repair recomputes the settled price from the corrected receipt")
+Check(settled.text:find("20 × Alterac Swiss at auction for 1g 37s.", 1, true),
+    "the original settled reading is still unchanged")
+StaticPopup_Show = showPopup

@@ -1,5 +1,14 @@
 local _, ns = ...
 local Text, Money, L, Fmt = ns.UI.JourneyText, ns.UI.Format.Money, ns.L, ns.Fmt
+local Auction = ns.AuctionSales
+
+local function ItemWords(name, count, detail)
+    local item = Text.Written(name)
+    if not count or count <= 1 then return item end
+    local spokenCount = not detail and ns.Locale.Is("enUS") and Text.WORDS[count]
+    return spokenCount and Text.Count(spokenCount, Text.ItemWord(count, item))
+        or Fmt(L["%1$d × %2$s"], count, item)
+end
 
 local function Premium(sale)
     local difference = sale.priceSource and sale.quantity and sale.unitPrice
@@ -8,15 +17,9 @@ local function Premium(sale)
 end
 
 local function Words(receipt, detail, purchase)
-    local item = Text.Written(receipt.item)
-    local count = receipt.quantity
+    local item = ItemWords(receipt.item, receipt.quantity, detail)
     local difference = not purchase and Premium(receipt)
     local gross = Money(receipt.gross)
-    if count and count > 1 then
-        local spokenCount = not detail and ns.Locale.Is("enUS") and Text.WORDS[count]
-        item = spokenCount and Text.Count(spokenCount, Text.ItemWord(count, item))
-            or Fmt(L["%1$d × %2$s"], count, item)
-    end
     local line
     -- The outing dates the mailbox check; the invoice confirms an earlier transaction.
     if purchase then
@@ -40,6 +43,61 @@ local function Receipt(receipt, detail, purchase)
         local words, claim = Words(receipt, detail, purchase)
         return words, { claim }
     end }
+end
+
+function Auction.ApplyQuestPurchases(owner, handIn, candidate)
+    if handIn.custom or handIn.customOf or handIn.inserted or not handIn.questPurchases then return end
+    local rows = Auction.QuestPurchases(owner, handIn)
+    if #rows == 0 then return end
+    local sources = { { record = handIn, fields = { "t", "questID", "cycle", "state", "title",
+        "handInRequirements", "questPurchases" } } }
+    local items, names, total = {}, {}, 0
+    candidate.includedRecords = {}
+    candidate.sources, candidate.sourceClaims, candidate.sourceRecords =
+        candidate.sources or {}, candidate.sourceClaims or {}, candidate.sourceRecords or {}
+    for _, row in ipairs(rows) do
+        local receipt = row.receipt
+        local item = items[receipt.item]
+        if not item then
+            item = { name = receipt.item, quantity = 0 }
+            names[#names + 1], items[receipt.item] = item, item
+        end
+        item.quantity = item.quantity + receipt.quantity
+        total = total + receipt.gross
+        candidate.includedRecords[#candidate.includedRecords + 1] = receipt
+        local detail, claim = Words(receipt, true, true)
+        candidate.sources[#candidate.sources + 1] = detail
+        candidate.sourceClaims[#candidate.sources] = { claim }
+        candidate.sourceRecords[#candidate.sources] = receipt
+        sources[#sources + 1] = { record = receipt, fields = { "t", "item", "itemID", "quantity", "gross",
+            "collectionRequestedAt", "collectedAt" } }
+        sources[#sources + 1] = { record = row.progress, fields = { "from", "t", "questID", "cycle", "changes" } }
+    end
+    for i, item in ipairs(names) do names[i] = ItemWords(item.name, item.quantity, true) end
+    local words = Fmt(L["For the hand-in, I’d bought %1$s at auction for %2$s."], Text.List(names), Money(total))
+    Text.Story(candidate)
+    candidate.outline[#candidate.outline + 1] = { text = words, claims = {
+        Text.Narrative.Claim("quest.purchases", "purchases-with-recorded-quest-progress", handIn.t, words, sources),
+    } }
+    candidate.automatic, candidate.detailsOnly = true, nil
+    candidate.priority = math.max(candidate.priority, 56)
+    return true
+end
+
+local function Spending(entry)
+    local total, latest, sources = 0, 0, {}
+    for _, receipt in ipairs(entry[Auction.purchases] or {}) do
+        if type(receipt.gross) == "number" and receipt.gross > 0 and not (receipt.customOf or receipt.inserted) then
+            total = total + receipt.gross
+            latest = math.max(latest, receipt.t)
+            sources[#sources + 1] = { record = receipt, fields = { "t", "gross" } }
+        end
+    end
+    if #sources == 0 then return end
+    local words = Fmt(L["My auction purchases came to %s."], Money(total))
+    return { key = "spending", text = words, claims = {
+        Text.Narrative.Claim("auction.spending", "buyer-invoice-total", latest, words, sources),
+    } }
 end
 
 local function Register(key, list, order, title, purchase)
@@ -71,16 +129,23 @@ local function Register(key, list, order, title, purchase)
                 add(beat)
             end
         end,
-        lines = function(entry)
+        lines = function(entry, _, _, _, passage)
             local outline = {}
             for _, receipt in ipairs(entry[list] or {}) do
                 outline[#outline + 1] = Receipt(receipt, true, purchase)
             end
             local lines, claims = Text.Narrative.Write({ outline })
+            if purchase then
+                local blocks = {}
+                if lines[1] then blocks[1] = { key = "receipts", text = lines[1], claims = claims[1] } end
+                local spending = Spending(passage or entry)
+                if spending then blocks[#blocks + 1] = spending end
+                return blocks[1] and blocks or nil
+            end
             return lines[1], nil, claims[1]
         end,
     })
 end
 
-Register("auctionSale", ns.AuctionSales.list, 84, L["Auction sale"])
-Register("auctionPurchase", ns.AuctionSales.purchases, 85, L["Auction purchase"], true)
+Register("auctionSale", Auction.list, 84, L["Auction sale"])
+Register("auctionPurchase", Auction.purchases, 85, L["Auction purchase"], true)

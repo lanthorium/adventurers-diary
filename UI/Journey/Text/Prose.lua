@@ -1669,7 +1669,10 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         end
         for _, rec in ipairs(episode.records or {}) do
             local original = Original(rec)
-            if plan.claimed[original] then return Rejected(episode, "record-claimed-by-another-story") end
+            local claimed = plan.claimed[original]
+            if claimed == true or claimed and not manual then
+                return Rejected(episode, "record-claimed-by-another-story")
+            end
             if not manual and hiddenRecords[original] then return Rejected(episode, "record-hidden-by-reader") end
         end
         for _, rec in ipairs(episode.evidence or {}) do
@@ -1692,6 +1695,12 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         stories[#stories + 1] = episode
         if episode.crossing then plan.crossing = episode end
         for _, rec in ipairs(episode.records or {}) do plan.claimed[Original(rec)] = true end
+        for _, rec in ipairs(episode.includedRecords or {}) do
+            local original = Original(rec)
+            -- The story already tells this fact. Keep its explicit choice
+            -- available to the reader as a separate passage.
+            if not plan.claimed[original] then plan.claimed[original] = episode end
+        end
     end
     local manual = {}
     for _, episode in ipairs(visible) do

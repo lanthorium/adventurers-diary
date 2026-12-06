@@ -1804,6 +1804,14 @@ local function QuestEpisode(entry, journey, episode, add)
                     candidate.endsQuestWork = work
                 end
             end
+            local supplies = nativeHandIn and ns.AuctionSales.ApplyQuestPurchases(owner, record, candidate)
+            if supplies then
+                -- Hand-in shortcuts supply their own wording. Keep the
+                -- complete scene when the hand-in has itemised spending.
+                beat.handIn, beat.namedHandIn, beat.afterProgress, beat.stopLead, beat.withoutPlace = nil, nil, nil, nil, nil
+                candidate.follow, candidate.join, candidate.sceneHandIn, candidate.arrivalHandIn = nil, nil, nil, nil
+                candidate.routineTurnIn, candidate.questPickup, candidate.finaleScene = nil, nil, nil
+            end
             add(Text.Story(candidate))
             if syncedEarlier then
                 local completion = { id = objectivesID, at = earlierObjectives.t, title = title,
@@ -1815,10 +1823,10 @@ local function QuestEpisode(entry, journey, episode, add)
                 local hunt, huntClaims
                 if not (resumed or earlierItem) then hunt, huntClaims = FinalQuestHunt(entry, journey, objectives) end
                 local words = resumed or earlierItem or hunt or ObjectivesLine(title, objectivePlace, true)
-                local readinessDetail = beat.observedDelivery and not (resumed or earlierItem or hunt
+                local readinessDetail = (beat.observedDelivery or supplies) and not (resumed or earlierItem or hunt
                     or objectives.encounter or guestsAtEarlierCompletion)
                     and not ns.JournalMemories.GetEncounterNote(owner, objectivesID)
-                    and Text.Narrative.RecordedStop(journey, objectives, objectives.t, record, record.t, true)
+                    and (supplies or Text.Narrative.RecordedStop(journey, objectives, objectives.t, record, record.t, true))
                 local completion = { id = objectivesID,
                     at = objectives.t, title = title, text = words, priority = 52, objectiveCompletion = objectives,
                     detailsOnly = not not readinessDetail,

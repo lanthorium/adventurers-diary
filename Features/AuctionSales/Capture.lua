@@ -6,6 +6,8 @@ local SALES, PURCHASES = ns.AuctionSales.list, ns.AuctionSales.purchases
 local LISTS = { SALES, PURCHASES }
 local EXPIRY_DRIFT = 5
 local open = false
+local visible, pending = {}, {}
+local COLLECTION_WINDOW = 5
 
 local function Positive(value)
     value = Plain(value)
@@ -15,6 +17,20 @@ end
 local function Integer(value)
     value = Positive(value)
     return value and value % 1 == 0 and value or nil
+end
+
+local function BagCount(itemID)
+    if not (C_Item and C_Item.GetItemCount) then return end
+    local ok, count = pcall(C_Item.GetItemCount, itemID, false, false, false)
+    count = ok and Plain(count)
+    if count == 0 then return 0 end
+    return Integer(count)
+end
+
+local function Attachment(index, slot, receipt)
+    if not GetInboxItem then return end
+    local name, itemID, _, count = GetInboxItem(index, slot)
+    if Plain(name) == receipt.item and Integer(count) == receipt.quantity then return Integer(itemID) end
 end
 
 local function Quote(get, ...)
@@ -74,15 +90,16 @@ end
 -- Inbox indices change when mail is collected. Match each visible letter
 -- to one saved receipt by its amounts and estimated expiration. A little
 -- clock drift is allowed, and identical letters in one inbox each count.
-local function Match(receipts, used, invoice)
+local function Match(receipts, used, invoice, attachment)
     local best, distance
     for _, saved in ipairs(receipts or {}) do
         if not used[saved] and saved.gross == invoice.gross and saved.payout == invoice.payout
             and saved.quantity == invoice.quantity then
             local gap = math.abs(saved.expires - invoice.expires)
-            if gap <= EXPIRY_DRIFT and (not distance or gap < distance) then
+            local uncollected = attachment and best and best.collectedAt and not saved.collectedAt
+            if gap <= EXPIRY_DRIFT and (not distance or gap < distance or gap == distance and uncollected) then
                 best, distance = saved, gap
-                if gap == 0 then break end
+                if gap == 0 and not (attachment and saved.collectedAt) then break end
             end
         end
     end
@@ -91,6 +108,7 @@ local function Match(receipts, used, invoice)
 end
 
 local function Scan()
+    visible = {}
     if not (open and GetInboxNumItems and GetInboxHeaderInfo and GetInboxInvoiceInfo) then return end
     local j = Journey.Kept()
     local count = j and Integer(GetInboxNumItems())
@@ -109,18 +127,79 @@ local function Scan()
     end
     for i = 1, count do
         local receipt, list = Receipt(i, now)
-        if receipt and not Match(known[list][receipt.item], used, receipt) then
-            if list == SALES and receipt.quantity then
-                receipt.unitPrice, receipt.priceSource = Price(receipt.item)
+        if receipt then
+            local attachment = list == PURCHASES and Attachment(i, 1, receipt)
+            local saved = Match(known[list][receipt.item], used, receipt, attachment)
+            if not saved then
+                if list == SALES and receipt.quantity then
+                    receipt.unitPrice, receipt.priceSource = Price(receipt.item)
+                end
+                saved = Journey.Append(j, list, receipt, {})
+                ns.Sittings.Note(j, now)
             end
-            Journey.Append(j, list, receipt, {})
-            ns.Sittings.Note(j, now)
+            if list == PURCHASES then visible[i] = saved end
         end
+    end
+end
+
+local function Collect(index, slot)
+    index = Integer(index)
+    local saved = index and visible[index]
+    if open and saved and saved.collectedAt then
+        Scan()
+        saved = visible[index]
+    end
+    if not (open and saved and saved.quantity and not saved.collectedAt) then return end
+    local now = ns.Now()
+    local receipt, list = Receipt(index, now)
+    if list ~= PURCHASES or receipt.item ~= saved.item or not Match({ saved }, {}, receipt) then return end
+    local itemID
+    if slot then
+        itemID = Attachment(index, slot, saved)
+    else
+        -- One auction invoice describes one stack. If the attachment is
+        -- ambiguous, the invoice still establishes the price paid.
+        for i = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
+            local id = Attachment(index, i, saved)
+            if id then
+                if itemID then return end
+                itemID = id
+            end
+        end
+    end
+    local j = Journey.Kept()
+    local before = itemID and BagCount(itemID)
+    if not (j and before) then return end
+    local batch = pending[itemID]
+    if not batch or batch.journey ~= j or now - batch.at > COLLECTION_WINDOW then
+        batch = { journey = j, before = before, quantity = 0, at = now, receipts = {} }
+        pending[itemID] = batch
+    end
+    if not batch.receipts[saved] then
+        batch.receipts[saved] = now
+        batch.quantity = batch.quantity + saved.quantity
+    end
+end
+
+local function ConfirmCollections()
+    if not next(pending) then return end
+    local j, now = Journey.Kept(), ns.Now()
+    for itemID, batch in pairs(pending) do
+        local count = batch.journey == j and now - batch.at <= COLLECTION_WINDOW and BagCount(itemID)
+        local gained = count and count - batch.before
+        if gained == batch.quantity then
+            for receipt, requestAt in pairs(batch.receipts) do
+                receipt.itemID, receipt.collectionRequestedAt, receipt.collectedAt = itemID, requestAt, now
+                Journey.Revise(j, PURCHASES, receipt)
+            end
+        end
+        if not gained or gained < 0 or gained >= batch.quantity then pending[itemID] = nil end
     end
 end
 
 local function Close()
     open = false
+    visible = {}
 end
 
 ns.On("MAIL_SHOW", function()
@@ -129,4 +208,18 @@ ns.On("MAIL_SHOW", function()
 end)
 ns.On("MAIL_INBOX_UPDATE", Scan)
 ns.On("MAIL_CLOSED", Close)
-ns.On("PLAYER_LEAVING_WORLD", Close)
+ns.On("BAG_UPDATE_DELAYED", ConfirmCollections)
+ns.On("PLAYER_LEAVING_WORLD", function()
+    Close()
+    pending = {}
+end)
+ns.On("SD_SETTING_CHANGED", function(_, key)
+    if key == "keepRoute" then pending = {} end
+end)
+ns.On("PLAYER_LOGIN", function()
+    if type(hooksecurefunc) ~= "function" then return end
+    if type(TakeInboxItem) == "function" then hooksecurefunc("TakeInboxItem", Collect) end
+    if type(AutoLootMailItem) == "function" then
+        hooksecurefunc("AutoLootMailItem", function(index) Collect(index) end)
+    end
+end)

@@ -135,6 +135,8 @@ ns.Locale.Add("enUS", {
     ["My mail showed I’d bought %1$s at auction for %2$s."] = "My mail showed I’d bought %1$s at auction for %2$s.",
     ["My mail showed I’d sold %1$s at auction for %2$s, %3$s above the market estimate I had that day."] = "My mail showed I’d sold %1$s at auction for %2$s, %3$s above the market estimate I had that day.",
     ["My mail showed I’d sold %1$s at auction for %2$s."] = "My mail showed I’d sold %1$s at auction for %2$s.",
+    ["For the hand-in, I’d bought %1$s at auction for %2$s."] = "For the hand-in, I’d bought %1$s at auction for %2$s.",
+    ["My auction purchases came to %s."] = "My auction purchases came to %s.",
     ["Auction sale"] = "Auction sale",
     ["Auction purchase"] = "Auction purchase",
     -- Features/BadPulls/Text.lua

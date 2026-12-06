@@ -176,7 +176,10 @@ ns.On("QUEST_COMPLETE", function()
         guid = guid, id = npc, name = name, opened = now }
     if progress and progress.journey == j and progress.quest == quest and progress.guid == guid
         and progress.cycle == cycle and now >= progress.opened and now - progress.opened <= REWARD_WINDOW then
-        rewardDialog.item = progress.item
+        rewardDialog.requirements = progress.requirements
+        if #progress.requirements == 1 then
+            rewardDialog.item = progress.requirements[1]
+        end
     end
 end)
 
@@ -198,16 +201,18 @@ ns.On("QUEST_PROGRESS", function()
     local j = not ns.dbReadOnly and EnsureActive(Journey.Kept())
     local quest = j and QuestID(Read(GetQuestID))
     local guid = RewardNPC()
-    -- One required item or stack can carry the scene. The progress panel
-    -- supplies it independently of the brief, objective text and rewards.
-    if not (quest and guid and Read(GetNumQuestItems) == 1 and type(GetQuestItemInfo) == "function") then return end
-    local ok, name, _, count, _, _, id = pcall(GetQuestItemInfo, "required", 1)
-    if not ok then return end
-    name = ns.Diary.Clean(ns.Plain(name), 120)
-    count = QuestID(count)
-    if not (name and name ~= (UNKNOWNOBJECT or "Unknown") and name ~= UNKNOWN and count) then return end
+    local count = QuestID(Read(GetNumQuestItems))
+    if not (quest and guid and count and count <= OBJECTIVE_LIMIT and type(GetQuestItemInfo) == "function") then return end
+    local requirements = {}
+    for i = 1, count do
+        local ok, name, _, quantity, _, _, id = pcall(GetQuestItemInfo, "required", i)
+        if not ok then return end
+        name, quantity = ns.Diary.Clean(ns.Plain(name), 120), QuestID(quantity)
+        if not (name and name ~= (UNKNOWNOBJECT or "Unknown") and name ~= UNKNOWN and quantity) then return end
+        requirements[i] = { name = name, count = quantity, id = QuestID(id) }
+    end
     progressDialog = { journey = j, quest = quest, cycle = j.openQuests and j.openQuests[quest],
-        guid = guid, opened = ns.Now(), item = { name = name, count = count, id = QuestID(id) } }
+        guid = guid, opened = ns.Now(), requirements = requirements }
 end)
 ns.On("GOSSIP_SHOW", ClearReward)
 ns.On("ZONE_CHANGED_NEW_AREA", ClearReward)
@@ -242,7 +247,7 @@ local function TakeRewardNPC(j, quest, now)
     end
     if not dialog.closed and now >= dialog.opened and now - dialog.opened <= REWARD_WINDOW
         and currentQuest == quest and currentNPC == dialog.guid then
-        dialog.item = nil
+        dialog.item, dialog.requirements = nil, nil
         return dialog
     end
 end
