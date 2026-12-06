@@ -16,6 +16,10 @@ Read as the player of the character who kept the diary, opening it months later 
 
 Report which guide checks apply. For a heading or grouping change, verify the displayed heading and read across the boundary it describes. Compare Date, Level, Archive and Copy where the change can affect them. When a fix moves text out of the main reading, check whether it has hidden an ending or another event needed to follow the thread. Check that grouping preserves each receipt in its actual order and that repair preserves independent claims and authored notes.
 
+For claims derived from a conversation or combat sequence, check what the
+source actually credits, its direction or exact actors, and what it establishes
+about timing. State which cases you read and which you replayed when those differ.
+
 ## Give feedback the writer can act on
 
 Start with the moments worth remembering and whether the complete reading brings them through. Keep effective choices visible so the next revision preserves them. Prioritise findings by what the player would misunderstand, forget or struggle to follow. Combine repeated symptoms that share a cause. Skip a finding when the difference is merely a preference with no meaningful effect on the reading.

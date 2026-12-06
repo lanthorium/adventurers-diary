@@ -38,6 +38,8 @@ treating it as a current defect.
 | A native receipt and a chat line could count a craft twice, and later metadata could create a second first. | Reconcile only an unambiguous receipt, using the same observed craft attempt, matching quantities and compatible result identity in either event order. Time and matching product narrow the candidates. Keep distinct product history, first confirmed recipe use, and exact item-copy identity. Test a genuine second craft, a missing recipe, and delayed, reordered or ambiguous receipts. |
 | A witness, party roster, or route observation became evidence for a deed or duration. | Separate membership, local presence, continuous travel, witness and confirmed participation. For “with them here and later there”, require location evidence at both places. Use exact duration only where observations establish it. Treat unavailable roster or presence as unknown. Keep nearby witness credit with its timed receipt, and use “we both” only for separately supported deeds. |
 | A party member’s deed, a foe’s kill, or a remembered relationship supplied more certainty than the record. | Attribute credit, opposition, defeat, or aid to the recorded actor. Let relationship preferences select among supported deeds while keeping attribution, chronology and outcomes intact. A group’s result cannot establish an individual’s participation. Name and link recorded people according to the reader’s existing People and privacy rules. |
+| Thanks, help and quest help were hard to distinguish in People history. | Classify a retained, readable incoming whisper by its direction, recipient and what the sender explicitly credits. Recognise supported expressions across languages and keep the original words. A quest link only supplies context for help when the sender credits that help. A quest mention, another recipient, a quotation, a dismissal or nearby speech does not establish that the player helped. Preserve the ordinary whisper fallback when the excerpt is restricted or has expired. Verify inbound, outbound, quoted, translated and expired examples. |
+| World PvP evidence could conflate an attack survived with a killing blow against somebody else, or imply who started a fight. | Keep opponent identity and each attributed action separate. An aggregate damage record can confirm attributed participation when bound to the right encounter. Opening order needs timed evidence that covers the opening. Describing pre-attack health needs a fresh sample from before that action. Survival, breaking away, a heal, lifesaving aid and a killing blow each have their own evidence. Check untargeted opponents, an existing PvE pull, multiple opponents and unknown openings. When Forever provides less, describe the narrower supported encounter. |
 | Event listings, public announcements and personal results can arrive on different channels. | A calendar listing or announcement establishes the event or stated public outcome. Use attributable recorded action for participation and a confirmed result for a personal win, placement or payout. Preserve an unknown outcome when the record stops early. Check announcement-only, participation-only, and confirmed-result cases. |
 | The narrator sounded uncertain after a confirmed purchase, sale or other result. | State the confirmed action directly in first person. Keep the receipt and source channel in Details unless they matter to the story. Give each sale one concise sentence. Link supplies and prices to a quest only when purchases, quantities and objective progress support the link. Distinguish quest spending from other recorded purchases. Keep loot, rewards, gifts, trades, purchases and equipping distinct. |
 
@@ -84,7 +86,9 @@ treating it as a current defect.
    scenario's emitted trace matches its intended event order before changing
    the writer. Trace the earliest failing stage and record where the fix lives.
    A hand-written example can describe the goal. The generated reading proves
-   whether the addon can produce it.
+   whether the addon can produce it. Ship any supported behaviour through the
+   in-game addon using its readable APIs. Keep harness output as evidence for
+   verification.
 2. Keep the original or a fictional reproduction, a different qualifying case,
    and a contrast in the
    [scenario review runner](../../../../Dev/Replay/README.md#verify-a-diary-correction)
@@ -92,6 +96,9 @@ treating it as a current defect.
    Include consequential variants such as missing evidence, separate attempts,
    genuine interruptions, quiet repeats, or a settled repair as appropriate.
    Assert the visible outcome through a normal entry point.
+   When a defect depends on an interaction between layers, exercise them in
+   the same fixture. Separate tests for source binding and ordinary repair can
+   both pass while repair still changes the wrong occurrence in a reading.
 3. Give the independent reviewer the user’s actual request, the before and
    after complete readings, the relevant adjoining entries and source evidence.
    Ask them to verify the applicable rows above, including events that could
@@ -113,7 +120,19 @@ treating it as a current defect.
    rerun affected checks after the fix. Never let a successful feature test
    stand in for the integrated reading and review.
 
-### Start with existing proof
+## Verify instruction discovery
+
+When checking a change to the instructions or how they load, start a fresh
+workspace agent in the folder where the user normally starts, such as AddOns.
+Give it a fictional diary task without instruction paths. Confirm its starting
+directory, the files it opened, and which rules it applied to the evidence.
+Use new cases or contrasts to check application. A locally rendered CLI
+startup prompt can show which launcher instructions loaded. Actual file reads
+and the agent's decisions show whether it followed the route into the project.
+If the CLI cannot render the prompt, check the executable and configuration
+before changing project guidance. Keep this check on fictional material.
+
+## Start with existing proof
 
 - [WriterReadings](../../../../tests/fixtures/WriterReadings.lua) supports
   `--quest-passage`, `--quest-delivery`, `--quest-endings`,
@@ -133,3 +152,11 @@ treating it as a current defect.
   settled reread and correction, supporting claims, authored notes and
   encounter slices. The [whole-diary review reference](reviewing-the-whole-diary.md)
   contains fictional examples of how to read an ordered sequence.
+- [Chat history tests](../../../../tests/chat.lua) contrast multilingual
+  gratitude and explicit quest help with ordinary, expired and restricted
+  whispers. The [PvP tests](../../../../tests/pvp.lua) establish the existing
+  capture baseline. For a damage-meter change, use a tracked case exercising
+  that API at the revision under test. Compare an attributed session that
+  matches the encounter with an overlapping, oversized or unreadable session.
+  Check capture through to the visible claim. Generic kill and diary tests
+  do not establish meter attribution or encounter binding.

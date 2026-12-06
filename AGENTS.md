@@ -16,15 +16,18 @@ Every improvement must work through Adventurer’s Diary in-game and ship
 entirely in the addon. Standalone tools, companion apps, scripts, services,
 and external import workflows are outside the scope of addon improvements.
 If the game API cannot support the requested behaviour, report the limitation
-and keep any supported work in the addon.
+and keep any supported work in the addon. Offline replay and fixtures may
+verify that behaviour through the production addon.
 
-For any task that can change what an entry captures, selects, says, or shows,
-read the [diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md)
+For work or read-only review that concerns what an entry captures, selects,
+says, or shows, read the [diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md)
 and its [writer regression guide](.agents/skills/adventurers-diary-writing/references/writer-regressions.md)
-before proposing a fix. This includes headings, chapter boundaries,
-archive and settled readings, Details, and Copy. Every diary-writing or
-review handoff must point to these files and the applicable role skill.
+before assessing a finding or proposing a fix. This includes headings,
+chapter boundaries, archive and settled readings, Details, and Copy. Every
+diary-writing or review handoff must point to these files and the applicable role skill.
 Report which regression checks apply and what the replay established.
+Use the guide's [instruction discovery check](.agents/skills/adventurers-diary-writing/references/writer-regressions.md#verify-instruction-discovery)
+when changing or verifying how agents find these rules.
 
 ## Target game: WoW Forever
 
