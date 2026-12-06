@@ -12,6 +12,12 @@ chat starts in an AddOns folder, a parent workspace, or an older checkout,
 open this file from the primary repository before working or delegating.
 Reopen the current instructions when resuming older diary-writing work.
 
+Every improvement must work through Adventurer’s Diary in-game and ship
+entirely in the addon. Standalone tools, companion apps, scripts, services,
+and external import workflows are outside the scope of addon improvements.
+If the game API cannot support the requested behaviour, report the limitation
+and keep any supported work in the addon.
+
 For any task that can change what an entry captures, selects, says, or shows,
 read the [diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md)
 and its [writer regression guide](.agents/skills/adventurers-diary-writing/references/writer-regressions.md)
