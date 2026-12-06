@@ -6,7 +6,7 @@ function Scene.Read(root, mock, variant, addonRoot)
     local F = dofile(root .. "/tests/fixtures.lua")
     local Copy = dofile(root .. "/tests/fixtures/WetlandsCopy.lua").Copy
     local start = os.time({ year = 2026, month = 11, day = 25, hour = 14 })
-    local from, city = 1437, variant == "second" and 1453 or 1455
+    local from, city = 1437, (variant == "second" or variant == "hand-ins-second") and 1453 or 1455
     local cityName = city == 1453 and "Stormwind City" or "Ironforge"
     mock.now, mock.mapID, mock.zone = start, from, "Wetlands"
     mock.mapNames[from], mock.mapNames[city] = "Wetlands", cityName
@@ -32,6 +32,16 @@ function Scene.Read(root, mock, variant, addonRoot)
         title = "A Bounty for the Crossing", questID = 7002, name = "River Stalker", npcID = 7003,
         byKind = { [7003] = { n = 10, name = "River Stalker" }, [7004] = { n = 4, name = "Mire Stalker" } },
         expected = 1 }, { mapID = from })
+    if variant:find("^hand%-ins") then
+        local function Quest(at, id, cycle, state, title, map)
+            ns.Journey.Append(route, "questEpisodes", { t = start + at, questID = id,
+                cycle = cycle, state = state, title = title }, { mapID = map })
+        end
+        Quest(150, hunt.questID, 31, "objectivesMet", hunt.title, from)
+        Quest(225, hunt.questID, variant == "hand-ins-unrelated" and 32 or 31, "turnedIn", hunt.title, from)
+        Quest(395, 7005, 33, "turnedIn", "A Letter for the Archivist",
+            variant == "hand-ins-unrelated" and from or city)
+    end
     local function Work(at, kind, id, name, extra)
         local record = { t = start + at, kind = kind, recipeID = id, subZone = kind == "learn" and "Cooks' Hall" or cityName,
             zone = cityName, skillLine = 185, name = name }
@@ -43,7 +53,9 @@ function Scene.Read(root, mock, variant, addonRoot)
     Work(570, "craft", 8103, "Honey Cake", { itemID = 8201, quantity = 5, first = true })
     Work(700, "craft", 8103, "Honey Cake", { itemID = 8201, quantity = 4, explicitBatch = true, crafts = 4 })
     Work(940, "craft", 8104, "Spiced Catfish", { itemID = 8202, quantity = 3, first = true })
-    if variant == "interrupted" then
+    if variant == "hand-ins-interrupted" then
+        route.levels[26] = { at = start + 190, mapID = from, diaryRecordID = ns.NewJourneyID() }
+    elseif variant == "interrupted" then
         route.levels[26] = { at = start + 650, mapID = city, diaryRecordID = ns.NewJourneyID() }
     end
     mock.now = finish + ns.Sittings.GAP + 121
@@ -53,13 +65,13 @@ function Scene.Read(root, mock, variant, addonRoot)
     local main = Copy(ns, start, false)
     local details, page = Copy(ns, start, true)
     return { draft = draft, main = main, details = details, hunt = hunt,
-        refs = route.workmanship, page = page, ns = ns, start = start }
+        refs = route.workmanship, page = page, ns = ns, route = route, start = start }
 end
 
 if ... == nil or ... == "--report" then
     local root = "."
     local mock = dofile(root .. "/tests/wowmock.lua")
-    for _, variant in ipairs({ "complete", "second", "sparse", "interrupted" }) do
+    for _, variant in ipairs({ "complete", "second", "sparse", "interrupted", "hand-ins", "hand-ins-second", "hand-ins-unrelated", "hand-ins-interrupted" }) do
         local result = Scene.Read(root, mock, variant, arg[2])
         io.write("## ", variant, "\n\n", result.main, "\n\n", result.details, "\n\n")
     end

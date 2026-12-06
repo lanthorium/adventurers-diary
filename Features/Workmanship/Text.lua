@@ -540,19 +540,34 @@ local function ClosingWork(e, j, learn, stop, trip)
     local trained = Fmt(trip.kind == "flight" and L["After flying %2$s, I learned %1$s.##zone"]
         or L["After taking the boat %2$s, I learned %1$s.##zone"], Format.List(names), destination)
     local made = Fmt(JOURNAL_WORDS.made, Format.List(goods))
-    local claims, learnedUnit, madeUnit = {}, {}, {}
-    claims[1] = Text.TransportClaim(trip, trip.to, trained, learnedUnit)
-    for _, lesson in ipairs(lessons) do
-        claims[#claims + 1] = LearnedClaim(lesson, trained, nil, learnedUnit)
+    local function Write(handIn)
+        local practice, opening = trained, trained
+        if handIn then
+            opening = Fmt(trip.kind == "flight" and L["After flying %2$s, I turned in “%1$s”.##zone"]
+                or L["After taking the boat %2$s, I turned in “%1$s”.##zone"], handIn.title, destination)
+            practice = LearnedWords(Format.List(names))
+        end
+        local learnedUnit, madeUnit = {}, {}
+        local claims = { Text.TransportClaim(trip, trip.to, opening, learnedUnit) }
+        if handIn then
+            claims[2] = handIn.claim(opening, learnedUnit, true)
+            claims[2].form = "hand-in-after-arrival-for-work"
+            claims[2].arguments.contextFrom = trip.from
+            learnedUnit = {}
+        end
+        for _, lesson in ipairs(lessons) do
+            claims[#claims + 1] = LearnedClaim(lesson, practice, nil, learnedUnit)
+        end
+        for _, craft in ipairs(crafts) do claims[#claims + 1] = BatchClaim(craft, made, madeUnit) end
+        return (handIn and opening .. " " or "") .. practice .. " " .. made, claims
     end
-    lessons[#lessons + 1] = trip
-    local evidence = { stop }
-    for _, craft in ipairs(crafts) do
-        evidence[#evidence + 1] = craft
-        claims[#claims + 1] = BatchClaim(craft, made, madeUnit)
-    end
-    return { text = trained .. " " .. made, title = names[1], at = learn.t, endAt = lastAt,
-        mapID = learn.mapID, records = lessons, evidence = evidence, claims = claims, priority = 64, closingScene = stop }
+    local records, evidence = { unpack(lessons) }, { stop }
+    records[#records + 1] = trip
+    for _, craft in ipairs(crafts) do evidence[#evidence + 1] = craft end
+    local words, claims = Write()
+    return { text = words, title = names[1], at = learn.t, endAt = lastAt,
+        mapID = learn.mapID, records = records, evidence = evidence, claims = claims, priority = 64, closingScene = stop,
+        arrivalHandIn = { from = trip.to, write = Write } }
 end
 
 local function WorkEpisodes(e, j, add)

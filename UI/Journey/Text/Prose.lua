@@ -860,6 +860,13 @@ local function CanLead(phase, episode)
     return true
 end
 
+local function IndependentDeed(episode, owner, saved)
+    return episode.authored or saved[episode.id] or episode.outingMilestone
+        or episode.interestScore >= Interest.main and Interest.Automatic(episode)
+            and not (episode.crossing or episode.incidental or episode.partyJoin or episode.routineLoot
+                or Narrative.IsRoutineActivity(episode, owner))
+end
+
 -- A closing paragraph can span receipts at the final stop. Leave them
 -- independent when a separate foreground deed belongs inside that span.
 local function ClosingInterrupted(ending, options, saved, owner)
@@ -867,14 +874,77 @@ local function ClosingInterrupted(ending, options, saved, owner)
     for _, record in ipairs(ending.records) do covered[Original(record)] = true end
     for _, record in ipairs(ending.evidence) do covered[Original(record)] = true end
     for _, other in ipairs(options) do
-        if ending.at < other.at and other.at < ending.endAt
-            and (other.authored or saved[other.id] or other.outingMilestone
-                or other.interestScore >= Interest.main and Interest.Automatic(other)
-                    and not (other.crossing or other.incidental or other.partyJoin or other.routineLoot
-                        or Narrative.IsRoutineActivity(other, owner))) then
+        if ending.at < other.at and other.at < ending.endAt and IndependentDeed(other, owner, saved) then
             local known = #(other.records or {}) > 0
             for _, record in ipairs(other.records or {}) do known = known and covered[Original(record)] end
             if not known then return true end
+        end
+    end
+end
+
+local function FreeHandIn(episode, owner, saved)
+    return episode.sceneHandIn and not (episode.manuallyChosen or episode.authored or saved[episode.id]
+        or ns.JournalMemories.GetEncounterNote(owner, episode.id))
+end
+
+local function ArrivalHandIn(ending, options, plan, owner, saved, hiddenRecords)
+    local arrival = ending.arrivalHandIn
+    local match
+    for _, option in ipairs(options) do
+        if arrival.from <= option.at and option.at < ending.at and FreeHandIn(option, owner, saved) then
+            local record = option.sceneHandIn.record
+            if record.mapID == ending.mapID then
+                if match or option.chosen or plan.claimed[record] or hiddenRecords[record] then return end
+                match = option
+            end
+        end
+    end
+    if not match or #ns.JournalMemories.EncounterNotes(owner, arrival.from, ending.at + 1) > 0 then return end
+    for _, option in ipairs(options) do
+        if option ~= match and option.at >= match.at and option.at < ending.at
+            and IndependentDeed(option, owner, saved) then return end
+    end
+    local receipt = match.sceneHandIn
+    ending.text, ending.claims = arrival.write(receipt)
+    ending.outline = nil
+    ending.records[#ending.records + 1] = receipt.record
+    -- Witnesses and earlier acceptance can still be looked up with the deed.
+    ending.sources, ending.sourceClaims, ending.sourceRecords = {}, {}, {}
+    local function Detail(line, claims)
+        local at = #ending.sources + 1
+        ending.sources[at], ending.sourceClaims[at], ending.sourceRecords[at] = line, claims, receipt.record
+    end
+    if match.text and match.text ~= receipt.words then Detail(match.text, match.claims) end
+    for i, line in ipairs(match.sources or {}) do Detail(line, match.sourceClaims and match.sourceClaims[i]) end
+end
+
+local function PlanHuntEndings(scope, journey, options, choose, owner, saved, hiddenRecords)
+    local hunts = {}
+    for _, episode in ipairs(options) do
+        local done = episode.huntCompletion
+        if episode.chosen and done and not (episode.authored or episode.manuallyChosen or hiddenRecords[done]
+            or ns.JournalMemories.GetEncounterNote(owner, episode.id)) then
+            local key = done.questID .. ":" .. done.cycle
+            -- A repeated or ambiguous completion remains a lookup detail.
+            hunts[key] = hunts[key] == nil and episode or false
+        end
+    end
+    for _, episode in ipairs(options) do
+        if FreeHandIn(episode, owner, saved) then
+            local record = episode.sceneHandIn.record
+            local hunt = hunts[record.questID .. ":" .. record.cycle]
+            local done = hunt and hunt.huntCompletion
+            local sitting = done and ns.Sittings.At(journey, done.t)
+            if sitting and done.title == record.title and done.t < record.t and record.t <= sitting.to
+                and ns.DayStart(done.t) == ns.DayStart(record.t) and scope.from <= done.t and record.t < scope.to
+                and #ns.JournalMemories.EncounterNotes(owner, done.t, record.t + 1) == 0 then
+                choose(episode, false, "hand-in-after-hunt")
+                if episode.chosen then
+                    episode.huntEnding = hunt
+                    episode.compose, episode.join, episode.follow, episode.quest.handIn = nil, nil, nil, nil
+                    hunts[record.questID .. ":" .. record.cycle] = false
+                end
+            end
         end
     end
 end
@@ -1012,6 +1082,62 @@ local function QuietStay(paragraph, stop, phase)
     return line
 end
 
+-- Keep the later paragraph's anchor so a settled block can bind the
+-- earlier hunt and the later receipt through the hand-in's own horizon.
+local function RejoinHuntEndings(plan, phases, displaced)
+    local foregroundHunts, objectiveParagraphs, previous = {}, {}, nil
+    for _, phase in ipairs(phases) do
+        for _, paragraph in ipairs(plan.readings[phase].lineEvidence) do
+            local beat = paragraph.beat
+            if #paragraph.group == 1 and not paragraph.noteAnchor
+                and not (beat.manuallyChosen or beat.authored or paragraph.meaningfulCombat) and beat.objectiveCompletion then
+                objectiveParagraphs[beat.objectiveCompletion] = paragraph
+            end
+            if not displaced[paragraph] then
+                for _, member in ipairs(paragraph.group) do
+                    if member.huntCompletion then foregroundHunts[member.id] = paragraph end
+                end
+            end
+        end
+    end
+    for _, phase in ipairs(phases) do
+        local reading = plan.readings[phase]
+        for i, paragraph in ipairs(reading.lineEvidence) do
+            local beat = paragraph.beat
+            local hunt = beat.huntEnding
+            local opening = hunt and foregroundHunts[hunt.id]
+            if opening and #paragraph.group == 1 and not paragraph.opening then
+                local objective = objectiveParagraphs[hunt.huntCompletion]
+                if objective then displaced[objective] = true end
+                local join = (previous == opening or objective and previous == objective) and opening.endAt < beat.at
+                local receipt = beat.sceneHandIn
+                local words = Fmt(L["Later, %s"], join and L["I turned in the quest."] or receipt.words)
+                local claim = receipt.claim(words)
+                claim.sources[#claim.sources + 1] = { record = hunt.huntCompletion,
+                    fields = { "questID", "cycle", "t", "title", "state" } }
+                local claims, group = {}, {}
+                if join then
+                    claim.form = "hand-in-after-recorded-hunt"
+                    claim.arguments.contextFrom, claim.arguments.hunt = opening.beat.at, hunt.id
+                    claim.sources[#claim.sources + 1] = { record = hunt.records[1],
+                        fields = { "t", "questID", "title", "item", "displayVerified" } }
+                    -- Both choices and the hunt's receipt lookups survive the join.
+                    for _, member in ipairs(opening.group) do group[#group + 1] = member end
+                    for _, fact in ipairs(opening.claims or {}) do claims[#claims + 1] = fact end
+                    paragraph.opening, paragraph.startAt = opening.opening, opening.startAt
+                    displaced[opening] = "joined-hunt"
+                    words = opening.text .. " " .. words
+                end
+                claims[#claims + 1], group[#group + 1] = claim, beat
+                paragraph.text, paragraph.claims, paragraph.group = words, claims, group
+                reading.lines[i], reading.lineGroups[i] = words, group
+                displaced[paragraph] = nil
+            end
+            if not displaced[paragraph] then previous = paragraph end
+        end
+    end
+end
+
 local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace)
     for _, phase in ipairs(phases) do
         if not plan.readings[phase] then
@@ -1023,6 +1149,7 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace
     end, function(stop, at)
         return ContinuesPlace(scope, stop, at)
     end, checkpoint)
+    RejoinHuntEndings(plan, phases, displaced)
     if not (next(displaced) or next(quiet) or next(resumed)) then return end
     local fields = { "lines", "keys", "lineStories", "lineGroups", "lineEvidence", "lineNotes" }
     for _, phase in ipairs(phases) do
@@ -1036,7 +1163,8 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace
                         trace:Composition(beat, displaced[paragraph] == "route" and "route-context" or "background-scene")
                     end
                 end
-                if displaced[paragraph] ~= "route" or not RouteInDetails(paragraph, reading) then
+                if displaced[paragraph] ~= "joined-hunt"
+                    and (displaced[paragraph] ~= "route" or not RouteInDetails(paragraph, reading)) then
                     local detail = #reading.details + 1
                     reading.details[detail], reading.detailKeys[detail] = paragraph.text, "background:" .. reading.keys[i]
                     if trace then trace:Detail(phase, reading.detailKeys[detail], paragraph.group) end
@@ -1545,6 +1673,9 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         for _, rec in ipairs(episode.evidence or {}) do
             if not manual and hiddenRecords[Original(rec)] then return Rejected(episode, "support-hidden-by-reader") end
         end
+        if planDatedStory and not manual and episode.arrivalHandIn then
+            ArrivalHandIn(episode, visible, plan, owner, saved, hiddenRecords)
+        end
         episode.text, episode.claims = Narrative.Words(episode)
         if not episode.companyInScene then episode.outline = nil end
         episode.chosen = true
@@ -1660,6 +1791,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         if planDatedStory then PlaceQuietSubjects(visible, Choose, owner) end
         SelectQuestInterludes(visible, Choose)
     end
+    if planDatedStory and journey then PlanHuntEndings(scope, journey, visible, Choose, owner, saved, hiddenRecords) end
     PlaceRoutineActivity(plan, phases, routine, owner, Choose, trace)
     PlaceEvents(plan, phases)
     local levelLog = scope.kind == "level" or scope.kind == "week"

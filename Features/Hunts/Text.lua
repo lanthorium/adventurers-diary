@@ -501,7 +501,7 @@ local function HuntQuarry(hunt)
     }, { quest = hunt.questID })
 end
 
-local function HuntBeat(hunt, lucky, journey)
+local function HuntBeat(hunt, lucky, journey, owner)
     local text = JournalHunt(hunt, lucky)
     local sources
     if hunt.kills and Kinds(hunt) > 1 then
@@ -518,6 +518,8 @@ local function HuntBeat(hunt, lucky, journey)
         end
         local found = Fmt(L["I found %1$s for %2$s."], item, Quoted(hunt.title))
         beat.text, beat.huntScene = quarry .. " " .. found, true
+        local completion = ns.Quests.HuntCompletion(journey, hunt)
+        if completion and ns.Quests.ObservedQuestStep(owner, completion) then beat.huntCompletion = completion end
         beat.claims = { quarryClaim, Text.Narrative.Claim("hunt.item-found", "recorded-quest-hunt", hunt.t, found, {
             { record = hunt, fields = { "t", "questID", "title", "item", "itemID", "need", "partial" } },
         }, { quest = hunt.questID, item = hunt.itemID }) }
@@ -545,8 +547,12 @@ local function HuntBeat(hunt, lucky, journey)
     return beat
 end
 
-local SlowHunts = Text.RecordEpisodes("hunts", 40, function(hunt, _, journey) return HuntBeat(hunt, false, journey) end)
-local LuckyHunts = Text.RecordEpisodes("fortunes", 40, function(hunt, _, journey) return HuntBeat(hunt, true, journey) end)
+local SlowHunts = Text.RecordEpisodes("hunts", 40, function(hunt, entry, journey)
+    return HuntBeat(hunt, false, journey, entry.me or ns.ownGUID)
+end)
+local LuckyHunts = Text.RecordEpisodes("fortunes", 40, function(hunt, entry, journey)
+    return HuntBeat(hunt, true, journey, entry.me or ns.ownGUID)
+end)
 Text.RegisterLines("hunts", { at = 75, run = "combat", lines = Hunts.Lines, episodes = function(e, j, add)
     SlowHunts(e, j, add)
     LuckyHunts(e, j, add)

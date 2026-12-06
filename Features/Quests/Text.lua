@@ -1792,6 +1792,12 @@ local function QuestEpisode(entry, journey, episode, add)
                     candidate.placeReading = { record = record, write = ProgressAt(record, title) }
                 end
             end
+            if nativeHandIn and candidate.routineTurnIn and not (candidate.questPickup or candidate.follow or candidate.outline) then
+                candidate.sceneHandIn = { record = record, title = title, words = Fmt(WORDS.turnedIn, title),
+                    claim = function(words, unit, place)
+                        return QuestClaim(record, words, "recorded-quest-milestone", place, unit)
+                    end }
+            end
             if nativeHandIn and recipient then
                 local work = EarlierWork(journey, owner, record)
                 if work and work.state == "objectivesMet" and work.title == record.title then

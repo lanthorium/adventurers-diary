@@ -516,6 +516,24 @@ function Reading.DraftStory(chapter, story, phase)
     return story
 end
 
+local function ClosingWorkRepair(blocks, original, part)
+    for _, block in ipairs(blocks) do
+        if block.stories[1] == original.stories[1] and block.claimsComplete
+            and part.from <= block.at and block.at < part.to then
+            local kinds, supported = {}, true
+            for _, claim in ipairs(block.claims) do kinds[claim.predicate] = true end
+            for ref in pairs(block.support) do
+                if not original.support[ref] then supported = false; break end
+            end
+            if supported and kinds["route.travelled"] and kinds["recipe.learned"] and kinds["work.made"] then
+                -- This paragraph already covers its learning and craft receipts.
+                return { block }
+            end
+        end
+    end
+    return blocks
+end
+
 local function Repair(edition, chapter, ctx, fights, signature, undo, passages)
     local candidates = {}
     local function InRange(block)
@@ -523,9 +541,17 @@ local function Repair(edition, chapter, ctx, fights, signature, undo, passages)
     end
     local function Rebuild(part, original)
         local first, through, key = part.from, part.to, part
+        local earlierHunt, closingWork
         for _, claim in ipairs(original.claims or {}) do
             if claim.form == "recorded-gathering-total" and type(claim.arguments.from) == "number" then
                 first, through, key = math.min(first, claim.arguments.from), original.at + 1, original
+                break
+            end
+            if (claim.form == "hand-in-after-arrival-for-work" or claim.form == "hand-in-after-recorded-hunt")
+                and type(claim.arguments.contextFrom) == "number" then
+                first, key = math.min(first, claim.arguments.contextFrom), original
+                earlierHunt = claim.arguments.hunt
+                closingWork = claim.form == "hand-in-after-arrival-for-work"
                 break
             end
         end
@@ -533,10 +559,22 @@ local function Repair(edition, chapter, ctx, fights, signature, undo, passages)
             local blocks = {}
             if first >= chapter.from and through <= chapter.to then
                 for _, newPart in ipairs(Compose(chapter, ctx, fights, first, through, passages, true)) do
-                    for _, block in ipairs(newPart.blocks) do blocks[#blocks + 1] = block end
+                    for _, block in ipairs(newPart.blocks) do
+                        if earlierHunt and block.at < part.from then
+                            for _, id in ipairs(block.stories) do
+                                if id == earlierHunt then
+                                    -- The old combined passage stored the hunt in this
+                                    -- later part. Repair it there using its real claims.
+                                    block.at = original.at
+                                    break
+                                end
+                            end
+                        end
+                        blocks[#blocks + 1] = block
+                    end
                 end
             end
-            candidates[key] = blocks
+            candidates[key] = closingWork and ClosingWorkRepair(blocks, original, part) or blocks
         end
         return candidates[key]
     end

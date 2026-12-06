@@ -215,8 +215,8 @@ function Quests.MonsterTemplate()
     if locale == "enUS" or locale == "enGB" then return "%s slain: %d/%d" end
 end
 
--- The hunt can add its own details when it names the same final acquisition.
-function Quests.ItemCompletion(j, hunt)
+-- A dated hunt can share a quest attempt's exact recorded completion.
+function Quests.HuntCompletion(j, hunt)
     local completion
     for _, record in ipairs(Journey.Range(j, HISTORY, hunt.t, hunt.t + 1)) do
         if record.t == hunt.t and record.questID == hunt.questID and record.state == "objectivesMet"
@@ -225,6 +225,12 @@ function Quests.ItemCompletion(j, hunt)
             completion = record
         end
     end
+    return completion
+end
+
+-- Describing the item as the last thing needed requires the actual item delta.
+function Quests.ItemCompletion(j, hunt)
+    local completion = Quests.HuntCompletion(j, hunt)
     local change, observation
     if completion then change, observation = Quests.FinalItem(j, completion) end
     if change and change.key == hunt.item and change.need == hunt.need then

@@ -1142,6 +1142,40 @@ do
     Check(second.main:find("After flying to Stormwind City,", 1, true)
         and second.main:find("I made Honey Cakes and Spiced Catfish.", 1, true),
         "a separate arrival supports the same kind of ending: " .. second.main)
+    local delivered = Case.Read(".", mock, "hand-ins")
+    Check(delivered.main:find("I found a River Stalker Fang for “A Bounty for the Crossing”. Later, I turned in the quest.", 1, true),
+        "the hunt scene closes with the same quest attempt's recorded hand-in: " .. delivered.main)
+    Check(delivered.main:find("After flying to Ironforge, I turned in “A Letter for the Archivist”. I learned Herbed Trout", 1, true),
+        "the closing stop names its hand-in between the flight and learning: " .. delivered.main)
+    local journalCopy = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+    for _, record in ipairs(delivered.route.questEpisodes) do
+        if record.state == "turnedIn" then
+            if record.questID == delivered.hunt.questID then record.cycle = record.cycle + 100
+            else record.mapID = 1437 end
+            delivered.ns.Journey.RecordRevision(delivered.route, record, "questEpisodes")
+        end
+    end
+    delivered.ns.Journey.Touch()
+    local repaired = journalCopy(delivered.ns, delivered.start, false)
+    Check(not repaired:find("Later, I turned in the quest.", 1, true)
+        and not repaired:find("After flying to Ironforge, I turned in", 1, true)
+        and repaired:find("River Stalkers and Mire Stalkers", 1, true)
+        and repaired:find("I made Honey Cakes and Spiced Catfish.", 1, true)
+        and select(2, repaired:gsub("Honey Cakes", "")) == 1,
+        "factual repair keeps the hunt and work while removing invalid hand-in joins: " .. repaired)
+    local elsewhere = Case.Read(".", mock, "hand-ins-second")
+    Check(elsewhere.main:find("After flying to Stormwind City, I turned in “A Letter for the Archivist”.", 1, true),
+        "another destination can include its own evidenced hand-in: " .. elsewhere.main)
+    local unrelated = Case.Read(".", mock, "hand-ins-unrelated")
+    Check(not unrelated.main:find("Later, I turned in the quest.", 1, true)
+        and unrelated.main:find("After flying to Ironforge, I learned", 1, true)
+        and not unrelated.main:find("After flying to Ironforge, I turned in", 1, true),
+        "a different attempt and a hand-in on the wrong map stay outside both scenes: " .. unrelated.main)
+    local interlude = Case.Read(".", mock, "hand-ins-interrupted").main
+    local level = interlude:find("I reached level 26", 1, true)
+    local resumed = interlude:find("Later, I turned in “A Bounty for the Crossing”.", 1, true)
+    Check(level and resumed and level < resumed,
+        "an independent milestone keeps its place before the named hand-in: " .. interlude)
     local sparse = Case.Read(".", mock, "sparse")
     Check(not sparse.main:find("River Stalkers and Mire Stalkers", 1, true)
         and not sparse.main:find("I made Honey Cakes and Spiced Catfish.", 1, true)
