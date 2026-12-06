@@ -593,7 +593,8 @@ function Days.Build(j, ctx, recap)
     end
     return { entries = entries, zones = recap and recap.zones, dates = byDate, maps = maps, sittings = sittings, byOuting = byOuting,
         byLegacy = byLegacy, bySittingRange = bySittingRange, byGapRange = byGapRange, factTimes = facts,
-        owner = ctx.me, book = ns.db, wipeGeneration = ns.wipeGeneration, chronicle = history }
+        owner = ctx.me, book = ns.db, wipeGeneration = ns.wipeGeneration, chronicle = history,
+        levelEvidence = ns.ChronicleBridge.LevelEvidence(ctx.me, history, ctx.now) }
 end
 
 function Days.OutingRef(outing) return outing and outing.ref end
@@ -1143,6 +1144,89 @@ function Days.ResolvePassage(piece, j, ctx, ref)
     end
 end
 
+-- The same sitting can have separate outdoor and dungeon chapters. Build the
+-- roster changes once from the recorded joins, readable entry and exit scans.
+-- This carries membership only. Presence and deeds use their own evidence.
+local function EntryCompany(before, visit, ctx)
+    local from, size = visit.entryPartySince, visit.entryPartySize
+    if not (from and size and size > 0) then return end
+    local joins = {}
+    for _, member in ipairs(visit.members or {}) do
+        if member.guid ~= visit.me and member.joined == visit.startedAt then
+            local join
+            for _, row in ipairs(ctx.interactions[member.guid] or {}) do
+                if row.me == visit.me and type(row.time) == "number" and row.time < visit.startedAt then
+                    if row.type == "group_join" then join = row
+                    elseif row.type == "group_leave" then join = nil end
+                end
+            end
+            if not (join and join.time >= from and join.time >= before.from
+                and join.context and join.context.observed and not join.context.raid
+                and ns.Characters.FullName(member.guid)) then return end
+            joins[#joins + 1] = { guid = member.guid, row = join }
+        end
+    end
+    if #joins ~= size then return end
+    table.sort(joins, function(a, b)
+        if a.row.time ~= b.row.time then return a.row.time < b.row.time end
+        return a.guid < b.guid
+    end)
+    return joins
+end
+
+local function ExitCompany(visit, after, joins, ctx)
+    local exit = InstanceExit(visit)
+    -- The next outdoor route sample can lag the observed exit by a tick.
+    if not (exit and math.abs(after.from - exit) <= 5 and exit < after.to) then return end
+    local stays, leaves, time, rows = {}, {}, nil, {}
+    for _, join in ipairs(joins) do
+        local departed
+        for _, row in ipairs(ctx.interactions[join.guid] or {}) do
+            if row.me == visit.me and type(row.time) == "number" and row.time >= visit.startedAt
+                and row.time <= exit + 30 and row.time < after.to then
+                if row.type == "group_join" then return end
+                if row.type == "group_leave" then
+                    local detail = row.context
+                    if departed or row.time < exit or (time and row.time ~= time)
+                        or not (detail and detail.partySince and detail.partySince <= visit.startedAt) then return end
+                    departed, time = row, row.time
+                end
+            end
+        end
+        if departed then
+            leaves[#leaves + 1], rows[#rows + 1] = join.guid, departed
+        else
+            stays[#stays + 1] = join.guid
+        end
+    end
+    if #leaves == 0 or #stays == 0 then return end
+    for _, row in ipairs(rows) do
+        if row.context.partyRemaining ~= #stays then return end
+    end
+    return { at = math.max(time, after.from), leaves = leaves, stays = stays, rows = rows, visit = visit }
+end
+
+local function CompanyBoundaries(pieces, ctx)
+    for i = 2, #pieces do
+        local before, piece, after = pieces[i - 1], pieces[i], pieces[i + 1]
+        if before.to == piece.from and before.sitting == piece.sitting then
+            for _, visit in ipairs(piece.runs or {}) do
+                if visit.instanceType == "party" and visit.startedAt == piece.from then
+                    local joins = EntryCompany(before, visit, ctx)
+                    if joins then
+                        before.partyApproach = { joins = joins, visit = visit }
+                        piece.partyEntry = visit
+                        if after and after.from == piece.to and after.sitting == piece.sitting then
+                            after.partyExit = ExitCompany(visit, after, joins, ctx)
+                        end
+                    end
+                    break
+                end
+            end
+        end
+    end
+end
+
 function Days.Prepare(index, entry, j, ctx)
     if entry.pieces then return entry end
     j = j or EMPTY_ROUTE
@@ -1193,6 +1277,7 @@ function Days.Prepare(index, entry, j, ctx)
         end
         entry.pieces[i] = piece
     end
+    CompanyBoundaries(entry.pieces, ctx)
     return entry
 end
 

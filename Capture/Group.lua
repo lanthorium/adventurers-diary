@@ -74,7 +74,7 @@ function Group.Scan()
         end
     end)
 
-    local raid = (IsInRaid and IsInRaid()) or nil
+    local raid = IsInRaid and ns.Plain(IsInRaid())
     local expected = Expected()
     local complete = expected ~= nil and readable >= expected
     ns.Roster.Update(current, complete, raid, ready and rosterRead and complete)
@@ -85,6 +85,7 @@ ns.On("PLAYER_ENTERING_WORLD", function(_, isLogin, isReload)
     if not (isLogin or isReload) then return end
 
     settled = false
+    ns.Roster.ResetPartyEvidence()
     ns.Roster.ForgetStale()
 
     ns.After(SETTLE_DELAY, function()

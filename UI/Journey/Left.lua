@@ -839,8 +839,16 @@ local function GroupHarvestRows(rows, story, phase, journey, owner, savedNotes, 
     return grouped
 end
 
-local function EstimatedLabel(low, high)
+local function EstimatedLabel(low, high, bounds)
+    if bounds and bounds.lowerOnly then return Fmt(L["Estimated level %d or above"], low) end
+    if bounds and bounds.upperOnly then return Fmt(L["Estimated level %d or below"], high) end
     return low == high and Fmt(L["Estimated level %d"], low) or Fmt(L["Estimated level %1$d–%2$d"], low, high)
+end
+
+local function LevelEvidenceLabel(bounds)
+    if bounds.quest and bounds.level then return L["Based on quest requirements and dated level observations."] end
+    if bounds.quest then return L["Based on quest requirements."] end
+    return L["Based on dated level observations."]
 end
 
 -- Ink studies sit in the measure of the reading, with bare paper around
@@ -1286,12 +1294,22 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 readKey = "chapter-date:" .. phase.from, readBlock = "chapter-date", readAt = phase.from, readPassage = phaseRef })
             previousDay = day
         end
+        local levelBounds
         if chapter and not chapter.estimateSlice then
             local low, high = ns.ChronicleBridge.EstimatedLevels(owner, phase.from, phase.to)
+            if not low then
+                local evidence = page.days and page.days.levelEvidence
+                local dateEntry = evidence and day and page.days.dates[day]
+                local dated = dateEntry and recorded and dateEntry.chapterDates[recorded]
+                if not (dated and evidence.first and dated.to > evidence.first) then
+                    levelBounds = ns.ChronicleBridge.ReconstructedLevels(evidence, phase.from, phase.to)
+                    if levelBounds then low, high = levelBounds.low, levelBounds.high end
+                end
+            end
             if low then
-                local label = EstimatedLabel(low, high)
+                local label = EstimatedLabel(low, high, levelBounds)
                 AddPassage({ text = label, font = FONT.small, height = Measure(FONT.small, label) + ENTRY.para,
-                    readAt = phase.from, readPassage = phaseRef })
+                    readAt = phase.from, readPassage = phaseRef, copyContext = levelBounds ~= nil })
             end
         end
         if chapter and story.chapterFrom and story.chapterTo
@@ -1443,7 +1461,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
             if a.encounter.at ~= b.encounter.at then return a.encounter.at < b.encounter.at end
             return a.encounter.ref < b.encounter.ref
         end)
-        hasDetails = hasDetails or #story.details > 0 or #sources > 0 or #moments > 0 or #detailActions > 0
+        hasDetails = hasDetails or levelBounds ~= nil or #story.details > 0 or #sources > 0 or #moments > 0 or #detailActions > 0
         if not hasDetails then
             for _, fight in ipairs(phase.combatEncounters or {}) do
                 if fight.spellUses then hasDetails = true; break end
@@ -1456,6 +1474,11 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                 local rows = {}
                 local function Detail(item, claims)
                     rows[#rows + 1] = { item = item, at = item.detailAt, order = #rows + 1, claims = claims }
+                end
+                if levelBounds then
+                    local words = LevelEvidenceLabel(levelBounds)
+                    Detail({ text = words, font = FONT.secondary, height = Measure(FONT.secondary, words) + ENTRY.para,
+                        copyContext = true, expandedDetail = true, detailAt = phase.from, readPassage = phaseRef })
                 end
                 for _, detail in ipairs(studyDetails) do Detail(detail) end
                 Write(Detail, story.details, story.detailKeys, true, story.detailClaims, story.detailTimes, story.detailOrigins)
@@ -1769,7 +1792,7 @@ local function EntryItems(recap, now, fights, copyContains)
         if open or not single then
             local title, aside = Text.Title(e, now), Text.Current(e)
             if e.estimateLow then
-                title, aside = Text.Upper(EstimatedLabel(e.estimateLow, e.estimateHigh)), ns.UI.Format.DayMonth(e.day, now)
+                title, aside = Text.Upper(EstimatedLabel(e.estimateLow, e.estimateHigh, e.levelBounds)), ns.UI.Format.DayMonth(e.day, now)
                 if e.stageAt then aside = Fmt(L["%1$s, %2$s"], aside, ns.UI.Format.Clock(e.from)) end
             end
             Add({ title = title, aside = aside, paraph = i, entry = i,

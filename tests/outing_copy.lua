@@ -1038,7 +1038,7 @@ do
 
     local function Replay(kind)
         if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
-        local busy = kind == "busy gift" or kind == "busy reunion" or kind == "busy loot"
+        local busy = kind:sub(1, 5) == "busy "
         local reunion = kind == "reunion" or kind == "busy reunion"
         date = date + 5 * ns.DAY
         local at = date + 9 * 3600
@@ -1080,6 +1080,10 @@ do
         if kind == "close call" then
             ns.Journey.Append(route, "closeCalls", { t = at + 130, pct = 5, seconds = 25,
                 name = "Prairie Wolf", npcID = 2958 }, site)
+        elseif kind == "busy aid" then
+            ns.Journey.Append(route, "combatEncounters", { t = at + 125, started = at + 125, ended = at + 135,
+                result = "left", subZone = site.subZone,
+                aids = { { at = at + 130, recipient = person, action = "heal", substantial = true } } }, site)
         elseif not reunion and kind ~= "busy loot" then
             ns.Interactions.Add(person, "trade", { time = kind == "after" and at + 225 or at + 130, where = site,
                 context = { tradeId = at, moneyGiven = kind == "paid" and 125 or nil,
@@ -1122,9 +1126,10 @@ do
         { "gift after combat", "I received Willow Staff from Tessa Willow." },
         { "reunion", "I grouped with Tessa Willow again after three\194\160days." },
         { "busy reunion", "I grouped with Tessa Willow again after three\194\160days." },
-        { "close call", "I survived the fight against a Prairie Wolf." } }) do
+        { "close call", "I survived the fight against a Prairie Wolf." },
+        { "busy aid", "I healed Tessa Willow." } }) do
         local main, expanded, reading = Replay(example[1])
-        local passage = item .. "\n\n" .. example[2] .. "\n\n" .. handIn
+        local passage = item .. "\n\n" .. example[2] .. "\n\nLater, " .. handIn
         Check(main:find(passage, 1, true), example[1] .. " has its own paragraph in recorded order: " .. main)
         Check(reading:find(passage, 1, true) and expanded:find(passage, 1, true),
             example[1] .. " has the same order in the journal and expanded Copy: " .. expanded)

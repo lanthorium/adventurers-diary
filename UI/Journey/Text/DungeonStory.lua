@@ -41,11 +41,14 @@ local function Party(visit)
         if guid and guid ~= visit.me and member.joined == visit.startedAt and not seen[guid]
             and type(member.first) == "string" and member.first ~= "" then
             seen[guid] = true
-            names[#names + 1] = member.surname and member.surname ~= "" and
-                (member.first .. " " .. member.surname) or member.first
-            guids[#guids + 1] = guid
             members[#members + 1] = member
         end
+    end
+    table.sort(members, function(a, b) return a.guid < b.guid end)
+    for i, member in ipairs(members) do
+        names[i] = member.surname and member.surname ~= "" and
+            (member.first .. " " .. member.surname) or member.first
+        guids[i] = member.guid
     end
     return names, guids, members
 end
@@ -162,12 +165,12 @@ local function ReadRun(visit, scope, journey)
     for _, death in ipairs(ns.Journey.List(journey, "deaths")) do
         if dead[death.deathID] and not death.custom then records[#records + 1] = death end
     end
-    local names, people
-    if visit.instanceType == "party" then names, people = Party(visit) end
+    local names, people, members
+    if visit.instanceType == "party" then names, people, members = Party(visit) end
     -- The counted boss roster is the authority for calling this a full
     -- clear. The raw visit tally can include rare or optional encounters.
     local counted, expected, full = ns.DungeonRun.Bosses(visit)
-    return { events = events, names = names, people = people, records = records, total = total,
+    return { events = events, names = names, people = people, members = members, records = records, total = total,
         full = full and counted == total and expected == total }
 end
 
@@ -176,10 +179,12 @@ function Text.DungeonStory(visit, scope, journey)
     if not facts then return end
     local title = Text.Written(visit.name)
     local paragraphs = Outline(facts.events, facts.total, visit.endedAt)
+    facts.entryPartyAlreadyTold = scope.partyEntry == visit
     local words, claims = Text.WriteDungeonScene(visit, title, facts, paragraphs)
     return { id = ("dungeon-story:%d"):format(visit.id), title = title, at = visit.startedAt, endAt = visit.endedAt,
         text = words, claims = claims,
-        people = facts.people, records = facts.records, priority = 82, outcome = "success" }
+        people = facts.people, records = facts.records, priority = 82, outcome = "success",
+        entryPartyDetail = facts.entryPartyAlreadyTold and facts or nil, entryVisit = visit }
 end
 
 local function SharedParty(visit, prior)
@@ -243,7 +248,7 @@ end
 
 -- Tell the victories that resolved in this passage. A visit can outlast a
 -- passage or an edition, and its roster need not account for a full clear.
-function Text.DungeonVictories(visit, phase, retry, first)
+function Text.DungeonVictories(visit, phase, retry, first, entryPartyAlreadyTold)
     local from = visit.startedAt
     if not (from and ns.JourneyID(visit.id) and (visit.instanceType == "party" or visit.instanceType == "raid")
         and type(visit.name) == "string" and visit.name ~= "") then return end
@@ -273,11 +278,13 @@ function Text.DungeonVictories(visit, phase, retry, first)
         sentences[1] = { kind = "recordedOpening" }
         records[1] = visit
         if first then facts.names, facts.people, facts.members = Party(visit) end
+        facts.entryPartyAlreadyTold = first and entryPartyAlreadyTold
     end
     sentences[#sentences + 1] = { kind = "recordedBosses", group = group, place = not entered and title or nil }
     for _, event in ipairs(group) do records[#records + 1] = visit.pulls[event.ref] end
     local words, claims = Text.WriteDungeonScene(visit, title, facts, { sentences })
     return { id = ("dungeon-victories:%d:%d"):format(visit.id, group[1].ref), title = title,
         at = entered and from or group[1].at, endAt = group[#group].at, text = words, claims = claims,
-        records = records, people = facts.people, evidence = not entered and { visit } or nil, priority = 79, outcome = "success" }
+        records = records, people = facts.people, evidence = not entered and { visit } or nil, priority = 79, outcome = "success",
+        entryPartyDetail = facts.entryPartyAlreadyTold and facts or nil, entryVisit = visit }
 end

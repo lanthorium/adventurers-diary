@@ -60,12 +60,14 @@ local function AddChronicle(scope, journey, add, retold, anchors)
             local context = fact.questID and ns.ChronicleBridge.Quest(ns.ownGUID, fact.questID)
             if context and context.objective then details[#details + 1] = Text.Written(context.objective) end
             local quest = fact.kind == "quest"
+            local archivePlace = scope.kind == "day" and fact.kind == "place"
+                and (not (journey and journey.startedAt) or fact.t < journey.startedAt)
             add("chronicle", Text.Story({ id = fact.id, at = fact.t, text = line,
                 priority = anchors and anchors[fact] or (quest and 44 or 24), automatic = quest or fact.kind == "place",
                 questDevelopment = quest and "turnedIn" or nil,
-                detailText = quest and source or nil,
+                detailText = (quest or archivePlace) and source or nil, archivePlace = archivePlace,
                 title = Text.Written(fact.title or fact.subZone or fact.zone), records = { fact }, sources = details,
-                sourceRecords = quest and { fact } or nil,
+                sourceRecords = (quest or archivePlace) and { fact } or nil,
                 arrival = fact.kind == "place" and fact.subZone and fact.zone and fact or nil }))
         end
     end
@@ -744,7 +746,7 @@ local function SpecialistStories(scope, journey, add, phases)
             if not storied[visit] and visit.me == (scope.me or ns.ownGUID) then
                 local first = ns.Instances.IsFirstDungeonRun(visit)
                 for _, phase in ipairs(phases) do
-                    local story = Text.DungeonVictories(visit, phase, retries[visit], first)
+                    local story = Text.DungeonVictories(visit, phase, retries[visit], first, scope.partyEntry == visit)
                     if story then
                         if shortened[visit] then story.automatic, story.detail = false, true end
                         add("dungeon-story", Text.Story(story))

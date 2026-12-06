@@ -5,6 +5,7 @@
 -- or "raid"), difficulty, difficultyID, wing, startedAt, endedAt,
 -- members = { { guid, first, surname, class, role, level, joined, left } },
 -- with sharedEncounterAt on a member seen at both ends of a confirmed fight,
+-- and entryPartySince/entryPartySize when entry had an uninterrupted readable party, excluding self.
 -- bossesKilled = { name, ... }, bossTotal, deaths, wipes, sessionIds,
 -- spans = { { from, to, ghost, exitObserved } }, pulls = { { id, name, start, stop,
 -- killed, outcome, signal, groupDown, groupRecovery, secret } }, deathLog = { { guid, time, killer, pull, fight } },
@@ -448,10 +449,18 @@ end
 -- Who is in the group now, inside (INS-12): `group` is { [guid] = true }
 -- for every readable member but the user. New ones join; the missing ones
 -- leave, only when the scan was `complete` (a secret GUID is not a leave).
-function Instances.Roster(group, complete, now)
+function Instances.Roster(group, complete, now, partySince, partySize)
     local inside, visit = Instances.Inside()
     if not inside then return end
     now = now or ns.Now()
+    if visit.instanceType == "party" and now == visit.startedAt then
+        if partySince and partySince < now and not visit.entryPartyUnreadable then
+            visit.entryPartySince, visit.entryPartySize = partySince, partySize
+        elseif not complete then
+            visit.entryPartyUnreadable = true
+            visit.entryPartySince, visit.entryPartySize = nil, nil
+        end
+    end
     for guid in pairs(group) do
         local m = Member(visit, guid)
         local first, surname = ns.Characters.Name(guid)

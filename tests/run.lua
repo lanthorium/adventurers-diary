@@ -102,6 +102,7 @@ local FILES = {
     "quest_research_chains",
     "chapter_evidence",
     "story_chapters",
+    "archive_journey",
     "chapter_periods",
     "party_stories",
     "party_quest_handins",
