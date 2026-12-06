@@ -1284,6 +1284,15 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
         end
         for _, line in ipairs(story.lines) do shown[line] = true end
         for _, line in ipairs(story.details) do shown[line] = true end
+        local function AddSource(line, record, claims)
+            local key = record or line
+            if line ~= "" and not shown[key] then
+                shown[key] = true
+                local at = #sources + 1
+                sources[at], sourceKeys[at] = line, "source:" .. at
+                sourceClaims[at], sourceTimes[at] = claims, record and record.t
+            end
+        end
         for _, episode in ipairs(#candidates > 0 and candidates or { story }) do
             local at = episode.relatedAt
             local linkKey = at and (episode.id or episode.relatedLabel or "") .. ":" .. at
@@ -1312,14 +1321,13 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall)
                     if detail and detail:find(line, 1, true) then shown[line] = true end
                 end
                 local record = episode.sourceRecords and episode.sourceRecords[i]
-                local key = record or line
-                if line ~= "" and not shown[key] then
-                    shown[key] = true
-                    local at = #sources + 1
-                    sources[at], sourceKeys[at] = line, "source:" .. at
-                    sourceClaims[at] = episode.sourceClaims and episode.sourceClaims[i]
-                    sourceTimes[at] = record and record.t
-                end
+                AddSource(line, record, episode.sourceClaims and episode.sourceClaims[i])
+            end
+        end
+        if expanded then
+            for _, episode in ipairs(plan.options and plan.options[phase] or {}) do
+                local prior = episode.earlierHandInDetail
+                if prior then AddSource(prior.text, prior.record) end
             end
         end
         for _, spec in ipairs({ { "combatEncounters", "fight:", "combat-evidence" },

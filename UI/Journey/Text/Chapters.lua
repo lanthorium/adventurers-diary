@@ -316,13 +316,16 @@ local function ArchiveOutcome(scope, journey, history, fact, handIns)
         evidence = evidence, removal = current.removal, observation = current.observation }
 end
 
+local function UniqueHandIn(handIns, questID)
+    local completions = handIns[questID]
+    return completions and #completions == 1 and completions[1] or nil
+end
+
 local function SameTitlePredecessor(fact, links, handIns)
-    local completions = handIns[fact.questID]
-    if not completions or #completions ~= 1 or completions[1] ~= fact then return end
+    if UniqueHandIn(handIns, fact.questID) ~= fact then return end
     local prerequisite = ns.QuestieBridge.QuestPrerequisite(fact.questID)
     local indexed = links[fact] and links[fact].before
-    local earlier = handIns[prerequisite or indexed and indexed.questID]
-    local prior = earlier and #earlier == 1 and earlier[1]
+    local prior = UniqueHandIn(handIns, prerequisite or indexed and indexed.questID)
     if prior and prior.state == "turnedIn" and prior.t < fact.t and prior.title == fact.title then return prior end
 end
 
@@ -439,7 +442,15 @@ local function ChronicleChains(scope, journey, add, retold)
                     evidence = { Repeat(before, scope, journey) or before }, sources = details, sourceRecords = { before, fact },
                     chapterFrom = before.t, chapterTo = fact.t,
                     relatedAt = before.t, relatedLabel = L["Read the earlier chapter"] })
-                if recovered then callbacks[#callbacks + 1] = beat else add("chronicle-chain", beat) end
+                if recovered then
+                    if UniqueHandIn(handIns, fact.questID) == fact
+                        and UniqueHandIn(handIns, ns.QuestieBridge.QuestPrerequisite(fact.questID)) == before then
+                        beat.earlierHandInDetail = { text = details[1], record = before }
+                    end
+                    callbacks[#callbacks + 1] = beat
+                else
+                    add("chronicle-chain", beat)
+                end
             elseif laterChapter then
                 add("chronicle-chain", Text.Story({ id = "chain:" .. fact.id, at = fact.t, priority = 45,
                     questDevelopment = "turnedIn",

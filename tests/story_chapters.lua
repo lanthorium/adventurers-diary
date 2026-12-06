@@ -16,6 +16,7 @@ local api = { apiVersion = 4 }
 function api:ChapterOf(id)
     if id == 701 or id == 702 then return "The Lantern Trail", id - 700, self.lanternSteps or 2, nil, "lanterns" end
     if id >= 710 and id <= 712 then return "The Marsh Patrol", id - 709, 3, nil, "patrol" end
+    if id == 704 then return "The Spare Lantern", 2, 2, nil, "spare-lantern" end
 end
 local prerequisites = { [702] = { 701 } }
 local questie = {
@@ -83,6 +84,42 @@ Check(Read("Read the earlier chapter"), "the original dated event remains reacha
 Read("Notes and details").action()
 Check(Read("A Missing Lantern at"), "expanded Details keeps the dated earlier hand-in")
 Read("Hide details").action()
+
+T.Section("a verified prerequisite stays in Copy details when another undertaking leads")
+local handIns = ChronicleCharDB.journal
+local originalCount = #handIns
+for _, step in ipairs({
+    { 704, later + 120, "A Spare Lantern" },
+    { 710, later - 2 * T.DAY, "Watch the Reed Beds" },
+    { 711, later + 90, "Report to the Patrol" },
+    { 731, later + 30, "The Beacon" },
+    { 732, later + 60, "The Beacon" },
+}) do
+    local id, at, title = unpack(step)
+    ChronicleDB.quests[id], ChronicleCharDB.done[id] = { id = id, title = title }, true
+    handIns[#handIns + 1] = { id = id, t = at }
+end
+prerequisites[732] = { 731 }
+prerequisites[704] = { 701 }
+ns.Touch()
+local CopyOuting = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+local main, details = CopyOuting(ns, later, false), CopyOuting(ns, later, true)
+Check(main:find("I worked through part of “The Beacon”.", 1, true), "the longer undertaking leads the outing")
+Check(not main:find("A Missing Lantern", 1, true) and not main:find("I’d also handed in", 1, true),
+    "the earlier prerequisite does not add a sentence to the prose")
+local _, references = details:gsub("A Missing Lantern at", "")
+Eq(references, 1, "expanded Copy keeps one dated reference to the verified prerequisite")
+Check(details:find("The Lantern Returned at", 1, true) and details:find("A Spare Lantern at", 1, true)
+    and details:find("Report to the Patrol at", 1, true)
+    and not details:find("Watch the Reed Beds at", 1, true),
+    "current hand-ins keep their receipts and a merely adjacent index step does not become a prerequisite")
+for i = #handIns, originalCount + 1, -1 do
+    local id = handIns[i].id
+    ChronicleDB.quests[id], ChronicleCharDB.done[id], handIns[i] = nil, nil, nil
+end
+prerequisites[732], prerequisites[704] = nil, nil
+Read("Hide details").action()
+
 local journey = ns.Journey.Mine() or ns.Journey.Begin(owner, later, 12, 1412)
 ns.Journey.Append(journey, "questEpisodes",
     { t = later, questID = 702, title = "The Lantern Returned", state = "turnedIn", cycle = 42 },
