@@ -101,11 +101,24 @@ evidence. Keep player-authored notes verbatim.
    supported names and relationships through the same shared rules.
    Keep item and enemy references tied to the records that support them.
    Keep routine details in Details when they do not carry the scene.
-3. Replay the original case, another entry where the same rule should
-   apply, and a contrasting case where the evidence calls for different
-   treatment. Use the journal or its native Copy path to check composition
-   changes. Broaden the sample across entry types when the changed rule
-   spans them. Keep real player records and private outputs out of Git.
+3. Keep the correction reproducible in Git. For scenario replay, add or
+   extend a [review case](Dev/Replay/README.md#verify-a-diary-correction)
+   with the original outing or a fictional reproduction, a different
+   qualifying outing, and a contrasting outing. Keep a focused Copy
+   assertion for observable regressions. Use the existing WriterProof
+   fixtures when the scenario runner cannot express the evidence.
+4. Verify the complete readings on the integrated local `main` revision
+   before closing the correction. Run `node Dev/Replay/scenario.mjs review
+   CASE --main` for scenario cases. For other fixtures, record the exact
+   commit and the commands that produced the complete journal or Copy
+   readings. Give the reviewer the ordered main diary, expanded Details,
+   and evidence for the original, qualifying and contrasting cases.
+   For repetition or pacing, include consecutive outings with recurring
+   company or activity. For shared rules, include the affected story types.
+   Review that integrated result, or reuse the earlier review when the
+   complete Copy and relevant evidence match. Report the case or fixture,
+   integrated commit, and outstanding native-client or saved-edition
+   checks. Keep real records and all private outputs out of Git.
    Existing published text changes only through the addon's authorized
    rewrite or factual repair paths.
 

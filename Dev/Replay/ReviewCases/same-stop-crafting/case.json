@@ -1,0 +1,34 @@
+{
+  "rule": "Tell compatible crafting batches at one stop together, including repeat crafts. Keep their individual receipts in Details.",
+  "original": {
+    "expect": "Read both dates together. The first records one craft, and the next groups that repeat craft with the new recipe without borrowing the earlier quantity.",
+    "minimumOutings": 2,
+    "required": {
+      "outing-01-diary.txt": ["I made Rough Weightstones at Valley of Strength."],
+      "outing-01-details.txt": ["3 × Rough Weightstone"],
+      "outing-02-diary.txt": ["Rough Sharpening Stones and Rough Weightstones"],
+      "outing-02-details.txt": ["4 × Rough Sharpening Stone", "5 × Rough Weightstone"]
+    },
+    "forbidden": {
+      "outing-02-details.txt": ["3 × Rough Weightstone"]
+    }
+  },
+  "comparable": {
+    "expect": "Two first crafts in Westfall share the story sentence and retain separate receipts.",
+    "required": {
+      "diary.txt": ["Rough Sharpening Stones and Rough Weightstones"],
+      "details.txt": ["4 × Rough Sharpening Stone", "4 × Rough Weightstone"]
+    }
+  },
+  "contrast": {
+    "expect": "At the same Westfall stop, a single observed recipe remains a single craft.",
+    "required": {
+      "diary.txt": ["Rough Sharpening Stones"],
+      "details.txt": ["4 × Rough Sharpening Stone"]
+    },
+    "forbidden": {
+      "diary.txt": ["Rough Weightstones"],
+      "details.txt": ["Rough Weightstone"]
+    }
+  }
+}

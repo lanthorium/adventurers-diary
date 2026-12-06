@@ -1,0 +1,16 @@
+SDR6
+META|1795975200|71139|enUS|0|1|0
+S|0|1436|0.56|0.47|430903.33333333|430040|0|Westfall|Sentinel%20Hill|18|0|0|0|0|none|~|~|0|0|0
+Q|0|0
+G|0|0|0|0|0
+X|0|identity|Demerith|Alliance|WARRIOR|1|Human|1
+W|104000|2660|Rough%20Sharpening%20Stone|1|2862|Blacksmithing|164
+C|106000|2862|Rough%20Sharpening%20Stone|1|~|901|20|0
+C|110000|2862|Rough%20Sharpening%20Stone|1|~|902|20|0
+C|112000|2862|Rough%20Sharpening%20Stone|1|~|903|20|0
+C|115000|2862|Rough%20Sharpening%20Stone|1|~|904|20|0
+E|115000|UPDATE_TRADESKILL_CAST_STOPPED|~|~|~|~
+E|121000|TRADE_SKILL_CLOSE|~|~|~|~
+X|138000|note|crafting|Learned%20Blacksmithing%20recipe%20and%20craft%20results%20from%20Rough%20Stone%20already%20in%20the%20character%27s%20bags
+S|660000|1436|0.56|0.47|430903.33333333|430040|0|Westfall|Sentinel%20Hill|18|0|0|0|0|none|~|~|0|0|0
+END|660000|manual|ok

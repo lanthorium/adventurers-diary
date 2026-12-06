@@ -149,6 +149,54 @@ timing and sequence.
 
 Run the scenario CLI regression with node Dev/Replay/scenario.test.mjs.
 
+## Verify a diary correction
+
+Save a reusable case under `Dev/Replay/ReviewCases/<case-name>/`. Use
+fictional SDR6 inputs only. When the original is private, replay it locally
+and reproduce its evidence pattern with a fictional trace for Git. Keep the
+trace bytes so later runs use the same observations even if the generator changes.
+
+- `original.sdr` reproduces the reported problem.
+- `comparable.sdr` uses different evidence for the same shared rule.
+- `contrast.sdr` leaves out or varies the evidence that makes the rule apply.
+- `case.json` states the shared `rule` and an `expect` note for each role
+  (`original`, `comparable`, `contrast`). Use `minimumOutings` when the
+  case must span multiple dated selections. For a stable observable
+  regression, use `required` or `forbidden` maps from Copy filenames to
+  literal fragments. Use the smallest checks that establish the behaviour.
+  See [same-stop crafting](ReviewCases/same-stop-crafting/case.json).
+
+Capture the baseline before changing the writer. After changing it, replay
+the case and send `review.md` and its bundle to the player reviewer. If a
+baseline Git checkout already exists, pass `--before <checkout>` to generate
+both readings on the same trace and mock in one bundle. Otherwise keep the
+baseline bundle and match the trace hashes in `review.json`.
+
+```sh
+node Dev/Replay/scenario.mjs review same-stop-crafting
+node Dev/Replay/scenario.mjs review same-stop-crafting --main
+node Dev/Replay/scenario.mjs review --main
+```
+
+Run the second command after integrating the correction and case on local
+`main`. The last command replays all tracked cases. `--main` checks the
+local branch tip, committed case files, and stable, clean addon and replay
+inputs. Generated reports go under ignored `Dev/Replay/Local/` by default.
+The bundle indexes the full main and expanded Copy and links to the evidence
+for each role. `review.json` records the producing revision, trace hashes,
+selection counts, and failed Copy checks. The command exits unsuccessfully
+when a tracked assertion fails. CI runs the same tracked checks on its checkout.
+
+Review the main text as a continuous reading, then inspect Details and the
+evidence. Include the same company or activity across consecutive outings
+when judging repetition. Compare the integrated reading and evidence with
+the reviewed candidate, and return meaningful differences to the reviewer.
+When the correction concerns a settled edition, use the
+[published diary replay](../WriterProof/README.md) with the same
+original, comparable and contrast checks. In the handoff, cite the tracked
+case or fixture, verified commit and review result. Record any remaining
+client-build, installation, or saved-edition gap explicitly.
+
 ## Run the example or compare versions
 
 From the Adventurers Diary development checkout with LuaJIT available:

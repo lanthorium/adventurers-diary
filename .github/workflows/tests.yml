@@ -20,3 +20,6 @@ jobs:
 
       - name: Run tests
         run: luajit tests/run.lua
+
+      - name: Replay diary correction cases
+        run: node Dev/Replay/review.test.mjs

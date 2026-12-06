@@ -8,11 +8,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const driver = join(here, "scenario-driver.lua");
 const local = join(here, "Local");
+const reviewCases = join(here, "ReviewCases");
 const runner = "node Dev/Replay/scenario.mjs";
 const help = [
     runner + " generate --level 18 --zone Westfall --activities questing,dungeon",
     runner + " replay trace.sdr [--addon checkout] [--out dir]",
     runner + " compare trace.sdr --before checkout --after checkout [--out dir]",
+    runner + " review [case-name] [--main] [--before checkout] [--out dir]",
     "",
     "Generate options:",
     "  --seed N --duration MINUTES --character NAME --class CLASS --faction SIDE",
@@ -37,7 +39,7 @@ const generateFlags = new Map([
     ["hand-in", "hand-in"], ["input-only", "input-only"], ["crafting-pair", "craftingPair"],
     ["gathering-stops", "gatheringStops"],
 ]);
-const booleanFlags = new Set(["allow-unreleased", "wipe", "level-up", "hand-in", "input-only", "full-run", "crafting-pair"]);
+const booleanFlags = new Set(["allow-unreleased", "wipe", "level-up", "hand-in", "input-only", "full-run", "crafting-pair", "main"]);
 
 function options(mode, args) {
     const allowed = new Map([["lua", "lua"], ["out", "out"]]);
@@ -47,13 +49,17 @@ function options(mode, args) {
         allowed.set("before", "before");
         allowed.set("after", "after");
     }
+    if (mode === "review") {
+        allowed.set("before", "before");
+        allowed.set("main", "main");
+    }
     const result = {};
     let trace;
     for (let i = 0; i < args.length; i++) {
         const word = args[i];
         if (!word.startsWith("--")) {
             if (mode === "generate" || trace) throw new Error("Unexpected argument " + word);
-            trace = resolve(word);
+            trace = mode === "review" ? word : resolve(word);
             continue;
         }
         const option = word.slice(2);
@@ -64,7 +70,7 @@ function options(mode, args) {
         if (!value || value.startsWith("--")) throw new Error("Missing value for " + word);
         result[key] = value;
     }
-    if (mode !== "generate" && !trace) throw new Error("Supply a saved trace.sdr");
+    if (["replay", "compare"].includes(mode) && !trace) throw new Error("Supply a saved trace.sdr");
     if (mode === "compare" && !(result.before && result.after)) {
         throw new Error("Compare needs --before and --after checkout paths");
     }
@@ -160,17 +166,131 @@ function settingsFor(trace) {
     }
 }
 
-function replay(lua, checkout, trace, out, traceSha256, settings, adapter) {
+function replay(lua, checkout, trace, out, traceSha256, settings, adapter, bundleOut = out) {
     readFileSync(join(resolve(checkout), "AdventurersDiary.toc"));
-    const addon = revision(checkout, addonInputs, out);
+    const addon = revision(checkout, addonInputs, bundleOut);
     runLua(lua, ["replay", out, trace, addon.checkout]);
-    const after = revision(checkout, addonInputs, out);
+    const after = revision(checkout, addonInputs, bundleOut);
     const stable = JSON.stringify(addon) === JSON.stringify(after);
     write(out, "revision.json", { addon, adapter, traceSha256,
         seed: settings?.seed ?? null, stable,
         ...(stable ? {} : { finishedWith: after }) });
     if (!stable) throw new Error("Addon checkout changed during replay; repeat the run against a stable checkout: " + out);
     for (const file of ["diary.txt", "details.txt", "evidence.json", "revision.json"]) console.log(join(out, file));
+    return addon;
+}
+
+const reviewRoles = ["original", "comparable", "contrast"];
+const copyFilename = /^(?:outing-\d+-)?(?:diary|details)\.txt$/;
+const readJson = path => JSON.parse(readFileSync(path, "utf8"));
+const sameRevision = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function checkReading(out, name, role, rule, failures) {
+    const { outings } = readJson(join(out, "evidence.json"));
+    const minimum = rule.minimumOutings ?? 1;
+    if (!Number.isInteger(minimum) || minimum < 1) throw new Error("Invalid minimumOutings for " + name + "/" + role);
+    if (outings.length < minimum) {
+        failures.push(`${name}/${role}: expected at least ${minimum} dated selections, found ${outings.length}`);
+    }
+    for (const [field, shouldContain] of [["required", true], ["forbidden", false]]) {
+        for (const [file, fragments] of Object.entries(rule[field] ?? {})) {
+            if (!copyFilename.test(file) || !Array.isArray(fragments)
+                || fragments.some(fragment => typeof fragment !== "string" || !fragment.trim())) {
+                throw new Error(`Invalid ${field} Copy checks for ${name}/${role}`);
+            }
+            let reading;
+            try {
+                reading = readFileSync(join(out, file), "utf8");
+            } catch (error) {
+                if (error.code !== "ENOENT") throw error;
+                failures.push(`${name}/${role}/${file}: Copy file missing`);
+                continue;
+            }
+            for (const fragment of fragments) {
+                if (reading.includes(fragment) !== shouldContain) {
+                    failures.push(`${name}/${role}/${file}: ${shouldContain ? "missing" : "unexpected"} ${JSON.stringify(fragment)}`);
+                }
+            }
+        }
+    }
+    return outings.length;
+}
+
+function review(lua, name, out, before, requireMain) {
+    const adapter = revision(root, toolInputs, out);
+    const addon = revision(root, addonInputs, out);
+    const baseline = before && revision(before, addonInputs, out);
+    const replayAt = (expected, input, target, traceSha256) => {
+        mkdirSync(target);
+        const actual = replay(lua, expected.checkout, input, target, traceSha256, undefined, adapter, out);
+        if (!sameRevision(expected, actual)) throw new Error("Addon revision or inputs changed between review outings: " + target);
+    };
+    const mainCommit = () => run("git", ["-C", root, "rev-parse", "--verify", "refs/heads/main"]).toString().trim();
+    if (requireMain && (addon.commit !== mainCommit() || addon.dirty || adapter.dirty)) {
+        throw new Error("--main needs the current local main commit with clean addon and replay inputs.");
+    }
+    const tracked = requireMain && new Set(run("git", ["-C", root, "ls-tree", "-r", "--name-only", addon.commit,
+        "--", "Dev/Replay/ReviewCases"]).toString().trim().split(/\r?\n/));
+    const names = name ? [name] : readdirSync(reviewCases, { withFileTypes: true })
+        .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+    if (!names.length) throw new Error("No replay review cases found.");
+    const cases = [], failures = [];
+    const report = ["# Diary replay for player review", "", `Revision \`${addon.commit}\`${requireMain ? " on local main" : ""}.`,
+        ...(baseline ? [`Baseline \`${baseline.commit}\`${baseline.dirty ? " (modified inputs)" : ""}.`] : []),
+        "", "Read the full main diary in sequence before opening Details and checking the evidence.",
+        "Automated Copy checks cover selected fragments. Use the complete readings for the editorial verdict.", ""];
+    for (const caseName of names) {
+        if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(caseName)) throw new Error("Invalid review case name: " + caseName);
+        const casePath = join(reviewCases, caseName);
+        if (tracked && ["case.json", ...reviewRoles.map(role => role + ".sdr")]
+            .some(file => !tracked.has(`Dev/Replay/ReviewCases/${caseName}/${file}`))) {
+            throw new Error("Commit the fictional review case and all three traces before running --main: " + caseName);
+        }
+        const spec = readJson(join(casePath, "case.json"));
+        if (typeof spec.rule !== "string" || !spec.rule.trim()) throw new Error("Missing shared rule for " + caseName);
+        const readings = [];
+        report.push(`## ${caseName}`, "", spec.rule, "");
+        for (const role of reviewRoles) {
+            const rule = spec[role];
+            if (typeof rule?.expect !== "string" || !rule.expect.trim()) {
+                throw new Error(`Missing reading expectation for ${caseName}/${role}`);
+            }
+            const bundlePath = join(out, caseName, role);
+            mkdirSync(bundlePath, { recursive: true });
+            const trace = join(casePath, role + ".sdr");
+            const traceSha256 = bundle(bundlePath, trace);
+            if (readings.some(reading => reading.traceSha256 === traceSha256)) {
+                throw new Error("The review roles need distinct trace inputs: " + caseName);
+            }
+            const input = join(bundlePath, "trace.sdr");
+            const afterPath = join(bundlePath, "after");
+            replayAt(addon, input, afterPath, traceSha256);
+            const links = [`[Main diary](${caseName}/${role}/after/diary.txt)`, `[Details](${caseName}/${role}/after/details.txt)`,
+                `[Evidence](${caseName}/${role}/after/evidence.json)`, `[Trace](${caseName}/${role}/trace.sdr)`];
+            if (baseline) {
+                replayAt(baseline, input, join(bundlePath, "before"), traceSha256);
+                links.push(`[Baseline diary](${caseName}/${role}/before/diary.txt)`,
+                    `[Baseline Details](${caseName}/${role}/before/details.txt)`,
+                    `[Baseline evidence](${caseName}/${role}/before/evidence.json)`);
+            }
+            const outings = checkReading(afterPath, caseName, role, rule, failures);
+            readings.push({ role, traceSha256, outings });
+            report.push(`- **${role}** (${outings} dated selections). ${rule.expect} ${links.join(" · ")}`);
+        }
+        cases.push({ name: caseName, rule: spec.rule, readings });
+        report.push("");
+    }
+    if (!(sameRevision(addon, revision(root, addonInputs, out))
+        && sameRevision(adapter, revision(root, toolInputs, out))
+        && (!baseline || sameRevision(baseline, revision(before, addonInputs, out)))
+        && (!requireMain || mainCommit() === addon.commit))) {
+        throw new Error("Revision or replay inputs changed during review. Repeat the run against stable inputs.");
+    }
+    write(out, "review.json", { addon, adapter, baseline, main: Boolean(requireMain), cases, failures });
+    if (failures.length) report.push("## Failed Copy checks", "", ...failures.map(failure => "- " + failure), "");
+    writeFileSync(join(out, "review.md"), report.join("\n"));
+    console.log(join(out, "review.md"));
+    if (failures.length) throw new Error(failures.join("\n"));
 }
 
 function main() {
@@ -179,13 +299,17 @@ function main() {
         console.log(help);
         return;
     }
-    if (!["generate", "replay", "compare"].includes(mode)) throw new Error("Choose generate, replay or compare");
+    if (!["generate", "replay", "compare", "review"].includes(mode)) throw new Error("Choose generate, replay, compare or review");
     const { result, trace } = options(mode, rest);
     const { lua = process.env.LUAJIT, out: directory, addon = root, before, after,
-        "input-only": inputOnly, "hand-in": _handIn, ...raw } = result;
-    const adapter = revision(root, toolInputs, directory);
+        main: requireMain, "input-only": inputOnly, "hand-in": _handIn, ...raw } = result;
     const out = output(directory, mode);
     console.log("Output " + out);
+    if (mode === "review") {
+        review(lua, trace, out, before, requireMain);
+        return;
+    }
+    const adapter = revision(root, toolInputs, out);
     if (mode === "generate") {
         runLua(lua, ["generate", out, ...Object.entries(raw).flat()]);
         const path = join(out, "trace.sdr");
