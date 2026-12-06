@@ -86,10 +86,11 @@ write "we both" only when the diary has evidence for both people's actions.
 
 Keep the names of other addons out of generated diary prose, titles, Details, and copied diary text in every locale. Describe the in-world event or evidence in the diary’s voice. Tell each auction sale in one concise sentence.
 
-**Never hand-edit generated entries, exports, published text, or replay
-output to fix their writing.** A suggested rewrite can illustrate the
-intended result. The production addon must generate it from recorded
-evidence. Keep player-authored notes verbatim.
+**Treat collected entries as read-only reproduction material.** Never
+manually rewrite or backfill a collected entry, including text in
+SavedVariables, settled editions, exports, or replay output. Make the
+improvement in the production addon so it generates better writing from the
+available evidence. Keep player-authored notes verbatim.
 
 1. Reproduce the problem through the normal diary writer using synthetic
    records or a private read-only replay. Identify which stage needs a
@@ -114,13 +115,17 @@ evidence. Keep player-authored notes verbatim.
    readings. Give the reviewer the ordered main diary, expanded Details,
    and evidence for the original, qualifying and contrasting cases.
    For repetition or pacing, include consecutive outings with recurring
-   company or activity. For shared rules, include the affected story types.
+   company or activity. Identify related story types, evidence variants and
+   reading paths. Replay each relevant variant that can exercise the shared
+   rule, including sparse evidence and any legacy or settled path it affects.
    Review that integrated result, or reuse the earlier review when the
    complete Copy and relevant evidence match. Report the case or fixture,
    integrated commit, and outstanding native-client or saved-edition
    checks. Keep real records and all private outputs out of Git.
-   Existing published text changes only through the addon's authorized
-   rewrite or factual repair paths.
+   Exercise the addon's built-in regeneration and factual repair of settled
+   text in fixtures or private read-only replays. Preserve the collected
+   original. Any refresh of a real settled entry happens through the
+   player's existing in-addon workflow.
 
 The completed dungeon generator is one example. `UI/Journey/Text/DungeonStory.lua`
 checks recorded evidence and builds an ordered outline of sentence roles

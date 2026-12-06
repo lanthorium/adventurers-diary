@@ -10,7 +10,7 @@
 
 Start with the original case, a different entry that should benefit from the same rule, and a contrasting complete reading. A change to a shared scene, chapter or selection rule merits a longer consecutive sample across the affected activity families. Include sparse days and ordinary repeated work alongside runs with plenty of material. Examine the main narrative first and compare the expanded reading afterward. The right length depends on the evidence, the reader’s task and the scope of the change.
 
-For changes that affect the whole book, read what the diary produced as play unfolded before assessing an explicit retrospective rewrite, where the normal replay supports both. Make a reader’s pass for recognisability and interest, then an editor’s pass for the evidence and the cause of any defect. A generated sequence is the evidence for continuity. A hand-written specimen illustrates the target.
+For changes that affect the whole book, read what the diary produced as play unfolded before testing the addon's built-in regeneration of settled text in replay, where supported. Make a reader’s pass for recognisability and interest, then an editor’s pass for the evidence and the cause of any defect. Use an actual generated sequence to assess continuity.
 
 For a supported continuation, orient the reader with one recognisable cue and advance the story. Restating a whole earlier scene hides the new development. A short reminder can earn its place after several intervening pages. When evidence ends, leave a seam. A logging gap cannot establish inactivity, departure or a night in camp. Two events can share a page without implying a shared motive or cause.
 

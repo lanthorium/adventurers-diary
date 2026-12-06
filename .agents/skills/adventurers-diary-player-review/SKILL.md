@@ -21,7 +21,7 @@ Start with the moments worth remembering and whether the complete reading brings
 For each finding:
 
 - Quote or locate the generated passage and cite the encounter evidence. For an omission, give the location where the reader needed the missing detail. Explain the effect on memory, meaning, pacing or continuity and why the proposed change would help.
-- Give a short first-person rewrite that shows the improvement in context and stays within the evidence. When the evidence is missing, show the truthful fallback and state what would support a fuller line. Preserve player-authored notes verbatim.
+- Describe what the improved generator should convey and where it belongs. When the evidence is missing, describe the truthful fallback and what would support a fuller line. Leave collected passages read-only and use actual generated output to show a fix. Preserve player-authored notes verbatim.
 - Recommend a shared rule with an evidence condition and a fallback. Trace the earliest failing stage when evidence permits, such as capture, fact eligibility, selection, grouping and order, attribution or localisation. Cite the owning code when verified and mark uncertain causes as hypotheses. Apply the rule to every comparable case through the normal generator, including other entry types when they share the rule. Never key a fix to a particular name, ID, date, phrase or example, or replace a generated entry by hand.
 - Suggest how to verify the rule with the original outing, a different qualifying case and a contrasting case where the evidence should produce a different reading. Use complete readings to check that the rule preserves surrounding context and existing effective choices.
 
