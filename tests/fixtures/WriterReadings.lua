@@ -347,7 +347,17 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
                 handIn.handInItem = nil
                 ns.Journey.Revise(j, "questEpisodes", handIn)
             end
-            corrected, correctedDetails = Copy(ns, start, false), Copy(ns, start, true)
+            local function CopyAfterCorrection(expanded)
+                local ok, copy = pcall(Copy, ns, start, expanded)
+                if ok then return copy end
+                -- Older writers can leave an empty reading after removing the
+                -- only deed their settled passage could support.
+                if variant == "removedPickup" and tostring(copy):find("the Copy action did not fill its edit box", 1, true) then
+                    return ""
+                end
+                error(copy, 0)
+            end
+            corrected, correctedDetails = CopyAfterCorrection(false), CopyAfterCorrection(true)
         end
         local brief = ns.Journey.QuestBrief(j, quest)
         return { label = variant, main = main, expanded = expanded, item = captured, brief = brief,
@@ -1310,8 +1320,9 @@ if here then
             if result.settled then
                 io.write("### Settled Copy\n\n", result.settled, "\n\n")
                 if result.regenerated then io.write("### Regenerated Copy\n\n", result.regenerated, "\n\n") end
-                io.write("### Repaired Copy\n\n", result.corrected,
-                    "\n\n### Repaired expanded Copy\n\n", result.correctedDetails, "\n\n")
+                io.write("### Repaired Copy\n\n", result.corrected ~= "" and result.corrected or "Copy unavailable.",
+                    "\n\n### Repaired expanded Copy\n\n",
+                    result.correctedDetails ~= "" and result.correctedDetails or "Copy unavailable.", "\n\n")
             end
         end
         return Fixtures
