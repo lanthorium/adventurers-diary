@@ -8,8 +8,7 @@
 --                words and icons on the timeline, and the writing of a
 --                fight (row and route mark), its correction by the recap
 --   Capture.lua  kills by the user or their group (PARTY_KILL), and the
---                user's deaths as Deaths' capture tells them
---                (Features/Deaths/Capture.lua: SD_YOU_DIED, SD_DEATH_RECAP)
+--                user's deaths confirmed by Deaths' recap (SD_DEATH_RECAP)
 --   Dev.lua      its part of /sd testdata: the made-up route's two fight
 --                marks (never packaged)
 --
@@ -25,10 +24,8 @@
 --   pvp_kill    they died to you or your group. context.by is the group
 --               member who landed the killing blow; nil when it was you.
 --               Both count as a kill; the timeline tells them apart.
---   pvp_death   they killed you. context.probable while it rests on the
---               guess at the moment of death (your target); the death recap
---               confirms it, moves it to the real killer, or takes it back
---               when no player killed you. context.spell, from the recap.
+--   pvp_death   a death recap confirmed they killed you. context.spell is
+--               the fatal spell. Older rows may still carry context.probable.
 --
 -- What stays core, because it is the diary's substrate and not this
 -- feature's detection:
@@ -179,47 +176,13 @@ function WorldPvP.Kill(victim, by)
     return row
 end
 
--- The user died. `killer` is the guess Deaths' capture
--- (Features/Deaths/Capture.lua) made at that moment; only a player is a
--- fight. Returns what Resolve needs to correct it later, or nil.
+-- A confirmed death is a PvP fight only if another player landed the blow.
 function WorldPvP.Died(killer, time, where)
-    if not (killer and killer.player and killer.guid) then return nil end
-    local row = ns.Interactions.Add(killer.guid, DEATH,
-        { hostile = true, time = time, where = where, session = false, context = { probable = true } })
-    if not row then return nil end
-    return { guid = killer.guid, row = row, mark = ns.Journey.Fought("lost", killer.guid, row, where) }
-end
-
--- The death recap came: `killer` is who it says, `fight` what Died wrote
--- (or nil). The row is confirmed, moved to the player the recap names, or
--- taken back when the recap names a creature or nothing.
-function WorldPvP.Resolve(fight, killer, time, where)
-    local guid = killer and killer.player and killer.guid
-
-    if fight and fight.guid == guid then
-        fight.row.context = fight.row.context or {}
-        fight.row.context.probable = nil
-        fight.row.context.spell = killer.spell
-        ns.Touch()
-        return fight
-    end
-
-    if fight then ns.Interactions.Remove(fight.guid, fight.row) end
-    local mark = fight and fight.mark
-    if not guid then
-        if mark then ns.Journey.Refight(ns.Journey.Mine(), mark, false) end
-        return nil
-    end
-
+    local guid = killer and killer.source == "recap" and killer.player and ns.SafeGUID(killer.guid)
+    if not guid or guid == ns.ownGUID then return nil end
     ns.Characters.ObserveGUID(guid)
     local row = ns.Interactions.Add(guid, DEATH,
         { hostile = true, time = time, where = where, session = false, context = { spell = killer.spell } })
     if not row then return nil end
-    -- The mark moves with the row: same fight, the player the recap names.
-    if mark then
-        ns.Journey.Refight(ns.Journey.Mine(), mark, guid, row)
-    else
-        mark = ns.Journey.Fought("lost", guid, row, where)
-    end
-    return { guid = guid, row = row, mark = mark }
+    return { row = row, mark = ns.Journey.Fought("lost", guid, row, where) }
 end

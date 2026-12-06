@@ -274,6 +274,83 @@ function Deaths.MigrateHistory(db)
 end
 ns.RegisterDiaryMigration(10, Deaths.MigrateHistory)
 
+local function RepairLoggedKillers(record)
+    for _, death in ipairs(record.deathLog or {}) do
+        local killer = death.killer
+        if killer and killer.player then
+            if killer.source == "target" then
+                death.killer = nil
+            elseif killer.guid and killer.guid == death.guid then
+                killer.guid, killer.player, killer.name = nil, nil, nil
+            end
+        end
+    end
+end
+
+local function InvalidFight(mark, owner, ids)
+    return mark.kind == "fight" and mark.outcome == "lost"
+        and (mark.guid == owner or (ids and ids[ns.JourneyID(mark.diaryRecordID)]))
+end
+
+-- Restrict player attribution in earlier saves to supported opponents.
+-- The death, its spell, and any earlier hit remain in the death history.
+ns.RegisterDiaryMigration(20, function(book)
+    local graph = book.graph
+    local revisions = ns.HistoryRevisions.Prepare(graph.revisions.historyRevisions)
+    graph.revisions.historyRevisions = revisions
+    local removedMarks = {}
+    for subject, rows in pairs(graph.relationships.interactions) do
+        for i = #rows, 1, -1 do
+            local row = rows[i]
+            if ns.Rows.Get(row.type).fight == "death" and (row.me == subject or (row.context and row.context.probable)) then
+                local markID = ns.JourneyID(row.fightMarkID)
+                if markID and row.me then
+                    local ids = ns.ListFor(removedMarks, row.me)
+                    ids[markID] = true
+                end
+                table.remove(rows, i)
+            end
+        end
+        if #rows == 0 then graph.relationships.interactions[subject] = nil end
+    end
+
+    local occurrences = graph.occurrences
+    for owner, route in pairs(occurrences.journey) do
+        local ids, marks = removedMarks[owner], route.marks or {}
+        for i = #marks, 1, -1 do
+            if InvalidFight(marks[i], owner, ids) then table.remove(marks, i) end
+        end
+        for _, deaths in pairs(route.deathHistory or {}) do
+            for _, death in ipairs(deaths) do
+                if death.killerGUID == owner then death.killerGUID = nil end
+            end
+        end
+    end
+
+    for _, records in ipairs({ occurrences.sessions, occurrences.instances }) do
+        for _, record in pairs(records) do RepairLoggedKillers(record) end
+    end
+    for owner, journal in pairs(revisions.owners or {}) do
+        for ref, fact in pairs(journal.facts) do
+            for _, version in ipairs(fact.versions or {}) do
+                local state = version.state
+                if state then
+                    local record = state.record
+                    if state.domain == "deathHistory" and record.killerGUID == owner then
+                        record.killerGUID = nil
+                    elseif state.domain == "sessions" or state.domain == "visits" then
+                        RepairLoggedKillers(record)
+                    elseif state.domain == "marks" and InvalidFight(record, owner, removedMarks[owner]) then
+                        ns.HistoryPostings.Remove(journal, ref)
+                        journal.facts[ref] = { redacted = true }
+                        break
+                    end
+                end
+            end
+        end
+    end
+end)
+
 ns.RegisterStore("death history identities", function(guid)
     for _, route in pairs(ns.history.journey or {}) do
         for _, deaths in pairs(route.deathHistory or {}) do

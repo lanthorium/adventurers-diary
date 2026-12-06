@@ -193,7 +193,8 @@ _G.C_DamageMeter = {
             { sourceGUID = SELF.guid, deathRecapID = 2 } } }
     end,
 }
-recaps[7] = { Hit("Player-4618-00000BAD", "Romulus Lupa", GUID, mock.now, { spellName = "Wrath" }) }
+recaps[7] = { Hit("Player-4618-00000BAD", "Romulus Lupa", GUID, mock.now,
+    { spellName = "Wrath", causedDeath = true }) }
 mock.inCombat = false
 mock.fire("PLAYER_REGEN_ENABLED")
 Eq(death.killer.source, "recap", "their recap was not read")
@@ -343,7 +344,8 @@ Eq(d.npcID, nil, "a creature for a fall")
 -- killer here.
 mock.SetUnit("target", { guid = KOBOLD, name = { "Kobold Vermin" }, isPlayer = false, hostile = true })
 mock.now = mock.now + 300
-recaps.latest = { Hit("Player-4618-00000BAD", "Romulus Lupa", SELF.guid, mock.now, { spellName = "Wrath" }) }
+recaps.latest = { Hit("Player-4618-00000BAD", "Romulus Lupa", SELF.guid, mock.now,
+    { spellName = "Wrath", causedDeath = true }) }
 mock.fire("PLAYER_DEAD")
 Eq(Latest().npcID, 6, "the guess")
 mock.RunTimers()

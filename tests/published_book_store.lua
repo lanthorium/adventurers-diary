@@ -36,7 +36,7 @@ local oldNotes = { [1] = { text = "My own words", about = {} } }
 AdventurersDiaryCharDB.data = { schema = 10, notes = oldNotes, journalOutings = { [owner] = {} },
     characters = {}, sightings = {} }
 ns.InitDB()
-Eq(ns.db.schema, 19, "the manuscript owner has a versioned layout")
+Eq(ns.db.schema, 20, "the manuscript owner has a versioned layout")
 Eq(ns.db.notes[1].text, oldNotes[1].text, "the existing note retains its original text")
 Eq(Book.StartedAt(), start, "automatic publication starts at migration")
 Eq(Book.Get(owner, scope), nil, "migration does not generate old editions")

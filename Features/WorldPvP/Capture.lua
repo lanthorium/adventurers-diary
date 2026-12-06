@@ -20,14 +20,8 @@
 -- only creatures and this only players, and Combat's ran after it before
 -- as well, so nothing changes.
 --
--- Deaths: Deaths' capture (Features/Deaths/Capture.lua) watches every
--- death and reads the recap; it tells the user's own as SD_YOU_DIED
--- (death) at the moment, with its guess (death.guess, a player or a
--- creature or nil), and SD_DEATH_RECAP (death, killer) when the recap
--- names who did it (Core/Events.lua's header). Both
--- are dispatched straight away, inside Deaths' own handlers, so the row and
--- the mark are written where the calls into this feature used to be, before
--- the route's death record and its killer. Only a player is a fight.
+-- Deaths' capture sends SD_DEATH_RECAP after checking the fatal hit. A
+-- player targeted at the moment of death does not establish a PvP fight.
 
 local addonName, ns = ...
 
@@ -65,16 +59,6 @@ ns.On("PARTY_KILL", function(_, attacker, victim)
     ns.Debug("pvp: %s killed %s", mine and "you" or attacker, victim)
 end)
 
--- What Died wrote for each of the user's deaths still waiting for its
--- recap, by Deaths' table for it; weak, so a death given up on goes with it.
-local fights = setmetatable({}, { __mode = "k" })
-
-ns.On("SD_YOU_DIED", function(_, death)
-    fights[death] = WorldPvP.Died(death.guess, death.time, death.where)
-end)
-
 ns.On("SD_DEATH_RECAP", function(_, death, killer)
-    local fight = fights[death]
-    fights[death] = nil
-    WorldPvP.Resolve(fight, killer, death.time, death.where)
+    WorldPvP.Died(killer, death.time, death.where)
 end)

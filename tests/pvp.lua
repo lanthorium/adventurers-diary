@@ -115,23 +115,61 @@ mock.SetUnit("party1", nil)
 mock.fire("GROUP_ROSTER_UPDATE")
 
 --------------------------------------------------------------------------
-Section("killed by a player: the guess, then the recap")
+Section("a fatal self-sourced tick does not turn earlier damage into PvP")
 
--- At the moment of death your target is the guess, written down at once.
+local wetlandAt = mock.now + 600
+ns.Journey.Begin(SELF.guid, wetlandAt - 1)
+mock.now = wetlandAt
+mock.SetUnit("target", HOSTILE)
+mock.inCombat = true
+mock.fire("PLAYER_DEAD")
+recaps.latest = {
+    { sourceGUID = FOE, sourceName = "Romulus", destGUID = SELF.guid, timestamp = wetlandAt - 3,
+        event = "SWING_DAMAGE", causedDeath = false },
+    { sourceGUID = "Creature-0-1-2-3-1023-00000001", sourceName = "Mottled Razormaw", destGUID = SELF.guid,
+        timestamp = wetlandAt - 2, event = "SWING_DAMAGE", causedDeath = false },
+    { sourceGUID = SELF.guid, sourceName = SELF.name[1], destGUID = SELF.guid, timestamp = wetlandAt - 0.3,
+        event = "SPELL_PERIODIC_DAMAGE", causedDeath = true, spellName = "Foul Disease" },
+}
+mock.inCombat = false
+mock.fire("PLAYER_REGEN_ENABLED")
+Eq(T.Rows(SELF.guid, "pvp_death"), 0, "the victim did not become a PvP opponent")
+Eq(T.Rows(FOE, "pvp_death"), 0, "the earlier player hit did not become the lethal blow")
+local record = ns.Deaths.History(SELF.guid, wetlandAt, wetlandAt + 1)[1]
+Check(record and not record.killerGUID, "the recorded death has no player killer")
+Eq(record.spell, "Foul Disease", "the fatal spell is retained")
+Check(record.periodic, "the fatal hit was periodic damage")
+Eq(record.prior.name, "Mottled Razormaw", "the earlier creature hit is retained as context")
+for _, mark in ipairs(ns.Journey.Mine().marks) do
+    Check(mark.kind ~= "fight" or mark.t ~= wetlandAt, "the death left no PvP route mark")
+end
+
+mock.now = mock.now + 600
+local obscured = F.Like(HOSTILE, { guid = mock.secret(FOE) })
+mock.SetUnit("target", obscured)
+mock.inCombat = true
+mock.fire("PLAYER_DEAD")
+local routeDeaths = ns.Journey.Mine().deaths
+Check(not routeDeaths[#routeDeaths].name, "a visible name with a secret GUID does not establish a killer")
+recaps.latest = Blow(SELF.guid, nil, mock.now, "Foul Disease")
+mock.inCombat = false
+mock.fire("PLAYER_REGEN_ENABLED")
+
+Section("a player death is attributed only after the recap identifies the fatal blow")
+
+-- Targeting a player supplies no evidence that they landed the killing blow.
 mock.now = mock.now + 600
 mock.inCombat = true
 mock.SetUnit("target", HOSTILE)
 mock.fire("PLAYER_DEAD")
-Eq(T.Rows(FOE, "pvp_death"), 1, "the guessed killer was not written down")
-local row = ns._test.LatestInteraction(FOE, "pvp_death")
-Eq(row.context.probable, true, "a guess not marked probable")
-Eq(Together(row), nil, "a target at the moment of death does not become an attributed story")
+Eq(T.Rows(FOE, "pvp_death"), 0, "the target alone creates no player death")
 
 -- The recap agrees: confirmed, with the spell.
 recaps.latest = Blow(FOE, "Romulus", mock.now, "Ambush")
 mock.inCombat = false
 mock.fire("PLAYER_REGEN_ENABLED")
-Eq(row.context.probable, nil, "the recap did not confirm the guess")
+local row = ns._test.LatestInteraction(FOE, "pvp_death")
+Eq(row.context.probable, nil, "the recap records the confirmed opponent")
 Eq(row.context.spell, "Ambush", "the killing spell")
 Eq(ns.Interactions.Fights(FOE).deaths, 1, "deaths")
 local confirmedDeath = Together(row)
@@ -143,7 +181,7 @@ local OTHER = F.STRANGER2.guid
 mock.now = mock.now + 600
 mock.inCombat = true
 mock.fire("PLAYER_DEAD")
-Eq(ns.Interactions.Fights(FOE).deaths, 2, "the second guess")
+Eq(ns.Interactions.Fights(FOE).deaths, 1, "a second target alone does not affect the score")
 recaps.latest = Blow(OTHER, "Tullus", mock.now, "Fireball")
 mock.inCombat = false
 mock.fire("PLAYER_REGEN_ENABLED")
@@ -163,6 +201,10 @@ Eq(ns.Interactions.Fights(FOE).deaths, 1, "a creature's kill stayed on the guess
 mock.SetUnit("target", nil)
 mock.now = mock.now + 600
 mock.fire("PLAYER_DEAD")
+recaps.latest = { { sourceGUID = FOE, sourceName = "Romulus", destGUID = SELF.guid, timestamp = mock.now - 1,
+    event = "SWING_DAMAGE", amount = 40 } }
+mock.fire("PLAYER_REGEN_ENABLED")
+Eq(ns.Interactions.Fights(FOE).deaths, 1, "an unmarked hit is insufficient evidence of a player kill")
 recaps.latest = Blow(FOE, "Romulus", mock.now, "Backstab")
 mock.fire("PLAYER_REGEN_ENABLED")
 Eq(ns.Interactions.Fights(FOE).deaths, 2, "a recap-only player kill was lost")
@@ -186,11 +228,6 @@ Eq(lines[4], "You killed Romulus in Hillsbrad Foothills", "your kill")
 Eq(lines[3], "Your group killed Romulus in Hillsbrad Foothills (Bram's killing blow)", "the group's kill")
 Eq(lines[2], "Romulus killed you with Ambush in Hillsbrad Foothills", "a confirmed death")
 Eq(lines[1], "Romulus killed you with Backstab in Hillsbrad Foothills", "a death from the recap alone")
-
--- An unconfirmed guess says so.
-local guessed = ns.WorldPvP.Died({ player = true, guid = FOE }, mock.now + 60, ns.Where())
-Eq(Lines(FOE)[1], "Romulus probably killed you in Hillsbrad Foothills", "a guessed death")
-ns.Interactions.Remove(FOE, guessed.row)
 
 -- The profile's story says the score.
 Eq(ns.UI.Format.FightsText(ns.Interactions.Fights(FOE)), "You and your group have killed them twice and they've killed you twice.",
@@ -370,8 +407,8 @@ Eq(J.FightWho(second, index), OTHER, "the other same-second fight keeps its link
 Eq(J.FightWho({ t = second.t, outcome = "won" }, index), nil,
     "an older anonymous mark cannot borrow a fight at the same time")
 
-local death1 = ns.WorldPvP.Resolve(nil, { player = true, guid = OTHER, spell = "Ambush" }, mock.now, ns.Where())
-local death2 = ns.WorldPvP.Resolve(nil, { player = true, guid = OTHER, spell = "Backstab" }, mock.now, ns.Where())
+local death1 = ns.WorldPvP.Died({ source = "recap", player = true, guid = OTHER, spell = "Ambush" }, mock.now, ns.Where())
+local death2 = ns.WorldPvP.Died({ source = "recap", player = true, guid = OTHER, spell = "Backstab" }, mock.now, ns.Where())
 Eq(J.FightSpell(death1.mark, OTHER), "Ambush", "the first death reads its own spell")
 Eq(J.FightSpell(death2.mark, OTHER), "Backstab", "the second death reads its own spell")
 
@@ -415,3 +452,61 @@ Eq(T.Rows(FOE, "pvp_death"), 0, "a matching late recap cannot restore a forgotte
 FinishDeath(OTHER, "Tullus", forgottenDeath)
 Eq(T.Rows(FOE, "pvp_death"), 0, "a changed killer leaves the forgotten opponent erased")
 Eq(T.Rows(OTHER, "pvp_death"), 1, "a late recap can still identify another opponent")
+
+Section("an old diary clears the unsupported attribution and preserves the death")
+local legacyAt = mock.now + 600
+ns.Journey.Begin(SELF.guid, legacyAt - 1)
+local legacyDeath = ns.Deaths.RecordOwn(legacyAt, ns.Where(), "world")
+legacyDeath.killerGUID, legacyDeath.spell, legacyDeath.periodic = SELF.guid, "Foul Disease", true
+legacyDeath.prior = { npcID = 1023, name = "Mottled Razormaw", t = legacyAt - 7 }
+ns.History.RecordRevision(SELF.guid, legacyDeath, "deathHistory")
+local function LegacyFight(guid, at, context)
+    local legacyRow = ns.Interactions.Add(guid, "pvp_death", { time = at, context = context, session = false })
+    local mark = ns.Journey.Fought("lost", guid, legacyRow, ns.Where())
+    ns.History.RecordRevision(SELF.guid, mark, "marks")
+    return mark.diaryRecordID
+end
+local selfMark = LegacyFight(SELF.guid, legacyAt, { spell = "Foul Disease" })
+local guessMark = LegacyFight(FOE, legacyAt + 1, { probable = true })
+local otherMark = LegacyFight(OTHER, legacyAt, { spell = "Ambush" })
+local outing = ns.Sessions.New({ source = "group", startedAt = legacyAt - 10, endedAt = legacyAt + 10,
+    deathLog = {
+        { guid = SELF.guid, time = legacyAt, killer = { source = "recap", guid = SELF.guid, player = true,
+            name = SELF.name[1], spell = "Foul Disease", prior = legacyDeath.prior } },
+        { guid = SELF.guid, time = legacyAt + 1, killer = { source = "target", guid = FOE, player = true } },
+        { guid = SELF.guid, time = legacyAt + 2, killer = { source = "recap", guid = OTHER, player = true } },
+    },
+})
+local legacyBook = ns.diaryShared and AdventurersDiaryDB.shared or AdventurersDiaryCharDB.data
+local deathRef, markRef = "d:" .. legacyDeath.id, "r:" .. selfMark
+local priorFacts = legacyBook.graph.revisions.historyRevisions.owners[SELF.guid].facts
+Check(priorFacts[deathRef].versions[#priorFacts[deathRef].versions].state.record.killerGUID == SELF.guid,
+    "the earlier death revision also kept the error")
+Check(priorFacts[markRef].versions[1].state.record.kind == "fight", "the earlier fight mark was indexed")
+legacyBook.schema = 19
+ns.InitDB()
+Check(not ns.dbReadOnly, "the older diary opened")
+local repaired = ns.Deaths.History(SELF.guid, legacyAt, legacyAt + 1)[1]
+Check(repaired and not repaired.killerGUID, "the self-killer was cleared")
+Eq(repaired.id, legacyDeath.id, "the actual death kept its identity")
+Eq(repaired.spell, "Foul Disease", "the fatal spell remains recorded")
+Eq(repaired.prior.name, "Mottled Razormaw", "the earlier creature hit remains context")
+local savedLog = ns.history.sessions[outing.id].deathLog
+Check(savedLog[1].killer and not savedLog[1].killer.guid and not savedLog[1].killer.name,
+    "the saved session records the spell without assigning a killer")
+Eq(savedLog[1].killer.spell, "Foul Disease", "the session still has the fatal spell")
+Eq(savedLog[2].killer, nil, "a player target was not carried over as a killer")
+Eq(savedLog[3].killer.guid, OTHER, "a confirmed session opponent remained attributed")
+Eq(T.Rows(SELF.guid, "pvp_death"), 0, "no self PvP row survives the migration")
+Eq(T.Rows(FOE, "pvp_death"), 0, "no guessed PvP row survives the migration")
+local marksByID = {}
+for _, mark in ipairs(ns.Journey.For(SELF.guid).marks) do marksByID[mark.diaryRecordID] = mark end
+Check(not marksByID[selfMark] and not marksByID[guessMark], "unsupported PvP route marks were removed")
+Eq(ns.Journey.FightWho(marksByID[otherMark], ns.Journey.FightIndex()), OTHER,
+    "the same-second fight with a confirmed opponent was preserved")
+local repairedFacts = ns.history.historyRevisions.owners[SELF.guid].facts
+for _, version in ipairs(repairedFacts[deathRef].versions) do
+    Check(not version.state.record.killerGUID, "the earlier death revision no longer attributes a self-kill")
+end
+Check(repairedFacts[markRef].redacted, "the historical version of the false fight is also blocked")
+Check(not repairedFacts["r:" .. otherMark].redacted, "the confirmed fight revision was preserved")

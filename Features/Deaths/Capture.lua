@@ -20,10 +20,8 @@
 -- Whatever cannot be read leaves the guess, or no killer, in place.
 --
 -- The user's own death is told as SD_YOU_DIED at the moment, with the
--- guess, and SD_DEATH_RECAP when the recap names the killer (Core/
--- Events.lua's header), in a session or not, for whatever keeps it: a
--- player who killed you is a fight (the ganker finds you alone), written
--- down at once and corrected by the recap.
+-- guess, and SD_DEATH_RECAP when the recap arrives (Core/Events.lua's
+-- header). Only a confirmed fatal hit from another player is a PvP death.
 --
 -- And every death of the user's goes on their route (Kind.lua's list),
 -- with the creature or the world that did it and the creature's display,
@@ -91,6 +89,7 @@ local function FoeOn(unit, target)
     local name = ns.Plain((UnitName(target)))
     if type(name) ~= "string" or name == "" then return nil end
     local killer = Identify({ source = "target", name = name }, UnitGUID(target))
+    if not (killer.player or killer.npcID) then return nil end
     if killer.npcID then ns.CreatureNames.Note(killer.npcID, name) end
     -- A player: everything readable about them, while the token still
     -- points at them.
@@ -222,7 +221,11 @@ function Deaths.FromRecap(events, victim, at, lifeAfter, acceptFatalTime)
     local killer = { source = "recap", fatalAt = blowTime,
         periodic = Field(blow, "event", "string") == "SPELL_PERIODIC_DAMAGE" or nil }
     local source = Field(blow, "sourceGUID", "string")
-    if source then Identify(killer, source) end
+    local selfSourced = source ~= nil and source == victim
+    -- Some periodic effects report the victim as the source. Keep the
+    -- fatal tick's details without turning the victim into a player killer.
+    if source and not selfSourced then Identify(killer, source) end
+    if killer.player and strength == 0 then return nil end
     killer.spell = Field(blow, "spellName", "string")
     killer.environment = Field(blow, "environmentalType", "string")
 
@@ -233,7 +236,8 @@ function Deaths.FromRecap(events, victim, at, lifeAfter, acceptFatalTime)
         local from = Field(event, "sourceGUID", "string")
         if from and from ~= victim and t <= blowTime then attackers[from] = true end
         local name = Field(event, "sourceName", "string")
-        if name and from and t <= blowTime and (from == source or (killer.npcID and ns.NpcID(from) == killer.npcID)) then
+        if not selfSourced and name and from and t <= blowTime
+            and (from == source or (killer.npcID and ns.NpcID(from) == killer.npcID)) then
             names[#names + 1] = name
         end
         if t < blowTime and from ~= source and from ~= victim and ns.NpcID(from) and name
@@ -250,7 +254,7 @@ function Deaths.FromRecap(events, victim, at, lifeAfter, acceptFatalTime)
         killer.name = CommonName(names)
     end
 
-    if not (killer.name or killer.environment) then return nil end
+    if not (selfSourced or killer.name or killer.environment) then return nil end
     if prior and not prior.tied then killer.prior = prior end
     return killer, source
 end
@@ -571,8 +575,10 @@ local function Died(guid)
         if at - earlier.time > RECAP_SLACK * 2 then lastDeath[actor] = nil end
     end
     lastDeath[guid] = item
-    if death then ns.Sessions.SetKiller(death, guess) end
-    if run then ns.Instances.SetKiller(run, guess) end
+    if guess and guess.npcID then
+        if death then ns.Sessions.SetKiller(death, guess) end
+        if run then ns.Instances.SetKiller(run, guess) end
+    end
     if history then
         if death then death.deathID = history.id end
         if run then run.deathID = history.id end

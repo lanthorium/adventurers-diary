@@ -50,7 +50,7 @@ Check(ns.JournalMemories.SetOutingNote(me, old, outing.ref, "My earlier outing."
 ns.db.schema = 18
 ns.db.graph.annotations.kitKeepsakes = nil
 ns.InitDB()
-Eq(ns.db.schema, 19, "the previous diary schema opens with the new collection")
+Eq(ns.db.schema, 20, "the previous diary schema opens with the new collection")
 Eq(#Kit.List(me), 0, "migration cannot backfill equipment")
 Eq(ns.JournalMemories.GetOuting(me, old, outing.ref, outing.entryRef).note, "My earlier outing.",
     "the old note keeps its exact owner, date and text")

@@ -1070,39 +1070,28 @@ Eq(table.concat(Text.FoeNames({ race = "Orc", class = "WARRIOR" }), " / "), "an 
 Eq(J.Foe(nil), nil, "a description of no one")
 
 -- Someone in the diary keeps their name, from the diary.
-local died = ns.WorldPvP.Died({ player = true, guid = TESTER }, mock.now, ns.Where())
+local died = ns.WorldPvP.Died({ source = "recap", player = true, guid = TESTER }, mock.now, ns.Where())
 Eq(died.mark.guid, TESTER, "a diary entry's GUID not kept on the mark")
 Eq(died.mark.outcome, "lost", "a death's outcome")
 Eq(Text.Fight(died.mark, J.FightIndex()), "lost to Tester Testerson", "a diary fight's words")
 Check(died.mark.foe ~= nil, "a diary person's fight keeps no description")
--- The recap names someone else: the mark, and its description, move to them.
 do
-    local guess = F.Player{ guid = "Player-4620-00F0E002", "Wrongo", "Guess", class = "MAGE", race = "Human",
-        level = 30, sex = 2 }
     local real = F.Player{ guid = "Player-4620-00F0E003", "Real", "Killer", class = "ROGUE", race = "Tauren",
         level = 18, sex = 3 }
-    for _, who in ipairs({ guess, real }) do
-        mock.SetUnit("target", who)
-        ns.Characters.ObserveUnit("target")
-    end
-    local fight = ns.WorldPvP.Died({ player = true, guid = guess.guid }, mock.now, ns.Where())
-    Eq(fight.mark.foe and fight.mark.foe.class, "MAGE", "setup: the guess described")
-    local moved = ns.WorldPvP.Resolve(fight, { player = true, guid = real.guid }, mock.now, ns.Where())
-    Eq(moved.mark, fight.mark, "setup: the mark moved")
-    Eq(Text.FoeName(moved.mark.foe), "a level 18 Tauren Rogue", "the description did not move with the fight")
-    Eq(moved.mark.guid, nil, "a stranger's GUID kept on a moved mark")
-    -- Moved to someone the diary knows nothing of: no description, not the
-    -- guess's.
-    J.Refight(mine, moved.mark, "Player-4620-00F0E0FF")
-    Eq(moved.mark.foe, nil, "a moved mark kept the guess's description")
-    J.Refight(mine, moved.mark, false)
+    mock.SetUnit("target", real)
+    ns.Characters.ObserveUnit("target")
+    local fight = ns.WorldPvP.Died({ source = "recap", player = true, guid = real.guid }, mock.now, ns.Where())
+    Eq(Text.FoeName(fight.mark.foe), "a level 18 Tauren Rogue", "the confirmed opponent's description")
+    Eq(fight.mark.guid, nil, "a stranger's GUID stays in the interaction buffer")
+    J.Refight(mine, fight.mark, "Player-4620-00F0E0FF")
+    Eq(fight.mark.foe, nil, "a moved mark kept the earlier description")
+    J.Refight(mine, fight.mark, false)
 end
--- The recap says it was a creature after all: the mark goes.
 local marks = #mine.marks
-ns.WorldPvP.Resolve(died, { player = false, npcID = 3 }, mock.now, ns.Where())
+J.Refight(mine, died.mark, false)
 Eq(#mine.marks, marks - 1, "a death taken back left its mark")
 -- Out of the diary, history kept, and past the buffer: a stranger again.
-local again = ns.WorldPvP.Died({ player = true, guid = TESTER }, mock.now - 40 * DAY, ns.Where())
+local again = ns.WorldPvP.Died({ source = "recap", player = true, guid = TESTER }, mock.now - 40 * DAY, ns.Where())
 Eq(again.mark.guid, TESTER, "setup: the mark names them")
 ns.Diary.Remove(TESTER, true)
 J.Prune(mock.now)

@@ -17,7 +17,7 @@ mock.fire("ADDON_LOADED", "some_other_addon")
 Check(ns.db == nil, "DB initialised for the wrong addon")
 
 mock.fire("ADDON_LOADED", "AdventurersDiary")
-Check(ns.db and ns.db.schema == 19, "DB not initialised")
+Check(ns.db and ns.db.schema == 20, "DB not initialised")
 Eq(ns.dbRestored, false, "an empty first load reported as restored")
 
 -- The whole point of the flag: a load that did get its data back says so, so
@@ -36,7 +36,7 @@ Section("version numbers, for migrations")
 -- Each file and the diary in use carry their own number.
 Eq(_G.AdventurersDiaryDB.schema, 3, "the account file has no version")
 Eq(_G.AdventurersDiaryCharDB.schema, 2, "the per-character file has no version")
-Eq(_G.AdventurersDiaryCharDB.data.schema, 19, "the diary has no version")
+Eq(_G.AdventurersDiaryCharDB.data.schema, 20, "the diary has no version")
 
 -- The steps: oldest first, each once, on the table as saved.
 local Migrate, ran = ns._test.Migrate, {}
@@ -213,7 +213,7 @@ Check(Same(previous, completed), "reloading a migrated book does not allocate mo
 
 Section("future saved stores are preserved without capture or defaults")
 
-local futureBook = { schema = 20, authors = { { text = "From a newer diary" } }, notes = "new layout" }
+local futureBook = { schema = 21, authors = { { text = "From a newer diary" } }, notes = "new layout" }
 local function Preserved(savedAccount, savedCharacter, label)
     local expectedAccount, expectedCharacter = Copy(savedAccount), Copy(savedCharacter)
     _G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = savedAccount, savedCharacter
@@ -252,7 +252,7 @@ _G.AdventurersDiaryDB = { schema = 2, settings = { shareDiary = true }, shared =
 _G.AdventurersDiaryCharDB = { schema = 2, data = futureBook }
 ns.InitDB()
 Check(not ns.dbReadOnly, "a future inactive book does not block the compatible shared book")
-Check(AdventurersDiaryCharDB.data == futureBook and futureBook.schema == 20 and futureBook.notes == "new layout",
+Check(AdventurersDiaryCharDB.data == futureBook and futureBook.schema == 21 and futureBook.notes == "new layout",
     "activating a compatible book leaves the inactive future book intact")
 _G.AdventurersDiaryDB, _G.AdventurersDiaryCharDB = account, character
 ns.InitDB()

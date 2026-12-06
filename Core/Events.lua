@@ -130,13 +130,14 @@
 --                              inside its PLAYER_DEAD handler, before it
 --                              keeps the death on the route, in a session
 --                              or not.
---   SD_DEATH_RECAP (death, killer)  the death recap named who killed the
---                              user: `death` the same table SD_YOU_DIED
+--   SD_DEATH_RECAP (death, killer)  the recap identified the fatal hit:
+--                              `death` the same table SD_YOU_DIED
 --                              carried (a listener may key what it wrote
 --                              by it), `killer` the recap's ({ player,
 --                              guid, spell } or a creature's { npcID,
 --                              name, spell, ... } or the world's
---                              { environment }). Fired by the same
+--                              { environment }). A self-sourced hit only
+--                              supplies damage details. Fired by the same
 --                              feature once combat is over, before the
 --                              death it keeps takes its killer; never
 --                              when no recap came.
