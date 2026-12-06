@@ -17,8 +17,12 @@ local archive = {
     levelObservations = { { t = noon - 30, level = 4 }, { t = nextDay + 180, level = 8 } },
 }
 local required = { [19001] = 4, [19002] = 6, [19003] = 9, [19004] = 55 }
+local prerequisites = {}
 _G.LibQuestieDB = { RequireContract = function(version) return version == 3 end, Quest = {
-    Get = function(id, field) if field == "requiredLevel" then return required[id] end end,
+    Get = function(id, field)
+        if field == "requiredLevel" then return required[id] end
+        if field == "preQuestSingle" then return prerequisites[id] end
+    end,
 } }
 ns.db.chronicleArchive = { [owner] = archive }
 ns.Journey.Begin(owner, noon + 6 * T.DAY, 12, 1429)
@@ -194,8 +198,9 @@ archive.areaSeen = {
 required[19005], required[19006] = 8, 8
 refresh()
 local moved, movedDetails = reading(lastDay, "Estimated level 12 or below", "Low Gate")
-T.Check(contains(moved, "I went to River Ferry.") and not contains(moved, "I went to Border Water."),
-    "a corroborated new area supplies a later arrival while a repeated border name stays in Details")
+T.Check(contains(moved, "I went from Low Gate to River Ferry.") and not contains(moved, "I reached Low Gate.")
+    and not contains(moved, "I went to Border Water."),
+    "a corroborated change of place carries the outing without a repeated opening or border alias")
 T.Check(contains(movedDetails, "River Ferry at") and contains(movedDetails, "An Oilskin Parcel at"),
     "expanded Copy retains the exact place and confirming hand-in")
 local _, handInReceipts = movedDetails:gsub("An Oilskin Parcel at ", "")
@@ -205,23 +210,68 @@ archive.journal = {}
 archive.areaSeen["area:North Bank:Lower Reach"] = lastDay + 240
 refresh()
 local visited, visitedDetails = reading(lastDay, "Estimated level 12 or below", "Low Gate")
-T.Check(contains(visited, "I went to River Ferry."), "a second named visit can corroborate an arrival on a quiet route")
+T.Check(contains(visited, "I went from Low Gate to River Ferry."),
+    "a second named visit can corroborate an arrival on a quiet route")
 local _, placeReceipts = visitedDetails:gsub("Lower Reach at ", "")
 T.Eq(placeReceipts, 1, "expanded Copy keeps one receipt for the place that confirms the arrival")
 
 archive.areaSeen["area:West Heath:Upper Crossing"] = lastDay + 240
 refresh()
 local ambiguous, ambiguousDetails = reading(lastDay, "Estimated level 12 or below", "Low Gate")
-T.Check(not contains(ambiguous, "I went to River Ferry.") and contains(ambiguousDetails, "River Ferry at"),
+T.Check(not contains(ambiguous, "to River Ferry.") and contains(ambiguousDetails, "River Ferry at"),
     "a single new area and conflicting observations at the same second cannot explain the route")
 
 archive.areaSeen["area:West Heath:Upper Crossing"] = nil
 archive.areaSeen["area:West Heath:Miller’s Yard"] = lastDay + 300
 archive.areaSeen["area:West Heath:Miller’s Orchard"] = lastDay + 360
 refresh()
-local returned = reading(lastDay, "Estimated level 12 or below", "Low Gate")
-T.Check(contains(returned, "I went to Miller’s Yard.") and not contains(returned, "I went to River Ferry."),
+local returned = reading(lastDay, "Estimated level 12 or below", "River Ferry")
+T.Check(contains(returned, "I went from River Ferry to Miller’s Yard.") and not contains(returned, "I reached Low Gate."),
     "after an observed return, the final corroborated arrival can be back in the opening zone")
+
+T.Section("a dated quest sequence reads as one undertaking")
+archive.areaSeen = { ["area:West Heath:Low Gate"] = lastDay }
+archive.journal = {
+    { id = 19005, t = lastDay - T.DAY + 60, title = "The Beacon", zone = "West Heath" },
+    { id = 19006, t = lastDay + 60, title = "The Beacon", zone = "West Heath" },
+    { id = 19010, t = lastDay + 90, title = "Supplies for the Watch", zone = "West Heath" },
+    { id = 19007, t = lastDay + 120, title = "The Beacon", zone = "West Heath" },
+    { id = 19011, t = lastDay + 150, title = "Supplies for the Watch", zone = "West Heath" },
+    { id = 19008, t = lastDay + 180, title = "An Ordinary Errand", zone = "West Heath" },
+}
+prerequisites[19006], prerequisites[19007] = { 19005 }, { 19006 }
+prerequisites[19011] = { 19010 }
+refresh()
+local progression, progressionDetails = reading(lastDay, "Estimated level 8–12", "The Beacon")
+local _, titleMentions = progression:gsub("The Beacon", "")
+T.Eq(titleMentions, 1, "verified steps share their title in one story")
+T.Check(contains(progression, "I worked through part of “The Beacon”.") and not contains(progression, "An Ordinary Errand")
+    and not contains(progression, "Supplies for the Watch"), "the day follows one undertaking without a list of errands")
+for _, stamp in ipairs({ "12:01", "12:02" }) do
+    local _, uses = progressionDetails:gsub("The Beacon at " .. stamp, "")
+    T.Eq(uses, 1, "each hand-in keeps one timed receipt at " .. stamp)
+end
+T.Check(contains(progressionDetails, "Supplies for the Watch at 12:01")
+    and contains(progressionDetails, "Supplies for the Watch at 12:02"), "the other undertaking still has both receipts")
+local note = "I left the wick dry. | Exactly as written."
+local noted = { ref = "chronicle:quest:19007:" .. (lastDay + 120), at = lastDay + 120 }
+T.Check(ns.JournalMemories.SetEncounterNote(owner, noted, note), "an archived hand-in can carry an encounter note")
+refresh()
+local notedCopy = read(lastDay, true)
+T.Check(contains(notedCopy, "The Beacon at 12:02") and contains(notedCopy, note),
+    "grouping preserves the noted hand-in and its verbatim note")
+T.Check(ns.JournalMemories.SetEncounterNote(owner, noted, ""), "clear the synthetic encounter note")
+prerequisites[19007] = { 19006, 19008 }
+refresh()
+local alternatives = read(lastDay, false)
+T.Check(not contains(alternatives, "“The Beacon”") and contains(alternatives, "worked through part of “Supplies for the Watch”"),
+    "alternative prerequisites leave the first quest ungrouped while another verified sequence can lead")
+prerequisites[19006], prerequisites[19007], prerequisites[19011] = nil, nil, nil
+refresh()
+local unlinked, unlinkedDetails = read(lastDay, false), read(lastDay, true)
+T.Check(not contains(unlinked, "worked through part of") and not contains(unlinked, "carried on with")
+    and contains(unlinkedDetails, "The Beacon at 12:01")
+    and contains(unlinkedDetails, "The Beacon at 12:02"), "a shared title alone cannot combine the hand-ins")
 
 T.Section("dated archive reading receipts and quiet readings")
 ns.db.meta.chronicleAfter = nil

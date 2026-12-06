@@ -78,9 +78,11 @@ Check(sameEntry and ns.JournalMemories.OutingAttachments(owner, sameEntry, sameI
     "the earlier source reference brings its existing memory to the refreshed chapter")
 Check(Diary.OpenOutingAt(later), "the later chapter is reachable by its date")
 local conversation = Read("The Lantern Returned")
-Check(conversation and conversation.text:find("A Missing Lantern", 1, true), "known consecutive steps are told together across dates")
-Check(Read("I’d also handed in “A Missing Lantern”"), "a differently named prerequisite keeps its own quest title")
+Check(conversation and not conversation.text:find("A Missing Lantern", 1, true), "a title-only lookback stays outside the main diary")
 Check(Read("Read the earlier chapter"), "the original dated event remains reachable")
+Read("Notes and details").action()
+Check(Read("A Missing Lantern at"), "expanded Details keeps the dated earlier hand-in")
+Read("Hide details").action()
 local journey = ns.Journey.Mine() or ns.Journey.Begin(owner, later, 12, 1412)
 ns.Journey.Append(journey, "questEpisodes",
     { t = later, questID = 702, title = "The Lantern Returned", state = "turnedIn", cycle = 42 },
