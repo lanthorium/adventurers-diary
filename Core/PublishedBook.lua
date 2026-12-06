@@ -360,6 +360,24 @@ local function EarlierReceipt(binding, prior, claim)
         and Projection(old, binding) == Book.Signature({ item = exact.item })
 end
 
+-- An event keeps its identity when the writer needs fewer fields from it.
+-- Keep the source and selected member fixed and allow only fields already
+-- covered by the same prior binding. A whole-record binding still matches
+-- only a whole-record binding.
+local function SameClaimSource(current, prior)
+    if current.ref ~= prior.ref or current.collection ~= prior.collection
+        or (current.collection and Book.Signature(current.match) ~= Book.Signature(prior.match)) then return false end
+    if not current.fields or not prior.fields then return current.fields == prior.fields end
+    for _, field in ipairs(current.fields) do
+        local found
+        for _, selected in ipairs(prior.fields) do
+            if selected == field then found = true; break end
+        end
+        if not found then return false end
+    end
+    return true
+end
+
 local function SupportedBy(candidate, original)
     if type(candidate.support) ~= "table" or next(candidate.support) == nil then return false end
     for ref in pairs(candidate.support) do
@@ -367,21 +385,18 @@ local function SupportedBy(candidate, original)
     end
     if original.claimsComplete then
         if not candidate.claimsComplete then return false end
-        local function Selection(binding)
-            return Book.Signature({ binding.ref, binding.fields, binding.collection, binding.match })
-        end
         for _, claim in ipairs(candidate.claims) do
             local matches
             for _, prior in ipairs(original.claims) do
                 if claim.predicate == prior.predicate then
-                    local supported = {}
-                    for _, binding in ipairs(prior.sources) do supported[Selection(binding)] = true end
                     matches = true
                     for _, binding in ipairs(claim.sources) do
-                        local same = supported[Selection(binding)]
-                        if not same and claim.predicate == "instance.loot-received" then
-                            for _, source in ipairs(prior.sources) do
-                                if EarlierReceipt(binding, source, prior) then same = true; break end
+                        local same
+                        for _, source in ipairs(prior.sources) do
+                            if SameClaimSource(binding, source)
+                                or claim.predicate == "instance.loot-received" and EarlierReceipt(binding, source, prior) then
+                                same = true
+                                break
                             end
                         end
                         if not same then matches = false; break end
