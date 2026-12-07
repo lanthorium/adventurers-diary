@@ -182,3 +182,43 @@ Eq(select(2, ns.UI.DescribeItem(thanked, GUID)), "They whispered", "the label ex
 ns.SetSetting("storeChat", false)
 Eq(Words("CHAT_MSG_WHISPER", "thank you"), 'They whispered', "the label needs a retained excerpt")
 _G.C_Intl = clientIntl
+
+Section("a built-in thank-you gesture is addressed to this character")
+local thanker = F.PUG.guid
+local function Gesture(text, guid, event, author)
+    lineID = lineID + 1
+    Whisper(event or "CHAT_MSG_TEXT_EMOTE", text, author or "", lineID, guid or thanker)
+end
+
+Gesture("Norwood Sparks thanks you.")
+local gratitude = Latest(thanker)
+Check(gratitude, "the targeted built-in gesture reaches People history with an empty author field")
+Eq(gratitude.me, F.SELF.guid, "the player's character owns the receipt")
+Eq(gratitude.excerpt, nil, "the gesture is kept without chat text")
+Eq(ns.Characters.FullName(thanker), "Norwood Sparks", "the client line identifies the player with that GUID")
+ns.Diary.Add(thanker, { quiet = true })
+local gestureWords
+for _, item in ipairs(ns.Timeline.For(thanker)) do
+    if item.row == gratitude then gestureWords = select(2, ns.UI.DescribeItem(item, thanker)) end
+end
+Eq(gestureWords, "They thanked you", "the gesture is readable when opening this person's history")
+
+Gesture("Norwood Sparks thanks everyone around them.")
+Gesture("Norwood Sparks thanks Bram Redfen.")
+Gesture("Norwood Sparks bows before you.")
+Gesture("Norwood Sparks thanks you.", thanker, "CHAT_MSG_EMOTE")
+Gesture("Norwood Sparks thanks you.", thanker, nil, "Different Player")
+Gesture("Norwood Sparks thanks you.", thanker, nil, mock.secret("Norwood Sparks"))
+Gesture(mock.secret("Norwood Sparks thanks you."))
+Gesture("Norwood Sparks thanks you.", mock.secret(thanker))
+Gesture("You thank Norwood Sparks.", F.SELF.guid)
+Eq(ns.Interactions.Count(thanker), 1, "untargeted, third-party, custom and restricted gestures add no thanks")
+Eq(Latest(F.SELF.guid, "thank_emote"), nil, "the player's own gesture is not incoming thanks")
+
+mock.now = mock.now + 120
+Gesture("Norwood Sparks thanks you.", thanker, nil, "Norwood Sparks")
+Eq(ns.Interactions.Count(thanker), 2, "a separate gesture can thank the player again")
+
+ns.AutoAdd.Decline(F.GARRICK.guid)
+Gesture("Garrick Fallow thanks you.", F.GARRICK.guid)
+Eq(ns.Interactions.Count(F.GARRICK.guid), 0, "a declined character's gesture is not kept")

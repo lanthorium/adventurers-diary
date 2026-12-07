@@ -1,10 +1,10 @@
--- Chat (INT-1, INT-3, INT-4): whispers both ways, /say, /yell and party
--- lines, each a row on the person who said it. A feature in a folder of
+-- Chat (INT-1, INT-3, INT-4): whispers, /say, /yell, party lines and targeted
+-- thanks, each a row on the person who sent it. A feature in a folder of
 -- its own (.claude/skills/new-feature/folder.md), and the
 -- first that is a People row and nothing else: no route list, no moment on
 -- the plates, no mark, no margin note, no caption words.
 --
---   Kind.lua     what a line of chat is to the diary: its five row kinds,
+--   Kind.lua     what a line of chat is to the diary: its row kinds,
 --                their words and icons on the timeline, and the bubbles'
 --                colours
 --   Capture.lua  the chat events listened to, and who is worth a row
@@ -32,7 +32,7 @@
 --   - ns.Recent's "whisper" (Core/Candidates.lua: the picker's "last
 --     whisperer"), which Capture.lua sets through ns.Recent.Set.
 --
--- This file: the five kinds, whole (Core/Rows.lua's spec in one call
+-- This file: the kinds, whole (Core/Rows.lua's spec in one call
 -- each, words and icon included), and the whisper and party bubbles.
 
 local addonName, ns = ...
@@ -44,10 +44,10 @@ ns.Chat = Chat
 -- The People rows
 --------------------------------------------------------------------------
 --
--- Each carries chat text (`chat`: kept only while chat storage is on, and
--- trimmed to the chat lines setting), leaves a "talk" mark on Recently
--- nearby's day, and is the timeline's "chat" activity: chatter, folded
--- into an exchange or a session, never a line of its own.
+-- Spoken lines carry chat text (`chat`: kept only while chat storage is on,
+-- and trimmed to the chat lines setting). They leave a "talk" mark on
+-- Recently nearby's day and fold into an exchange or a session as chatter.
+-- Directed thanks are a gesture with their own line and no excerpt.
 --
 --   whisper_in, whisper_out  contact from anywhere: never "last seen", never
 --                            opens a together session; makes a person matter
@@ -182,6 +182,13 @@ local THANKS_LABEL = {
     help = L["They thanked {you} for helping"],
     quest = L["They thanked {you} for helping with a quest"],
 }
+
+local function GestureThanks(row)
+    return ns.UI.Format.You(row.me, THANKS_LABEL.thanks)
+end
+
+ns.Rows.Register("thank_emote", { plate = 7, icon = "talk", reason = GestureThanks, text = GestureThanks,
+    moment = function() return true end })
 
 local function IncomingWords(row, guid)
     local kind = row.me and row.me ~= guid and ThanksKind(row.excerpt)

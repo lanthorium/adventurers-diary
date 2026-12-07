@@ -1,5 +1,5 @@
--- Chat capture (INT-1, Must): whispers, /say, /yell and party lines, each
--- written as a row of its kind (Kind.lua) on the person who said it.
+-- Chat capture (INT-1, Must): whispers, /say, /yell, party lines and targeted
+-- thanks, each written as a row of its kind (Kind.lua) on the person who sent it.
 --
 -- Whispers are the interaction most likely to hold the reason you wanted to
 -- remember somebody, so INT-3 keeps their text -- capped, and only while the
@@ -64,6 +64,28 @@ end)
 -- which is all the diary cares about.
 ns.OnChat("CHAT_MSG_WHISPER_INFORM", function(text, sender, guid, lineID)
     Record("whisper_out", text, sender, guid, lineID)
+end)
+
+-- A built-in /thank directed at this character is its own interaction. The
+-- Forever event supplies the rendered text and a player GUID, sometimes with
+-- an empty author field. Keep the gesture itself as structured evidence.
+ns.OnChat("CHAT_MSG_TEXT_EMOTE", function(text, author, guid)
+    if not (guid and ns.ownGUID and ns.db) or guid == ns.ownGUID or ns.dbReadOnly or ns.IsSecret(author) then return end
+    local locale = GetLocale()
+    if locale ~= "enUS" and locale ~= "enGB" then return end
+
+    local args = ns.ReadString("%s thanks you.", ns.Plain(text))
+    if not args then return end
+    local first, surname = ns.NormalizeName(args[1])
+    local authorFirst, authorSurname = ns.NormalizeName(author)
+    if not first or (authorFirst and first ~= authorFirst)
+        or (surname and authorSurname and surname ~= authorSurname) then return end
+
+    local friends = C_FriendList
+    if ns.AutoAdd.Declined(guid) or (friends and friends.IsIgnoredByGuid
+        and ns.Plain(friends.IsIgnoredByGuid(guid)) == true) then return end
+    ns.Characters.Observe(guid, { first = first, surname = surname or authorSurname })
+    ns.Interactions.Add(guid, "thank_emote")
 end)
 
 -- /say and /yell are a Should in INT-1 and were verified plain outside
