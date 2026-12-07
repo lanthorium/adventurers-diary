@@ -106,11 +106,11 @@ command("clear")
 command("start")
 local capped = AdventurersDiaryRecorderTrace
 local tick = mock.tickers[#mock.tickers].fn
-for _ = 1, 30010 do
-    mock.monotonic = mock.monotonic + 1
+for _ = 1, 90010 do
+    mock.monotonic = mock.monotonic + 0.5
     tick()
 end
-Eq(#capped, 29999, "stop before the row bound without dropping earlier history")
+Eq(#capped, 89999, "stop before the row bound without dropping earlier history")
 Eq(capped[2], rows[2], "keep the starting metadata at capacity")
 local cappedTrace = Trace.Parse(table.concat(capped, "\n"))
 Eq(cappedTrace.ending.reason, "row-limit", "capacity reserves an explicit end reason")
@@ -218,7 +218,7 @@ local function FillArchive(count, sessionRows, sample)
     end
 end
 
-FillArchive(3, 30000, state)
+FillArchive(9, 30000, state)
 local beforeFailedStart = table.concat(archive, "\n")
 EnterWorld(1800000250, false, true, function()
     C_Timer = setmetatable({ NewTicker = function() error("sampler unavailable") end }, { __index = C_Timer })
@@ -231,14 +231,14 @@ mock.fire("PLAYER_LOGOUT")
 local rotated = Trace.Parse(SavedVariables(archive))
 Eq(rotated.epoch, 1800000300, "automatic start works from a full archive")
 Eq(rotated.ending.reason, "logout", "the new recording stays active after rotation")
-Eq(rotated.capture, 4, "retiring a recording does not renumber the new capture")
-Eq(rotated.sessions, 3, "the oldest whole recording makes room for the new one")
-Check(table.concat(archive, "\n", 1, 60000) == survivors, "retained recordings are unchanged")
+Eq(rotated.capture, 10, "retiring a recording does not renumber the new capture")
+Eq(rotated.sessions, 9, "the oldest whole recording makes room for the new one")
+Check(table.concat(archive, "\n", 1, 240000) == survivors, "retained recordings are unchanged")
 slash = EnterWorld(1800000400, false, true)
 slash("stop")
-Eq(Trace.Parse(SavedVariables(archive)).capture, 5, "capture numbers advance after saving and reloading")
+Eq(Trace.Parse(SavedVariables(archive)).capture, 11, "capture numbers advance after saving and reloading")
 
-FillArchive(3, 29980, state)
+FillArchive(9, 29993, state)
 slash = EnterWorld(1800000500, false, true)
 Eq(archive[2], "META|1800000001|71139|enUS", "start keeps older recordings when there is room")
 slash("probes start quest")
@@ -252,7 +252,7 @@ slash("probes stop")
 slash("probes start quest 54321")
 mock.fire("PLAYER_LOGOUT")
 local continued = Trace.Parse(SavedVariables(archive))
-Eq(continued.sessions, 3, "ongoing capture retires the oldest recording when it needs space")
+Eq(continued.sessions, 9, "ongoing capture retires the oldest recording when it needs space")
 Eq(continued.duration, 40000, "sampling continues through archive rotation")
 Eq(continued.ending.reason, "logout", "rotation does not end the active capture")
 Eq(continued.probes[1] and continued.probes[1].ending, "manual", "rotation keeps an active probe")
@@ -266,19 +266,19 @@ do
     local longName = string.rep("%3F", 512)
     local wideState = ("S|0|1413|0.51|0.31|-3100|-1100|1|%s|%s|10|0|0|0|0|party|36|%s|0|0|0")
         :format(longName, longName, longName)
-    FillArchive(2, math.floor((12 * 1024 * 1024 - 100) / #wideState) + 3, wideState)
+    FillArchive(6, math.floor((12 * 1024 * 1024 - 100) / #wideState) + 3, wideState)
     slash = EnterWorld(1800000600, false, true)
     mock.zone, mock.subZone = string.rep("?", 512), string.rep("?", 512)
     mock.inInstance, mock.instanceType, mock.instanceID, mock.instanceName = true, "party", 36, mock.zone
-    for time = 1001, 1005 do
+    for time = 1001, 1012 do
         mock.monotonic = time
         mock.tickers[1].fn()
     end
     mock.fire("PLAYER_LOGOUT")
-    local bytes = table.concat(archive, "\n")
+    local bytes = SavedVariables(archive)
     local newest = Trace.Parse(bytes)
-    Eq(newest.sessions, 2, "byte pressure retires the oldest recording below the row cap")
-    Eq(newest.duration, 5000, "capture continues through byte rotation")
+    Eq(newest.sessions, 6, "byte pressure retires the oldest recording below the row cap")
+    Eq(newest.duration, 12000, "capture continues through byte rotation")
     Eq(Trace.Parse(bytes, 1).epoch, 1800000002, "byte rotation keeps the next oldest recording")
 end
 
@@ -736,11 +736,15 @@ mock.subZone = mock.zone
 mock.inInstance, mock.instanceType, mock.instanceID, mock.instanceName = true, "party", 36, mock.zone
 slash("start")
 local byteTick = mock.tickers[1].fn
-for n = 1, 3000 do
+for n = 1, 9000 do
     mock.monotonic = 1000 + n
     byteTick()
 end
 local byteLimited = Trace.Parse(table.concat(AdventurersDiaryRecorderTrace, "\n"))
+local captureBytes = 0
+for _, row in ipairs(AdventurersDiaryRecorderTrace) do captureBytes = captureBytes + #row end
+Check(captureBytes > 35 * 1024 * 1024 and captureBytes <= 36 * 1024 * 1024,
+    "one capture keeps up to 36 MiB of row data")
 Eq(byteLimited.ending.reason, "byte-limit", "the byte limit leaves a readable terminal row")
 Check(not byteLimited.complete and byteLimited.duration < byteLimited.ending.at,
     "only gameplay rows accepted before the byte cap are replayed")

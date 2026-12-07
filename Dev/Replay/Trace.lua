@@ -1,8 +1,9 @@
 -- The collector's SavedVariables is data. Accept only its flat ASCII string
 -- array, or the same rows in a plain .sdr fixture. Never load a trace as Lua.
 local Trace = {}
-local MAX_ROWS, MAX_MS = 30000, 24 * 3600 * 1000
-local ARCHIVE_ROWS, ARCHIVE_BYTES = 90000, 32 * 1024 * 1024
+local MAX_ROWS, MAX_MS = 90000, 24 * 3600 * 1000
+-- A SavedVariables file adds quoting and indices to the 72 MiB of row data.
+local ARCHIVE_ROWS, ARCHIVE_BYTES = 270000, 96 * 1024 * 1024
 local META_WIDTH = { SDR1 = 4, SDR2 = 4, SDR3 = 5, SDR4 = 5, SDR5 = 6, SDR6 = 7 }
 local widths = { S = 21, Q = 3, G = 6, E = 7, W = 8, C = 9, T = 11, P = 7, D = 3, END = 2 }
 local diagnosticWidths = { REG = 4, PROBE = 6, OBS = 14, PROBEEND = 4 }

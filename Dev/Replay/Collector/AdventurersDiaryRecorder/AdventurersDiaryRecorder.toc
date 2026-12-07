@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Adventurers Diary Recorder
 ## Notes: Developer recorder for offline Adventurers Diary replay.
-## Version: 5
+## Version: 6
 ## SavedVariables: AdventurersDiaryRecorderAnnouncements
 ## SavedVariablesPerCharacter: AdventurersDiaryRecorderTrace
 

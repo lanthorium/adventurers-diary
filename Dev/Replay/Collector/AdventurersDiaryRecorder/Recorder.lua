@@ -1,8 +1,8 @@
 -- A local developer recording. The replay driver reads these rows as
 -- data from SavedVariables. This addon uses its own store and APIs.
 local _, recorder = ...
-local MAX_ROWS, MAX_BYTES = 30000, 12 * 1024 * 1024
-local ARCHIVE_ROWS, ARCHIVE_BYTES = 90000, 24 * 1024 * 1024
+local MAX_ROWS, MAX_BYTES = 90000, 36 * 1024 * 1024
+local ARCHIVE_ROWS, ARCHIVE_BYTES = 270000, 72 * 1024 * 1024
 local MAX_MS = 24 * 3600 * 1000
 local MAX_QUESTS, MAX_OBJECTIVES = 128, 8
 local QUEST_REFRESH = 5000
