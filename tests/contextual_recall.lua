@@ -77,6 +77,111 @@ ns.Sessions.New({ source = "group", startedAt = second + 100, endedAt = second +
 Eq(assert(Person(friend)).reason, "together", "direct presence evidence supports a together link")
 Eq(Person(friend, second), nil, "the reunion itself is excluded")
 Eq(Person(T.F.STRANGER.guid), nil, "a different identity has no match")
+
+T.Section("a verified older encounter outranks routine recent company")
+local bossAt = first + 100
+local visit = ns.Instances.New({
+    instanceType = "party", instanceID = 33, name = "Shadowfang Keep",
+    startedAt = first + 30, endedAt = first + 180,
+    members = { { guid = friend, joined = first + 30 } },
+    pulls = { { id = 1001, name = "Test Guardian", start = bossAt - 40, stop = bossAt, killed = true,
+        memorableID = 9001 } },
+})
+Eq(assert(Person(friend)).at, second + 100, "a boss outcome and roster alone do not prove shared presence")
+visit.members[1].sharedEncounters = { [9001] = true }
+visit.pulls[1].confirmedAt = current + 30
+Eq(assert(Person(friend)).at, second + 100, "an older result cannot outrank routine company before its later confirmation")
+visit.pulls[1].confirmedAt = bossAt + 1
+ns.History.RecordRevision(me, visit, "visits")
+local revision = ns.HistoryRevisions.Current(me)
+local remembered = assert(Person(friend))
+Eq(remembered.at, bossAt, "a confirmed earlier deed takes precedence over routine recent contact")
+Eq(remembered.reason, "together", "the link uses observed presence wording")
+Eq(remembered.day, ns.DayStart(first), "the story points to the exact earlier dated outing")
+Eq(ns.HistoryRevisions.Current(me), revision, "opening recall does not checkpoint history")
+Check(not Recall.Same(remembered, Person(friend, bossAt)), "the fact is ineligible when the cue is earlier")
+Check(ns.History.EraseRevision(me, ns.History.Ref(visit, "visits")), "erase the exact visit source")
+Eq(assert(Person(friend)).at, second + 100, "an erased live source immediately restores the routine fallback")
+Check(not Recall.Same(remembered, Person(friend)), "the earlier link cannot survive its erased source")
+Check(ns.Instances.Remove(visit.id), "remove the erased visit from the synthetic diary")
+
+T.Section("an exact trade can recall the older transfer when its follow-up is known")
+local unrelatedCandidates = 0
+ns.SharedStories.Register(function(item, guid)
+    if item.recollectionOwner == me and guid == friend then unrelatedCandidates = unrelatedCandidates + 1 end
+end)
+local coat = "|cff1eff00|Hitem:80600|h[Tavern Coat]|h|r"
+local copy, otherCopy = "Item-1-coat", "Item-1-othercoat"
+local trade = ns.Interactions.Add(friend, "trade", { time = first + 65, session = false,
+    context = { tradeId = 51, received = { { link = coat, count = 1, itemGUID = otherCopy } } } })
+local plainTrade = assert(Person(friend, second))
+Eq(plainTrade.at, trade.time, "before the later outing this was a plain trade link")
+for _ = 1, 81 do ns.Interactions.Add(friend, "group_join", { time = second + 30 }) end
+local wear = ns.Journey.Append(j, "upgrades", {
+    t = current + 90, from = "trade", guid = friend, tradeId = 51, itemGUID = copy, link = coat,
+}, { mapID = map })
+Eq(assert(Person(friend, current + 120)).at, second + 100,
+    "a known conflicting received copy cannot establish the exact same item")
+trade.context.received[1].itemGUID = nil
+Eq(assert(Person(friend, current + 120)).at, trade.time,
+    "one uniquely linked legacy copy still strengthens the trade")
+ns.Journey.Append(j, "upgrades", {
+    t = current + 91, from = "trade", guid = friend, tradeId = 51, itemGUID = otherCopy, link = coat,
+}, { mapID = map })
+Eq(assert(Person(friend, current + 120)).at, second + 100,
+    "two same-type wear copies cannot identify one receiving leg without a GUID")
+trade.context.received[1].itemGUID = otherCopy
+Eq(assert(Person(friend, current + 120)).at, trade.time,
+    "the exact incoming identity can select the later valid copy")
+trade.context.received[1].itemGUID = copy
+Eq(assert(Person(friend, current + 60)).at, second + 100,
+    "later wear cannot independently strengthen a trade at an earlier cue")
+local gift = assert(Person(friend, current + 120))
+Eq(gift.at, trade.time, "verified trade can surface beyond the recent fallback candidate limit")
+Eq(gift.reason, "traded", "the anchor points to the transfer instead of the later wear")
+Eq(gift.key, plainTrade.key, "stronger proof preserves the old key for the same trade and outing")
+Check(Recall.Hide(plainTrade), "hide the previously offered trade suggestion")
+Eq(Person(friend, current + 120), nil, "stronger proof does not undo the existing Hide preference")
+Check(Recall.Restore(), "restore earlier suggestions before testing source withdrawal")
+local duplicate = ns.Interactions.Add(friend, "trade", { time = trade.time + 1, session = false,
+    context = { tradeId = 51, received = { { link = coat, count = 1, itemGUID = copy } } } })
+Eq(assert(Person(friend, current + 120)).at, second + 100,
+    "duplicate matching transfer receipts cannot strengthen the recall link")
+Check(ns.Interactions.Remove(friend, duplicate), "withdraw the competing receipt")
+Eq(assert(Person(friend, current + 120)).at, trade.time, "the unique transfer becomes eligible again")
+Eq(unrelatedCandidates, 0, "person recall does not run providers without a navigation fact")
+Check(ns.History.EraseRevision(me, ns.History.Ref(wear)), "erase the supporting wear record")
+Eq(assert(Person(friend, current + 120)).at, second + 100, "an erased support cannot promote a live trade")
+Check(not Recall.Same(gift, Person(friend, current + 120)), "the same source can no longer identify the stronger recollection")
+
+T.Section("multiple exact trades do not repeatedly read the older rows on hover")
+local function AddCoat(id)
+    local identity = "Item-1-coat" .. id
+    ns.Interactions.Add(friend, "trade", { time = first + id, session = false,
+        context = { tradeId = id, received = { { link = coat, count = 1, itemGUID = identity } } } })
+    ns.Journey.Append(j, "upgrades", {
+        t = current + 90 + id, from = "trade", guid = friend, tradeId = id, itemGUID = identity, link = coat,
+    }, { mapID = map })
+end
+local function Hover()
+    local reads, original = 0, ns.Interactions.For
+    ns.Interactions.For = function(guid)
+        if guid == friend then reads = reads + 1 end
+        return original(guid)
+    end
+    local ok, lines = pcall(mock.UnitTooltip, friend)
+    ns.Interactions.For = original
+    return table.concat(assert(ok and lines, lines), " "), reads
+end
+AddCoat(60)
+local one, oneReads = Hover()
+for id = 61, 68 do AddCoat(id) end
+local many, manyReads = Hover()
+Check(one:find("I wore Tavern Coat", 1, true) and many:find("I wore Tavern Coat", 1, true),
+    "both hovers retain an exact transfer recollection")
+Check(manyReads <= oneReads + 1, "more verified trades should not multiply full history reads: "
+    .. oneReads .. " then " .. manyReads)
+
 local function Item(guid, points)
     return Recall.Item(Diary.RecallIndex(), { owner = me, itemID = 12345, itemGUID = guid,
         at = current + 100, checkpoints = points })

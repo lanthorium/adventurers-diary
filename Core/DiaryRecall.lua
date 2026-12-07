@@ -183,6 +183,21 @@ function Recall.Person(index, context)
     end
 
     local rows = ns.Interactions.For(guid) or {}
+    local item = ns.SharedStories.PersonRecollectionItem(owner, rows, nil, ns.Instances.For(guid), { linkedOnly = true })
+    for _, candidate in ipairs(ns.SharedStories.RecollectionCandidates(item, guid)) do
+        local fact = candidate.fact
+        local link = fact.recollectionLink
+        local source = ns.History.Ref(fact.source, link.domain)
+        local support = link.support and ns.History.Ref(link.support)
+        if candidate.lead and source and not ns.History.IsErased(owner, source)
+            and (not link.confirmedAt or link.confirmedAt < before)
+            and (not link.support or (support and link.supportAt < before and not ns.History.IsErased(owner, support))) then
+            local id = fact.source.id
+            if not link.legacyInteractionKey then id = source .. ":" .. (link.part or fact.at) end
+            Keep(fact.at, link.reason, id)
+        end
+    end
+    if best then return Offer(best, owner) end
     for i = #rows, math.max(1, #rows - LIMIT + 1), -1 do
         local row = rows[i]
         if row.me == owner then

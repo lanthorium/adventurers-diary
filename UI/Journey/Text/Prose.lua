@@ -1084,60 +1084,30 @@ local function QuietStay(paragraph, stop, phase)
     return line
 end
 
--- Keep the later paragraph's anchor so a settled block can bind the
--- earlier hunt and the later receipt through the hand-in's own horizon.
-local function RejoinHuntEndings(plan, phases, displaced)
-    local foregroundHunts, objectiveParagraphs, previous = {}, {}, nil
-    for _, phase in ipairs(phases) do
-        for _, paragraph in ipairs(plan.readings[phase].lineEvidence) do
-            local beat = paragraph.beat
-            if #paragraph.group == 1 and not paragraph.noteAnchor
-                and not (beat.manuallyChosen or beat.authored or paragraph.meaningfulCombat) and beat.objectiveCompletion then
-                objectiveParagraphs[beat.objectiveCompletion] = paragraph
-            end
-            if not displaced[paragraph] then
-                for _, member in ipairs(paragraph.group) do
-                    if member.huntCompletion then foregroundHunts[member.id] = paragraph end
-                end
-            end
-        end
+-- Keep the later paragraph's anchor so a settled block can bind both
+-- sources through the hand-in's own horizon.
+local function WriteHuntEnding(paragraph, ending)
+    local beat, opening, hunt = paragraph.beat, ending.opening, ending.hunt
+    local receipt = beat.sceneHandIn
+    local words = Fmt(L["Later, %s"], opening and L["I turned in the quest."] or receipt.words)
+    local claim = receipt.claim(words)
+    claim.sources[#claim.sources + 1] = { record = hunt.huntCompletion,
+        fields = { "questID", "cycle", "t", "title", "state" } }
+    local claims, group = {}, {}
+    if opening then
+        claim.form = "hand-in-after-recorded-hunt"
+        claim.arguments.contextFrom, claim.arguments.hunt = opening.beat.at, hunt.id
+        claim.sources[#claim.sources + 1] = { record = hunt.records[1],
+            fields = { "t", "questID", "title", "item", "displayVerified" } }
+        -- Both choices and the hunt's receipt lookups survive the join.
+        for _, member in ipairs(opening.group) do group[#group + 1] = member end
+        for _, fact in ipairs(opening.claims or {}) do claims[#claims + 1] = fact end
+        paragraph.opening, paragraph.startAt = opening.opening, opening.startAt
+        words = opening.text .. " " .. words
     end
-    for _, phase in ipairs(phases) do
-        local reading = plan.readings[phase]
-        for i, paragraph in ipairs(reading.lineEvidence) do
-            local beat = paragraph.beat
-            local hunt = beat.huntEnding
-            local opening = hunt and foregroundHunts[hunt.id]
-            if opening and #paragraph.group == 1 and not paragraph.opening then
-                local objective = objectiveParagraphs[hunt.huntCompletion]
-                if objective then displaced[objective] = true end
-                local join = (previous == opening or objective and previous == objective) and opening.endAt < beat.at
-                local receipt = beat.sceneHandIn
-                local words = Fmt(L["Later, %s"], join and L["I turned in the quest."] or receipt.words)
-                local claim = receipt.claim(words)
-                claim.sources[#claim.sources + 1] = { record = hunt.huntCompletion,
-                    fields = { "questID", "cycle", "t", "title", "state" } }
-                local claims, group = {}, {}
-                if join then
-                    claim.form = "hand-in-after-recorded-hunt"
-                    claim.arguments.contextFrom, claim.arguments.hunt = opening.beat.at, hunt.id
-                    claim.sources[#claim.sources + 1] = { record = hunt.records[1],
-                        fields = { "t", "questID", "title", "item", "displayVerified" } }
-                    -- Both choices and the hunt's receipt lookups survive the join.
-                    for _, member in ipairs(opening.group) do group[#group + 1] = member end
-                    for _, fact in ipairs(opening.claims or {}) do claims[#claims + 1] = fact end
-                    paragraph.opening, paragraph.startAt = opening.opening, opening.startAt
-                    displaced[opening] = "joined-hunt"
-                    words = opening.text .. " " .. words
-                end
-                claims[#claims + 1], group[#group + 1] = claim, beat
-                paragraph.text, paragraph.claims, paragraph.group = words, claims, group
-                reading.lines[i], reading.lineGroups[i] = words, group
-                displaced[paragraph] = nil
-            end
-            if not displaced[paragraph] then previous = paragraph end
-        end
-    end
+    claims[#claims + 1], group[#group + 1] = claim, beat
+    paragraph.text, paragraph.claims, paragraph.group = words, claims, group
+    return words, group
 end
 
 local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace)
@@ -1146,13 +1116,14 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace
             plan.readings[phase] = ReadPlannedPassage(plan, phase, plan.now, plan.index)
         end
     end
-    local displaced, quiet, resumed = Narrative.OutdoorOutline(phases, plan.readings, owner, function(arrival, through)
+    local sittings = ns.Sittings.List(plan.journey)
+    local scenes = Text.PlanDatedScenes(phases, plan.readings, owner, sittings, function(arrival, through)
         return UninterruptedArrival(scope, arrival, through)
     end, function(stop, at)
         return ContinuesPlace(scope, stop, at)
     end, checkpoint)
-    RejoinHuntEndings(plan, phases, displaced)
-    if not (next(displaced) or next(quiet) or next(resumed)) then return end
+    local displaced, quiet, resumed = scenes.displaced, scenes.quiet, scenes.resumed
+    if not (next(displaced) or next(quiet) or next(resumed) or next(scenes.huntEndings)) then return end
     local fields = { "lines", "keys", "lineStories", "lineGroups", "lineEvidence", "lineNotes" }
     for _, phase in ipairs(phases) do
         local reading = plan.readings[phase]
@@ -1162,7 +1133,9 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace
                 changed = true
                 if trace then
                     for _, beat in ipairs(paragraph.group) do
-                        trace:Composition(beat, displaced[paragraph] == "route" and "route-context" or "background-scene")
+                        local reason = displaced[paragraph]
+                        trace:Composition(beat, reason == "route" and "route-context"
+                            or reason == "dated-budget" and "foreground-budget" or "background-scene")
                     end
                 end
                 if displaced[paragraph] ~= "joined-hunt"
@@ -1177,7 +1150,10 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace
                 end
             else
                 if quiet[paragraph] then reading.lines[i] = QuietStay(paragraph, quiet[paragraph], phase) or reading.lines[i] end
-                if resumed[paragraph] then reading.lines[i] = resumed[paragraph] end
+                if resumed[paragraph] then reading.lines[i] = Narrative.ResumeQuest(paragraph, owner) or reading.lines[i] end
+                if scenes.huntEndings[paragraph] then
+                    reading.lines[i], reading.lineGroups[i] = WriteHuntEnding(paragraph, scenes.huntEndings[paragraph])
+                end
                 kept = kept + 1
                 for _, beat in ipairs(paragraph.group) do visible[beat.id or beat] = true end
                 for _, field in ipairs(fields) do reading[field][kept] = reading[field][i] end

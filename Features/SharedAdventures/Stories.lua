@@ -23,13 +23,13 @@ local function TradeLinks(owner)
     local journey = ns.Journey.For(owner)
     if not journey then return end
     local index = routes[journey]
-    if index and index.version == ns.Journey.version then return index end
+    if index and index.version == ns.Journey.version then return index, journey end
     index = { version = ns.Journey.version, wear = {}, craft = {} }
     routes[journey] = index
     for _, rec in ipairs(ns.Upgrades.List(journey)) do
         if rec.from == "trade" and rec.tradeId and rec.itemGUID and rec.guid and not rec.custom then
-            local first = index.wear[rec.tradeId]
-            if not first or rec.t < first.t then index.wear[rec.tradeId] = rec end
+            local candidates = ns.ListFor(index.wear, rec.tradeId)
+            candidates[#candidates + 1] = rec
         end
     end
     for _, rec in ipairs(ns.Workmanship.List(journey)) do
@@ -38,25 +38,38 @@ local function TradeLinks(owner)
             if not first or rec.t < first.t then index.craft[rec.tradeId] = rec end
         end
     end
-    return index
+    return index, journey
 end
 
-local function Trade(row, guid, add)
+local function Trade(row, guid, add, verify, linkedOnly)
     local c = row.context or {}
-    local links = c.tradeId and TradeLinks(row.me)
-    local wear = links and links.wear[c.tradeId]
-    if wear then
-        local title = ns.Upgrades.ItemName(wear.link)
-        if title and wear.guid == guid and wear.t >= row.time
-            and ns.Upgrades.Received(c.received, wear.key or ns.Upgrades.Key(wear.link)) == 1 then
-            add({ kind = "trade", role = "actor", at = row.time, place = row, source = row, tie = c.tradeId,
-                object = title, direction = "received", wear = wear, priority = 90, relationshipDeed = "shared",
-                recollectionLead = true, recollectionWords = function(fact, name)
-                    return Fmt(L["I wore %1$s after receiving it from %2$s."], fact.object, name)
-                end })
-            return
+    local links, journey
+    if c.tradeId then links, journey = TradeLinks(row.me) end
+    local wear, title
+    for _, candidate in ipairs(links and links.wear[c.tradeId] or {}) do
+        if candidate.guid == guid and candidate.t >= row.time and not candidate.tradeTypeOnly
+            and (not wear or candidate.t < wear.t) then
+            local name = ns.Upgrades.ItemName(candidate.link)
+            local count, incoming = ns.Upgrades.Received(c.received, candidate.key or ns.Upgrades.Key(candidate.link))
+            local ref = ns.History.Ref(candidate)
+            if name and count == 1 and (not incoming or incoming == candidate.itemGUID)
+                and (not ref or not ns.History.IsErased(row.me, ref)) and verify(journey, candidate, row) then
+                wear, title = candidate, name
+            end
         end
     end
+    if wear then
+        add({ kind = "trade", role = "actor", at = row.time, place = row, source = row, tie = c.tradeId,
+            object = title, direction = "received", wear = wear, priority = 90, relationshipDeed = "shared",
+            recollectionLead = true, recollectionLink = {
+                reason = "traded", domain = "interactions", support = wear, supportAt = wear.t,
+                legacyInteractionKey = true },
+            recollectionWords = function(fact, name)
+                return Fmt(L["I wore %1$s after receiving it from %2$s."], fact.object, name)
+            end })
+        return
+    end
+    if linkedOnly then return end
     local craft = links and links.craft[c.tradeId]
     if craft then
         local title = ns.Upgrades.ItemName(craft.link)
@@ -80,9 +93,9 @@ local function Trade(row, guid, add)
         recollectionWeight = quality < 3 and 3 or nil })
 end
 
-local function Row(row, guid, add)
+local function Row(row, guid, add, verify)
     if row.type == "trade" then
-        Trade(row, guid, add)
+        Trade(row, guid, add, verify)
     elseif row.type == "campfire" and row.context and row.context.nearby == true then
         add({ kind = "camp", role = "nearby", at = row.time, place = row, source = row, priority = 30,
             contextOnly = true, recollectionWeight = 3 })
@@ -277,15 +290,28 @@ local function SharedReturn(item, guid, owner, add)
 end
 
 Stories.Register(function(item, guid, owner, add)
-    SharedReturn(item, guid, owner, add)
-    SharedQuest(item, guid, owner, add)
-    if item.row then Row(item.row, guid, add) end
+    local lookup
+    local function Verify(journey, wear, row)
+        if not lookup then lookup = ns.Upgrades.TradeSourceLookup(journey, guid, item.recollectionRows) end
+        return lookup(wear, row)
+    end
+    local function AddRow(row)
+        if not (row and row.me == owner) then return end
+        if not item.linkedOnly then
+            Row(row, guid, add, Verify)
+        elseif row.type == "trade" then
+            Trade(row, guid, add, Verify, true)
+        end
+    end
+    if not item.linkedOnly then
+        SharedReturn(item, guid, owner, add)
+        SharedQuest(item, guid, owner, add)
+    end
+    AddRow(item.row)
     for _, child in ipairs(item.all or {}) do
         -- Runs and matches are their own episode, with their own facts.
         local row = child.row
-        if row and row.me == owner then
-            if item.kind == "exchange" then SharedReturn(child, guid, owner, add) end
-            Row(row, guid, add)
-        end
+        if row and row.me == owner and item.kind == "exchange" then SharedReturn(child, guid, owner, add) end
+        AddRow(row)
     end
-end)
+end, { "trade" })

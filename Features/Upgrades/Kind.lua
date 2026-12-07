@@ -403,8 +403,8 @@ local function TradeOwner(j, gift)
     return me, j
 end
 
-local function CompetingWear(j, gift, key, copy)
-    for _, other in ipairs(j and j.upgrades or {}) do
+local function CompetingWear(records, gift, key, copy)
+    for _, other in ipairs(records or {}) do
         if other.from == "trade" and other.tradeId == gift.tradeId and other.guid == gift.guid
             and not other.tradeTypeOnly and other.itemGUID and other.itemGUID ~= copy and (other.key or Upgrades.Key(other.link)) == key then
             return true
@@ -414,13 +414,13 @@ end
 
 -- Missing evidence leaves the older type-level record readable. A positive
 -- contradiction also withholds its attribution from the card and the item tooltip.
-local function Origin(j, gift)
+local function Origin(j, gift, rows, worn)
     if not gift.guid or not ns.Characters.Get(gift.guid) then return nil, gift.tradeTypeOnly end
     local me, route = TradeOwner(j, gift)
     if not me then return end
     local found, disputed
     local key, copy = gift.key or Upgrades.Key(gift.link), gift.itemGUID or gift.confirmedCopy
-    for _, row in ipairs(ns.Interactions.For(gift.guid) or {}) do
+    for _, row in ipairs(rows or ns.Interactions.For(gift.guid) or {}) do
         if row.me == me and row.type == "trade" and row.context then
             local matches
             if gift.tradeId then
@@ -432,7 +432,8 @@ local function Origin(j, gift)
                 local count, incoming = Upgrades.Received(row.context.received, key)
                 local conflict = copy and incoming and incoming ~= copy
                 if count == 1 and not conflict and (not gift.t or row.time <= gift.t) then
-                    if not incoming and copy and gift.tradeId and (gift.tradeTypeOnly or CompetingWear(route, gift, key, copy)) then
+                    if not incoming and copy and gift.tradeId
+                        and (gift.tradeTypeOnly or CompetingWear(worn or (route and route.upgrades), gift, key, copy)) then
                         return nil, true
                     end
                     if found then return nil, true end
@@ -451,6 +452,32 @@ function Upgrades.TradeSourceKnown(rec, j)
     if not rec or rec.from ~= "trade" then return false end
     local _, disputed = Origin(j, rec)
     return not disputed
+end
+
+-- One reader query can check several exact transfers against the same
+-- evidence. Keep unedited, disputed and hidden source candidates visible
+-- to Origin's existing ambiguity checks.
+function Upgrades.TradeSourceLookup(j, guid, rows)
+    local trades, wear, empty = {}, {}, {}
+    for _, row in ipairs(rows or ns.Interactions.For(guid) or {}) do
+        local id = row.type == "trade" and row.context and row.context.tradeId
+        if id then
+            local candidates = ns.ListFor(trades, id)
+            candidates[#candidates + 1] = row
+        end
+    end
+    for _, rec in ipairs(j.upgrades or {}) do
+        if rec.from == "trade" and rec.tradeId and rec.guid == guid then
+            local candidates = ns.ListFor(wear, rec.tradeId)
+            candidates[#candidates + 1] = rec
+        end
+    end
+    return function(rec, expected)
+        local id = rec.tradeId
+        if rec.guid ~= guid or not id then return false end
+        local row, disputed = Origin(j, rec, trades[id] or empty, wear[id] or empty)
+        return row == expected and not disputed
+    end
 end
 
 function Upgrades.TradeStory(j, rec, previous)

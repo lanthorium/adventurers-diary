@@ -6,9 +6,13 @@ local Stories = {}
 ns.SharedStories = Stories
 local Interest = ns.StoryInterest
 
-local providers = {}
-function Stories.Register(provider)
+local providers, linkProviders, linkRows = {}, {}, {}
+function Stories.Register(provider, linkedRowKinds)
     providers[#providers + 1] = provider
+    if linkedRowKinds then
+        linkProviders[#linkProviders + 1] = provider
+        for _, kind in ipairs(linkedRowKinds) do linkRows[kind] = true end
+    end
 end
 
 local function Character(item)
@@ -133,6 +137,32 @@ local function Instance(item, guid, add)
     end
 end
 
+-- Both the tooltip and earlier-outing link read these same retained records.
+function Stories.PersonRecollectionItem(owner, rows, sessions, visits, options)
+    local linkedOnly, onRow = options and options.linkedOnly, options and options.onRow
+    local item = { all = {}, linkedOnly = linkedOnly, recollectionOwner = owner, recollectionRows = rows,
+        recollectionSessions = {}, recollectionVisits = {} }
+    for _, row in ipairs(rows) do
+        if row.me == owner and type(row.time) == "number" and (not linkedOnly or linkRows[row.type]) then
+            local kind = ns.Rows.Get(row.type)
+            if onRow then onRow(row, kind) end
+            if row.type ~= "group_join" and not (kind.directContact or kind.structural or kind.hidden or kind.chat or kind.observed) then
+                if not item.row then item.row = row
+                else item.all[#item.all + 1] = { row = row } end
+            end
+        end
+    end
+    if not linkedOnly then
+        for _, session in ipairs(sessions) do
+            if session.me == owner then item.recollectionSessions[#item.recollectionSessions + 1] = session end
+        end
+    end
+    for _, visit in ipairs(visits) do
+        if visit.me == owner and visit.endedAt then item.recollectionVisits[#item.recollectionVisits + 1] = visit end
+    end
+    return item
+end
+
 local function RecollectEncounters(visit, guid, add)
     for _, member in ipairs(visit.members or {}) do
         if member.guid == guid then
@@ -142,7 +172,9 @@ local function RecollectEncounters(visit, guid, add)
                     and ns.Instances.SharedEncounter(visit, member, pull) then
                     add({ kind = "visit", relationship = family, source = visit, at = pull.stop,
                         object = visit.name, member = member, pull = pull, attempts = 0, role = "nearby",
-                        outcome = "success", relationshipDeed = "shared", priority = 100, recollectionLead = true })
+                        outcome = "success", relationshipDeed = "shared", priority = 100, recollectionLead = true,
+                        recollectionLink = { reason = "together", domain = "visits", confirmedAt = pull.confirmedAt,
+                            part = pull.memorableID and "pull:" .. pull.memorableID } })
                 end
             end
         end
@@ -199,23 +231,25 @@ function Stories.Candidates(item, guid)
     local owner = item.recollectionOwner or Character(item)
     local candidates, hasLead = {}, false
     local function Add(beat)
-        if beat.source and type(beat.at) == "number" then
+        if beat.source and type(beat.at) == "number" and (not item.linkedOnly or beat.recollectionLink) then
             beat.interestScore = Interest.Score(beat, guid)
             candidates[#candidates + 1] = beat
             if Interest.Automatic(beat) then hasLead = true end
         end
     end
-    if item.visit then Instance(item, guid, Add) end
-    if item.match then Match(item, Add) end
-    OwnMoments(item, guid, Add)
-    for _, session in ipairs(item.recollectionSessions or {}) do
-        if session.participants[guid].rares then
-            OwnMoments({ session = session }, guid, Add)
+    if not item.linkedOnly then
+        if item.visit then Instance(item, guid, Add) end
+        if item.match then Match(item, Add) end
+        OwnMoments(item, guid, Add)
+        for _, session in ipairs(item.recollectionSessions or {}) do
+            if session.participants[guid].rares then
+                OwnMoments({ session = session }, guid, Add)
+            end
         end
     end
     for _, visit in ipairs(item.recollectionVisits or {}) do RecollectEncounters(visit, guid, Add) end
-    for _, provider in ipairs(providers) do provider(item, guid, owner, Add) end
-    if not hasLead and item.session then QuietPlaces(item, owner, Add) end
+    for _, provider in ipairs(item.linkedOnly and linkProviders or providers) do provider(item, guid, owner, Add) end
+    if not (item.linkedOnly or hasLead) and item.session then QuietPlaces(item, owner, Add) end
     return candidates, owner, hasLead
 end
 

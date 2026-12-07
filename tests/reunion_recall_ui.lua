@@ -129,3 +129,23 @@ stale.action()
 Eq(ns.UI.JournalView(), "people", "a deleted source cannot redirect the link")
 local _, remaining = Find("recall-open")
 Check(remaining and remaining.text:find(ns.UI.Format.DayMonth(earlier), 1, true), "the profile refreshes to the supported earlier outing")
+
+Section("a verified earlier fight leads through the ordinary People recall link")
+ns.Interactions.Add(guid, "group_join", { time = later + 60 })
+local confirmedAt = earlier + 130
+ns.Instances.New({
+    instanceType = "party", instanceID = 33, name = "Shadowfang Keep",
+    startedAt = earlier + 30, endedAt = earlier + 150,
+    members = { { guid = guid, joined = earlier + 30, sharedEncounters = { [9004] = true } } },
+    pulls = { { id = 1004, name = "Test Guardian", start = earlier + 70, stop = confirmedAt,
+        killed = true, memorableID = 9004 } },
+})
+ns.UI.ShowJournal(guid)
+local confirmedIndex, confirmed = Find("recall-open")
+Check(confirmed and confirmed.text:find(ns.UI.Format.DayMonth(earlier), 1, true),
+    "the profile links to the verified earlier fight even after a more recent group join")
+list:Reveal(confirmedIndex)
+local confirmedRow = list:RowOf(confirmedIndex)
+confirmedRow.scripts.OnMouseUp(confirmedRow, "LeftButton")
+Eq(ns.UI.JournalView(), "journey", "the existing People action opens the verified outing")
+Eq(Diary.page.recap.entries[Diary.page.open].day, ns.DayStart(earlier), "recall opens the fight's date")

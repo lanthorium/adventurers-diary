@@ -299,6 +299,7 @@ UI/Journey/Text/Grammar.lua
 UI/Journey/Text/Time.lua
 UI/Journey/Text/Notes.lua
 UI/Journey/Text/Narrative.lua
+UI/Journey/Text/ScenePlan.lua
 UI/Journey/Text/ItemLinks.lua
 UI/Journey/Text/Prose.lua
 UI/Journey/Text/Chapters.lua

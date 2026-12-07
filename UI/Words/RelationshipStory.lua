@@ -358,31 +358,22 @@ local function MatchScenes(profile, offer)
 end
 
 local function Recollections(guid, owner, profile, offer)
-    local deeds = { all = {}, recollectionOwner = owner, recollectionSessions = profile.moments,
-        recollectionRows = profile.rows, recollectionVisits = profile.visits }
-    for _, row in ipairs(profile.rows) do
-        if row.me == owner and type(row.time) == "number" then
-            local kind = ns.Rows.Get(row.type)
-            if row.type == "group_join" then
-                offer(L["We grouped up."], "group", 1, row.time)
-            elseif kind.directContact then
-                offer(kind.directContact == "in" and L["They whispered to me."] or L["I whispered to them."],
-                    "whisper", 1, row.time)
-            else
-                if not (kind.structural or kind.hidden or kind.chat or kind.observed) then
-                    if not deeds.row then deeds.row = row
-                    else deeds.all[#deeds.all + 1] = { row = row } end
-                end
-                if kind.activity == "trade" then
-                    local place = StoryText.Place(row)
-                    offer(place and Fmt(L["We traded %s.##zone"], place) or L["We traded."], "trade", place and 3 or 2, row.time)
-                elseif kind.recollection then
-                    local text, family = kind.recollection(row)
-                    offer(text, family or (kind.relationship and kind.relationship(row)) or row.type, 3, row.time)
-                end
-            end
+    local function OfferRowFallback(row, kind)
+        if row.type == "group_join" then
+            offer(L["We grouped up."], "group", 1, row.time)
+        elseif kind.directContact then
+            offer(kind.directContact == "in" and L["They whispered to me."] or L["I whispered to them."],
+                "whisper", 1, row.time)
+        elseif kind.activity == "trade" then
+            local place = StoryText.Place(row)
+            offer(place and Fmt(L["We traded %s.##zone"], place) or L["We traded."], "trade", place and 3 or 2, row.time)
+        elseif kind.recollection then
+            local text, family = kind.recollection(row)
+            offer(text, family or (kind.relationship and kind.relationship(row)) or row.type, 3, row.time)
         end
     end
+    local deeds = ns.SharedStories.PersonRecollectionItem(owner, profile.rows, profile.moments, profile.visits,
+        { onRow = OfferRowFallback })
     StoryText.Recollections(deeds, guid, offer)
 
     for _, p in ipairs(profile.groupSessions) do
