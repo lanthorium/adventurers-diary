@@ -23,8 +23,13 @@ function Assert-ReleaseZip($Version) {
         throw "Missing release ZIP: $zipPath"
     }
 
-    $titles = @{ AdventurersDiary = 'Adventurers Diary'; AdventurersDiary_Archive = 'Adventurers Diary Archive' }
-    $expected = foreach ($name in 'AdventurersDiary', 'AdventurersDiary_Archive') {
+    $titles = @{
+        AdventurersDiary = 'Adventurers Diary'
+        AdventurersDiary_Archive = 'Adventurers Diary Archive'
+        social_diary = 'Social Diary Migration'
+        social_diary_archive = 'Social Diary Archive Migration'
+    }
+    $expected = foreach ($name in $titles.Keys) {
         $installed = Join-Path $addons $name
         $tocLines = [IO.File]::ReadAllLines((Join-Path $installed "$name.toc"))
         if ($tocLines -cnotcontains "## Version: $Version") {
@@ -32,6 +37,26 @@ function Assert-ReleaseZip($Version) {
         }
         if ($tocLines -cnotcontains "## Title: $($titles[$name])") {
             throw "Unexpected installed title for $name"
+        }
+        if ($name -like 'social_diary*') {
+            $bridgeFiles = @("$name.toc", 'SavedVariables.lua')
+            if ($name -eq 'social_diary') {
+                $accountVariables = 'SocialDiaryDB, SocialDiaryCartographyDB'
+                $characterVariables = 'SocialDiaryCharDB'
+                $bridgeFiles += 'Bindings.xml'
+                if ([xml](Get-Content -LiteralPath (Join-Path $installed 'Bindings.xml') -Raw) | Select-Xml '/Bindings/Binding') {
+                    throw 'The migration addon registers a binding action'
+                }
+            } else {
+                $accountVariables = 'SocialDiaryArchiveDB'
+                $characterVariables = 'SocialDiaryArchiveCharDB'
+            }
+            if ($tocLines -cnotcontains '## X-AdventurersDiary-Migration: 1' -or $tocLines -cnotcontains '## LoadOnDemand: 1' -or
+                $tocLines -cnotcontains "## SavedVariables: $accountVariables" -or
+                $tocLines -cnotcontains "## SavedVariablesPerCharacter: $characterVariables" -or
+                (Compare-Object $bridgeFiles @(Get-ChildItem -LiteralPath $installed -Recurse -File -Name))) {
+                throw "Unexpected migration addon metadata or file list for $name"
+            }
         }
         Get-ChildItem -LiteralPath $installed -Recurse -Force -File | ForEach-Object {
             $path = $_.FullName.Substring($addons.Length + 1).Replace('\', '/')
@@ -73,6 +98,9 @@ try {
     Write-FixtureFile 'tests/Ignore.lua' '-- excluded test'
     Write-FixtureFile 'AdventurersDiary_Archive/AdventurersDiary_Archive.toc' "## Title: Adventurers Diary Archive`n## Version: 1.2.3`nArchive.lua`n"
     Write-FixtureFile 'AdventurersDiary_Archive/Archive.lua' '-- archive companion'
+    foreach ($name in 'social_diary', 'social_diary_archive') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../$name") -Destination $source -Recurse
+    }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../Dev/Deploy.ps1') -Destination $deploy
 
     git -C $source init --quiet
@@ -82,21 +110,22 @@ try {
     git -C $source -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --quiet -m 'Fixture'
     if ($LASTEXITCODE -ne 0) { throw 'Could not commit the fixture files' }
 
-    [IO.Directory]::CreateDirectory($addons) | Out-Null
-    $legacy = Join-Path $addons 'social_diary'
-    [IO.Directory]::CreateDirectory($legacy) | Out-Null
-    $blocked = $false
-    try { & $deploy -Target $target } catch {
-        if ($_.Exception.Message -notmatch 'upgrade instructions') { throw }
-        $blocked = $true
+    foreach ($name in 'social_diary', 'social_diary_archive') {
+        $legacy = Join-Path $addons $name
+        [IO.Directory]::CreateDirectory($legacy) | Out-Null
+        $title = if ($name -eq 'social_diary') { 'Social Diary' } else { 'Social Diary Archive' }
+        [IO.File]::WriteAllText((Join-Path $legacy "$name.toc"), "## Title: $title`n## Version: 4.3.0`nOld.lua`n")
+        [IO.File]::WriteAllText((Join-Path $legacy 'Old.lua'), 'old recorder')
     }
-    if (!$blocked -or (Test-Path -LiteralPath $target)) { throw 'Installed alongside the old addon' }
-    [IO.Directory]::Move($legacy, (Join-Path $fixture 'old-addon'))
     & $deploy -Target $target -WhatIf
     if (Test-Path -LiteralPath (Split-Path $backups -Parent)) { throw 'WhatIf wrote deployment files' }
 
     & $deploy -Target $target
     Assert-ReleaseZip '1.2.3-local.1'
+    foreach ($name in 'social_diary', 'social_diary_archive') {
+        $previousLegacy = Join-Path $backups "1.2.3-local.1/previous-$name/Old.lua"
+        if ([IO.File]::ReadAllText($previousLegacy) -cne 'old recorder') { throw "The old $name was not backed up" }
+    }
     if (Test-Path -LiteralPath $oldBackups) { throw 'Deployment created a backup directory in AddOns' }
     if (Test-Path -LiteralPath (Join-Path $target 'Dev')) { throw 'Release contains development files' }
 

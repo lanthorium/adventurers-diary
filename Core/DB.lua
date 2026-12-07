@@ -23,6 +23,8 @@ local addonName, ns = ...
 -- login while a diary that is not loaded waits for its next. Bump one with a
 -- step in its list below.
 local Store = ns.HistoryStore
+local Legacy = ns.LegacyDiary
+local CopySaved = Legacy.CopySaved
 local PEOPLE_STORAGE_SCHEMA = 9
 local GRAPH_SCHEMA = 17
 local ARCHIVE_SCHEMA = 18
@@ -566,15 +568,6 @@ local function UnsupportedDiary(source)
     return source.chosen ~= nil or source.strangers ~= nil or source.strangerMe ~= nil
 end
 
-local function CopySaved(value, seen)
-    if type(value) ~= "table" then return value end
-    if seen[value] then return seen[value] end
-    local copy = {}
-    seen[value] = copy
-    for key, child in next, value do copy[key] = CopySaved(child, seen) end
-    return copy
-end
-
 local function StageProfile(source, bookKey)
     local stage, seen = {}, {}
     for key, value in next, source do
@@ -668,18 +661,32 @@ end
 -- and the failure is invisible otherwise, since an empty database looks
 -- exactly like a first run. Core/Events.lua reports it with debug on.
 function ns.InitDB()
+    local rawAccount, rawCharacter = AdventurersDiaryDB, AdventurersDiaryCharDB
+    local needsProfile = Legacy.Vacant(rawAccount) or Legacy.Vacant(rawCharacter)
+    local legacyLoaded
+    if needsProfile or Legacy.Vacant(AdventurersDiaryCartographyDB) then
+        legacyLoaded = Legacy.Load(Legacy.diary)
+    end
+    local importedAccount, importedCharacter
+    if legacyLoaded then
+        rawAccount, importedAccount = Legacy.Candidate(rawAccount, SocialDiaryDB)
+        rawCharacter, importedCharacter = Legacy.Candidate(rawCharacter, SocialDiaryCharDB)
+    end
+    ns.dbMigrationBlocked = needsProfile and legacyLoaded == false
+    ns.dbImportedLegacy = false
     local function Saved(t) return type(t) == "table" and next(t) ~= nil end
-    local restored = Saved(AdventurersDiaryDB) or Saved(AdventurersDiaryCharDB)
+    local restored = Saved(rawAccount) or Saved(rawCharacter)
     local function InvalidTable(value) return value ~= nil and type(value) ~= "table" end
-    local sourceAccount = type(AdventurersDiaryDB) == "table" and AdventurersDiaryDB or {}
-    local sourceCharacter = type(AdventurersDiaryCharDB) == "table" and AdventurersDiaryCharDB or {}
+    local sourceAccount = type(rawAccount) == "table" and rawAccount or {}
+    local sourceCharacter = type(rawCharacter) == "table" and rawCharacter or {}
     local legacy = LegacyAccount(sourceAccount)
     local sharing = not legacy and type(sourceAccount.settings) == "table" and sourceAccount.settings.shareDiary == true
     local selected = (sharing and sourceAccount or sourceCharacter)[sharing and "shared" or "data"]
     ns.dbPackedReadFailed = false
-    ns.dbMigrationFailed = InvalidTable(AdventurersDiaryDB) or InvalidTable(AdventurersDiaryCharDB) or InvalidTable(selected)
+    ns.dbMigrationFailed = InvalidTable(rawAccount) or InvalidTable(rawCharacter) or InvalidTable(selected)
     ns.dbReadOnly = (not legacy and UnsupportedSchema(sourceAccount, ACCOUNT_SCHEMA))
-        or UnsupportedSchema(sourceCharacter, CHARACTER_SCHEMA) or UnsupportedDiary(selected) or ns.dbMigrationFailed
+        or UnsupportedSchema(sourceCharacter, CHARACTER_SCHEMA) or UnsupportedDiary(selected)
+        or ns.dbMigrationFailed or ns.dbMigrationBlocked
     local stagedAccount, stagedCharacter, stagedDiary
     if not ns.dbReadOnly then
         local ok
@@ -700,6 +707,10 @@ function ns.InitDB()
         character = CommitProfile(sourceCharacter, stagedCharacter)
         diary = stagedDiary
         AdventurersDiaryDB, AdventurersDiaryCharDB = account, character
+        if legacyLoaded then
+            AdventurersDiaryCartographyDB = Legacy.Candidate(AdventurersDiaryCartographyDB, SocialDiaryCartographyDB)
+            ns.dbImportedLegacy = importedAccount or importedCharacter
+        end
     end
     -- Read once: the diary in use stays the same until the next load.
     ns.diaryShared = not ns.dbReadOnly and sharing
@@ -712,7 +723,9 @@ end
 
 function ns.DiaryUnavailable()
     if not ns.dbReadOnly then return false end
-    if ns.dbPackedReadFailed or ns.dbMigrationFailed then
+    if ns.dbMigrationBlocked then
+        ns.Print(ns.L["recording is paused. Enable Social Diary Migration in the AddOns list and reload to bring over your diary."])
+    elseif ns.dbPackedReadFailed or ns.dbMigrationFailed then
         ns.Print(ns.L["couldn’t open your saved diary. Recording is paused. Make a copy of your diary files before updating the addon or restoring a backup."])
     else
         ns.Print(ns.L["These pages need a newer version of Adventurers Diary. Update the addon to open them."])

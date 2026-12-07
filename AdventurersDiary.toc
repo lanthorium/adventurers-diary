@@ -114,6 +114,7 @@ Locales/plPL/Windows.lua
 Locales/plPL/Words.lua
 Core/HistoryStore.lua
 Core/PeopleStorage.lua
+Core/LegacyDiary.lua
 Core/DB.lua
 Core/Bridges/Questie.lua
 Core/Bridges/Chronicle.lua

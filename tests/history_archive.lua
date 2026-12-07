@@ -11,20 +11,42 @@ local function Copy(value)
     return copy
 end
 
-local function Open(account, character, savedArchive, savedArchiveChar, unavailable)
+local function Open(account, character, savedArchive, savedArchiveChar, unavailable, legacyArchive, legacyMain)
     mock.Reset()
     AdventurersDiaryDB, AdventurersDiaryCharDB = Copy(account), Copy(character)
     AdventurersDiaryArchiveDB, AdventurersDiaryArchiveCharDB = nil, nil
     archiveDB, archiveCharDB = Copy(savedArchive), Copy(savedArchiveChar)
     installed, loads = not unavailable, 0
-    local loaded
-    C_AddOns.IsAddOnLoaded = function(name) return name == addon and loaded == true end
+    local loaded = {}
+    local legacyName = "social_diary_archive"
+    local metadata = C_AddOns.GetAddOnMetadata
+    C_AddOns = setmetatable({}, { __index = C_AddOns })
+    C_AddOns.GetAddOnMetadata = function(name, key)
+        if legacyArchive and name == legacyName and key == "X-AdventurersDiary-Migration" then return "1" end
+        if legacyMain and name == "social_diary" and key == "X-AdventurersDiary-Migration" then return "1" end
+        return metadata(name, key)
+    end
+    C_AddOns.IsAddOnLoaded = function(name) return loaded[name] == true end
     C_AddOns.LoadAddOn = function(name)
+        if legacyMain and name == "social_diary" then
+            SocialDiaryDB, SocialDiaryCharDB = legacyMain.account, legacyMain.character
+            loaded[name] = true
+            mock.fire("ADDON_LOADED", name)
+            return true
+        end
+        if legacyArchive and name == legacyName then
+            if legacyArchive.disabled then return nil, "DISABLED" end
+            SocialDiaryArchiveDB = legacyArchive.account
+            SocialDiaryArchiveCharDB = legacyArchive.character
+            loaded[name] = true
+            mock.fire("ADDON_LOADED", name)
+            return true
+        end
         assert(name == addon)
         loads = loads + 1
         if not installed then return nil, "MISSING" end
         AdventurersDiaryArchiveDB, AdventurersDiaryArchiveCharDB = archiveDB, archiveCharDB
-        loaded = true
+        loaded[name] = true
         mock.fire("ADDON_LOADED", addon)
         return true
     end
@@ -102,6 +124,39 @@ Eq(archived.rows[1].knownFrom, original, "stable revision token survives the mov
 Eq(archived.rows[1].knownUntil, corrected, "the closed interval keeps its original boundary")
 archived.rows[1].record.title = "Caller edit"
 Eq(OldQuery().rows[1].record.title, "The first title", "archived rows returned to readers are detached")
+
+Section("legacy archive payloads migrate through the ordinary historical reader")
+ns = Open(nil, nil, nil, nil, false, { account = h3, character = p3 }, { account = a3, character = c3 })
+Eq(loads, 1, "the first legacy diary login transfers the archive without an older history request")
+Eq(OldQuery().rows[1].record.title, "The first title", "an archived-only revision stays linked to its primary history")
+local legacy = { account = { format = 1, owners = { untouched = {} } }, character = Copy(p3), disabled = true }
+ns = Open(a3, c3, nil, nil, false, legacy)
+Eq(loads, 0, "an already renamed main diary can still have a legacy archive")
+Eq(OldQuery().reason, "historyArchiveUnavailable", "an unreadable legacy archive can be retried")
+Eq(AdventurersDiaryArchiveCharDB, nil, "failed handoff does not create an empty competing archive")
+legacy.disabled = false
+mock.now = mock.now + 1
+Eq(OldQuery().rows[1].record.title, "The first title", "older history reads through the legacy archive")
+Check(AdventurersDiaryArchiveDB.owners.untouched, "the inactive account archive is transferred too")
+AdventurersDiaryArchiveDB.owners.untouched = nil
+Check(legacy.account.owners.untouched, "the old archive stays independent from new writes")
+local am, cm, hm, pm = Save()
+ns = Open(am, cm, hm, pm, false, { character = {} })
+Eq(OldQuery().rows[1].record.title, "The first title", "a populated new archive works without the legacy payload")
+
+Section("a legacy archive import must be written before inline history can be compacted")
+ns = Open(a1, c1, nil, nil, false, { account = h1, character = p1 })
+Eq(OldQuery().rows[1].record.title, "The first title", "the old primary still holds an inline copy")
+local ai, ci, hi, pi = Save()
+ns = Open(ai, ci, nil, nil, true)
+local interrupted = OldQuery()
+Eq(interrupted.status, "complete", "the imported archive cannot confirm persistence on the first save")
+Eq(interrupted.rows[1].record.title, "The first title", "an interrupted save keeps the exact inline history")
+ns = Open(ai, ci, hi, pi)
+Eq(OldQuery().rows[1].record.title, "The first title", "the renamed archive is readable on a second load")
+local ap, cp = Save()
+ns = Open(ap, cp, nil, nil, true)
+Eq(OldQuery().reason, "historyArchiveUnavailable", "the inline copy is compacted after confirming the renamed save")
 
 Section("a missing companion reports unavailable and can recover")
 ns = Open(a3, c3, nil, nil, true)

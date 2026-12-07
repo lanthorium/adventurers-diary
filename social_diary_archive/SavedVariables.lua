@@ -1,0 +1,2 @@
+-- The original archive addon name gives WoW access to its old history saves.
+-- Adventurers Diary copies them when its own archive opens.

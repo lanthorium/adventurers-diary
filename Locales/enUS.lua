@@ -43,6 +43,7 @@ ns.Locale.Add("enUS", {
     ["recent level_up"] = "recent level_up",
     ["recent %s"] = "recent %s",
     -- Core/DB.lua
+    ["recording is paused. Enable Social Diary Migration in the AddOns list and reload to bring over your diary."] = "recording is paused. Enable Social Diary Migration in the AddOns list and reload to bring over your diary.",
     ["couldn’t open your saved diary. Recording is paused. Make a copy of your diary files before updating the addon or restoring a backup."] = "couldn’t open your saved diary. Recording is paused. Make a copy of your diary files before updating the addon or restoring a backup.",
     ["These pages need a newer version of Adventurers Diary. Update the addon to open them."] = "These pages need a newer version of Adventurers Diary. Update the addon to open them.",
     -- Core/Diary.lua

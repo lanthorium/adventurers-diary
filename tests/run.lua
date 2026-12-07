@@ -145,6 +145,7 @@ local FILES = {
     "shared_history",
     "graph_cutover",
     "history_archive",
+    "legacy_diary",
     "history_postings",
     "subject_histories",
     "life_history_transfer",

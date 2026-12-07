@@ -3,11 +3,11 @@
 Installs a locally numbered build of Adventurers Diary.
 
 .DESCRIPTION
-Installs AdventurersDiary and its load-on-demand archive companion as siblings
-using the .pkgmeta exclusions. Their installed TOCs use a version such as
+Installs AdventurersDiary, its archive and the two Social Diary migration
+addons as siblings using the .pkgmeta exclusions. Their TOCs use a version such as
 4.2.4-local.1. The local counter is tracked per upstream version in the
 installation's backup directory. Each successful deployment saves a ZIP of
-both installed addon folders in AddonBackups/AdventurersDiary/<version>/,
+the installed addon folders in AddonBackups/AdventurersDiary/<version>/,
 beside AddOns, as adventurers-diary-<version>.zip. Extract it into AddOns to
 reinstall that build.
 
@@ -34,8 +34,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $tocName = 'AdventurersDiary.toc'
-$archiveName = 'AdventurersDiary_Archive'
-$archiveToc = "$archiveName.toc"
 $title = 'Adventurers Diary'
 $legacyTitles = @("Adventurer$([char]0x2019)s Diary", 'Social Diary')
 $versionLine = '^## Version:\s*(\S+)\s*$'
@@ -122,18 +120,12 @@ if ((Split-Path $Target -Leaf) -ne 'AdventurersDiary' -or $Target -ieq $repo) {
 }
 $parent = (Resolve-Path -LiteralPath (Split-Path $Target -Parent)).Path
 $Target = Join-Path $parent 'AdventurersDiary'
-$archiveTarget = Join-Path $parent $archiveName
 $backupRoot = Join-Path (Split-Path $parent -Parent) 'AddonBackups'
 $backups = Join-Path $backupRoot 'AdventurersDiary'
 $oldBackups = @(
     (Join-Path $parent '.adventurers-diary-install-backups')
     (Join-Path $parent '.social-diary-install-backups')
 )
-foreach ($legacyAddon in 'social_diary', 'social_diary_archive') {
-    if (Test-Path -LiteralPath (Join-Path $parent $legacyAddon)) {
-        throw 'Follow the upgrade instructions in README.md to copy your saves and move the old addon folders out of AddOns before installing.'
-    }
-}
 if (-not $PSCmdlet.ShouldProcess($parent, "Install and archive the next locally numbered $title build")) {
     return
 }
@@ -156,9 +148,18 @@ catch [IO.IOException] {
 }
 
 try {
-    $oldLines = @(Get-InstalledToc $Target $tocName $title $legacyTitles)
     $legacyArchiveTitles = @($legacyTitles | ForEach-Object { "$_ Archive" })
-    $oldArchiveLines = @(Get-InstalledToc $archiveTarget $archiveToc "$title Archive" $legacyArchiveTitles)
+    $addons = @(
+        @{ Name = 'AdventurersDiary'; Title = $title; LegacyTitles = $legacyTitles; Suffix = '' }
+        @{ Name = 'AdventurersDiary_Archive'; Title = "$title Archive"; LegacyTitles = $legacyArchiveTitles; Suffix = '-archive' }
+        @{ Name = 'social_diary'; Title = 'Social Diary Migration'; LegacyTitles = $legacyTitles; Suffix = '-social_diary' }
+        @{ Name = 'social_diary_archive'; Title = 'Social Diary Archive Migration'; LegacyTitles = $legacyArchiveTitles; Suffix = '-social_diary_archive' }
+    )
+    foreach ($addon in $addons) {
+        $addon.Target = Join-Path $parent $addon.Name
+        $addon.Toc = "$($addon.Name).toc"
+        $addon.OldLines = @(Get-InstalledToc $addon.Target $addon.Toc $addon.Title $addon.LegacyTitles)
+    }
 
     $sourceLines = [IO.File]::ReadAllLines((Join-Path $repo $tocName))
     $upstream = Get-Version $sourceLines
@@ -173,8 +174,9 @@ try {
             $knownBuilds += @(Get-ChildItem -LiteralPath $directory -Directory | Select-Object -ExpandProperty Name)
         }
     }
-    if ($oldLines.Count) { $knownBuilds += Get-Version $oldLines }
-    if ($oldArchiveLines.Count) { $knownBuilds += Get-Version $oldArchiveLines }
+    foreach ($addon in $addons) {
+        if ($addon.OldLines.Count) { $knownBuilds += Get-Version $addon.OldLines }
+    }
     foreach ($known in $knownBuilds) {
         if ($known -match $localPattern) { $last = [Math]::Max($last, [long]$Matches[1]) }
     }
@@ -208,12 +210,14 @@ try {
     $dirty = if ($changes) { ' + uncommitted changes' }
 
     $transaction = Join-Path $backups ('.pending-' + [guid]::NewGuid())
-    $stage = Join-Path $transaction 'staged'
-    $previous = Join-Path $transaction 'previous'
-    $archiveStage = Join-Path $transaction 'staged-archive'
-    $archivePrevious = Join-Path $transaction 'previous-archive'
-    [IO.Directory]::CreateDirectory($stage) | Out-Null
-    [IO.Directory]::CreateDirectory($archiveStage) | Out-Null
+    $companionStages = @{}
+    foreach ($addon in $addons) {
+        $addon.Stage = Join-Path $transaction "staged$($addon.Suffix)"
+        $addon.Previous = Join-Path $transaction "previous$($addon.Suffix)"
+        [IO.Directory]::CreateDirectory($addon.Stage) | Out-Null
+        if ($addon.Suffix) { $companionStages[$addon.Name] = $addon.Stage }
+    }
+    $stage = $addons[0].Stage
 
     $artworkPath = 'Art/Cartography'
     $artworkSource = @(
@@ -236,8 +240,9 @@ try {
     }
 
     foreach ($relative in $files) {
-        $destination = if ($relative.StartsWith("$archiveName/", [StringComparison]::Ordinal)) {
-            Join-Path $archiveStage $relative.Substring($archiveName.Length + 1)
+        $parts = $relative -split '/', 2
+        $destination = if ($parts.Length -eq 2 -and $companionStages.ContainsKey($parts[0])) {
+            Join-Path $companionStages[$parts[0]] $parts[1]
         } else {
             Join-Path $stage $relative
         }
@@ -259,24 +264,17 @@ try {
         }
     }
     if ($skip) { throw 'Unterminated development block in the TOC.' }
-    $archiveLines = @([IO.File]::ReadAllLines((Join-Path $archiveStage $archiveToc)) | ForEach-Object {
-        if ($_ -match $versionLine) { "## Version: $version" } else { $_ }
-    })
-    if ((Get-Version $archiveLines) -ne $version) { throw "Archive TOC version differs from $title." }
-
-    $addons = @(
-        @{
-            Toc = $tocName; Stage = $stage; Target = $Target; Previous = $previous
-            OldLines = $oldLines; Lines = $lines; MovedStage = $false; MovedPrevious = $false
-        }
-        @{
-            Toc = $archiveToc; Stage = $archiveStage; Target = $archiveTarget; Previous = $archivePrevious
-            OldLines = $oldArchiveLines; Lines = $archiveLines; MovedStage = $false; MovedPrevious = $false
-        }
-    )
     $restart = $false
+    $addons[0].Lines = @($lines)
     foreach ($addon in $addons) {
-        [IO.File]::WriteAllLines((Join-Path $addon.Stage $addon.Toc), [string[]]$addon.Lines)
+        $toc = Join-Path $addon.Stage $addon.Toc
+        if ($addon.Suffix) {
+            $addon.Lines = @([IO.File]::ReadAllLines($toc) | ForEach-Object {
+                if ($_ -match $versionLine) { "## Version: $version" } else { $_ }
+            })
+        }
+        if ((Get-Version $addon.Lines) -ne $version) { throw "TOC version differs from $version in $($addon.Toc)." }
+        [IO.File]::WriteAllLines($toc, [string[]]$addon.Lines)
         $loadList = @(Get-LoadList $addon.Lines)
         foreach ($file in $loadList) {
             if (-not (Test-Path -LiteralPath (Join-Path $addon.Stage $file) -PathType Leaf)) {
@@ -335,12 +333,15 @@ try {
         throw
     }
 
-    Write-Host "Installed $title $version ($commit$dirty) with its archive companion in $parent"
+    Write-Host "Installed $title $version ($commit$dirty) with its archive and migration addons in $parent"
     Write-Host "Release ZIP: $(Join-Path $completed $zipName)"
-    if ($oldLines.Count) { Write-Host "Previous installation: $(Join-Path $completed 'previous')" }
-    if ($oldArchiveLines.Count) { Write-Host "Previous archive companion: $(Join-Path $completed 'previous-archive')" }
+    foreach ($addon in $addons) {
+        if ($addon.OldLines.Count) {
+            Write-Host "Previous $($addon.Name): $(Join-Path $completed "previous$($addon.Suffix)")"
+        }
+    }
     if ($restart) {
-        Write-Host 'Restart WoW if it is open so it reads both addon lists.'
+        Write-Host 'Restart WoW if it is open so it reads the new addon lists.'
     } else {
         Write-Host 'Run /reload if WoW is open.'
     }

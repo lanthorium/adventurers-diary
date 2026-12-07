@@ -7,10 +7,37 @@ ns.HistoryArchive = Archive
 local ADDON = "AdventurersDiary_Archive"
 local FORMAT, COLD_DAYS = 1, 30
 local attached = setmetatable({}, { __mode = "k" })
+local imported = setmetatable({}, { __mode = "k" })
 local failedAt
+local legacyChecked, legacyFailedAt
 
 local function EnvelopeName()
     return ns.diaryShared and "AdventurersDiaryArchiveDB" or "AdventurersDiaryArchiveCharDB"
+end
+
+local function ImportLegacyStore(destination, source)
+    local store, copied = ns.LegacyDiary.Candidate(destination, source)
+    -- The renamed file has not persisted a copy yet. Even a matching old
+    -- payload cannot confirm persistence in the new archive this session.
+    if copied and type(store) == "table" then imported[store] = true end
+    return store
+end
+
+local function ImportLegacyArchives()
+    if legacyChecked then return true end
+    local legacy = ns.LegacyDiary
+    if legacy.Vacant(AdventurersDiaryArchiveDB) or legacy.Vacant(AdventurersDiaryArchiveCharDB) then
+        local now = ns.Now()
+        if legacyFailedAt == now then return false end
+        local loaded = legacy.Load(legacy.archive)
+        if loaded == false then legacyFailedAt = now; return false end
+        if loaded then
+            AdventurersDiaryArchiveDB = ImportLegacyStore(AdventurersDiaryArchiveDB, SocialDiaryArchiveDB)
+            AdventurersDiaryArchiveCharDB = ImportLegacyStore(AdventurersDiaryArchiveCharDB, SocialDiaryArchiveCharDB)
+        end
+    end
+    legacyChecked = true
+    return true
 end
 
 local function Erased(journal, ref)
@@ -55,6 +82,7 @@ local function Open(request)
         failedAt = nil
     end
     local name = EnvelopeName()
+    if not ImportLegacyArchives() and ns.LegacyDiary.Vacant(_G[name]) then return end
     local store = _G[name]
     if store == nil then
         store = { format = FORMAT, owners = {} }
@@ -64,6 +92,11 @@ local function Open(request)
     -- Entries written this session cannot confirm their own persistence.
     if not attached[store] then attached[store] = setmetatable({}, { __mode = "k" }) end
     return store
+end
+
+function Archive.ImportLegacy()
+    local legacy = ns.LegacyDiary
+    if legacy.Installed(legacy.archive) then Open(true) end
 end
 
 local function Fact(store, owner, epoch, ref, create)
@@ -118,7 +151,7 @@ function Archive.Save(root, same)
                             if not ns.HistoryRevisions.PlainRecord(previous) or Archive.Signature(previous) ~= digest then
                                 copies[digest] = state.record
                                 written[state.record] = true
-                            elseif not written[previous] and same(previous, state.record) then
+                            elseif not imported[store] and not written[previous] and same(previous, state.record) then
                                 version.archive = digest
                                 state.record = state.precision == "visitSpans" and { spans = state.record.spans } or {}
                             end

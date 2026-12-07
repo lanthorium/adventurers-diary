@@ -10,6 +10,15 @@ local readOnly = { preferred = "auto", bindings = {}, readOnly = true }
 
 function Store.Get()
     local db = _G.AdventurersDiaryCartographyDB
+    local legacy = ns.LegacyDiary
+    if legacy.Vacant(db) then
+        local loaded = legacy.Load(legacy.diary)
+        if loaded == false then return readOnly end
+        if loaded then
+            db = legacy.Candidate(db, SocialDiaryCartographyDB)
+            _G.AdventurersDiaryCartographyDB = db
+        end
+    end
     if db == nil then
         db = { schema = C.SCHEMA, preferred = "auto", bindings = {} }
         _G.AdventurersDiaryCartographyDB = db

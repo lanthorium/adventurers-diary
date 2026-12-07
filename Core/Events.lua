@@ -450,10 +450,11 @@ ns.On("ADDON_LOADED", function(_, loaded)
     -- Whether a language chosen before this load is the one the diary
     -- reads (Locales/Locale.lua).
     ns.Locale.Settle(ns.db.settings.language)
-    if ns.dbPackedReadFailed or ns.dbMigrationFailed then
+    if ns.dbPackedReadFailed or ns.dbMigrationFailed or ns.dbMigrationBlocked then
         ns.DiaryUnavailable()
         return
     end
+    if ns.dbImportedLegacy then ns.HistoryArchive.ImportLegacy() end
     -- The tour's example person, left over from a /reload, crash or logout
     -- mid-tour: gone before anything lists people (Core/Sample.lua).
     Call(ns.Sample.Remove)

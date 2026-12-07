@@ -24,15 +24,19 @@ Download the latest [release](https://github.com/lanthorium/adventurers-diary/re
 Keep these folder names so WoW can load your existing diary and archive data.
 The archive loads when older history is requested. On Windows, you can back up both addons, verify a generation, and preview exactly which files a restore will replace. [Back up and restore your diary](Tools/Diary-Backup.md).
 
-### Upgrade from the old addon folders
+### Bring over a Social Diary save
 
-1. Exit WoW. Extract the new release and run `.\Tools\Migrate-SavedVariables.ps1 -GameRoot '<WoW folder containing WTF and Interface>'` from the extracted `AdventurersDiary` folder in PowerShell. The script copies account and character saves, including the archive and `.bak` files, and keeps the originals for rollback. If it reports a conflicting save, keep both copies until you know which one to use.
-2. Move `social_diary` and `social_diary_archive` out of `Interface/AddOns` and keep them as backups. If you have locally saved headshots, copy the old addon's `Portraits` folder into `AdventurersDiary`. Do the same for any private textures in `Art/Cartography`.
-3. Install both newly named folders and enable **Adventurers Diary** in WoW's AddOns list if needed.
+1. Exit WoW and make a backup of your `WTF` folder, which contains your saves. Move the old `social_diary` and `social_diary_archive` addon folders out of `Interface/AddOns` for safekeeping.
+2. Extract all four folders from the new release into `Interface/AddOns`. Enable **Adventurers Diary**, **Adventurers Diary Archive**, **Social Diary Migration**, and **Social Diary Archive Migration** in WoW's AddOns list.
+3. Log in to each character whose diary you want to bring over. The addons copy the account, character, map and archive saves in game. Log out or reload after opening the diary so WoW writes the new files. Keep the migration addons enabled while upgrading your characters so any older history can still load as needed.
+
+Adventurers Diary keeps any populated save it already has. If you used both versions independently, keep both sets of files. Each history stays in the save that recorded it.
+
+WoW loads the active saved data on this installation. If you have custom headshot or map texture files, copy `Portraits` or `Art/Cartography` from the old addon folder into `AdventurersDiary` separately.
 
 ## Getting started
 
-Opening it the first time, an Onboarding Message will appear. After that, you can type `/sd` to open the journal.
+Opening it the first time, an Onboarding Message will appear. Type `/adventurersdiary` or `/sd` to open the journal.
 
 Ideally, bind a key in the Settings to open the journal quickly.
 

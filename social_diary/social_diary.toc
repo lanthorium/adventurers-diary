@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Social Diary Migration
+## Notes: Makes your old diary saves available to Adventurers Diary.
+## Author: lanthorium
+## Version: @project-version@
+## LoadOnDemand: 1
+## LoadSavedVariablesFirst: 1
+## SavedVariables: SocialDiaryDB, SocialDiaryCartographyDB
+## SavedVariablesPerCharacter: SocialDiaryCharDB
+## X-AdventurersDiary-Migration: 1
+## X-License: GPL-3.0-or-later
+
+SavedVariables.lua

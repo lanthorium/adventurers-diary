@@ -1,0 +1,2 @@
+-- The original addon name gives WoW access to its old account and character saves.
+-- Adventurers Diary copies them before opening its own diary.

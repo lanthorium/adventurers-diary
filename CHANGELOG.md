@@ -16,6 +16,10 @@
 - _Your Diary_ remembers festival encounters, event quests and Call to Arms matches.
   - Mark a moment to keep the holidays listed on the calendar.
 
+### Changes
+
+- Bring your Social Diary saves over when you log in.
+
 ## [1.0.0]
 
 Adventurers Diary begins its own release series. _Your Diary_ now records more of the work you do when you go out to gather or craft.
