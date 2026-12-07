@@ -486,19 +486,34 @@ local endMessages = {
     ["sampler-failed"] = "The periodic sampler did not start. Reload to save the trace.",
 }
 
-local function Close(reason)
+local Start
+
+local function Close(reason, rotating)
     local session = active
     if not session then return end
     active = nil
+    reason = session.limitReason or reason
     local ms = Stamp(session)
-    if ms > MAX_MS then reason, ms = "time-limit", MAX_MS end
+    if ms > MAX_MS then
+        ms = MAX_MS
+        if not rotating and not session.limitReason then reason = "time-limit" end
+    end
     local terminal = recorder and recorder.FinishProbe and recorder.FinishProbe(session, ms, "capture-" .. reason)
     if terminal then session.rows[#session.rows + 1] = terminal end
     session.rows[#session.rows + 1] = table.concat({ "END", Num(ms), reason,
         session.clockGap and "clock-gap" or "ok" }, "|")
     for _, event in ipairs(EVENTS) do pcall(frame.UnregisterEvent, frame, event) end
     if session.ticker then session.ticker:Cancel() end
-    if endMessages[reason] then Print(endMessages[reason]) end
+    if not rotating and endMessages[reason] then Print(endMessages[reason]) end
+end
+
+local function Rotate(reason, enteringWorld)
+    if not active.world and not enteringWorld then
+        active.limitReason = reason
+        return
+    end
+    Close(reason, true)
+    Start(enteringWorld and "entry" or "rotation")
 end
 
 local function MakeArchiveRoom(session, addedRows, addedBytes, keepHistory)
@@ -523,17 +538,22 @@ local function MakeArchiveRoom(session, addedRows, addedBytes, keepHistory)
     return true
 end
 
-local function Append(session, rows, keepHistory)
+local function Append(session, rows, keepHistory, enteringWorld)
+    -- Only the initial batch may be written before the capture is active.
+    -- A nested event during a read may have replaced the capture.
+    if active ~= session and session.count > 0 then return false end
     local bytes = 0
     for _, row in ipairs(rows) do bytes = bytes + #row end
     -- Commit each batch whole, including its snapshots and any event that
     -- reads them. The terminal rows can still be written after a rejection.
-    local reason
-    if session.ms > MAX_MS then reason = "time-limit"
-    elseif session.count + #rows + TERMINAL_ROWS > MAX_ROWS then reason = "row-limit"
-    elseif session.bytes + bytes + TERMINAL_BYTES > MAX_BYTES then reason = "byte-limit" end
+    local reason = session.limitReason
+    if not reason then
+        if session.ms > MAX_MS then reason = "time-limit"
+        elseif session.count + #rows + TERMINAL_ROWS > MAX_ROWS then reason = "row-limit"
+        elseif session.bytes + bytes + TERMINAL_BYTES > MAX_BYTES then reason = "byte-limit" end
+    end
     if reason then
-        if active == session then Close(reason) end
+        if active == session then Rotate(reason, enteringWorld) end
         return false
     end
     if not MakeArchiveRoom(session, #rows + TERMINAL_ROWS, bytes + TERMINAL_BYTES, keepHistory) then
@@ -592,11 +612,15 @@ local function DeferredCheck(session, key, delay, capture)
     end)
 end
 
-frame:SetScript("OnEvent", function(_, event, ...)
+local function CaptureEvent(retrying, event, ...)
     local session = active
     if not session then return end
     if event == "PLAYER_LOGOUT" then
         Close("logout")
+        return
+    end
+    if session.limitReason then
+        if event == "PLAYER_ENTERING_WORLD" then Rotate(session.limitReason, true) end
         return
     end
     if not session.world and (crafting[event] or trade[event] or event == "CHAT_MSG_LOOT") then return end
@@ -633,7 +657,15 @@ frame:SetScript("OnEvent", function(_, event, ...)
     elseif crafting[event] then AddCraft(session, rows, ms, event, ...)
     elseif trade[event] then AddTrade(session, rows, ms, event, ...)
     else rows[#rows + 1] = EventRow(ms, event, ...) end
-    if not Append(session, rows) then return end
+    local enteringWorld = event == "PLAYER_ENTERING_WORLD"
+    if not Append(session, rows, nil, enteringWorld) then
+        -- Re-read the event for the new capture so timestamps and local IDs
+        -- belong to it. World entry already initializes the new capture.
+        if not retrying and not enteringWorld and active and active ~= session then
+            CaptureEvent(true, event, ...)
+        end
+        return
+    end
     if session.probe then
         if event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_ENTERING_WORLD" then
             recorder.StopProbe(session, ms, "world-transition")
@@ -648,7 +680,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
         -- Match the raid roster's burst-settle delay in Capture/Group.lua.
         DeferredCheck(session, "groupTicket", 0.5, AddGroup)
     end
-end)
+end
+
+frame:SetScript("OnEvent", function(_, event, ...) CaptureEvent(false, event, ...) end)
 
 local function Archive()
     local stored = AdventurersDiaryRecorderTrace
@@ -675,7 +709,7 @@ local function Archive()
     return stored, bytes, sessions, capture
 end
 
-local function Start(automatic)
+Start = function(mode)
     if active then Print("Recording is already active."); return end
     local rows, archiveBytes, sessions, lastCapture = Archive()
     if not rows then
@@ -693,7 +727,7 @@ local function Start(automatic)
     locale = type(locale) == "string" and locale:match("^[a-z][a-z][A-Z][A-Z]$") or missing
     -- Keep capture IDs stable as session positions shift in the archive.
     local capture = (lastCapture or sessions) % ARCHIVE_ROWS + 1
-    local header = table.concat({ "META", Num(epoch), build, locale, Flag(automatic == true), Num(capture) }, "|")
+    local header = table.concat({ "META", Num(epoch), build, locale, Flag(mode == "entry"), Num(capture) }, "|")
     local session = { rows = rows, first = #rows + 1, bytes = 0, count = 0, archiveBytes = archiveBytes,
         started = started, epoch = epoch, ms = 0, world = true, capture = capture,
         members = {}, memberCount = 0, items = {}, itemCount = 0, creatures = {}, creatureCount = 0 }
@@ -709,8 +743,8 @@ local function Start(automatic)
     local ok, ticker = pcall(C_Timer.NewTicker, 1, function()
         if active ~= session then return end
         local ms = Stamp(session)
-        if ms > MAX_MS then Close("time-limit"); return end
         if not session.world then return end
+        if ms > MAX_MS then Rotate("time-limit"); return end
         local sample = { State(ms) }
         if ms - session.questAt >= QUEST_REFRESH then AddQuestLog(session, sample, ms) end
         AddGroup(session, sample, ms)
@@ -728,7 +762,7 @@ local function Start(automatic)
     active, AdventurersDiaryRecorderTrace = session, rows
     session.unavailable = #unavailable
     if not session.ticker then Close("sampler-failed"); return end
-    if not automatic then Print("Recording started. Use /sdrecord stop, then /reload to save the trace.") end
+    if not mode then Print("Recording started. Use /sdrecord stop, then /reload to save the trace.") end
     if #unavailable > 0 then Print("Unavailable events: " .. table.concat(unavailable, ", ")) end
 end
 
@@ -736,7 +770,7 @@ local startup = CreateFrame("Frame")
 local startupResult = Register(startup, "PLAYER_ENTERING_WORLD")
 startup:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_ENTERING_WORLD")
-    if not active then Start(true) end
+    if not active then Start("entry") end
 end)
 
 if startupResult ~= "accepted" then Print("Automatic recording is unavailable. Use /sdrecord start.") end

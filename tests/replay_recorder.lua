@@ -106,17 +106,48 @@ command("clear")
 command("start")
 local capped = AdventurersDiaryRecorderTrace
 local tick = mock.tickers[#mock.tickers].fn
-for _ = 1, 90010 do
+for _ = #capped + 1, 89996 do
     mock.monotonic = mock.monotonic + 0.5
     tick()
 end
-Eq(#capped, 89999, "stop before the row bound without dropping earlier history")
+-- The level's two-row batch fits. A nested hand-in's changed quest log
+-- needs an extra row and rotates while the outer state read is in progress.
+local map = C_Map
+local nested = false
+C_Map = setmetatable({ GetBestMapForUnit = function(...)
+    if not nested then
+        nested = true
+        mock.quests = {}
+        mock.fire("QUEST_TURNED_IN", 54321, 100, 25)
+        mock.monotonic = mock.monotonic + 0.125
+    end
+    return map.GetBestMapForUnit(...)
+end }, { __index = map })
+mock.fire("PLAYER_LEVEL_UP", 12)
+C_Map = map
+command("status")
+Check(printed and printed:find("Recording capture #2", 1, true), "the row limit starts a new capture")
+local sizeAfterRotation = #capped
+tick()
+Eq(#capped, sizeAfterRotation, "the previous capture's ticker cannot append after rotation")
+Check(capped[89997]:match("^END|%d+|row%-limit|ok$") ~= nil, "the old capture ends before the row bound")
 Eq(capped[2], rows[2], "keep the starting metadata at capacity")
-local cappedTrace = Trace.Parse(table.concat(capped, "\n"))
+command("stop")
+local captureText = table.concat(capped, "\n")
+local cappedTrace = Trace.Parse(captureText, 1)
 Eq(cappedTrace.ending.reason, "row-limit", "capacity reserves an explicit end reason")
 Check(not cappedTrace.complete, "a capacity end is incomplete")
 Eq(cappedTrace.questCoverage.QUEST_TURNED_IN.status, "unknown", "truncation cannot establish absence")
-Check(printed and printed:find("Capacity reached", 1, true), "capacity is reported")
+local rotatedTrace = Trace.Parse(captureText, 2)
+Check(not rotatedTrace.enteredWorld, "rotation in the open world is not a world entry")
+Eq(rotatedTrace.questCoverage.QUEST_TURNED_IN.matches, 1, "the event at the boundary is captured once")
+local levels = {}
+for _, frame in ipairs(rotatedTrace.frames) do
+    if frame.event == "PLAYER_LEVEL_UP" then levels[#levels + 1] = frame.at end
+end
+Eq(#levels, 1, "the interrupted outer event is captured once")
+Eq(levels[1], 125, "the outer event uses the successor's clock")
+Eq(rotatedTrace.ending.reason, "manual", "explicit stop stops the new capture")
 command("clear")
 command("start")
 mock.monotonic = mock.monotonic + 5
@@ -474,13 +505,50 @@ Check(not Trace.Diagnostics(denied):find("private error detail", 1, true), "regi
 
 slash = LoadCollector()
 slash("start")
-mock.monotonic = 1000 + 24 * 3600 + 1
+mock.monotonic = 1000 + 24 * 3600 - 1
+slash("probes start quest")
+mock.monotonic = mock.monotonic + 2
 mock.tickers[1].fn()
-local outOfTime = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+slash("status")
+Check(printed:find("Recording capture #2", 1, true), "the time limit starts a new capture")
+local outOfTime = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace), 1)
 Eq(outOfTime.ending.reason, "time-limit", "persist the time limit")
 Eq(outOfTime.ending.at, 86400000, "terminal time stays within the trace bounds")
 Eq(outOfTime.duration, 0, "a limit marker cannot extend gameplay replay")
 Eq(outOfTime.questCoverage.QUEST_REMOVED.status, "unknown", "timeout cannot establish absence")
+Eq(outOfTime.probes[1].ending, "capture-time-limit", "the old capture closes its active probe")
+slash("stop")
+local afterTimeLimit = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace), 2)
+Eq(#afterTimeLimit.probes, 0, "the fresh capture starts without the old probe")
+
+slash = LoadCollector()
+slash("start")
+local oldTicker = mock.tickers[1].fn
+C_Timer = setmetatable({ NewTicker = function() error("sampler unavailable") end }, { __index = C_Timer })
+mock.monotonic = 1000 + 24 * 3600 + 1
+oldTicker()
+slash("status")
+Check(printed:find("Idle.", 1, true), "a failed replacement sampler stops the recorder")
+local failedRotation = SavedVariables(AdventurersDiaryRecorderTrace)
+Eq(Trace.Parse(failedRotation, 1).ending.reason, "time-limit", "a failed replacement preserves the previous capture")
+Eq(Trace.Parse(failedRotation, 2).ending.reason, "sampler-failed", "the failed replacement has an explicit reason")
+oldTicker()
+Eq(SavedVariables(AdventurersDiaryRecorderTrace), failedRotation, "a stale ticker cannot restart repeatedly")
+
+slash = LoadCollector()
+slash("start")
+mock.monotonic = 1000 + 24 * 3600 + 1
+mock.fire("PLAYER_LEAVING_WORLD")
+local loadingRows = #AdventurersDiaryRecorderTrace
+mock.tickers[1].fn()
+Eq(#AdventurersDiaryRecorderTrace, loadingRows, "rotation waits for the world to be available")
+mock.monotonic = mock.monotonic + 1
+mock.fire("PLAYER_ENTERING_WORLD", false, false)
+slash("status")
+Check(printed:find("Recording capture #2", 1, true), "recording resumes on world entry after a limit")
+slash("stop")
+local reentered = Trace.Parse(SavedVariables(AdventurersDiaryRecorderTrace))
+Check(reentered.enteredWorld, "the rotated capture records the actual world entry")
 
 T.Section("named quest attempts survive overlap and keep typed values")
 slash = LoadCollector()
@@ -740,9 +808,21 @@ for n = 1, 9000 do
     mock.monotonic = 1000 + n
     byteTick()
 end
-local byteLimited = Trace.Parse(table.concat(AdventurersDiaryRecorderTrace, "\n"))
+slash("status")
+Check(printed:find("Recording capture #2", 1, true), "the byte limit starts a new capture")
+mock.monotonic = mock.monotonic + 1
+mock.tickers[2].fn()
+slash("stop")
+local byteArchive = AdventurersDiaryRecorderTrace
+local byteText = table.concat(byteArchive, "\n")
+local byteLimited = Trace.Parse(byteText, 1)
+local byteContinued = Trace.Parse(byteText, 2)
+Check(byteContinued.duration > 0 and byteContinued.complete, "samples continue after byte rotation")
 local captureBytes = 0
-for _, row in ipairs(AdventurersDiaryRecorderTrace) do captureBytes = captureBytes + #row end
+for i, row in ipairs(byteArchive) do
+    if i > 1 and row == "SDR5" then break end
+    captureBytes = captureBytes + #row
+end
 Check(captureBytes > 35 * 1024 * 1024 and captureBytes <= 36 * 1024 * 1024,
     "one capture keeps up to 36 MiB of row data")
 Eq(byteLimited.ending.reason, "byte-limit", "the byte limit leaves a readable terminal row")
