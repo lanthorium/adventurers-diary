@@ -83,7 +83,7 @@ end
 
 -- Whether the menu is on somebody the client keeps secret (instanced maps).
 local function Secret(contextData)
-    if ns.IsSecret(contextData.name) then return true end
+    if ns.IsSecret(contextData.name) or ns.IsSecret(contextData.displayName) then return true end
     local unit = ns.Plain(contextData.unit)
     return unit ~= nil and ns.Plain(UnitExists(unit)) and ns.IsSecret(UnitGUID(unit)) or false
 end
@@ -92,13 +92,11 @@ end
 -- The menu entry
 --------------------------------------------------------------------------
 
--- The menu is only touched when there is a player to offer. On a secret
+-- The menu is only touched when there is a readable subject to offer. On a secret
 -- unit the menu's title is secret, and so is its size; Blizzard may do
 -- arithmetic on that size, but not once anything this addon added to the
 -- menu has tainted the layout (FrameUtil's GetUnscaledFrameRect errors on
--- every right-click of the target frame in a dungeon). So a secret or
--- unidentified unit, NPCs included, gets the menu exactly as Blizzard
--- built it.
+-- every right-click of the target frame in a dungeon).
 --
 -- With Forever's Gamepad UI on, no unit menu is touched at all. The Gamepad
 -- UI takes the menu's focus itself (Y on a target), and with an entry of
@@ -120,6 +118,23 @@ local function OnMenu(tag, _, rootDescription, contextData)
     if Secret(contextData) then
         ns.Debug("%s on a secret unit, left alone", tag)
         return
+    end
+
+    if tag == "MENU_UNIT_TARGET" or tag == "MENU_UNIT_FOCUS" then
+        local unit = ns.Plain(contextData.unit)
+        local guid = type(unit) == "string" and ns.Plain(UnitGUID(unit))
+        if guid and not ns.SafeGUID(guid) then
+            -- A readable context label does not guarantee a readable unit name.
+            if ns.IsSecret(UnitName(unit)) then return end
+            local creature = ns.CreatureHistory.FromUnit(unit, guid)
+            if creature then
+                rootDescription:CreateDivider()
+                rootDescription:CreateButton(L["Adventurers Diary: remember this"], function()
+                    ns.UI.Journal.Creatures.OpenNote(creature)
+                end)
+            end
+            return
+        end
     end
 
     local guid, unit, path = Resolve(contextData)

@@ -95,9 +95,44 @@ Eq(#mock.OpenMenu("MENU_UNIT_PLAYER", { unit = "target", name = "Bram", surname 
     "the menu on a secret unit was touched (the name fallback must not rescue it)")
 Eq(#mock.OpenMenu("MENU_UNIT_PLAYER", { name = mock.secret("Bram") }), 0,
     "the menu on a secret name was touched")
-mock.SetUnit("target", { guid = "Creature-0-4620-1-6-3098-1", name = { "Kobold Vermin" }, isPlayer = false })
-Eq(#mock.OpenMenu("MENU_UNIT_TARGET", { unit = "target" }), 0, "an NPC was offered an entry")
 Eq(#mock.OpenMenu("MENU_UNIT_PLAYER", { name = "Nobody" }), 0, "an unidentified character was offered an entry")
+
+Section("the target and focus portrait menus open the creature’s note")
+local creature = { guid = "Creature-0-4620-1-6-3098-1", name = { "Mire Lantern" }, isPlayer = false }
+mock.SetUnit("target", creature)
+local targetMenu = { unit = "target", fromTargetFrame = true, name = "Target Marker Icon" }
+buttons = mock.OpenMenu("MENU_UNIT_TARGET", targetMenu)
+Eq(#buttons, 1, "the monster’s target portrait menu is missing Remember this")
+Eq(buttons[1].text, ns.L["Adventurers Diary: remember this"], "the portrait menu opened the wrong action")
+mock.SetUnit("target", F.STRANGER)
+buttons[1].Click()
+local creatureNote = _G.AdventurersDiaryCreatureNoteFrame
+Check(creatureNote and creatureNote:IsShown(), "the menu picked an action without opening the creature’s note")
+Eq(creatureNote.title:GetText(), "Mire Lantern", "the note followed the new target or used the menu’s placeholder name")
+Eq(ns.CreatureHistory.Note(3098), nil, "opening the menu entry saved the creature before confirmation")
+creatureNote.box:SetText("I saw it beside the old ford.")
+creatureNote.save:Click()
+mock.SetUnit("focus", creature)
+buttons = mock.OpenMenu("MENU_UNIT_FOCUS", { unit = "focus", fromFocusFrame = true, name = "Set Focus" })
+Eq(#buttons, 1, "the monster’s focus portrait menu is missing Remember this")
+buttons[1].Click()
+Eq(creatureNote.box:GetText(), "I saw it beside the old ford.", "the focus menu did not reopen the saved note")
+creatureNote.cancel:Click()
+mock.SetUnit("focus", nil)
+
+mock.SetUnit("target", creature)
+mock.pad.ui = true
+Eq(#mock.OpenMenu("MENU_UNIT_TARGET", targetMenu), 0, "the Gamepad UI’s creature menu was touched")
+mock.pad.ui = false
+Eq(#mock.OpenMenu("MENU_UNIT_TARGET", { unit = "target", displayName = mock.secret("Mire Lantern") }), 0,
+    "the menu on a secret display title was touched")
+mock.SetUnit("target", { guid = creature.guid, name = mock.secret("Mire Lantern"), isPlayer = false })
+Eq(#mock.OpenMenu("MENU_UNIT_TARGET", targetMenu), 0, "a remembered name bypassed the secret unit name")
+mock.SetUnit("target", { guid = mock.secret(creature.guid), name = creature.name, isPlayer = false })
+Eq(#mock.OpenMenu("MENU_UNIT_TARGET", targetMenu), 0, "the menu on a secret creature GUID was touched")
+mock.SetUnit("target", { guid = "Pet-0-1-2-3-99-1", name = { "Bram Redfen" }, isPlayer = false })
+Eq(#mock.OpenMenu("MENU_UNIT_TARGET", { unit = "target", name = "Bram Redfen" }), 0,
+    "a pet’s target portrait opened a player entry through the name fallback")
 mock.SetUnit("target", F.STRANGER)
 
 --------------------------------------------------------------------------
