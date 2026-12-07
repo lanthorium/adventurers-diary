@@ -28,6 +28,15 @@ local function Creature(npcID, unit)
     }
 end
 
+function History.FromUnit(unit, guid)
+    if not Enabled() or type(guid) ~= "string" or guid:sub(1, 9) ~= "Creature-" then return end
+    local npcID = ns.NpcID(guid)
+    if not npcID or npcID == 0 then return end
+    local creature = Creature(npcID, unit)
+    creature.name = creature.name or (History.Get(npcID) or {}).name
+    if creature.name and creature.name ~= UNKNOWN then return creature end
+end
+
 local function Observation(kind, time, where, source, items, visit, owner)
     return { kind = kind, time = time, zone = where.zone, mapID = where.mapID, subZone = where.subZone,
         visitID = visit and visit.id, source = source, loot = items, me = owner or ns.ownGUID }

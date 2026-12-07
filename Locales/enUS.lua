@@ -382,6 +382,12 @@ ns.Locale.Add("enUS", {
     ["%1$s — %2$s##cast list"] = "%1$s — %2$s",
     ["First observed casts — %s"] = "First observed casts — %s",
     ["The cast list reached its limit."] = "The cast list reached its limit.",
+    -- Features/CreatureHistory/Notes.lua
+    ["What would you like to remember?"] = "What would you like to remember?",
+    ["Couldn’t save the note. Copy your text, then reopen it."] = "Couldn’t save the note. Copy your text, then reopen it.",
+    ["Stop remembering this creature and delete its note?\n\nThis cannot be undone."] = "Stop remembering this creature and delete its note?\n\nThis cannot be undone.",
+    ["Forget this creature"] = "Forget this creature",
+    ["Save or cancel this note before opening another."] = "Save or cancel this note before opening another.",
     -- Features/CreatureHistory/Pad.lua
     ["See encounters"] = "See encounters",
     ["Back to the list"] = "Back to the list",
@@ -402,8 +408,9 @@ ns.Locale.Add("enUS", {
     ["Hide loot"] = "Hide loot",
     ["See loot"] = "See loot",
     ["Search creatures"] = "Search creatures",
-    ["Creatures you fight will appear here."] = "Creatures you fight will appear here.",
+    ["Creatures you fight or remember will appear here."] = "Creatures you fight or remember will appear here.",
     ["No matches."] = "No matches.",
+    ["No encounters yet."] = "No encounters yet.",
     -- Features/CreatureHistory/Reading.lua
     ["Party looted"] = "Party looted",
     ["Recipient unknown"] = "Recipient unknown",
@@ -7592,8 +7599,8 @@ ns.Locale.Add("enUS", {
     ["Not now"] = "Not now",
     -- UI/Windows/Picker.lua
     ["Remember this"] = "Remember this",
-    ["Click somebody to add them. Already in the diary opens their entry."] = "Click somebody to add them. Already in the diary opens their entry.",
-    ["Nobody to remember right now. Target someone, or interact with them first."] = "Nobody to remember right now. Target someone, or interact with them first.",
+    ["Choose a player or creature to remember."] = "Choose a player or creature to remember.",
+    ["Target a player or creature to remember them."] = "Target a player or creature to remember them.",
     -- UI/Windows/PortraitExport.lua
     ["portrait export stopped. Use /sd portraits to try again."] = "portrait export stopped. Use /sd portraits to try again.",
     ["Take screenshot"] = "Take screenshot",

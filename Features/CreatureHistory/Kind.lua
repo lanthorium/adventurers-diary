@@ -17,6 +17,21 @@ function History.Key(key)
     return store and store.bossNPC[key] or key
 end
 
+function History.Get(key)
+    local store = Store()
+    if not store then return end
+    key = History.Key(key)
+    return store.profiles[key] or (store.remembered and store.remembered[key])
+end
+
+-- Empty text keeps a creature remembered. Keep manual profiles in their own
+-- collection so only observed encounters enter the historical record.
+function History.Note(key)
+    local store = Store()
+    local remembered = store and store.remembered and store.remembered[History.Key(key)]
+    return remembered and remembered.notes[ns.ownGUID]
+end
+
 local function Insert(rows, row)
     local i = #rows + 1
     while i > 1 and rows[i - 1].time > row.time do i = i - 1 end
@@ -26,8 +41,14 @@ end
 function History.List()
     local store, list = Store(), {}
     for _, profile in pairs(store and store.profiles or {}) do list[#list + 1] = profile end
+    for key, remembered in pairs(store and store.remembered or {}) do
+        if not store.profiles[key] and remembered.notes[ns.ownGUID] ~= nil then
+            list[#list + 1] = remembered
+        end
+    end
     table.sort(list, function(a, b)
-        local at, bt = a.encounters[#a.encounters].time, b.encounters[#b.encounters].time
+        local lastA, lastB = a.encounters[#a.encounters], b.encounters[#b.encounters]
+        local at, bt = lastA and lastA.time or -math.huge, lastB and lastB.time or -math.huge
         if at ~= bt then return at > bt end
         if (a.name or "") ~= (b.name or "") then return (a.name or "") < (b.name or "") end
         return tostring(a.key) < tostring(b.key)
@@ -135,6 +156,27 @@ local function AddLoot(row, items)
     return changed
 end
 
+local function MergeNotes(store, bossKey, profile)
+    local remembered = store.remembered
+    local boss = remembered and remembered[bossKey]
+    if not boss then return end
+    local notes = remembered[profile.key] and remembered[profile.key].notes or {}
+    for owner, text in pairs(boss.notes) do
+        local existing = notes[owner]
+        if not existing or existing == "" then
+            notes[owner] = text
+        elseif text ~= "" and existing ~= text then
+            notes[owner] = text .. "\n\n" .. existing
+        end
+    end
+    remembered[bossKey], remembered[profile.key] = nil, {
+        key = profile.key, npcID = profile.npcID, name = profile.name or boss.name,
+        rank = profile.rank or boss.rank, displayID = profile.displayID or boss.displayID,
+        portrait = profile.portrait or boss.portrait, encounters = {}, notes = notes,
+    }
+    return true
+end
+
 -- Where a named pull and a readable boss token describe the same individual,
 -- bring its earlier catalog-only rows into the species' history.
 local function Profile(store, creature)
@@ -142,12 +184,13 @@ local function Profile(store, creature)
     if not key then return end
     local profile = store.profiles[key]
     if not profile then
-        profile = { key = key, npcID = creature.npcID, encounters = {} }
+        profile = { key = key, npcID = type(key) == "number" and key or nil, encounters = {} }
         store.profiles[key] = profile
     end
     local changed = false
     local bossKey = creature.npcID and creature.key
-    if bossKey and bossKey ~= key and not store.bossNPC[bossKey] then
+    local linkBoss = bossKey and bossKey ~= key and not store.bossNPC[bossKey]
+    if linkBoss then
         store.bossNPC[bossKey] = key
         local historical = store.profiles[bossKey]
         if historical then
@@ -156,17 +199,70 @@ local function Profile(store, creature)
             changed = true
         end
     end
+    local remembered = store.remembered and store.remembered[key]
     for _, field in ipairs({ "name", "displayID", "portrait" }) do
-        if creature[field] and profile[field] ~= creature[field] then
-            profile[field] = creature[field]
+        local value = creature[field] or (not profile[field] and remembered and remembered[field])
+        if value and profile[field] ~= value then
+            profile[field] = value
             changed = true
         end
     end
-    if (RANK[creature.rank] or 0) > (RANK[profile.rank] or 0) then
-        profile.rank = creature.rank
+    local rank = creature.rank or (remembered and remembered.rank)
+    if (RANK[rank] or 0) > (RANK[profile.rank] or 0) then
+        profile.rank = rank
         changed = true
     end
+    if linkBoss then changed = MergeNotes(store, bossKey, profile) or changed end
     return profile, changed
+end
+
+local function NotesChanged(key)
+    ns.Touch()
+    ns.Fire("SD_CREATURE_HISTORY_CHANGED", key)
+end
+
+function History.Remember(creature, text)
+    local store, owner = Store(), ns.ownGUID
+    if not store or not owner or ns.dbReadOnly or type(text) ~= "string" then return end
+    local key = History.Key(creature.npcID or creature.key)
+    if not key then return end
+    store.remembered = store.remembered or {}
+    local remembered = store.remembered[key]
+    if not remembered then
+        local known = store.profiles[key] or creature
+        remembered = { key = key, npcID = known.npcID, name = known.name,
+            rank = known.rank, displayID = known.displayID, portrait = known.portrait, encounters = {}, notes = {} }
+        store.remembered[key] = remembered
+    end
+    if remembered.notes[owner] ~= text then
+        remembered.notes[owner] = text
+        NotesChanged(key)
+    end
+    return true
+end
+
+local function RemoveNote(remembered, key, owner)
+    local profile = remembered and remembered[key]
+    if not profile or profile.notes[owner] == nil then return end
+    profile.notes[owner] = nil
+    if not next(profile.notes) then remembered[key] = nil end
+    return true
+end
+
+local function ClearMissingAliases(store)
+    for key, npcID in pairs(store.bossNPC) do
+        if not History.Get(npcID) then store.bossNPC[key] = nil end
+    end
+end
+
+function History.ForgetNote(key)
+    local store, owner = Store(), ns.ownGUID
+    if not store or not owner or ns.dbReadOnly then return end
+    key = History.Key(key)
+    if not RemoveNote(store.remembered, key, owner) then return end
+    ClearMissingAliases(store)
+    NotesChanged(key)
+    return true
 end
 
 function History.Record(creature, observation, quiet)
@@ -237,11 +333,15 @@ ns.RegisterStore("creature history", function(guid)
     if not guid then
         wipe(store.profiles)
         wipe(store.bossNPC)
+        store.remembered = nil
         store.seeded = true
         ns.Fire("SD_CREATURE_HISTORY_CHANGED")
         return
     end
     local changed
+    for key in pairs(store.remembered or {}) do
+        changed = RemoveNote(store.remembered, key, guid) or changed
+    end
     for key, profile in pairs(store.profiles) do
         for i = #profile.encounters, 1, -1 do
             local row = profile.encounters[i]
@@ -267,9 +367,7 @@ ns.RegisterStore("creature history", function(guid)
         if #profile.encounters == 0 then store.profiles[key] = nil end
     end
     if changed then
-        for key, npcID in pairs(store.bossNPC) do
-            if not store.profiles[npcID] then store.bossNPC[key] = nil end
-        end
+        ClearMissingAliases(store)
         ns.Fire("SD_CREATURE_HISTORY_CHANGED")
     end
 end)

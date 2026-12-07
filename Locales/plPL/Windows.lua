@@ -69,8 +69,6 @@ ns.Locale.Add("plPL", {
     ["Put the list away"] = "Odłóż listę",
     -- UI/Windows/Picker.lua
     ["Remember this"] = "Zapamiętaj",
-    ["Click somebody to add them. Already in the diary opens their entry."] = "Kliknij postać, aby dodać ją do dziennika lub otworzyć jej wpis.",
-    ["Nobody to remember right now. Target someone, or interact with them first."] = "Na razie nie ma kogo zapamiętać. Wybierz postać jako cel, odezwij się do niej lub dołączcie do jednej grupy.",
     -- UI/Windows/Reunion/Pad.lua
     ["Move the toast"] = "Przesuń powiadomienie",
     -- UI/Windows/Reunion/Placing.lua

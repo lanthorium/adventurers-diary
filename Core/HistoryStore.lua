@@ -33,6 +33,7 @@ end
 
 local function StageCreatures(occurrences)
     local creatures = Copy(occurrences.creatureHistory)
+    assert(creatures.remembered == nil or type(creatures.remembered) == "table", "invalid remembered creatures")
     for _, key in ipairs({ "profiles", "bossNPC" }) do
         assert(creatures[key] == nil or type(creatures[key]) == "table", "invalid creature collection")
         creatures[key] = creatures[key] or {}

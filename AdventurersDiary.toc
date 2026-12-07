@@ -382,6 +382,7 @@ UI/Journal/NearbyPad.lua
 Features/CreatureHistory/Page.lua
 Features/CreatureHistory/Backdrops.lua
 Features/CreatureHistory/Pad.lua
+Features/CreatureHistory/Notes.lua
 UI/Journal/Empty.lua
 UI/Journal/Glimpse.lua
 UI/Journal/PeoplePad.lua

@@ -51,10 +51,22 @@ local function Gatherer(list, seen)
     end
 end
 
-local function GatherUnits(add)
-    add(UnitGUID("target"), L["your target"], "target")
-    add(UnitGUID("mouseover"), L["under your cursor"], "mouseover")
-    add(UnitGUID("focus"), L["your focus"], "focus")
+local function GatherUnits(list, add)
+    local seen = {}
+    local function Gather(unit, why)
+        local guid = ns.Plain(UnitGUID(unit))
+        local creature = ns.CreatureHistory.FromUnit(unit, guid)
+        if not creature then
+            add(guid, why, unit)
+        elseif not seen[creature.npcID] then
+            seen[creature.npcID] = true
+            list[#list + 1] = { creature = creature, name = creature.name, why = why,
+                inDiary = ns.CreatureHistory.Note(creature.npcID) ~= nil }
+        end
+    end
+    Gather("target", L["your target"])
+    Gather("mouseover", L["under your cursor"])
+    Gather("focus", L["your focus"])
 end
 
 local function GatherGroup(add)
@@ -148,7 +160,7 @@ function ns.Candidates()
     local add = Gatherer(list, seen)
     local now = ns.Now()
 
-    GatherUnits(add)
+    GatherUnits(list, add)
     GatherGroup(add)
     GatherRecent(add)
     GatherBuffer(add, now)

@@ -1,8 +1,7 @@
 -- The "Remember this" picker (DIA-3, DIA-4).
 --
--- Opened by the slash command. It lists everyone the client can still name,
--- and one click opens the page to add them on; its Done adds them -- two
--- actions total, which is the DIA-4 budget.
+-- Opened by the slash command. One click opens a page for a player or
+-- creature; confirming on that page remembers them.
 --
 -- It must work in combat, so it does no work that combat forbids: no secure
 -- frames, no protected calls, and every identity read goes through the same
@@ -34,10 +33,12 @@ local function BuildRow(panel, index)
     row.why:SetJustifyH("RIGHT")
 
     row:SetScript("OnClick", function(self)
-        if not self.guid then return end
+        if not self.key then return end
         ns.UI.ClosePicker()
 
-        if ns.Diary.IsDiary(self.guid) then
+        if self.creature then
+            ns.UI.Journal.Creatures.OpenNote(self.creature)
+        elseif ns.Diary.IsDiary(self.guid) then
             ns.UI.ShowEntry(self.guid)
         else
             ns.UI.Remember(self.guid, { unit = self.unit, source = "picker" })
@@ -61,7 +62,7 @@ local function Build()
     panel.empty:SetPoint("TOPLEFT", 18, -56)
 
     panel.hint = ns.UI.Chrome.Label(panel,
-        "|cff808080" .. L["Click somebody to add them. Already in the diary opens their entry."] .. "|r",
+        "|cff808080" .. L["Choose a player or creature to remember."] .. "|r",
         "GameFontDisableSmall")
     panel.hint:SetPoint("BOTTOMLEFT", 18, 18)
     panel.hint:SetPoint("RIGHT", -18, 0)
@@ -81,19 +82,23 @@ local function Refresh()
         if candidate then
             row.guid = candidate.guid
             row.unit = candidate.unit
+            row.creature = candidate.creature
+            row.key = candidate.guid or ("creature:" .. candidate.creature.npcID)
 
             local marker = candidate.inDiary and " |cffffd100*|r" or ""
-            row.name:SetText(ns.UI.Format.ClassColor(candidate.guid) .. candidate.name .. "|r" .. marker)
+            local name = candidate.name:gsub("|", "||")
+            if candidate.guid then name = ns.UI.Format.ClassColor(candidate.guid) .. name .. "|r" end
+            row.name:SetText(name .. marker)
             row.why:SetText(candidate.why)
             row:Show()
         else
-            row.guid, row.unit = nil, nil
+            row.guid, row.unit, row.creature, row.key = nil, nil, nil, nil
             row:Hide()
         end
     end
 
     if #candidates == 0 then
-        picker.empty:SetText(L["Nobody to remember right now. Target someone, or interact with them first."])
+        picker.empty:SetText(L["Target a player or creature to remember them."])
     else
         picker.empty:SetText("")
     end

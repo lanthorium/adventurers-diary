@@ -22,14 +22,15 @@ BINDING_NAME_SOCIALDIARY_REMEMBER = L["Remember this"]
 -- With a player targeted who is not in the diary yet, the page to add them
 -- on: that is the one-action case, and flow 1 ("helped me with Nagas") lives
 -- on it. Anyone else -- nobody targeted, or somebody already in the diary --
--- gets a new note (ns.UI.QuickNote), with them linked on it. The picker is
--- /sd remember's.
+-- gets a new note (ns.UI.QuickNote), with them linked on it. Creatures use
+-- their own page and note. The picker is /sd remember's.
 function AdventurersDiary_Remember()
     -- Only the key comes here (the macro and /sd remember open the picker):
     -- what the "Quickly Add Notes" hints count (Core/Hints.lua).
     ns.Hints.Remembered()
-    local guid = ns.SafeGUID(UnitGUID("target"))
-    if guid and UnitIsPlayer("target") and guid ~= ns.ownGUID then
+    local target = ns.Plain(UnitGUID("target"))
+    local guid = ns.SafeGUID(target)
+    if guid and ns.Plain(UnitIsPlayer("target")) and guid ~= ns.ownGUID then
         if ns.Diary.IsDiary(guid) then
             ns.UI.QuickNote(guid)
         else
@@ -38,7 +39,8 @@ function AdventurersDiary_Remember()
         return
     end
 
-    ns.UI.QuickNote()
+    local creature = ns.CreatureHistory.FromUnit("target", target)
+    if creature then ns.UI.Journal.Creatures.OpenNote(creature) else ns.UI.QuickNote() end
 end
 
 --------------------------------------------------------------------------

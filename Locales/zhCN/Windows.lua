@@ -69,8 +69,6 @@ ns.Locale.Add("zhCN", {
     ["Put the list away"] = "收起列表",
     -- UI/Windows/Picker.lua
     ["Remember this"] = "记下来",
-    ["Click somebody to add them. Already in the diary opens their entry."] = "点击某人来添加他。已在日记中的会打开他的条目。",
-    ["Nobody to remember right now. Target someone, or interact with them first."] = "现在没有可记录的人。先选中某人，或先与他打个招呼。",
     -- UI/Windows/Reunion/Pad.lua
     ["Move the toast"] = "移动提示",
     -- UI/Windows/Reunion/Placing.lua

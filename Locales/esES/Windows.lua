@@ -74,8 +74,6 @@ ns.Locale.Add("esES", {
     ["Not now"] = "Ahora no",
     -- UI/Windows/Picker.lua
     ["Remember this"] = "Recordar esto",
-    ["Click somebody to add them. Already in the diary opens their entry."] = "Haz clic en una persona para añadirla. Si ya está en el diario, se abre su entrada.",
-    ["Nobody to remember right now. Target someone, or interact with them first."] = "Nadie a quien recordar por ahora. Fija a alguien como objetivo o interactúa antes con esa persona.",
     -- UI/Windows/Reunion/Pad.lua
     ["Move the toast"] = "Mover el aviso",
     -- UI/Windows/Reunion/Placing.lua

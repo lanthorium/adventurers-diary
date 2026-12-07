@@ -125,6 +125,7 @@ local FILES = {
     "pad_gear",
     "creature_history",
     "creatures_ui",
+    "creature_notes",
     "creature_portraits",
     "pad_life_history",
     "pad_plates", "pad_cards", "pad_full", "pad_run", "pad_battlegrounds", "pad_dungeon", "pad_people", "pad_people_edit", "pad_nearby", "pad_windows", "pad_intro", "pad_keys", "pad_round2", "pad_menu",

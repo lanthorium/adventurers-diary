@@ -186,10 +186,6 @@ ns.Locale.Add("deDE", {
 
     -- UI/Windows/Picker.lua
     ["Remember this"] = "Ins Tagebuch eintragen",
-    ["Click somebody to add them. Already in the diary opens their entry."] =
-        "Klick auf jemanden, um ihn einzutragen. Wer schon im Tagebuch steht, öffnet seinen Eintrag.",
-    ["Nobody to remember right now. Target someone, or interact with them first."] =
-        "Gerade ist niemand zum Eintragen da. Nimm jemanden ins Ziel oder begegne ihm zuerst.",
 
     -- UI/Windows/Reunion/Placing.lua
     ["the toast can be moved once the fight is over."] = "kann die Einblendung erst nach dem Kampf verschieben.",

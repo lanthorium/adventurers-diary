@@ -70,8 +70,6 @@ ns.Locale.Add("itIT", {
     ["Put the list away"] = "Metti via la lista",
     -- UI/Windows/Picker.lua
     ["Remember this"] = "Ricordalo",
-    ["Click somebody to add them. Already in the diary opens their entry."] = "Clicca su qualcuno per aggiungerlo. Se è già nel diario, si apre la sua voce.",
-    ["Nobody to remember right now. Target someone, or interact with them first."] = "Nessuno da ricordare per ora. Seleziona qualcuno, o interagisci prima con quella persona.",
     -- UI/Windows/Reunion/Pad.lua
     ["Move the toast"] = "Sposta l’avviso",
     -- UI/Windows/Reunion/Placing.lua

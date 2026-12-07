@@ -24,7 +24,7 @@ local function SeeEncounters(key)
     Creatures.Select(key)
     local f = scope.focus
     f:Remember("index", CreatureKey(key))
-    return f:EnterGroup("encounters")
+    return f:EnterGroup("encounters") or f:EnterGroup("note")
 end
 
 local function SeeLoot(record)
@@ -68,7 +68,8 @@ function scope.build(f)
     end })
     f:Group("search", { mode = "list", down = "sort" })
     f:Group("sort", { mode = "list", up = "search", down = "index" })
-    f:Group("encounters", { mode = "list", left = "index", reveal = function(item)
+    f:Group("note", { mode = "list", left = "index", down = "encounters" })
+    f:Group("encounters", { mode = "list", left = "index", up = "note", reveal = function(item)
         local row = Reveal(page.history, item)
         if item.disclosure and row then
             item.frame, item.words, item.subhead = row.disclosure, row.disclosure.label, nil
@@ -105,6 +106,11 @@ function scope.build(f)
             press = Open, step = function(dir) return dir == "RIGHT" and Open() end })
     end
     if not f.remembered.index and page.selected then f:Remember("index", CreatureKey(page.selected)) end
+
+    if page.profile and page.noteAction:IsShown() then
+        f:Add("note", { key = "creature-note", frame = page.noteAction, words = page.noteAction.label,
+            enter = StopWriting, press = function() page.noteAction:Click() end })
+    end
 
     local disclosure = page.lootDisclosure
     if disclosure then
@@ -156,7 +162,7 @@ function scope.back()
         f:EnterGroup("encounters")
         return true
     end
-    if item.group == "encounters" then return f:EnterGroup("index") end
+    if item.group == "encounters" or item.group == "note" then return f:EnterGroup("index") end
     return false
 end
 
@@ -179,7 +185,12 @@ scope.keys = {
 function scope.legend()
     local item = scope.focus and scope.focus:Current()
     if not item then return {} end
-    if item.group == "index" then return { { "PAD1", L["See encounters"], main = true } } end
+    if item.group == "index" then
+        local row = Creatures.Page().index.data[item.index]
+        local label = #row.profile.encounters > 0 and L["See encounters"] or L["Open"]
+        return { { "PAD1", label, main = true } }
+    end
+    if item.group == "note" then return { { "PAD1", item.frame:GetText(), main = true }, { "PAD2", L["Back to the list"] } } end
     if item.group == "sort" then return { { "PAD1", L["Choose"], main = true } } end
     if item.group == "search" then
         if Creatures.Page().search:HasFocus() then

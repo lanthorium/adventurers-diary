@@ -85,7 +85,6 @@ local function BuildNote(form, onCommit, hint)
     local box = CreateFrame("EditBox", nil, scroll)
     box:SetMultiLine(true)
     box:SetAutoFocus(false)
-    box:SetMaxLetters(NOTE_LIMIT)
     box:SetFontObject(FONT.note)
     box:SetSpacing(NOTE_LINE - NOTE_FONT_LINE)
     box:SetWidth(form.width)
@@ -93,15 +92,21 @@ local function BuildNote(form, onCommit, hint)
     scroll:SetScrollChild(box)
 
     box.lines = {}
-    for i = 1, math.ceil(NOTE_LIMIT / 40) do
-        local line = box:CreateTexture(nil, "BACKGROUND")
-        line:SetHeight(1)
-        local y = -((i - 1) * NOTE_LINE + NOTE_RULE_AT)
-        line:SetPoint("TOPLEFT", 0, y)
-        line:SetPoint("TOPRIGHT", 0, y)
-        line:SetColorTexture(Style.INK[1], Style.INK[2], Style.INK[3], 0.22)
-        box.lines[i] = line
+    local limit
+    function box:SetNoteLimit(maxLetters)
+        limit = math.max(NOTE_LIMIT, maxLetters or 0)
+        self:SetMaxLetters(limit)
+        for i = #self.lines + 1, math.ceil(limit / 40) do
+            local line = self:CreateTexture(nil, "BACKGROUND")
+            line:SetHeight(1)
+            local y = -((i - 1) * NOTE_LINE + NOTE_RULE_AT)
+            line:SetPoint("TOPLEFT", 0, y)
+            line:SetPoint("TOPRIGHT", 0, y)
+            line:SetColorTexture(Style.INK[1], Style.INK[2], Style.INK[3], 0.22)
+            self.lines[i] = line
+        end
     end
+    box:SetNoteLimit()
 
     Style.Placeholder(box, hint or L["What happened? What should you remember about them?"], true)
         :SetPoint("TOPLEFT", 0, -2)
@@ -127,7 +132,7 @@ local function BuildNote(form, onCommit, hint)
     local function Update(self)
         self:UpdateHint()
         local length = #(self:GetText() or "")
-        form.count:SetText(length >= NOTE_WARN and ("%d / %d"):format(length, NOTE_LIMIT) or "")
+        form.count:SetText(length >= limit - (NOTE_LIMIT - NOTE_WARN) and ("%d / %d"):format(length, limit) or "")
         scroll:UpdateScrollChildRect()
     end
     box:SetScript("OnTextChanged", Update)

@@ -153,12 +153,12 @@ function picker.build(f)
     if not panel then return end
     local first
     for _, row in ipairs(panel.rows or {}) do
-        if row.guid and row:IsShown() then
+        if row.key and row:IsShown() then
             local item
             item = {
-                key = "row:" .. row.guid, kind = "row", guid = row.guid, row = row,
+                key = "row:" .. row.key, kind = "row", guid = row.guid, row = row,
                 frame = NameBox(row), plain = true, level = panel:GetFrameLevel() + OVER,
-                available = function() return row:IsVisible() and row.guid ~= nil end,
+                available = function() return row:IsVisible() and row.key ~= nil end,
                 enter = function()
                     local fn = row:GetScript("OnEnter")
                     if fn then fn(row, false) end
@@ -190,7 +190,10 @@ end
 function picker.legend()
     local at = picker.focus and picker.focus:Current()
     local out = {}
-    if at then out[1] = ns.Diary.IsDiary(at.guid) and PROMPT.open or PROMPT.remember end
+    if at then
+        out[1] = at.row.creature and { "PAD1", L["Choose"], main = true }
+            or ns.Diary.IsDiary(at.guid) and PROMPT.open or PROMPT.remember
+    end
     out[#out + 1] = PROMPT.list
     return out
 end

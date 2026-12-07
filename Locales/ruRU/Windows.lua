@@ -68,8 +68,6 @@ ns.Locale.Add("ruRU", {
     ["Put the list away"] = "Убрать список",
     -- UI/Windows/Picker.lua
     ["Remember this"] = "Запомнить",
-    ["Click somebody to add them. Already in the diary opens their entry."] = "Щёлкни по персонажу, чтобы добавить его в дневник. Если он уже там, откроется запись.",
-    ["Nobody to remember right now. Target someone, or interact with them first."] = "Пока некого запоминать. Выбери кого-нибудь целью или сначала взаимодействуй с ним.",
     -- UI/Windows/Reunion/Pad.lua
     ["Move the toast"] = "Переместить уведомление",
     -- UI/Windows/Reunion/Placing.lua

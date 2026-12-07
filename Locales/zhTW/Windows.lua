@@ -75,8 +75,6 @@ ns.Locale.Add("zhTW", {
     ["Not now"] = "現在先不要",
     -- UI/Windows/Picker.lua
     ["Remember this"] = "記下這件事",
-    ["Click somebody to add them. Already in the diary opens their entry."] = "點擊某人即可加入。已經在日記裡的人會開啟他的條目。",
-    ["Nobody to remember right now. Target someone, or interact with them first."] = "目前沒有可以記下的人。先選取某人為目標，或先和對方互動。",
     -- UI/Windows/Reunion/Pad.lua
     ["Move the toast"] = "移動通知",
     -- UI/Windows/Reunion/Placing.lua
