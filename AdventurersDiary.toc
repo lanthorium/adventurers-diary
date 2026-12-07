@@ -498,6 +498,7 @@ Features/SharedDrinks/Capture.lua
 Features/SharedPlay/Kind.lua
 Features/SharedPlay/Text.lua
 Features/SharedPlay/Capture.lua
+Features/SharedPlay/Gestures.lua
 Features/SmallFavors/Kind.lua
 Features/SmallFavors/Text.lua
 Features/SmallFavors/Capture.lua

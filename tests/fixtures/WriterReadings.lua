@@ -1435,6 +1435,39 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                 ns.Campfire.RecordSiteMoment(j, "built", 1307227, "Basic Campfire", where)
                 mock.now = start + 80
                 ns.Campfire.RecordSiteMoment(j, "contributed", 1307229, "Camp Chair", where)
+            elseif activity == "observedGesture" then
+                local mira = F.Like(F.STRANGER, { name = { "Mira", "Reed" } })
+                local alder = F.Like(F.FRIEND, { name = { "Alder", "Moss" } })
+                mock.SetUnit("nameplate1", mira)
+                mock.SetUnit("nameplate2", alder)
+                local function Gesture(guid, words, actor, target, event)
+                    mock.now = mock.now + 5
+                    mock.fire(event or "CHAT_MSG_TEXT_EMOTE", words, actor or "", "", "", target or "", "",
+                        0, 0, "", 0, mock.now - start, guid)
+                end
+                if variant == "localised" then
+                    local english = GetLocale
+                    _G.GetLocale = function() return "frFR" end
+                    Gesture(mira.guid, "Mira Reed fait une révérence.", nil, "Alder Moss")
+                    _G.GetLocale = english
+                elseif variant == "contrast" then
+                    Gesture(mira.guid, "Mira laughs.", "Mira Reed", "Mira Reed")
+                    Gesture(mira.guid, "Mira Reed thanks everyone around them.")
+                    Gesture(mira.guid, "Mira Reed waves at you.", nil, mock.secret("Ulverston Nye"))
+                    Gesture(alder.guid, "Alder Moss bows before Mira Reed.", nil, nil, "CHAT_MSG_EMOTE")
+                elseif variant == "unlinked" then
+                    ns.Characters.Observe(alder.guid, { first = "Alder", surname = "Moss" })
+                    mock.SetUnit("nameplate2", F.Like(F.PUG, { name = { "Alder", "Rowan" } }))
+                    Gesture(mira.guid, "Mira Reed waves at Alder Moss.", nil, "Alder")
+                    Gesture(mira.guid, "Mira Reed motions for Alder Moss to follow.", "Mira Reed")
+                    Gesture(mira.guid, "Mira Reed laughs.")
+                    ns.Characters.Observe(F.GARRICK.guid, { first = "Cheers" })
+                    Gesture(mira.guid, "Mira Reed cheers!")
+                else
+                    Gesture(mira.guid, "Mira Reed waves at Alder Moss.")
+                    Gesture(ns.ownGUID, "You point at Alder Moss.", nil, "Alder Moss")
+                    Gesture(alder.guid, "Alder Moss flexes. Oooooh so strong!", "Alder Moss")
+                end
             elseif activity == "gesture" then
                 local person = F.Like(F.STRANGER, { name = { "Mira", "Reed" } })
                 local other = "Player-4707-00000709"
@@ -1538,6 +1571,22 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
             if item.chapterKey == "outing-details" then expanded = Copy(ns, anchor, true); break end
         end
         local result = { label = activity, main = main, expanded = expanded }
+        if activity == "observedGesture" then
+            local function TargetHistory(guid)
+                return #ns.History.Query(ns.ownGUID, { domain = "gestureObservations",
+                    subject = { kind = "person", id = guid }, checkpoint = false }).rows
+            end
+            result.linkedTarget = TargetHistory(F.FRIEND.guid)
+            result.wrongTarget = TargetHistory(F.PUG.guid)
+            if variant == "unlinked" then
+                mock.now = mock.now + ns.Sittings.GAP + 160
+                ns.UI.YourDiary.BookText.Settle(mock.now)
+                result.settledDetails = Copy(ns, anchor, true)
+                assert(ns.Characters.Forget(F.FRIEND.guid))
+                assert(ns.Characters.Forget(F.GARRICK.guid))
+                result.forgottenDetails = Copy(ns, anchor, true)
+            end
+        end
         if activity == "travel" and variant == "ferryMixed" then
             -- Settle a copy with both names to exercise rewriting older readings.
             assert(ns.Diary.Add(unsavedPassenger, { quiet = true }))
@@ -1614,6 +1663,16 @@ local here = script and script:match("^(.*[/])WriterReadings%.lua$")
 if here then
     local root = here .. "../.."
     local mock = dofile(root .. "/tests/wowmock.lua")
+    if arg[1] == "--observed-gestures" then
+        for _, case in ipairs({ "nearby", "localised", "contrast", "unlinked" }) do
+            local result = Fixtures.ActivityScene(root, mock, "observedGesture", case, arg[2])
+            io.write("## ", case, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded or result.main, "\n\n")
+            if result.settledDetails then
+                io.write("### Settled Details\n\n", result.settledDetails, "\n\n### After forgetting Alder Moss and Cheers\n\n", result.forgottenDetails, "\n\n")
+            end
+        end
+        return Fixtures
+    end
     if arg[1] == "--gesture-context" then
         for _, case in ipairs({ "favor", "gift", "bow", "alone", "unrelated", "separate", "note", "settled" }) do
             local result = Fixtures.ActivityScene(root, mock, "gesture", case, arg[2])

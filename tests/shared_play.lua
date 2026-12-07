@@ -337,3 +337,28 @@ Check(repaired.settled:find("I gave Mira Reed Unending Breath. They thanked me a
     "factual repair updates the favour in the settled scene: " .. repaired.corrected)
 Check(repaired.removedAid:find("Mira Reed thanked me.", 1, true) and not repaired.removedAid:find("Breathing", 1, true),
     "removing the favour leaves the independently observed gesture: " .. repaired.removedAid)
+
+Section("Details remember who performed a gesture and who it was aimed at")
+local observed = fixtures.ActivityScene(".", mock, "observedGesture", "nearby")
+local details = observed.expanded
+local greetingAt = details:find("Mira Reed waved to Alder Moss.", 1, true)
+local pointingAt = details:find("I pointed at Alder Moss.", 1, true)
+local flexAt = details:find("Alder Moss flexes. Oooooh so strong!", 1, true)
+Check(greetingAt and pointingAt and flexAt and greetingAt < pointingAt and pointingAt < flexAt,
+    "third-party, outgoing and other built-in gestures stay readable in order: " .. details)
+Eq(observed.linkedTarget, 3, "the named player can find the gestures involving them in their history")
+local localised = fixtures.ActivityScene(".", mock, "observedGesture", "localised")
+Check(localised.expanded:find("Mira Reed fait une révérence. (Towards Alder Moss)", 1, true),
+    "the readable native target works without English gesture wording: " .. localised.expanded)
+local contrast = fixtures.ActivityScene(".", mock, "observedGesture", "contrast")
+Check(contrast.expanded:find("Mira Reed laughed.", 1, true) and not contrast.expanded:find("Towards", 1, true)
+    and not contrast.expanded:find("bowed", 1, true) and not contrast.expanded:find("waved", 1, true),
+    "untargeted, restricted and custom lines do not acquire a target or a verified action: " .. contrast.expanded)
+local unlinked = fixtures.ActivityScene(".", mock, "observedGesture", "unlinked")
+Eq(unlinked.wrongTarget, 0, "a readable surname prevents linking a gesture to another player with the same first name")
+Check(unlinked.settledDetails:find("Mira Reed waved to Alder Moss.", 1, true)
+    and not unlinked.forgottenDetails:find("Alder Moss", 1, true)
+    and unlinked.forgottenDetails:find("Mira Reed laughed.", 1, true),
+    "forgetting an unresolved named target removes both ways the name appeared, including settled Details")
+Check(unlinked.forgottenDetails:find("Mira Reed cheered.", 1, true),
+    "forgetting a character called Cheers leaves other characters' cheering intact")

@@ -251,16 +251,16 @@ function ns.IsRegistered(event)
 end
 
 -- The CHAT_MSG_* payload, whose positions are easy to get wrong and silent
--- when you do: 1 text, 2 sender, 3..10 language/channel/flags, 11 lineID,
--- 12 guid. Unpacked once here so no handler has to count underscores.
+-- when you do: 1 text, 2 sender, 5 target name, 11 lineID, 12 guid.
+-- Unpacked once here so no handler has to count underscores.
 --
--- fn(text, sender, guid, lineID, event). `guid` has been through SafeGUID
+-- fn(text, sender, guid, lineID, event, target). `guid` has been through SafeGUID
 -- already: nil under chat lockdown, where text, sender and guid all come
 -- back secret (INT-4), and for a sender who is not a player. The rest is as
 -- the client sent it, so still to be scrubbed.
 function ns.ChatHandler(fn)
-    return function(event, text, sender, _, _, _, _, _, _, _, _, lineID, guid)
-        fn(text, sender, ns.SafeGUID(guid), lineID, event)
+    return function(event, text, sender, _, _, target, _, _, _, _, _, lineID, guid)
+        fn(text, sender, ns.SafeGUID(guid), lineID, event, target)
     end
 end
 
