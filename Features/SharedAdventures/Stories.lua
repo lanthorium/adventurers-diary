@@ -64,8 +64,8 @@ local function Trade(row, guid, add, verify, linkedOnly)
             recollectionLead = true, recollectionLink = {
                 reason = "traded", domain = "interactions", support = wear, supportAt = wear.t,
                 legacyInteractionKey = true },
-            recollectionWords = function(fact, name)
-                return Fmt(L["I wore %1$s after receiving it from %2$s."], fact.object, name)
+            recollectionWords = function(fact)
+                return Fmt(L["I equipped %s from our trade."], fact.object)
             end })
         return
     end

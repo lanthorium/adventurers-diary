@@ -87,7 +87,7 @@ for i, name in ipairs({ "The Deadmines", "Shadowfang Keep", "Ragefire Chasm", "B
     })
 end
 Has(Tooltip(runs), "Dungeon companion", "confirmed visits alone can establish a recurring relationship")
-Has(Tooltip(runs), "I was there with Rowan nearby when the encounter with Test Guardian ended in victory.",
+Has(Tooltip(runs), "I was with them for the win against Test Guardian.",
     "the tooltip recalls a named fight under the recurring role")
 
 T.Section("a newer pastime does not inherit the entire relationship's span")
@@ -334,11 +334,11 @@ end
 
 Dungeon(t + 3 * 60 * 60)
 Check(not Tooltip():lower():find("dungeon companion", 1, true), "one observed dungeon is a memory, not a pattern")
-Has(Tooltip(), "when the encounter with A Test Overseer ended in victory.", "a confirmed visit recalls the named fight")
+Has(Tooltip(), "I was with them for the win against A Test Overseer.", "a confirmed visit recalls the named fight")
 local last = Dungeon(t + 4 * 60 * 60)
 local both = Tooltip()
 Has(both, "Questing buddy and dungeon companion", "the same person can have more than one role")
-Has(both, "when the encounter with A Test Overseer ended in victory.\nI remember them from my quests in Mulgore.",
+Has(both, "I was with them for the win against A Test Overseer.\nI remember them from my quests in Mulgore.",
     "the named victory leads and the quest memory adds a separate subject")
 Check(not Tooltip(remote.guid):lower():find("dungeon companion", 1, true), "a remote roster member earns no shared encounter credit")
 
@@ -353,7 +353,7 @@ local pinned = mock.UnitTooltip(guid)
 Has(pinned[1], "Old friend", "the player's relationship stays in the heading")
 Eq(pinned[2], "Saved me a seat", "the player's own note stays ahead of the generated evidence")
 Eq(#pinned, 4, "the manual heading and note keep two distinct memories below them")
-Has(pinned[3], "when the encounter with A Test Overseer ended in victory.", "manual wording still has evidence below it")
+Has(pinned[3], "I was with them for the win against A Test Overseer.", "manual wording still has evidence below it")
 ns.Instances.Remove(last.id)
 ns.Diary.SetRelationship(guid, nil)
 Check(not Tooltip():find("dungeon companion", 1, true), "forgetting a run updates the inferred relationship")
@@ -439,7 +439,7 @@ Check(not Tooltip(mixed):find("Raid companion", 1, true), "roster-only raids do 
 Raid(t - 900, true)
 local raiding = Tooltip(mixed)
 Has(raiding, "Raid companion and battleground teammate", "unrelated roles can be composed without a fixed pair")
-Has(raiding, "when the encounter with A Test Guardian ended in victory.", "the confirmed raid fight supplies the memory")
+Has(raiding, "I was with them for the win against A Test Guardian.", "the confirmed raid fight supplies the memory")
 Has(raiding, "We’ve played on the same side in Warsong Gulch more than once.",
     "the other slot can recall a different kind of experience")
 

@@ -177,7 +177,7 @@ AddCoat(60)
 local one, oneReads = Hover()
 for id = 61, 68 do AddCoat(id) end
 local many, manyReads = Hover()
-Check(one:find("I wore Tavern Coat", 1, true) and many:find("I wore Tavern Coat", 1, true),
+Check(one:find("I equipped Tavern Coat", 1, true) and many:find("I equipped Tavern Coat", 1, true),
     "both hovers retain an exact transfer recollection")
 Check(manyReads <= oneReads + 1, "more verified trades should not multiply full history reads: "
     .. oneReads .. " then " .. manyReads)

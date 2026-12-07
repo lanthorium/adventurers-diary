@@ -4865,7 +4865,7 @@ ns.Locale.Add("enUS", {
     ["Together again with %s"] = "Together again with %s",
     ["You last adventured together on %s."] = "You last adventured together on %s.",
     -- Features/SharedAdventures/Stories.lua
-    ["I wore %1$s after receiving it from %2$s."] = "I wore %1$s after receiving it from %2$s.",
+    ["I equipped %s from our trade."] = "I equipped %s from our trade.",
     ["I shared “%1$s” with %2$s, who took it on."] = "I shared “%1$s” with %2$s, who took it on.",
     -- Features/SharedDrinks/Text.lua
     ["I had a drink with %1$s %2$s.##zone"] = "I had a drink with %1$s %2$s.",
@@ -7956,6 +7956,7 @@ ns.Locale.Add("enUS", {
     ["I was there with %1$s nearby when the encounter with %2$s ended in victory."] = "I was there with %1$s nearby when the encounter with %2$s ended in victory.",
     ["My account of the visit includes a victory over %s."] = "My account of the visit includes a victory over %s.",
     ["The encounter with %s ended in victory."] = "The encounter with %s ended in victory.",
+    ["I was with them for the win against %s."] = "I was with them for the win against %s.",
     ["I was on the same side as %s."] = "I was on the same side as %s.",
     ["%s was on the other side."] = "%s was on the other side.",
     ["My side won the match."] = "My side won the match.",

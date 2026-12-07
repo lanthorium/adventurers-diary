@@ -139,6 +139,13 @@ local function Visit(fact, name)
     return group
 end
 
+local function RecollectVisit(fact, name)
+    if fact.role == "nearby" and fact.pull and fact.outcome == "success" then
+        return Fmt(L["I was with them for the win against %s."], fact.pull.name)
+    end
+    return Visit(fact, name)
+end
+
 local function Match(fact, name)
     local meeting = fact.role == "with" and Fmt(L["I was on the same side as %s."], name)
         or Fmt(L["%s was on the other side."], name)
@@ -160,6 +167,8 @@ local WRITERS = {
     pvp = War, visit = Visit, ["visit-setback"] = Setback, match = Match, place = Quiet,
 }
 
+local RECOLLECTION_WRITERS = { trade = Exchange, visit = RecollectVisit }
+
 -- Let the tooltip choose across kinds of evidence. A quiet action can be a
 -- memory even when the full diary would keep it in Details.
 function StoryText.Recollections(item, guid, offer)
@@ -168,10 +177,11 @@ function StoryText.Recollections(item, guid, offer)
     local candidates, owner = ns.SharedStories.RecollectionCandidates(item, guid)
     for _, candidate in ipairs(candidates) do
         local fact = candidate.fact
-        local writer = fact.recollectionWords or (fact.kind == "trade" and Exchange) or fact.words or WRITERS[fact.kind]
+        local writer = fact.recollectionWords or RECOLLECTION_WRITERS[fact.kind] or fact.words or WRITERS[fact.kind]
         if writer then
+            local lead = candidate.lead and (fact.role == "nearby" and "presence" or "deed")
             offer(function() return writer(fact, name, owner) end, candidate.family,
-                candidate.weight, fact.at, fact.interestScore, nil, candidate.lead)
+                candidate.weight, fact.at, fact.interestScore, nil, lead)
         end
     end
 end

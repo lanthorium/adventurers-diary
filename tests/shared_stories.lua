@@ -80,7 +80,7 @@ Eq(Stories.Plan(Child(second), guid).lead.wear, wear, "the selected history reta
 local function CompanionTooltip()
     return table.concat(mock.UnitTooltip(guid), "\n")
 end
-Check(Said(CompanionTooltip(), "I wore Valley Coat after receiving it from Mira Reed."),
+Check(Said(CompanionTooltip(), "I equipped Valley Coat from our trade."),
     "the tooltip recalls the supported trade and later wear together")
 wear.t = second.time + 60
 Check(Said(Story(Child(second)).passage, "I wore Valley Coat that day."), "a same-day wear names the piece without another date")
@@ -88,7 +88,7 @@ wear.t = now - 100
 wear.custom = { hidden = true }
 ns.Journey.Touch()
 Eq(Story(Child(second)), nil, "hidden wear does not resurface")
-Check(not Said(CompanionTooltip(), "I wore Valley Coat"), "a withdrawn source also removes the tooltip's linked memory")
+Check(not Said(CompanionTooltip(), "I equipped Valley Coat"), "a withdrawn source also removes the tooltip's linked memory")
 local rareTrade = Row("trade", now - 95, { received = { { link = "|cff0070dd|Hitem:80601|h[Moonstone]|h|r" } } })
 Check(Said(Story(Child(rareTrade)).passage, "I received Moonstone from Mira Reed"),
     "a one-way transfer names who handed over the item")
@@ -448,3 +448,36 @@ Check(VisibleAccount(partyStory.passage), "the shared milestone appears in the m
 ns.Characters.Forget(briar.guid)
 Eq(ReadLevels().passage, "Alder and I reached level 33 together in Willow Farm.",
     "forgetting a third party removes their contribution from the rendered story")
+
+Section("a familiar companion has one personal recollection and room for shared history")
+local companion = "Player-1-0000B817"
+ns.Characters.Observe(companion, { first = "Robin", surname = "Ashford" })
+ns.Diary.Add(companion, { quiet = true })
+for i, daysAgo in ipairs({ 27, 26, 23, 16, 15, 12 }) do
+    local at = now - daysAgo * T.DAY
+    local zone = i <= 3 and "Feralas" or "Tanaris"
+    ns.Interactions.Add(companion, "group_join", { time = at, session = false, where = { zone = zone } })
+    ns.Interactions.Add(companion, "group_quest", { time = at + 10, session = false, where = { zone = zone },
+        context = { questID = 6300 + i } })
+end
+local victory = now - 2 * T.DAY
+local visit = ns.Instances.New({ instanceType = "party", instanceID = 34, name = "The Stockade",
+    startedAt = victory - 600, endedAt = victory + 50,
+    pulls = { { start = victory - 100, stop = victory, name = "Test Overseer", killed = true } },
+    members = { { guid = companion, joined = victory - 600, sharedEncounterAt = victory } },
+})
+local swordLink = "|cff1eff00|Hitem:80609|h[Bronze Surveyor]|h|r"
+ns.Interactions.Add(companion, "trade", { time = now - 3 * T.DAY, session = false, where = { zone = "Tanaris" },
+    context = { tradeId = 812, received = { { link = swordLink, itemGUID = "Item-0000-812" } } } })
+local companionJourney = ns.Journey.For(me)
+companionJourney.upgrades[#companionJourney.upgrades + 1] = {
+    from = "trade", guid = companion, tradeId = 812, itemGUID = "Item-0000-812", t = now - T.DAY, link = swordLink,
+}
+ns.Journey.Touch()
+local companionLines = mock.UnitTooltip(companion)
+Eq(companionLines[2], "I equipped Bronze Surveyor from our trade.",
+    "a well-supported exchange takes the memory line")
+Eq(companionLines[3], "We’ve kept grouping up over the weeks. I remember their company in Feralas and Tanaris.",
+    "established company has room alongside the personal memory")
+Eq(#companionLines, 3, "the heading and two independent memories fit in the tooltip")
+ns.Instances.Remove(visit.id)

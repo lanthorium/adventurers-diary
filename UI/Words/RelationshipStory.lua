@@ -385,7 +385,6 @@ local function Recollections(guid, owner, profile, offer)
 end
 
 local function Stronger(a, b)
-    if a.lead ~= b.lead then return a.lead end
     if a.weight ~= b.weight then return a.weight > b.weight end
     if a.interest ~= b.interest then return a.interest > b.interest end
     if a.at ~= b.at then return a.at > b.at end
@@ -401,7 +400,7 @@ function RelationshipStory.Lines(guid, owner, profile)
         if not text or type(at) ~= "number" then return end
         local order = #candidates + 1
         candidates[order] = { text = text, family = family, also = also,
-            weight = weight, at = at, interest = interest or 0, lead = lead == true, order = order }
+            weight = weight, at = at, interest = interest or 0, lead = lead, order = order }
     end
     local pools = WritePatterns(profile, Offer)
     local established = pools.company and pools.company.span
@@ -416,17 +415,28 @@ function RelationshipStory.Lines(guid, owner, profile)
 
     table.sort(candidates, Stronger)
     local lines, covered = {}, {}
+    local function Take(candidate)
+        if covered[candidate.family] or (candidate.also and covered[candidate.also]) then return end
+        local text = candidate.text
+        if type(text) == "function" then text = text() end
+        if not text or text == "" then return end
+        lines[#lines + 1] = text
+        covered[candidate.family] = true
+        if candidate.also then covered[candidate.also] = true end
+        return true
+    end
+
+    -- One specific act can lead. A supported role in a deed carries more
+    -- personal meaning than presence alone. The other line can set the context.
+    for _, lead in ipairs({ "deed", "presence" }) do
+        for _, candidate in ipairs(candidates) do
+            if candidate.lead == lead and Take(candidate) then break end
+        end
+        if #lines > 0 then break end
+    end
     for _, candidate in ipairs(candidates) do
         if #lines == 2 or (#lines == 1 and candidate.weight < 4) then break end
-        if not covered[candidate.family] and not (candidate.also and covered[candidate.also]) then
-            local text = candidate.text
-            if type(text) == "function" then text = text() end
-            if text and text ~= "" then
-                lines[#lines + 1] = text
-                covered[candidate.family] = true
-                if candidate.also then covered[candidate.also] = true end
-            end
-        end
+        Take(candidate)
     end
     return lines
 end
