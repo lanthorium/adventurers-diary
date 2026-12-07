@@ -37,6 +37,17 @@ function Play.SamePlace(a, b)
     return true
 end
 
+function Play.Thanked(guid, where)
+    local journey = Journey.Kept()
+    if not journey or ns.InBattleground() or not (where.mapID or where.instanceID) then return end
+    local now = ns.Now()
+    for _, record in ipairs(Journey.Range(journey, Play.list, now, now + 1)) do
+        if record.guid == guid and record.kind == "thank" and Play.SamePlace(record, where) then return end
+    end
+    Journey.Append(journey, Play.list, { t = now, guid = guid, kind = "thank",
+        instanceID = where.instanceID, subZone = where.subZone, zone = where.zone }, where)
+end
+
 function Play.Save(journey, cue, partner, guid)
     local now, where = ns.Now(), cue.where
     local rows = ns.Interactions.For(guid) or {}

@@ -14,7 +14,8 @@ Text.RegisterLines(KEY, { at = 71.3, lines = function() end,
         local person, name = Text.Who(record.guid), Text.Written(record.name)
         if not person or name == "" then return end
         local words = Fmt(L["I gave %2$s %1$s."], name, Text.Written(person))
-        local beat = { text = words, title = name, actors = { [record.guid] = true }, claims = { Claim(record, words) } }
+        local beat = { text = words, title = name, actors = { [record.guid] = true }, claims = { Claim(record, words) },
+            gestureRecipient = record.guid }
         beat.follow = function(previous)
             local first = previous.kind == KEY and previous.records[1]
             if not first or first.guid == record.guid or not record.spellID or first.spellID ~= record.spellID

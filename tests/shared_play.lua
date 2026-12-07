@@ -311,3 +311,29 @@ local notedGreeting = Copy(greetingAt + 2)
 Check(notedGreeting:find("Your note\nMy gloves were still damp.\n\nI bowed to Tamsin Vale, who bowed in return.", 1, true),
     "the note keeps the two gestures readable on their own: " .. notedGreeting)
 Check(bow.directed and bow.t > greeting.t, "the fixture records both returns in order")
+
+Section("the diary tells a gesture with the action it followed")
+local fixtures = dofile("tests/fixtures/WriterReadings.lua")
+local function Reading(case)
+    return fixtures.ActivityScene(".", mock, "gesture", case)
+end
+local favor = Reading("favor")
+Check(favor.main:find("I gave Mira Reed Unending Breath. They thanked me afterwards.", 1, true),
+    "the spell and thanks share the same scene: " .. favor.main)
+local gift = Reading("gift")
+Check(gift.main:find("I gave Starfire Wand to Mira Reed. They thanked me afterwards.", 1, true),
+    "a confirmed gift can also lead into thanks: " .. gift.main)
+local returnBow = Reading("bow")
+Check(returnBow.main:find("I gave Mira Reed Unending Breath. They bowed to me, and I bowed in return.", 1, true),
+    "a returned bow also follows a nearby favour without assigning a motive: " .. returnBow.main)
+for _, case in ipairs({ "alone", "unrelated", "separate", "note" }) do
+    local reading = Reading(case)
+    Check(reading.main:find("Mira Reed thanked me.", 1, true) and not reading.main:find("thanked me afterwards", 1, true),
+        "gratitude stands on its own for " .. case .. ": " .. reading.main)
+end
+local repaired = Reading("settled")
+Check(repaired.settled:find("I gave Mira Reed Unending Breath. They thanked me afterwards.", 1, true)
+    and repaired.corrected:find("I gave Mira Reed Water Breathing. They thanked me afterwards.", 1, true),
+    "factual repair updates the favour in the settled scene: " .. repaired.corrected)
+Check(repaired.removedAid:find("Mira Reed thanked me.", 1, true) and not repaired.removedAid:find("Breathing", 1, true),
+    "removing the favour leaves the independently observed gesture: " .. repaired.removedAid)

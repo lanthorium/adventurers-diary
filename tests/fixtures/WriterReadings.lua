@@ -1435,6 +1435,31 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                 ns.Campfire.RecordSiteMoment(j, "built", 1307227, "Basic Campfire", where)
                 mock.now = start + 80
                 ns.Campfire.RecordSiteMoment(j, "contributed", 1307229, "Camp Chair", where)
+            elseif activity == "gesture" then
+                local person = F.Like(F.STRANGER, { name = { "Mira", "Reed" } })
+                local other = "Player-4707-00000709"
+                ns.Characters.Observe(person.guid, { first = "Mira", surname = "Reed" })
+                assert(ns.Diary.Add(person.guid, { quiet = true }))
+                mock.position = { x = 0.5, y = 0.5 }
+                mock.now = start + 40
+                if variant == "gift" then
+                    ns.Interactions.Add(person.guid, "trade", { where = ns.Where(),
+                        context = { tradeId = 84, given = { { link = "|cff0070dd|Hitem:90016|h[Starfire Wand]|h|r", count = 1 } } } })
+                elseif variant == "unrelated" then
+                    ns.Characters.Observe(other, { first = "Alder", surname = "Moss" })
+                    ns.SmallFavors.Save(j, other, 5697, "Unending Breath", ns.Where())
+                elseif variant ~= "alone" then
+                    ns.SmallFavors.Save(j, person.guid, 5697, "Unending Breath", ns.Where())
+                end
+                mock.now = start + 70
+                if variant == "bow" then
+                    mock.SetUnit("target", person)
+                    mock.fire("CHAT_MSG_TEXT_EMOTE", "Mira Reed bows before you.", "", "", "", "", "", 0, 0, "", 0, 71, person.guid)
+                    mock.now = mock.now + 1
+                    mock.fire("CHAT_MSG_TEXT_EMOTE", "You bow before Mira Reed.", "", "", "", "", "", 0, 0, "", 0, 72, ns.ownGUID)
+                else
+                    mock.fire("CHAT_MSG_TEXT_EMOTE", "Mira Reed thanks you.", "", "", "", "", "", 0, 0, "", 0, 71, person.guid)
+                end
             elseif activity == "favor" then
                 local people = {
                     { guid = "Player-4707-00000708", first = "Mira", surname = "Reed" },
@@ -1498,7 +1523,7 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
                 receipt.context.received[1].itemGUID = "Item-1-0-84"
             end
             ns.Touch()
-        elseif variant == "settled" then
+        elseif variant == "settled" and activity ~= "gesture" then
             mock.now = mock.now + ns.Sittings.GAP + 120
             ns.UI.YourDiary.BookText.Settle(mock.now)
             local fight = ns.CombatStories.List(j)[1]
@@ -1525,6 +1550,18 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
             local proposal = assert(diary.BookRewritePreview(rewritePage, rewritePage.recap.entries[rewritePage.open]))
             assert(diary.BookRewriteAccept(proposal))
             result.rewritten = Copy(ns, anchor, false)
+        elseif activity == "gesture" and variant == "settled" then
+            mock.now = mock.now + ns.Sittings.GAP + 160
+            ns.UI.YourDiary.BookText.Settle(mock.now)
+            result.settled = Copy(ns, anchor, false)
+            j.smallFavors[1].name = "Water Breathing"
+            ns.Journey.Touch()
+            result.corrected = Copy(ns, anchor, false)
+            result.correctedDetails = Copy(ns, anchor, true)
+            local removed = table.remove(j.smallFavors, 1)
+            ns.History.EraseRevision(ns.ownGUID, ns.History.Ref(removed))
+            ns.Journey.Touch()
+            result.removedAid = Copy(ns, anchor, false)
         elseif activity == "quietRoad" and variant == "legacyGap" then
             mock.now = mock.now + ns.Sittings.GAP + 120
             ns.UI.YourDiary.BookText.Settle(mock.now)
@@ -1577,6 +1614,18 @@ local here = script and script:match("^(.*[/])WriterReadings%.lua$")
 if here then
     local root = here .. "../.."
     local mock = dofile(root .. "/tests/wowmock.lua")
+    if arg[1] == "--gesture-context" then
+        for _, case in ipairs({ "favor", "gift", "bow", "alone", "unrelated", "separate", "note", "settled" }) do
+            local result = Fixtures.ActivityScene(root, mock, "gesture", case, arg[2])
+            io.write("## ", case, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded or result.main, "\n\n")
+            if result.settled then
+                io.write("### Settled Copy\n\n", result.settled, "\n\n### Repaired Copy\n\n", result.corrected,
+                    "\n\n### Repaired expanded Copy\n\n", result.correctedDetails,
+                    "\n\n### Copy after removing the favour\n\n", result.removedAid, "\n\n")
+            end
+        end
+        return Fixtures
+    end
     if arg[1] == "--travel-sequence" then
         assert(not arg[3], "expected --travel-sequence [addonRoot]")
         for _, variant in ipairs({ "errand", "exploring", "localExploring", "interruptedErrand", "settled", "flight", "differentPort", "leftPort", "ferryCompany",

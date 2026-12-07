@@ -7,10 +7,12 @@ local WORDS = {
     wave = { title = L["A wave returned"], prose = L["%s and I waved to each other."],
         again = L["%s and I waved to each other again."], ledger = L["{You} exchanged waves with %s"], quiet = true,
         offered = L["I waved to %s, who waved back."], answered = L["%s waved to me, and I waved back."],
+        offeredAfterAid = L["I waved to them, and they waved back."], answeredAfterAid = L["They waved to me, and I waved back."],
         continuation = L["Then we waved to each other."] },
     bow = { title = L["A bow returned"], prose = L["%s and I bowed to each other."],
         again = L["%s and I bowed to each other again."], ledger = L["{You} exchanged bows with %s"], quiet = true,
         offered = L["I bowed to %s, who bowed in return."], answered = L["%s bowed to me, and I bowed in return."],
+        offeredAfterAid = L["I bowed to them, and they bowed in return."], answeredAfterAid = L["They bowed to me, and I bowed in return."],
         continuation = L["Then we bowed to each other."] },
     dance = { title = L["A dance together"], prose = L["I danced with %s."],
         again = L["I danced with %s again."], ledger = L["{You} danced with %s"],
@@ -23,6 +25,7 @@ local WORDS = {
     salute = { title = L["A salute returned"], prose = L["%s and I saluted each other."],
         again = L["%s and I saluted each other again."], ledger = L["{You} exchanged salutes with %s"], quiet = true,
         offered = L["I saluted %s, who saluted back."], answered = L["%s saluted me, and I saluted back."],
+        offeredAfterAid = L["I saluted them, and they saluted back."], answeredAfterAid = L["They saluted me, and I saluted back."],
         continuation = L["Then we saluted each other."] },
     hug = { title = L["A hug"], prose = L["I shared a hug with %s."],
         again = L["I shared another hug with %s."], ledger = L["{You} shared a hug with %s"] },
@@ -30,6 +33,8 @@ local WORDS = {
         again = L["I traded high fives with %s again."], ledger = L["{You} traded high fives with %s"] },
     laugh = { title = L["A shared laugh"], prose = L["I laughed with %s."],
         again = L["I laughed with %s again."], ledger = L["{You} laughed with %s"] },
+    thank = { title = L["A thank-you"], prose = L["%s thanked me."],
+        continuation = L["They thanked me afterwards."], quiet = true },
 }
 local FIELDS = { "guid", "kind", "directed", "t", "yourAt", "theirAt", "gathering", "mapID", "subZone", "x", "y" }
 local DRINK_FIELDS = { "guid", "t", "confirmedAt", "gathering", "mapID", "subZone", "x", "y" }
@@ -39,22 +44,29 @@ local function Reference(id) return id and (Play.row .. ":" .. id) end
 local function Line(group, prior, drink, continuing)
     local words = WORDS[group.kind]
     local template = drink and (prior and words.againAfterDrink or words.afterDrink) or (prior and words.again or words.prose)
+    local continuation = continuing and (prior and words.againContinuation or words.continuation)
     local record = group.records[1]
     if not prior and words.offered and group.person and record.directed then
         local yours, theirs = record.yourAt, record.theirAt
         if type(yours) == "number" and type(theirs) == "number" then
-            if yours < theirs then template = words.offered end
-            if theirs < yours then template = words.answered end
+            if yours < theirs then
+                template = words.offered
+                if continuing == "aid" then continuation = words.offeredAfterAid end
+            elseif theirs < yours then
+                template = words.answered
+                if continuing == "aid" then continuation = words.answeredAfterAid end
+            end
         end
     end
-    local line = continuing and (prior and words.againContinuation or words.continuation)
-        or Fmt(template, Text.List(group.names))
+    local line = continuation or Fmt(template, Text.List(group.names))
     local sources = {}
     for _, record in ipairs(group.records) do sources[#sources + 1] = { record = record, fields = FIELDS } end
     if prior then sources[#sources + 1] = { record = prior, fields = FIELDS } end
     if drink then sources[#sources + 1] = { record = drink, fields = DRINK_FIELDS } end
-    local claim = Narrative.Claim(prior and "social.play-repeated" or "social.played-together",
-        drink and "recorded-play-after-shared-drink" or "recorded-shared-emotes", group.at, line, sources,
+    local thanked = group.kind == "thank"
+    local predicate = thanked and "social.thanked" or prior and "social.play-repeated" or "social.played-together"
+    local form = thanked and "directed-thank-you" or drink and "recorded-play-after-shared-drink" or "recorded-shared-emotes"
+    local claim = Narrative.Claim(predicate, form, group.at, line, sources,
         { activity = group.kind, counterpart = group.person, repeated = prior ~= nil, afterDrink = drink ~= nil })
     return line, claim
 end
@@ -94,8 +106,29 @@ local function SpokenTogether(opening, words, evidence)
     return scene, "", nil, nil, { introduction, evidence }
 end
 
-local function JoinGreetings(scope, _, phases, plan)
-    if scope.kind ~= "day" or #(scope[Play.list] or {}) < 2 then return end
+local function AidThenGesture(scope, journey, guid, aid, at, gesture)
+    if not (aid and guid == gesture.guid) then return end
+    local words = WORDS[gesture.kind]
+    local began = gesture.kind == "thank" and gesture.t
+        or words and words.offered and gesture.directed
+            and type(gesture.yourAt) == "number" and type(gesture.theirAt) == "number"
+            and math.min(gesture.yourAt, gesture.theirAt)
+    if not (type(began) == "number" and type(gesture.t) == "number"
+        and at < began and began - at <= 30 and Play.SamePlace(aid, gesture)) then return end
+    local stop = Narrative.RecordedStop(journey, aid, at, gesture, gesture.t)
+    if stop and ns.History.Ref(stop)
+        and #ns.JournalMemories.EncounterNotes(scope.me or ns.ownGUID, at, gesture.t + 1) == 0 then return stop end
+end
+
+function Play.GestureAfter(scope, journey, recipient, aid, at)
+    if scope.kind ~= "day" then return end
+    for _, gesture in ipairs(scope[Play.list] or {}) do
+        if AidThenGesture(scope, journey, recipient, aid, at, gesture) then return true end
+    end
+end
+
+local function JoinPlayScenes(scope, journey, phases, plan)
+    if scope.kind ~= "day" or #(scope[Play.list] or {}) == 0 then return end
     for _, phase in ipairs(phases) do
         local ordered = {}
         for _, story in ipairs(plan.stories[phase]) do
@@ -105,7 +138,17 @@ local function JoinGreetings(scope, _, phases, plan)
         for i = 2, #ordered do
             local previous, following = ordered[i - 1], ordered[i]
             local first, second = previous.greeting, following.greeting
-            if first and second and first.kind ~= second.kind and first.person == second.person
+            local aid, play = previous.gestureRecipient and previous.records[1], following.aidGesture
+            local stop = aid and play and AidThenGesture(scope, journey, previous.gestureRecipient, aid, previous.at, play.records[1])
+            if stop and #previous.records == 1 and not (previous.manuallyChosen or following.manuallyChosen or following.follow) then
+                following.follow = function(before)
+                    local opening = before.records[1] == aid and before.claims and before.claims[1]
+                    if not opening or opening.words ~= before.text then return end
+                    local words, evidence = Line(play, nil, nil, "aid")
+                    evidence.sources[#evidence.sources + 1] = { record = stop, fields = { "from", "to", "mapID", "subZone" } }
+                    return SpokenTogether(opening, words, evidence)
+                end
+            elseif first and second and first.kind ~= second.kind and first.person == second.person
                 and not (previous.follow or previous.manuallyChosen or following.manuallyChosen) then
                 local a, b = first.records[1], second.records[1]
                 if a.t < math.min(b.yourAt, b.theirAt) and b.t - a.t <= 30 and Play.SamePlace(a, b)
@@ -130,7 +173,7 @@ end
 -- so each paragraph does not build a new history index. The claim and link
 -- bind to the selected facts by their normal history references.
 local function Earlier(group, journey)
-    if not group.person then return end
+    if not group.person or not WORDS[group.kind].again then return end
     local before = ns.DayStart(group.at)
     local records = ns.Journey.List(journey, Play.list)
     for i = #records, 1, -1 do
@@ -171,11 +214,14 @@ ns.Rows.Register(Play.row, {
     icon = "together",
     moment = function() return true end,
     anchorID = function(row) return row.context and row.context.source end,
-    reason = L["shared an emote"],
+    reason = function(row)
+        local words = row.context and WORDS[row.context.kind]
+        return words and words.title or L["A moment together"]
+    end,
     text = function(row, guid)
         local words, name = row.context and WORDS[row.context.kind], Text.Who(guid)
-        if words and name then return ns.UI.Format.You(row.me, Fmt(words.ledger, name)) end
-        return ns.UI.Format.You(row.me, L["{You} shared an emote"])
+        if words and words.ledger and name then return ns.UI.Format.You(row.me, Fmt(words.ledger, name)) end
+        return L["A moment together"]
     end,
 })
 
@@ -194,9 +240,10 @@ Text.RegisterLines(Play.row, { at = 71.5,
             local line, claim = Line(group, earlier, drink)
             local beat = { id = group.id, title = WORDS[group.kind].title, text = line, claims = { claim },
                 at = group.at, priority = WORDS[group.kind].quiet and 53 or 78,
-                relationshipDeed = "shared",
+                relationshipDeed = group.kind ~= "thank" and "shared" or nil,
                 records = group.records, person = group.person, people = group.people, actors = group.actors }
             local record = group.records[1]
+            if group.person and (group.kind == "thank" or WORDS[group.kind].offered) then beat.aidGesture = group end
             if not earlier and WORDS[group.kind].quiet and group.person and record.directed and not record.instanceID
                 and record.x and record.y and type(record.yourAt) == "number" and type(record.theirAt) == "number" then
                 beat.greeting = group
@@ -225,7 +272,7 @@ Text.RegisterLines(Play.row, { at = 71.5,
             add(Text.Story(beat))
         end
     end,
-    refinePlan = JoinGreetings,
+    refinePlan = JoinPlayScenes,
 })
 
 ns.SharedStories.Register(function(item, guid, owner, add)

@@ -233,7 +233,8 @@ local function ConfirmedTrades(ctx)
                 if quality >= ns.Timeline.UNCOMMON or standalone or hasHistory then
                     local gift = quality >= ns.Timeline.UNCOMMON
                         and (outgoing or SingleItemTransfer(c, c.received, c.given))
-                    rows[#rows + 1] = { row = row, guid = guid, quality = quality, standalone = standalone, gift = gift }
+                    rows[#rows + 1] = { row = row, guid = guid, quality = quality, standalone = standalone,
+                        gift = gift, outgoing = outgoing }
                 end
             end
         end
@@ -302,7 +303,7 @@ ns.UI.JourneyText.RegisterLines("local-trade", { at = 48, outing = false,
             if standalone or trade.quality >= ns.Timeline.UNCOMMON then return TradeStory(trade, standalone) end
         end
     end,
-    episodes = function(entry, _, add)
+    episodes = function(entry, journey, add)
         for _, trade in ipairs(entry.confirmedTrades or {}) do
             local row = trade.row
             local standalone = entry.kind == "day" and trade.standalone
@@ -312,8 +313,14 @@ ns.UI.JourneyText.RegisterLines("local-trade", { at = 48, outing = false,
                 local ref, title = ns.History.Ref(row, "interactions"), L["A trade"]
                 local claim = ref and ns.UI.JourneyText.Narrative.Claim("trade.completed", "confirmed-trade-caption", row.time, title,
                     { { ref = ref, fields = { "$kind", "time", "context.tradeId" } } }, { trade = row.context.tradeId })
+                local recipient = trade.outgoing and ns.Characters.FullName(trade.guid) and trade.guid
+                local withGesture = recipient and ns.SharedPlay.GestureAfter(entry, journey, recipient, row, row.time)
+                local giftClaim = withGesture and ref and Text.Narrative.Claim("trade.gave", "confirmed-outgoing-gift", row.time,
+                    text, { { ref = ref, fields = { "$counterpart", "time", "mapID", "subZone", "context.tradeId",
+                        "context.given", "context.received", "context.moneyGiven", "context.moneyReceived" } } })
                 add(ns.UI.JourneyText.Story({ id = "trade:" .. row.context.tradeId, text = text, at = row.time, title = title, titleClaims = { claim },
-                    person = trade.guid, records = { row }, priority = 43, questInterlude = gift,
+                    person = trade.guid, records = { row }, priority = giftClaim and 54 or 43, questInterlude = gift,
+                    gestureRecipient = giftClaim and recipient, claims = giftClaim and { giftClaim },
                     automatic = trade.quality >= 3 or standalone }))
             end
         end

@@ -85,7 +85,9 @@ ns.OnChat("CHAT_MSG_TEXT_EMOTE", function(text, author, guid)
     if ns.AutoAdd.Declined(guid) or (friends and friends.IsIgnoredByGuid
         and ns.Plain(friends.IsIgnoredByGuid(guid)) == true) then return end
     ns.Characters.Observe(guid, { first = first, surname = surname or authorSurname })
-    ns.Interactions.Add(guid, "thank_emote")
+    local where = ns.Where()
+    ns.Interactions.Add(guid, "thank_emote", { where = where })
+    ns.SharedPlay.Thanked(guid, where)
 end)
 
 -- /say and /yell are a Should in INT-1 and were verified plain outside
