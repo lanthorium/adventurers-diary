@@ -716,6 +716,8 @@ Start = function(mode)
         Print("The saved recordings could not be read. Keep a copy of the recording file before making changes.")
         return
     end
+    local packed, packedBytes
+    if recorder and recorder.PackArchive then packed, packedBytes = recorder.PackArchive(rows, archiveBytes, HEADERS) end
     local epoch, started = Integer(Read(GetServerTime)), Number(Read(GetTime))
     if not epoch or not started or not (C_Timer and C_Timer.NewTicker and C_Timer.After) then
         Print("The client clock or timers are unavailable.")
@@ -752,6 +754,9 @@ Start = function(mode)
         Append(session, sample)
     end)
     session.ticker = ok and Plain(ticker) or nil
+    if session.ticker and packed then
+        rows, session.rows, session.first, session.archiveBytes = packed, packed, #packed + 1, packedBytes
+    end
     -- Keep failed starts for diagnostics only when they fit without eviction.
     if not Append(session, initial, not session.ticker) then
         for _, event in ipairs(EVENTS) do pcall(frame.UnregisterEvent, frame, event) end

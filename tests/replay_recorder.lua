@@ -1038,3 +1038,60 @@ end)
 slash("parcels start")
 Check(printed:find("event registration unavailable", 1, true), "registration failure disarms cleanly")
 Check(not mock.registered.MAIL_SHOW, "partial registration is released")
+
+T.Section("archive compression preserves earlier capture evidence")
+do
+    local body = (state .. "\n"):rep(40) .. "END|0"
+    local old = { "SDR1", "META|1800000001|71139|enUS" }
+    for line in body:gmatch("[^\n]+") do old[#old + 1] = line end
+    local original = SavedVariables(old)
+    local base64 = "eJztzDsKgDAURNHefVga3jO6AT+tTdxAwIBVAkk7ZO0i6h4shoGB2xwHgQ5qIWZUiLGKzqoIOr1fsZ+h7WXyOYdY3ppzKiUnfxSo4FtMMaCiPtk4ypQpU6ZMmTJlypQpU6b8Y3ndFsgFWFKS0A=="
+    local beforeAPI, beforeEnum = C_EncodingUtil, Enum
+    local function PrepareCodec()
+        Enum = setmetatable({ CompressionMethod = { Zlib = 1 }, CompressionLevel = { OptimizeForSpeed = 1 } },
+            { __index = beforeEnum })
+        C_EncodingUtil = {
+            CompressString = function(input, method)
+                if input == body and method == 1 then return "fixture bytes" end
+            end,
+            EncodeBase64 = function(input) if input == "fixture bytes" then return base64 end end,
+            DecodeBase64 = function(input) if input == base64 then return "fixture bytes" end end,
+            DecompressString = function(input, method)
+                if input == "fixture bytes" and method == 1 then return body end
+            end,
+        }
+    end
+    local record = LoadCollector(PrepareCodec, old)
+    mock.fire("PLAYER_ENTERING_WORLD", true, false)
+    local packed = AdventurersDiaryRecorderTrace
+    Eq(packed[3], "Z1|" .. #body .. "|" .. base64, "starting a new capture compresses the older capture")
+    Eq(SavedVariables(old), original, "archive packing preserves the original rows")
+    mock.fire("PLAYER_LOGOUT")
+    local saved = SavedVariables(packed)
+    local restored = Trace.Parse(saved, 1)
+    Eq(restored.sessions, 2, "compressed and plain captures share the original archive order")
+    Eq(Trace.Review(saved, 1), Trace.Review(original, 1), "compressed capture restores the same reviewed evidence")
+    Eq(Trace.Parse(saved).capture, 2, "the current capture still records and has its original archive position")
+
+    local corrupted = saved:gsub("Z1|3605|", "Z1|10|")
+    Check(not pcall(Trace.Parse, corrupted, 1), "a compressed block cannot exceed its declared size")
+    Eq(Trace.Parse(corrupted).capture, 2, "a damaged older block still allows reading the newer capture")
+    local badZlib = saved:gsub("eJztz", "fJztz", 1)
+    Check(not pcall(Trace.Parse, badZlib, 1), "corrupted zlib data is rejected")
+
+    record = LoadCollector(function() C_EncodingUtil = nil end, packed)
+    record("start")
+    record("stop")
+    local reopened = SavedVariables(AdventurersDiaryRecorderTrace)
+    Eq(Trace.Review(reopened, 1), Trace.Review(original, 1), "compressed evidence survives an older client API")
+    Eq(Trace.Parse(reopened).capture, 3, "recording continues without the compression API")
+
+    record = LoadCollector(function()
+        PrepareCodec()
+        C_EncodingUtil.DecompressString = function() error("decoder unavailable") end
+    end, old)
+    record("start")
+    record("stop")
+    Check(AdventurersDiaryRecorderTrace[3] == state, "a failed codec preserves the original plain rows")
+    C_EncodingUtil, Enum = beforeAPI, beforeEnum
+end

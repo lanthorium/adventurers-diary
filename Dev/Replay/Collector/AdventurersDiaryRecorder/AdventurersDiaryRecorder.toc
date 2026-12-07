@@ -1,10 +1,11 @@
 ## Interface: 16001
 ## Title: Adventurers Diary Recorder
 ## Notes: Developer recorder for offline Adventurers Diary replay.
-## Version: 7
+## Version: 8
 ## SavedVariables: AdventurersDiaryRecorderAnnouncements
 ## SavedVariablesPerCharacter: AdventurersDiaryRecorderTrace
 
+ArchiveCompression.lua
 Recorder.lua
 Probes.lua
 ParcelProbe.lua

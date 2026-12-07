@@ -4,6 +4,7 @@ local Trace = {}
 local MAX_ROWS, MAX_MS = 90000, 24 * 3600 * 1000
 -- A SavedVariables file adds quoting and indices to the 72 MiB of row data.
 local ARCHIVE_ROWS, ARCHIVE_BYTES = 270000, 96 * 1024 * 1024
+local BLOCK_BYTES, CAPTURE_BYTES = 64 * 1024, 36 * 1024 * 1024 + MAX_ROWS
 local META_WIDTH = { SDR1 = 4, SDR2 = 4, SDR3 = 5, SDR4 = 5, SDR5 = 6, SDR6 = 7 }
 local widths = { S = 21, Q = 3, G = 6, E = 7, W = 8, C = 9, T = 11, P = 7, D = 3, END = 2 }
 local diagnosticWidths = { REG = 4, PROBE = 6, OBS = 14, PROBEEND = 4 }
@@ -284,6 +285,42 @@ local function readFile(path)
     return input
 end
 
+local decompress
+local function CaptureRows(lines, first, finish)
+    local selected, total = {}, 0
+    local compressed
+    local function add(line)
+        assert(#selected < MAX_ROWS, "trace row limit exceeded")
+        selected[#selected + 1] = line
+    end
+    for i = first, finish do
+        local line = lines[i]
+        if i > first + 1 and line:sub(1, 3) == "Z1|" then
+            assert(#line <= BLOCK_BYTES, "invalid recorder block size")
+            local size, payload = line:match("^Z1|(%d+)|(.+)$")
+            size = tonumber(size)
+            assert(size and size >= 1 and size <= BLOCK_BYTES and #payload < size, "invalid recorder block size")
+            total, compressed = total + size + 1, true
+            assert(total <= CAPTURE_BYTES, "inflated recording size limit exceeded")
+            if not decompress then
+                local here = debug.getinfo(1, "S").source:sub(2):match("^(.*[/\\])")
+                decompress = dofile(here .. "Zlib.lua")
+            end
+            local plain = decompress(payload, size)
+            for row in (plain .. "\n"):gmatch("([^\n]*)\n") do
+                local kind = row:match("^([A-Z]+)|")
+                assert(kind and kind ~= "META", "invalid compressed recorder row")
+                add(row)
+            end
+        else
+            total = total + #line + 1
+            if compressed then assert(total <= CAPTURE_BYTES, "inflated recording size limit exceeded") end
+            add(line)
+        end
+    end
+    return selected
+end
+
 local function parse(input, session)
     assert(#input <= ARCHIVE_BYTES, "recording file size limit exceeded")
     local lines = rows(input)
@@ -295,7 +332,8 @@ local function parse(input, session)
     session = session or #starts
     local first = assert(starts[session], "session must be between 1 and " .. #starts)
     local finish = (starts[session + 1] or (#lines + 1)) - 1
-    assert(finish - first + 1 <= MAX_ROWS, "trace row limit exceeded")
+    lines = CaptureRows(lines, first, finish)
+    first, finish = 1, #lines
     local version = lines[first]
     local meta = split(lines[first + 1], META_WIDTH[version], first + 1)
     assert(meta[1] == "META", "expected trace metadata")
