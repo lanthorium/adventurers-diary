@@ -384,8 +384,11 @@ local function Recollections(guid, owner, profile, offer)
     end
 end
 
+-- Pattern weights run on a shorter scale than evidence-backed moments.
+local PATTERN_POINTS = 8
+
 local function Stronger(a, b)
-    if a.weight ~= b.weight then return a.weight > b.weight end
+    if a.score ~= b.score then return a.score > b.score end
     if a.interest ~= b.interest then return a.interest > b.interest end
     if a.at ~= b.at then return a.at > b.at end
     if a.family ~= b.family then return a.family < b.family end
@@ -395,12 +398,13 @@ local function Stronger(a, b)
 end
 
 function RelationshipStory.Lines(guid, owner, profile)
-    local candidates = {}
-    local function Offer(text, family, weight, at, interest, also, lead)
+    local candidates, latest = {}, 0
+    local function Offer(text, family, weight, at, interest, also, moment)
         if not text or type(at) ~= "number" then return end
+        latest = math.max(latest, at)
         local order = #candidates + 1
         candidates[order] = { text = text, family = family, also = also,
-            weight = weight, at = at, interest = interest or 0, lead = lead, order = order }
+            weight = weight, at = at, interest = interest or 0, moment = moment, order = order }
     end
     local pools = WritePatterns(profile, Offer)
     local established = pools.company and pools.company.span
@@ -413,6 +417,16 @@ function RelationshipStory.Lines(guid, owner, profile)
     MatchScenes(profile, Offer)
     Recollections(guid, owner, profile, Offer)
 
+    for _, candidate in ipairs(candidates) do
+        candidate.score = candidate.weight * PATTERN_POINTS
+        if candidate.moment then
+            -- Recent memories gain up to 18 points compared to past outings.
+            -- Strong older moments can still win, and time away changes nothing.
+            local age = (latest - candidate.at) / ns.DAY
+            local freshness = math.max(0, 18 - 2 * age)
+            candidate.score = math.max(candidate.score, candidate.moment + freshness)
+        end
+    end
     table.sort(candidates, Stronger)
     local lines, covered = {}, {}
     local function Take(candidate)
@@ -423,19 +437,10 @@ function RelationshipStory.Lines(guid, owner, profile)
         lines[#lines + 1] = text
         covered[candidate.family] = true
         if candidate.also then covered[candidate.also] = true end
-        return true
     end
 
-    -- One specific act can lead. A supported role in a deed carries more
-    -- personal meaning than presence alone. The other line can set the context.
-    for _, lead in ipairs({ "deed", "presence" }) do
-        for _, candidate in ipairs(candidates) do
-            if candidate.lead == lead and Take(candidate) then break end
-        end
-        if #lines > 0 then break end
-    end
     for _, candidate in ipairs(candidates) do
-        if #lines == 2 or (#lines == 1 and candidate.weight < 4) then break end
+        if #lines == 2 or (#lines == 1 and candidate.score < 4 * PATTERN_POINTS) then break end
         Take(candidate)
     end
     return lines

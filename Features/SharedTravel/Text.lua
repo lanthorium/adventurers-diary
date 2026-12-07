@@ -218,6 +218,9 @@ ns.SharedStories.Register(function(item, guid, owner, add)
         local words = WORDS[context.kind]
         if words then add({ kind = Travel.row, relationship = "travel", source = row, at = row.time,
             title = words.title, priority = 70, encounterRef = Reference(context.id), encounterAt = row.time,
+            -- This surface knows the mode but has no named destination.
+            -- Save higher ranks for the supported pattern across trips.
+            recollectionWeight = 3,
             words = function() return Fmt(words.prose, name) end }) end
     end
     Include(item.row)

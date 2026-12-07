@@ -99,6 +99,13 @@ local function OwnLevel(fact, name)
         or Fmt(L["I reached level %1$d with %2$s nearby."], fact.object, name)
 end
 
+local function RecollectOwnLevel(fact)
+    local words = L["I reached level %1$d %2$s with them nearby.##zone"]
+    local where = Story.Place(fact.source, words == "I reached level %1$d %2$s with them nearby.")
+    return where and Fmt(words, fact.object, where)
+        or Fmt(L["I reached level %d with them nearby."], fact.object)
+end
+
 local function LevelGroups(events, owner)
     local groups, byLevel, mine = {}, {}, nil
     for _, event in ipairs(events) do
@@ -187,7 +194,7 @@ local function SharedLevels(item, guid, owner, add, suppliedLevels)
                 events[#events + 1] = { guid = owner, t = milestone.t, level = milestone.level, source = milestone }
             else
                 add({ kind = "level", at = milestone.t, object = milestone.level, source = milestone,
-                    priority = 80, words = OwnLevel })
+                    priority = 80, words = OwnLevel, recollectionWords = RecollectOwnLevel })
             end
         end
     end
@@ -218,9 +225,10 @@ local function SharedLevels(item, guid, owner, add, suppliedLevels)
                 if event.level ~= lead.level then title = L["Level-ups"]; break end
             end
         end
+        local own = #rises == 1 and actors[owner]
         add({ kind = "level", source = lead.source, at = rises[1].t, object = lead.level, title = title,
             grouped = true, priority = #rises > 1 and 81 or actors[owner] and 80 or 79, events = rises,
-            words = #rises == 1 and actors[owner] and OwnLevel or PartyLevel })
+            words = own and OwnLevel or PartyLevel, recollectionWords = own and RecollectOwnLevel })
     end
     local rises, actors
     for _, event in ipairs(events) do

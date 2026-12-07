@@ -891,6 +891,8 @@ ns.Locale.Add("enUS", {
     ["I reached level %1$d while %2$s and I were grouped."] = "I reached level %1$d while %2$s and I were grouped.",
     ["I reached level %1$d %3$s with %2$s nearby.##zone"] = "I reached level %1$d %3$s with %2$s nearby.",
     ["I reached level %1$d with %2$s nearby."] = "I reached level %1$d with %2$s nearby.",
+    ["I reached level %1$d %2$s with them nearby.##zone"] = "I reached level %1$d %2$s with them nearby.",
+    ["I reached level %d with them nearby."] = "I reached level %d with them nearby.",
     ["I##subject of a level-up"] = "I",
     ["%1$s reached level %2$d together %3$s.##zone"] = "%1$s reached level %2$d together %3$s.",
     ["%1$s reached level %2$d together."] = "%1$s reached level %2$d together.",

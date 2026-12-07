@@ -179,9 +179,14 @@ function StoryText.Recollections(item, guid, offer)
         local fact = candidate.fact
         local writer = fact.recollectionWords or RECOLLECTION_WRITERS[fact.kind] or fact.words or WRITERS[fact.kind]
         if writer then
-            local lead = candidate.lead and (fact.role == "nearby" and "presence" or "deed")
+            local moment
+            if candidate.lead then
+                moment = math.max(80, fact.interestScore)
+            elseif candidate.weight >= 4 and ns.StoryInterest.Automatic(fact) then
+                moment = fact.interestScore
+            end
             offer(function() return writer(fact, name, owner) end, candidate.family,
-                candidate.weight, fact.at, fact.interestScore, nil, lead)
+                candidate.weight, fact.at, fact.interestScore, nil, moment)
         end
     end
 end

@@ -449,7 +449,7 @@ ns.Characters.Forget(briar.guid)
 Eq(ReadLevels().passage, "Alder and I reached level 33 together in Willow Farm.",
     "forgetting a third party removes their contribution from the rendered story")
 
-Section("a familiar companion has one personal recollection and room for shared history")
+Section("moments of different kinds can outscore a frequent pattern")
 local companion = "Player-1-0000B817"
 ns.Characters.Observe(companion, { first = "Robin", surname = "Ashford" })
 ns.Diary.Add(companion, { quiet = true })
@@ -460,14 +460,14 @@ for i, daysAgo in ipairs({ 27, 26, 23, 16, 15, 12 }) do
     ns.Interactions.Add(companion, "group_quest", { time = at + 10, session = false, where = { zone = zone },
         context = { questID = 6300 + i } })
 end
-local victory = now - 2 * T.DAY
+local victory = now - 11 * T.DAY
 local visit = ns.Instances.New({ instanceType = "party", instanceID = 34, name = "The Stockade",
     startedAt = victory - 600, endedAt = victory + 50,
     pulls = { { start = victory - 100, stop = victory, name = "Test Overseer", killed = true } },
     members = { { guid = companion, joined = victory - 600, sharedEncounterAt = victory } },
 })
 local swordLink = "|cff1eff00|Hitem:80609|h[Bronze Surveyor]|h|r"
-ns.Interactions.Add(companion, "trade", { time = now - 3 * T.DAY, session = false, where = { zone = "Tanaris" },
+ns.Interactions.Add(companion, "trade", { time = now - 12 * T.DAY, session = false, where = { zone = "Tanaris" },
     context = { tradeId = 812, received = { { link = swordLink, itemGUID = "Item-0000-812" } } } })
 local companionJourney = ns.Journey.For(me)
 companionJourney.upgrades[#companionJourney.upgrades + 1] = {
@@ -475,9 +475,23 @@ companionJourney.upgrades[#companionJourney.upgrades + 1] = {
 }
 ns.Journey.Touch()
 local companionLines = mock.UnitTooltip(companion)
-Eq(companionLines[2], "I equipped Bronze Surveyor from our trade.",
-    "a well-supported exchange takes the memory line")
-Eq(companionLines[3], "We’ve kept grouping up over the weeks. I remember their company in Feralas and Tanaris.",
-    "established company has room alongside the personal memory")
+Eq(companionLines[2], "I was with them for the win against Test Overseer.",
+    "a confirmed victory can lead over an equipment memory")
+Eq(companionLines[3], "I equipped Bronze Surveyor from our trade.",
+    "the shorter history still has room for a proven exchange")
+
+local levelAt = now - 120
+local where = { zone = "Feralas" }
+local session = ns.Sessions.New({ source = "group", startedAt = levelAt - 300, endedAt = levelAt + 30,
+    participants = { [companion] = { since = levelAt - 300, last = levelAt + 30, seconds = 330 } },
+    levelUps = { { t = levelAt, level = 35, zone = where.zone, participants = { [companion] = "nearby" } } },
+})
+ns.Interactions.Add(companion, "group_join", { time = levelAt - 300, where = where, session = session.id })
+ns.Interactions.Add(companion, "resurrection", { time = levelAt + 30, where = where, context = { given = true } })
+companionLines = mock.UnitTooltip(companion)
+Eq(companionLines[2], "I was with them for the win against Test Overseer.",
+    "an earlier important result stays as the shared history grows")
+Eq(companionLines[3], "I reached level 35 in Feralas with them nearby.",
+    "a recent milestone displaces the older exchange and broad quest summary without promoting an unconfirmed cast")
 Eq(#companionLines, 3, "the heading and two independent memories fit in the tooltip")
 ns.Instances.Remove(visit.id)

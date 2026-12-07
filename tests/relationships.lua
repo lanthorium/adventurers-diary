@@ -226,8 +226,8 @@ for _, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do
     ns.Interactions.Add(hostile, "pvp_death", { time = t - daysAgo * T.DAY + 2, context = {} })
 end
 ns.Interactions.Add(hostile, "pvp_kill", { time = t - 9 * T.DAY + 2, context = {} })
-Eq(Tooltip(hostile), "Open-world opponent\nWe’ve crossed paths as opponents in the open world over the weeks.",
-    "confirmed repeated deaths support a sustained opposing relationship without implying a personal victory")
+Eq(Tooltip(hostile), "Open-world opponent\nFlint killed me in Mulgore.",
+    "a confirmed outcome recalls a specific fight within a sustained opposing relationship")
 ns.Diary.Add(hostile, { quiet = true })
 local hostileDetails = table.concat(ns.UI.PersonText.RelationshipDetails(ns.People.Stats(hostile)), "\n")
 Has(hostileDetails, "6 confirmed personal open-world PvP results",
@@ -454,7 +454,14 @@ Has(memories, "Ash brought me back to life.", "resurrection credit follows the c
 ns.Interactions.Add(social, "resurrection", { time = t - 220, context = { given = true } })
 ns.Interactions.Add(social, "resurrection", { time = t - 200, context = {} })
 local bothDirections = Tooltip(social)
-Has(bothDirections, "I cast a resurrection spell for Ash.", "a recorded cast does not claim a recovery on Ash's behalf")
+Has(bothDirections, "Ash brought me back to life.", "confirmed recovery still outranks a later cast")
+Has(bothDirections, "I had a drink with Ash in Mulgore.", "an independent quiet memory can support the recovery")
+
+local castOnly = "Player-1-0000B849"
+ns.Characters.Observe(castOnly, { first = "Aster" })
+ns.Interactions.Add(castOnly, "resurrection", { time = t - 220, context = { given = true } })
+Eq(Tooltip(castOnly), "I cast a resurrection spell for Aster.",
+    "a cast remains a fallback without claiming a resurrection on their behalf")
 
 T.Section("different kinds of repeated activity combine from their own records")
 local traveller = "Player-1-0000A411"
