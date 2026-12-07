@@ -11,11 +11,44 @@ local stories = {
 }
 
 local KEY = "travel-milestones"
+local DISCOVERY_FIELDS = { "kind", "name", "t", "mapID" }
+
+local function DiscoveryClaim(record, words, unit)
+    return Text.Narrative.Claim("travel.discovered", "confirmed-map-discovery", record.t, words,
+        { { record = record, fields = DISCOVERY_FIELDS } }, nil, unit)
+end
+
+local function Discoveries(group)
+    local names, claims, unit = {}, {}, {}
+    for _, beat in ipairs(group) do names[#names + 1] = beat.title end
+    local words = Fmt(L["I discovered %s."], Text.List(names))
+    for _, beat in ipairs(group) do claims[#claims + 1] = DiscoveryClaim(beat.records[1], words, unit) end
+    return words, claims
+end
+
+local function SameExploration(previous, following, group, owner)
+    return owner and previous.mapID and following.mapID == previous.mapID
+        and following.at - group[1].at <= 5 * 60 and ns.DayStart(previous.at) == ns.DayStart(following.at)
+        and not (previous.manuallyChosen or following.manuallyChosen)
+        and #ns.JournalMemories.EncounterNotes(owner, previous.at, following.at + 1) == 0
+end
+
+local function DiscoveryDetail(beat)
+    local words = Fmt(L["Discovered %1$s at %2$s"], beat.title, ns.UI.Format.Clock(beat.at, true))
+    return words, { DiscoveryClaim(beat.records[1], words) }
+end
 
 Text.RegisterLines(KEY, { at = 64, lines = function() end,
     episodes = Text.RecordEpisodes(Travel.list, 57, function(record, entry)
         local spec, name = stories[record.kind], Text.Written(record.name)
-        if not spec or name == "" then return end
+        if name == "" then return end
+        if record.kind == "discovery" then
+            local beat = { title = name, records = { record }, mapID = record.mapID, arrivalAction = true,
+                compose = Discoveries, join = SameExploration, individualDetail = DiscoveryDetail, priority = 60 }
+            beat.text, beat.claims = Discoveries({ beat })
+            return beat
+        end
+        if not spec then return end
         local words = Fmt(spec.template, name)
         local beat = { text = words, title = name, claims = {
             Text.Narrative.Claim("travel." .. spec.source, spec.source, record.t, words,

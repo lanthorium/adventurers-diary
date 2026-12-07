@@ -1553,6 +1553,7 @@ local function QuestEpisode(entry, journey, episode, add)
                 if ns.Journey.Mine() ~= journey then return false end
                 return RecordedStart(journey, owner, record) == start
             end
+            local development = RecordedDevelopment(owner, record)
             local candidate = { text = line, at = record.t, records = records, title = title,
                 evidence = evidence, sources = sourceLines,
                 sourceClaims = sourceLines and statedStart and statedStart.title == record.title
@@ -1565,7 +1566,8 @@ local function QuestEpisode(entry, journey, episode, add)
                 automatic = not not (standout or finale or turnedIn and witnessNames), detailsOnly = not standout and not turnedIn,
                 priority = finale and 61 or start and 57 or standout and 52 or witnessNames and 50 or 46,
                 quest = beat, join = CanJoin, compose = Compose, questClimax = finishedChain,
-                questDevelopment = RecordedDevelopment(owner, record),
+                questDevelopment = development,
+                arrivalAction = record.mapID and (development == "turnedIn" or development == "objectivesMet"),
                 routineTurnIn = turnedIn and not (reward or recipient or finale or shared or earlierStep or finishedChain or retry),
                 supporting = turnedIn and not standout and not finale
                     and (beat.singleWitness and companionFact ~= nil or arc and arc.chapterID ~= nil),

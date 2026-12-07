@@ -2382,7 +2382,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local roadOpening = travel and travel.activityOpening and #roads > 0 and RoadOpening or nil
     local readingOwner = (e.kind == "day" or e.kind == "level" or e.kind == "week") and e.me
     local paragraphs, routineDetails, routineClaims, routineMetadata = Narrative.Compose(beats, readingOwner, sceneContext,
-        e.kind == "day" and journey or nil, roadOpening)
+        e.kind == "day" and journey or nil, roadOpening, e.kind == "day" and e or nil)
     if journey and e.kind == "day" then
         for _, writer in ipairs(Text.Paragraphs()) do
             if writer.refinePassage then writer.refinePassage(e, journey, paragraphs) end

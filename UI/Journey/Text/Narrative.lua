@@ -870,7 +870,17 @@ local function QuestItemFollower(beats, index, item, owner, roadOpening, outdoor
     return following
 end
 
-function Narrative.Compose(beats, owner, context, journey, roadOpening)
+local function ArrivalAction(landing, action, owner, phase)
+    local arrival = landing and landing.arrival
+    return phase and owner and arrival and action and action.arrivalAction
+        and not (action.supportingOnly or action.separateFromArrival)
+        and ns.DayStart(landing.at) == ns.DayStart(action.at)
+        and SameArrival(action, arrival) and Text.UninterruptedArrival(phase, arrival, action.at)
+        and not (Protected(landing, owner) or Protected(action, owner))
+        and #ns.JournalMemories.EncounterNotes(owner, landing.at, action.at + 1) == 0
+end
+
+function Narrative.Compose(beats, owner, context, journey, roadOpening, phase)
     for i, beat in ipairs(beats) do beats[i] = Realized(beat, context and context[beat]) end
     local routineDetails, detailClaims, detailMetadata = {}, {}, {}
     beats = Scenes(beats, routineDetails, detailClaims, owner)
@@ -884,9 +894,20 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening)
         local opening, beat = nil, beats[i]
         local primary, scenePlan
         i = i + 1
-        if beat.arrival and beats[i] and not (beats[i].key or beats[i].separateFromArrival or beats[i].supportingOnly
-            or HasNote(beat, owner) or HasNote(beats[i], owner)) and SameArrival(beats[i], beat.arrival) then
-            opening, beat = beat, beats[i]
+        local following, after = beats[i], beats[i + 1]
+        if following and following.transport and ArrivalAction(following, after, owner, phase) then
+            local words, evidence = ContinueActivity(beat, following, owner, journey)
+            if words then
+                opening = { text = words, claims = evidence, arrival = following.arrival, at = beat.at,
+                    key = "time", records = { beat.records[1], following.records[1] } }
+                beat, i = after, i + 2
+            end
+        end
+        if not opening and beat.arrival and following
+            and not (following.key or following.separateFromArrival or following.supportingOnly
+                or HasNote(beat, owner) or HasNote(following, owner)) and SameArrival(following, beat.arrival)
+            and (not (phase and following.arrivalAction) or ArrivalAction(beat, following, owner, phase)) then
+            opening, beat = beat, following
             i = i + 1
         end
         local sighting

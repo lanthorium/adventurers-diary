@@ -136,3 +136,25 @@ Check(words:find("Stonebrook Ford was now on my flight map.", 1, true),
     "the flight discovery names the new stop without claiming a trip: " .. words)
 Check(words:find("I bound my Hearthstone to Pinehall Inn.", 1, true), "the travel diary names the new binding")
 Check(words:find("I used my Hearthstone to return to Pinehall Inn.", 1, true), "the travel diary names the confirmed return")
+
+Section("An arrival leads into the errand or discovery it brought into the story")
+local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
+local Readings = dofile(root .. "/tests/fixtures/WriterReadings.lua")
+local errand = Readings.TravelSequence(root, mock, "errand")
+Check(errand.main:find("took the boat to Wetlands. I handed in “Lanterns for the Harbour”", 1, true),
+    "Copy connects the crossing to the confirmed hand-in: " .. errand.main)
+local exploring = Readings.TravelSequence(root, mock, "exploring")
+Check(exploring.main:find("Wetlands. I discovered Menethil Harbor and Dun Modr.", 1, true),
+    "the crossing leads into both discoveries in reading order: " .. exploring.main)
+Check(exploring.expanded:find("Discovered Menethil Harbor at 14:02:08", 1, true)
+    and exploring.expanded:find("Discovered Dun Modr at 14:03:57", 1, true), "both discovery receipts remain available")
+Eq(select(2, exploring.expanded:gsub("Discovered Menethil Harbor at", "")), 1, "duplicate signals produce one receipt")
+Eq(exploring.rewritten, exploring.settled, "regenerating the settled outing preserves the discovery scene")
+Check(exploring.repaired and exploring.repaired:find("Wetlands. I discovered Menethil Harbor.", 1, true)
+    and not exploring.repairedDetails:find("Dun Modr", 1, true),
+    "repair removes the erased discovery and keeps the supported route and discovery: " .. tostring(exploring.repaired))
+local localExploring = Readings.TravelSequence(root, mock, "localExploring")
+Check(localExploring.main:find("I discovered Red Rocks and Stonebrook Ford.", 1, true),
+    "an outing spent exploring has its own story without a crossing: " .. localExploring.main)
+local interrupted = Readings.TravelSequence(root, mock, "interruptedErrand")
+Check(not interrupted.main:find("Wetlands. I handed in", 1, true), "an observed departure breaks the connection")

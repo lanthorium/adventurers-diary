@@ -7,6 +7,7 @@ local Journey, Travel = ns.Journey, ns.TravelMilestones
 local HEARTHSTONE = 8690
 local TAXI_RADIUS, HOME_RADIUS, SAME_WORLD_DEPARTURE = 140, 70, 180
 local LOCAL_ARRIVAL_WINDOW, LOADING_ARRIVAL_WINDOW = 2, 25
+local DISCOVERY_RECEIPT_WINDOW = 2
 local ready, taxiBaseline, taxiOpen, bindBaseline, bindPending, returnPending
 
 local function Read(fn, ...)
@@ -33,6 +34,43 @@ end
 local function Live()
     return ready and not ns.dbReadOnly and Journey.Kept() or nil
 end
+
+local function Discovered(_, text)
+    local journey = not ns.dbReadOnly and Journey.Kept()
+    if not journey then return end
+    text = ns.Plain(text)
+    local fields = ns.ReadString(ns.Plain(ERR_ZONE_EXPLORED_XP), text)
+        or ns.ReadString(ns.Plain(ERR_ZONE_EXPLORED), text)
+    local name = fields and ns.Diary.Clean(fields[1], 120)
+    if not name or Read(IsInInstance) ~= false then return end
+
+    local mapID, x, y = ns.ZoneWhere()
+    -- The discovery gives the name. A contemporaneous matching place is
+    -- needed before it can orient a route or appear on the map.
+    local located = mapID and (name == Read(GetSubZoneText) or name == ns.MapName(mapID))
+    local where = located and { mapID = mapID, x = x, y = y } or {}
+    local now, rows, unlocated = ns.Now(), Journey.List(journey, Travel.list)
+    for i = #rows, 1, -1 do
+        local record = rows[i]
+        if record.kind == "discovery" and record.name == name then
+            if record.mapID and record.mapID == where.mapID then return end
+            if now >= record.t and now - record.t <= DISCOVERY_RECEIPT_WINDOW then
+                if not where.mapID then return end
+                if not record.mapID then unlocated = unlocated or record end
+            end
+        end
+    end
+    if unlocated then
+        unlocated.mapID, unlocated.x, unlocated.y = where.mapID, where.x, where.y
+        Journey.Revise(journey, Travel.list, unlocated)
+        return
+    end
+    Journey.Append(journey, Travel.list, { kind = "discovery", name = name, t = now }, where)
+end
+
+ns.On("CHAT_MSG_SYSTEM", Discovered)
+ns.On("CHAT_MSG_COMBAT_XP_GAIN", Discovered)
+ns.On("UI_INFO_MESSAGE", function(_, _, text) Discovered(nil, text) end)
 
 local function Place()
     if Read(IsInInstance) ~= false or Read(UnitOnTaxi, "player") ~= false then return end

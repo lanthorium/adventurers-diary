@@ -1130,8 +1130,51 @@ function Fixtures.TravelSequence(root, mock, variant, addonRoot)
         end
         local hearth = ns.Journey.Append(j, "travelMilestones", { t = start + 65, kind = "return", name = "Booty Bay",
             spellID = 8690 }, { mapID = 1434 })
-        Follow(start + 140, mira)
-        Follow(start + 190, variant == "differentCompanion" and alder or mira)
+        if variant == "errand" or variant == "interruptedErrand" then
+            local quest, title = 90170, "Lanterns for the Harbour"
+            j.segments[1].from = start + 10
+            mock.mapID, mock.zone, mock.subZone = 1412, "Mulgore", "Red Rocks"
+            mock.now = start + 1
+            ns.Quests.Accept(j, quest, mock.now, title)
+            ns.Journey.Append(j, "questEpisodes", { questID = quest, cycle = j.openQuests[quest].id,
+                t = start + 3, title = title, state = "objectivesMet", subZone = "Red Rocks" })
+            if variant == "interruptedErrand" then
+                table.insert(j.segments, { kind = "stop", from = start + 125, to = start + 130, seconds = 5,
+                    mapID = 1413, x = 0.5, y = 0.5, diaryRecordID = ns.NewJourneyID() })
+            end
+            mock.now, mock.mapID, mock.zone, mock.subZone = start + 132, 1437, "Wetlands", "Menethil Harbor"
+            ns.Quests.TurnIn(j, quest, mock.now, title, 0, 0, { id = 91900, name = "Alder Moss" })
+        elseif variant == "exploring" or variant == "localExploring" then
+            if variant == "localExploring" then
+                j.segments = { { kind = "stop", from = start + 5, to = start + 128, seconds = 123,
+                    mapID = 1412, subZone = "Red Rocks", x = 0.5, y = 0.5, diaryRecordID = ns.NewJourneyID() } }
+                j.travelMilestones = {}
+                mock.mapNames[1412] = "Mulgore"
+            end
+            local function Discovery(at, name, xp)
+                mock.now = start + at
+                if xp then
+                    mock.subZone = "The Approach"
+                    mock.fire("UI_INFO_MESSAGE", 408, "Discovered " .. name .. ": 55 experience gained")
+                    mock.subZone = name
+                    mock.fire("CHAT_MSG_COMBAT_XP_GAIN", "Discovered " .. name .. ": 55 experience gained")
+                else
+                    mock.subZone = name
+                    mock.fire("CHAT_MSG_SYSTEM", "Discovered: " .. name)
+                end
+            end
+            _G.ERR_ZONE_EXPLORED = "Discovered: %s"
+            _G.ERR_ZONE_EXPLORED_XP = "Discovered %s: %d experience gained"
+            mock.mapID, mock.zone = variant == "localExploring" and 1412 or 1437,
+                variant == "localExploring" and "Mulgore" or "Wetlands"
+            Discovery(128, variant == "localExploring" and "Red Rocks" or "Menethil Harbor", true)
+            Discovery(237, variant == "localExploring" and "Stonebrook Ford" or "Dun Modr")
+            _G.ERR_ZONE_EXPLORED, _G.ERR_ZONE_EXPLORED_XP = nil, nil
+        end
+        if variant ~= "localExploring" then
+            Follow(start + (variant == "exploring" and 250 or 140), mira)
+            Follow(start + (variant == "exploring" and 300 or 190), variant == "differentCompanion" and alder or mira)
+        end
         if variant == "many" then
             for offset = 200, 245, 15 do Follow(start + offset, mira) end
         elseif variant == "sparse" then
@@ -1144,14 +1187,14 @@ function Fixtures.TravelSequence(root, mock, variant, addonRoot)
                 "I checked the road ahead.")
         end
         Follow(nextDay + 20, mira)
-        j.sittings = ns.Sittings.Lines({ { from = start, to = start + 250 }, { from = nextDay, to = nextDay + 30 } })
+        j.sittings = ns.Sittings.Lines({ { from = start, to = start + 350 }, { from = nextDay, to = nextDay + 30 } })
         mock.now = nextDay + 31
         ns.Journey.Touch()
         local main = Copy(ns, start, false)
         local expanded = Copy(ns, start, true)
         local later = Copy(ns, nextDay, false)
         local result = { main = main, expanded = expanded, later = later }
-        if variant == "settled" then
+        if variant == "settled" or variant == "exploring" then
             mock.now = mock.now + ns.Sittings.GAP + 120
             local diary = ns.UI.YourDiary
             diary.BookText.Settle(mock.now)
@@ -1161,11 +1204,15 @@ function Fixtures.TravelSequence(root, mock, variant, addonRoot)
             assert(diary.BookRewriteAccept(proposal))
             result.rewritten = Copy(ns, start, false)
             result.rewrittenDetails = Copy(ns, start, true)
-            local removed = table.remove(j.sharedTravel, 2)
-            ns.History.EraseRevision(ns.ownGUID, ns.History.Ref(removed))
-            ns.Journey.Touch()
-            result.repaired = Copy(ns, start, false)
-            result.repairedDetails = Copy(ns, start, true)
+            local list, index = j.sharedTravel, 2
+            if variant == "exploring" then list, index = j.travelMilestones, 3 end
+            local removed = table.remove(list, index)
+            if removed then
+                ns.History.EraseRevision(ns.ownGUID, ns.History.Ref(removed))
+                ns.Journey.Touch()
+                result.repaired = Copy(ns, start, false)
+                result.repairedDetails = Copy(ns, start, true)
+            end
         end
         return result
     end)
@@ -1532,15 +1579,17 @@ if here then
     local mock = dofile(root .. "/tests/wowmock.lua")
     if arg[1] == "--travel-sequence" then
         assert(not arg[3], "expected --travel-sequence [addonRoot]")
-        for _, variant in ipairs({ "settled", "flight", "differentPort", "leftPort", "ferryCompany",
+        for _, variant in ipairs({ "errand", "exploring", "localExploring", "interruptedErrand", "settled", "flight", "differentPort", "leftPort", "ferryCompany",
             "differentCompanion", "notes", "sparse", "many" }) do
             local result = Fixtures.TravelSequence(root, mock, variant, arg[2])
             io.write("## ", variant, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded,
                 "\n\n### Next outing\n\n", result.later, "\n\n")
             if result.settled then
                 io.write("### Settled Copy\n\n", result.settled, "\n\n### Regenerated Copy\n\n", result.rewritten,
-                    "\n\n### Regenerated Expanded Copy\n\n", result.rewrittenDetails,
-                    "\n\n### Repaired Copy\n\n", result.repaired,
+                    "\n\n### Regenerated Expanded Copy\n\n", result.rewrittenDetails, "\n\n")
+            end
+            if result.repaired then
+                io.write("### Repaired Copy\n\n", result.repaired,
                     "\n\n### Repaired Expanded Copy\n\n", result.repairedDetails, "\n\n")
             end
         end

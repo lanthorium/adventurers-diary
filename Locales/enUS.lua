@@ -4990,6 +4990,8 @@ ns.Locale.Add("enUS", {
     ["%s was now on my flight map."] = "%s was now on my flight map.",
     ["I bound my Hearthstone to %s."] = "I bound my Hearthstone to %s.",
     ["I used my Hearthstone to return to %s."] = "I used my Hearthstone to return to %s.",
+    ["I discovered %s."] = "I discovered %s.",
+    ["Discovered %1$s at %2$s"] = "Discovered %1$s at %2$s",
     ["Later, I used it to get back there."] = "Later, I used it to get back there.",
     -- Features/TravelStories/Card.lua
     ["Earlier approach"] = "Earlier approach",
