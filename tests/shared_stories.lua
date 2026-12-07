@@ -449,17 +449,10 @@ ns.Characters.Forget(briar.guid)
 Eq(ReadLevels().passage, "Alder and I reached level 33 together in Willow Farm.",
     "forgetting a third party removes their contribution from the rendered story")
 
-Section("moments of different kinds can outscore a frequent pattern")
+Section("recurring company has room alongside distinctive moments")
 local companion = "Player-1-0000B817"
 ns.Characters.Observe(companion, { first = "Robin", surname = "Ashford" })
 ns.Diary.Add(companion, { quiet = true })
-for i, daysAgo in ipairs({ 27, 26, 23, 16, 15, 12 }) do
-    local at = now - daysAgo * T.DAY
-    local zone = i <= 3 and "Feralas" or "Tanaris"
-    ns.Interactions.Add(companion, "group_join", { time = at, session = false, where = { zone = zone } })
-    ns.Interactions.Add(companion, "group_quest", { time = at + 10, session = false, where = { zone = zone },
-        context = { questID = 6300 + i } })
-end
 local victory = now - 11 * T.DAY
 local visit = ns.Instances.New({ instanceType = "party", instanceID = 34, name = "The Stockade",
     startedAt = victory - 600, endedAt = victory + 50,
@@ -492,6 +485,30 @@ companionLines = mock.UnitTooltip(companion)
 Eq(companionLines[2], "I was with them for the win against Test Overseer.",
     "an earlier important result stays as the shared history grows")
 Eq(companionLines[3], "I reached level 35 in Feralas with them nearby.",
-    "a recent milestone displaces the older exchange and broad quest summary without promoting an unconfirmed cast")
+    "a recent milestone displaces the older exchange without promoting an unconfirmed cast")
+local grouping = "We’ve kept grouping up over the weeks. I remember their company in Feralas and Tanaris."
+local days = { 27, 26, 23, 16, 15, 12 }
+for i, daysAgo in ipairs(days) do
+    local at = now - daysAgo * T.DAY
+    local zone = i <= 3 and "Feralas" or "Tanaris"
+    ns.Interactions.Add(companion, "group_join", { time = at, session = false, where = { zone = zone } })
+    ns.Interactions.Add(companion, "group_quest", { time = at + 10, session = false, where = { zone = zone },
+        context = { questID = 6300 + i } })
+end
+companionLines = mock.UnitTooltip(companion)
+Eq(companionLines[2], grouping, "established company leads the tooltip")
+Eq(companionLines[3], "I was with them for the win against Test Overseer.",
+    "a specific memory can fill the second line when only one recurring pattern qualifies")
+
+for _, daysAgo in ipairs(days) do
+    local at = now - daysAgo * T.DAY
+    ns.Interactions.Add(companion, "helped_you", { time = at + 200, where = where,
+        context = { evidence = 1, method = "party_kill", action = "kill" } })
+    ns.Interactions.Add(companion, "campfire", { time = at + 300, where = where, context = { nearby = true } })
+end
+companionLines = mock.UnitTooltip(companion)
+Eq(companionLines[2], grouping, "grouping remains the opening of a richer history")
+Eq(companionLines[3], "They’ve come to my aid in fights. I’ve often rested by the fire with them nearby.",
+    "two supported patterns describe the relationship even after a recent highlight")
 Eq(#companionLines, 3, "the heading and two independent memories fit in the tooltip")
 ns.Instances.Remove(visit.id)

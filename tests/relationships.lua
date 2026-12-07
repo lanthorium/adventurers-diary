@@ -87,8 +87,8 @@ for i, name in ipairs({ "The Deadmines", "Shadowfang Keep", "Ragefire Chasm", "B
     })
 end
 Has(Tooltip(runs), "Dungeon companion", "confirmed visits alone can establish a recurring relationship")
-Has(Tooltip(runs), "I was with them for the win against Test Guardian.",
-    "the tooltip recalls a named fight under the recurring role")
+Has(Tooltip(runs), "We’ve been together for boss fights over the weeks, including in The Stockade.",
+    "confirmed visits alone can describe a relationship across weeks")
 
 T.Section("a newer pastime does not inherit the entire relationship's span")
 local lateRuns = "Player-1-0000A419"
@@ -226,8 +226,8 @@ for _, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do
     ns.Interactions.Add(hostile, "pvp_death", { time = t - daysAgo * T.DAY + 2, context = {} })
 end
 ns.Interactions.Add(hostile, "pvp_kill", { time = t - 9 * T.DAY + 2, context = {} })
-Eq(Tooltip(hostile), "Open-world opponent\nFlint killed me in Mulgore.",
-    "a confirmed outcome recalls a specific fight within a sustained opposing relationship")
+Eq(Tooltip(hostile), "Open-world opponent\nWe’ve crossed paths as opponents in the open world over the weeks.",
+    "a sustained opposing relationship reads as a pattern without implying a personal victory")
 ns.Diary.Add(hostile, { quiet = true })
 local hostileDetails = table.concat(ns.UI.PersonText.RelationshipDetails(ns.People.Stats(hostile)), "\n")
 Has(hostileDetails, "6 confirmed personal open-world PvP results",
@@ -243,8 +243,10 @@ ns.UI.RelationshipStory.RegisterThread("test_story_exchange", {
 })
 local reader = "Player-1-0000A424"
 ns.Characters.Observe(reader, { first = "Mallow" })
+local exchanges = {}
 for i, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do
-    ns.Interactions.Add(reader, "test_story_exchange", { time = t - daysAgo * T.DAY, context = { id = i } })
+    exchanges[i] = ns.Interactions.Add(reader, "test_story_exchange", {
+        time = t - daysAgo * T.DAY, context = { id = i } })
 end
 Eq(Tooltip(reader), "Recipe correspondent\nWe’ve kept exchanging recipes over the weeks.",
     "the feature's role and story join the normal tooltip")
@@ -266,11 +268,13 @@ Has(Tooltip(reader), "We’ve kept exchanging recipes over the weeks.",
 ns.Interactions.Remove(reader, uncertainRecipe)
 local recipe = ns.Interactions.Add(reader, "test_story_exchange",
     { time = t - 60, context = { id = 7, recipe = 91, confirmed = true } })
-Has(Tooltip(reader), "Mallow showed me how to make Spiced Bread.",
-    "an independent provider can supply a specific memory without a selector change")
+Eq(Tooltip(reader), "Recipe correspondent\nWe’ve kept exchanging recipes over the weeks.",
+    "a confirmed moment does not duplicate its established pattern")
+for _, row in ipairs(exchanges) do ns.Interactions.Remove(reader, row) end
+Eq(Tooltip(reader), "Mallow showed me how to make Spiced Bread.",
+    "an independent provider can supply a specific memory without an established pattern")
 ns.Interactions.Remove(reader, recipe)
-Has(Tooltip(reader), "We’ve kept exchanging recipes over the weeks.",
-    "forgetting the source lets the backed summary return")
+Eq(Tooltip(reader), "", "forgetting the source removes the specific memory")
 
 local function Party(near)
     remote.visible = false

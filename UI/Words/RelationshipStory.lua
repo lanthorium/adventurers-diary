@@ -388,6 +388,7 @@ end
 local PATTERN_POINTS = 8
 
 local function Stronger(a, b)
+    if a.pattern ~= b.pattern then return a.pattern end
     if a.score ~= b.score then return a.score > b.score end
     if a.interest ~= b.interest then return a.interest > b.interest end
     if a.at ~= b.at then return a.at > b.at end
@@ -407,6 +408,7 @@ function RelationshipStory.Lines(guid, owner, profile)
             weight = weight, at = at, interest = interest or 0, moment = moment, order = order }
     end
     local pools = WritePatterns(profile, Offer)
+    local patternCount = #candidates
     local established = pools.company and pools.company.span
     local trades = profile.activities.trade and profile.activities.trade.places or {}
     QuestScenes(guid, owner, profile, trades, Offer)
@@ -417,7 +419,10 @@ function RelationshipStory.Lines(guid, owner, profile)
     MatchScenes(profile, Offer)
     Recollections(guid, owner, profile, Offer)
 
-    for _, candidate in ipairs(candidates) do
+    -- Let supported patterns describe the relationship. Individual memories
+    -- can fill either line when there is too little history for a pattern.
+    for index, candidate in ipairs(candidates) do
+        candidate.pattern = index <= patternCount and candidate.weight >= 4
         candidate.score = candidate.weight * PATTERN_POINTS
         if candidate.moment then
             -- Recent memories gain up to 18 points compared to past outings.
