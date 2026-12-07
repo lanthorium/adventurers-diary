@@ -50,7 +50,10 @@ local function Trade(row, guid, add)
         if title and wear.guid == guid and wear.t >= row.time
             and ns.Upgrades.Received(c.received, wear.key or ns.Upgrades.Key(wear.link)) == 1 then
             add({ kind = "trade", role = "actor", at = row.time, place = row, source = row, tie = c.tradeId,
-                object = title, direction = "received", wear = wear, priority = 90, relationshipDeed = "shared" })
+                object = title, direction = "received", wear = wear, priority = 90, relationshipDeed = "shared",
+                recollectionLead = true, recollectionWords = function(fact, name)
+                    return Fmt(L["I wore %1$s after receiving it from %2$s."], fact.object, name)
+                end })
             return
         end
     end
@@ -73,7 +76,8 @@ local function Trade(row, guid, add)
     add({ kind = "trade", role = received and "actor" or "recipient", at = row.time, place = row, source = row,
         tie = c.tradeId, object = received and incomingName or outgoingName,
         direction = received and "received" or "given", count = item.count,
-        priority = 65 + quality, contextOnly = quality < 3, relationshipDeed = "shared" })
+        priority = 65 + quality, contextOnly = quality < 3, relationshipDeed = "shared",
+        recollectionWeight = quality < 3 and 3 or nil })
 end
 
 local function Row(row, guid, add)
@@ -81,7 +85,7 @@ local function Row(row, guid, add)
         Trade(row, guid, add)
     elseif row.type == "campfire" and row.context and row.context.nearby == true then
         add({ kind = "camp", role = "nearby", at = row.time, place = row, source = row, priority = 30,
-            contextOnly = true })
+            contextOnly = true, recollectionWeight = 3 })
     elseif row.type == "pvp_kill" or row.type == "pvp_death" then
         local context = row.context or {}
         if context.probable then return end
@@ -107,7 +111,7 @@ local function SharedQuest(item, guid, owner, add)
         if fact.kind == "partyQuest" and fact.state == "acceptedShare" and fact.guid == guid
             and fact.title and fact.t >= from and fact.t <= to then
             local title = ns.UI.JourneyText.Written(fact.title)
-            add({ kind = "quest-share", source = fact, at = fact.t, object = title, priority = 73,
+            add({ kind = "quest-share", source = fact, at = fact.t, object = title, priority = 73, recollection = false,
                 title = Fmt(L["“%s”"], title), relationshipDeed = "shared",
                 words = function(_, name)
                     return Fmt(L["I shared “%1$s” with %2$s, who took it on."], title, name)
@@ -267,6 +271,7 @@ local function SharedReturn(item, guid, owner, add)
     local name = anchor and ns.Characters.FullName(guid)
     if not name then return end
     add({ kind = "aid-return", source = link.join, at = at, priority = 68, title = Text.Written(name),
+        recollection = false,
         earlier = { time = prior.time, anchor = anchor }, encounterRef = ReturnID(link, guid), encounterAt = at,
         words = function() return JoinedWords(name) end })
 end

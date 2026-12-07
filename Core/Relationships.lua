@@ -132,7 +132,7 @@ function Relationships.For(guid, owner)
         dungeons = { count = 0, shared = 0, places = {}, days = {} },
         raids = { count = 0, shared = 0, places = {}, days = {} },
         matches = ns.Matches.ParticipantHistory(guid, owner),
-        rows = ns.Interactions.For(guid) or {}, groupSessions = {}, moments = {} }
+        rows = ns.Interactions.For(guid) or {}, groupSessions = {}, moments = {}, visits = {} }
     local sessions, joined, party, days = ns.Sessions.For(guid), {}, {}, {}
     local buffered = ns.Sessions.BufferedJoins(guid, sessions, profile.rows)
     for _, row in ipairs(profile.rows) do
@@ -178,6 +178,7 @@ function Relationships.For(guid, owner)
 
     for _, visit in ipairs(ns.Instances.For(guid)) do
         if visit.me == owner and visit.endedAt then
+            profile.visits[#profile.visits + 1] = visit
             local named = visit.name and visit.name ~= ""
             if visit.instanceType == "party" or (not visit.instanceType and named) then
                 NoteVisit(profile.dungeons, visit, guid)

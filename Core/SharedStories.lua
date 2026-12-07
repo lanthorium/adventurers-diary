@@ -35,7 +35,7 @@ local function OwnMoments(item, guid, add)
         end
         if Belongs(quest.t) and quest.participants[guid] == "nearby" and type(title) == "string" and title ~= "" then
             add({ kind = "quest", at = quest.t, object = title, place = quest, role = "nearby",
-                source = quest, priority = 60, contextOnly = true })
+                source = quest, priority = 60, contextOnly = true, recollection = false })
         end
     end
     local participant = session.participants[guid]
@@ -44,6 +44,7 @@ local function OwnMoments(item, guid, add)
             and (rare.actorGUID == guid or rare.role == "nearby") then
             add({ kind = "rare", at = rare.time, object = rare.name, source = rare, actor = rare.actorGUID,
                 role = rare.actorGUID == guid and "actor" or "nearby", priority = 74,
+                recollection = rare.confirmation ~= false,
                 relationshipDeed = rare.actorGUID == guid and rare.confirmation ~= false and "shared" or nil })
         end
     end
@@ -132,6 +133,22 @@ local function Instance(item, guid, add)
     end
 end
 
+local function RecollectEncounters(visit, guid, add)
+    for _, member in ipairs(visit.members or {}) do
+        if member.guid == guid then
+            local family = visit.instanceType == "raid" and "raid" or "dungeon"
+            for _, pull in ipairs(visit.pulls or {}) do
+                if ReadablePull(pull) and ns.Instances.PullOutcome(pull) == "success"
+                    and ns.Instances.SharedEncounter(visit, member, pull) then
+                    add({ kind = "visit", relationship = family, source = visit, at = pull.stop,
+                        object = visit.name, member = member, pull = pull, attempts = 0, role = "nearby",
+                        outcome = "success", relationshipDeed = "shared", priority = 100, recollectionLead = true })
+                end
+            end
+        end
+    end
+end
+
 local function Match(item, add)
     local match = item.match
     if not (item.side == "with" or item.side == "against") then return end
@@ -196,9 +213,30 @@ function Stories.Candidates(item, guid)
             OwnMoments({ session = session }, guid, Add)
         end
     end
+    for _, visit in ipairs(item.recollectionVisits or {}) do RecollectEncounters(visit, guid, Add) end
     for _, provider in ipairs(providers) do provider(item, guid, owner, Add) end
     if not hasLead and item.session then QuietPlaces(item, owner, Add) end
     return candidates, owner, hasLead
+end
+
+-- Providers can weigh a quiet recollection or designate an evidence-backed
+-- lead. Each surface chooses how many candidates it can present.
+function Stories.RecollectionCandidates(item, guid)
+    local facts, owner = Stories.Candidates(item, guid)
+    local candidates = {}
+    for _, fact in ipairs(facts or {}) do
+        local automatic = Interest.Automatic(fact)
+        local weight = fact.recollectionWeight or (automatic and 4)
+        if fact.recollection ~= false and weight then
+            local bonus = automatic and weight >= 4
+                and math.floor(Interest.RelationshipBonus(guid, fact.relationshipDeed) / 4) or 0
+            candidates[#candidates + 1] = {
+                fact = fact, weight = weight + bonus, lead = automatic and fact.recollectionLead,
+                family = fact.recollectionFamily or fact.relationship or fact.kind,
+            }
+        end
+    end
+    return candidates, owner
 end
 
 function Stories.Plan(item, guid)

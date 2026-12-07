@@ -86,8 +86,9 @@ for i, name in ipairs({ "The Deadmines", "Shadowfang Keep", "Ragefire Chasm", "B
         pulls = { { name = "Test Guardian", start = stop - 60, stop = stop - 20, killed = true } },
     })
 end
-Has(Tooltip(runs), "We’ve been together for boss fights over the weeks, including in The Stockade.",
-    "confirmed visits alone can describe a relationship across weeks")
+Has(Tooltip(runs), "Dungeon companion", "confirmed visits alone can establish a recurring relationship")
+Has(Tooltip(runs), "I was there with Rowan nearby when the encounter with Test Guardian ended in victory.",
+    "the tooltip recalls a named fight under the recurring role")
 
 T.Section("a newer pastime does not inherit the entire relationship's span")
 local lateRuns = "Player-1-0000A419"
@@ -247,6 +248,29 @@ for i, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do
 end
 Eq(Tooltip(reader), "Recipe correspondent\nWe’ve kept exchanging recipes over the weeks.",
     "the feature's role and story join the normal tooltip")
+ns.SharedStories.Register(function(item, person, owner, add)
+    if person ~= reader then return end
+    for _, row in ipairs(item.recollectionRows or {}) do
+        if row.me == owner and row.type == "test_story_exchange" and row.context.recipe then
+            add({ kind = "test_recipe_memory", relationship = "test_story_exchange",
+                source = row, at = row.time, recollectionLead = true,
+                contextOnly = not row.context.confirmed, recollectionWeight = 3,
+                words = function() return "Mallow showed me how to make Spiced Bread." end })
+        end
+    end
+end)
+local uncertainRecipe = ns.Interactions.Add(reader, "test_story_exchange",
+    { time = t - 60, context = { id = 6, recipe = 91 } })
+Has(Tooltip(reader), "We’ve kept exchanging recipes over the weeks.",
+    "an unconfirmed new contribution cannot take the lead")
+ns.Interactions.Remove(reader, uncertainRecipe)
+local recipe = ns.Interactions.Add(reader, "test_story_exchange",
+    { time = t - 60, context = { id = 7, recipe = 91, confirmed = true } })
+Has(Tooltip(reader), "Mallow showed me how to make Spiced Bread.",
+    "an independent provider can supply a specific memory without a selector change")
+ns.Interactions.Remove(reader, recipe)
+Has(Tooltip(reader), "We’ve kept exchanging recipes over the weeks.",
+    "forgetting the source lets the backed summary return")
 
 local function Party(near)
     remote.visible = false
@@ -310,12 +334,12 @@ end
 
 Dungeon(t + 3 * 60 * 60)
 Check(not Tooltip():lower():find("dungeon companion", 1, true), "one observed dungeon is a memory, not a pattern")
-Has(Tooltip(), "We were together for a boss fight in The Deadmines.", "a confirmed visit supplies a specific memory")
+Has(Tooltip(), "when the encounter with A Test Overseer ended in victory.", "a confirmed visit recalls the named fight")
 local last = Dungeon(t + 4 * 60 * 60)
 local both = Tooltip()
 Has(both, "Questing buddy and dungeon companion", "the same person can have more than one role")
-Eq(both, "Questing buddy and dungeon companion\nWe’ve been back to The Deadmines together.\nI remember them from my quests in Mulgore.",
-    "quest outings and confirmed return visits both get space")
+Has(both, "when the encounter with A Test Overseer ended in victory.\nI remember them from my quests in Mulgore.",
+    "the named victory leads and the quest memory adds a separate subject")
 Check(not Tooltip(remote.guid):lower():find("dungeon companion", 1, true), "a remote roster member earns no shared encounter credit")
 
 ns.Diary.Add(guid, { quiet = true, tags = { "friend" }, note = "Saved me a seat" })
@@ -329,7 +353,7 @@ local pinned = mock.UnitTooltip(guid)
 Has(pinned[1], "Old friend", "the player's relationship stays in the heading")
 Eq(pinned[2], "Saved me a seat", "the player's own note stays ahead of the generated evidence")
 Eq(#pinned, 4, "the manual heading and note keep two distinct memories below them")
-Eq(pinned[3], "We’ve been back to The Deadmines together.", "manual wording still has evidence below it")
+Has(pinned[3], "when the encounter with A Test Overseer ended in victory.", "manual wording still has evidence below it")
 ns.Instances.Remove(last.id)
 ns.Diary.SetRelationship(guid, nil)
 Check(not Tooltip():find("dungeon companion", 1, true), "forgetting a run updates the inferred relationship")
@@ -415,7 +439,9 @@ Check(not Tooltip(mixed):find("Raid companion", 1, true), "roster-only raids do 
 Raid(t - 900, true)
 local raiding = Tooltip(mixed)
 Has(raiding, "Raid companion and battleground teammate", "unrelated roles can be composed without a fixed pair")
-Has(raiding, "We’ve been back to Molten Core together.", "confirmed raid returns are separate from battleground memories")
+Has(raiding, "when the encounter with A Test Guardian ended in victory.", "the confirmed raid fight supplies the memory")
+Has(raiding, "We’ve played on the same side in Warsong Gulch more than once.",
+    "the other slot can recall a different kind of experience")
 
 T.Section("independent stories are selected across features")
 local social = "Player-1-0000A410"

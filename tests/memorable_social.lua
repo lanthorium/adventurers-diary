@@ -277,6 +277,41 @@ Eq(Participant().reunion.encounter.confirmation, "ENCOUNTER_END", "explicit inst
 mock.fire("BOSS_KILL", 3493, "Faldrim Anvilmar")
 Eq(#notices, 1, "duplicate instance result resurfaced the saved return")
 
+local _, sharedVisit = ns.Instances.Inside()
+local member
+for _, participant in ipairs(sharedVisit.members) do
+    if participant.guid == guid then member = participant end
+end
+local earlierPull = sharedVisit.pulls[#sharedVisit.pulls]
+Check(ns.Instances.SharedEncounter(sharedVisit, member, earlierPull), "the first victory is a shared memory")
+Pulse(40)
+mock.fire("ENCOUNTER_START", 3494, "Second Test Boss", 1, 5)
+Pulse(50)
+mock.fire("ENCOUNTER_END", 3494, "Second Test Boss", 1, 5, 1)
+local laterPull = sharedVisit.pulls[#sharedVisit.pulls]
+Check(ns.Instances.SharedEncounter(sharedVisit, member, laterPull), "the second victory is also a shared memory")
+Check(ns.Instances.SharedEncounter(sharedVisit, member, earlierPull), "the second victory preserves the first fight's evidence")
+local visitRef = ns.History.Ref(sharedVisit, "visits")
+local checkpoint = ns.History.ResolveAt(player, visitRef, ns.HistoryRevisions.Current(player))
+local savedMember
+for _, observed in pairs(checkpoint.record.members) do
+    if observed.guid == guid then savedMember = observed end
+end
+Check(savedMember and savedMember.sharedEncounters[earlierPull.memorableID]
+    and savedMember.sharedEncounters[laterPull.memorableID],
+    "the visit revision preserves the evidence for both boss outcomes")
+local legacyMember = { guid = guid, joined = member.joined, sharedEncounterAt = earlierPull.stop }
+Check(ns.Instances.SharedEncounter(sharedVisit, legacyMember, earlierPull), "a legacy timestamp still supports its exact fight")
+local sameSecond = { id = 3495, name = "Unconfirmed Test Boss", start = laterPull.start, stop = laterPull.stop, killed = true }
+sharedVisit.pulls[#sharedVisit.pulls + 1] = sameSecond
+Check(not ns.Instances.SharedEncounter(sharedVisit, member, sameSecond),
+    "a timestamp cannot transfer another pull's participation to an unrelated boss")
+Check(ns.Instances.SharedEncounter(sharedVisit, member, laterPull),
+    "exact evidence still supports its own boss in an ambiguous second")
+legacyMember.sharedEncounterAt = laterPull.stop
+Check(not ns.Instances.SharedEncounter(sharedVisit, legacyMember, laterPull),
+    "old saves cannot attribute a boss from an ambiguous timestamp")
+
 Section("a short recent dungeon encounter breaks the return's 14-day gap")
 Reset()
 Established()

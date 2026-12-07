@@ -153,7 +153,8 @@ ns.On("ENCOUNTER_START", function(_, id, name)
 end)
 
 local function Result(id, name, outcome, secret, signal, group, size)
-    local pull, confirmed, visit, defeat = Instances.PullEnd(id, name, outcome, secret, signal, group ~= nil, nil, observedStart)
+    local pull, confirmed, visit, defeat =
+        Instances.PullEnd(id, name, outcome, secret, signal, group ~= nil, nil, observedStart, true)
     if group and not secret and id and pull and pull == observedStart and pull.groupDown then
         pendingWipe = { pull = pull, group = group, size = size }
     end
@@ -163,6 +164,8 @@ local function Result(id, name, outcome, secret, signal, group, size)
         pull.memorableID = ns.Memorable.NewRecordID(visit.me)
         local cause = ("encounter:%d:%d"):format(visit.id, pull.memorableID)
         ns.Fire("SD_CONFIRMED_ENCOUNTER", visit, pull, cause)
+        -- Confirmation listeners attach the participation evidence before the checkpoint.
+        ns.History.RecordRevision(visit.me, visit, "visits")
     end
 end
 

@@ -247,13 +247,16 @@ ns.On("SD_CONFIRMED_ENCOUNTER", function(_, visit, pull, cause)
         return
     end
     local present = SharedAdventures.VisibleGroup()
-    local together = {}
+    local together, recorded = {}, false
     local session = Sessions.Current()
     if session ~= observed.session or not (session and RecordedSession(session, visit.me)) then session = nil end
     for _, member in ipairs(visit.members) do
         if present[member.guid] and observed.present[member.guid]
             and member.joined and member.joined <= pull.start and not member.left then
+            member.sharedEncounters = member.sharedEncounters or {}
+            member.sharedEncounters[pull.memorableID] = true
             member.sharedEncounterAt = math.max(member.sharedEncounterAt or 0, pull.stop)
+            recorded = true
             local p = session and session.participants[member.guid]
             if p and not p.done and not p.noCredit then
                 together[member.guid] = true
@@ -261,7 +264,7 @@ ns.On("SD_CONFIRMED_ENCOUNTER", function(_, visit, pull, cause)
             end
         end
     end
-    if next(together) then ns.Touch() end
+    if recorded then ns.Touch() end
     Confirmed(session, together, pull, cause)
 end)
 

@@ -120,6 +120,7 @@ local function Shared(row, guid, owner, add)
     local earlier = context.given and EarlierRecovery(row, guid, owner) or nil
     add({ kind = "resurrection", relationship = context.given and "resurrection-given" or "resurrection-received",
         recollectionWeight = not (context.given or context.recovered) and 3 or nil,
+        recollectionFamily = "resurrection",
         relationshipDeed = context.recovered and not context.given and "aid" or nil,
         source = row, at = context.recoveredAt or row.time,
         title = Title(context), priority = 86, earlier = earlier,

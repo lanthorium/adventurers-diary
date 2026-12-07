@@ -4865,6 +4865,7 @@ ns.Locale.Add("enUS", {
     ["Together again with %s"] = "Together again with %s",
     ["You last adventured together on %s."] = "You last adventured together on %s.",
     -- Features/SharedAdventures/Stories.lua
+    ["I wore %1$s after receiving it from %2$s."] = "I wore %1$s after receiving it from %2$s.",
     ["I shared “%1$s” with %2$s, who took it on."] = "I shared “%1$s” with %2$s, who took it on.",
     -- Features/SharedDrinks/Text.lua
     ["I had a drink with %1$s %2$s.##zone"] = "I had a drink with %1$s %2$s.",

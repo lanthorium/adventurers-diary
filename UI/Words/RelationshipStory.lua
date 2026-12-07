@@ -358,7 +358,8 @@ local function MatchScenes(profile, offer)
 end
 
 local function Recollections(guid, owner, profile, offer)
-    local deeds = { all = {}, recollectionOwner = owner, recollectionSessions = profile.moments, recollectionRows = profile.rows }
+    local deeds = { all = {}, recollectionOwner = owner, recollectionSessions = profile.moments,
+        recollectionRows = profile.rows, recollectionVisits = profile.visits }
     for _, row in ipairs(profile.rows) do
         if row.me == owner and type(row.time) == "number" then
             local kind = ns.Rows.Get(row.type)
@@ -393,6 +394,7 @@ local function Recollections(guid, owner, profile, offer)
 end
 
 local function Stronger(a, b)
+    if a.lead ~= b.lead then return a.lead end
     if a.weight ~= b.weight then return a.weight > b.weight end
     if a.interest ~= b.interest then return a.interest > b.interest end
     if a.at ~= b.at then return a.at > b.at end
@@ -404,11 +406,11 @@ end
 
 function RelationshipStory.Lines(guid, owner, profile)
     local candidates = {}
-    local function Offer(text, family, weight, at, interest, also)
+    local function Offer(text, family, weight, at, interest, also, lead)
         if not text or type(at) ~= "number" then return end
         local order = #candidates + 1
         candidates[order] = { text = text, family = family, also = also,
-            weight = weight, at = at, interest = interest or 0, order = order }
+            weight = weight, at = at, interest = interest or 0, lead = lead == true, order = order }
     end
     local pools = WritePatterns(profile, Offer)
     local established = pools.company and pools.company.span

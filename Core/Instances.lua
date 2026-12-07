@@ -4,7 +4,7 @@
 -- db.instances[visitId] = { id, me, instanceID, name, instanceType ("party"
 -- or "raid"), difficulty, difficultyID, wing, startedAt, endedAt,
 -- members = { { guid, first, surname, class, role, level, joined, left } },
--- with sharedEncounterAt on a member seen at both ends of a confirmed fight,
+-- with sharedEncounters keyed by confirmed pull ID and sharedEncounterAt for older readers,
 -- and entryPartySince/entryPartySize when entry had an uninterrupted readable party, excluding self.
 -- bossesKilled = { name, ... }, bossTotal, deaths, wipes, sessionIds,
 -- spans = { { from, to, ghost, exitObserved } }, pulls = { { id, name, start, stop,
@@ -104,13 +104,25 @@ end
 function Instances.SharedEncounter(visit, member, pull)
     if type(pull.start) ~= "number" or type(pull.stop) ~= "number"
         or not member.joined or member.joined > pull.start or (member.left and member.left < pull.stop) then return false end
-    if member.sharedEncounterAt == pull.stop then return true end
-    for _, id in ipairs(visit.sessionIds or {}) do
-        local session = ns.history.sessions[id]
-        local p = session and session.me == visit.me and session.participants[member.guid]
-        if p and p.lastSharedEncounterAt == pull.stop then return true end
+    if pull.memorableID and member.sharedEncounters and member.sharedEncounters[pull.memorableID] then return true end
+    local timestampMatch = member.sharedEncounterAt == pull.stop
+    if not timestampMatch then
+        for _, id in ipairs(visit.sessionIds or {}) do
+            local session = ns.history.sessions[id]
+            local p = session and session.me == visit.me and session.participants[member.guid]
+            if p and p.lastSharedEncounterAt == pull.stop then
+                timestampMatch = true
+                break
+            end
+        end
     end
-    return false
+    if not timestampMatch then return false end
+
+    -- Older evidence identifies a time. Two pulls can finish in that second.
+    for _, other in ipairs(visit.pulls or {}) do
+        if other ~= pull and other.stop == pull.stop then return false end
+    end
+    return true
 end
 
 -- A departing member and their replacement can appear on the same roster.
@@ -645,7 +657,7 @@ end
 -- player has already begun another one.
 local RESULT_PAIR_SECONDS = 5
 
-function Instances.PullEnd(id, name, outcome, secret, signal, groupDown, now, observedStart)
+function Instances.PullEnd(id, name, outcome, secret, signal, groupDown, now, observedStart, deferConfirmedRevision)
     local inside, visit = Instances.Inside()
     if not inside then return nil end
     now = now or ns.Now()
@@ -724,7 +736,9 @@ function Instances.PullEnd(id, name, outcome, secret, signal, groupDown, now, ob
         pull.confirmation = signal == "kill" and "BOSS_KILL" or "ENCOUNTER_END"
         pull.confirmedAt = now
     end
-    ns.History.RecordRevision(visit.me, visit, "visits")
+    if not (confirmed and deferConfirmedRevision) then
+        ns.History.RecordRevision(visit.me, visit, "visits")
+    end
     ns.Touch()
     return pull, confirmed, visit
 end

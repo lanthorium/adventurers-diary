@@ -165,20 +165,13 @@ local WRITERS = {
 function StoryText.Recollections(item, guid, offer)
     local name = Mark(guid)
     if not name then return end
-    local candidates, owner = ns.SharedStories.Candidates(item, guid)
-    for _, fact in ipairs(candidates) do
-        local kind = fact.relationship or fact.kind
-        local writer = fact.kind == "trade" and Exchange or fact.words or WRITERS[fact.kind]
-        local weight = fact.recollectionWeight or (ns.StoryInterest.Automatic(fact) and 4
-            or (kind == "camp" or fact.kind == "combat-aid" or fact.kind == "trade") and 3)
-        if weight and writer and kind ~= "quest" and kind ~= "quest-share" and kind ~= "aid-return"
-            and (kind ~= "rare" or fact.source.confirmation ~= false) then
-            if weight >= 4 and ns.StoryInterest.Automatic(fact) then
-                local bonus = ns.StoryInterest.RelationshipBonus(guid, fact.relationshipDeed)
-                weight = weight + math.floor(bonus / 4)
-            end
-            offer(function() return writer(fact, name, owner) end, fact.kind == "resurrection" and fact.kind or kind,
-                weight, fact.at, fact.interestScore)
+    local candidates, owner = ns.SharedStories.RecollectionCandidates(item, guid)
+    for _, candidate in ipairs(candidates) do
+        local fact = candidate.fact
+        local writer = fact.recollectionWords or (fact.kind == "trade" and Exchange) or fact.words or WRITERS[fact.kind]
+        if writer then
+            offer(function() return writer(fact, name, owner) end, candidate.family,
+                candidate.weight, fact.at, fact.interestScore, nil, candidate.lead)
         end
     end
 end

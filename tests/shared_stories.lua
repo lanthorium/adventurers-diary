@@ -77,12 +77,18 @@ local wearDate = ns.UI.Format.DayMonth(wear.t, second.time)
 Check(Said(Story(Child(second)).passage, "I wore Valley Coat on " .. wearDate .. "."),
     "the later wear sentence names the exact item and its observed date")
 Eq(Stories.Plan(Child(second), guid).lead.wear, wear, "the selected history retains the wear evidence")
+local function CompanionTooltip()
+    return table.concat(mock.UnitTooltip(guid), "\n")
+end
+Check(Said(CompanionTooltip(), "I wore Valley Coat after receiving it from Mira Reed."),
+    "the tooltip recalls the supported trade and later wear together")
 wear.t = second.time + 60
 Check(Said(Story(Child(second)).passage, "I wore Valley Coat that day."), "a same-day wear names the piece without another date")
 wear.t = now - 100
 wear.custom = { hidden = true }
 ns.Journey.Touch()
 Eq(Story(Child(second)), nil, "hidden wear does not resurface")
+Check(not Said(CompanionTooltip(), "I wore Valley Coat"), "a withdrawn source also removes the tooltip's linked memory")
 local rareTrade = Row("trade", now - 95, { received = { { link = "|cff0070dd|Hitem:80601|h[Moonstone]|h|r" } } })
 Check(Said(Story(Child(rareTrade)).passage, "I received Moonstone from Mira Reed"),
     "a one-way transfer names who handed over the item")
