@@ -71,6 +71,12 @@ local LOCAL_PARTY_KILL = {
     L["In another fight, I brought down %1$s with %2$s in the party."],
 }
 
+local function AidSource(fight, fact)
+    return { record = fight, collection = "aids", match = { at = fact.at, recipient = fact.recipient, action = fact.action },
+        fields = { "$record.started", "$record.ended", "$record.result", "$record.mapID", "$record.subZone",
+            "at", "recipient", "action", "actor", "grouped", "name", "npcID", "bare", "rank" } }
+end
+
 local function LocalDeed(fight, fact)
     if fact.actor or not fact.at or fact.at < fight.started or fact.at > fight.ended then return end
     local place, target = Text.Narrative.Place(fight), Name(fact.recipient)
@@ -90,10 +96,7 @@ local function LocalDeed(fight, fact)
     else
         return
     end
-    local source = { record = fight, collection = "aids", match = { at = fact.at, recipient = fact.recipient, action = fact.action },
-        fields = { "$record.started", "$record.ended", "$record.result", "$record.mapID", "$record.subZone",
-            "at", "recipient", "action", "actor", "grouped", "name", "npcID", "bare", "rank" } }
-    return { record = fight, recipient = fact.recipient, lead = lead, follow = follow, source = source,
+    return { record = fight, recipient = fact.recipient, lead = lead, follow = follow, source = AidSource(fight, fact),
         predicate = fact.action == "kill" and "combat.killed" or "combat.aided" }
 end
 
@@ -219,6 +222,65 @@ local function BackgroundKill(fact)
         and not (fact.returned or fact.recipientFell)
 end
 
+local function PartyKill(event, fight, fact, at, companion, actor, source)
+    if not (BackgroundKill(fact) and Real(fight) and fight.result == "left" and not fight.instanceID
+        and type(fact.npcID) == "number" and type(fact.name) == "string" and fact.name ~= ""
+        and not fact.bare and not fact.name:find("^[Tt]he ") and type(at) == "number"
+        and fight.started and fight.ended and fight.started <= at and at <= fight.ended) then return end
+    local name = Name(companion)
+    if not name then return end
+    event.partyKill = { npc = fact.npcID, foe = fact.name, guid = companion, name = name, actor = actor, source = source }
+    event.claims = { Text.Narrative.Claim("combat.killed", "recorded-party-kill-receipt", at,
+        event.text, { source }, { creature = fact.npcID, companion = companion }) }
+end
+
+local function OwnPartyKillSource(fight, fact)
+    -- Older aids lack a victim identity. The slice must still resolve to
+    -- exactly one receipt, even when two kills share a whole-second stamp.
+    for _, other in ipairs(fight.aids) do
+        if other ~= fact and other.at == fact.at and other.recipient == fact.recipient
+            and other.action == fact.action then return end
+    end
+    return AidSource(fight, fact)
+end
+
+-- Receipt order comes from the scene planner. A named finishing blow earns
+-- shared action. The recipient of the owner's kill only supplies company.
+function Text.PartyHunt(events, first, last, owner)
+    local hunt = events[first].fact.partyKill
+    local company, fighters, seenCompany, seenFighters = {}, {}, {}, {}
+    local own = 0
+    for i = first, last do
+        local kill = events[i].fact.partyKill
+        if not seenCompany[kill.guid] then
+            for _, row in ipairs(ns.Interactions.For(kill.guid) or {}) do
+                if row.me == owner and (row.type == "group_join" or row.type == "group_leave")
+                    and row.time >= events[first].at and row.time <= events[last].at then return end
+            end
+            company[#company + 1], seenCompany[kill.guid] = kill.name, true
+        end
+        if not kill.actor then
+            own = own + 1
+        elseif not seenFighters[kill.guid] then
+            fighters[#fighters + 1], seenFighters[kill.guid] = kill.name, true
+        end
+    end
+    if own == 0 then return end
+    local foe = Text.Written(Text.Plural(hunt.foe))
+    local shared = #fighters > 0
+    local words = shared and Fmt(L["I fought %1$s alongside %2$s."], foe, Text.List(fighters))
+        or Fmt(L["I brought down %1$s while grouped with %2$s."], foe, Text.List(company))
+    local claims, unit = {}, {}
+    for i = first, last do
+        local event = events[i]
+        local kill = event.fact.partyKill
+        claims[#claims + 1] = Text.Narrative.Claim("combat.killed",
+            shared and "recorded-party-kills" or "recorded-kills-with-party", event.at, words,
+            { kill.source }, { creature = hunt.npc, companion = kill.guid }, unit)
+    end
+    return words, claims
+end
+
 local function Composition(group, scope, journey)
     local fight, pull, travel = group.fight, group.pull, group.travel
     local death = group.death
@@ -311,6 +373,7 @@ local function Composition(group, scope, journey)
         return outcome
     end
     local owner = scope.me or ns.ownGUID
+    local partyTargets = {}
     local function Reunion(guid, joined)
         if joined and not reunionAt then
             aftermath, reunionAt = Fmt(L["I grouped with %s later."], Name(guid)), joined
@@ -327,6 +390,14 @@ local function Composition(group, scope, journey)
                 event.routineKill = ordinary and event.groupedKill
                 -- A grouped kill can qualify as substantial without recording whom the foe attacked.
                 event.backgroundKill = canFocus and w.row.type == ns.Witnesses.AID and BackgroundKill(c)
+                if scope.kind == "day" and event.backgroundKill and ns.Witnesses.Proven(c) and c.kills == 1 then
+                    PartyKill(event, fight, c, c.actionAt, w.guid, true, { record = w.row,
+                        fields = { "me", "type", "context.encounter", "context.action", "context.actionAt",
+                            "context.method", "context.evidence", "context.kills", "context.grouped", "context.name",
+                            "context.npcID", "context.rank" } })
+                    if event.partyKill then partyTargets[c.npcID] = c.name end
+                end
+                event.repairPartyKill = scope.forRepair and event.partyKill and true or nil
                 Person(w.guid)
                 actors[w.guid] = c.actionAt or c.started or fightRange.started or event.at
                 Reunion(w.guid, joined)
@@ -343,6 +414,16 @@ local function Composition(group, scope, journey)
             local joined = not fact.actor and not fact.grouped and Joined(fact.recipient, owner, group.at)
             local standout = fact.returned or fact.recipientFell or fact.substantial or joined
                 or fact.action == "kill" and (not fact.grouped or #group.quests > 0)
+            -- A routine personal kill normally stays in Details. It can
+            -- complete the evidence for a companion's hunt in the same fight.
+            if not (standout or fact.actor) and BackgroundKill(fact) and fact.name
+                and partyTargets[fact.npcID] == fact.name then
+                local source = OwnPartyKillSource(fight, fact)
+                local event = { text = line, at = fact.at, record = fight, encounter = fightRange,
+                    backgroundKill = true, partyHuntOnly = true }
+                if source then PartyKill(event, fight, fact, fact.at, fact.recipient, nil, source) end
+                if event.partyKill then events[#events + 1] = event end
+            end
             if standout then
                 local target = Name(fact.recipient)
                 if returning and fact.action == "kill" then
@@ -353,6 +434,11 @@ local function Composition(group, scope, journey)
                 event.routineKill = ordinary and not fact.actor and not fact.substantial and event.groupedKill and "owner"
                 event.backgroundKill = canFocus and not (fact.actor or fact.substantial) and BackgroundKill(fact)
                 event.ownerKill = event.backgroundKill or nil
+                if scope.kind == "day" and event.ownerKill then
+                    local source = OwnPartyKillSource(fight, fact)
+                    if source then PartyKill(event, fight, fact, fact.at, fact.recipient, nil, source) end
+                end
+                event.repairPartyKill = scope.forRepair and event.partyKill and true or nil
                 if scope.kind == "day" and ordinary and #group.quests == 0 and not fight.instanceID
                     and fight.result == "left" and fight.started and fight.ended and Real(fight)
                     and not (fact.returned or fact.recipientFell) then

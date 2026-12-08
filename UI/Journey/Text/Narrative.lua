@@ -510,7 +510,18 @@ local function CrowdedFights(events, owner)
     return fights
 end
 
-local function CompactRoutine(events, details, detailClaims, owner)
+local function CombatDetail(event, details, detailClaims, detailMetadata)
+    local index = #details + 1
+    local fact = event.fact
+    local kill = fact.partyKill
+    details[index], detailClaims[index] = fact.text, fact.claims
+    if kill then
+        detailMetadata[index] = { at = event.at, key = ("party-kill:%s:%d:%s:%s:%s")
+            :format(event.scene, event.at, kill.npc, kill.guid, kill.actor and "actor" or "company") }
+    end
+end
+
+local function CompactRoutine(events, details, detailClaims, detailMetadata, owner)
     local representative, routine, paired, omitted = {}, {}, {}, {}
     local crowded = CrowdedFights(events, owner)
     if ns.Locale.Is("enUS") then
@@ -520,7 +531,7 @@ local function CompactRoutine(events, details, detailClaims, owner)
         end
     end
     for _, event in ipairs(events) do
-        if event.encounter then
+        if event.encounter and not event.isolate then
             local beat, place = event.beat, CombatPlace(event.encounter)
             local fight, pair = crowded[event.scene], paired[event.encounter.id]
             if fight and event.fact.groupedKill then
@@ -543,13 +554,55 @@ local function CompactRoutine(events, details, detailClaims, owner)
     for _, event in ipairs(events) do
         local place = routine[event]
         if omitted[event] or place and representative[place] ~= event then
-            details[#details + 1] = event.fact.text
-            detailClaims[#details] = event.fact.claims
+            CombatDetail(event, details, detailClaims, detailMetadata)
         else
             kept[#kept + 1] = event
         end
     end
     return kept
+end
+
+local function ComposePartyHunts(events, details, detailClaims, detailMetadata, owner)
+    local directed = {}
+    if ns.Locale.Is("enUS") then
+        for i, event in ipairs(events) do
+            if DirectedPairAt(events, i, owner) then directed[event.beat] = true end
+        end
+    end
+    local composed, i = {}, 1
+    while i <= #events do
+        local event = events[i]
+        local kill, last = event.fact.partyKill, i
+        if kill and not directed[event.beat] and not Protected(event.beat, owner) then
+            for j = i + 1, #events do
+                local next = events[j]
+                local other = next.fact.partyKill
+                if next.beat ~= event.beat or not other or other.npc ~= kill.npc or other.foe ~= kill.foe then break end
+                last = j
+            end
+        end
+        local words, claims
+        if last > i and #ns.JournalMemories.EncounterNotes(owner, event.at, events[last].at + 1) == 0 then
+            words, claims = Text.PartyHunt(events, i, last, owner)
+        end
+        if words then
+            for j = i, last do
+                CombatDetail(events[j], details, detailClaims, detailMetadata)
+            end
+            -- A correction to the group account can then leave the independent
+            -- objective and hand-in in their original settled paragraph.
+            local fact = { text = words, claims = claims, fightContext = true, partyHunt = true, endsScene = true }
+            event = { fact = fact, beat = event.beat, at = events[last].at, scene = event.scene, encounter = event.encounter }
+            i = last
+        elseif event.fact.repairPartyKill and not directed[event.beat] and not Protected(event.beat, owner) then
+            -- A remaining receipt can repair its part of a formerly combined
+            -- line even if there is no longer enough evidence for the hunt.
+            event.isolate = true
+        end
+        if not event.fact.partyHuntOnly then composed[#composed + 1] = event end
+        i = i + 1
+    end
+    return composed
 end
 
 local function RecallDeath(scene, current, previous, owner)
@@ -575,10 +628,13 @@ local function DeathAfterPlace(event, previous)
     }, { death = death.id, map = death.mapID })
 end
 
-local function Scenes(beats, details, detailClaims, owner)
+local function Scenes(beats, details, detailClaims, detailMetadata, owner)
     local scenes, events, i = {}, Events(beats), 1
     local compose = owner and ns.Locale.Is("enUS")
-    if owner then events = CompactRoutine(events, details, detailClaims, owner) end
+    if owner then
+        events = ComposePartyHunts(events, details, detailClaims, detailMetadata, owner)
+        events = CompactRoutine(events, details, detailClaims, detailMetadata, owner)
+    end
     for _, event in ipairs(events) do
         local anchor = owner and event.fact.noteAnchor
         local note = anchor and ns.JournalMemories.GetEncounterNote(owner, anchor.ref)
@@ -603,7 +659,7 @@ local function Scenes(beats, details, detailClaims, owner)
                 local fact, beat = event.fact, event.beat
                 routineCombat = routineCombat and not not fact.routineKill
                 backgroundCombat = backgroundCombat and not not (fact.groupedKill or fact.backgroundKill
-                    or fact.fightContext and not fact.progress)
+                    or fact.fightContext and not (fact.progress or fact.partyHunt))
                 if not seen[beat] then
                     members[#members + 1], seen[beat] = beat, true
                     if (beat.interestScore or beat.priority) > (lead.interestScore or lead.priority) then lead = beat end
@@ -641,7 +697,8 @@ local function Scenes(beats, details, detailClaims, owner)
                 last, i = event, i + 1
                 if joined then last, i = following, i + 1 end
             until not (first.scene and events[i] and events[i].scene == first.scene
-                and not (last.fact.endsScene or first.noteAnchor or events[i].noteAnchor)
+                and not (last.fact.endsScene or events[i].fact.partyHunt or last.isolate or events[i].isolate
+                    or first.noteAnchor or events[i].noteAnchor)
                 and (events[i].beat == last.beat
                     or not (HasNote(last.beat, owner) or HasNote(events[i].beat, owner))))
             local scene = {}
@@ -885,7 +942,7 @@ end
 function Narrative.Compose(beats, owner, context, journey, roadOpening, phase)
     for i, beat in ipairs(beats) do beats[i] = Realized(beat, context and context[beat]) end
     local routineDetails, detailClaims, detailMetadata = {}, {}, {}
-    beats = Scenes(beats, routineDetails, detailClaims, owner)
+    beats = Scenes(beats, routineDetails, detailClaims, detailMetadata, owner)
     local function RewardDetail(quest, words, claim)
         local detail = #routineDetails + 1
         routineDetails[detail], detailClaims[detail] = words, { claim }

@@ -98,7 +98,7 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
         nextFoe = nextFoe + 1
         local creature = { guid = ("Creature-0-1-1-1-%d-%012X"):format(foe.id, nextFoe),
             name = { foe.name }, isPlayer = false, hostile = true, inCombat = true,
-            classification = "normal" }
+            classification = foe.rank or "normal" }
         mock.SetUnit("target", creature)
         mock.SetUnit("targettarget", patient)
         mock.fire("PLAYER_TARGET_CHANGED")
@@ -141,10 +141,32 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
     At(100)
     mock.fire("QUEST_LOG_UPDATE")
     mock.RunTimers()
-    Kill(106, sapper, bram, mira)
-    Kill(109, dwarf, player, alder)
+    local creditedParty = variant == "partyHunt" or variant == "partyOnlyHunt"
+    local changedParty = variant == "partyChanged"
+    local overlap = variant == "partyOverlap"
+    local partyFight = variant == "partyCompany" or creditedParty or variant == "partyContrast" or changedParty or overlap
+    if partyFight then
+        dwarf = { id = dwarf.id, name = dwarf.name, rank = "elite" }
+        if creditedParty then
+            Kill(106, dwarf, bram, player)
+            Kill(107, dwarf, alder, player)
+        else
+            local foe = variant == "partyContrast" and { id = sapper.id, name = sapper.name, rank = "elite" } or dwarf
+            Kill(106, foe, player, bram)
+            if changedParty then
+                At(107)
+                mock.SetUnit("party2", nil)
+                mock.groupSize = 2
+                mock.fire("GROUP_ROSTER_UPDATE")
+                mock.RunTimers()
+            end
+        end
+    else
+        Kill(106, sapper, bram, mira)
+    end
+    Kill(overlap and 106 or 109, dwarf, player, overlap and bram or alder)
     local sourcePlan = variant == "sourcePlan"
-    local lateObjective = variant == "lateObjective" or variant == "lateNoHandIn" or sourcePlan
+    local lateObjective = variant == "lateObjective" or variant == "lateNoHandIn" or variant == "partyOnlyHunt" or sourcePlan
     if lateObjective then Finish(115) end
     if sourcePlan then
         At(118)
@@ -204,12 +226,14 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
     end
     facts[#facts + 1] = ("fights=%d routine kills=%d directed kills=%d roster joins=%d")
         :format(#fights, routine, directed, grouped)
-    assert(routine == 5 and directed == (variant == "publication" and 3 or 1) and grouped == 3, facts[1])
+    local expectedRoutine = creditedParty and 7 or partyFight and 6 or 5
+    local expectedDirected = partyFight and 0 or variant == "publication" and 3 or 1
+    assert(routine == expectedRoutine and directed == expectedDirected and grouped == 3, facts[1])
     for _, quest in ipairs(journey.questEpisodes or {}) do
         facts[#facts + 1] = quest.state .. ": " .. quest.title
     end
     return { ns = ns, start = start, journey = journey, errors = errors, facts = table.concat(facts, "\n"),
-        observations = { fights = fights, witnessAid = witnessAid } }
+        observations = { fights = fights, witnessAid = witnessAid, people = { mira.guid, alder.guid, bram.guid } } }
 end
 
 function Wetlands.Run(mock, addonRoot, toolRoot, variant)

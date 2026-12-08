@@ -303,6 +303,104 @@ Check(not itemCopy:find(unfinished, 1, true) and not itemCopy:find(resumed, 1, t
 
 T.Section("dense Wetlands outing through Copy")
 local Wetlands = dofile(root .. "/tests/fixtures/WetlandsCopy.lua")
+T.Section("one fight tells who fought the same foes and who was grouped")
+do
+    local company = Wetlands.Run(T.mock, root, root, "partyCompany")
+    local grouped = "I brought down Dark Iron Dwarves while grouped with Bram Ash and Alder Moss."
+    Check(company.main:find(grouped, 1, true), "one sentence tells the owner's kills and company: " .. company.main)
+    Check(company.expanded:find("I brought down a Dark Iron Dwarf with Bram Ash in the party.", 1, true)
+        and company.expanded:find("I brought down a Dark Iron Dwarf with Alder Moss in the party.", 1, true),
+        "expanded Copy retains the separate attributed observations")
+
+    local hunt = Wetlands.Run(T.mock, root, root, "partyHunt")
+    local shared = "I fought Dark Iron Dwarves alongside Bram Ash and Alder Moss."
+    Check(hunt.main:find(shared, 1, true), "the two credited companions share the hunt: " .. hunt.main)
+    Check(hunt.expanded:find("Bram Ash brought down a Dark Iron Dwarf.", 1, true)
+        and hunt.expanded:find("Alder Moss brought down a Dark Iron Dwarf.", 1, true),
+        "expanded Copy preserves their individual deeds")
+    Check(hunt.main:find("Dispatch", 1, true) and hunt.main:find("turned", 1, true),
+        "the quest still reaches its recorded outcome")
+    local earlier = hunt.expanded:find("Mira Reed brought down a Dark Iron Tunneler.", 1, true)
+    local during = hunt.expanded:find("Bram Ash brought down a Dark Iron Dwarf.", 1, true)
+    local ending = hunt.expanded:find("Turned in “A Dispatch for Menethil” at", 1, true)
+    Check(earlier and during and ending and earlier < during and during < ending,
+        "expanded receipts follow encounter and quest chronology: " .. hunt.expanded)
+
+    local withoutObjective = Wetlands.Run(T.mock, root, root, "partyOnlyHunt")
+    Check(withoutObjective.main:find(shared, 1, true),
+        "same-target killing blows also support a hunt without an attached objective: " .. withoutObjective.main)
+
+    local contrast = Wetlands.Run(T.mock, root, root, "partyContrast")
+    Check(not contrast.main:find(grouped, 1, true) and not contrast.main:find(shared, 1, true)
+        and contrast.expanded:find("Dark Iron Saboteur", 1, true),
+        "different foes do not become one hunt: " .. contrast.expanded)
+    local changed = Wetlands.Run(T.mock, root, root, "partyChanged")
+    Check(not changed.main:find(grouped, 1, true) and changed.main:find("with Bram Ash in the party.", 1, true)
+        and changed.main:find("with Alder Moss in the party.", 1, true),
+        "observed departure keeps the actions with their original company: " .. changed.main)
+    local overlap = Wetlands.Run(T.mock, root, root, "partyOverlap")
+    Check(not overlap.main:find("Dark Iron Dwarves while grouped", 1, true)
+        and overlap.main:find("Dark Iron Dwarf with Bram Ash in the party.", 1, true),
+        "same-second receipts with an ambiguous source keep the ordinary wording: " .. overlap.main)
+
+    local note = "The dispatch was still dry."
+    local function Settle(variant, form, receipts)
+        local capture = Wetlands.Capture(T.mock, root, root, variant)
+        local ns, at = capture.ns, capture.start
+        local entry, position = ns.JourneyDays.OutingAt(ns.JourneyDays.Build(capture.journey,
+            ns.JourneyRecap.Context(ns.ownGUID, T.mock.now)), at + 1)
+        local key = ns.JourneyDays.OutingRef(entry.outings[position])
+        Check(ns.JournalMemories.SetOutingNote(ns.ownGUID, entry.day, at, note, key), "retain the author's own words")
+        for _, guid in ipairs(capture.observations.people) do ns.Diary.Add(guid, { quiet = true }) end
+        T.mock.now = at + 230 + ns.Sittings.GAP + 120
+        ns.UI.YourDiary.BookText.Settle(T.mock.now)
+        local edition = assert(ns.PublishedBook.Get(ns.ownGUID, key))
+        local bound = 0
+        for _, part in ipairs(edition.parts) do
+            for _, block in ipairs(part.blocks) do
+                for _, claim in ipairs(block.claims or {}) do
+                    if claim.form == form then bound = bound + #claim.sources end
+                end
+            end
+        end
+        Eq(bound, receipts, "settled Copy binds the combined sentence to the recorded kills")
+        return capture, ns, at
+    end
+    local capture, ns, at = Settle("partyCompany", "recorded-kills-with-party", 2)
+    local fight = capture.observations.fights[#capture.observations.fights]
+    local before = Wetlands.Copy(ns, at, false)
+    Check(before:find(grouped, 1, true) and before:find(note, 1, true), "settled Copy keeps the scene and authored note")
+    for _, kill in ipairs(fight.aids) do kill.name = "Dark Iron Guard" end
+    ns.Journey.Revise(capture.journey, "combatEncounters", fight)
+    local repaired = Wetlands.Copy(ns, at, false)
+    Check(not repaired:find(grouped, 1, true) and repaired:find("Dark Iron Guards while grouped", 1, true)
+        and repaired:find(note, 1, true) and repaired:find("turned the quest in there", 1, true),
+        "factual repair corrects the quarry and keeps the author's note and independent ending: " .. repaired)
+    table.remove(fight.aids, 1)
+    ns.Journey.Revise(capture.journey, "combatEncounters", fight)
+    local reduced = Wetlands.Copy(ns, at, true)
+    Check(not reduced:find("Dark Iron Guards while grouped", 1, true) and reduced:find("a Dark Iron Guard", 1, true)
+        and reduced:find(note, 1, true) and reduced:find("turned the quest in there", 1, true),
+        "removing a receipt retracts the combined claim and keeps the remaining deed and quest: " .. reduced)
+
+    capture, ns, at = Settle("partyHunt", "recorded-party-kills", 3)
+    local bram = capture.observations.people[3]
+    local correctedRow, ref
+    for _, row in ipairs(ns.Interactions.For(bram)) do
+        if row.type == capture.observations.witnessAid and row.context.name == "Dark Iron Dwarf" then
+            correctedRow, ref = row, ns.History.RefFor(ns.ownGUID, row)
+            row.context.name = "Dark Iron Guard"
+        end
+    end
+    Check(ref and ref:match("^party%-kill:%x+$"), "an erasure key can identify the old row without storing its player GUID")
+    ns.Journey.Touch()
+    local correctedWitness = Wetlands.Copy(ns, at, false)
+    Check(not correctedWitness:find(shared, 1, true) and correctedWitness:find("Bram Ash brought down a Dark Iron Guard.", 1, true)
+        and correctedWitness:find("alongside Alder Moss.", 1, true) and correctedWitness:find(note, 1, true),
+        "a correction to one companion's kill repairs the shared hunt: " .. correctedWitness)
+    Check(ns.Interactions.Remove(bram, correctedRow) and ns.History.IsErased(ns.ownGUID, ref),
+        "removing the witness row erases its exact durable source")
+end
 do
     local fixture = Wetlands.Capture(T.mock, root, root, "lateNoHandIn")
     local ns, j, at = fixture.ns, fixture.journey, fixture.start

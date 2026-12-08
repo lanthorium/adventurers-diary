@@ -350,6 +350,8 @@ ns.Locale.Add("enUS", {
     ["you helped them in a fight"] = "you helped them in a fight",
     ["{You} helped someone in a fight."] = "{You} helped someone in a fight.",
     ["I died after %s fell."] = "I died after %s fell.",
+    ["I fought %1$s alongside %2$s."] = "I fought %1$s alongside %2$s.",
+    ["I brought down %1$s while grouped with %2$s."] = "I brought down %1$s while grouped with %2$s.",
     ["I fell there again, this time to %1$s’s %2$s."] = "I fell there again, this time to %1$s’s %2$s.",
     ["I fell there again, this time to %s."] = "I fell there again, this time to %s.",
     ["I grouped with %s later."] = "I grouped with %s later.",

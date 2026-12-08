@@ -327,14 +327,14 @@ function Interactions.Remove(guid, row)
             if #rows == 0 then ns.history.interactions[guid] = nil end
             if ns.Diary.IsDiary(guid) then ns.Touch() end
             ns.TouchSeen()
-            local ref = ns.History.Ref(row, "interactions")
+            local ref = ns.History.Ref(row, "interactions", guid)
             if ref then
                 -- An imported duplicate can make a reference ambiguous.
                 -- Removing one copy must not erase another owner's row or
                 -- tombstone an exact same-owner receipt that still exists.
-                for _, remaining in pairs(ns.history.interactions) do
+                for person, remaining in pairs(ns.history.interactions) do
                     for _, retained in ipairs(remaining) do
-                        if retained.me == row.me and ns.History.Ref(retained, "interactions") == ref then return true end
+                        if retained.me == row.me and ns.History.Ref(retained, "interactions", person) == ref then return true end
                     end
                 end
                 ns.History.EraseRevision(row.me, ref)

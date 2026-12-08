@@ -74,7 +74,7 @@ end
 
 -- Existing manuscript references remain valid. Only exact persisted IDs
 -- become durable source references; a display order cannot identify a fact.
-function History.Ref(record, domain)
+function History.Ref(record, domain, counterpart)
     if type(record) ~= "table" then return end
     local id = NumberRef("r", record.diaryRecordID)
     if id then return id end
@@ -96,6 +96,13 @@ function History.Ref(record, domain)
     if domain == "encounterNotes" then return NumberRef("en", record.id) end
     if domain == "interactions" and record.type == "trade" and type(record.context) == "table" then
         return NumberRef("trade", record.context.tradeId)
+    end
+    local context = domain == "interactions" and ns.Witnesses and record.type == ns.Witnesses.AID and record.context
+    if type(context) == "table" and context.grouped and context.action == "kill"
+        and ns.SafeGUID(counterpart) and ns.JourneyID(context.encounter) then
+        -- Witness capture emits one aid row per companion and encounter.
+        -- Use an opaque key because an erasure leaves its key behind.
+        return "party-kill:" .. Archive.Signature({ record.me, context.encounter, counterpart })
     end
 end
 
@@ -572,6 +579,14 @@ local function Durable(row, ref, listed, previous)
                     KeepTradeHistoryCredits(raw.context.received[i], leg)
                 end
             end
+        elseif ns.Witnesses and row.kind == ns.Witnesses.AID and record.context and raw.context.grouped == true
+            and raw.context.action == "kill" and ns.Witnesses.Proven(raw.context)
+            and type(raw.context.npcID) == "number" and raw.context.npcID > 0 then
+            -- This label belongs to the confirmed creature, independently of
+            -- the character name that interaction snapshots normally omit.
+            local creature = Word(ns.Plain(raw.context.name))
+            if creature and not creature:find("Player-", 1, true) then record.context.name = creature end
+            record.context.method = raw.context.method
         end
     end
     if domain == "questEpisodes" and record then record.handInNpcName = handInNpcName end
@@ -631,9 +646,9 @@ function History.RecordRevision(owner, record, domain, details)
     owner = Selected(owner)
     if not owner or type(record) ~= "table" or type(domain) ~= "string" or (record.me and record.me ~= owner)
         or (not core[domain] and not Journey.LISTS[domain]) or authored[domain] or domain == "custom" then return end
-    local ref = History.Ref(record, domain)
-    if not ref then return end
     details = details or {}
+    local ref = History.Ref(record, domain, details.counterpart)
+    if not ref then return end
     local at = Time(details.at or record.t or record.startedAt or record.from or record.time or record.at or record.firstSeen)
     if not at then return end
     local to = Time(details.to or record.endedAt or record.to or record.lastSeen)
@@ -807,7 +822,7 @@ local function Build(owner, now, days, scope, checkpoint)
         at = Time(at)
         if not at or type(record) ~= "table" then return end
         if record.me ~= nil and record.me ~= owner then return end
-        local ref = History.Ref(record, domain)
+        local ref = History.Ref(record, domain, counterpart)
         if ref and erased(ref) then return end
         local old = ref and Bound(ref)
         if old == record then return end
