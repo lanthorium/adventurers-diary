@@ -364,12 +364,6 @@ local function Statistics(owner, id, encounters, complete, checkpoint)
     return stats
 end
 
-function History.Statistics(owner, id)
-    if not Valid(owner, id) then return { quests = {}, loot = { samples = 0, items = {} }, milestones = {}, complete = false } end
-    local encounters, _, _, _, complete = CreatureEvidence(owner, id)
-    return Statistics(owner, id, encounters, complete)
-end
-
 function History.StatisticsProfiles(owner, profiles)
     if not (ns.history and not ns.dbReadOnly and ns.SafeGUID(owner)) then return profiles end
     local present = {}
@@ -387,6 +381,21 @@ function History.StatisticsProfiles(owner, profiles)
         for _, record in ipairs(History.CommerceProfiles(owner)) do Include(record.npcID, record.npcName, record.t) end
     end
     for id, creature in pairs(History.QuestStatistics(owner)) do Include(id, creature.name, creature.quests[1].t) end
+    local tames, skip = {}, {}
+    local function KeepTame(record)
+        local id = ns.JourneyID(record.npcID)
+        if id and not present[id] and type(record.t) == "number" and (not record.me or record.me == owner)
+            and not (record.hidden or record.custom or record.customOf or record.inserted) and Later(record, tames[id]) then
+            tames[id] = record
+        end
+    end
+    for _, record in ipairs(ns.Journey.List(ns.Journey.For(owner), "tames")) do
+        local ref = ns.History.Ref(record, "tames")
+        if ref then skip[ref] = true end
+        if not ref or not ns.History.IsErased(owner, ref) then KeepTame(record) end
+    end
+    for _, entry in ipairs(ns.History.RetainedDomain(owner, "tames", { skip = skip })) do KeepTame(entry.record) end
+    for id, record in pairs(tames) do Include(id, record.beast, record.t) end
     return profiles
 end
 
@@ -419,18 +428,29 @@ local function StatMemory(owner, stats, checkpoint)
     return item and Fmt(L["I found %1$s on %2$d of %3$d corpses I looted alone."], item, best.corpses, samples)
 end
 
+local function Standout(owner, id, encounters, victims, rank, stats, checkpoint)
+    local note, kind = History.FieldNote({ encounters = encounters, rank = rank,
+        npcID = type(id) == "number" and id or nil }, owner, victims, checkpoint, true)
+    return (stats.combatHighlight == "comeback" and stats.combatMemory)
+        or (kind == "comeback" and note) or stats.equipmentMemory or stats.sharedLootMemory or (kind == "find" and note)
+        or (stats.combatHighlight == "survival" and stats.combatMemory) or note or StatMemory(owner, stats, checkpoint)
+end
+
+function History.Statistics(owner, id)
+    if not Valid(owner, id) then return { quests = {}, loot = { samples = 0, items = {} }, milestones = {}, complete = false } end
+    local encounters, victims, tame, rank, complete = CreatureEvidence(owner, id, nil, true)
+    local stats = Statistics(owner, id, encounters, complete)
+    stats.memory = tame and ns.Hunter.CreatureMemory(tame) or Standout(owner, id, encounters, victims, rank, stats)
+    return stats
+end
+
 function History.Memory(owner, subject, checkpoint)
     if not (subject and subject.kind == "creature" and Valid(owner, subject.id)) then return {}, true end
     local id = subject.id
     local encounters, victims, tame, rank, complete = CreatureEvidence(owner, id, checkpoint, true)
     if tame then return { ns.Hunter.CreatureMemory(tame) }, complete end
-    local note, kind = History.FieldNote({ encounters = encounters, rank = rank,
-        npcID = type(id) == "number" and id or nil }, owner, victims, checkpoint, true)
     local stats = Statistics(owner, id, encounters, complete, checkpoint)
-    local standout = (stats.combatHighlight == "comeback" and stats.combatMemory)
-        or (kind == "comeback" and note) or stats.equipmentMemory or stats.sharedLootMemory or (kind == "find" and note)
-        or (stats.combatHighlight == "survival" and stats.combatMemory) or note
-    return { standout or StatMemory(owner, stats, checkpoint) }, stats.complete
+    return { Standout(owner, id, encounters, victims, rank, stats, checkpoint) }, stats.complete
 end
 
 ns.SubjectMemory.Register("creature", History.Memory)

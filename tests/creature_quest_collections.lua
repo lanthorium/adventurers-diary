@@ -28,6 +28,7 @@ local reading = table.concat(mock.UnitTooltip(guid), "\n")
 Check(reading:find("Light for the Ford", 1, true) and reading:find("last the next day", 1, true),
     "an actual two-day completion can lead the creature tooltip")
 local stats = History.Statistics(owner, 9125)
+Eq(stats.memory, reading, "the selected creature profile gets the exact standout shown on hover")
 local pickups
 for _, section in ipairs(stats.sections) do if section.key == "quest-pickups" then pickups = section end end
 Check(pickups, "the page keeps the dated collection outcome")
@@ -36,6 +37,7 @@ Eq(#pickups.rows, 1, "one completed objective yields one collection row")
 guid = Collect(9126, "A Light Through Mist", false)
 Eq(table.concat(mock.UnitTooltip(guid), "\n"), "", "an old undated loot sample cannot identify the last pickup")
 stats = History.Statistics(owner, 9126)
+Eq(stats.memory, nil, "statistics with sparse evidence supply no standout profile memory")
 Eq(#stats.quests, 1, "the safe per-quest defeat tally survives sparse pickup evidence")
 
 T.Section("A lucky start and a dry spell can belong to a specific quest collection")

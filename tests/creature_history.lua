@@ -562,12 +562,14 @@ local function StatsReading()
     return table.concat(lines, "\n")
 end
 creatures.Select(weaver.npcID)
-page.statsAction:Click()
+Check(page.showingStats, "the loot rates are visible when selecting the creature")
+Eq(page.note:GetText(), Memory(weaver.npcID), "the captured loot-rate memory leads the selected profile")
 local reading = StatsReading()
 Check(reading:find("Silk Cloth", 1, true) and reading:find("5 of 20", 1, true) and reading:find("0.50 per corpse", 1, true),
     "the real loot sample renders with its frequency, quantity and average")
 creatures.Select(ns.NpcID(nextCoyote.guid))
-page.statsAction:Click()
+Check(page.showingStats, "the quest kill counts are visible when selecting the creature")
+Eq(page.note:GetText(), Tooltip(nextCoyote), "the standout hunt leads the selected creature as it does the tooltip")
 reading = StatsReading()
 Check(reading:find("34 recorded kills", 1, true) and reading:find("4 recorded kills", 1, true),
     "the page displays both the memorable hunt and the later ordinary one")
@@ -620,8 +622,19 @@ Eq(Tooltip(Unit(moth.npcID, "1", moth.name, "normal", false)),
 Eq(Memory(60108), "", "an archived offer still lacks an NPC milestone")
 Eq(Tooltip(oldPet), "I tamed one of these in Mulgore. I called it Thistle.",
     "an archived tame can recall a companion with the last retained name")
+Eq(History.Statistics(owner, oldTame.npcID).memory, Tooltip(oldPet),
+    "the archived tame leads the creature profile with the same memory")
+ns.UI.ShowJournal(nil, "creatures")
+local pages = ns.UI.Journal.Creatures
+pages.Select(oldTame.npcID)
+Eq(pages.Page().selected, oldTame.npcID, "a creature known only through an archived tame can be selected in the index")
+Eq(pages.Page().note:GetText(), Tooltip(oldPet), "the tame-only profile visibly tells the same story")
 ns.History.EraseRevision(owner, tameRef)
 Eq(Tooltip(oldPet), "", "an erased archived tame leaves no memory")
+Eq(History.Statistics(owner, oldTame.npcID).memory, nil, "the erased tame disappears from the profile too")
+ns.Fire("SD_DIARY_VIEW_INVALIDATED", owner)
+Check(pages.Page().selected ~= oldTame.npcID, "erasing the only evidence removes the tame-only profile")
+ns.UI.CloseJournal()
 Eq(Tooltip(nextCoyote), "After at least 34 kills, I finally had the Dustback Fangs for “A Fang for the Ferry”.",
     "an archived hunt keeps its corroborated creature connection and quest title")
 ns.History.EraseRevision(owner, huntRef)

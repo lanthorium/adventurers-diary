@@ -603,10 +603,11 @@ local function FillHistory(profile, preserve, toggleStats)
     page.SetPortraitMount(ProfileKey(profile))
     page.SetPortraitBackdrop(Creatures.Backdrop(profile.encounters))
     UpdatePortrait(profile)
+    local stats = ns.CreatureHistory.Statistics(ns.ownGUID, ProfileKey(profile))
     local height = math.ceil(page.name:GetStringHeight())
     if title then height = height + RANK_GAP + math.ceil(page.rank:GetStringHeight()) end
     local victims = ns.CreatureHistory.DeathVictims(profile)
-    local note = ns.CreatureHistory.FieldNote(profile, ns.ownGUID, victims)
+    local note = stats.memory or ns.CreatureHistory.FieldNote(profile, ns.ownGUID, victims)
     page.note:ClearAllPoints()
     page.note:SetPoint("TOPLEFT", title and page.rank or page.name, "BOTTOMLEFT", 0, -NOTE_GAP)
     page.note:SetText(note)
@@ -621,10 +622,13 @@ local function FillHistory(profile, preserve, toggleStats)
     page.noteAction:ClearAllPoints()
     page.noteAction:SetPoint("TOPLEFT", 0, -top)
     local hasEncounters = #profile.encounters > 0
-    local stats = ns.CreatureHistory.Statistics(ns.ownGUID, ProfileKey(profile))
     local hasStats = #stats.quests > 0 or stats.loot.samples > 0 or #stats.milestones > 0
-        or (stats.sections and #stats.sections > 0) or stats.complete == false
-    if not hasEncounters then page.showingStats = hasStats end
+        or (stats.sections and #stats.sections > 0)
+    if not hasEncounters then
+        page.showingStats = hasStats or stats.complete == false
+    elseif not preserve then
+        page.showingStats = hasStats
+    end
     page.statsAction:SetShown(hasEncounters)
     page.statsAction:SetText(page.showingStats and L["See encounters"] or L["See statistics"])
     page.statsAction:ClearAllPoints()
@@ -632,7 +636,7 @@ local function FillHistory(profile, preserve, toggleStats)
     if page.noteAction:IsShown() or page.statsAction:IsShown() then
         top = top + page.noteAction:GetHeight() + NOTE_GAP
     end
-    page.noEncounters:SetShown(not hasEncounters and not page.showingStats)
+    page.noEncounters:SetShown(not hasEncounters and not page.showingStats and not stats.memory)
     page.noEncounters:ClearAllPoints()
     page.noEncounters:SetPoint("TOPLEFT", 0, -top)
     list:ClearAllPoints()
@@ -1084,7 +1088,8 @@ ns.On("SD_CREATURE_HISTORY_CHANGED", function(_, key)
     if page and ns.UI.JournalShowing("creatures") then Refresh(true, key) end
 end)
 
-local statDomains = { hunts = true, questObjectiveObservations = true, questEpisodes = true, npcTraining = true }
+local statDomains = { hunts = true, questObjectiveObservations = true, questEpisodes = true, npcTraining = true,
+    tames = true, upgrades = true, levels = true }
 ns.On("SD_DIARY_FACTS_CHANGED", function(_, owner, sources)
     if owner ~= ns.ownGUID or not page or not ns.UI.JournalShowing("creatures") then return end
     for _, source in pairs(sources or {}) do

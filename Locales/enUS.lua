@@ -496,6 +496,7 @@ ns.Locale.Add("enUS", {
     ["Save or cancel this note before opening another."] = "Save or cancel this note before opening another.",
     -- Features/CreatureHistory/Pad.lua
     ["Back to the list"] = "Back to the list",
+    ["Back to statistics"] = "Back to statistics",
     ["Back to encounters"] = "Back to encounters",
     ["Back to loot"] = "Back to loot",
     -- Features/CreatureHistory/Page.lua

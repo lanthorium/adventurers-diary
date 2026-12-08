@@ -185,3 +185,8 @@ guide. Check the actual reads and decisions in the desktop chat.
   `creature_quest_collections`, `npc_quest_insights`, `npc_commerce`,
   `gear_receipts` and `creatures_ui` fixtures for the qualifying and ambiguous
   cases.
+- The selected creature's portrait caption uses the same standout as hover
+  when the evidence warrants one. Check it through the index with `creature_history`,
+  including a tame whose only record is archived. `creatures_ui` verifies that
+  recorded statistics open directly and that the encounter and statistics
+  reading positions survive a switch.

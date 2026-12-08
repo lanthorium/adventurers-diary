@@ -397,10 +397,12 @@ Eq(Outcome(4), "Killed someone (name unknown)", "conflicting victims do not iden
 Eq(Outcome(5), "Killed someone (name unknown)", "a different creature at the same time is not a match")
 Eq(oldProfile.encounters[4].me, nil, "opening the page leaves saved evidence intact")
 
-Section("the creature statistics have room for long names and preserve encounter reading position")
-local keeper = { key = 1901, npcID = 1901, name = "Lantern Warden", encounters = {}, statsAt = killAt + 1 }
+Section("a creature's standout and full statistics are visible on selection")
+local keeper = { key = 1901, npcID = 1901, name = "Lantern Warden", encounters = {}, statsAt = killAt + 32 }
+local tame = { key = 1902, npcID = 1902, name = "Lanternfang", encounters = {}, statsAt = killAt }
 local statItemName = "Exceptional Saltmire Silk Weaving Instructions"
 local stats = {
+    memory = "I survived a fight with one of these at 6% health.",
     quests = {
         { kind = "hunt", title = "The Last Lantern in the Flooded Hills of Redbank", t = killAt,
             questID = 1001, item = "Mire Fang", need = 8, kills = 27 },
@@ -417,10 +419,12 @@ local stats = {
         { key = "combat-health", title = "Lowest recorded health after combat", detail = "6% health left" },
     } } },
 }
-local npcStats = { quests = {}, loot = { samples = 0, items = {} }, milestones = {
+local npcStats = { memory = "I learned Lantern weaving from them.", quests = {}, loot = { samples = 0, items = {} }, milestones = {
     { kind = "questTurnIn", title = "The Last Lantern in the Flooded Hills of Redbank", t = killAt, questID = 1001 },
-    { kind = "training", title = "Lantern weaving", t = killAt + 1 },
+    { kind = "training", title = "Lantern weaving", t = killAt + 32 },
 }, complete = true }
+local tameStats = { memory = "I tamed one of these. I called it Thimble.", quests = {}, loot = { samples = 0, items = {} },
+    milestones = {}, complete = true }
 for i = 1, 15 do
     stats.loot.items[#stats.loot.items + 1] = { link = loot[i].link, count = 1, corpses = 1 }
 end
@@ -438,17 +442,31 @@ end
 local H = ns.CreatureHistory
 H.StatisticsProfiles = function(owner, base)
     Check(owner == ns.ownGUID, "the index uses the current character")
-    return { base[1], keeper }
+    return { base[1], keeper, tame }
 end
 H.Statistics = function(owner, id)
     Check(owner == ns.ownGUID, "the detail uses the current character")
+    if id == tame.key then return tameStats end
     return id == keeper.key and npcStats or stats
+end
+for i = 1, 16 do
+    oldProfile.encounters[#oldProfile.encounters + 1] = { time = killAt + i, kind = "attempt", subZone = place }
 end
 ns.Fire("SD_DIARY_FACTS_CHANGED", ns.ownGUID, { added = { domain = "questEpisodes" } })
 Check(page.statsAction and page.statsAction:IsShown(), "the creature offers Statistics alongside encounter history")
 Eq(page.index.data[1].key, keeper.key, "a recent NPC interaction takes its place in the latest-first index")
+J.Creatures.Select(keeper.key)
+J.Creatures.Select(oldProfile.key)
+Check(page.showingStats, "the right page opens its statistics without a second click")
+Eq(page.note:GetText(), stats.memory, "the shared standout appears directly beside the portrait")
+Eq(page.statsAction:GetText(), L["See encounters"], "the chronology remains available from the default statistics view")
+Eq(TopOffset(list) + list:GetHeight(), page.detail:GetHeight(), "the default statistics sit within the profile pane")
+
+Section("the creature statistics make room for long names and preserve both reading positions")
+page.statsAction:Click()
 list:Reveal(page.records[#page.records].index)
 local encounterPosition = list.pos
+Check(encounterPosition > 0, "the encounter fixture scrolls beyond its first page")
 page.statsAction:Click()
 Check(page.showingStats, "the Statistics link opens the full stats in the same viewport")
 local function StatsReading()
@@ -474,6 +492,13 @@ Check(reading:find("Mire relic 15", 1, true) and list.pos > 0, "the viewport can
 Check(reading:find("COMBAT RECORDS", 1, true) and reading:find("About 12 seconds", 1, true)
     and reading:find("6% health left", 1, true), "additional statistics share the scrollable reading surface")
 local statsPosition = list.pos
+for i, domain in ipairs({ "tames", "upgrades", "levels" }) do
+    stats.memory = ("I found a keepsake on one of these and wore it at levels 20 and %d."):format(31 + i)
+    ns.Fire("SD_DIARY_FACTS_CHANGED", ns.ownGUID, { added = { domain = domain } })
+    Eq(page.note:GetText(), stats.memory, "updated evidence refreshes the header for " .. domain)
+    Check(page.selected == oldProfile.key and page.showingStats and list.pos == statsPosition,
+        "new evidence preserves the selected creature, active view, and reading position")
+end
 page.statsAction:Click()
 Eq(list.pos, encounterPosition, "closing stats restores exactly the encounter position")
 page.statsAction:Click()
@@ -495,14 +520,33 @@ Press("PAD2")
 Eq(focus:Current().key, "creature-statistics", "B restores the control used to open stats")
 Check(not page.showingStats, "B returns to encounters")
 
+Section("the controller opens the default creature statistics directly")
+J.Creatures.Select(keeper.key)
+Check(focus:Focus("creature:" .. oldProfile.key, "index"), "the creature is selectable without entering stats first")
+Press("PAD1")
+Eq(focus:Current().group, "stats", "selecting the creature lands in its default statistics")
+Press("PAD2")
+Eq(focus:Current().group, "index", "B returns directly to the index from the default view")
+Check(page.showingStats, "leaving the default view for the index keeps the visible statistics in place")
+Check(focus:Focus("creature-statistics", "note"), "the encounter control is reachable on the default statistics view")
+Press("PAD1")
+Eq(focus:Current().group, "encounters", "A on See encounters reaches the chronology")
+Press("PAD2")
+Eq(focus:Current().key, "creature-statistics", "B returns to the view control from the chronology")
+Check(page.showingStats, "B restores the prior statistics view")
+
 Section("a milestone-only NPC appears in the index and opens its milestones directly")
 Check(focus:Focus("creature:" .. keeper.key, "index"), "the milestone-only NPC is selectable")
 Press("PAD1")
 Eq(page.selected, keeper.key, "controller chooses the NPC from the index")
 Check(page.showingStats and not page.noEncounters:IsShown(), "the NPC opens milestones without an empty encounter view")
+Eq(page.note:GetText(), npcStats.memory, "the NPC's standout also appears in the portrait header")
 reading = StatsReading()
 Check(reading:find("Turned in", 1, true) and reading:find("Learned", 1, true)
     and reading:find("Lantern weaving", 1, true), "confirmed quest and training milestones are both visible")
 Press("PAD2")
 Eq(focus:Current().group, "index", "B returns from an NPC's milestones to the index")
+J.Creatures.Select(tame.key)
+Eq(page.note:GetText(), tameStats.memory, "tame memories are visible directly on the profile")
+Check(not page.noEncounters:IsShown(), "a visible tame memory has no misleading encounter empty state")
 page.measure.GetStringHeight = mockMeasure
