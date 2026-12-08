@@ -90,21 +90,30 @@ end
 -- Inbox indices change when mail is collected. Match each visible letter
 -- to one saved receipt by its amounts and estimated expiration. A little
 -- clock drift is allowed, and identical letters in one inbox each count.
+local function SameAmounts(a, b)
+    return a.gross == b.gross and a.payout == b.payout and a.quantity == b.quantity
+end
+
 local function Match(receipts, used, invoice, attachment)
-    local best, distance
+    local best, distance, identified, uncollected
+    local compatible = 0
     for _, saved in ipairs(receipts or {}) do
-        if not used[saved] and saved.gross == invoice.gross and saved.payout == invoice.payout
-            and saved.quantity == invoice.quantity then
+        local itemID = saved.invoiceItemID or saved.itemID
+        if SameAmounts(saved, invoice) and (not attachment or not itemID or itemID == attachment) then
             local gap = math.abs(saved.expires - invoice.expires)
-            local uncollected = attachment and best and best.collectedAt and not saved.collectedAt
-            if gap <= EXPIRY_DRIFT and (not distance or gap < distance or gap == distance and uncollected) then
-                best, distance = saved, gap
-                if gap == 0 and not (attachment and saved.collectedAt) then break end
+            if gap <= EXPIRY_DRIFT then
+                compatible = compatible + 1
+                local exact = attachment ~= nil and itemID == attachment
+                local available = attachment ~= nil and not saved.collectedAt
+                if not used[saved] and (not best or exact and not identified
+                    or exact == identified and (gap < distance or gap == distance and available and not uncollected)) then
+                    best, distance, identified, uncollected = saved, gap, exact, available
+                end
             end
         end
     end
     if best then used[best] = true end
-    return best
+    return best, compatible == 1
 end
 
 local function Scan()
@@ -114,7 +123,7 @@ local function Scan()
     local count = j and Integer(GetInboxNumItems())
     if not count then return end
     local now = ns.Now()
-    local known, used = {}, {}
+    local known, used, buyerLetters, inbox = {}, {}, {}, {}
     for _, list in ipairs(LISTS) do
         local byItem = {}
         known[list] = byItem
@@ -128,17 +137,46 @@ local function Scan()
     for i = 1, count do
         local receipt, list = Receipt(i, now)
         if receipt then
-            local attachment = list == PURCHASES and Attachment(i, 1, receipt)
-            local saved = Match(known[list][receipt.item], used, receipt, attachment)
-            if not saved then
-                if list == SALES and receipt.quantity then
-                    receipt.unitPrice, receipt.priceSource = Price(receipt.item)
-                end
-                saved = Journey.Append(j, list, receipt, {})
-                ns.Sittings.Note(j, now)
+            receipt.invoiceItemID = list == PURCHASES and Attachment(i, 1, receipt) or nil
+            inbox[#inbox + 1] = { index = i, invoice = receipt, list = list }
+            if list == PURCHASES then
+                local letters = ns.ListFor(buyerLetters, receipt.item)
+                letters[#letters + 1] = receipt
             end
-            if list == PURCHASES then visible[i] = saved end
         end
+    end
+    -- Reserve readable matches before an indistinguishable no-ID letter
+    -- can consume them. Append in inbox order after all matches are known.
+    for _, identified in ipairs({ true, false }) do
+        for _, row in ipairs(inbox) do
+            local receipt = row.invoice
+            if (receipt.invoiceItemID ~= nil) == identified then
+                row.saved, row.unique = Match(known[row.list][receipt.item], used, receipt, receipt.invoiceItemID)
+            end
+        end
+    end
+    for _, row in ipairs(inbox) do
+        local receipt, saved, list = row.invoice, row.saved, row.list
+        if not saved then
+            if list == SALES and receipt.quantity then
+                receipt.unitPrice, receipt.priceSource = Price(receipt.item)
+            end
+            saved = Journey.Append(j, list, receipt, {})
+            ns.Sittings.Note(j, now)
+        elseif receipt.invoiceItemID and row.unique and not (saved.invoiceItemID or saved.itemID) then
+            local matches = 0
+            for _, letter in ipairs(buyerLetters[saved.item]) do
+                if SameAmounts(letter, saved) and math.abs(letter.expires - saved.expires) <= EXPIRY_DRIFT then
+                    matches = matches + 1
+                end
+            end
+            -- A late attachment is evidence only if no other letter could match.
+            if matches == 1 then
+                saved.invoiceItemID = receipt.invoiceItemID
+                Journey.Revise(j, PURCHASES, saved)
+            end
+        end
+        if list == PURCHASES then visible[row.index] = saved end
     end
 end
 
@@ -167,6 +205,7 @@ local function Collect(index, slot)
             end
         end
     end
+    if saved.invoiceItemID and saved.invoiceItemID ~= itemID then return end
     local j = Journey.Kept()
     local before = itemID and BagCount(itemID)
     if not (j and before) then return end

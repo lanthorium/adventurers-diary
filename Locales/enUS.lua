@@ -5343,6 +5343,13 @@ ns.Locale.Add("enUS", {
     ["And more besides"] = "And more besides",
     ["Others were there too"] = "Others were there too",
     ["%s witness|%s witnesses##plural"] = "%s witness|%s witnesses",
+    -- Features/Workmanship/Finances.lua
+    ["Auction mail matched by item to my recorded profession activity."] = "Auction mail matched by item to my recorded profession activity.",
+    ["%1$s — auction income %2$s, spending %3$s"] = "%1$s — auction income %2$s, spending %3$s",
+    ["%1$s — auction income %2$s"] = "%1$s — auction income %2$s",
+    ["%1$s — auction spending %2$s"] = "%1$s — auction spending %2$s",
+    ["%1$s — auction payout %2$s"] = "%1$s — auction payout %2$s",
+    ["%1$s — auction cost %2$s"] = "%1$s — auction cost %2$s",
     -- Features/Workmanship/Kind.lua
     ["Fishing"] = "Fishing",
     -- Features/Workmanship/Text.lua

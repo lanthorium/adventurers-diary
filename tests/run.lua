@@ -83,6 +83,7 @@ local FILES = {
     "gathering_ui",
     "workmanship",
     "profession_outings",
+    "profession_finances",
     "fishing_log",
     "travel_stories",
     "mount_milestones",

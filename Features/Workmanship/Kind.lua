@@ -286,6 +286,7 @@ function Work.Add(j, rec, where, batch)
                 last.first = last.first or rec.first
                 last.firstProduct = last.firstProduct or rec.firstProduct
                 last.firstRecipe = last.firstRecipe or rec.firstRecipe
+                last.reagentIDs = last.reagentIDs or rec.reagentIDs
             end
             if rec.t < last.t or (rec.t == last.t and rec.observed and last.observed and rec.observed < last.observed) then
                 Journey.Retime(j, LIST, last, rec.t)

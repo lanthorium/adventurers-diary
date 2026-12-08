@@ -61,6 +61,25 @@ local function Live()
     return j
 end
 
+local function FixedReagents(get, id)
+    if type(get) ~= "function" then return end
+    local ok, schematic = pcall(get, id, false)
+    schematic = ok and PlainTable(schematic)
+    local ids = {}
+    for _, slot in ipairs(schematic and PlainTable(schematic.reagentSlotSchematics) or {}) do
+        slot = PlainTable(slot)
+        if slot and not ns.IsSecret(slot.required) and not ns.IsSecret(slot.reagentType)
+            and slot.required ~= false and (slot.reagentType == nil or slot.reagentType == 1)
+            and (slot.required == true or ns.JourneyID(ns.Plain(slot.quantityRequired))) then
+            local reagents = PlainTable(slot.reagents)
+            local reagent = reagents and #reagents == 1 and PlainTable(reagents[1])
+            local itemID = reagent and ns.JourneyID(ns.Plain(reagent.itemID))
+            if itemID then ids[#ids + 1] = itemID end
+        end
+    end
+    return ids[1] and ids or nil
+end
+
 local function Recipe(id, forCraft)
     local skill = C_TradeSkillUI
     if not (id and skill and skill.GetRecipeInfo) then return nil end
@@ -70,6 +89,7 @@ local function Recipe(id, forCraft)
     return {
         id = id, name = Word(info.name), learned = ns.Plain(info.learned) == true,
         output = forCraft and Work.RecipeOutputID(id),
+        reagentIDs = forCraft and FixedReagents(skill.GetRecipeSchematic, id) or nil,
         profession = profession and Word(profession.professionName),
         skillLine = profession and Positive(profession.professionID),
     }
@@ -85,7 +105,7 @@ local function Context(itemID, now)
         if not recipe then
             recipe = details
         elseif details and (not recipe.output or not details.output or details.output == recipe.output) then
-            for _, key in ipairs({ "output", "name", "profession", "skillLine" }) do
+            for _, key in ipairs({ "output", "name", "profession", "skillLine", "reagentIDs" }) do
                 recipe[key] = recipe[key] or details[key]
             end
         end
@@ -106,6 +126,7 @@ local function Write(j, kind, receipt)
         quantity = receipt.quantity, quality = receipt.quality, itemGUID = receipt.itemGUID,
         recipeID = recipe and recipe.id, recipeName = recipe and recipe.name,
         profession = recipe and recipe.profession, skillLine = recipe and recipe.skillLine,
+        reagentIDs = recipe and recipe.reagentIDs,
     }, receipt.where, receipt.batch)
 end
 

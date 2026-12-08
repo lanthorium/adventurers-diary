@@ -621,6 +621,7 @@ Features/OutingAtmosphere/Capture.lua
 Features/AuctionSales/Kind.lua
 Features/AuctionSales/Text.lua
 Features/AuctionSales/Capture.lua
+Features/Workmanship/Finances.lua
 Features/CreatureHistory/Kind.lua
 Features/CreatureHistory/Reading.lua
 Features/Deaths/Kind.lua
