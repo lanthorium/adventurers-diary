@@ -24,6 +24,15 @@ function History.Get(key)
     return store.profiles[key] or (store.remembered and store.remembered[key])
 end
 
+function History.EncounterAliases(id)
+    local store, aliases = Store(), {}
+    for key, npcID in pairs(store and store.bossNPC or {}) do
+        if npcID == id then aliases[#aliases + 1] = key end
+    end
+    table.sort(aliases)
+    return aliases
+end
+
 -- Empty text keeps a creature remembered. Keep manual profiles in their own
 -- collection so only observed encounters enter the historical record.
 function History.Note(key)

@@ -87,15 +87,33 @@ end
 
 -- A report can outlive the own-character receipt to which capture attached it.
 -- Recheck the exact match before using the report in a new reading.
-function Journey.PartyQuestObjectiveFor(j, owner, report)
+function Journey.PartyQuestObjectiveFor(j, owner, report, checkpoint)
     local ref = ns.History.Ref(report, LIST)
-    if not ref or ns.History.IsErased(owner, ref) then return end
+    if not ref or report.hidden or report.custom or ns.History.IsErased(owner, ref) then return end
     local match
+    local seen = checkpoint and {}
     for _, step in ipairs(Journey.Range(j, "questEpisodes", report.t, report.t + 1)) do
+        if checkpoint then
+            checkpoint()
+            local ref = ns.History.Ref(step, "questEpisodes")
+            if ref then seen[ref] = true end
+        end
         if Evidence.MatchesQuestObjective(owner, report, step) and ns.Quests.ObservedQuestStep(owner, step) then
             if match then return end
             match = step
         end
+    end
+    if checkpoint and not match then
+        local steps, complete = ns.History.RetainedSubject(owner,
+            { kind = "quest", id = report.questID, cycle = report.cycle },
+            { domains = { questEpisodes = true }, from = report.t, to = report.t + 1, skip = seen, checkpoint = checkpoint })
+        for _, item in ipairs(steps) do
+            if Evidence.MatchesQuestObjective(owner, report, item.record) then
+                if match then return nil, complete end
+                match = item.record
+            end
+        end
+        return match, complete
     end
     return match
 end

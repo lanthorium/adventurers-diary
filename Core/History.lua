@@ -250,6 +250,9 @@ local function Subjects(row, record, counterpart, scope)
     elseif row.domain == "matches" then
         AddSubject(subjects, "place", record.mapID or record.map, record.mapName)
         for _, player in ipairs(ns.Matches.Players(record)) do AddPerson(subjects, row.owner, player.guid, "listed") end
+        for guid, side in pairs(ns.Matches.ExactSides(record)) do
+            if side then AddPerson(subjects, row.owner, guid, side) end
+        end
     elseif row.domain == "notes" then
         AddMembers(subjects, row.owner, record.about, "authored_subject")
     elseif row.domain == "creatures" and scope then
@@ -381,6 +384,7 @@ local function SnapshotScalar(value, kind, key, suppressName)
     if kind == "boolean" then return value end
     if kind ~= "string" then return end
     if (key == "last" and duelLast[value]) or (key == "confirmation" and encounterConfirmation[value]) then return value end
+    if key == "encounter" and value:match("^%d+:%d+$") then return Word(value) end
     if key == "from" and value == "trade" then return value end
     if key == "reason" and observedReasons[value] then return value end
     if key == "action" and combatActions[value] then return value end
@@ -660,6 +664,14 @@ function History.EraseRevision(owner, ref)
         History.Invalidate()
         return true
     end
+end
+
+function History.WithdrawRevision(owner, ref)
+    if not Selected(owner) or not ref or Revisions.Status(owner, ref) ~= "known" then return end
+    local change = { [ref] = false }
+    Revisions.Commit(owner, change)
+    History.Invalidate()
+    ns.Fire("SD_DIARY_FACTS_CHANGED", owner, change)
 end
 
 function History.IsErased(owner, ref)
@@ -1258,6 +1270,51 @@ function History.ResolveAt(owner, ref, cutoff)
     if not record then return nil, "historyArchiveUnavailable" end
     return Restore(state, Revisions.KnowledgeToken(owner, journal, first),
         Revisions.KnowledgeToken(owner, journal, last), nil, true, record)
+end
+
+function History.HasRetainedSubject(owner, subject)
+    owner = Selected(owner)
+    local key = Key(subject)
+    if not owner or not key then return false end
+    local journal = Revisions.Snapshot(owner, Revisions.Current(owner))
+    local refs = journal and Postings.Candidates(journal, { subject = key })
+    return refs and next(refs) ~= nil or false
+end
+
+-- Recollection reads the current assertions from the existing subject
+-- posting. A withdrawn or erased fact never re-enters through an old
+-- revision. A missing companion payload leaves other evidence usable.
+function History.RetainedSubject(owner, subject, options)
+    owner = Selected(owner)
+    local key = Key(subject)
+    local rows = {}
+    if not owner or not key then return rows, false end
+    local journal, seq = Revisions.Snapshot(owner, Revisions.Current(owner))
+    if not journal then return rows, true end
+    options = options or {}
+    local scope = { subject = key, from = options.from or -math.huge, to = options.to or math.huge }
+    local complete = true
+    local excluded, domains = options.skip or {}, options.domains
+    local candidates = Postings.Candidates(journal, scope)
+    if not candidates then return rows, false end
+    for ref in pairs(candidates) do
+        if options.checkpoint then options.checkpoint() end
+        if not excluded[ref] and (not options.hasLive or not options.hasLive(ref)) then
+            local state, _, _, version = Revisions.IntervalAt(journal, ref, seq)
+            local selected = state and state.listed and not state.hidden and (not domains or domains[state.domain])
+                and MayRead(owner, state) and History.SubjectRow(state, subject)
+            if selected and Within(selected, scope.from, scope.to) then
+                local record = Revisions.ReadRecord(owner, journal, ref, version)
+                if record then
+                    rows[#rows + 1] = Restore(selected, nil, nil, #rows + 1, true, record)
+                else
+                    complete = false
+                end
+            end
+        end
+    end
+    table.sort(rows, Before)
+    return rows, complete
 end
 
 local function ScopedSubject(row, scope)

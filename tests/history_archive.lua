@@ -125,6 +125,29 @@ Eq(archived.rows[1].knownUntil, corrected, "the closed interval keeps its origin
 archived.rows[1].record.title = "Caller edit"
 Eq(OldQuery().rows[1].record.title, "The first title", "archived rows returned to readers are detached")
 
+Section("subject recollection reads surviving archived assertions and tolerates missing payloads")
+local function RecalledQuests(skip)
+    if not ns.History.RetainedSubject then return {}, false end
+    return ns.History.RetainedSubject(owner, { kind = "quest", id = 601 }, {
+        domains = { questEpisodes = true }, skip = skip,
+    })
+end
+local remembered, complete = RecalledQuests()
+Check(complete and #remembered == 1, "the current archived subject has one surviving assertion")
+Eq(remembered[1].record.title, "The corrected title", "recollection reads the latest assertion instead of every old revision")
+remembered[1].record.title = "An edited copy"
+Eq(RecalledQuests()[1].record.title, "The corrected title", "recollection cannot mutate the archive")
+ns = Open(a3, c3, nil, nil, true)
+remembered, complete = RecalledQuests({ [ref] = true })
+Check(complete and #remembered == 0 and loads == 0, "a live source skips its archived copy without loading it")
+remembered, complete = RecalledQuests()
+Check(not complete and #remembered == 0, "a missing archive reports partial coverage")
+local recentMemory, recentComplete = ns.History.RetainedSubject(owner, { kind = "quest", id = 603 })
+Check(recentComplete and #recentMemory == 1, "an independently retained inline record still reads")
+ns = Open(a3, c3, h3, p3)
+Check(ns.History.EraseRevision(owner, ref), "the assertion can be erased through the existing history owner")
+Eq(#RecalledQuests(), 0, "a subject read does not resurrect an erased assertion")
+
 Section("legacy archive payloads migrate through the ordinary historical reader")
 ns = Open(nil, nil, nil, nil, false, { account = h3, character = p3 }, { account = a3, character = c3 })
 Eq(loads, 1, "the first legacy diary login transfers the archive without an older history request")

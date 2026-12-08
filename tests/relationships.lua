@@ -348,6 +348,7 @@ Check(not Tooltip(remote.guid):lower():find("dungeon companion", 1, true), "a re
 
 ns.Diary.Add(guid, { quiet = true, tags = { "friend" }, note = "Saved me a seat" })
 local native = { AddLine = GameTooltip.AddLine }
+mock.UnitTooltip(guid)
 ns.UI.OnUnitTooltip(native, { guid = guid })
 Has(native.lines[1][1], "Questing buddy and dungeon companion", "the diary heading can carry the inferred roles")
 Eq(native.lines[1][5], true, "the native tooltip may wrap the longer heading")
@@ -657,6 +658,8 @@ local midnight = ns.DayStart(t - T.DAY)
 JointQuest(ash, midnight - 60, 43001)
 JointQuest(ash, midnight + 60, 43002)
 ns.Sittings.Note(journey, midnight - 120)
+ns.Sittings.Note(journey, midnight - 30)
+Eq(Tooltip(ash), "We quested together in Mulgore.", "an overnight sitting may still extend past the last heartbeat")
 ns.Sittings.Note(journey, midnight + 120)
 Eq(Tooltip(ash), "We quested together in Mulgore.", "crossing midnight in one recorded sitting stays one experience")
 ns.Diary.Add(willow, { quiet = true, note = "A seat by the fire.\nBring čaj." })
@@ -667,3 +670,135 @@ Check(not Tooltip(willow):find("worked on quests together", 1, true), "removing 
 Has(Tooltip(willow), "They’ve come to my aid in fights.", "independent aid survives the correction")
 ns.Characters.Forget(willow)
 Eq(Tooltip(willow), "", "forgetting removes all of the subject's tooltip memories")
+
+T.Section("unit tooltip reads a prepared snapshot without opening retained history")
+local robin = "Player-1-0000A494"
+ns.Characters.Observe(robin, { first = "Robin" })
+local exchange = ns.Interactions.Add(robin, "trade", { time = t - 20, where = { zone = "Mulgore" } })
+local reads, For = 0, ns.Relationships.For
+ns.Relationships.For = function(guid, ...)
+    if guid == robin then reads = reads + 1 end
+    return For(guid, ...)
+end
+local shown = {}
+ns.UI.OnUnitTooltip({ AddLine = function(_, line) shown[#shown + 1] = line end }, { guid = robin })
+Eq(reads, 0, "a cold tooltip only queues preparation")
+Eq(#shown, 0, "a cold tooltip has no unprepared recollection")
+mock.SetUnit("target", F.Like(F.STRANGER, { guid = robin, name = { "Robin" }, fullName = { "Robin" } }))
+mock.fire("PLAYER_TARGET_CHANGED")
+mock.RunTooltipPreparation()
+Eq(table.concat(mock.DrawUnitTooltip(robin), "\n"), "We traded in Mulgore.",
+    "target preparation supplies the ordinary tooltip text on hover")
+Eq(reads, 1, "subsequent hover uses the same prepared text")
+local visible = {
+    AddLine = function(self, line) self.lines[#self.lines + 1] = line end,
+    IsObjectType = function(_, kind) return kind == "GameTooltip" end,
+    IsShown = function(self) return not self.hidden end,
+    GetPrimaryTooltipData = function(self) return self.data end,
+    RebuildFromTooltipInfo = function(self) mock.DrawUnitTooltip(self.data.guid, self) end,
+}
+mock.DrawUnitTooltip(robin, visible)
+Eq(visible.lines[1], "We traded in Mulgore.", "the open native tooltip starts with the prepared memory")
+ns.Interactions.Remove(robin, exchange)
+shown = {}
+ns.UI.OnUnitTooltip({ AddLine = function(_, line) shown[#shown + 1] = line end }, { guid = robin })
+Eq(#shown, 0, "a source removal makes the old text immediately ineligible")
+mock.RunTooltipPreparation(1)
+Eq(#visible.lines, 0, "the native rebuild removes erased text from the same visible unit")
+visible.data = { guid = peer, type = Enum.TooltipDataType.Unit }
+visible.lines = { "A different unit" }
+mock.RunTooltipPreparation(1)
+Eq(visible.lines[1], "A different unit", "pending work cannot redraw a reused tooltip")
+ns.Relationships.For = For
+
+T.Section("preparation progresses during ordinary route recording")
+local swift = "Player-1-0000A496"
+ns.Characters.Observe(swift, { first = "Swift" })
+for i = 1, 180 do
+    ns.Interactions.Add(swift, "trade", { time = t - i, where = { zone = "Mulgore" }, context = { tradeId = 2000 + i } })
+end
+mock.DrawUnitTooltip(swift)
+local clockStep = mock.clockStep
+mock.clockStep = 3
+for i = 1, 70 do
+    ns.History.RecordRevision(owner, { kind = "road", from = t + i, to = t + i + 1,
+        diaryRecordID = ns.NewJourneyID() }, "route")
+    mock.RunTooltipPreparation(1)
+end
+mock.clockStep = clockStep
+Check(#mock.DrawUnitTooltip(swift) > 0, "route-only revisions cannot restart the same reading indefinitely")
+
+T.Section("visible authored text can refresh while a reading is still pending")
+ns.Diary.Add(swift, { quiet = true, note = "Meet by the gate" })
+mock.DrawUnitTooltip(swift, visible)
+Eq(visible.lines[2], "Meet by the gate", "the authored note is available on the cold draw")
+ns.Diary.SetNote(swift, "Meet at the bridge")
+local Rebuild = visible.RebuildFromTooltipInfo
+visible.RebuildFromTooltipInfo = function() error("a temporary rebuild failure") end
+mock.clockStep = 3
+mock.RunTooltipPreparation(1)
+Eq(visible.lines[2], "Meet by the gate", "the temporary failure is observable in the mock")
+visible.RebuildFromTooltipInfo = Rebuild
+mock.now = mock.now + 1
+mock.RunTooltipPreparation(1)
+mock.clockStep = clockStep
+Eq(visible.lines[2], "Meet at the bridge", "the next permitted rebuild reads the current authored note")
+visible.hidden = true
+
+T.Section("an older archived shared deed can characterise an existing companion")
+local rowan = "Player-1-0000A495"
+ns.Characters.Observe(rowan, { first = "Rowan" })
+ns.Diary.Add(rowan, { quiet = true })
+local oldStep, oldReport = JointQuest(rowan, t - 60 * T.DAY, 44001)
+local current = JointQuest(rowan, t - T.DAY, 44002)
+local oldMatch = ns.Matches.New({ faction = 0, mapName = "Warsong Gulch",
+    startedAt = t - 61 * T.DAY - 60, endedAt = t - 61 * T.DAY,
+    players = { ns.Matches.Pack({ guid = rowan, side = 0 }) } })
+ns.History.RecordRevision(owner, oldMatch, "matches")
+local journal, seq = ns.HistoryRevisions.Snapshot(owner, ns.HistoryRevisions.Current(owner))
+local archived = {}
+local function ArchiveOnly(record, list)
+    local ref = ns.History.Ref(record)
+    local state, first, _, version = ns.HistoryRevisions.IntervalAt(journal, ref, seq)
+    local digest = ns.HistoryArchive.Signature(state.record)
+    archived[ref] = { [first] = { [digest] = state.record } }
+    version.archive, state.record = digest, {}
+    for i, candidate in ipairs(list) do
+        if candidate == record then table.remove(list, i); break end
+    end
+end
+ArchiveOnly(oldStep, journey.questEpisodes)
+ArchiveOnly(oldReport, journey.chapterEvidence)
+ArchiveOnly(oldMatch, {})
+ns.history.matches[oldMatch.id] = nil
+local archivedPayload = { format = 1, owners = { [owner] = { [journal.epoch] = archived } } }
+local archiveName = ns.diaryShared and "AdventurersDiaryArchiveDB" or "AdventurersDiaryArchiveCharDB"
+local previousLoaded, previousLoad = C_AddOns.IsAddOnLoaded, C_AddOns.LoadAddOn
+local opened = false
+C_AddOns.IsAddOnLoaded = function(name)
+    if name == "AdventurersDiary_Archive" then return opened end
+    return previousLoaded(name)
+end
+C_AddOns.LoadAddOn = function(name)
+    if name ~= "AdventurersDiary_Archive" then return previousLoad(name) end
+    opened, _G[archiveName] = true, archivedPayload
+    return true
+end
+mock.DrawUnitTooltip(rowan)
+Eq(opened, false, "the tooltip callback never opens the archive")
+local battleground = "\nWe were on the same side in Warsong Gulch."
+Eq(Tooltip(rowan), "|cffffd100Diary:|r in your diary\nWe’ve worked on quests together in Mulgore more than once."
+    .. battleground, "archived quest and exact-side match evidence reach the normal tooltip")
+Eq(opened, true, "background preparation loads the retained evidence when needed")
+ns.History.EraseRevision(owner, ns.History.Ref(oldStep))
+Eq(Tooltip(rowan), "|cffffd100Diary:|r in your diary\nWe quested together in Mulgore." .. battleground,
+    "removing archived support preserves the independent live episode")
+Eq(ns.History.IsErased(owner, ns.History.Ref(current)), false, "independent recent evidence remains")
+local rivalMatch = ns.Matches.New({ faction = 0, mapName = "Warsong Gulch", startedAt = t - 60, endedAt = t - 1,
+    players = { ns.Matches.Pack({ guid = rowan, side = 1 }) } })
+ns.History.RecordRevision(owner, rivalMatch, "matches")
+Check(not Tooltip(rowan):find("Warsong Gulch", 1, true), "conflicting sides do not characterise the companion")
+ns.History.EraseRevision(owner, ns.History.Ref(rivalMatch, "matches"))
+Check(Tooltip(rowan):find(battleground, 1, true), "an erased live match cannot influence the archived side")
+C_AddOns.IsAddOnLoaded, C_AddOns.LoadAddOn = previousLoaded, previousLoad
+_G[archiveName] = nil

@@ -37,6 +37,19 @@ function History.FromUnit(unit, guid)
     if creature.name and creature.name ~= UNKNOWN then return creature end
 end
 
+local services = { MERCHANT_SHOW = "merchantVisit", TRAINER_SHOW = "trainerVisit" }
+for event, kind in pairs(services) do
+    ns.On(event, function()
+        local journey = Enabled() and ns.Journey.Kept()
+        if not journey then return end
+        local npc = History.FromUnit("npc", ns.Plain(UnitGUID("npc")))
+        if not npc then return end
+        ns.ChapterEvidence.Append(journey, {
+            kind = kind, npcID = npc.npcID, giver = npc.name, t = ns.Now(),
+        }, ns.Where())
+    end)
+end
+
 local function Observation(kind, time, where, source, items, visit, owner)
     return { kind = kind, time = time, zone = where.zone, mapID = where.mapID, subZone = where.subZone,
         visitID = visit and visit.id, source = source, loot = items, me = owner or ns.ownGUID }

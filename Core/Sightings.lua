@@ -334,9 +334,9 @@ end
 --
 -- The count is in occasions, which is what rows are: one per zone-hour. The
 -- current encounter's own row, if it started one, is not an earlier occasion.
-function Sightings.SeenBefore(guid, now)
+function Sightings.SeenBefore(guid, now, summary)
     now = now or ns.Now()
-    local summary = Sightings.Summary(guid)
+    summary = summary or Sightings.Summary(guid)
     if not summary then return nil, "never sighted" end
 
     local enc = encounters[ns.SafeGUID(guid) or ""]

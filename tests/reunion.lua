@@ -541,10 +541,10 @@ local function NeverMetLine()
 end
 Check(not NeverMetLine():find("Last seen") and not NeverMetLine():find("[Nn]ot met"),
     "a line for somebody never met or sighted: " .. NeverMetLine())
-local SeenBefore = ns.Sightings.SeenBefore
-ns.Sightings.SeenBefore = function() return 2, at end
+ns.Sightings.Record(B, {}, { zone = "Mulgore" }, at - 20 * 60)
+ns.Sightings.Record(B, {}, { zone = "Mulgore" }, at)
 Check(NeverMetLine():find("Last seen today at", 1, true), "no last seen for somebody never met: " .. NeverMetLine())
-ns.Sightings.SeenBefore = SeenBefore
+ns.Sightings.Forget(B)
 
 wipe(ns.db.meta.greeted)
 ns.UI.Reunion(B, "nearby")

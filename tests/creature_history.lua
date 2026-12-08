@@ -346,6 +346,120 @@ allyLoot.lootReceipts[1].recipient = F.GARRICK.guid
 Eq(History.LootDetails({ encounters = { allyLoot } })[1].label, "Your characters looted",
     "the aggregate makes its character scope explicit")
 
+Section("Subject memories distinguish kinds of creatures, actual encounters and NPC services")
+local function Memory(id, owner)
+    if not History.Memory then return "" end
+    return table.concat(History.Memory(owner or F.SELF.guid, { kind = "creature", id = id }), "\n")
+end
+local recurring = { npcID = 60101, name = "Moor Wolf" }
+for i = 1, 2 do
+    History.Record(recurring, { kind = "kill", personal = true, time = base + i * ns.DAY, me = F.SELF.guid,
+        source = Unit(recurring.npcID, tostring(i), recurring.name, "normal", true).guid, zone = "Redbank Ruins" })
+end
+Eq(Memory(recurring.npcID), "I’ve fought creatures of this kind on different days.\nI brought one down in Redbank Ruins.",
+    "different spawns support a memory of the kind, with one recorded fight as an example")
+local nextWolf = Unit(recurring.npcID, "3", "Moor Wolf", "normal", true)
+mock.SetUnit("target", nextWolf)
+mock.fire("PLAYER_TARGET_CHANGED")
+mock.RunTooltipPreparation()
+Eq(table.concat(mock.DrawUnitTooltip(nextWolf.guid), "\n"), Memory(recurring.npcID),
+    "a different spawn draws the already prepared type memory")
+Eq(Memory(recurring.npcID, F.GARRICK.guid), "", "the other diarist cannot inherit the fights")
+local oldKey = "encounter:410:22"
+History.Record({ key = oldKey, name = "Moor Wolf" }, {
+    kind = "attempt", time = base + ns.DAY, me = F.SELF.guid, encounter = "431:1", visitID = 431,
+})
+History.Record({ key = oldKey, npcID = recurring.npcID, name = "Moor Wolf" }, {
+    kind = "kill", time = base + ns.DAY, me = F.SELF.guid, encounter = "431:1", visitID = 431,
+})
+Eq(Memory(oldKey), "", "a linked encounter cannot borrow the type's personal outdoor victories")
+Eq(Memory(recurring.npcID), "I’ve fought creatures of this kind on different days.\nI brought one down in Redbank Ruins.",
+    "a linked group outcome does not become an extra personal victory")
+local duplicate = { npcID = 60109, name = "Marsh Rat" }
+for i = 1, 2 do
+    History.Record(duplicate, { kind = "kill", personal = true, time = base + i * ns.DAY, me = F.SELF.guid,
+        source = Unit(duplicate.npcID, "1", duplicate.name, "normal", true).guid, zone = "Mulgore" })
+end
+Eq(Memory(duplicate.npcID), "I brought one down in Mulgore.",
+    "repeated receipts for the same defeated spawn cannot establish a second fight")
+History.Record({ npcID = 60102, name = recurring.name }, {
+    kind = "loot", time = base + ns.DAY, me = F.SELF.guid, loot = { { link = selfDrop.link, count = 1 } },
+})
+Eq(Memory(60102), "", "a creature with the same name and uncredited loot inherits no fight")
+
+local trader = Unit(60103, "1", "Moor Trader", "normal", false)
+mock.SetUnit("npc", trader)
+mock.now = base + ns.DAY
+mock.fire("MERCHANT_SHOW")
+mock.fire("MERCHANT_SHOW")
+Eq(Memory(60103), "I looked over their wares.", "a readable merchant visit gives a specific recollection")
+mock.fire("MERCHANT_CLOSED")
+mock.now = base + 2 * ns.DAY
+mock.fire("MERCHANT_SHOW")
+mock.fire("MERCHANT_CLOSED")
+Eq(Memory(60103), "I’ve stopped to look over wares more than once.", "two independently recorded visits support return wording")
+mock.SetUnit("npc", nil)
+mock.SetUnit("target", Unit(60104, "1", "Another Trader", "normal", false))
+mock.fire("MERCHANT_SHOW")
+Eq(Memory(60104), "", "a selected creature is not evidence that it provided a service")
+local giver = { npcID = 60105, name = "Moor Warden" }
+ns.ChapterEvidence.Append(route, { kind = "dialogue", npcID = giver.npcID, giver = giver.name,
+    questID = 81801, title = "Lanterns on the Moor", t = base + ns.DAY }, {})
+Eq(Memory(giver.npcID), "I heard about “Lanterns on the Moor” from them.",
+    "recorded quest dialogue supports a recollection without implying acceptance")
+mock.SetUnit("npc", Unit(60107, "1", "Moor Trainer", "normal", false))
+mock.fire("TRAINER_SHOW")
+Eq(Memory(60107), "I spoke with them about training.", "the trainer window supplies a visit even without training bought")
+local trainer = Unit(60107, "2", "Moor Trainer", "normal", false)
+mock.SetUnit("nameplate17", trainer)
+mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate17")
+mock.RunTooltipPreparation()
+Eq(table.concat(mock.DrawUnitTooltip(trainer.guid), "\n"), "I spoke with them about training.",
+    "a known NPC is ready on first hover after appearing nearby")
+Eq(table.concat(mock.UnitTooltip(trader.guid), "\n"), "I’ve stopped to look over wares more than once.",
+    "the ordinary unit tooltip realises the recorded NPC's visits")
+
+Section("An available archive contributes an older encounter to the same owner's memory")
+local archiveAddon = "AdventurersDiary_Archive"
+local previousLoaded = C_AddOns.IsAddOnLoaded
+C_AddOns.IsAddOnLoaded = function(name) return name == archiveAddon or previousLoaded(name) end
+local archiveGlobal = ns.diaryShared and "AdventurersDiaryArchiveDB" or "AdventurersDiaryArchiveCharDB"
+local previousArchive = _G[archiveGlobal]
+local owner = F.SELF.guid
+local oldDialogue = ns.ChapterEvidence.Append(route, { kind = "dialogue", npcID = 60108, giver = "Old Warden",
+    questID = 81801, title = "The Old Lantern", t = base - 45 * ns.DAY }, {})
+local moth = { npcID = 60106, name = "Lantern Moth" }
+local old = History.Record(moth, { kind = "attempt", time = base - 45 * ns.DAY, me = owner, zone = "Mulgore" })
+History.Record(moth, { kind = "kill", personal = true, time = base + ns.DAY, me = owner, zone = "Mulgore" })
+local reference = ns.History.Ref(old)
+local journal, seq = ns.HistoryRevisions.Snapshot(owner, ns.HistoryRevisions.Current(owner))
+local state, first, _, version = ns.HistoryRevisions.IntervalAt(journal, reference, seq)
+local digest = ns.HistoryArchive.Signature(state.record)
+local copies = { [digest] = state.record }
+_G[archiveGlobal] = { format = 1, owners = { [owner] = { [journal.epoch] = { [reference] = { [first] = copies } } } } }
+version.archive, state.record = digest, {}
+table.remove(History.Get(moth.npcID).encounters, 1)
+local dialogueRef = ns.History.Ref(oldDialogue)
+local dialogueState, dialogueFirst, _, dialogueVersion = ns.HistoryRevisions.IntervalAt(journal, dialogueRef, seq)
+local dialogueDigest = ns.HistoryArchive.Signature(dialogueState.record)
+_G[archiveGlobal].owners[owner][journal.epoch][dialogueRef] = {
+    [dialogueFirst] = { [dialogueDigest] = dialogueState.record },
+}
+dialogueVersion.archive, dialogueState.record = dialogueDigest, {}
+table.remove(route.chapterEvidence, #route.chapterEvidence)
+Eq(Memory(moth.npcID), "I’ve fought creatures of this kind on different days.\nI brought one down in Mulgore.",
+    "an archive-only fight and a recent victory are both considered")
+Eq(Memory(60108), "I heard about “The Old Lantern” from them.",
+    "an archive-only NPC interaction keeps its supported quest title")
+copies[digest] = nil
+local partial, complete = History.Memory(owner, { kind = "creature", id = moth.npcID })
+Eq(complete, false, "an unavailable record leaves a partial reading")
+Eq(table.concat(partial, "\n"), "I brought one down in Mulgore.", "the independent live victory remains")
+ns.History.EraseRevision(owner, reference)
+Eq(Memory(moth.npcID), "I brought one down in Mulgore.", "an erased archived encounter supplies no recurrence")
+_G[archiveGlobal] = previousArchive
+C_AddOns.IsAddOnLoaded = previousLoaded
+
 Section("The archive survives database reload and follows delete-all")
 ns.SaveDB()
 ns.InitDB()

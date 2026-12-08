@@ -1284,8 +1284,8 @@ _G.GetCursorInfo = function()
 end
 _G.ClearCursor = function() M.cursor = nil end
 
--- REU-4. M.UnitTooltip(guid) runs every registered unit post-call against a
--- fresh tooltip and returns the lines added.
+-- DrawUnitTooltip runs only the native post-call. UnitTooltip also lets
+-- the addon's preparation frame advance between the cold and warm draw.
 _G.Enum = { TooltipDataType = { Item = 0, Unit = 2 } }
 M.tooltipCalls = {}
 _G.TooltipDataProcessor = {
@@ -1295,13 +1295,28 @@ _G.TooltipDataProcessor = {
     end,
 }
 
-function M.UnitTooltip(guid)
-    local lines = {}
-    local tooltip = { AddLine = function(_, text) lines[#lines + 1] = text end }
+function M.DrawUnitTooltip(guid, tooltip)
+    tooltip = tooltip or { AddLine = function(self, text) self.lines[#self.lines + 1] = text end }
+    tooltip.data = { guid = guid, type = Enum.TooltipDataType.Unit }
+    tooltip.lines = {}
     for _, fn in ipairs(M.tooltipCalls[Enum.TooltipDataType.Unit] or {}) do
-        fn(tooltip, { guid = guid, type = Enum.TooltipDataType.Unit })
+        fn(tooltip, tooltip.data)
     end
-    return lines
+    return tooltip.lines
+end
+
+function M.RunTooltipPreparation(frames)
+    local preparation = _G.AdventurersDiaryTooltipPreparation
+    for _ = 1, frames or 128 do
+        if not preparation or not preparation:IsShown() then break end
+        preparation:GetScript("OnUpdate")(preparation, 0.016)
+    end
+end
+
+function M.UnitTooltip(guid)
+    M.DrawUnitTooltip(guid)
+    M.RunTooltipPreparation()
+    return M.DrawUnitTooltip(guid)
 end
 
 -- What it was last told: `text`, `link` (SetHyperlink) and the `lines`

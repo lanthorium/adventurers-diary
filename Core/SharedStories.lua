@@ -18,16 +18,23 @@ end
 -- Callers supply one role-qualified receipt per action. Separate dates
 -- supply spread unless the receipts belong to one observed sitting.
 -- The two sources license recurrence without a frequency or duration claim.
-function Stories.Recurrence(journey, receipts)
+function Stories.Recurrence(journey, receipts, checkpoint)
     local first, last, from, to
     for _, receipt in pairs(receipts or {}) do
+        if checkpoint then checkpoint() end
         local at = receipt.time or receipt.t
         if not from or at < from then first, from = receipt, at end
         if not to or at > to then last, to = receipt, at end
     end
     if not from or date("%Y-%m-%d", from) == date("%Y-%m-%d", to) then return end
     local sitting = ns.Sittings.At(journey, from)
-    if sitting and not sitting.inferred and to <= sitting.to then return end
+    if sitting and not sitting.inferred then
+        if to <= sitting.to then return end
+        local sittings = ns.Sittings.List(journey)
+        -- The next heartbeat can still extend this sitting to cover the
+        -- later receipt. Wait for a separate sitting or a real gap.
+        if sitting == sittings[#sittings] and to - sitting.to <= ns.Sittings.GAP then return end
+    end
     return { first = first, last = last, at = to }
 end
 
@@ -156,9 +163,11 @@ end
 -- Both the tooltip and earlier-outing link read these same retained records.
 function Stories.PersonRecollectionItem(owner, rows, sessions, visits, options)
     local linkedOnly, onRow = options and options.linkedOnly, options and options.onRow
+    local checkpoint = options and options.checkpoint
     local item = { all = {}, linkedOnly = linkedOnly, recollectionOwner = owner, recollectionRows = rows,
-        recollectionSessions = {}, recollectionVisits = {} }
+        recollectionSessions = {}, recollectionVisits = {}, checkpoint = checkpoint }
     for _, row in ipairs(rows) do
+        if checkpoint then checkpoint() end
         if row.me == owner and type(row.time) == "number" and (not linkedOnly or linkRows[row.type]) then
             local kind = ns.Rows.Get(row.type)
             if onRow then onRow(row, kind) end
@@ -170,10 +179,12 @@ function Stories.PersonRecollectionItem(owner, rows, sessions, visits, options)
     end
     if not linkedOnly then
         for _, session in ipairs(sessions) do
+            if checkpoint then checkpoint() end
             if session.me == owner then item.recollectionSessions[#item.recollectionSessions + 1] = session end
         end
     end
     for _, visit in ipairs(visits) do
+        if checkpoint then checkpoint() end
         if visit.me == owner and visit.endedAt then item.recollectionVisits[#item.recollectionVisits + 1] = visit end
     end
     return item
@@ -247,6 +258,7 @@ function Stories.Candidates(item, guid)
     local owner = item.recollectionOwner or Character(item)
     local candidates, hasLead = {}, false
     local function Add(beat)
+        if item.checkpoint then item.checkpoint() end
         if beat.source and type(beat.at) == "number" and (not item.linkedOnly or beat.recollectionLink) then
             beat.interestScore = Interest.Score(beat, guid)
             candidates[#candidates + 1] = beat
@@ -275,6 +287,7 @@ function Stories.RecollectionCandidates(item, guid)
     local facts, owner = Stories.Candidates(item, guid)
     local candidates = {}
     for _, fact in ipairs(facts or {}) do
+        if item.checkpoint then item.checkpoint() end
         local automatic = Interest.Automatic(fact)
         local weight = fact.recollectionWeight or (automatic and 4)
         if fact.recollection ~= false and weight then

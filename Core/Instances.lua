@@ -52,11 +52,12 @@ Instances.GAP = GAP
 -- the roster lookup once and refresh it only when membership can change.
 local rosterIndex, indexedStore
 
-local function VisitRosters()
+local function VisitRosters(checkpoint)
     local store = ns.history.instances
     if rosterIndex and indexedStore == store then return rosterIndex end
     local index = {}
     for id, visit in pairs(store) do
+        if checkpoint then checkpoint() end
         for _, member in ipairs(visit.members or {}) do
             if member.guid then ns.ListFor(index, member.guid)[id] = visit end
         end
@@ -76,6 +77,7 @@ function Instances.New(visit)
     visit.me = visit.me or ns.ownGUID
     ns.history.instances[id] = visit
     rosterIndex = nil
+    ns.Touch()
     return visit
 end
 
@@ -87,13 +89,14 @@ function Instances.All()
 end
 
 -- The visits a character was a member of, in no particular order.
-function Instances.For(guid)
+function Instances.For(guid, checkpoint)
     guid = ns.SafeGUID(guid)
     local list = {}
     if not guid then return list end
 
     local store = ns.history.instances
-    for id, visit in pairs(VisitRosters()[guid] or {}) do
+    for id, visit in pairs(VisitRosters(checkpoint)[guid] or {}) do
+        if checkpoint then checkpoint() end
         if store[id] == visit then list[#list + 1] = visit end
     end
     return list
@@ -190,10 +193,14 @@ end
 
 -- One visit, by id. /sd testdata takes its made-up visits out this way.
 function Instances.Remove(id)
-    if ns.history.instances[id] == nil then return false end
+    local visit = ns.history.instances[id]
+    if not visit then return false end
+    local ref = ns.History.Ref(visit, "visits")
     if ns.db.meta.openVisit == id then ns.db.meta.openVisit = nil end
     ns.history.instances[id] = nil
     rosterIndex = nil
+    ns.Touch()
+    ns.History.WithdrawRevision(visit.me, ref)
     if ns.Memorable then ns.Memorable.Invalidate() end
     return true
 end

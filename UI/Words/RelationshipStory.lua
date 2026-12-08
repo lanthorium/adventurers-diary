@@ -368,7 +368,7 @@ local function Recollections(guid, owner, profile, offer)
         end
     end
     local deeds = ns.SharedStories.PersonRecollectionItem(owner, profile.rows, profile.moments, profile.visits,
-        { onRow = OfferRowFallback })
+        { onRow = OfferRowFallback, checkpoint = profile.checkpoint })
     StoryText.Recollections(deeds, guid, offer)
 
     for _, p in ipairs(profile.groupSessions) do

@@ -177,10 +177,13 @@ end
 -- The store
 --------------------------------------------------------------------------
 
-local participantStore, participantOwner, participantHistory
+local participantStore, participantOwner, participantHistory, participantRevision
 
 local function ParticipantsChanged(match)
-    if match and match.endedAt and match.me == participantOwner then participantHistory = nil end
+    if match and match.endedAt then
+        if match.me == participantOwner then participantHistory = nil end
+        ns.Touch()
+    end
 end
 
 function Matches.New(match)
@@ -214,9 +217,13 @@ function Matches.All(me)
 end
 
 function Matches.Remove(id)
-    ParticipantsChanged(ns.history.matches[id])
+    local match = ns.history.matches[id]
+    if not match then return end
+    local ref = ns.History.Ref(match, "matches")
+    ParticipantsChanged(match)
     ns.history.matches[id] = nil
     if ns.db.meta.openMatch == id then ns.db.meta.openMatch = nil end
+    ns.History.WithdrawRevision(match.me, ref)
 end
 
 -- The match open now, or nil.
@@ -584,47 +591,73 @@ function Matches.Side(match, p)
     return p.side == match.faction and "with" or "against"
 end
 
+function Matches.ExactSides(match)
+    local sides = {}
+    for _, packed in ipairs(match.players) do
+        local row = Matches.Unpack(packed)
+        local who = row and ns.SafeGUID(row.guid)
+        local side = who and Matches.Side(match, row)
+        if side and sides[who] ~= false then
+            sides[who] = (not sides[who] or sides[who] == side) and side or false
+        end
+    end
+    return sides
+end
+
+local function NoteParticipant(tally, match, side)
+    local day = ns.DayStart(match.endedAt)
+    local history = tally[side] or { count = 0, places = {}, days = {} }
+    tally[side] = history
+    history.count = history.count + 1
+    history.days[day] = true
+    local last = history.latest
+    if not last or match.endedAt > last.endedAt or (match.endedAt == last.endedAt and match.id > last.id) then
+        history.latest = match
+    end
+    if match.mapName and match.mapName ~= "" then
+        local place = history.places[match.mapName] or { count = 0, last = 0 }
+        place.count = place.count + 1
+        place.last = math.max(place.last, match.endedAt)
+        history.places[match.mapName] = place
+    end
+end
+
+-- A durable match has no copied player roster. Only a recorded exact
+-- side can support its subject recollection.
+function Matches.AddRetainedParticipants(live, archived)
+    if #archived == 0 then return live end
+    local tally = {}
+    for side, history in pairs(live or {}) do
+        local copy = { count = history.count, latest = history.latest, places = {}, days = {} }
+        for day in pairs(history.days) do copy.days[day] = true end
+        for name, place in pairs(history.places) do copy.places[name] = { count = place.count, last = place.last } end
+        tally[side] = copy
+    end
+    for _, participation in ipairs(archived) do
+        NoteParticipant(tally, participation.match, participation.side)
+    end
+    return tally
+end
+
 -- Unit tooltips use exact identities and one observation per match. Keep
 -- both sides of a person's history even if their latest match was against us.
-function Matches.ParticipantHistory(guid, owner)
+function Matches.ParticipantHistory(guid, owner, checkpoint)
     local store = ns.history.matches
-    if not participantHistory or participantStore ~= store or participantOwner ~= owner then
+    local revision = ns.History.InvalidationRevision()
+    if not participantHistory or participantStore ~= store or participantOwner ~= owner or participantRevision ~= revision then
         local index = {}
+        local erased = ns.HistoryRevisions.LiveErasureCheck(owner)
         for _, match in pairs(store) do
-            if match.me == owner and type(match.endedAt) == "number" then
-                local sides = {}
-                local day = ns.DayStart(match.endedAt)
-                for _, packed in ipairs(match.players) do
-                    local row = Matches.Unpack(packed)
-                    local who = row and ns.SafeGUID(row.guid)
-                    local side = who and Matches.Side(match, row)
-                    if side and sides[who] ~= false then
-                        sides[who] = (not sides[who] or sides[who] == side) and side or false
-                    end
-                end
-                for who, side in pairs(sides) do
-                    if side then
-                        local tally = ns.ListFor(index, who)
-                        local history = tally[side] or { count = 0, places = {}, days = {} }
-                        tally[side] = history
-                        history.count = history.count + 1
-                        history.days[day] = true
-                        local last = history.latest
-                        if not last or match.endedAt > last.endedAt
-                            or (match.endedAt == last.endedAt and match.id > last.id) then
-                            history.latest = match
-                        end
-                        if match.mapName and match.mapName ~= "" then
-                            local place = history.places[match.mapName] or { count = 0, last = 0 }
-                            place.count = place.count + 1
-                            place.last = math.max(place.last, match.endedAt)
-                            history.places[match.mapName] = place
-                        end
-                    end
+            if checkpoint then checkpoint() end
+            local ref = ns.History.Ref(match, "matches")
+            if match.me == owner and type(match.endedAt) == "number" and not (ref and erased(ref)) then
+                for who, side in pairs(Matches.ExactSides(match)) do
+                    if side then NoteParticipant(ns.ListFor(index, who), match, side) end
                 end
             end
         end
         participantStore, participantOwner, participantHistory = store, owner, index
+        participantRevision = revision
     end
     return participantHistory[guid]
 end
@@ -853,6 +886,7 @@ end
 -- else. Keep the associated score and the user's match history.
 function Matches.Forget(guid, names)
     participantHistory = nil
+    ns.Touch()
     if guid == nil then
         wipe(ns.history.matches)
         ns.db.meta.openMatch = nil

@@ -87,11 +87,17 @@ Journey.T = T
 -- only, like ns.dataVersion, and kept apart from it: the route moves every
 -- few minutes, and the People index has no reason to rebuild for it.
 Journey.version = 0
+Journey.readingRevision = 0
 
 local function Touch()
     Journey.version = Journey.version + 1
 end
-Journey.Touch = Touch
+-- Explicit edits also invalidate prepared recollections. Ordinary route
+-- samples use the private Touch above and leave these readings alone.
+function Journey.Touch()
+    Touch()
+    Journey.readingRevision = Journey.readingRevision + 1
+end
 
 local listAppend, listRevise = { listChange = "append" }, { listChange = "revise" }
 

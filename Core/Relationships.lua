@@ -127,15 +127,74 @@ local function NoteVisit(history, visit, guid)
     end
 end
 
-function Relationships.For(guid, owner)
+local MEMORY_DOMAINS = { interactions = true, sessions = true, visits = true, chapterEvidence = true, matches = true }
+
+local function RetainedSources(guid, owner, live, checkpoint)
+    local result, seen = { matches = {} }, {}
+    local erased = ns.HistoryRevisions.LiveErasureCheck(owner)
+    for domain, records in pairs(live) do
+        local selected = {}
+        result[domain] = selected
+        for _, record in ipairs(records) do
+            checkpoint()
+            if record.me == owner and (domain ~= "chapterEvidence" or record.guid == guid) then
+                local ref = ns.History.Ref(record, domain)
+                if ref then seen[ref] = true end
+                if not (record.hidden or ref and erased(ref)) then selected[#selected + 1] = record end
+            end
+        end
+    end
+    local past, complete = ns.History.RetainedSubject(owner, { kind = "person", id = guid },
+        { domains = MEMORY_DOMAINS, skip = seen, checkpoint = checkpoint,
+            hasLive = function(ref)
+                local match = ref:match("^m:(%d+)$")
+                return match and ns.Matches.Get(tonumber(match)) ~= nil
+            end })
+    for _, row in ipairs(past) do
+        checkpoint()
+        local record = row.record
+        if row.domain == "matches" and type(record.endedAt) == "number" and ns.JourneyID(record.id)
+            and not ns.Matches.Get(record.id) then
+            local side = {}
+            for _, subject in ipairs(row.subjects) do
+                if subject.kind == "person" and subject.id == guid then side[subject.role or "listed"] = true end
+            end
+            if side.with ~= side.against then
+                result.matches[#result.matches + 1] = { match = record, side = side.with and "with" or "against" }
+            end
+        elseif (row.domain == "interactions" and row.counterpart == guid)
+            or (row.domain == "sessions" and record.participants and record.participants[guid])
+            or (row.domain == "visits" and record.members)
+            or (row.domain == "chapterEvidence" and record.guid == guid) then
+            result[row.domain][#result[row.domain] + 1] = record
+        end
+    end
+    return result, complete
+end
+
+function Relationships.For(guid, owner, checkpoint)
+    local sources = {
+        interactions = ns.Interactions.For(guid) or {},
+        sessions = ns.Sessions.For(guid, checkpoint),
+        visits = ns.Instances.For(guid, checkpoint),
+    }
+    local complete, matches = true, ns.Matches.ParticipantHistory(guid, owner, checkpoint)
+    if checkpoint then
+        local journey = ns.Journey.For(owner)
+        sources.chapterEvidence = journey and ns.Journey.ChapterEvidence(journey) or {}
+        sources, complete = RetainedSources(guid, owner, sources, checkpoint)
+        matches = ns.Matches.AddRetainedParticipants(matches, sources.matches)
+    end
     local profile = { quests = {}, questPlaces = {}, questCount = 0, questDays = {}, partyDays = 0, activities = {},
         dungeons = { count = 0, shared = 0, places = {}, days = {} },
         raids = { count = 0, shared = 0, places = {}, days = {} },
-        matches = ns.Matches.ParticipantHistory(guid, owner),
-        rows = ns.Interactions.For(guid) or {}, groupSessions = {}, moments = {}, visits = {} }
-    local sessions, joined, party, days = ns.Sessions.For(guid), {}, {}, {}
-    local buffered = ns.Sessions.BufferedJoins(guid, sessions, profile.rows)
+        matches = matches,
+        rows = sources.interactions, groupSessions = {}, moments = {}, visits = {},
+        chapterEvidence = sources.chapterEvidence, complete = complete, checkpoint = checkpoint }
+    local sessions, joined, party, days = sources.sessions, {}, {}, {}
+    local buffered = ns.Sessions.BufferedJoins(guid, sessions, profile.rows, checkpoint)
     for _, row in ipairs(profile.rows) do
+        if checkpoint then checkpoint() end
         if row.me == owner and type(row.time) == "number" then
             if row.type == "group_join" then
                 local id = row.session or buffered[row]
@@ -152,6 +211,7 @@ function Relationships.For(guid, owner)
         end
     end
     for _, session in ipairs(sessions) do
+        if checkpoint then checkpoint() end
         local p = session.participants[guid]
         if session.me == owner and session.source == "group" and (joined[session.id] or not p.zones) then
             profile.groupSessions[#profile.groupSessions + 1] = p
@@ -176,7 +236,8 @@ function Relationships.For(guid, owner)
     profile.partyDays = ns.CountKeys(days)
     profile.groupDays = days
 
-    for _, visit in ipairs(ns.Instances.For(guid)) do
+    for _, visit in ipairs(sources.visits) do
+        if checkpoint then checkpoint() end
         if visit.me == owner and visit.endedAt then
             profile.visits[#profile.visits + 1] = visit
             local named = visit.name and visit.name ~= ""
@@ -196,12 +257,16 @@ function Relationships.RecallEvidence(guid, owner, profile)
     local result = { quests = {}, invites = {}, questPlaces = {} }
     local journey = ns.Characters.Get(guid) and ns.Journey.For(owner)
     local actions, places = {}, {}
-    for _, record in ipairs(journey and ns.Journey.ChapterEvidence(journey) or {}) do
+    local chapters = profile.chapterEvidence or journey and ns.Journey.ChapterEvidence(journey) or {}
+    local checkpoint = profile.checkpoint
+    for _, record in ipairs(chapters) do
+        if checkpoint then checkpoint() end
         if record.guid == guid and record.me == owner and type(record.t) == "number" then
             if record.kind == "invite" and record.directContact == "in" then
                 result.invites[#result.invites + 1] = record
             elseif record.kind == "partyQuestObjectives" and record.joint and record.nearby then
-                local step = ns.Journey.PartyQuestObjectiveFor(journey, owner, record)
+                local step, complete = ns.Journey.PartyQuestObjectiveFor(journey, owner, record, checkpoint)
+                if complete == false then profile.complete = false end
                 if step and ns.JourneyID(step.questID) then
                     local action = step.questID .. ":" .. step.cycle
                     local other = actions[action]
@@ -218,6 +283,7 @@ function Relationships.RecallEvidence(guid, owner, profile)
         end
     end
     for action, quest in pairs(actions) do
+        if checkpoint then checkpoint() end
         if not quest then
             actions[action] = nil
         else
@@ -229,14 +295,14 @@ function Relationships.RecallEvidence(guid, owner, profile)
     end
 
     local Recurrence = ns.SharedStories.Recurrence
-    result.quest = Recurrence(journey, actions)
+    result.quest = Recurrence(journey, actions, checkpoint)
     for map, records in pairs(places) do
-        local recurrence = Recurrence(journey, records)
+        local recurrence = Recurrence(journey, records, checkpoint)
         if recurrence then result.questPlaces[map] = recurrence end
     end
     for _, facet in ipairs({ "aid", "campfire" }) do
         local activity = profile.activities[facet]
-        result[facet] = activity and Recurrence(journey, activity.events)
+        result[facet] = activity and Recurrence(journey, activity.events, checkpoint)
     end
     return result
 end

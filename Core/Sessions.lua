@@ -98,16 +98,18 @@ end
 -- test, a future import) is never read through a stale index.
 local byGuid, byGuidSource
 
-local function ByGuid()
+local function ByGuid(checkpoint)
     if byGuid and byGuidSource == ns.history.sessions then return byGuid end
 
-    byGuid, byGuidSource = {}, ns.history.sessions
-    for id, session in pairs(ns.history.sessions) do
+    local index, store = {}, ns.history.sessions
+    for id, session in pairs(store) do
+        if checkpoint then checkpoint() end
         for guid in pairs(session.participants) do
-            local list = ns.ListFor(byGuid, guid)
+            local list = ns.ListFor(index, guid)
             list[#list + 1] = id
         end
     end
+    byGuid, byGuidSource = index, store
     return byGuid
 end
 
@@ -118,13 +120,14 @@ local function Indexed(guid, id)
 end
 
 -- Every session a character took part in, newest first.
-function Sessions.For(guid)
+function Sessions.For(guid, checkpoint)
     guid = ns.SafeGUID(guid)
     local list = {}
     if not guid then return list end
 
-    local ids = ByGuid()[guid] or {}
+    local ids = ByGuid(checkpoint)[guid] or {}
     for i = 1, #ids do
+        if checkpoint then checkpoint() end
         local session = ns.history.sessions[ids[i]]
         if session and session.participants[guid] then list[#list + 1] = session end
     end
@@ -136,10 +139,11 @@ end
 -- it in the first session that observed them in that same group. A recorded
 -- departure or another join ends the match. The live roster or a saved
 -- departure can confirm a long group; otherwise use the usual session gap.
-function Sessions.BufferedJoins(guid, sessions, rows)
+function Sessions.BufferedJoins(guid, sessions, rows, checkpoint)
     local groups, matches = {}, {}
     if not sessions or #sessions == 0 or not rows then return matches end
     for _, row in ipairs(rows) do
+        if checkpoint then checkpoint() end
         if row.me and row.type == "group_join" and not row.session then groups[row.me] = {} end
     end
     if not next(groups) then return matches end
@@ -149,6 +153,7 @@ function Sessions.BufferedJoins(guid, sessions, rows)
     local stillGrouped = current and roster.me == current.me and roster.time
         and ns.Now() - roster.time <= GAP and ns.Roster.Has(guid)
     for i, row in ipairs(rows) do
+        if checkpoint then checkpoint() end
         local group = groups[row.me]
         if group and (row.type == "group_join" or row.type == "group_leave") then
             group[#group + 1] = { row = row, order = i }
@@ -156,6 +161,7 @@ function Sessions.BufferedJoins(guid, sessions, rows)
     end
     local starts = {}
     for _, session in ipairs(sessions) do
+        if checkpoint then checkpoint() end
         local participant = session.participants[guid]
         if session.source == "group" and groups[session.me] and participant and type(participant.since) == "number" then
             local list = ns.ListFor(starts, session.me)
@@ -174,6 +180,7 @@ function Sessions.BufferedJoins(guid, sessions, rows)
         end)
         local at = 1
         for i, event in ipairs(group) do
+            if checkpoint then checkpoint() end
             local row = event.row
             if row.type == "group_join" and not row.session then
                 while list[at] and list[at].time < row.time do at = at + 1 end

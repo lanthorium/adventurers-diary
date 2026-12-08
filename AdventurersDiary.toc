@@ -215,6 +215,7 @@ Core/HistoryArchive.lua
 Core/HistoryPostings.lua
 Core/HistoryRevisions.lua
 Core/History.lua
+Core/SubjectMemory.lua
 Core/Memoir.lua
 Core/MemorableEntries.lua
 # After Events.lua: its PLAYER_LOGIN handler runs after the one that
