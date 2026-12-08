@@ -211,9 +211,18 @@ local function PartyKill(row)
     end
 end
 
+local function HistoryPartyKill(row, confirmed)
+    local context = row.context
+    if type(context) == "table" and context.grouped and context.action == "kill"
+        and (not confirmed or context.grouped == true and Witnesses.Proven(context)) then
+        return context
+    end
+end
+
 ns.Rows.Register(HELPED, { witness = "helped", plate = 3, moment = Always, anchorID = AidAnchor, partyKill = PartyKill,
     relationship = AidRelationship, reason = AidReason, text = AidText, icon = "together" })
 ns.Rows.Register(AID, { witness = "helped", plate = 3, anchorID = AidAnchor, partyKill = PartyKill,
+    historyPartyKill = HistoryPartyKill,
     -- Ordinary support in an existing group belongs inside its exchange.
     -- Details remain available without making every party pull a headline.
     moment = function(row) return not (row and row.context and row.context.grouped == true) end,

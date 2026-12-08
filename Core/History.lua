@@ -97,9 +97,9 @@ function History.Ref(record, domain, counterpart)
     if domain == "interactions" and record.type == "trade" and type(record.context) == "table" then
         return NumberRef("trade", record.context.tradeId)
     end
-    local context = domain == "interactions" and ns.Witnesses and record.type == ns.Witnesses.AID and record.context
-    if type(context) == "table" and context.grouped and context.action == "kill"
-        and ns.SafeGUID(counterpart) and ns.JourneyID(context.encounter) then
+    local partyKill = domain == "interactions" and ns.Rows.Get(record.type).historyPartyKill
+    local context = partyKill and partyKill(record)
+    if context and ns.SafeGUID(counterpart) and ns.JourneyID(context.encounter) then
         -- Witness capture emits one aid row per companion and encounter.
         -- Use an opaque key because an erasure leaves its key behind.
         return "party-kill:" .. Archive.Signature({ record.me, context.encounter, counterpart })
@@ -248,14 +248,6 @@ local function Subjects(row, record, counterpart, scope)
         AddSubject(subjects, "creature", record.handInNpcID, record.handInNpcName, nil, "recipient")
     elseif row.domain == "questEpisodes" and record.state == "accepted" then
         AddSubject(subjects, "creature", record.giverNPCID, record.giverName, nil, "giver")
-    elseif row.domain == "questObjectiveObservations" and ns.Quests then
-        ns.Quests.EachRecordedKillObjective(record, function(npcID, _, proof)
-            AddSubject(subjects, "creature", npcID, proof.name)
-        end)
-    elseif row.domain == "hunts" and ns.Hunts then
-        ns.Hunts.EachRecordedCreature(record, function(npcID, _, name)
-            AddSubject(subjects, "creature", npcID, name)
-        end)
     elseif row.domain == "sessions" then
         AddMembers(subjects, row.owner, record.participants, record.source == "group" and "member_in_scope" or "observed", "since", "last")
     elseif row.domain == "visits" then
@@ -289,6 +281,12 @@ local function Subjects(row, record, counterpart, scope)
         AddItems(subjects, context.received, "received")
     elseif row.domain == "gathering" then
         AddItems(subjects, record.yield)
+    end
+    local list = Journey.LISTS[row.domain]
+    if list and list.historyCreatures then
+        list.historyCreatures(record, function(npcID, name)
+            AddSubject(subjects, "creature", npcID, name)
+        end)
     end
     AddSubject(subjects, "activity", row.domain)
     if subjects.seen then subjects.seen = nil end
@@ -591,14 +589,16 @@ local function Durable(row, ref, listed, previous)
                     KeepTradeHistoryCredits(raw.context.received[i], leg)
                 end
             end
-        elseif ns.Witnesses and row.kind == ns.Witnesses.AID and record.context and raw.context.grouped == true
-            and raw.context.action == "kill" and ns.Witnesses.Proven(raw.context)
-            and type(raw.context.npcID) == "number" and raw.context.npcID > 0 then
-            -- This label belongs to the confirmed creature, independently of
-            -- the character name that interaction snapshots normally omit.
-            local creature = Word(ns.Plain(raw.context.name))
-            if creature and not creature:find("Player-", 1, true) then record.context.name = creature end
-            record.context.method = raw.context.method
+        elseif record.context then
+            local partyKill = ns.Rows.Get(row.kind).historyPartyKill
+            local context = partyKill and partyKill(raw, true)
+            if context and type(context.npcID) == "number" and context.npcID > 0 then
+                -- A confirmed creature label is public. Character names
+                -- remain omitted from durable interaction records.
+                local creature = Word(ns.Plain(context.name))
+                if creature and not creature:find("Player-", 1, true) then record.context.name = creature end
+                record.context.method = context.method
+            end
         end
     end
     if domain == "questEpisodes" and record then record.handInNpcName = handInNpcName end

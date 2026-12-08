@@ -55,13 +55,12 @@ local function GatherUnits(list, add)
     local seen = {}
     local function Gather(unit, why)
         local guid = ns.Plain(UnitGUID(unit))
-        local creature = ns.CreatureHistory.FromUnit(unit, guid)
-        if not creature then
+        local candidate, key = ns.UnitNoteCandidate(unit, guid, why)
+        if not candidate then
             add(guid, why, unit)
-        elseif not seen[creature.npcID] then
-            seen[creature.npcID] = true
-            list[#list + 1] = { creature = creature, name = creature.name, why = why,
-                inDiary = ns.CreatureHistory.Note(creature.npcID) ~= nil }
+        elseif not seen[key] then
+            seen[key] = true
+            list[#list + 1] = candidate
         end
     end
     Gather("target", L["your target"])

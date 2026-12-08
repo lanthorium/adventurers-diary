@@ -39,8 +39,8 @@ function AdventurersDiary_Remember()
         return
     end
 
-    local creature = ns.CreatureHistory.FromUnit("target", target)
-    if creature then ns.UI.Journal.Creatures.OpenNote(creature) else ns.UI.QuickNote() end
+    local candidate = ns.UnitNoteCandidate("target", target)
+    if candidate then ns.UI.Journal.Creatures.OpenNote(candidate.creature) else ns.UI.QuickNote() end
 end
 
 --------------------------------------------------------------------------

@@ -63,6 +63,9 @@
 --               rescue, and legacy context is not measured health
 --   partyKill   function(row): returns a named creature kill proved for
 --               this party member, with the time of the killing blow
+--   historyPartyKill function(row, confirmed): returns the party-kill context
+--               for a stable archive reference, or for public evidence when
+--               confirmed is true
 --   plate       its rank for the plate on the person's page, lower first
 --               (Core/PersonPlate.lua: Your Diary's ranks where the kinds
 --               meet); without one, PersonPlate.LAST; false, never weighed

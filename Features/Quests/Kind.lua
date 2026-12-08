@@ -19,7 +19,11 @@ Journey.RegisterList(HISTORY, { cap = 384, retain = true, prune = function(j)
         end
     end
 end })
-Journey.RegisterList(OBSERVATIONS, { cap = 384, retain = true })
+Journey.RegisterList(OBSERVATIONS, { cap = 384, retain = true,
+    historyCreatures = function(record, offer)
+        Quests.EachRecordedKillObjective(record, function(npcID, _, proof) offer(npcID, proof.name) end)
+    end,
+})
 Journey.RegisterList("questBriefs")
 Journey.RegisterList("questRetryPending", { prune = function(j)
     if type(j.questRetryPending) ~= "table" then j.questRetryPending = nil end

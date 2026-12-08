@@ -75,6 +75,10 @@ function Work.RecipeOutputID(recipeID)
     end
 end
 
+function ns.UI.JourneyText.ItemLinks.RecipeOutput(record)
+    return ns.JourneyID(ns.Plain(record.outputItemID)) or Work.RecipeOutputID(record.recipeID)
+end
+
 -- A new visit is spatially separate or separated in play. Use map yards
 -- where both positions are known; a name alone can group only a short batch.
 local function SamePlace(rec, where)

@@ -1482,11 +1482,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
             return a.encounter.ref < b.encounter.ref
         end)
         hasDetails = hasDetails or levelBounds ~= nil or #story.details > 0 or #sources > 0 or #moments > 0 or #detailActions > 0
-        if not hasDetails then
-            for _, fight in ipairs(phase.combatEncounters or {}) do
-                if ns.CombatStories.HasDetails(fight) then hasDetails = true; break end
-            end
-        end
+        hasDetails = hasDetails or Text.HasCombatDetails(phase.combatEncounters)
         if expanded then
             routine[#routine + 1] = function()
                 -- Each note stays with its own detail. Summaries spanning

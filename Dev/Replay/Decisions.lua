@@ -203,23 +203,23 @@ function Decisions.Markdown(result)
     local lines = {}
     for i, outing in ipairs(result.outings) do
         local day = outing.reading and outing.reading.date or date("%Y-%m-%d", outing.at)
-        lines[#lines + 1] = ("## Outing %d · %s"):format(i, day)
+        lines[#lines + 1] = ("## Outing %d, %s"):format(i, day)
         local trace = outing.decisionTrace
         if trace then
             for _, moment in ipairs(trace.moments) do
                 local title = moment.title or moment.id or moment.kind
-                lines[#lines + 1] = ("- %s · **%s** · %s · %s (%s)"):format(date("%H:%M:%S", moment.at),
+                lines[#lines + 1] = ("- %s, **%s**, %s, %s (%s)"):format(date("%H:%M:%S", moment.at),
                     moment.destination, title, moment.reason, moment.id or moment.kind)
                 if moment.selection and moment.selection ~= moment.reason then
-                    lines[#lines + 1] = "  - Selection · " .. moment.selection
+                    lines[#lines + 1] = "  - Selection, " .. moment.selection
                 end
                 for _, index in ipairs(moment.lines) do
                     local line = trace.lines[index]
-                    lines[#lines + 1] = ("  - %s%s · %s"):format(line.section, line.copied and "" or " (reader only)", line.text)
+                    lines[#lines + 1] = ("  - %s%s, %s"):format(line.section, line.copied and "" or " (reader only)", line.text)
                 end
                 for _, index in ipairs(moment.sourceLines or {}) do
                     local line = trace.lines[index]
-                    lines[#lines + 1] = ("  - %s evidence · %s"):format(line.section, line.text)
+                    lines[#lines + 1] = ("  - %s evidence, %s"):format(line.section, line.text)
                 end
             end
         else

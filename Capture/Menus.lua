@@ -126,11 +126,11 @@ local function OnMenu(tag, _, rootDescription, contextData)
         if guid and not ns.SafeGUID(guid) then
             -- A readable context label does not guarantee a readable unit name.
             if ns.IsSecret(UnitName(unit)) then return end
-            local creature = ns.CreatureHistory.FromUnit(unit, guid)
-            if creature then
+            local candidate = ns.UnitNoteCandidate(unit, guid)
+            if candidate then
                 rootDescription:CreateDivider()
                 rootDescription:CreateButton(L["Adventurers Diary: remember this"], function()
-                    ns.UI.Journal.Creatures.OpenNote(creature)
+                    ns.UI.Journal.Creatures.OpenNote(candidate.creature)
                 end)
             end
             return

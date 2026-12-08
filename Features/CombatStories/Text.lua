@@ -745,6 +745,13 @@ local function TotalLines(totals, stamp)
     if #lines > 1 then return table.concat(lines, "\n") end
 end
 
+function Text.HasCombatDetails(fights)
+    for _, fight in ipairs(fights or {}) do
+        if Stories.HasDetails(fight) then return true end
+    end
+    return false
+end
+
 function Text.CombatDetails(fights, now)
     local blocks = {}
     for order, fight in ipairs(fights or {}) do

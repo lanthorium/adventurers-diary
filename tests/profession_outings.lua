@@ -188,7 +188,7 @@ Check(chatCraft and chatCraft.name == "Minor Healing Potion" and chatCraft.quant
     "the repeat craft was confirmed by a self-created receipt")
 Check(not chatCraft.explicitBatch and not chatCraft.recipeID, "the receipt has no recipe or batch metadata")
 
-Section("dated main Copy keeps the completed profession activities")
+Section("dated Copy keeps the workshop story and all completed work")
 local sittings = {}
 journey.segments = {}
 for _, day in ipairs({ gatheringDay, craftDay, enchantDay, quietDay, mixedDay, chatDay }) do
@@ -224,13 +224,18 @@ for _, skill in ipairs(skills) do
 end
 Check(gathered:find("I gathered herbs at Red Rocks.", 1, true), "the gathering story uses the recorded place")
 local crafted = Copy(craftDay + 35)
-for _, recipe in ipairs(recipes) do
+local details = Copy(craftDay + 35, true)
+for i, recipe in ipairs(recipes) do
     local product = recipe[4] == "Tailoring" and "Bolts of Linen Cloth" or recipe[3]
-    Check(crafted:find(product, 1, true), "completed work remains in main Copy for " .. recipe[4] .. " | " .. crafted)
+    if i <= 6 then
+        Check(crafted:find(product, 1, true), "an earlier batch stays in the workshop story for " .. recipe[4])
+    else
+        Check(not crafted:find(product, 1, true), "the crowded workshop story leaves later batches in Details")
+    end
+    Check(details:find(recipe[3], 1, true), "expanded Copy retains the completed batch for " .. recipe[4])
 end
 Check(not crafted:find(incidental[3], 1, true), "one routine recipe stays out of the main account")
 Check(crafted:find("I made Charred Wolf Meat at Red Rocks.", 1, true), "the batch is told with its place")
-local details = Copy(craftDay + 35, true)
 Check(details:find("I made 2 × Charred Wolf Meat.", 1, true), "expanded Copy retains the exact batch output")
 Check(details:find("I made Roasted Boar Meat.", 1, true), "expanded Copy retains the smaller craft")
 Check(not details:find(unfinished[3], 1, true), "an abandoned recipe never becomes a craft in Copy")

@@ -140,6 +140,9 @@ local LIST = "hunts"
 local MAX_DUNGEON_SOURCES = 500
 
 Journey.RegisterList(LIST, { cap = 400,
+    historyCreatures = function(record, offer)
+        Hunts.EachRecordedCreature(record, function(npcID, _, name) offer(npcID, name) end)
+    end,
     readNames = function(j, npcID)
         for _, hunt in ipairs(j.hunts or {}) do
             if hunt.npcID == npcID and hunt.name then return hunt.name end

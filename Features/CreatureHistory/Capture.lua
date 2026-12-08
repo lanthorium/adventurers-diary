@@ -48,6 +48,14 @@ function History.FromUnit(unit, guid)
     if creature.name and creature.name ~= UNKNOWN then return creature end
 end
 
+-- A readable non-player note candidate, with a stable key for the picker.
+function ns.UnitNoteCandidate(unit, guid, why)
+    local creature = History.FromUnit(unit, guid)
+    if not creature then return end
+    return { creature = creature, name = creature.name, why = why,
+        inDiary = History.Note(creature.npcID) ~= nil }, creature.npcID
+end
+
 local services = { MERCHANT_SHOW = "merchantVisit", TRAINER_SHOW = "trainerVisit" }
 for event, kind in pairs(services) do
     ns.On(event, function()

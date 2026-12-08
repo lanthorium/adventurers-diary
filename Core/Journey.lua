@@ -1082,6 +1082,8 @@ Journey.Kept = Kept
 --            the diary)
 --   historyLabel / historyWords   optional label and account for Histories.
 --            historyWords(record, row) returns words, the named GUID, and claims.
+--   historyCreatures function(record, offer): calls offer(npcID, name) for
+--            creatures identified by the record's feature-specific evidence.
 --   forget   optional function(j, guid): PRV-3, someone forgotten (the
 --            "journey" store, below), for each character's route: the
 --            feature lets go of `guid` wherever it kept it, `nil` being
