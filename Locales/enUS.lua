@@ -264,6 +264,9 @@ ns.Locale.Add("enUS", {
     ["Family"] = "Family",
     ["Wolf, Cat, Boar…"] = "Wolf, Cat, Boar…",
     -- Features/Classes/Hunter/Text.lua
+    ["I tamed one of these %s.##zone"] = "I tamed one of these %s.",
+    ["I tamed one of these."] = "I tamed one of these.",
+    ["I called it %s."] = "I called it %s.",
     ["%s, tamed here"] = "%s, tamed here",
     ["A pet, tamed here"] = "A pet, tamed here",
     ["%1$s, %2$s, %3$s"] = "%1$s, %2$s, %3$s",
@@ -841,6 +844,7 @@ ns.Locale.Add("enUS", {
     ["Good Luck"] = "Good Luck",
     ["Lucky Quest Drops"] = "Lucky Quest Drops",
     -- Features/Hunts/Text.lua
+    ["After at least %3$s, I finally had the %1$s for “%2$s”."] = "After at least %3$s, I finally had the %1$s for “%2$s”.",
     ["%d kill|%d kills##plural"] = "%d kill|%d kills",
     ["one drop|%d drops##plural"] = "one drop|%d drops",
     ["%1$s for %2$s"] = "%1$s for %2$s",

@@ -60,6 +60,20 @@ function Hunter.Hand(tame)
     return tame.name or tame.beast
 end
 
+local memory = ns.UI.RelationshipStory.PlaceWords(function(L)
+    return L["I tamed one of these %s.##zone"]
+end)
+
+function Hunter.CreatureMemory(tame)
+    local zone = tame.mapID and ns.MapName(tame.mapID)
+    local line = zone and Fmt(memory.text, ns.ZoneIn(tame.mapID, zone, nil, memory.english))
+        or L["I tamed one of these."]
+    if tame.name and tame.name ~= "" then
+        return line .. " " .. Fmt(L["I called it %s."], Text.Written(tame.name))
+    end
+    return line
+end
+
 Text.RegisterLines("tame", { at = 82, lines = function() end,
     episodes = Text.RecordEpisodes("tames", 44, function(tame)
         local beast = tame.beast and Text.KillerName({ name = Text.Written(tame.beast) })

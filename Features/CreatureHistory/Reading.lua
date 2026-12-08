@@ -205,7 +205,8 @@ end
 
 local function Later(row, prior)
     if not prior then return true end
-    if row.time ~= prior.time then return row.time > prior.time end
+    local at, before = row.time or row.t, prior.time or prior.t
+    if at ~= before then return at > before end
     return (row.diaryRecordID or 0) > (prior.diaryRecordID or 0)
 end
 
@@ -299,6 +300,7 @@ function History.Memory(owner, subject, checkpoint)
     local id = subject.id
     local profile, journey = History.Get(id), ns.Journey.For(owner)
     local encounters, visits, skip, aliases = {}, {}, {}, {}
+    local tame, hunt, huntNote
     local function Admit(record, domain)
         local ref = ns.History.Ref(record, domain)
         if ref then
@@ -325,6 +327,15 @@ function History.Memory(owner, subject, checkpoint)
         local prior = records[key]
         if not prior or record.t < prior.t then records[key] = record end
     end
+    local function Milestone(record, domain)
+        if record.npcID ~= id or type(record.t) ~= "number" then return end
+        if domain == "tames" then
+            if Later(record, tame) then tame = record end
+        elseif Later(record, hunt) then
+            local words = ns.Hunts.CreatureMemory(journey, record)
+            if words then hunt, huntNote = record, words end
+        end
+    end
     for _, row in ipairs(profile and profile.encounters or {}) do
         if checkpoint then checkpoint() end
         if History.Owner(row) == owner and (type(id) == "number" or profile.key == id or InEncounter(row, id))
@@ -334,6 +345,18 @@ function History.Memory(owner, subject, checkpoint)
         if checkpoint then checkpoint() end
         if record.npcID == id and (not record.me or record.me == owner) and Admit(record, "chapterEvidence") then
             Service(record)
+        end
+    end
+    if type(id) == "number" then
+        for _, domain in ipairs({ "tames", "hunts" }) do
+            local records = ns.Journey.List(journey, domain)
+            for i = #records, 1, -1 do
+                if checkpoint then checkpoint() end
+                local record = records[i]
+                if record.npcID == id and (not record.me or record.me == owner) and Admit(record, domain) then
+                    Milestone(record, domain)
+                end
+            end
         end
     end
     local complete = true
@@ -347,13 +370,15 @@ function History.Memory(owner, subject, checkpoint)
                 skip[row.ref] = true
                 if row.domain == "creatures" then
                     Encounter(row.record)
-                else
+                elseif row.domain == "chapterEvidence" then
                     Service(row.record)
+                else
+                    Milestone(row.record, row.domain)
                 end
             end
         end
     end
-    Archived(id, { creatures = true, chapterEvidence = true })
+    Archived(id, { creatures = true, chapterEvidence = true, tames = true, hunts = true })
     if type(id) == "number" then
         for _, key in ipairs(History.EncounterAliases(id)) do Archived(key, { creatures = true }) end
     end
@@ -367,9 +392,10 @@ function History.Memory(owner, subject, checkpoint)
         end
     end
     for i = kept + 1, #encounters do encounters[i] = nil end
+    if tame then return { ns.Hunter.CreatureMemory(tame) }, complete end
     local note = History.FieldNote({ encounters = encounters, rank = profile and profile.rank,
         npcID = type(id) == "number" and id or nil }, owner, victims, checkpoint, true)
-    return { note or NPCMemory(journey, visits, checkpoint) }, complete
+    return { note or huntNote or NPCMemory(journey, visits, checkpoint) }, complete
 end
 
 ns.SubjectMemory.Register("creature", History.Memory)

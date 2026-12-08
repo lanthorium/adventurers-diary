@@ -175,7 +175,7 @@ function Hunts.Begin(j, info)
     if j.hunting[key] then return j.hunting[key] end
     local hunt = { questID = info.questID, index = info.index, title = info.title, item = info.item,
         itemID = info.itemID, need = info.need, since = info.t or ns.Now(), kills = {}, from = {}, names = {},
-        looted = 0, partial = false }
+        looted = 0, partial = false, observedDropper = 0 }
     for _, npcID in ipairs(info.droppers or {}) do hunt.from[npcID] = true end
     j.hunting[key] = hunt
     return hunt
@@ -229,14 +229,21 @@ Hunts.Same = Same
 -- of a creature of kind `npcID`: that kind drops it, for every hunt after
 -- it. Whether any was.
 function Hunts.Drop(j, item, npcID, name, itemID)
-    if not (j and j.hunting and npcID and item) then return false end
+    if not (j and j.hunting and item) then return false end
     local any = false
     for _, hunt in pairs(j.hunting) do
         if Same(hunt, item, itemID) then
-            hunt.from[npcID] = true
-            if name and not hunt.names[npcID] then hunt.names[npcID] = name end
-            if not hunt.itemID and hunt.item == item then hunt.itemID = itemID end
-            any = true
+            -- Unlike `from`, this is evidence from the loot window alone.
+            -- Zero is a new hunt with no source yet, false is ambiguous,
+            -- and a legacy hunt without this field cannot establish coverage.
+            local source = hunt.observedDropper
+            if source and source ~= npcID then hunt.observedDropper = source == 0 and npcID or false end
+            if npcID then
+                hunt.from[npcID] = true
+                if name and not hunt.names[npcID] then hunt.names[npcID] = name end
+                if not hunt.itemID and hunt.item == item then hunt.itemID = itemID end
+                any = true
+            end
         end
     end
     return any
@@ -367,6 +374,23 @@ local function OverlapsDungeon(j, from, to)
     return false
 end
 
+local function DistinctKills(j, npcID, from, to)
+    local history = ns.CreatureHistory
+    local profile = j == Journey.Mine() and history.Get(npcID)
+    local encounters = profile and profile.encounters or {}
+    local seen, count = {}, 0
+    for i = #encounters, 1, -1 do
+        local row = encounters[i]
+        if row.time <= from then break end
+        local source = row.source
+        if row.time <= to and source and not seen[source] and row.partyKill and history.Owner(row) == ns.ownGUID then
+            seen[source] = true
+            count = count + 1
+        end
+    end
+    return count
+end
+
 -- The hunt for objective `index` of `questID` done, here and now unless
 -- `where` says otherwise. `rec` is { t, level, Rates }: Rate(itemID,
 -- npcID) functions, the drop rate in percent where it is known (EXT-2),
@@ -397,11 +421,17 @@ function Hunts.Done(j, questID, index, rec, where)
     end
     local spot = Journey.Spot(where)
     local shared = hunt.shared and hunt.shared > 0 and hunt.shared or nil
+    local dropper
+    if not partial and kinds == 1 and hunt.observedDropper == npcID and type(hunt.since) == "number"
+        and DistinctKills(j, npcID, hunt.since, at) >= kills then
+        dropper = npcID
+    end
     local done = { t = at, mapID = spot.mapID, x = spot.x, y = spot.y,
         diaryRecordID = Journey.NewID(j),
         level = rec and rec.level, questID = questID, title = hunt.title, item = hunt.item, itemID = hunt.itemID, need = hunt.need,
         shared = shared, kills = kills, npcID = npcID, name = npcID and byKind[npcID].name,
-        byKind = kinds > 1 and byKind or nil, partial = partial }
+        byKind = kinds > 1 and byKind or nil, partial = partial,
+        dropNPCID = dropper }
     -- Copies counted while QuestieDB was away, and known now for each
     -- their own, are left out of what was expected from the start.
     Each(done)
@@ -426,6 +456,7 @@ function Hunts.Done(j, questID, index, rec, where)
         end
     end
     Journey.Touch()
+    if dropper then Journey.RecordRevision(j, done, LIST) end
     return done
 end
 

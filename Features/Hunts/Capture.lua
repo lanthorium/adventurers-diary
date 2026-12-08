@@ -250,6 +250,10 @@ ns.On("PARTY_KILL", function(_, attacker, victim)
 end)
 
 -- What the loot window holds, and what each item came off.
+local function Sources(...)
+    return { n = select("#", ...), ... }
+end
+
 ns.On("LOOT_OPENED", function()
     local j = Live()
     if not Hunting(j) or not (GetNumLootItems and GetLootSourceInfo) then return end
@@ -259,18 +263,18 @@ ns.On("LOOT_OPENED", function()
         local link = ns.Plain(GetLootSlotLink(slot))
         local item = type(link) == "string" and link:match("%[(.-)%]")
         if item or inDungeon then
-            local sources = { GetLootSourceInfo(slot) }
-            for i = 1, #sources, 2 do
+            local itemID = item and tonumber(link:match("item:(%d+)"))
+            local sources = Sources(GetLootSourceInfo(slot))
+            if item and sources.n == 0 then Hunts.Drop(j, item, nil, nil, itemID) end
+            for i = 1, sources.n, 2 do
                 local guid = ns.Plain(sources[i])
                 local npcID = ns.NpcID(guid)
-                if npcID then
-                    local unit = UnitOn(guid)
-                    local name = unit and Name(unit)
-                    if item then Hunts.Drop(j, item, npcID, name, tonumber(link:match("item:(%d+)"))) end
-                    if inDungeon and not seen[guid] then
-                        seen[guid] = true
-                        Hunts.Kill(j, npcID, name, guid, true)
-                    end
+                local unit = npcID and UnitOn(guid)
+                local name = unit and Name(unit)
+                if item then Hunts.Drop(j, item, npcID, name, itemID) end
+                if npcID and inDungeon and not seen[guid] then
+                    seen[guid] = true
+                    Hunts.Kill(j, npcID, name, guid, true)
                 end
             end
         end

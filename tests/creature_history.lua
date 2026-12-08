@@ -377,6 +377,53 @@ Eq(Tooltip(nextCoyote), "", "routine kills and a quest pickup with no recorded t
 Eq(History.EncounterLoot(coyoteProfile.encounters[2])[1].items[1].link, fang.link,
     "the exact quest loot is still available in the creature encounter")
 
+local Hunts = ns.Hunts
+local function Hunt(unit, questID, title, kills, rate, other, repeatedReceipt)
+    local id = ns.NpcID(unit.guid)
+    Hunts.Begin(route, { questID = questID, index = 1, title = title, item = "Dustback Fang", need = 3, itemID = 206 })
+    local last
+    for i = 1, kills do
+        mock.now = mock.now + (repeatedReceipt and 1801 or 1)
+        last = Unit(id, ("%x%03x"):format(questID, repeatedReceipt and 1 or i), unit.name[1], "normal", true)
+        mock.SetUnit("target", last)
+        mock.fire("PARTY_KILL", F.SELF.guid, last.guid)
+    end
+    local sources = { last.guid, 3 }
+    if other then
+        mock.SetUnit("mouseover", other)
+        sources = { last.guid, 2, other.guid, 1 }
+    end
+    mock.loot = { { link = fang.link, sources = sources, quest = true } }
+    mock.fire("LOOT_OPENED", false, false)
+    Receipt(LOOT_ITEM_SELF_MULTIPLE:format(fang.link, 3), questID, F.SELF.guid)
+    mock.fire("LOOT_CLOSED")
+    return Hunts.Done(route, questID, 1, { t = mock.now, Rates = { function() return rate end } })
+end
+
+local lucky = Unit(60114, "1", "Moorfang Coyote", "normal", false)
+local quick = Hunt(lucky, 81807, "A Gift for the Ferryman", 3, 25)
+Check(quick and Hunts.GoodLuck(quick), "the journal can rate the apparent luck of the completed hunt")
+Eq(Tooltip(lucky), "", "a short observed tally cannot establish how quickly the whole hunt went")
+
+local slow = Hunt(nextCoyote, 81805, "A Fang for the Ferry", 34)
+Check(slow and Hunts.BadLuck(route, slow), "the completed coyote hunt took unusually many kills")
+Eq(Tooltip(nextCoyote), "After at least 34 kills, I finally had the Dustback Fangs for “A Fang for the Ferry”.",
+    "a long hunt shows why the fangs were worth remembering")
+mock.now = mock.now + ns.DAY
+Hunt(nextCoyote, 81806, "Fangs for the Tannery", 4, 75)
+Eq(Tooltip(nextCoyote), "After at least 34 kills, I finally had the Dustback Fangs for “A Fang for the Ferry”.",
+    "a later routine hunt does not displace a remarkable one")
+
+local mixed = Unit(60115, "1", "Briar Coyote", "normal", false)
+local combined = Hunt(mixed, 81808, "Tooth and Claw", 33, nil, Unit(61000, "1", "Mire Lurker", "normal", true))
+Check(combined and not combined.byKind, "the second creature supplied loot without a counted kill")
+Eq(Tooltip(mixed), "", "a second dropper with no counted kills still rules out a single-creature hunt memory")
+local duplicateLoot = Unit(60117, "2", "River Coyote", "normal", false)
+local repeated = Hunt(duplicateLoot, 81809, "Teeth for the Ferry", 34, 25, nil, true)
+Check(repeated and repeated.kills == 34 and Hunts.BadLuck(route, repeated),
+    "a repeated receipt could inflate the hunt's raw tally")
+Eq(Tooltip(duplicateLoot), "", "the same corpse cannot support a long hunt memory by repetition")
+
 local stag = Unit(60111, "1", "Mooncrest Stag", "normal", false)
 local band = "|cff0070dd|Hitem:207:0|h[Moonstone Band]|h|r"
 History.Record({ npcID = 60111, name = "Mooncrest Stag" }, { kind = "loot", time = base + ns.DAY,
@@ -478,6 +525,9 @@ local previousArchive = _G[archiveGlobal]
 local owner = F.SELF.guid
 local oldDialogue = ns.ChapterEvidence.Append(route, { kind = "dialogue", npcID = 60108, giver = "Old Warden",
     questID = 81801, title = "The Old Lantern", t = base - 45 * ns.DAY }, {})
+local oldPet = Unit(60116, "1", "Ambercrest Raptor", "normal", false)
+local oldTame = ns.Hunter.Tamed(route, { t = base - 47 * ns.DAY, npcID = 60116,
+    beast = oldPet.name[1], name = "Thistle", family = "Raptor" }, { mapID = 1412, x = 0.4, y = 0.5 })
 local moth = { npcID = 60106, name = "Lantern Moth" }
 local old = History.Record(moth, { kind = "death", time = base - 45 * ns.DAY, me = owner, zone = "Mulgore" })
 History.Record(moth, { kind = "kill", personal = true, time = old.time + ns.DAY, me = owner, zone = "Mulgore" })
@@ -490,19 +540,33 @@ local copies = { [digest] = state.record }
 _G[archiveGlobal] = { format = 1, owners = { [owner] = { [journal.epoch] = { [reference] = { [first] = copies } } } } }
 version.archive, state.record = digest, {}
 table.remove(History.Get(moth.npcID).encounters, 1)
-local dialogueRef = ns.History.Ref(oldDialogue)
-local dialogueState, dialogueFirst, _, dialogueVersion = ns.HistoryRevisions.IntervalAt(journal, dialogueRef, seq)
-local dialogueDigest = ns.HistoryArchive.Signature(dialogueState.record)
-_G[archiveGlobal].owners[owner][journal.epoch][dialogueRef] = {
-    [dialogueFirst] = { [dialogueDigest] = dialogueState.record },
-}
-dialogueVersion.archive, dialogueState.record = dialogueDigest, {}
-table.remove(route.chapterEvidence, #route.chapterEvidence)
+local function Archive(record, list)
+    local ref = ns.History.Ref(record)
+    local saved, since, _, revision = ns.HistoryRevisions.IntervalAt(journal, ref, seq)
+    local signature = ns.HistoryArchive.Signature(saved.record)
+    _G[archiveGlobal].owners[owner][journal.epoch][ref] = { [since] = { [signature] = saved.record } }
+    revision.archive, saved.record = signature, {}
+    for i, entry in ipairs(list) do
+        if entry == record then table.remove(list, i); break end
+    end
+    return ref
+end
+Archive(oldDialogue, route.chapterEvidence)
+local tameRef = Archive(oldTame, route.tames)
+local huntRef = Archive(slow, route.hunts)
 Eq(Tooltip(Unit(moth.npcID, "1", moth.name, "normal", false)),
     "One slew me in Mulgore. The next day I fought there again and won.",
     "an archived death and the first confirmed victory after it recall a comeback without repeating later fights")
 Eq(Memory(60108), "I heard about “The Old Lantern” from them.",
     "an archive-only NPC interaction keeps its supported quest title")
+Eq(Tooltip(oldPet), "I tamed one of these in Mulgore. I called it Thistle.",
+    "an archived tame can recall a companion with the last retained name")
+ns.History.EraseRevision(owner, tameRef)
+Eq(Tooltip(oldPet), "", "an erased archived tame leaves no memory")
+Eq(Tooltip(nextCoyote), "After at least 34 kills, I finally had the Dustback Fangs for “A Fang for the Ferry”.",
+    "an archived hunt keeps its corroborated creature connection and quest title")
+ns.History.EraseRevision(owner, huntRef)
+Eq(Tooltip(nextCoyote), "", "an erased archived hunt leaves only the routine coyote encounters")
 copies[digest] = nil
 local partial, complete = History.Memory(owner, { kind = "creature", id = moth.npcID })
 Eq(complete, false, "an unavailable record leaves a partial reading")

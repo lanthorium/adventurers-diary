@@ -21,6 +21,20 @@ local L, Fmt = ns.L, ns.Fmt
 -- Kills of a creature with no name, counted: "31 kills".
 local KILLS = L["%d kill|%d kills##plural"]
 
+function Hunts.CreatureMemory(journey, hunt)
+    -- Require a single readable dropper. A kill tally can show why a long
+    -- hunt was memorable, even if an unreadable or pet kill was missed.
+    if hunt.partial ~= false or hunt.byKind or not hunt.dropNPCID or hunt.dropNPCID ~= hunt.npcID
+        or not (hunt.title and hunt.title ~= "" and hunt.item and hunt.item ~= "")
+        or not (type(hunt.kills) == "number" and hunt.kills > 0 and type(hunt.need) == "number" and hunt.need > 0) then
+        return
+    end
+    if not Hunts.BadLuck(journey, hunt) then return end
+    local item = ItemWord(hunt.need, Text.Written(hunt.item))
+    local quest, kills = Text.Written(hunt.title), Counts(hunt.kills, KILLS)
+    return Fmt(L["After at least %3$s, I finally had the %1$s for “%2$s”."], item, quest, kills)
+end
+
 -- Whether a hunt's kills were of more kinds than one (EXT-2).
 local function Kinds(hunt)
     local n = 0

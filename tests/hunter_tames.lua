@@ -120,6 +120,11 @@ Eq(rec.x, 0.48, "where: x")
 -- Its portrait, looked up from the creature's id a moment later.
 for _ = 1, 3 do mock.RunTimers() end
 Eq(rec.display, 9101, "the beast's display")
+local function Tooltip(beast)
+    return table.concat(mock.UnitTooltip(beast.guid), "\n")
+end
+Eq(Tooltip(boar), "I tamed one of these in Mulgore.", "a capture-backed tame gives its creature a memory")
+Eq(Tooltip(Beast(2987, "Dire Mottled Boar")), "", "a matching name cannot lend the tame to another creature kind")
 
 --------------------------------------------------------------------------
 Section("Call Pet and Revive Pet are no tame")
@@ -220,6 +225,9 @@ Eq(rec.x, 0.40, "where the one kept was tamed")
 Eq(rec.display, nil, "the first beast's portrait went with it")
 for _ = 1, 3 do mock.RunTimers() end
 Eq(rec.display, 9102, "the one kept's portrait")
+Eq(Tooltip(Beast(BOAR, "Dire Mottled Boar")), "", "the tame that was replaced does not return through history")
+Eq(Tooltip(Beast(CAT, "Savannah Prowler")), "I tamed one of these in Mulgore. I called it Prowler.",
+    "another spawn of the same creature recalls the companion by its recorded name")
 Gone()
 mock.now = rec.t + H.MERGE + 60
 Tame(Beast(BOAR, "Dire Mottled Boar"), Pet(BOAR, "Boar", "Boar", 9))
