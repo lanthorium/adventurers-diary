@@ -71,10 +71,16 @@ function Stories.SubstantialAid(action, amount, maximum)
         and maximum > 0 and maximum < math.huge and amount >= maximum / 4
 end
 
-local function SealCasts(record, fight)
-    if not fight.spellUses then return end
-    record.spellUses, record.spellUsesCapped = fight.spellUses, fight.spellUsesCapped
-    record.visitID, record.matchID = fight.visitID, fight.matchID
+function Stories.HasDetails(record)
+    return record.spellUses ~= nil or record.combatTotals ~= nil
+end
+
+local function SealEvidence(record, fight)
+    if fight.spellUses then
+        record.spellUses, record.spellUsesCapped = fight.spellUses, fight.spellUsesCapped
+    end
+    if fight.combatTotals then record.combatTotals = fight.combatTotals end
+    if Stories.HasDetails(record) then record.visitID, record.matchID = fight.visitID, fight.matchID end
 end
 
 function Stories.Store(fight)
@@ -82,15 +88,15 @@ function Stories.Store(fight)
         t = fight.started, started = fight.started, ended = fight.ended, result = fight.result,
         zone = fight.where.zone, subZone = fight.where.subZone, instanceID = fight.where.instanceID,
     }
-    if fight.ended then SealCasts(record, fight) end
+    if fight.ended then SealEvidence(record, fight) end
     return Journey.Append(fight.journey, LIST, record, fight.where)
 end
 
 function Stories.Finish(fight)
     local record = fight.saved
     record.ended, record.result = fight.ended, fight.result
-    SealCasts(record, fight)
-    if record.spellUses then Journey.Revise(fight.journey, LIST, record)
+    SealEvidence(record, fight)
+    if Stories.HasDetails(record) then Journey.Revise(fight.journey, LIST, record)
     else Journey.Touch() end
 end
 
@@ -107,5 +113,5 @@ end
 
 ns.JourneyRecap.RegisterMoment("combat-evidence", {
     order = 22, list = LIST, readingOnly = true, contextOnly = function() return true end,
-    readingAnchor = function(record) return record.spellUses ~= nil end,
+    readingAnchor = Stories.HasDetails,
 })

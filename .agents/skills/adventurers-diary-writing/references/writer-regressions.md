@@ -165,3 +165,10 @@ guide. Check the actual reads and decisions in the desktop chat.
   matches the encounter with an overlapping, oversized or unreadable session.
   Check capture through to the visible claim. Generic kill and diary tests
   do not establish meter attribution or encounter binding.
+- The [combat meter Copy fixture](../../../../tests/fixtures/CombatMeterCopy.lua)
+  compares consecutive quest fights with a quiet outing. Keep personal
+  category totals in Details and distinguish them from recipient-specific
+  aid. A verified ability can name an interrupt in a meaningful fight,
+  while the meter supplies neither its order nor the enemy spell. The
+  [combat tests](../../../../tests/combat_stories.lua) also cover delayed and
+  overlapping sessions, separate visits and factual repair of a settled claim.

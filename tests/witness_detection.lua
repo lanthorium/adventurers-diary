@@ -178,7 +178,9 @@ mock.SetUnit("nameplate2", Copy(STRANGER, { combat = true, name = FRIEND.name })
 Start(); Pass(3); Session()
 Spell(HEAL, 19, { guid = SELF.guid, target = ns.Characters.FullName(FRIEND.guid) })
 End()
-Eq(#ns.CombatStories.List(route), 0, "ambiguous outgoing target is discarded")
+local ownFight = ns.CombatStories.List(route)[1]
+Eq(ownFight and ownFight.combatTotals.healing, 50, "the personal healing total is attributable")
+Check(not ownFight.aids, "the ambiguous outgoing target is discarded")
 
 Section("a group member's actual kill of an observed threat")
 Fresh()

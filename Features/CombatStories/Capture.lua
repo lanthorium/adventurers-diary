@@ -3,6 +3,7 @@
 -- attributable needs it. Delayed producers keep the original fight object.
 local _, ns = ...
 local Stories, Journey = ns.CombatStories, ns.Journey
+local Meter = Stories.Meter
 local active, last, openingCasts
 local road, seen, partyRoad = {}, {}, {}
 local aftermath = setmetatable({}, { __mode = "k" })
@@ -67,6 +68,12 @@ local function Close(fight, at, outcome)
     elseif fight.spellUses then
         Stories.Reference(fight)
     end
+    Meter.Finish(fight, function(totals)
+        if fight.journey ~= Live() or fight.discarded then return end
+        fight.combatTotals = totals
+        if fight.saved then Stories.Finish(fight)
+        else Stories.Reference(fight) end
+    end)
     fight.spellUses, fight.castLog = nil, nil
     if active == fight then
         active, last = nil, fight
@@ -83,6 +90,7 @@ ns.On("PLAYER_REGEN_ENABLED", function()
         Close(fight, ns.Now(), alive and "left" or "unknown")
     elseif active then
         active.discarded, active = true, nil
+        Meter.Reset()
     end
 end)
 
@@ -98,6 +106,7 @@ ns.On("SD_YOU_DIED", function(_, death)
         end
     elseif active then
         active.discarded, active = true, nil
+        Meter.Reset()
     end
 end)
 
@@ -105,7 +114,7 @@ ns.On("PLAYER_DEAD", function()
     if not ns.InBattleground() or ns.Feigning("player") then return end
     local fight, at = Stories.Current() or last, ns.Now()
     ns.After(0, function()
-        if fight and not fight.discarded and (fight.saved or fight.spellUses) and fight.journey == Live()
+        if fight and not fight.discarded and fight.journey == Live()
             and (fight == active or (fight == last and fight.result == "unknown" and at - fight.ended <= DEATH_GRACE)) then
             Close(fight, at, "died")
         end
@@ -271,6 +280,7 @@ ns.On("PLAYER_REGEN_DISABLED", function()
         local inside, visit = ns.Instances.Inside()
         if inside and visit.instanceID == where.instanceID then active.visitID = visit.id end
     end
+    Meter.Start(active)
     if pending and pending.journey == journey and active.place and pending.place == active.place then
         for _, cast in ipairs(pending) do CountCast(active, "player", "player", cast.cast, cast.spell) end
     end
@@ -440,6 +450,7 @@ local function Clear()
     if last then last.discarded = true end
     active, last, openingCasts, road, seen, partyRoad = nil, nil, nil, {}, {}, {}
     aftermath = setmetatable({}, { __mode = "k" })
+    Meter.Reset()
 end
 
 ns.On("PLAYER_LEAVING_WORLD", Clear)

@@ -832,25 +832,46 @@ do
     local last = Stories.List(j)[3].spellUses
     Check(not last[F.FRIEND.guid] and last.player, "a forgotten cast cannot return when the fight closes")
 
-    Section("cast details from separate visits to the same dungeon")
+    Section("combat details from separate visits to the same dungeon")
     local Instances = ns.Instances
-    local function Visit(spell)
+    local oldMeter, oldTypes = C_DamageMeter, Enum.DamageMeterType
+    local meterVisit, damage = 0, {}
+    Enum.DamageMeterType = { DamageDone = 0 }
+    _G.C_DamageMeter = {
+        GetAvailableCombatSessions = function()
+            local sessions = {}
+            for id in pairs(damage) do sessions[#sessions + 1] = { sessionID = id, durationSeconds = 5 } end
+            return sessions
+        end,
+        GetCombatSessionFromID = function(id)
+            return { durationSeconds = 5, combatSources = {
+                { isLocalPlayer = true, sourceGUID = ns.ownGUID, totalAmount = damage[id] },
+            } }
+        end,
+    }
+    local function Visit(spell, amount)
         mock.now = mock.now + 2400
         mock.inInstance = true
         local visit = Instances.Enter({ instanceID = mock.instanceID, name = mock.instanceName, instanceType = "party" }, mock.now)
         Instances.Roster({ [F.PUG.guid] = true }, true, mock.now)
+        mock.fire("DAMAGE_METER_CURRENT_SESSION_UPDATED")
         mock.now = mock.now + 5
         Start()
-        Cast("player", "in-dungeon", spell)
+        if spell then Cast("player", "in-dungeon", spell) end
         mock.now = mock.now + 5
         End()
+        meterVisit = meterVisit + 1
+        damage[meterVisit] = amount
+        mock.fire("DAMAGE_METER_COMBAT_SESSION_UPDATED", Enum.DamageMeterType.DamageDone, meterVisit)
+        mock.RunTimers()
         mock.now = mock.now + 5
         Instances.Leave(mock.now)
         mock.inInstance = false
         Instances.Expire(mock.now + 2000)
         return visit
     end
-    local visit, later = Visit(102), Visit(201)
+    local visit, later = Visit(102, 173), Visit(nil, 293)
+    _G.C_DamageMeter, Enum.DamageMeterType = oldMeter, oldTypes
     ns.UI.RefreshJourneyPage(false)
     Check(Diary.OpenOutingAt(visit.startedAt), "open the outing with the first visit")
     Check(Diary.OpenRun(visit.id), "open the recorded run where Fire Blast was cast")
@@ -860,18 +881,23 @@ do
         end
     end
     Check(ShowRunDetails(visit.id), "open the first run's details")
-    local function RunCasts()
-        local lines = {}
+    local function RunCombat()
+        local cast, totals
         for _, row in ipairs(page.items) do
-            if row.readKey and row.readKey:match("^combat%-casts:") then lines[#lines + 1] = row.text end
+            if row.readKey and row.readKey:match("^combat%-casts:") then cast = row.text end
+            if row.readKey and row.readKey:match("^combat%-totals:") then totals = row.text end
         end
-        Eq(#lines, 1, "exactly one fight appears within this visit")
-        return lines[1]
+        return cast, totals
     end
-    Check(RunCasts():find("Fire Blast ×1", 1, true), "details shows only the first visit's spell")
+    local cast, totals = RunCombat()
+    Check(cast and cast:find("Fire Blast ×1", 1, true), "the first visit keeps the spell")
+    Check(totals and totals:find("Damage dealt — 173", 1, true)
+        and not totals:find("293", 1, true), "the first visit keeps its own damage")
     Check(Diary.OpenOutingAt(later.startedAt) and Diary.OpenRun(later.id), "reopen the same dungeon's later visit")
     Check(ShowRunDetails(later.id), "open the later run's details")
-    Check(RunCasts():find("Smite ×1", 1, true), "details shows only the later visit's spell")
+    cast, totals = RunCombat()
+    Check(not cast and totals and totals:find("Damage dealt — 293", 1, true),
+        "the second visit keeps its own damage even without recorded casts")
 
     Section("fighting in a battleground keeps casts with the match")
     mock.now = mock.now + 2400
@@ -899,11 +925,56 @@ do
     end
     Check(expandMatch, "the match has a Details action")
     expandMatch()
-    local matchCasts = ns.UI.JourneyText.CombatCastDetails({ matchFight })[1]
+    local matchCasts = ns.UI.JourneyText.CombatDetails({ matchFight })[1]
     local find
     for _, row in ipairs(page.items) do
         if row.readKey and row.readKey:sub(-#matchCasts.key) == matchCasts.key then find = row end
     end
     Check(find and find.text:find("Frostbolt ×1", 1, true), "match Details renders the cast in that match")
     _G.C_Spell = spellAPI
+end
+
+Section("attributed combat totals reach native Copy")
+do
+    local readings, fights = dofile("tests/fixtures/CombatMeterCopy.lua").Run(mock, ".", ".",
+        { "quest", "second", "quiet", "restricted", "pet", "stale", "oversized", "overlap", "reset", "nextFight", "close",
+            "recover" }, true)
+    Check(readings[1].expanded and readings[1].expanded:find("Damage dealt — 386", 1, true),
+        "the matching session's player damage is in expanded Copy")
+    for i, name in ipairs({ "Shield Bash", "Pummel" }) do
+        local reading = readings[i]
+        Check(reading.main:find("I stopped a spell with " .. name, 1, true), "the quest fight names its confirmed interrupt")
+        Check(not reading.main:find("Damage dealt", 1, true), "totals stay in Details")
+        Check(reading.expanded:find("Healing done — 132", 1, true)
+            and reading.expanded:find("Damage taken — 81", 1, true)
+            and reading.expanded:find("Absorbs — 45", 1, true)
+            and reading.expanded:find("Interrupts — 1", 1, true)
+            and reading.expanded:find("Dispels — 2", 1, true), "each readable category survives in Details")
+        Check(not reading.expanded:find("99999", 1, true), "a party member's totals stay separate")
+    end
+    Check(readings[3].expanded:find("Damage dealt — 388", 1, true)
+        and not readings[3].main:find("I stopped a spell", 1, true), "routine combat is available in Details")
+    Check(readings[4].expanded:find("Damage taken — 81", 1, true)
+        and not readings[4].expanded:find("Damage dealt", 1, true)
+        and not readings[4].expanded:find("Healing done", 1, true), "protected and ambiguous categories are omitted independently")
+    Check(not readings[5].main:find("I stopped a spell", 1, true), "the pet's interrupt is not the diarist's action")
+    Check(readings[1].sealed:find("I stopped a spell with Shield Bash.", 1, true), "the interrupt survives settlement")
+    Check(not readings[1].repaired:find("I stopped a spell", 1, true)
+        and readings[1].repaired:find("I turned it in at Saltspray Glen.", 1, true)
+        and readings[1].repairedDetails:find("Damage taken — 81", 1, true),
+        "factual repair drops an unsupported interrupt and keeps the separate outcome and combat totals")
+    local totals = {}
+    for _, fight in ipairs(fights) do
+        if fight.combatTotals then totals[fight.combatTotals.meterSession] = true end
+    end
+    for i = 6, 10 do
+        Check(not totals[readings[i].sessionID], "do not claim a " .. readings[i].scenario .. " session")
+    end
+    Check(not totals[readings[10].nextSessionID], "a late update for a skipped pull never attaches to the next fight")
+    Check(readings[11].expanded and readings[11].expanded:find("Healing done — 132", 1, true)
+        and readings[11].expanded:find("Healing done — 252", 1, true),
+        "consecutive resolvable pulls keep their distinct totals")
+    Check(readings[12].expanded:find("Healing done — 381", 1, true)
+        and not readings[12].expanded:find("Healing done — 254", 1, true),
+        "a closing update before leaving combat recovers the baseline for the next pull")
 end

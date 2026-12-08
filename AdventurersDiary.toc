@@ -547,6 +547,7 @@ Features/Gathering/Capture.lua
 # Combat stories observe the combat boundary first. Quest snapshots, road
 # segments, fatal pulls and attributed aid can then refer to that encounter.
 Features/CombatStories/Kind.lua
+Features/CombatStories/Meter.lua
 Features/CombatStories/Capture.lua
 Features/Workmanship/Kind.lua
 Features/Workmanship/Text.lua

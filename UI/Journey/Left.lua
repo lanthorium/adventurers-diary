@@ -695,8 +695,8 @@ local function SpecialistDetails(page, add, kind, record, chapter)
         if death[field] == record.id then deaths[#deaths + 1] = death end
     end
     local observations = kind == "run" and ns.Illustrations.Dungeon(record, page.now) or {}
-    local castFights = Text.InstanceCastFights(kind, record, page.now)
-    if #deaths == 0 and #observations == 0 and #castFights == 0 then return end
+    local combatFights = Text.InstanceCombatFights(kind, record, page.now)
+    if #deaths == 0 and #observations == 0 and #combatFights == 0 then return end
     local key = "specialist-details:" .. ref
     local expanded = page.outingDetails == key
     local label = expanded and L["Hide details"] or L["Show details"]
@@ -708,10 +708,10 @@ local function SpecialistDetails(page, add, kind, record, chapter)
         local function Detail(at, row, death)
             rows[#rows + 1] = { at = at, order = #rows + 1, row = row, death = death }
         end
-        for _, cast in ipairs(Text.CombatCastDetails(castFights, page.now)) do
-            Detail(cast.at, { text = cast.text, font = FONT.body, height = Measure(FONT.body, cast.text) + ENTRY.para,
-                readKey = cast.key, readBlock = cast.key, expandedDetail = true,
-                detailEvidence = bind(cast.text, cast.claims) })
+        for _, combat in ipairs(Text.CombatDetails(combatFights, page.now)) do
+            Detail(combat.at, { text = combat.text, font = FONT.body, height = Measure(FONT.body, combat.text) + ENTRY.para,
+                readKey = combat.key, readBlock = combat.key, expandedDetail = true,
+                detailEvidence = bind(combat.text, combat.claims) })
         end
         for i, observation in ipairs(observations) do
             local line = Text.RunStudyLine(observation)
@@ -1483,7 +1483,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
         hasDetails = hasDetails or levelBounds ~= nil or #story.details > 0 or #sources > 0 or #moments > 0 or #detailActions > 0
         if not hasDetails then
             for _, fight in ipairs(phase.combatEncounters or {}) do
-                if fight.spellUses then hasDetails = true; break end
+                if ns.CombatStories.HasDetails(fight) then hasDetails = true; break end
             end
         end
         if expanded then
@@ -1502,8 +1502,8 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                 end
                 for _, detail in ipairs(studyDetails) do Detail(detail) end
                 Write(Detail, story.details, story.detailKeys, true, story.detailClaims, story.detailTimes, story.detailOrigins)
-                for _, cast in ipairs(Text.CombatCastDetails(phase.combatEncounters)) do
-                    Write(Detail, { cast.text }, { cast.key }, true, { cast.claims })
+                for _, combat in ipairs(Text.CombatDetails(phase.combatEncounters)) do
+                    Write(Detail, { combat.text }, { combat.key }, true, { combat.claims })
                 end
                 Write(Detail, sources, sourceKeys, true, sourceClaims, sourceTimes)
                 for _, link in ipairs(detailActions) do

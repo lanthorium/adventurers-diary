@@ -550,6 +550,21 @@ local function Composition(group, scope, journey)
             }
         end
     end
+    -- An interrupt can round out a fight with a recorded turn. Its
+    -- aggregate confirms the action somewhere within that fight.
+    local totals = fight.combatTotals
+    if scope.kind == "day" and totals and fight.result == "left"
+        and (#group.quests > 0 or (parts and parts.outcome)) then
+        local spell = SpellName(totals.interruptSpellID)
+        if spell then
+            local line = Fmt(L["I stopped a spell with %s."], spell)
+            local event = Add(line)
+            event.claims = { Text.Narrative.Claim("combat.interrupted", "meter-confirmed-interrupt", group.at, line, {
+                { record = fight, fields = { "started", "ended", "result", "combatTotals.meterSession",
+                    "combatTotals.interruptSpellID" } },
+            }) }
+        end
+    end
     local pullSources = #sources + 1
     if parts then
         group.records[#group.records + 1] = pull
@@ -712,19 +727,45 @@ local function CastLines(fight, stamp)
     return table.concat(lines, "\n")
 end
 
-function Text.CombatCastDetails(fights, now)
+local TOTAL_LABELS = {
+    { "damageDone", L["Damage dealt — %s"] },
+    { "damageTaken", L["Damage taken — %s"] },
+    { "healing", L["Healing done — %s"] },
+    { "absorbs", L["Absorbs — %s"] },
+    { "interrupts", L["Interrupts — %s"] },
+    { "dispels", L["Dispels — %s"] },
+}
+
+local function TotalLines(totals, stamp)
+    local lines = { Fmt(L["%s — My combat totals"], stamp) }
+    for _, label in ipairs(TOTAL_LABELS) do
+        local value = totals[label[1]]
+        if value then lines[#lines + 1] = Fmt(label[2], ns.UI.Format.Decimal(value, 0)) end
+    end
+    if #lines > 1 then return table.concat(lines, "\n") end
+end
+
+function Text.CombatDetails(fights, now)
     local blocks = {}
     for order, fight in ipairs(fights or {}) do
-        if fight.spellUses then
-            local stamp = date("%H:%M:%S", fight.t)
+        if Stories.HasDetails(fight) then
+            local stamp = ns.UI.Format.Clock(fight.t, true)
             if now then stamp = Fmt(L["%1$s, %2$s"], Text.Day(fight.t, now), stamp) end
-            local words = CastLines(fight, stamp)
+            local words = fight.spellUses and CastLines(fight, stamp)
             if words then
                 local claim = Text.Narrative.Claim("combat.spell-casts", "observed-cast-summary", fight.t, words, {
                     { record = fight, fields = { "t", "spellUses", "spellUsesCapped" } },
                 })
-                blocks[#blocks + 1] = { text = words, at = fight.t, order = order,
+                blocks[#blocks + 1] = { text = words, at = fight.t, order = 2 * order - 1,
                     key = "combat-casts:" .. (fight.diaryRecordID or order), claims = { claim } }
+            end
+            local totals = fight.combatTotals and TotalLines(fight.combatTotals, stamp)
+            if totals then
+                local claim = Text.Narrative.Claim("combat.totals", "meter-session-totals", fight.t, totals, {
+                    { record = fight, fields = { "t", "ended", "combatTotals" } },
+                })
+                blocks[#blocks + 1] = { text = totals, at = fight.t, order = 2 * order,
+                    key = "combat-totals:" .. (fight.diaryRecordID or order), claims = { claim } }
             end
         end
     end
@@ -732,12 +773,12 @@ function Text.CombatCastDetails(fights, now)
     return blocks
 end
 
-function Text.InstanceCastFights(kind, record, now)
+function Text.InstanceCombatFights(kind, record, now)
     local field = kind == "run" and "visitID" or "matchID"
     local fights = Stories.Range(ns.Journey.For(record.me), record.startedAt, (record.endedAt or now) + 1)
     local matched = {}
     for _, fight in ipairs(fights) do
-        if fight.spellUses and fight[field] == record.id then matched[#matched + 1] = fight end
+        if Stories.HasDetails(fight) and fight[field] == record.id then matched[#matched + 1] = fight end
     end
     return matched
 end
