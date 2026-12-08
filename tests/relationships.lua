@@ -55,7 +55,7 @@ Has(regularLines[1], "Old friend", "the player's own relationship stays in the h
 Eq(regularLines[2], "Saved me a seat", "the summary preserves the player's note")
 Eq(regularLines[3], "We’ve kept grouping up over the weeks. I remember their company in Tanaris and Feralas.",
     "recurring company spans several places and weeks")
-Eq(regularLines[4], "They’ve come to my aid in fights. I’ve often rested by the fire with them nearby.",
+Eq(regularLines[4], "They’ve come to my aid in fights. I’ve rested by the fire with them nearby more than once.",
     "verified recurring help and campfire company outrank a recent ferry and flight")
 
 T.Section("a busy spell and an old encounter do not establish regular company")
@@ -542,11 +542,19 @@ Eq(Tooltip(peer), "", "even paired hand-ins do not supply a named moment or impl
 ns.ChapterEvidence.Append(journey, { kind = "partyQuestObjectives", me = ns.ownGUID, guid = peer, t = t - 300,
     questID = 123456, nearby = false, joint = true }, { zone = "Un’Goro Crater" })
 Eq(Tooltip(peer), "", "an objective report without nearby proof is not a shared outing")
+mock.mapNames[1412], mock.mapNames[1444], mock.mapNames[1446] = "Mulgore", "Feralas", "Tanaris"
+mock.mapNames[90001] = "Mulgore"
+local function OwnObjectives(at, id, zone, mapID)
+    return ns.Journey.Append(journey, "questEpisodes", { state = "objectivesMet", title = "A Letter from the Mill",
+        t = at, questID = id, cycle = 1, zone = zone }, { mapID = mapID })
+end
+OwnObjectives(t - 200, 123457, "Tanaris", 1446)
 ns.ChapterEvidence.Append(journey, { kind = "partyQuestObjectives", me = ns.ownGUID, guid = peer, t = t - 200,
-    questID = 123457, nearby = true, joint = true }, { zone = "Tanaris" })
+    questID = 123457, cycle = 1, nearby = true, joint = true }, { zone = "Tanaris", mapID = 1446 })
 Eq(Tooltip(peer), "We quested together in Tanaris.", "matched objective evidence proves shared questing at a known place")
+OwnObjectives(t - 100, 123458, "Feralas", 1444)
 ns.ChapterEvidence.Append(journey, { kind = "partyQuestObjectives", me = ns.ownGUID, guid = peer, t = t - 100,
-    questID = 123458, nearby = true, joint = true }, { zone = "Feralas" })
+    questID = 123458, cycle = 1, nearby = true, joint = true }, { zone = "Feralas", mapID = 1444 })
 local places = ns.Locale.grammar.PLACE
 ns.Locale.grammar.PLACE = { ["in"] = "im %s" }
 Eq(Tooltip(peer), "We quested together in Tanaris and Feralas.",
@@ -583,3 +591,79 @@ ns.Interactions.Add(correspondent, "whisper_out", { time = t - 990 })
 local correspondence = Tooltip(correspondent)
 Eq(correspondence, "We traded in Mulgore.", "individual whispers stay a fallback behind a concrete trade")
 Check(not correspondence:find("private", 1, true), "message contents stay out of the tooltip")
+
+T.Section("quiet recurring experiences describe a companion without a minimum relationship age")
+local willow = "Player-1-0000A490"
+local owner = ns.ownGUID
+ns.Characters.Observe(willow, { first = "Willow" })
+local function JointQuest(person, at, id, witness, mapID)
+    mapID = mapID or 1412
+    local step = OwnObjectives(at, id, "Mulgore", mapID)
+    local report = ns.ChapterEvidence.Append(journey, { kind = "partyQuestObjectives", me = witness or owner,
+        guid = person, t = at, questID = id, cycle = 1, joint = true, nearby = true }, { zone = "Mulgore", mapID = mapID })
+    return step, report
+end
+for i = 1, 3 do
+    local day = t - (5 - i) * T.DAY
+    JointQuest(willow, day, 40000 + i)
+    ns.Interactions.Add(willow, "helped_you", { time = day + 100, where = { zone = "Mulgore" },
+        context = { evidence = 1, method = "party_kill", action = "kill", encounter = 80000 + i } })
+    ns.Interactions.Add(willow, "campfire", { time = day + 200, where = { zone = "Mulgore" },
+        context = { nearby = true } })
+end
+local quiet = Tooltip(willow)
+Eq(quiet, "Combat companion\nWe’ve worked on quests together in Mulgore more than once.\n"
+    .. "They’ve come to my aid in fights. I’ve rested by the fire with them nearby more than once.",
+    "shared questing, directed aid and quiet campfire company describe the same companion")
+ns.Interactions.Add(willow, "trade", { time = t - 10, where = { zone = "Mulgore" }, context = { tradeId = 999 } })
+ns.Interactions.Add(willow, "helped_you", { time = t - 30, context = {
+    evidence = 1, method = "party_kill", action = "kill", encounter = 80001,
+} })
+local bossAt = t - 80
+ns.Instances.New({ instanceType = "party", instanceID = 901, name = "Test Dungeon", startedAt = bossAt - 300,
+    endedAt = bossAt + 30, members = { { guid = willow, joined = bossAt - 300, sharedEncounterAt = bossAt } },
+    pulls = { { name = "Test Guardian", start = bossAt - 40, stop = bossAt, killed = true } },
+})
+local celebration = ns.Sessions.New({ source = "group", startedAt = t - 70, endedAt = t - 40,
+    participants = { [willow] = { since = t - 70, last = t - 40 } },
+    levelUps = { { t = t - 60, level = 27, zone = "Mulgore", participants = { [willow] = "nearby" } } },
+})
+ns.Interactions.Add(willow, "group_join", { time = t - 70, session = celebration.id })
+Eq(Tooltip(willow), quiet, "a trade, a boss win and a witnessed level do not displace characteristic company")
+
+T.Section("separate diaries and observations do not make a recurrent shared experience")
+local alder = "Player-1-0000A491"
+ns.Characters.Observe(alder, { first = "Hazel" })
+JointQuest(alder, t - 4 * T.DAY, 41001)
+JointQuest(alder, t - 3 * T.DAY, 41001)
+JointQuest(alder, t - 2 * T.DAY, 41002, F.GARRICK.guid)
+Check(not Tooltip(alder):find("more than once", 1, true), "one quest attempt and another owner's report are insufficient")
+ns.Interactions.Add(alder, "campfire", { time = t - 300, context = { nearby = true } })
+ns.Interactions.Add(alder, "campfire", { time = t - 200, context = { nearby = true } })
+Check(not Tooltip(alder):find("more than once", 1, true), "two receipts in one day do not establish recurring rest")
+local yarrow = "Player-1-0000A492"
+ns.Characters.Observe(yarrow, { first = "Yarrow" })
+local old = JointQuest(yarrow, t - 8 * T.DAY, 42001)
+local _, second = JointQuest(yarrow, t - 7 * T.DAY, 42002, nil, 90001)
+Eq(Tooltip(yarrow), "We’ve worked on quests together more than once.",
+    "identical map labels do not establish a repeated place")
+ns.History.EraseRevision(owner, ns.History.Ref(old, "questEpisodes"))
+Eq(Tooltip(yarrow), "We quested together in Mulgore.", "an erased own receipt leaves only the independent episode")
+ns.History.EraseRevision(owner, ns.History.Ref(second, "chapterEvidence"))
+Eq(Tooltip(yarrow), "", "an erased peer receipt withdraws the last joint claim")
+local ash = "Player-1-0000A493"
+ns.Characters.Observe(ash, { first = "Ash" })
+local midnight = ns.DayStart(t - T.DAY)
+JointQuest(ash, midnight - 60, 43001)
+JointQuest(ash, midnight + 60, 43002)
+ns.Sittings.Note(journey, midnight - 120)
+ns.Sittings.Note(journey, midnight + 120)
+Eq(Tooltip(ash), "We quested together in Mulgore.", "crossing midnight in one recorded sitting stays one experience")
+ns.Diary.Add(willow, { quiet = true, note = "A seat by the fire.\nBring čaj." })
+Check(not Tooltip(willow):find("A seat by the fire.", 1, true), "a multiline note is available in full in People")
+Eq(ns.Diary.Get(willow).note, "A seat by the fire.\nBring čaj.", "the authored note remains verbatim")
+ns.Fire("SD_CLEAR_PARTY_QUESTS")
+Check(not Tooltip(willow):find("worked on quests together", 1, true), "removing quest proof withdraws that memory")
+Has(Tooltip(willow), "They’ve come to my aid in fights.", "independent aid survives the correction")
+ns.Characters.Forget(willow)
+Eq(Tooltip(willow), "", "forgetting removes all of the subject's tooltip memories")

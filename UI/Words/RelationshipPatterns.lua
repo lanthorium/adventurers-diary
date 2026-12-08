@@ -9,7 +9,8 @@ local function PlacedWords(L)
     return {
         groupedWeeks = L["We’ve kept grouping up over the weeks. I remember their company %s.##zone"],
         groupedMonths = L["We’ve kept grouping up over the months. I remember their company %s.##zone"],
-        familiarQuests = L["They were often nearby for my quests %s.##zone##familiar companion"],
+        familiarQuests = L["I remember their company during my quests %s.##zone"],
+        sharedQuests = L["We’ve worked on quests together %s more than once.##zone"],
         instanceWeeks = L["We’ve been together for boss fights over the weeks, including %s.##zone"],
         instanceMonths = L["We’ve been together for boss fights over the months, including %s.##zone"],
         teammatesWeeks = L["We’ve played on the same side over the weeks, including %s.##zone"],
@@ -67,9 +68,20 @@ Story.RegisterThread("aid", { pools = COMPANY, adventure = true,
 })
 Story.RegisterThread("campfire", { pools = COMPANY })
 
-Story.RegisterPattern(function(profile, threads, pools, offer)
-    local company = pools.company
-    if not (company and company.span) then return end
+local function SharedQuestPattern(evidence, offer)
+    local map, best
+    for id, place in pairs(evidence.questPlaces) do
+        if place.last.zone and (not best or place.at > best.at or (place.at == best.at and id < map)) then
+            map, best = id, place
+        end
+    end
+    local words = P.sharedQuests
+    local line = best and Fmt(words.text, In(words, map, best.last.zone))
+        or L["We’ve worked on quests together more than once."]
+    offer(line, "quest", 10, evidence.quest.at)
+end
+
+local function CompanyPattern(profile, threads, company, offer)
     local grouped = threads.group and threads.group.span and threads.group
     local first, second = QuestPlaces(profile.questPlaces)
     if first then
@@ -84,20 +96,28 @@ Story.RegisterPattern(function(profile, threads, pools, offer)
         offer(Months(company) and L["I’ve had their company on outings across the months."]
             or L["I’ve had their company on outings across the weeks."], "company", 8, company.last)
     end
+end
 
-    local aid, fire = threads.aid, threads.campfire
-    aid, fire = aid and aid.count >= 3, fire and fire.count >= 3
+Story.RegisterPattern(function(profile, threads, pools, offer, evidence)
+    local company = pools.company
+    if evidence.quest then
+        SharedQuestPattern(evidence, offer)
+    elseif company and company.span then
+        CompanyPattern(profile, threads, company, offer)
+    end
+
+    local aid, fire = evidence.aid, evidence.campfire
     if aid and fire then
-        offer(L["They’ve come to my aid in fights. I’ve often rested by the fire with them nearby."],
-            "aid", 9, company.last, nil, "campfire")
+        offer(L["They’ve come to my aid in fights. I’ve rested by the fire with them nearby more than once."],
+            "aid", 9, math.max(aid.at, fire.at), nil, "campfire")
     elseif aid then
-        offer(L["They’ve often come to my aid in fights."], "aid", 9, threads.aid.last)
+        offer(L["They’ve come to my aid in more than one fight."], "aid", 9, aid.at)
     elseif fire then
-        offer(L["I’ve often rested by the fire with them nearby."], "campfire", 8, threads.campfire.last)
+        offer(L["I’ve rested by the fire with them nearby more than once."], "campfire", 8, fire.at)
     end
     local trade = threads.trade
-    if trade and trade.count >= 3 and not trade.span then
-        offer(L["We’ve traded often, too."], "trade", 7, trade.last)
+    if company and company.span and trade and trade.count >= 3 and not trade.span then
+        offer(L["We’ve traded on several days."], "trade", 7, trade.last)
     end
 end)
 

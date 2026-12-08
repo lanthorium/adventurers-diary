@@ -269,6 +269,7 @@ ns.Diary.RemoveTag(guid, "helper")
 
 local profile = ns.Relationships.For(guid, me)
 profile.rows = { personalWin, personalLoss, aid, unhelped }
+profile.activities.campfire = nil
 ns.Diary.AddTag(guid, "helper")
 local recollections = ns.UI.RelationshipStory.Lines(guid, me, profile)
 Eq(recollections[1], "Mira healed me.", "the short recollection remembers what the helper did")
@@ -508,7 +509,7 @@ for _, daysAgo in ipairs(days) do
 end
 companionLines = mock.UnitTooltip(companion)
 Eq(companionLines[2], grouping, "grouping remains the opening of a richer history")
-Eq(companionLines[3], "They’ve come to my aid in fights. I’ve often rested by the fire with them nearby.",
+Eq(companionLines[3], "They’ve come to my aid in fights. I’ve rested by the fire with them nearby more than once.",
     "two supported patterns describe the relationship even after a recent highlight")
 Eq(#companionLines, 3, "the heading and two independent memories fit in the tooltip")
 ns.Instances.Remove(visit.id)

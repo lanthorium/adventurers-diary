@@ -17,13 +17,11 @@ local Format, PersonText, RelationshipStory = ns.UI.Format, ns.UI.PersonText, ns
 
 local NOTE_CHARS = 60
 
--- The note's first line, limited by visible characters. Links and accents
--- stay intact when the preview needs an ellipsis.
+-- People carries the full note. Only quote it here when the whole note fits.
 local function NoteLine(note)
-    if not note then return nil end
-    local line = note:match("^[^\r\n]*")
-    local prefix, truncated = ns.Style.TextPrefix(line, NOTE_CHARS)
-    return truncated and (prefix .. "…") or prefix
+    if not note or note:find("[\r\n]") then return end
+    local _, truncated = ns.Style.TextPrefix(note, NOTE_CHARS)
+    if not truncated then return note end
 end
 
 -- REU-6: "Seen N times, last ...", off by default. Only what came before

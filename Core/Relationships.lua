@@ -84,7 +84,7 @@ local function NoteActivity(profile, row, kind)
     local key = id and "id:" .. tostring(id) or row.time
     if not history.events[key] then
         local day = ns.DayStart(row.time)
-        history.events[key] = true
+        history.events[key] = row
         history.count = history.count + 1
         history.days[day] = true
         history.last = math.max(history.last or 0, row.time)
@@ -188,6 +188,57 @@ function Relationships.For(guid, owner)
         end
     end
     return profile
+end
+
+-- Keep the role-qualified evidence beside the relationship profile. The
+-- writer can use the same quest receipts for a single scene or a recurrence.
+function Relationships.RecallEvidence(guid, owner, profile)
+    local result = { quests = {}, invites = {}, questPlaces = {} }
+    local journey = ns.Characters.Get(guid) and ns.Journey.For(owner)
+    local actions, places = {}, {}
+    for _, record in ipairs(journey and ns.Journey.ChapterEvidence(journey) or {}) do
+        if record.guid == guid and record.me == owner and type(record.t) == "number" then
+            if record.kind == "invite" and record.directContact == "in" then
+                result.invites[#result.invites + 1] = record
+            elseif record.kind == "partyQuestObjectives" and record.joint and record.nearby then
+                local step = ns.Journey.PartyQuestObjectiveFor(journey, owner, record)
+                if step and ns.JourneyID(step.questID) then
+                    local action = step.questID .. ":" .. step.cycle
+                    local other = actions[action]
+                    -- Conflicting receipts cannot establish an additional
+                    -- completion or choose its place.
+                    if other == nil then
+                        actions[action] = { t = step.t, mapID = step.mapID, zone = ns.RowZone(step),
+                            source = step, report = record }
+                    elseif other and other.source ~= step then
+                        actions[action] = false
+                    end
+                end
+            end
+        end
+    end
+    for action, quest in pairs(actions) do
+        if not quest then
+            actions[action] = nil
+        else
+            result.quests[#result.quests + 1] = quest
+            local map = quest.mapID
+            places[map] = places[map] or {}
+            places[map][action] = quest
+        end
+    end
+
+    local Recurrence = ns.SharedStories.Recurrence
+    result.quest = Recurrence(journey, actions)
+    for map, records in pairs(places) do
+        local recurrence = Recurrence(journey, records)
+        if recurrence then result.questPlaces[map] = recurrence end
+    end
+    for _, facet in ipairs({ "aid", "campfire" }) do
+        local activity = profile.activities[facet]
+        result[facet] = activity and Recurrence(journey, activity.events)
+    end
+    return result
 end
 
 local function HandIn(events, quests, id, at)

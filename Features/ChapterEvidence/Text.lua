@@ -41,9 +41,8 @@ function Text.PartyQuestObjectiveReports(entry, record)
         or record.custom or record.customOf or record.inserted then return end
     local reports, seen = {}, {}
     for _, rec in ipairs(entry.chapterEvidence or {}) do
-        if rec.kind == "partyQuestObjectives" and rec.me == entry.me and rec.nearby and rec.joint
-            and rec.questID == record.questID and rec.cycle == record.cycle and rec.t == record.t
-            and rec.mapID == record.mapID and not seen[rec.guid] and ns.Characters.FullName(rec.guid) then
+        if ns.ChapterEvidence.MatchesQuestObjective(entry.me, rec, record)
+            and not seen[rec.guid] and ns.Characters.FullName(rec.guid) then
             reports[#reports + 1], seen[rec.guid] = rec, true
         end
     end

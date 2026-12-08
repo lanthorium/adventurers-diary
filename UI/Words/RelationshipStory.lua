@@ -170,7 +170,7 @@ function RelationshipStory.Roles(profile)
     return labels
 end
 
-local function WritePatterns(profile, offer)
+local function WritePatterns(profile, evidence, offer)
     local dates, pools = {}, {}
     for _, entry in ipairs(threads) do
         local id, spec = entry.id, entry.spec
@@ -192,7 +192,7 @@ local function WritePatterns(profile, offer)
         summary.hasAnchor = pool.hasAnchor
         pools[id] = summary
     end
-    for _, writer in ipairs(patterns) do writer(profile, dates, pools, offer) end
+    for _, writer in ipairs(patterns) do writer(profile, dates, pools, offer, evidence) end
     for _, entry in ipairs(threads) do
         local thread, write = dates[entry.id], entry.spec.write
         if thread and thread.span and write then write(thread, offer) end
@@ -200,7 +200,7 @@ local function WritePatterns(profile, offer)
     return pools
 end
 
-local function QuestScenes(guid, owner, profile, trades, offer)
+local function QuestScenes(profile, evidence, trades, offer)
     local outings = {}
     for zone, place in pairs(profile.questPlaces) do
         if place.last > place.first and ns.CountKeys(place.quests) >= 2 then
@@ -208,23 +208,18 @@ local function QuestScenes(guid, owner, profile, trades, offer)
         end
     end
 
-    local journey = ns.Characters.Get(guid) and ns.Journey.For(owner)
+    for _, record in ipairs(evidence.invites) do
+        offer(L["They invited me to their group."], "invite", 2, record.t)
+    end
     local withoutPlace
-    for _, record in ipairs(journey and ns.Journey.ChapterEvidence(journey) or {}) do
-        if record.guid == guid and record.me == owner and record.kind == "invite" and record.directContact == "in" then
-            offer(L["They invited me to their group."], "invite", 2, record.t)
-        end
-        if record.guid == guid and (not record.me or record.me == owner)
-            and record.kind == "partyQuestObjectives" and record.joint and record.nearby
-            and type(record.questID) == "number" and type(record.t) == "number" then
-            local zone = ns.RowZone(record)
-            if zone and zone ~= "" then
-                local place = outings[zone] or { mapID = record.mapID, last = record.t }
-                place.joint, place.last = true, math.max(place.last, record.t)
-                outings[zone] = place
-            else
-                withoutPlace = math.max(withoutPlace or 0, record.t)
-            end
+    for _, record in ipairs(evidence.quests) do
+        local zone = ns.RowZone(record)
+        if zone and zone ~= "" then
+            local place = outings[zone] or { mapID = record.mapID, last = record.t }
+            place.joint, place.last = true, math.max(place.last, record.t)
+            outings[zone] = place
+        else
+            withoutPlace = math.max(withoutPlace or 0, record.t)
         end
     end
 
@@ -407,11 +402,12 @@ function RelationshipStory.Lines(guid, owner, profile)
         candidates[order] = { text = text, family = family, also = also,
             weight = weight, at = at, interest = interest or 0, moment = moment, order = order }
     end
-    local pools = WritePatterns(profile, Offer)
+    local evidence = ns.Relationships.RecallEvidence(guid, owner, profile)
+    local pools = WritePatterns(profile, evidence, Offer)
     local patternCount = #candidates
     local established = pools.company and pools.company.span
     local trades = profile.activities.trade and profile.activities.trade.places or {}
-    QuestScenes(guid, owner, profile, trades, Offer)
+    QuestScenes(profile, evidence, trades, Offer)
     TradeScenes(trades, Offer)
     OtherPatterns(profile.activities, established, Offer)
     InstanceScenes(profile.dungeons, false, Offer)

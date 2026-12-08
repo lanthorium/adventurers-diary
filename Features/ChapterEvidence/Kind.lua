@@ -77,6 +77,29 @@ function Evidence.List(j)
     return Journey.List(j, LIST)
 end
 
+function Evidence.MatchesQuestObjective(owner, report, step)
+    return step.state == "objectivesMet" and step.title and step.cycle and step.mapID
+        and not (step.custom or step.customOf or step.inserted)
+        and report.kind == "partyQuestObjectives" and report.me == owner and report.nearby and report.joint
+        and report.questID == step.questID and report.cycle == step.cycle
+        and report.t == step.t and report.mapID == step.mapID
+end
+
+-- A report can outlive the own-character receipt to which capture attached it.
+-- Recheck the exact match before using the report in a new reading.
+function Journey.PartyQuestObjectiveFor(j, owner, report)
+    local ref = ns.History.Ref(report, LIST)
+    if not ref or ns.History.IsErased(owner, ref) then return end
+    local match
+    for _, step in ipairs(Journey.Range(j, "questEpisodes", report.t, report.t + 1)) do
+        if Evidence.MatchesQuestObjective(owner, report, step) and ns.Quests.ObservedQuestStep(owner, step) then
+            if match then return end
+            match = step
+        end
+    end
+    return match
+end
+
 -- Holding the quest beside a recorded objective update shows that both
 -- characters were on it. It does not establish who did the work.
 function Journey.PartyQuestHeldAt(fact, step, owner)

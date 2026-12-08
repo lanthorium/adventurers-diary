@@ -33,9 +33,9 @@ ns.db.sessions[201] = {
 
 -- REU-4: tooltip lines.
 local lines = mock.UnitTooltip(A)
-Eq(#lines, 2, "the older session supplies no person-specific detail for a memory")
+Eq(#lines, 1, "the older session supplies no detail and the full note stays in People")
 Check(lines[1]:find("friend") and lines[1]:find("questing buddy"), "tags line: " .. tostring(lines[1]))
-Eq(lines[2], "helped me with Nagas", "the note's first line only")
+Eq(ns.Diary.Get(A).note, "helped me with Nagas\nand then some", "the note stays verbatim")
 Eq(#mock.UnitTooltip(C), 0, "tooltip lines for somebody outside the diary")
 Eq(#mock.UnitTooltip(mock.secret(A)), 0, "tooltip lines for a secret GUID")
 Eq(#mock.UnitTooltip(nil), 0, "tooltip lines with no GUID")
@@ -1210,7 +1210,7 @@ do
 end
 
 --------------------------------------------------------------------------
-Section("tooltip previews keep complete Unicode text and links")
+Section("tooltip quotes only complete notes")
 
 do
     local guid = "Player-4395-0E000001"
@@ -1227,14 +1227,16 @@ do
         return tooltip.lines and tooltip.lines[2]
     end
     local simple = ("Ź"):rep(60)
-    Eq(Preview(simple .. "\r\nAnother line"), simple, "the preview spent its allowance on UTF-8 bytes")
+    Eq(Preview(simple), simple, "the tooltip measures visible characters rather than UTF-8 bytes")
+    Eq(Preview(simple .. "\r\nAnother line"), nil, "multiline text stays in People")
     local combined = ("e\204\129"):rep(60)
-    Eq(Preview(combined .. "z"), combined .. "…", "the preview split a combining sequence")
-    local painted = ("街"):rep(60)
-    Eq(Preview("|cffffd100" .. painted .. "末|r"), "|cffffd100" .. painted .. "|r…", "the preview left an open colour")
-    local prefix = ("a"):rep(59)
-    Eq(Preview(prefix .. "|Hitem:17|h[Amber Thread]|h"), prefix .. "|Hitem:17|h[|h…",
-        "the preview exposed an incomplete link escape")
+    Eq(Preview(combined), combined, "combining marks stay with their letters")
+    Eq(Preview(combined .. "z"), nil, "long text stays in People")
+    local painted = "|cffffd100" .. ("街"):rep(60) .. "|r"
+    Eq(Preview(painted), painted, "the tooltip preserves the full colour escape")
+    local linked = "A gift. |Hitem:17|h[Amber Thread]|h"
+    Eq(Preview(linked), linked, "the tooltip preserves the full link")
+    Eq(Preview(("a"):rep(59) .. linked), nil, "an overlong link stays in People")
     entry.note = originalNote
     ns.SetSetting("tooltips", originalTooltips)
 end

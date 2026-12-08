@@ -15,6 +15,22 @@ function Stories.Register(provider, linkedRowKinds)
     end
 end
 
+-- Callers supply one role-qualified receipt per action. Separate dates
+-- supply spread unless the receipts belong to one observed sitting.
+-- The two sources license recurrence without a frequency or duration claim.
+function Stories.Recurrence(journey, receipts)
+    local first, last, from, to
+    for _, receipt in pairs(receipts or {}) do
+        local at = receipt.time or receipt.t
+        if not from or at < from then first, from = receipt, at end
+        if not to or at > to then last, to = receipt, at end
+    end
+    if not from or date("%Y-%m-%d", from) == date("%Y-%m-%d", to) then return end
+    local sitting = ns.Sittings.At(journey, from)
+    if sitting and not sitting.inferred and to <= sitting.to then return end
+    return { first = first, last = last, at = to }
+end
+
 local function Character(item)
     local session = item.session or item.replacing
     if session then return session.me end

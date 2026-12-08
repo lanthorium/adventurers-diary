@@ -389,6 +389,11 @@ story, copy = ReadOuting(false, mock.now)
 local peerWords = "Alda Reed and I both finished our objectives for “Oil for the Beacon”."
 Check(story:find(peerWords, 1, true) and copy:find(peerWords, 1, true),
     "the journal and Copy credit both recorded completions: " .. copy)
+local function CompanionTooltip()
+    return table.concat(mock.UnitTooltip(T.F.STRANGER.guid), "\n")
+end
+Check(CompanionTooltip():find("We quested together", 1, true),
+    "the real capture path also supplies the companion tooltip's shared quest scene")
 ObjectiveReport(83, objectiveQuest, mock.now, map)
 Eq(#ObjectiveEvidence(), 1, "a second token cannot repeat a peer in the same quest cycle")
 
@@ -459,6 +464,8 @@ Check(mock.AnswerPopup("accept"), "received completions can be deleted from Memo
 Eq(#ObjectiveEvidence(), 0, "deletion removes received objective evidence")
 Check(ns.History.IsErased(ns.ownGUID, peerRef) and ns.History.IsErased(ns.ownGUID, combatRef),
     "the imported revisions are erased")
+Check(not CompanionTooltip():find("We quested together", 1, true),
+    "clearing imported reports withdraws the tooltip's shared quest scene")
 story, copy = ReadOuting(false, combatAt)
 Check(not copy:find(combatWords, 1, true), "the erased peer claim disappears from published Copy")
 Check(copy:find(aidWords, 1, true), "erasing the peer report preserves independent published fight wording")
