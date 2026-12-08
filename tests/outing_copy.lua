@@ -289,10 +289,23 @@ do
     Check(not row.readingMark:IsShown(), "another source cannot mark the passage through the shared name alone")
     Diary.ClearMarginReading(companion)
     Check(row.text:GetText():find("|Hsdquest:97001|h", 1, true), "the printed quest title is a link")
+    ns.Quests.RememberBrief(outing, 97001, "The ferryman waits beyond the reeds." .. (" Listen for the bell."):rep(32))
+    row.scripts.OnHyperlinkEnter(row, "sdquest:97001")
+    Check(GameTooltip.shown, "hovering the quest shows a tooltip")
+    Eq(GameTooltip.text, "Across the Reed Beds", "the tooltip uses the linked quest's recorded title")
+    local description = GameTooltip.lines[1][1]
+    Check(description:find("^The ferryman waits beyond the reeds%.") and description:sub(-3) == "…",
+        "a short excerpt gives context when no objectives were kept")
+    Check(GameTooltip.lines[1][5], "long quest context wraps in the tooltip")
+    Check(not Diary.MemoryHistory.View(), "hover leaves the diary reading open")
+    row.scripts.OnHyperlinkEnter(row, "sdquest:97002")
+    Check(not GameTooltip.shown, "a quest link without support in this row cannot leave a tooltip")
     row.scripts.OnHyperlinkClick(row, "sdquest:97002")
     Check(not Diary.MemoryHistory.View(), "another quest ID cannot open from this passage")
+    row.scripts.OnHyperlinkEnter(row, "sdquest:97001")
     row.scripts.OnHyperlinkClick(row, "sdquest:97001", "Across the Reed Beds")
     local history = Diary.MemoryHistory.View()
+    Check(not GameTooltip.shown, "opening quest history puts away the hover tooltip")
     Eq(history and history.heading:GetText(), "Across the Reed Beds", "the link opens the recorded quest history")
     Check(history and #history.rows.data >= 1, "the quest sheet contains recorded activity")
     history.back:Click()
@@ -736,6 +749,8 @@ local quests = ns.Journey.Begin(ns.ownGUID, questDay, 12, westfall.mapID)
 quests.sittings = ns.Sittings.Lines({ { from = questDay, to = questDay + 400 } })
 quests.segments = { Stop(questDay, 400) }
 local titles = { "A Basket of Apples", "“Little” Pears" }
+ns.Quests.RememberBrief(quests, 97201, "A description that stays in Details.", "Bring a basket to the cook.",
+    { { key = "Red Apple", need = 4 }, { key = "Empty Basket", need = 1 } })
 for _, state in ipairs({ "objectivesMet", "turnedIn" }) do
     for i, title in ipairs(titles) do
         local at = questDay + (state == "objectivesMet" and 10 + i * 10 or 60 + i)
@@ -755,9 +770,25 @@ for i, item in ipairs(page.items) do
     if item.text and item.text:find("A Basket of Apples", 1, true) and item.text:find("“Little” Pears", 1, true) then
         key = item.readKey
         page.entries:Reveal(i)
-        local words = page.entries:RowOf(i).text:GetText()
+        local row = page.entries:RowOf(i)
+        local words = row.text:GetText()
         Check(words:find("|Hsdquest:97201|h", 1, true) and words:find("|Hsdquest:97202|h", 1, true),
             "each title has its own link in the same paragraph")
+        row.scripts.OnHyperlinkEnter(row, "sdquest:97201")
+        Eq(GameTooltip.text, titles[1], "the first quest has its own tooltip title")
+        Eq(GameTooltip.lines[1][1], "Bring a basket to the cook.", "the saved summary is shown")
+        Eq(GameTooltip.lines[2][1], "Red Apple (4 required)", "the tooltip shows the requirement, not live progress")
+        Eq(GameTooltip.lines[3][1], "Empty Basket", "the objectives retain their recorded order")
+        Eq(#GameTooltip.lines, 3, "the objectives take precedence over the full description")
+        row.scripts.OnHyperlinkEnter(row, "sdquest:97202")
+        Check(GameTooltip.shown, "a title-only legacy quest still has a tooltip")
+        Eq(GameTooltip.text, titles[2], "moving between quests selects the new title")
+        Eq(#GameTooltip.lines, 0, "the legacy quest does not inherit the other quest's objectives")
+        row.scripts.OnHyperlinkLeave(row)
+        Check(not GameTooltip.shown, "leaving the link clears the tooltip")
+        row.scripts.OnHyperlinkEnter(row, "sdquest:97201")
+        row.scripts.OnHide(row)
+        Check(not GameTooltip.shown, "hiding the row clears the tooltip")
         break
     end
 end

@@ -37,6 +37,7 @@ local function Cut(text, most)
     short = short:gsub("|+$", function(bars) return bars:sub(1, #bars - #bars % 2) end)
     return short:gsub("[%s,;:]+$", "") .. ELLIPSIS, true
 end
+Text.Cut = Cut
 
 -- The player's own words at this level: their first note, quoted as they
 -- wrote it (`most` bytes, cut at a whole character), and how many more

@@ -364,9 +364,24 @@ Eq(GameTooltip.lines and GameTooltip.lines[1] and GameTooltip.lines[1][1], "15 m
 Check(not faceOf.ring:IsShown(), "a face not tagged foe has a rival's ring")
 
 -- A name in the prose opens their page in People.
-local prose = RowFor(function(item) return item.text and item.text:find("|Hsdperson:") end)
+local prose = RowFor(function(item) return (item.linked or item.text or ""):find("|Hsdperson:" .. A .. "|h", 1, true) end)
 Check(prose and prose.scripts.OnHyperlinkClick, "the prose row takes no link clicks")
+do
+    local link = "sdperson:" .. A
+    GameTooltip:Hide()
+    prose.scripts.OnHyperlinkEnter(prose, link)
+    Check(GameTooltip.shown, "a saved companion's name shows a tooltip")
+    Eq(GameTooltip.text, "Bram Redfen", "the companion tooltip displays the full name")
+    Eq(GameTooltip.lines[1][1], ns.L["In your diary"], "the tooltip identifies a saved companion without a relationship")
+    local entry = ns.Diary.Get(A)
+    local previous = entry.relationship
+    entry.relationship = "Road companion"
+    prose.scripts.OnHyperlinkEnter(prose, link)
+    Eq(GameTooltip.lines[1][1], "Road companion", "the tooltip displays the saved relationship when available")
+    entry.relationship = previous
+end
 prose.scripts.OnHyperlinkClick(prose, "sdperson:" .. A)
+Check(not GameTooltip.shown, "opening a companion page puts away the tooltip")
 Eq(ns.UI.JournalView(), "people", "a name link did not turn to People")
 Eq(ns.UI.Journal.selected, A, "a name link did not open their page")
 J.ribbons.journey:Click()

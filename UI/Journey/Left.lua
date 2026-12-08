@@ -2325,6 +2325,35 @@ local function EntryItemLink(link)
     return ItemLinks.Payload(link:match("^sditem:(.*)$"))
 end
 
+local function EntryQuestLink(row, link)
+    local id = tonumber(link:match("^sdquest:(%d+)$"))
+    if not id then return end
+    for _, quest in ipairs(row.item and row.item.quests or {}) do
+        if quest.id == id then return quest end
+    end
+end
+
+local QUEST_TIP_TEXT_LIMIT = 500
+
+local function SetQuestTip(quest)
+    GameTooltip:SetText(quest.title, nil, nil, nil, 1, true)
+    local page = YourDiary.page
+    local owner = page and page.ctx and page.ctx.me or ns.ownGUID
+    local brief = ns.Journey.QuestBrief(ns.Journey.For(owner), quest.id)
+    if not brief then return end
+
+    local objectives = brief.objectives or {}
+    local overview = brief.summary or (#objectives == 0 and brief.description)
+    if overview then
+        GameTooltip:AddLine(Text.Cut(Text.Written(overview), QUEST_TIP_TEXT_LIMIT), 1, 1, 1, true)
+    end
+    for _, objective in ipairs(objectives) do
+        local words = objective.required and objective.required > 1
+            and Fmt(L["%1$s (%2$d required)"], objective.text, objective.required) or objective.text
+        GameTooltip:AddLine(Text.Written(words), 1, 1, 1, true)
+    end
+end
+
 local function EntryEnemyLink(link)
     local id, kind, ref = link:match("^sdrunenemy:(%d+):(%a+):(%d+)$")
     local visitID, recordID = ns.JourneyID(tonumber(id)), ns.JourneyID(tonumber(ref))
@@ -2361,21 +2390,27 @@ local function ShowEntryLinkTip(row, link, label)
     local item = EntryItemLink(link)
     if item then
         return ItemLinks.Show(row, { payload = item, label = type(label) == "string" and Text.Written(label) })
+    end
+    local quest = EntryQuestLink(row, link)
+    local visit, name, result, at = EntryEnemyLink(link)
+    if quest then
+        GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
+        SetQuestTip(quest)
+    elseif visit then
+        GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
+        GameTooltip:SetText(Text.Written(name))
+        GameTooltip:AddLine(result, 1, 1, 1, true)
+        if type(at) == "number" then GameTooltip:AddLine(ns.UI.Format.Clock(at)) end
     else
-        local visit, name, result, at = EntryEnemyLink(link)
-        if visit then
-            GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
-            GameTooltip:SetText(Text.Written(name))
-            GameTooltip:AddLine(result, 1, 1, 1, true)
-            if type(at) == "number" then GameTooltip:AddLine(ns.UI.Format.Clock(at)) end
-        else
-            local guid = link:match("^sdperson:(.+)$")
-            if not guid or ns.Diary.IsDiary(guid) then return end
-            local list = ns.UI.PersonText.GlimpseTip(ns.Characters.FullName(guid) or ns.Characters.Name(guid))
-            GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
-            GameTooltip:SetText(unpack(list[1]))
-            for i = 2, #list do GameTooltip:AddLine(unpack(list[i])) end
-        end
+        local guid = link:match("^sdperson:(.+)$")
+        if not guid then return end
+        local full = ns.Characters.FullName(guid) or ns.Characters.Name(guid) or ""
+        local person = ns.Diary.Get(guid)
+        local list = person and { { full }, { Text.Written(person.relationship or L["In your diary"]), 1, 1, 1, true } }
+            or ns.UI.PersonText.GlimpseTip(full)
+        GameTooltip:SetOwner(row, "ANCHOR_CURSOR")
+        GameTooltip:SetText(unpack(list[1]))
+        for i = 2, #list do GameTooltip:AddLine(unpack(list[i])) end
     end
     entryLinkTip = row
     GameTooltip:Show()
@@ -2403,11 +2438,10 @@ local function BuildEntryRow(list)
     if row.SetHyperlinksEnabled then row:SetHyperlinksEnabled(true) end
     row:SetScript("OnHyperlinkClick", function(self, link, label)
         if type(link) ~= "string" then return end
-        local questID = tonumber(link:match("^sdquest:(%d+)$"))
-        if questID then
-            for _, quest in ipairs(self.item and self.item.quests or {}) do
-                if quest.id == questID then YourDiary.MemoryHistory.OpenSubject(quest); return end
-            end
+        local quest = EntryQuestLink(self, link)
+        if quest then
+            HideEntryLinkTip(self)
+            YourDiary.MemoryHistory.OpenSubject(quest)
             return
         end
         local guid = link:match("^sdperson:(.+)$")
