@@ -145,7 +145,7 @@ local Placed = ns.UI.RelationshipStory.PlaceWords(function(L)
         kill = L["I brought it down %s.##zone"],
         typeKill = L["I brought one down %s.##zone"],
         fight = L["I fought it %s.##zone"],
-        typeFight = L["I fought one %s.##zone"],
+        myFind = L["I came away with %1$s %2$s.##zone"],
     }
 end)
 
@@ -168,22 +168,34 @@ local function FightNote(row, typeSubject)
         return zone and Fmt(placed.text, ns.ZoneIn(map, zone, role, placed.english))
             or (typeSubject and L["I brought one down."] or L["I brought it down."])
     end
-    local placed = typeSubject and Placed.typeFight or Placed.fight
-    return zone and Fmt(placed.text, ns.ZoneIn(map, zone, role, placed.english))
-        or (typeSubject and L["I fought one."] or L["I fought it."])
+    return zone and Fmt(Placed.fight.text, ns.ZoneIn(map, zone, role, Placed.fight.english)) or L["I fought it."]
 end
 
-local function LootNote(row)
+local function LootWords(row, receipt, item, forTooltip)
+    if receipt.recipient == row.me then
+        if forTooltip then
+            local map, place, role = Place(row)
+            return place and Fmt(Placed.myFind.text, item, ns.ZoneIn(map, place, role, Placed.myFind.english))
+                or Fmt(L["I came away with %s."], item)
+        end
+        return Fmt(receipt.quest and L["I picked up %s for a quest."] or L["I picked up %s."], item)
+    end
+    local name = ns.Characters.FullName(receipt.recipient)
+    return name and Fmt(L["%1$s came away with %2$s."], name, item)
+        or Fmt(L["A party member came away with %s."], item)
+end
+
+local function LootNote(row, forTooltip)
     local mine, party
     for _, receipt in ipairs(row.lootReceipts or {}) do
-        if receipt.quest or (ns.Timeline.Quality(receipt.link) or 0) >= 3 then
+        -- A quest flag on a drop supplies neither a named undertaking nor a turning point.
+        if (not forTooltip and receipt.quest) or (ns.Timeline.Quality(receipt.link) or 0) >= 3 then
             local item = ns.SafeGUID(receipt.recipient) and History.LootName(receipt.link)
             if item and receipt.recipient == row.me then
-                mine = mine or Fmt(receipt.quest and L["I picked up %s for a quest."] or L["I picked up %s."], item)
+                mine = mine or LootWords(row, receipt, item, forTooltip)
+                if forTooltip then return mine end
             elseif item and not party then
-                local name = ns.Characters.FullName(receipt.recipient)
-                party = name and Fmt(L["%1$s came away with %2$s."], name, item)
-                    or Fmt(L["A party member came away with %s."], item)
+                party = LootWords(row, receipt, item, forTooltip)
             end
         end
         if mine and party then return mine .. " " .. party end
@@ -197,9 +209,12 @@ local function Later(row, prior)
     return (row.diaryRecordID or 0) > (prior.diaryRecordID or 0)
 end
 
-function History.FieldNote(profile, owner, victims, checkpoint, typeSubject)
+local NOTEWORTHY_RANK = { rare = true, rareelite = true, worldboss = true, boss = true }
+
+function History.FieldNote(profile, owner, victims, checkpoint, forTooltip)
     if not owner then return end
     local encounters = profile.encounters
+    local typeSubject = forTooltip and profile.npcID ~= nil
     victims = victims or History.DeathVictims(profile)
     local death, kill, fight, find, loot
     for i = #encounters, 1, -1 do
@@ -208,7 +223,7 @@ function History.FieldNote(profile, owner, victims, checkpoint, typeSubject)
         if victims[row] == owner and Later(row, death) then death = row end
         if row.me == owner then
             if row.lootReceipts and Later(row, loot) then
-                local words = LootNote(row)
+                local words = LootNote(row, forTooltip)
                 if words then find, loot = words, row end
             end
             if row.kind == "kill" and row.personal and Later(row, kill) then kill = row end
@@ -223,41 +238,16 @@ function History.FieldNote(profile, owner, victims, checkpoint, typeSubject)
             if checkpoint then checkpoint() end
             local row = encounters[i]
             if row.time > death.time and row.me == owner and row.kind == "kill" and row.personal
-                and Later(row, victory) and SamePlace(death, row) then
+                and (not victory or Later(victory, row)) and SamePlace(death, row) then
                 victory = row
             end
         end
-        if victory then return DeathNote(death, victory, typeSubject), death end
+        if victory then return DeathNote(death, victory, typeSubject) end
     end
     if find then return find end
-    if death then return DeathNote(death, nil, typeSubject), death end
-    if kill or fight then return FightNote(kill or fight, typeSubject), kill or fight end
-end
-
-local function CreatureMemory(journey, encounters, owner, id, lines, checkpoint)
-    if #encounters == 0 then return end
-    local actions, victims = {}, {}
-    for _, row in ipairs(encounters) do
-        if checkpoint then checkpoint() end
-        if row.kind == "death" then victims[row] = owner end
-        if row.me == owner and ((row.kind == "kill" and row.personal) or (row.kind == "attempt" and not row.visitID)) then
-            -- A named encounter identifies a pull here, not the creature
-            -- type. Otherwise the reconciled dated receipt is the action.
-            local key = row.kind == "kill" and row.source or row.encounter or row.time
-            local prior = actions[key]
-            if not prior or Later(prior, row) then actions[key] = row end
-        end
-    end
-    local repeatFight = type(id) == "number" and ns.SharedStories.Recurrence(journey, actions, checkpoint)
-    if repeatFight then
-        lines[#lines + 1] = L["I’ve fought creatures of this kind on different days."]
-    end
-    local note, anchor = History.FieldNote({ encounters = encounters }, owner, victims, checkpoint, type(id) == "number")
-    local _, location
-    if anchor then _, location = Place(anchor) end
-    if note and (not repeatFight or not anchor or anchor.kind == "death" or location) then
-        lines[#lines + 1] = note
-    end
+    if death then return DeathNote(death, nil, typeSubject) end
+    if forTooltip and not (kill and NOTEWORTHY_RANK[profile.rank]) then return end
+    if kill or fight then return FightNote(kill or fight, typeSubject) end
 end
 
 local function NPCMemory(journey, visits, checkpoint)
@@ -367,20 +357,19 @@ function History.Memory(owner, subject, checkpoint)
     if type(id) == "number" then
         for _, key in ipairs(History.EncounterAliases(id)) do Archived(key, { creatures = true }) end
     end
-    local kept = 0
+    local kept, victims = 0, {}
     for i, row in ipairs(encounters) do
         if checkpoint then checkpoint() end
         if not aliases[ns.History.Ref(row, "creatures")] then
             kept = kept + 1
             encounters[kept] = encounters[i]
+            if row.kind == "death" then victims[row] = owner end
         end
     end
     for i = kept + 1, #encounters do encounters[i] = nil end
-    local lines = {}
-    CreatureMemory(journey, encounters, owner, id, lines, checkpoint)
-    local service = #lines < 2 and NPCMemory(journey, visits, checkpoint)
-    if service then lines[#lines + 1] = service end
-    return lines, complete
+    local note = History.FieldNote({ encounters = encounters, rank = profile and profile.rank,
+        npcID = type(id) == "number" and id or nil }, owner, victims, checkpoint, true)
+    return { note or NPCMemory(journey, visits, checkpoint) }, complete
 end
 
 ns.SubjectMemory.Register("creature", History.Memory)

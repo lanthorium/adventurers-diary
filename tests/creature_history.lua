@@ -351,20 +351,72 @@ local function Memory(id, owner)
     if not History.Memory then return "" end
     return table.concat(History.Memory(owner or F.SELF.guid, { kind = "creature", id = id }), "\n")
 end
+local function Tooltip(unit)
+    return table.concat(mock.UnitTooltip(unit.guid), "\n")
+end
+
+Section("Creature tooltips recall a scene worth keeping")
+local coyote = Unit(60110, "1", "Dustback Coyote", "normal", true)
+local nextCoyote = Unit(60110, "2", "Dustback Coyote", "normal", true)
+local fang = { link = "|cffffffff|Hitem:206:0|h[Dustback Fang]|h|r", sources = { nextCoyote.guid, 1 }, quest = true }
+mock.now = base + ns.DAY
+mock.SetUnit("target", coyote)
+mock.fire("PARTY_KILL", F.SELF.guid, coyote.guid)
+mock.now = base + 2 * ns.DAY
+mock.SetUnit("target", nextCoyote)
+mock.fire("PARTY_KILL", F.SELF.guid, nextCoyote.guid)
+mock.loot = { fang }
+mock.fire("LOOT_OPENED", false, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+Receipt(LOOT_ITEM_SELF:format(fang.link), 1010, F.SELF.guid)
+mock.fire("LOOT_CLOSED")
+local coyoteProfile = Profile(60110)
+Eq(#coyoteProfile.encounters, 2, "the two ordinary kills are recorded")
+Eq(coyoteProfile.encounters[2].lootReceipts[1].recipient, F.SELF.guid, "the quest item was confirmed looted")
+Eq(Tooltip(nextCoyote), "", "routine kills and a quest pickup with no recorded turning point leave the tooltip quiet")
+Eq(History.EncounterLoot(coyoteProfile.encounters[2])[1].items[1].link, fang.link,
+    "the exact quest loot is still available in the creature encounter")
+
+local stag = Unit(60111, "1", "Mooncrest Stag", "normal", false)
+local band = "|cff0070dd|Hitem:207:0|h[Moonstone Band]|h|r"
+History.Record({ npcID = 60111, name = "Mooncrest Stag" }, { kind = "loot", time = base + ns.DAY,
+    me = F.SELF.guid, subZone = "Redbank Ruins", lootReceipts = {
+        { link = fang.link, recipient = F.SELF.guid, quest = true },
+        { link = band, recipient = F.SELF.guid },
+        { link = band, recipient = F.FRIEND.guid },
+    },
+})
+History.Record({ npcID = 60111, name = "Mooncrest Stag" }, { kind = "loot", time = base + 2 * ns.DAY,
+    me = F.SELF.guid, zone = "Mulgore", lootReceipts = { { link = fang.link, recipient = F.SELF.guid, quest = true } },
+})
+Eq(Tooltip(stag), "I came away with Moonstone Band at Redbank Ruins.",
+    "a confirmed find keeps its own place and is not buried by a later quest pickup")
+local batFind = Unit(60112, "1", "Marsh Bat", "normal", false)
+History.Record({ npcID = 60112, name = "Marsh Bat" }, { kind = "loot", time = base,
+    me = F.SELF.guid, zone = "Mulgore", lootReceipts = { { link = band, recipient = F.FRIEND.guid } },
+})
+Eq(Tooltip(batFind), companion .. " came away with Moonstone Band.",
+    "a companion gets credit for their own find without borrowing my location")
+
+local rare = Unit(60113, "2", "Ashmane", "rare", false)
+History.Record({ npcID = 60113, name = "Ashmane", rank = "rare" }, { kind = "kill", time = base,
+    me = F.SELF.guid, personal = true, subZone = "Redbank Ruins",
+    source = Unit(60113, "1", "Ashmane", "rare", true).guid,
+})
+mock.SetUnit("target", rare)
+mock.fire("PLAYER_TARGET_CHANGED")
+mock.RunTooltipPreparation()
+Eq(table.concat(mock.DrawUnitTooltip(rare.guid), "\n"), "I brought one down at Redbank Ruins.",
+    "a different spawn draws the already prepared memory of a personal rare victory")
+Eq(Memory(60113, F.GARRICK.guid), "", "the other diarist cannot inherit the rare victory")
+
+Section("Subject memories distinguish kinds of creatures, actual encounters and NPC services")
 local recurring = { npcID = 60101, name = "Moor Wolf" }
 for i = 1, 2 do
     History.Record(recurring, { kind = "kill", personal = true, time = base + i * ns.DAY, me = F.SELF.guid,
         source = Unit(recurring.npcID, tostring(i), recurring.name, "normal", true).guid, zone = "Redbank Ruins" })
 end
-Eq(Memory(recurring.npcID), "I’ve fought creatures of this kind on different days.\nI brought one down in Redbank Ruins.",
-    "different spawns support a memory of the kind, with one recorded fight as an example")
-local nextWolf = Unit(recurring.npcID, "3", "Moor Wolf", "normal", true)
-mock.SetUnit("target", nextWolf)
-mock.fire("PLAYER_TARGET_CHANGED")
-mock.RunTooltipPreparation()
-Eq(table.concat(mock.DrawUnitTooltip(nextWolf.guid), "\n"), Memory(recurring.npcID),
-    "a different spawn draws the already prepared type memory")
-Eq(Memory(recurring.npcID, F.GARRICK.guid), "", "the other diarist cannot inherit the fights")
+Eq(Memory(recurring.npcID), "", "different dates alone leave ordinary fights in the encounter history")
 local oldKey = "encounter:410:22"
 History.Record({ key = oldKey, name = "Moor Wolf" }, {
     kind = "attempt", time = base + ns.DAY, me = F.SELF.guid, encounter = "431:1", visitID = 431,
@@ -373,15 +425,13 @@ History.Record({ key = oldKey, npcID = recurring.npcID, name = "Moor Wolf" }, {
     kind = "kill", time = base + ns.DAY, me = F.SELF.guid, encounter = "431:1", visitID = 431,
 })
 Eq(Memory(oldKey), "", "a linked encounter cannot borrow the type's personal outdoor victories")
-Eq(Memory(recurring.npcID), "I’ve fought creatures of this kind on different days.\nI brought one down in Redbank Ruins.",
-    "a linked group outcome does not become an extra personal victory")
+Eq(Memory(recurring.npcID), "", "a linked group outcome does not become a personal victory")
 local duplicate = { npcID = 60109, name = "Marsh Rat" }
 for i = 1, 2 do
     History.Record(duplicate, { kind = "kill", personal = true, time = base + i * ns.DAY, me = F.SELF.guid,
         source = Unit(duplicate.npcID, "1", duplicate.name, "normal", true).guid, zone = "Mulgore" })
 end
-Eq(Memory(duplicate.npcID), "I brought one down in Mulgore.",
-    "repeated receipts for the same defeated spawn cannot establish a second fight")
+Eq(Memory(duplicate.npcID), "", "repeated receipts for the same ordinary defeat add no scene")
 History.Record({ npcID = 60102, name = recurring.name }, {
     kind = "loot", time = base + ns.DAY, me = F.SELF.guid, loot = { { link = selfDrop.link, count = 1 } },
 })
@@ -429,7 +479,8 @@ local owner = F.SELF.guid
 local oldDialogue = ns.ChapterEvidence.Append(route, { kind = "dialogue", npcID = 60108, giver = "Old Warden",
     questID = 81801, title = "The Old Lantern", t = base - 45 * ns.DAY }, {})
 local moth = { npcID = 60106, name = "Lantern Moth" }
-local old = History.Record(moth, { kind = "attempt", time = base - 45 * ns.DAY, me = owner, zone = "Mulgore" })
+local old = History.Record(moth, { kind = "death", time = base - 45 * ns.DAY, me = owner, zone = "Mulgore" })
+History.Record(moth, { kind = "kill", personal = true, time = old.time + ns.DAY, me = owner, zone = "Mulgore" })
 History.Record(moth, { kind = "kill", personal = true, time = base + ns.DAY, me = owner, zone = "Mulgore" })
 local reference = ns.History.Ref(old)
 local journal, seq = ns.HistoryRevisions.Snapshot(owner, ns.HistoryRevisions.Current(owner))
@@ -447,16 +498,17 @@ _G[archiveGlobal].owners[owner][journal.epoch][dialogueRef] = {
 }
 dialogueVersion.archive, dialogueState.record = dialogueDigest, {}
 table.remove(route.chapterEvidence, #route.chapterEvidence)
-Eq(Memory(moth.npcID), "I’ve fought creatures of this kind on different days.\nI brought one down in Mulgore.",
-    "an archive-only fight and a recent victory are both considered")
+Eq(Tooltip(Unit(moth.npcID, "1", moth.name, "normal", false)),
+    "One slew me in Mulgore. The next day I fought there again and won.",
+    "an archived death and the first confirmed victory after it recall a comeback without repeating later fights")
 Eq(Memory(60108), "I heard about “The Old Lantern” from them.",
     "an archive-only NPC interaction keeps its supported quest title")
 copies[digest] = nil
 local partial, complete = History.Memory(owner, { kind = "creature", id = moth.npcID })
 Eq(complete, false, "an unavailable record leaves a partial reading")
-Eq(table.concat(partial, "\n"), "I brought one down in Mulgore.", "the independent live victory remains")
+Eq(table.concat(partial, "\n"), "", "an unavailable setback cannot turn ordinary wins into a comeback")
 ns.History.EraseRevision(owner, reference)
-Eq(Memory(moth.npcID), "I brought one down in Mulgore.", "an erased archived encounter supplies no recurrence")
+Eq(Memory(moth.npcID), "", "an erased archived setback cannot supply a comeback")
 _G[archiveGlobal] = previousArchive
 C_AddOns.IsAddOnLoaded = previousLoaded
 
