@@ -20,11 +20,12 @@ local function Reveal(list, item)
     return list:RowOf(item.index)
 end
 
-local function SeeEncounters(key)
+local function SeeProfile(key)
     Creatures.Select(key)
     local f = scope.focus
     f:Remember("index", CreatureKey(key))
-    return f:EnterGroup("encounters") or f:EnterGroup("note")
+    local group = Creatures.Page().showingStats and "stats" or "encounters"
+    return f:EnterGroup(group) or f:EnterGroup("note")
 end
 
 local function SeeLoot(record)
@@ -56,6 +57,7 @@ function scope.build(f)
         scope.profile, scope.loot = page.selected, nil
         f:Remember("encounters", nil)
         f:Remember("loot", nil)
+        f:Remember("stats", nil)
     end
     local search = page.search
     local function StopWriting()
@@ -68,7 +70,7 @@ function scope.build(f)
     end })
     f:Group("search", { mode = "list", down = "sort" })
     f:Group("sort", { mode = "list", up = "search", down = "index" })
-    f:Group("note", { mode = "list", left = "index", down = "encounters" })
+    f:Group("note", { mode = "spatial", left = "index", down = page.showingStats and "stats" or "encounters" })
     f:Group("encounters", { mode = "list", left = "index", up = "note", reveal = function(item)
         local row = Reveal(page.history, item)
         if item.disclosure and row then
@@ -76,6 +78,12 @@ function scope.build(f)
         else
             item.frame, item.words, item.subhead = row, row and row.outcome, row and row.day
         end
+    end })
+    f:Group("stats", { mode = "list", left = "index", up = "note", reveal = function(item)
+        local row = Reveal(page.history, item)
+        item.frame = row
+        item.words = row and (item.hasTitle and row.statTitle or row.statDetail)
+        item.encloses = row and item.hasTitle and item.hasDetail and row.statDetail or nil
     end })
     f:Group("loot", { mode = "spatial", reveal = function(item)
         local row = Reveal(page.history, item)
@@ -101,7 +109,7 @@ function scope.build(f)
     end
     for i, item in ipairs(page.index.data) do
         local key = item.key
-        local function Open() return SeeEncounters(key) end
+        local function Open() return SeeProfile(key) end
         f:Add("index", { key = CreatureKey(key), index = i, clip = page.index, enter = StopWriting,
             press = Open, step = function(dir) return dir == "RIGHT" and Open() end })
     end
@@ -109,7 +117,20 @@ function scope.build(f)
 
     if page.profile and page.noteAction:IsShown() then
         f:Add("note", { key = "creature-note", frame = page.noteAction, words = page.noteAction.label,
-            enter = StopWriting, press = function() page.noteAction:Click() end })
+            center = function() return 0, 0 end, enter = StopWriting, press = function() page.noteAction:Click() end })
+    end
+    if page.profile and page.statsAction:IsShown() then
+        f:Add("note", { key = "creature-statistics", frame = page.statsAction, words = page.statsAction.label,
+            center = function() return 1, 0 end, enter = StopWriting, press = function()
+                Creatures.ToggleStatistics()
+                if page.showingStats then f:EnterGroup("stats") end
+            end })
+    end
+    if page.showingStats then
+        for i, line in ipairs(page.history.data) do
+            f:Add("stats", { key = line.key, index = i, clip = page.history, hasTitle = line.statTitle ~= nil,
+                hasDetail = line.statDetail ~= nil, enter = StopWriting, press = function() end })
+        end
     end
 
     local disclosure = page.lootDisclosure
@@ -162,6 +183,13 @@ function scope.back()
         f:EnterGroup("encounters")
         return true
     end
+    if item.group == "stats" then
+        if page.statsAction:IsShown() then
+            Creatures.ToggleStatistics()
+            return f:Focus("creature-statistics", "note")
+        end
+        return f:EnterGroup("index")
+    end
     if item.group == "encounters" or item.group == "note" then return f:EnterGroup("index") end
     return false
 end
@@ -206,6 +234,9 @@ function scope.legend()
     end
     if item.group == "loot" then
         return { { "PAD2", scope.loot == "loot-disclosure" and L["Back to loot"] or L["Back to encounters"] } }
+    end
+    if item.group == "stats" then
+        return { { "PAD2", Creatures.Page().statsAction:IsShown() and L["Back to encounters"] or L["Back to the list"] } }
     end
     return {}
 end

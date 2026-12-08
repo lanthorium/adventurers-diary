@@ -125,6 +125,8 @@ local FILES = {
     "outing_zoom",
     "pad_gear",
     "creature_history",
+    "creature_loot_rates",
+    "npc_milestones",
     "creatures_ui",
     "creature_notes",
     "creature_portraits",

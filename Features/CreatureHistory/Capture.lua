@@ -6,9 +6,18 @@ local History = ns.CreatureHistory
 local FindUnit = ns.CreatureNames.UnitForGUID
 local BOSS_UNITS = { "boss1", "boss2", "boss3", "boss4", "boss5" }
 local LOOT_WINDOW, RECEIPT_TAIL = 120, 2
+local slotTypes = Enum and Enum.LootSlotType or {}
+local ITEM_SLOT, MONEY_SLOT = slotTypes.Item or LOOT_SLOT_ITEM, slotTypes.Money or LOOT_SLOT_MONEY
 local bossUnits = setmetatable({}, { __mode = "k" })
-local lootWindow, seenLines = nil, {}
-ns.RegisterStore("creature loot window", function() lootWindow = nil end)
+local lootWindow, seenLines, personalKills = nil, {}, {}
+local function ResetLoot()
+    lootWindow, personalKills = nil, {}
+end
+ns.RegisterStore("creature loot window", ResetLoot)
+
+local function Solo()
+    return IsInGroup and ns.Plain(IsInGroup()) == false
+end
 
 local function Enabled()
     return ns.ownGUID and ns.db and not ns.dbReadOnly
@@ -81,7 +90,13 @@ ns.On("PARTY_KILL", function(_, attacker, victim)
     local observation = Observation("kill", now, ns.Where(), source, nil, visit)
     observation.personal = mine and true or nil
     observation.partyKill = true
-    local _, firstSignal = History.Record(Creature(npcID, unit), observation)
+    local row, firstSignal = History.Record(Creature(npcID, unit), observation)
+    if firstSignal and mine and Solo() and row and not row.loot then
+        for guid, kill in pairs(personalKills) do
+            if now - kill.time > LOOT_WINDOW then personalKills[guid] = nil end
+        end
+        personalKills[source] = row
+    end
     if firstSignal and partyCredit and next(party) then
         local day = ns.DayStart(now)
         for guid in pairs(party) do
@@ -95,21 +110,40 @@ local function Sources(...)
     return { n = select("#", ...), ... }
 end
 
+-- Every slot must prove the same corpse. Known sources also spend their
+-- first-window opportunity in a partial or mixed loot window.
+local function SampleSource(sources, observed)
+    local source
+    local readable = sources.n > 0 and sources.n % 2 == 0
+    for i = 1, sources.n, 2 do
+        local guid = ns.Plain(sources[i])
+        if ns.NpcID(guid) then
+            observed[guid] = true
+            source = guid
+        else
+            readable = false
+        end
+    end
+    if readable and sources.n == 2 then return source, true end
+    return nil, readable
+end
+
 local function WorldLoot(_, _, fromItem)
     lootWindow = nil
     if not Enabled() or ns.Plain(fromItem) == true or not (GetNumLootItems and GetLootSourceInfo and GetLootSlotLink) then return end
     local harvest = ns.Gathering.HarvestLootSource()
     if harvest == true then return end
     local now, count = ns.Now(), ns.Plain(GetNumLootItems())
-    if type(count) ~= "number" or count < 1 then return end
+    if type(count) ~= "number" or count < 1 then personalKills = {}; return end
     for line, at in pairs(seenLines) do
         if now - at > LOOT_WINDOW then seenLines[line] = nil end
     end
     local _, visit = ns.Instances.Inside()
     local checked, batches = {}, {}
-    local grouped = not IsInGroup or ns.Plain(IsInGroup()) ~= false
+    local grouped = not Solo()
     local window = { slots = {}, opened = now, grouped = grouped }
-    local itemType = (Enum and Enum.LootSlotType and Enum.LootSlotType.Item) or LOOT_SLOT_ITEM
+    local sample = not grouped and ns.Plain(fromItem) == false and { slots = {} } or nil
+    local observed, unknownSource = {}, false
 
     local function Batch(source)
         if checked[source] ~= nil then return checked[source] end
@@ -131,23 +165,27 @@ local function WorldLoot(_, _, fromItem)
         local rawLink = GetLootSlotLink(slot)
         local link = ns.Plain(rawLink)
         local slotType = GetLootSlotType and ns.Plain(GetLootSlotType(slot))
-        if ns.IsSecret(rawLink) or (itemType and slotType == itemType and not link) then window.unreadable = true end
+        local sources = Sources(GetLootSourceInfo(slot))
+        local source, readable = SampleSource(sources, observed)
+        if not readable then unknownSource = true end
+        if ns.IsSecret(rawLink) or (ITEM_SLOT and slotType == ITEM_SLOT and not link) then window.unreadable = true end
         local id = type(link) == "string" and tonumber(link:match("|Hitem:(%d+)"))
         if id then
-            local icon, quest
+            local icon, quest, restrictedQuest
             if GetLootSlotInfo then
                 local texture, _, _, _, _, _, isQuestItem = GetLootSlotInfo(slot)
                 icon, quest = ns.Plain(texture), ns.Plain(isQuestItem) == true or nil
+                restrictedQuest = ns.IsSecret(isQuestItem)
             end
             if not icon and C_Item and C_Item.GetItemIconByID then icon = ns.Plain(C_Item.GetItemIconByID(id)) end
-            local sources = Sources(GetLootSourceInfo(slot))
-            local observed = { link = link, quest = quest }
-            window.slots[slot] = observed
+            local itemSlot = { link = link, quest = quest }
+            if restrictedQuest then sample = nil end
+            window.slots[slot] = itemSlot
             for i = 1, sources.n, 2 do
                 local source, quantity = ns.Plain(sources[i]), ns.Plain(sources[i + 1])
                 if type(source) == "string" and type(quantity) == "number" and quantity > 0 then
                     local batch = Batch(source)
-                    if sources.n == 2 then observed.batch, observed.count = batch, quantity end
+                    if sources.n == 2 then itemSlot.batch, itemSlot.count = batch, quantity end
                     if batch then
                         local item = batch.byLink[link]
                         if item then
@@ -161,8 +199,26 @@ local function WorldLoot(_, _, fromItem)
                 end
             end
         end
+        if sample then
+            local itemSlot = window.slots[slot]
+            local money = not link and MONEY_SLOT ~= nil and slotType == MONEY_SLOT
+            if not source or source == harvest or (sample.source and sample.source ~= source)
+                or not (money or (itemSlot and itemSlot.batch and itemSlot.count)) then
+                sample = nil
+            else
+                sample.source = source
+                sample.slots[slot] = itemSlot or {}
+            end
+        end
     end
-    if #batches == 0 then return end
+    local kill = sample and personalKills[sample.source]
+    if kill and now - kill.time <= LOOT_WINDOW then
+        sample.kill, sample.npcID = kill, ns.NpcID(sample.source)
+        window.sample = sample
+    end
+    for source in pairs(observed) do personalKills[source] = nil end
+    if unknownSource then personalKills = {} end
+    if #batches == 0 and not window.sample then return end
     local where = ns.Where()
     for _, batch in ipairs(batches) do
         batch.row = History.Record(batch.creature, Observation("loot", now, where, batch.source, batch.items, visit))
@@ -185,43 +241,95 @@ local function LiveLoot(now)
     return window
 end
 
-local function Credit(slot)
+local function FinishSample(window)
+    local sample = window and window.sample
+    if not sample or not window.closed or not Solo() then return end
+    local expected = {}
+    for _, slot in ipairs(sample.slots) do
+        if not slot.cleared then return end
+        if slot.link then
+            if not slot.used or slot.receipt.recipient ~= ns.ownGUID or slot.batch.row ~= sample.kill then return end
+            expected[slot.link] = (expected[slot.link] or 0) + slot.count
+        end
+    end
+    -- Check the guarded credits actually reached this encounter. A matched
+    -- chat line alone does not stand for a receipt rejected by history.
+    local items = {}
+    for _, receipt in ipairs(sample.kill.lootReceipts or {}) do
+        if receipt.recipient ~= ns.ownGUID or expected[receipt.link] ~= receipt.count then return end
+        expected[receipt.link] = nil
+        items[#items + 1] = { link = receipt.link, count = receipt.count, quest = receipt.quest }
+    end
+    if next(expected) then return end
+    window.sample = nil
+    History.ConfirmPersonalLootSample(sample.npcID, sample.kill, items)
+end
+
+local function Credit(window, slot)
     local receipt, batch = slot.receipt, slot.batch
     if not (receipt and slot.cleared and math.abs(receipt.at - slot.cleared) <= RECEIPT_TAIL) then return end
     slot.used = true
     History.CreditLoot(batch.creature.npcID, batch.row, slot.link, slot.count, receipt.recipient, slot.quest)
+    FinishSample(window)
 end
 
 ns.On("LOOT_SLOT_CHANGED", function(_, index)
     local window = LiveLoot(ns.Now())
     index = ns.Plain(index)
     local slot = window and window.slots[index]
-    if not slot or slot.cleared then return end
+    local sample = window and window.sample
+    if sample and not sample.slots[index] then window.sample = nil end
+    if not slot then
+        if sample and sample.slots[index] then
+            local sources = Sources(GetLootSourceInfo(index))
+            local slotType = GetLootSlotType and ns.Plain(GetLootSlotType(index))
+            local raw = GetLootSlotLink(index)
+            if ns.IsSecret(raw) or raw or (sources.n > 0 and (slotType ~= MONEY_SLOT or sources.n ~= 2
+                or ns.Plain(sources[1]) ~= sample.source)) then window.sample = nil end
+        end
+        return
+    end
+    if slot.cleared and not sample then return end
     local raw = GetLootSlotLink(index)
-    if ns.IsSecret(raw) then lootWindow = nil; return end
+    if ns.IsSecret(raw) then
+        if slot.cleared then window.sample = nil else lootWindow = nil end
+        return
+    end
     if not raw then return end -- The cleared slot may already be empty.
     local sources = Sources(GetLootSourceInfo(index))
     if raw ~= slot.link or (slot.batch and (sources.n ~= 2
         or ns.Plain(sources[1]) ~= slot.batch.source or ns.Plain(sources[2]) ~= slot.count)) then
-        lootWindow = nil
+        if slot.cleared then window.sample = nil else lootWindow = nil end
     end
 end)
 
 ns.On("LOOT_SLOT_CLEARED", function(_, index)
     local now = ns.Now()
     local window = LiveLoot(now)
-    local slot = window and not window.closed and window.slots[ns.Plain(index)]
+    if not window or window.closed then return end
+    index = ns.Plain(index)
+    local slot = window.slots[index]
+    if not slot and window.sample then slot = window.sample.slots[index] end
     if not slot or slot.cleared then return end
     slot.cleared = now
-    Credit(slot)
+    Credit(window, slot)
 end)
 
 ns.On("LOOT_CLOSED", function()
-    if lootWindow and not lootWindow.closed then lootWindow.closed = ns.Now() end
+    if lootWindow and not lootWindow.closed then
+        lootWindow.closed = ns.Now()
+        FinishSample(lootWindow)
+    end
 end)
-ns.On("PLAYER_LEAVING_WORLD", function() lootWindow = nil end)
+ns.On("GROUP_ROSTER_UPDATE", function()
+    if not Solo() then
+        personalKills = {}
+        if lootWindow then lootWindow.sample = nil end
+    end
+end)
+ns.On("PLAYER_LEAVING_WORLD", ResetLoot)
 ns.On("ADDON_LOADED", function(_, name)
-    if name == ns.addonName then lootWindow, seenLines = nil, {} end
+    if name == ns.addonName then ResetLoot(); seenLines = {} end
 end)
 
 local function NamedMember(name)
@@ -308,7 +416,7 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, guid, line)
         return
     end
     matched.receipt = { recipient = recipient, at = now }
-    Credit(matched)
+    Credit(window, matched)
 end)
 
 ns.On("SD_DEATH_RECAP", function(_, death, killer)

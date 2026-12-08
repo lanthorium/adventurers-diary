@@ -251,37 +251,6 @@ function History.FieldNote(profile, owner, victims, checkpoint, forTooltip)
     if kill or fight then return FightNote(kill or fight, typeSubject) end
 end
 
-local function NPCMemory(journey, visits, checkpoint)
-    local best, text, isPattern
-    local function Offer(at, line, pattern)
-        if line and (not best or pattern and not isPattern
-            or pattern == isPattern and (at > best or at == best and line < text)) then
-            best, text, isPattern = at, line, pattern
-        end
-    end
-    for kind, records in pairs(visits) do
-        local latest
-        for _, record in pairs(records) do
-            if checkpoint then checkpoint() end
-            if not latest or record.t > latest.t
-                or (record.t == latest.t and (record.diaryRecordID or 0) < (latest.diaryRecordID or 0)) then latest = record end
-        end
-        local recurring = ns.SharedStories.Recurrence(journey, records, checkpoint)
-        if kind == "merchantVisit" then
-            Offer(latest.t, recurring and L["I’ve stopped to look over wares more than once."] or L["I looked over their wares."],
-                recurring ~= nil)
-        elseif kind == "trainerVisit" then
-            Offer(latest.t, recurring and L["I’ve spoken about training more than once."] or L["I spoke with them about training."],
-                recurring ~= nil)
-        elseif recurring then
-            Offer(latest.t, L["I’ve listened to quest offers more than once."], true)
-        elseif latest.title and latest.title ~= "" then
-            Offer(latest.t, Fmt(L["I heard about “%s” from them."], ns.UI.JourneyText.Written(latest.title)), false)
-        end
-    end
-    return text
-end
-
 local function InEncounter(row, id)
     local visit = row.visitID and ns.history.instances[row.visitID]
     if not visit or type(row.encounter) ~= "string" then return false end
@@ -291,16 +260,11 @@ local function InEncounter(row, id)
     return boss and boss.key == id
 end
 
--- A tooltip reader gets detached lines. Live receipts take precedence over
--- archived copies, including older aliases of a reconciled corpse.
-function History.Memory(owner, subject, checkpoint)
-    if not (ns.history and not ns.dbReadOnly and ns.SafeGUID(owner) and subject and subject.kind == "creature") then
-        return {}, true
-    end
-    local id = subject.id
+-- Live receipts take precedence over archived copies, including older
+-- aliases of a reconciled corpse.
+local function CreatureEvidence(owner, id, checkpoint, wantTames)
     local profile, journey = History.Get(id), ns.Journey.For(owner)
-    local encounters, visits, skip, aliases = {}, {}, {}, {}
-    local tame, hunt, huntNote
+    local encounters, skip, aliases, tame = {}, {}, {}
     local function Admit(record, domain)
         local ref = ns.History.Ref(record, domain)
         if ref then
@@ -316,24 +280,9 @@ function History.Memory(owner, subject, checkpoint)
             skip[ref], aliases[ref] = true, true
         end
     end
-    local function Service(record)
-        local kind = record.kind
-        if record.npcID ~= id or type(record.t) ~= "number"
-            or (kind ~= "dialogue" and kind ~= "merchantVisit" and kind ~= "trainerVisit") then return end
-        if kind == "dialogue" and (not record.title or not ns.JourneyID(record.questID)) then return end
-        local key = kind == "dialogue" and record.questID or record.t
-        local records = visits[kind] or {}
-        visits[kind] = records
-        local prior = records[key]
-        if not prior or record.t < prior.t then records[key] = record end
-    end
-    local function Milestone(record, domain)
-        if record.npcID ~= id or type(record.t) ~= "number" then return end
-        if domain == "tames" then
-            if Later(record, tame) then tame = record end
-        elseif Later(record, hunt) then
-            local words = ns.Hunts.CreatureMemory(journey, record)
-            if words then hunt, huntNote = record, words end
+    local function Tame(record)
+        if record.npcID == id and type(record.t) == "number" and Later(record, tame) then
+            tame = record
         end
     end
     for _, row in ipairs(profile and profile.encounters or {}) do
@@ -341,21 +290,11 @@ function History.Memory(owner, subject, checkpoint)
         if History.Owner(row) == owner and (type(id) == "number" or profile.key == id or InEncounter(row, id))
             and Admit(row, "creatures") then Encounter(row) end
     end
-    for _, record in ipairs(journey and ns.Journey.ChapterEvidence(journey) or {}) do
-        if checkpoint then checkpoint() end
-        if record.npcID == id and (not record.me or record.me == owner) and Admit(record, "chapterEvidence") then
-            Service(record)
-        end
-    end
-    if type(id) == "number" then
-        for _, domain in ipairs({ "tames", "hunts" }) do
-            local records = ns.Journey.List(journey, domain)
-            for i = #records, 1, -1 do
-                if checkpoint then checkpoint() end
-                local record = records[i]
-                if record.npcID == id and (not record.me or record.me == owner) and Admit(record, domain) then
-                    Milestone(record, domain)
-                end
+    if wantTames and type(id) == "number" then
+        for _, record in ipairs(ns.Journey.List(journey, "tames")) do
+            if checkpoint then checkpoint() end
+            if record.npcID == id and (not record.me or record.me == owner) and Admit(record, "tames") then
+                Tame(record)
             end
         end
     end
@@ -370,15 +309,13 @@ function History.Memory(owner, subject, checkpoint)
                 skip[row.ref] = true
                 if row.domain == "creatures" then
                     Encounter(row.record)
-                elseif row.domain == "chapterEvidence" then
-                    Service(row.record)
                 else
-                    Milestone(row.record, row.domain)
+                    Tame(row.record)
                 end
             end
         end
     end
-    Archived(id, { creatures = true, chapterEvidence = true, tames = true, hunts = true })
+    Archived(id, { creatures = true, tames = wantTames or nil })
     if type(id) == "number" then
         for _, key in ipairs(History.EncounterAliases(id)) do Archived(key, { creatures = true }) end
     end
@@ -392,10 +329,81 @@ function History.Memory(owner, subject, checkpoint)
         end
     end
     for i = kept + 1, #encounters do encounters[i] = nil end
+    return encounters, victims, tame, profile and profile.rank, complete
+end
+
+local function Valid(owner, id)
+    return ns.history and not ns.dbReadOnly and ns.SafeGUID(owner)
+        and ns.History.SubjectKey({ kind = "creature", id = id })
+end
+
+local function Statistics(owner, id, encounters, complete, checkpoint)
+    local quests, questsComplete = History.QuestStatistics(owner, checkpoint)
+    local milestones, milestonesComplete = {}, true
+    if type(id) == "number" then milestones, milestonesComplete = History.NPCMilestones(owner, id, checkpoint) end
+    return { quests = quests[id] and quests[id].quests or {}, milestones = milestones,
+        loot = History.PersonalLootRates(encounters, owner, checkpoint),
+        complete = complete and questsComplete and milestonesComplete ~= false }
+end
+
+function History.Statistics(owner, id)
+    if not Valid(owner, id) then return { quests = {}, loot = { samples = 0, items = {} }, milestones = {}, complete = false } end
+    local encounters, _, _, _, complete = CreatureEvidence(owner, id)
+    return Statistics(owner, id, encounters, complete)
+end
+
+function History.StatisticsProfiles(owner, profiles)
+    if not (ns.history and not ns.dbReadOnly and ns.SafeGUID(owner)) then return profiles end
+    local present = {}
+    for _, profile in ipairs(profiles) do present[profile.key] = true end
+    local function Include(id, name, at)
+        if not present[id] then
+            local label = type(name) == "string" and name ~= "" and name or ns.CreatureNames.Of(ns.Journey.For(owner), id)
+            if not label then return end
+            profiles[#profiles + 1] = { key = id, npcID = id, name = label, encounters = {}, statsAt = at }
+            present[id] = true
+        end
+    end
+    for _, record in ipairs(History.NPCMilestones(owner)) do Include(record.npcID, record.npcName, record.t) end
+    for id, creature in pairs(History.QuestStatistics(owner)) do Include(id, creature.name, creature.quests[1].t) end
+    return profiles
+end
+
+local function StatMemory(owner, stats, checkpoint)
+    local milestone = stats.milestones[1]
+    if milestone then
+        local title = ns.UI.JourneyText.Written(milestone.title)
+        if milestone.kind == "training" then return Fmt(L["I learned %s from them."], title) end
+        return Fmt(L["I turned in “%s” to them."], title)
+    end
+    for _, quest in ipairs(stats.quests) do
+        if checkpoint then checkpoint() end
+        local hunt = quest.hunt and ns.Hunts.CreatureMemory(ns.Journey.For(owner), quest.hunt)
+        if hunt then return hunt end
+    end
+
+    local samples, best = stats.loot.samples
+    if samples >= 20 then
+        for _, item in ipairs(stats.loot.items) do
+            if checkpoint then checkpoint() end
+            if item.corpses >= 5 and not item.quest and (ns.Timeline.Quality(item.link) or 0) >= 1
+                and (not best or item.corpses > best.corpses) then best = item end
+        end
+    end
+    local item = best and History.LootName(best.link)
+    return item and Fmt(L["I found %1$s on %2$d of %3$d corpses I looted alone."], item, best.corpses, samples)
+end
+
+function History.Memory(owner, subject, checkpoint)
+    if not (subject and subject.kind == "creature" and Valid(owner, subject.id)) then return {}, true end
+    local id = subject.id
+    local encounters, victims, tame, rank, complete = CreatureEvidence(owner, id, checkpoint, true)
     if tame then return { ns.Hunter.CreatureMemory(tame) }, complete end
-    local note = History.FieldNote({ encounters = encounters, rank = profile and profile.rank,
+    local note = History.FieldNote({ encounters = encounters, rank = rank,
         npcID = type(id) == "number" and id or nil }, owner, victims, checkpoint, true)
-    return { note or huntNote or NPCMemory(journey, visits, checkpoint) }, complete
+    if note then return { note }, complete end
+    local stats = Statistics(owner, id, encounters, complete, checkpoint)
+    return { StatMemory(owner, stats, checkpoint) }, stats.complete
 end
 
 ns.SubjectMemory.Register("creature", History.Memory)

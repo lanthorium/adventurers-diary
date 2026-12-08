@@ -3,7 +3,7 @@ local _, ns = ...
 local J, Style = ns.UI.Journal, ns.Style
 local FONT, CONTENT = Style.FONT, J.CONTENT
 local Format, ItemBox, Pad, Surface = ns.UI.Format, ns.UI.ItemBox, ns.UI.Pad, ns.UI.Surface
-local L = ns.L
+local L, Fmt = ns.L, ns.Fmt
 local Lower = strlower or string.lower
 
 local PRINT = { width = 72, height = 77, inset = 7, top = 8, bottom = 94 }
@@ -54,17 +54,30 @@ local function SavedSort()
 end
 
 local function SortIndex(data, key)
-    -- CreatureHistory.List already provides the default order.
-    if key == "lastEncounter" then return end
+    local latest = key == "lastEncounter"
+    if latest then
+        -- The encounter index arrives sorted. Only a dated statistics
+        -- profile can add a new date to the default order.
+        local added = false
+        for _, item in ipairs(data) do if item.profile.statsAt then added = true; break end end
+        if not added then return end
+    end
     for _, item in ipairs(data) do
         item.sortName = Lower(item.name)
-        if key == "firstEncounter" then
+        if latest then
+            local history = item.profile.encounters
+            local last = history[#history]
+            item.sortTime = math.max(last and last.time or -math.huge, item.profile.statsAt or -math.huge)
+        elseif key == "firstEncounter" then
             local first = item.profile.encounters[1]
             item.sortTime = first and first.time or math.huge
         end
     end
     table.sort(data, function(a, b)
-        if a.sortTime ~= b.sortTime then return a.sortTime < b.sortTime end
+        if a.sortTime ~= b.sortTime then
+            if latest then return a.sortTime > b.sortTime end
+            return a.sortTime < b.sortTime
+        end
         if a.sortName ~= b.sortName then return a.sortName < b.sortName end
         return tostring(a.key) < tostring(b.key)
     end)
@@ -329,6 +342,9 @@ local function BuildHistoryRow(list)
     row.disclosure:SetHeight(24)
     row.disclosure:EnableMouseWheel(true)
     row.disclosure:SetScript("OnMouseWheel", function(self, delta) list.Wheel(self, delta) end)
+    row.statTitle = Words(row, FONT.body, ROW_WIDTH)
+    row.statTitle:SetPoint("TOPLEFT", 0, -6)
+    row.statDetail = Words(row, FONT.secondary, ROW_WIDTH)
     return row
 end
 
@@ -349,6 +365,17 @@ local function UpdateHistoryRow(row, line)
     row.itemQuantity:SetShown(line.itemQuantity ~= nil)
     row.disclosure:SetShown(line.disclosure ~= nil)
     if line.disclosure then row.disclosure:SetText(line.disclosure) end
+    row.statTitle:SetFontObject(line.statHeading and FONT.headingRubricLarge or FONT.body)
+    row.statTitle:SetText(line.statTitle)
+    row.statTitle:SetShown(line.statTitle ~= nil)
+    row.statDetail:ClearAllPoints()
+    if line.statTitle then
+        row.statDetail:SetPoint("TOPLEFT", row.statTitle, "BOTTOMLEFT", 0, -4)
+    else
+        row.statDetail:SetPoint("TOPLEFT", 0, -6)
+    end
+    row.statDetail:SetText(line.statDetail)
+    row.statDetail:SetShown(line.statDetail ~= nil)
     local last = line.lootCount or 0
     for column = 1, last do
         local icon = row.icons[column]
@@ -378,9 +405,8 @@ end
 
 -- All rows are available to the reader. Long loot lists use several rows,
 -- so even a large boss's loot window fits within the virtual list.
-local function HistoryLines(profile, victims)
-    local lines, records, byRowKey, y = {}, {}, {}, 0
-    local History = ns.CreatureHistory
+local function ReaderRows()
+    local lines, byRowKey, y = {}, {}, 0
     local measure = page.measure
     local function Height(font, text, width)
         if not text then return 0 end
@@ -395,6 +421,13 @@ local function HistoryLines(profile, victims)
         byRowKey[key] = line
         y = y + height
     end
+    return lines, byRowKey, Height, Add
+end
+
+local function HistoryLines(profile, victims)
+    local records = {}
+    local History = ns.CreatureHistory
+    local lines, byRowKey, Height, Add = ReaderRows()
     local function AddLoot(record, groups, named)
         for _, group in ipairs(groups) do
             local base = record.key .. ":loot:" .. (group.key or group.label)
@@ -445,6 +478,83 @@ local function HistoryLines(profile, victims)
     return lines, records, byRowKey
 end
 
+local function StatisticsLines(stats, hasEncounters)
+    local lines, byRowKey, Height, Add = ReaderRows()
+    local Text = ns.UI.JourneyText
+    local function Row(key, title, detail, heading)
+        local titleFont = heading and FONT.headingRubricLarge or FONT.body
+        local height = 13 + Height(titleFont, title, ROW_WIDTH) + Height(FONT.secondary, detail, ROW_WIDTH)
+        if title and detail then height = height + 4 end
+        Add({ statTitle = title, statDetail = detail, statHeading = heading }, key, height)
+    end
+    local function Heading(key, title, detail)
+        Row(key, Style.Upper(title), detail, true)
+    end
+    local function Day(record)
+        return record.t and Format.At(record.t)
+    end
+    local function Key(record, index)
+        return tostring(record.key or record.ref or record.diaryRecordID or index)
+    end
+    if stats.complete == false then
+        Row("stats-partial", nil, L["Some archived records are unavailable."])
+    end
+    if #stats.quests > 0 then
+        Heading("stats-quests", L["Quest kills"])
+        for i, record in ipairs(stats.quests) do
+            local result = ns.Plural(record.kills, L["%d recorded kill|%d recorded kills##plural"])
+            if record.personalKills and record.partyKills then
+                result = Fmt(L["%1$s (%2$d mine, %3$d by party members)"], result, record.personalKills, record.partyKills)
+            end
+            local detail = { result }
+            if record.kind == "hunt" and record.item and record.need then
+                detail[#detail + 1] = Fmt(L["Collected %1$d %2$s"], record.need,
+                    Text.ItemWord(record.need, Text.Written(record.item)))
+            elseif record.kind == "objective" and record.need then
+                if record.objective then detail[#detail + 1] = Text.Written(record.objective) end
+                detail[#detail + 1] = ns.Plural(record.need, L["Objective required %d kill|Objective required %d kills##plural"])
+                if record.done then detail[#detail + 1] = L["Objective complete"] end
+            end
+            if record.partial then detail[#detail + 1] = L["Some kills may be missing."] end
+            detail[#detail + 1] = Day(record)
+            Row("stats-quest:" .. Key(record, i),
+                Text.Written(record.title or L["Unnamed quest"]), table.concat(detail, "\n"))
+        end
+    end
+    local loot = stats.loot
+    if loot.samples > 0 or hasEncounters then
+        Heading("stats-loot", L["Personal loot"], loot.samples > 0
+            and ns.Plural(loot.samples, L["%d recorded solo corpse|%d recorded solo corpses##plural"])
+            or L["Rates need confirmed solo loot."])
+        for _, item in ipairs(loot.items) do
+            local share = Format.Decimal(100 * item.corpses / loot.samples, 1)
+            local average = Format.Decimal(item.count / loot.samples, 2)
+            local rate = Fmt(L["Looted from %1$d of %2$d (%3$s%%)"], item.corpses, loot.samples, share)
+            local amount = Fmt(L["%1$d received, %2$s per corpse"], item.count, average)
+            Row("stats-item:" .. tostring(item.id or item.link), ns.CreatureHistory.LootName(item.link) or item.link,
+                rate .. "\n" .. amount)
+        end
+        if loot.samples > 0 and #loot.items == 0 then
+            Row("stats-no-items", nil, L["No item rates available for these loots."])
+        end
+    end
+    if #stats.milestones > 0 then
+        Heading("stats-milestones", L["Milestones"])
+        for i, record in ipairs(stats.milestones) do
+            local label = Text.Written(record.title)
+            local title = record.kind == "training" and Fmt(L["Learned %s"], label)
+                or Fmt(L["Turned in “%s”"], label)
+            local detail = Day(record)
+            if record.cost then
+                local cost = Fmt(L["Paid %s"], Format.Money(record.cost))
+                detail = detail and detail .. "\n" .. cost or cost
+            end
+            Row("stats-milestone:" .. Key(record, i), title, detail)
+        end
+    end
+    return lines, byRowKey
+end
+
 local function ScreenTop(list)
     if list.pos <= 0 then return end
     for _, line in ipairs(list.data) do
@@ -452,11 +562,17 @@ local function ScreenTop(list)
     end
 end
 
-local function FillHistory(profile, preserve)
+local function FillHistory(profile, preserve, toggleStats)
     local list = page.history
     local anchor, offset
     if preserve then anchor, offset = ScreenTop(list) end
-    if not preserve then page.lootExpanded = false end
+    local previousView = page.showingStats
+    if not preserve then
+        page.lootExpanded, page.showingStats = false, false
+        page.readingPositions = {}
+    elseif toggleStats then
+        page.showingStats = not previousView
+    end
     page.profile = profile
     page.detail:SetShown(profile ~= nil)
     if not profile then
@@ -492,16 +608,40 @@ local function FillHistory(profile, preserve)
     page.noteAction:SetText(authored and authored ~= "" and L["Edit note"] or L["Add a note"])
     page.noteAction:ClearAllPoints()
     page.noteAction:SetPoint("TOPLEFT", 0, -top)
-    if page.noteAction:IsShown() then top = top + page.noteAction:GetHeight() + NOTE_GAP end
-    page.noEncounters:SetShown(#profile.encounters == 0)
+    local hasEncounters = #profile.encounters > 0
+    local stats = ns.CreatureHistory.Statistics(ns.ownGUID, ProfileKey(profile))
+    local hasStats = #stats.quests > 0 or stats.loot.samples > 0 or #stats.milestones > 0 or stats.complete == false
+    if not hasEncounters then page.showingStats = hasStats end
+    page.statsAction:SetShown(hasEncounters)
+    page.statsAction:SetText(page.showingStats and L["See encounters"] or L["See statistics"])
+    page.statsAction:ClearAllPoints()
+    page.statsAction:SetPoint("TOPRIGHT", -SCROLLBAR_SPACE, -top)
+    if page.noteAction:IsShown() or page.statsAction:IsShown() then
+        top = top + page.noteAction:GetHeight() + NOTE_GAP
+    end
+    page.noEncounters:SetShown(not hasEncounters and not page.showingStats)
     page.noEncounters:ClearAllPoints()
     page.noEncounters:SetPoint("TOPLEFT", 0, -top)
     list:ClearAllPoints()
     list:SetPoint("TOPLEFT", 0, -top)
     list:SetSmooth(math.max(ICON + GAP, CONTENT.RIGHT_H - top))
-    local lines, records, byRowKey = HistoryLines(profile, victims)
-    page.records = records
-    list:SetData(lines, preserve)
+    local lines, byRowKey
+    if page.showingStats then
+        page.records, page.lootDisclosure = {}, nil
+        lines, byRowKey = StatisticsLines(stats, hasEncounters)
+    else
+        lines, page.records, byRowKey = HistoryLines(profile, victims)
+    end
+    local switched = preserve and previousView ~= page.showingStats
+    if switched then
+        page.readingPositions[previousView and "stats" or "encounters"] = { anchor, offset, list.pos }
+        local prior = page.readingPositions[page.showingStats and "stats" or "encounters"]
+        anchor, offset = prior and prior[1], prior and prior[2]
+        list:SetData(lines)
+        if prior and not (anchor and byRowKey[anchor]) then list:SetPosition(prior[3]) end
+    else
+        list:SetData(lines, preserve)
+    end
     if anchor and byRowKey[anchor] then list:SetPosition(byRowKey[anchor].top + offset) end
 end
 
@@ -510,7 +650,7 @@ local function Refresh(keepIndex, changed)
     local oldTop = keepIndex and index.offset > 0 and index.data[index.offset + 1]
     local oldTopKey = oldTop and ns.CreatureHistory.Key(oldTop.key)
     local previous = ns.CreatureHistory.Key(page.selected)
-    local profiles = ns.CreatureHistory.List()
+    local profiles = ns.CreatureHistory.StatisticsProfiles(ns.ownGUID, ns.CreatureHistory.List())
     local sort = SavedSort()
     local filter = page.search:GetText():lower()
     for _, profile in ipairs(profiles) do
@@ -876,6 +1016,8 @@ local function Build(parent)
     page.note = Words(detail, FONT.noteWritten, headingWidth)
     page.noteAction = Style.Link(detail, FONT.body, function() Creatures.OpenNote(page.profile) end)
     page.noteAction:SetHeight(24)
+    page.statsAction = Style.Link(detail, FONT.body, function() Creatures.ToggleStatistics() end)
+    page.statsAction:SetHeight(24)
     page.noEncounters = Words(detail, FONT.body, ROW_WIDTH)
     page.noEncounters:SetText(L["No encounters yet."])
     page.measure = Words(detail, FONT.body, ROW_WIDTH)
@@ -893,6 +1035,12 @@ function Creatures.ToggleLoot()
     if not page or not page.lootDisclosure then return end
     page.lootExpanded = not page.lootExpanded
     FillHistory(page.profile, true)
+    Pad.Refresh()
+end
+
+function Creatures.ToggleStatistics()
+    if not page or not page.profile or not page.statsAction:IsShown() then return end
+    FillHistory(page.profile, true, true)
     Pad.Refresh()
 end
 
@@ -921,6 +1069,18 @@ J.RegisterPage("creatures", {
 
 ns.On("SD_CREATURE_HISTORY_CHANGED", function(_, key)
     if page and ns.UI.JournalShowing("creatures") then Refresh(true, key) end
+end)
+
+local statDomains = { hunts = true, questObjectiveObservations = true, questEpisodes = true, npcTraining = true }
+ns.On("SD_DIARY_FACTS_CHANGED", function(_, owner, sources)
+    if owner ~= ns.ownGUID or not page or not ns.UI.JournalShowing("creatures") then return end
+    for _, source in pairs(sources or {}) do
+        if source == false or type(source) == "table" and statDomains[source.domain] then Refresh(true); return end
+    end
+end)
+
+ns.On("SD_DIARY_VIEW_INVALIDATED", function(_, owner)
+    if (not owner or owner == ns.ownGUID) and page and ns.UI.JournalShowing("creatures") then Refresh(true) end
 end)
 
 ns.On("SD_SETTING_CHANGED", function(_, key)

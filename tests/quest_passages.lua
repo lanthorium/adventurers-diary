@@ -408,6 +408,12 @@ Check(Has(wolfCopy, "A Wolf Hunt") and Has(wolfCopy, "Marshal McBride"),
 local wolfProof = journey.questObjectiveObservations[#journey.questObjectiveObservations]
 Check(wolfProof and wolfProof.changes[1].combat and wolfProof.changes[1].combat.npc == 80,
     "generic attribution is stored on the matching objective change")
+local wolfStats = ns.CreatureHistory.Statistics and ns.CreatureHistory.Statistics(owner, 80).quests or {}
+local wolfObjective
+for _, quest in ipairs(wolfStats) do if quest.questID == wolves.id then wolfObjective = quest end end
+Check(wolfObjective and wolfObjective.kills == 3 and wolfObjective.personalKills == 2 and wolfObjective.partyKills == 1,
+    "creature quest statistics keep the precise scope and both credits for observed objective progress")
+T.Eq(wolfObjective.title, "A Wolf Hunt", "the title can come from the same attempt's confirmed hand-in")
 local wolfRef = ns.History.Ref(wolfProof, "questObjectiveObservations")
 mock.now = wolfAt + 600 + ns.Sittings.GAP + 121
 Diary.BookText.Settle(mock.now)

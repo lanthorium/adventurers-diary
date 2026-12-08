@@ -8,6 +8,8 @@ mock.modelLacks = { SetPortraitZoom = true }
 
 local profiles, native, resolved, requests, draws, failure = {}, {}, {}, {}, {}, {}
 ns.CreatureHistory.List = function() return profiles end
+ns.CreatureHistory.StatisticsProfiles = function(_, base) return base end
+ns.CreatureHistory.Statistics = function() return { quests = {}, loot = { samples = 0, items = {} }, milestones = {}, complete = true } end
 ns.Deaths.CardDisplay = function(id, draw)
     if draw then
         requests[id] = (requests[id] or 0) + 1
@@ -394,3 +396,103 @@ Eq(Outcome(3), "Killed Norwood Sparks", "the rendered row names an alt known onl
 Eq(Outcome(4), "Killed someone (name unknown)", "conflicting victims do not identify anybody")
 Eq(Outcome(5), "Killed someone (name unknown)", "a different creature at the same time is not a match")
 Eq(oldProfile.encounters[4].me, nil, "opening the page leaves saved evidence intact")
+
+Section("the creature statistics have room for long names and preserve encounter reading position")
+local keeper = { key = 1901, npcID = 1901, name = "Lantern Warden", encounters = {}, statsAt = killAt + 1 }
+local statItemName = "Exceptional Saltmire Silk Weaving Instructions"
+local stats = {
+    quests = {
+        { kind = "hunt", title = "The Last Lantern in the Flooded Hills of Redbank", t = killAt,
+            questID = 1001, item = "Mire Fang", need = 8, kills = 27 },
+        { kind = "objective", title = "The Last Lantern in the Flooded Hills of Redbank", t = killAt + 1,
+            questID = 1001, objective = "Mirebound Revenants defeated", need = 5, kills = 4,
+            personalKills = 3, partyKills = 1, partial = true },
+    },
+    loot = { samples = 8, items = { {
+        link = "|cffffffff|Hitem:371:0|h[" .. statItemName .. "]|h|r", count = 6, corpses = 3,
+    } } },
+    milestones = {}, complete = false,
+}
+local npcStats = { quests = {}, loot = { samples = 0, items = {} }, milestones = {
+    { kind = "questTurnIn", title = "The Last Lantern in the Flooded Hills of Redbank", t = killAt, questID = 1001 },
+    { kind = "training", title = "Lantern weaving", t = killAt + 1 },
+}, complete = true }
+for i = 1, 15 do
+    stats.loot.items[#stats.loot.items + 1] = { link = loot[i].link, count = 1, corpses = 1 }
+end
+-- The mock's font strings have a fixed line height. Supply wrap estimates
+-- to exercise the page's actual list measurement with multiline content.
+local mockMeasure = page.measure.GetStringHeight
+function page.measure:GetStringHeight()
+    local height = 0
+    local chars = math.max(1, math.floor(self:GetWidth() / 8))
+    for line in (self:GetText() .. "\n"):gmatch("([^\n]*)\n") do
+        if line ~= "" then height = height + 14 * math.ceil(#line / chars) end
+    end
+    return height
+end
+local H = ns.CreatureHistory
+H.StatisticsProfiles = function(owner, base)
+    Check(owner == ns.ownGUID, "the index uses the current character")
+    return { base[1], keeper }
+end
+H.Statistics = function(owner, id)
+    Check(owner == ns.ownGUID, "the detail uses the current character")
+    return id == keeper.key and npcStats or stats
+end
+ns.Fire("SD_DIARY_FACTS_CHANGED", ns.ownGUID, { added = { domain = "questEpisodes" } })
+Check(page.statsAction and page.statsAction:IsShown(), "the creature offers Statistics alongside encounter history")
+Eq(page.index.data[1].key, keeper.key, "a recent NPC interaction takes its place in the latest-first index")
+list:Reveal(page.records[#page.records].index)
+local encounterPosition = list.pos
+page.statsAction:Click()
+Check(page.showingStats, "the Statistics link opens the full stats in the same viewport")
+local function StatsReading()
+    local words = {}
+    for i, line in ipairs(list.data) do
+        list:Reveal(i)
+        local row = list:RowOf(i)
+        if line.statTitle then words[#words + 1] = row.statTitle:GetText() end
+        if line.statDetail then words[#words + 1] = row.statDetail:GetText() end
+    end
+    return table.concat(words, "\n")
+end
+local reading = StatsReading()
+Check(reading:find("27 recorded kills", 1, true) and reading:find("Mire Fang", 1, true),
+    "the hunt shows its recorded count and tracked item")
+Check(reading:find("3 mine, 1 by party members", 1, true) and reading:find("Some kills may be missing", 1, true),
+    "objective counts preserve attribution and partial coverage")
+Check(reading:find("Mirebound Revenants defeated", 1, true), "the named combat objective distinguishes the same quest title")
+Check(reading:find(statItemName, 1, true) and reading:find("3 of 8", 1, true) and reading:find("0.75", 1, true),
+    "the item shows its success denominator and mean count")
+Check(reading:find("Some archived records are unavailable", 1, true), "missing archive data is visible")
+Check(reading:find("Mire relic 15", 1, true) and list.pos > 0, "the viewport can scroll through every item")
+local statsPosition = list.pos
+page.statsAction:Click()
+Eq(list.pos, encounterPosition, "closing stats restores exactly the encounter position")
+page.statsAction:Click()
+Eq(list.pos, statsPosition, "reopening stats restores its independent reading position")
+page.statsAction:Click()
+
+Section("the controller reaches stats, their rows, and returns to encounters")
+Check(focus:Focus("creature-statistics", "note"), "the Statistics link is reachable by controller")
+Press("PAD1")
+Eq(focus:Current().group, "stats", "A opens and focuses the Statistics rows")
+local firstStat = focus:Current().key
+Press("PADDDOWN")
+Check(focus:Current().key ~= firstStat, "down moves between statistics")
+Press("PAD2")
+Eq(focus:Current().key, "creature-statistics", "B restores the control used to open stats")
+Check(not page.showingStats, "B returns to encounters")
+
+Section("a milestone-only NPC appears in the index and opens its milestones directly")
+Check(focus:Focus("creature:" .. keeper.key, "index"), "the milestone-only NPC is selectable")
+Press("PAD1")
+Eq(page.selected, keeper.key, "controller chooses the NPC from the index")
+Check(page.showingStats and not page.noEncounters:IsShown(), "the NPC opens milestones without an empty encounter view")
+reading = StatsReading()
+Check(reading:find("Turned in", 1, true) and reading:find("Learned", 1, true)
+    and reading:find("Lantern weaving", 1, true), "confirmed quest and training milestones are both visible")
+Press("PAD2")
+Eq(focus:Current().group, "index", "B returns from an NPC's milestones to the index")
+page.measure.GetStringHeight = mockMeasure

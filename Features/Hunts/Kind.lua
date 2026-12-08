@@ -421,9 +421,15 @@ function Hunts.Done(j, questID, index, rec, where)
     end
     local spot = Journey.Spot(where)
     local shared = hunt.shared and hunt.shared > 0 and hunt.shared or nil
+    local recordedKills = {}
+    if type(hunt.since) == "number" then
+        for id, kind in pairs(byKind) do
+            local confirmed = math.min(kind.n, DistinctKills(j, id, hunt.since, at))
+            if confirmed > 0 then recordedKills[id] = confirmed end
+        end
+    end
     local dropper
-    if not partial and kinds == 1 and hunt.observedDropper == npcID and type(hunt.since) == "number"
-        and DistinctKills(j, npcID, hunt.since, at) >= kills then
+    if not partial and kinds == 1 and hunt.observedDropper == npcID and recordedKills[npcID] == kills then
         dropper = npcID
     end
     local done = { t = at, mapID = spot.mapID, x = spot.x, y = spot.y,
@@ -431,7 +437,7 @@ function Hunts.Done(j, questID, index, rec, where)
         level = rec and rec.level, questID = questID, title = hunt.title, item = hunt.item, itemID = hunt.itemID, need = hunt.need,
         shared = shared, kills = kills, npcID = npcID, name = npcID and byKind[npcID].name,
         byKind = kinds > 1 and byKind or nil, partial = partial,
-        dropNPCID = dropper }
+        dropNPCID = dropper, recordedKills = next(recordedKills) and recordedKills or nil }
     -- Copies counted while QuestieDB was away, and known now for each
     -- their own, are left out of what was expected from the start.
     Each(done)
@@ -456,7 +462,7 @@ function Hunts.Done(j, questID, index, rec, where)
         end
     end
     Journey.Touch()
-    if dropper then Journey.RecordRevision(j, done, LIST) end
+    if done.recordedKills then Journey.RecordRevision(j, done, LIST) end
     return done
 end
 
@@ -472,6 +478,20 @@ end
 -- A character's finished hunts, oldest first.
 function Hunts.List(j)
     return Journey.List(j, LIST)
+end
+
+function Hunts.EachRecordedCreature(hunt, offer)
+    if type(hunt.recordedKills) == "table" then
+        for npcID, kills in pairs(hunt.recordedKills) do
+            if ns.JourneyID(npcID) and ns.JourneyID(kills) then
+                local kind = hunt.byKind and hunt.byKind[npcID]
+                offer(npcID, kills, kind and kind.name or (npcID == hunt.npcID and hunt.name))
+            end
+        end
+    elseif hunt.dropNPCID == hunt.npcID and ns.JourneyID(hunt.dropNPCID) and ns.JourneyID(hunt.kills) then
+        -- Earlier hunts retained a corroborated, single-kind count for the tooltip.
+        offer(hunt.npcID, hunt.kills, hunt.name)
+    end
 end
 
 local function RecordedDungeon(j, at, ctx)

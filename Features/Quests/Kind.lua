@@ -193,6 +193,22 @@ function Quests.ObjectiveObservation(j, milestone)
     return observation
 end
 
+function Quests.EachRecordedKillObjective(record, offer)
+    local catalog = record.combat and ns.QuestPassages
+    local objective = catalog and catalog.CombatObjective(record.questID, record.combat.build)
+    local catalogChange = objective and catalog.CombatChange(record, objective)
+    for _, change in ipairs(record.changes or {}) do
+        local proof = change.combat or (change == catalogChange and record.combat)
+        if proof and ns.JourneyID(proof.npc) and ns.JourneyID(change.index) and change.kind == "monster"
+            and type(change.from) == "number" and type(change.to) == "number"
+            and type(proof.own) == "number" and type(proof.party) == "number" and proof.own >= 0 and proof.party >= 0
+            and proof.own % 1 == 0 and proof.party % 1 == 0
+            and proof.own + proof.party > 0 and proof.own + proof.party == change.to - change.from then
+            offer(proof.npc, change, proof)
+        end
+    end
+end
+
 -- The comparable reading identifies the acquisition even when no hunt is
 -- surfaced. It supplies an item and amount independently of its provenance.
 function Quests.FinalItem(j, completion)

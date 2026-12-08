@@ -407,10 +407,18 @@ Eq(Tooltip(lucky), "", "a short observed tally cannot establish how quickly the 
 
 local slow = Hunt(nextCoyote, 81805, "A Fang for the Ferry", 34)
 Check(slow and Hunts.BadLuck(route, slow), "the completed coyote hunt took unusually many kills")
+local questStats = History.Statistics and History.Statistics(F.SELF.guid, 60110).quests or {}
+Eq(#questStats, 1, "the completed hunt appears in the creature's quest statistics")
+Eq(questStats[1].kills, 34, "the quest statistic counts distinct observed defeats")
+Eq(questStats[1].need, 3, "the collected objective has its own target quantity")
+Eq(questStats[1].title, "A Fang for the Ferry", "the quest statistic uses the actual quest's title")
 Eq(Tooltip(nextCoyote), "After at least 34 kills, I finally had the Dustback Fangs for “A Fang for the Ferry”.",
     "a long hunt shows why the fangs were worth remembering")
 mock.now = mock.now + ns.DAY
 Hunt(nextCoyote, 81806, "Fangs for the Tannery", 4, 75)
+questStats = History.Statistics(F.SELF.guid, 60110).quests
+Eq(#questStats, 2, "the page statistics include the routine hunt beside the memorable hunt")
+Eq(questStats[1].kills, 4, "the lead statistic belongs to the newest hunt")
 Eq(Tooltip(nextCoyote), "After at least 34 kills, I finally had the Dustback Fangs for “A Fang for the Ferry”.",
     "a later routine hunt does not displace a remarkable one")
 
@@ -423,6 +431,8 @@ local repeated = Hunt(duplicateLoot, 81809, "Teeth for the Ferry", 34, 25, nil, 
 Check(repeated and repeated.kills == 34 and Hunts.BadLuck(route, repeated),
     "a repeated receipt could inflate the hunt's raw tally")
 Eq(Tooltip(duplicateLoot), "", "the same corpse cannot support a long hunt memory by repetition")
+Eq(History.Statistics(F.SELF.guid, 60117).quests[1].kills, 1, "a repeated receipt follows one defeat into quest statistics")
+Eq(#History.Statistics(F.GARRICK.guid, 60110).quests, 0, "quest statistics stay with the observing diarist")
 
 local stag = Unit(60111, "1", "Mooncrest Stag", "normal", false)
 local band = "|cff0070dd|Hitem:207:0|h[Moonstone Band]|h|r"
@@ -457,6 +467,25 @@ Eq(table.concat(mock.DrawUnitTooltip(rare.guid), "\n"), "I brought one down at R
     "a different spawn draws the already prepared memory of a personal rare victory")
 Eq(Memory(60113, F.GARRICK.guid), "", "the other diarist cannot inherit the rare victory")
 
+Section("Well-sampled personal loot can supply the one tooltip fact")
+local weaver = { npcID = 60119, name = "Moor Weaver" }
+local livingWeaver = Unit(60119, "30", weaver.name, "normal", false)
+local cloth = "|cffffffff|Hitem:4306:0|h[Silk Cloth]|h|r"
+for i = 1, 19 do
+    History.Record(weaver, { kind = "kill", time = base + i, me = F.SELF.guid, personal = true,
+        source = Unit(60119, tostring(i), weaver.name, "normal", true).guid,
+        personalLootSample = i <= 5 and { { link = cloth, count = 2 } } or {} })
+end
+Eq(Tooltip(livingWeaver), "", "a smaller sample stays on the page")
+History.Record(weaver, { kind = "kill", time = base + 20, me = F.SELF.guid, personal = true,
+    source = Unit(60119, "20", weaver.name, "normal", true).guid, personalLootSample = {} })
+Eq(Tooltip(livingWeaver), "I found Silk Cloth on 5 of 20 corpses I looted alone.",
+    "the tooltip uses corpse frequency rather than number of pieces")
+History.Record(weaver, { kind = "loot", time = base + 21, me = F.SELF.guid,
+    lootReceipts = { { link = band, recipient = F.SELF.guid, count = 1 } }, zone = "Mulgore" })
+Eq(Tooltip(livingWeaver), "I came away with Moonstone Band in Mulgore.",
+    "the specific find wins one line over the independent material rate")
+
 Section("Subject memories distinguish kinds of creatures, actual encounters and NPC services")
 local recurring = { npcID = 60101, name = "Moor Wolf" }
 for i = 1, 2 do
@@ -489,12 +518,12 @@ mock.SetUnit("npc", trader)
 mock.now = base + ns.DAY
 mock.fire("MERCHANT_SHOW")
 mock.fire("MERCHANT_SHOW")
-Eq(Memory(60103), "I looked over their wares.", "a readable merchant visit gives a specific recollection")
+Eq(Memory(60103), "", "a merchant window alone does not establish a milestone")
 mock.fire("MERCHANT_CLOSED")
 mock.now = base + 2 * ns.DAY
 mock.fire("MERCHANT_SHOW")
 mock.fire("MERCHANT_CLOSED")
-Eq(Memory(60103), "I’ve stopped to look over wares more than once.", "two independently recorded visits support return wording")
+Eq(Memory(60103), "", "routine visits remain quiet even when repeated")
 mock.SetUnit("npc", nil)
 mock.SetUnit("target", Unit(60104, "1", "Another Trader", "normal", false))
 mock.fire("MERCHANT_SHOW")
@@ -502,19 +531,50 @@ Eq(Memory(60104), "", "a selected creature is not evidence that it provided a se
 local giver = { npcID = 60105, name = "Moor Warden" }
 ns.ChapterEvidence.Append(route, { kind = "dialogue", npcID = giver.npcID, giver = giver.name,
     questID = 81801, title = "Lanterns on the Moor", t = base + ns.DAY }, {})
-Eq(Memory(giver.npcID), "I heard about “Lanterns on the Moor” from them.",
-    "recorded quest dialogue supports a recollection without implying acceptance")
+Eq(Memory(giver.npcID), "", "a quest offer alone is not a recorded deed with its giver")
+local turnIn = ns.Quests.TurnIn(route, 81801, base + ns.DAY + 120, "Lanterns on the Moor", 120, 10,
+    { id = giver.npcID, name = giver.name })
+Check(turnIn and turnIn.handInNpcID == giver.npcID, "the NPC is linked to the exact hand-in")
+Eq(Tooltip(Unit(giver.npcID, "2", giver.name, "normal", false)), "I turned in “Lanterns on the Moor” to them.",
+    "the actual hand-in earns the one NPC recollection")
 mock.SetUnit("npc", Unit(60107, "1", "Moor Trainer", "normal", false))
 mock.fire("TRAINER_SHOW")
-Eq(Memory(60107), "I spoke with them about training.", "the trainer window supplies a visit even without training bought")
+Eq(Memory(60107), "", "a training visit without a confirmed skill stays out of the tooltip")
 local trainer = Unit(60107, "2", "Moor Trainer", "normal", false)
 mock.SetUnit("nameplate17", trainer)
 mock.fire("NAME_PLATE_UNIT_ADDED", "nameplate17")
 mock.RunTooltipPreparation()
-Eq(table.concat(mock.DrawUnitTooltip(trainer.guid), "\n"), "I spoke with them about training.",
-    "a known NPC is ready on first hover after appearing nearby")
-Eq(table.concat(mock.UnitTooltip(trader.guid), "\n"), "I’ve stopped to look over wares more than once.",
-    "the ordinary unit tooltip realises the recorded NPC's visits")
+Eq(table.concat(mock.DrawUnitTooltip(trainer.guid), "\n"), "", "the prewarmed tooltip also leaves an ordinary visit quiet")
+Eq(table.concat(mock.UnitTooltip(trader.guid), "\n"), "", "the ordinary unit tooltip leaves routine commerce quiet")
+
+Section("The Creatures page reveals the captured statistics through its normal controls")
+ns.UI.ShowJournal(nil, "creatures")
+local creatures = ns.UI.Journal.Creatures
+local page = creatures.Page()
+local function StatsReading()
+    local lines = {}
+    for i, line in ipairs(page.history.data) do
+        page.history:Reveal(i)
+        local row = page.history:RowOf(i)
+        if line.statTitle then lines[#lines + 1] = row.statTitle:GetText() end
+        if line.statDetail then lines[#lines + 1] = row.statDetail:GetText() end
+    end
+    return table.concat(lines, "\n")
+end
+creatures.Select(weaver.npcID)
+page.statsAction:Click()
+local reading = StatsReading()
+Check(reading:find("Silk Cloth", 1, true) and reading:find("5 of 20", 1, true) and reading:find("0.50 per corpse", 1, true),
+    "the real loot sample renders with its frequency, quantity and average")
+creatures.Select(ns.NpcID(nextCoyote.guid))
+page.statsAction:Click()
+reading = StatsReading()
+Check(reading:find("34 recorded kills", 1, true) and reading:find("4 recorded kills", 1, true),
+    "the page displays both the memorable hunt and the later ordinary one")
+creatures.Select(giver.npcID)
+Check(page.showingStats, "a quest recipient with no combat history opens straight to milestones")
+Check(StatsReading():find("Lanterns on the Moor", 1, true), "the actual confirmed hand-in is shown on the NPC’s page")
+ns.UI.CloseJournal()
 
 Section("An available archive contributes an older encounter to the same owner's memory")
 local archiveAddon = "AdventurersDiary_Archive"
@@ -557,8 +617,7 @@ local huntRef = Archive(slow, route.hunts)
 Eq(Tooltip(Unit(moth.npcID, "1", moth.name, "normal", false)),
     "One slew me in Mulgore. The next day I fought there again and won.",
     "an archived death and the first confirmed victory after it recall a comeback without repeating later fights")
-Eq(Memory(60108), "I heard about “The Old Lantern” from them.",
-    "an archive-only NPC interaction keeps its supported quest title")
+Eq(Memory(60108), "", "an archived offer still lacks an NPC milestone")
 Eq(Tooltip(oldPet), "I tamed one of these in Mulgore. I called it Thistle.",
     "an archived tame can recall a companion with the last retained name")
 ns.History.EraseRevision(owner, tameRef)

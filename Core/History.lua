@@ -244,6 +244,16 @@ local function Subjects(row, record, counterpart, scope)
     elseif row.domain == "tames" then
         AddSubject(subjects, "companion", Word(record.petIdentity) or NumberRef("tame", record.diaryRecordID),
             record.name or record.beast or record.family)
+    elseif row.domain == "questEpisodes" and record.state == "turnedIn" then
+        AddSubject(subjects, "creature", record.handInNpcID, record.handInNpcName, nil, "recipient")
+    elseif row.domain == "questObjectiveObservations" and ns.Quests then
+        ns.Quests.EachRecordedKillObjective(record, function(npcID, _, proof)
+            AddSubject(subjects, "creature", npcID, proof.name)
+        end)
+    elseif row.domain == "hunts" and ns.Hunts then
+        ns.Hunts.EachRecordedCreature(record, function(npcID, _, name)
+            AddSubject(subjects, "creature", npcID, name)
+        end)
     elseif row.domain == "sessions" then
         AddMembers(subjects, row.owner, record.participants, record.source == "group" and "member_in_scope" or "observed", "since", "last")
     elseif row.domain == "visits" then
@@ -1299,15 +1309,15 @@ end
 -- Recollection reads the current assertions from the existing subject
 -- posting. A withdrawn or erased fact never re-enters through an old
 -- revision. A missing companion payload leaves other evidence usable.
-function History.RetainedSubject(owner, subject, options)
+local function Retained(owner, subject, domain, options)
     owner = Selected(owner)
-    local key = Key(subject)
+    local key = subject and Key(subject)
     local rows = {}
-    if not owner or not key then return rows, false end
+    if not owner or (not key and not domain) then return rows, false end
     local journal, seq = Revisions.Snapshot(owner, Revisions.Current(owner))
     if not journal then return rows, true end
     options = options or {}
-    local scope = { subject = key, from = options.from or -math.huge, to = options.to or math.huge }
+    local scope = { subject = key, domain = domain, from = options.from or -math.huge, to = options.to or math.huge }
     local complete = true
     local excluded, domains = options.skip or {}, options.domains
     local candidates = Postings.Candidates(journal, scope)
@@ -1317,7 +1327,8 @@ function History.RetainedSubject(owner, subject, options)
         if not excluded[ref] and (not options.hasLive or not options.hasLive(ref)) then
             local state, _, _, version = Revisions.IntervalAt(journal, ref, seq)
             local selected = state and state.listed and not state.hidden and (not domains or domains[state.domain])
-                and MayRead(owner, state) and History.SubjectRow(state, subject)
+                and (not domain or state.domain == domain) and MayRead(owner, state)
+                and (not subject and state or History.SubjectRow(state, subject))
             if selected and Within(selected, scope.from, scope.to) then
                 local record = Revisions.ReadRecord(owner, journal, ref, version)
                 if record then
@@ -1330,6 +1341,15 @@ function History.RetainedSubject(owner, subject, options)
     end
     table.sort(rows, Before)
     return rows, complete
+end
+
+function History.RetainedSubject(owner, subject, options)
+    return Retained(owner, subject, nil, options)
+end
+
+function History.RetainedDomain(owner, domain, options)
+    if not domain or not (core[domain] or Journey.LISTS[domain]) then return {}, false end
+    return Retained(owner, nil, domain, options)
 end
 
 local function ScopedSubject(row, scope)

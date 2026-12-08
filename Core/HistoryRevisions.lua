@@ -8,12 +8,20 @@ ns.HistoryRevisions = Revisions
 
 local FORMAT = 1
 local memoryVersions = setmetatable({}, { __mode = "k" })
+local creatureStatisticsVersions = setmetatable({}, { __mode = "k" })
+local CREATURE_STATISTICS_DOMAINS = { questEpisodes = true, questObjectiveObservations = true,
+    hunts = true, npcTraining = true }
 local MEMORY_DOMAINS = { interactions = true, sessions = true, visits = true, matches = true, creatures = true,
-    chapterEvidence = true, questEpisodes = true, levels = true, upgrades = true, workmanship = true,
+    chapterEvidence = true, questEpisodes = true, questObjectiveObservations = true, hunts = true, npcTraining = true,
+    levels = true, upgrades = true, workmanship = true,
     combatStories = true, resurrections = true }
 
 local function TouchMemory(journal)
     memoryVersions[journal] = (memoryVersions[journal] or 0) + 1
+end
+
+local function TouchCreatureStatistics(journal)
+    creatureStatisticsVersions[journal] = (creatureStatisticsVersions[journal] or 0) + 1
 end
 
 local function Number(value)
@@ -213,17 +221,19 @@ function Revisions.Commit(owner, states, reconcile, project)
     end
     if (journal.current == 0 or next(pending)) and Number(journal.current + 1) then
         journal.current = journal.current + 1
-        local memoryChanged
+        local memoryChanged, creatureStatisticsChanged
         for ref, state in pairs(pending) do
             local fact = journal.facts[ref] or { versions = {} }
             local previous = fact.versions[#fact.versions]
             local domain = state and state.domain or previous and previous.state and previous.state.domain
             memoryChanged = memoryChanged or MEMORY_DOMAINS[domain]
+            creatureStatisticsChanged = creatureStatisticsChanged or CREATURE_STATISTICS_DOMAINS[domain]
             journal.facts[ref] = fact
             fact.versions[#fact.versions + 1] = { knownFrom = journal.current, state = state }
             Postings.Add(journal, ref, state)
         end
         if memoryChanged then TouchMemory(journal) end
+        if creatureStatisticsChanged then TouchCreatureStatistics(journal) end
     end
     return Token(owner, journal, journal.current)
 end
@@ -236,6 +246,11 @@ end
 function Revisions.MemoryRevision(owner)
     local journal = Journal(owner)
     return journal and memoryVersions[journal] or 0
+end
+
+function Revisions.CreatureStatisticsRevision(owner)
+    local journal = Journal(owner)
+    return journal and creatureStatisticsVersions[journal] or 0
 end
 
 function Revisions.Snapshot(owner, token)
@@ -308,6 +323,14 @@ function Revisions.Erase(owner, ref, privacyOnly, deferArchive)
     if not journal or type(ref) ~= "string" or ref == "" or #ref > 128 then return false end
     local fact = journal.facts[ref]
     if fact and (fact.erased or privacyOnly and fact.redacted) then return false end
+    local versions = fact and fact.versions or {}
+    for i = #versions, 1, -1 do
+        local state = versions[i].state
+        if state then
+            if CREATURE_STATISTICS_DOMAINS[state.domain] then TouchCreatureStatistics(journal) end
+            break
+        end
+    end
     local marker = privacyOnly and "redacted" or "erased"
     Postings.Remove(journal, ref)
     journal.facts[ref] = { [marker] = true }

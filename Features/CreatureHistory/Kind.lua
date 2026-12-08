@@ -118,6 +118,18 @@ function History.CreditLoot(npcID, row, link, count, recipient, quest)
     Changed(store.profiles[npcID], row, owner)
 end
 
+function History.ConfirmPersonalLootSample(npcID, row, items)
+    local store = Store()
+    local owner = History.Owner(row)
+    if not store or ns.dbReadOnly or owner ~= ns.ownGUID or not row.personal or not row.partyKill
+        or not row.source or row.personalLootSample
+        or History.Corpse(npcID, row.source, ns.Now(), row.visitID, owner) ~= row then return end
+    -- This detached tally belongs to the completed window. A later receipt
+    -- may still add to the encounter without changing the sample.
+    row.personalLootSample = items
+    Changed(store.profiles[npcID], row, owner)
+end
+
 function History.Boss(visit, pull)
     local boss = ns.Dungeons.Boss(visit.instanceID, pull.id or pull.name)
     if ns.Dungeons.IsTrash(boss) then return end
