@@ -266,6 +266,40 @@ local function PutEncounterNote(me, ref, record, erase)
     end
 end
 
+function Memories.QuestNotes(me, subject)
+    local result = {}
+    if type(subject) ~= "table" or subject.kind ~= "quest" or not ns.JourneyID(subject.id) then return result end
+    for _, note in ipairs(Memories.EncounterNotes(me)) do
+        if note.questID == subject.id and (subject.cycle == nil or note.cycle == subject.cycle) then
+            result[#result + 1] = note
+        end
+    end
+    return result
+end
+
+local function QuestNoteText(text)
+    if type(text) == "string" and text:find("%S") then return ns.CutBytes(text, Memories.NOTE_BYTES) end
+end
+
+-- Quest reflections belong to the day they were written. A supplied attempt
+-- identifies the subject without assigning the words to a recorded quest event.
+function Memories.AddQuestNote(me, subject, title, text)
+    me, title, text = ns.SafeGUID(me), ns.Plain(title), QuestNoteText(ns.Plain(text))
+    if ns.dbReadOnly or not me or me ~= ns.ownGUID or not text or type(title) ~= "string" or not title:find("%S")
+        or type(subject) ~= "table" or subject.kind ~= "quest" or not ns.JourneyID(subject.id)
+        or (subject.cycle ~= nil and not ns.JourneyID(subject.cycle)) then return end
+    local at = ns.Now()
+    if not PositiveInteger(at) then return end
+    local id = ns.NewJourneyID()
+    if not id then return end
+    local where = ns.Where()
+    local ref = ("quest-note:%016.0f"):format(id)
+    local note = { id = id, ref = ref, questID = subject.id, cycle = subject.cycle, title = title,
+        at = at, writtenAt = at, note = text, mapID = where.mapID }
+    PutEncounterNote(me, ref, note)
+    return note
+end
+
 local function PlaceName(value)
     return ns.Diary.Clean(ns.Plain(value), Memories.PLACE_NAME_BYTES)
 end
@@ -325,14 +359,20 @@ function Memories.SetEncounterNote(me, encounter, text)
     local at = encounter and encounter.at
     if ns.dbReadOnly or not me or me ~= ns.ownGUID or type(ref) ~= "string" or ref == "" or #ref > 256
         or type(at) ~= "number" or at <= 0 or at >= math.huge or type(text) ~= "string" then return false end
-    text = ns.Diary.Clean(text, Memories.NOTE_BYTES)
     local existing = Memories.GetEncounterNote(me, ref)
+    if existing and existing.questID then
+        text = QuestNoteText(text)
+    else
+        text = ns.Diary.Clean(text, Memories.NOTE_BYTES)
+    end
     if (existing and existing.note) == text then return false end
     local mapID = PositiveInteger(encounter.mapID) and encounter.mapID or nil
     local marker = existing and existing.marker
     local record = (text or marker) and { ref = ref, id = existing and existing.id or ns.NewJourneyID(),
         at = existing and existing.at or at, mapID = existing and existing.mapID or mapID,
-        note = text, writtenAt = text and ns.Now(), death = encounter.death == true or nil, marker = marker,
+        note = text, writtenAt = text and (existing and existing.questID and existing.writtenAt or ns.Now()),
+        questID = existing and existing.questID, cycle = existing and existing.cycle, title = existing and existing.title,
+        death = encounter.death == true or nil, marker = marker,
         photoMark = marker and existing.photoMark, card = text and existing and existing.card,
         boss = existing and existing.boss or PlaceName(encounter.boss),
         x = marker and existing.x, y = marker and existing.y,

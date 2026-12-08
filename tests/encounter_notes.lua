@@ -511,3 +511,74 @@ local older = {}
 for _, item in ipairs(page.items) do older[#older + 1] = (item.readKey or "") .. "|" .. tostring(item.text) end
 Check(dated and authoredLate and sealed, "the older reading keeps its paragraph and shows the note with its dated event: "
     .. table.concat(older, "\n"))
+
+T.Section("quest notes read as dated reflections, including Copy and Archive")
+do
+    local postedAt = ns.DayStart(mock.now) + 2 * T.DAY + 36000
+    mock.now = postedAt
+    local quest = { kind = "quest", id = 99201, cycle = 1 }
+    local title = "The Lantern Road"
+    local words = "  Příště vezmu  dvě lucerny.\nOne for me | one for Elin.  "
+    local post = Memories.AddQuestNote(me, quest, title, words)
+    Check(post and post.at == postedAt, "the quest reflection is dated when posted")
+    local nextPost = Memories.AddQuestNote(me, quest, title, "Leave one lantern at the bridge.")
+    Check(nextPost and nextPost.ref ~= post.ref, "a second post keeps the first")
+    local all = { kind = "quest", id = quest.id }
+    local retry = { kind = "quest", id = quest.id, cycle = 2 }
+    local otherQuest = { kind = "quest", id = 99202 }
+    Eq(Memories.QuestNotes(me, all)[1], post, "all attempts include the original post")
+    Eq(Memories.QuestNotes(me, quest)[2], nextPost, "notes read in posting order even in the same second")
+    Eq(#Memories.QuestNotes(me, retry), 0, "a new attempt does not inherit someone else's attempt-specific note")
+    Eq(#Memories.QuestNotes(me, otherQuest), 0, "a separate quest has no matching note")
+    Eq(Memories.AddQuestNote(me, quest, title, "  \n "), nil, "an empty post creates no note")
+
+    ns.UI.RefreshJourneyPage(false)
+    Check(Diary.OpenOutingAt(postedAt), "a quest note has a dated reading as soon as it is posted")
+    local noteRow = Find(function(item) return item.readKey == "encounter-note:" .. post.ref end)
+    Eq(noteRow and noteRow.text, "Note on “" .. title .. "”\n" .. words:gsub("|", "||"),
+        "the diary shows the quest title and the author's words")
+
+    local function CopyQuestDay()
+        StaticPopup_Show = function(...)
+            local dialog = popup(...)
+            dialog.EditBox = { SetFocus = function() end, SetText = function(box, value) box.text = value end,
+                GetText = function(box) return box.text end, SetMultiLine = function() end, HighlightText = function() end }
+            return dialog
+        end
+        local copy = Diary.OutingCopyItem(page, page.recap.entries[page.open])
+        Check(copy, "the dated reading offers Copy")
+        copy.action()
+        local result = mock.popups[#mock.popups].EditBox:GetText()
+        StaticPopup_Show = popup
+        return result
+    end
+
+    local copied = CopyQuestDay()
+    local first = copied:find(words, 1, true)
+    local second = copied:find(nextPost.note, 1, true)
+    Check(first and second and first < second, "Copy keeps exact text and posting order: " .. copied)
+    local catalog = Diary.ArchiveData.Build(page.recap, me, mock.now)
+    local archived = catalog.byDay[ns.DayStart(postedAt)]
+    Check(archived and archived.note == nextPost.note, "the Archive recognises the day as containing authored writing")
+
+    mock.now = postedAt + T.DAY
+    Diary.BookText.Settle(mock.now)
+    local revised = "Two lamps | enough for the walk back."
+    Check(Memories.SetEncounterNote(me, post, revised), "an author's edit can update an older note")
+    ns.SaveDB()
+    ns.InitDB()
+    ns.UI.RefreshJourneyPage(false)
+    Check(Diary.OpenOutingAt(postedAt), "the original dated reading survives save and reload")
+    post = Memories.QuestNotes(me, quest)[1]
+    Eq(post.at, postedAt, "editing preserves the posting date")
+    copied = CopyQuestDay()
+    Check(copied:find(revised, 1, true) and not copied:find(words, 1, true) and copied:find(nextPost.note, 1, true),
+        "Copy reads the edited note once from its source: " .. copied)
+    Check(Memories.SetEncounterNote(me, post, ""), "an author can delete an individual post")
+    Eq(#Memories.QuestNotes(me, quest), 1, "delete leaves the other quest note")
+    ns.UI.RefreshJourneyPage(false)
+    Check(Diary.OpenOutingAt(nextPost.at), "reopen the date from its remaining note after removing the first anchor")
+    copied = CopyQuestDay()
+    Check(not copied:find(revised, 1, true) and copied:find(nextPost.note, 1, true),
+        "the dated Copy removes only the deleted post: " .. copied)
+end

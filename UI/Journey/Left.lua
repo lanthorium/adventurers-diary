@@ -550,8 +550,9 @@ local function EncounterNote(add, owner, encounter, font, note, study, studyLabe
     local memories = ns.JournalMemories
     note = note or memories.GetEncounterNote(owner, encounter.ref)
     if note and note.note then
-        local words = (note.card and L["Your card"] or L["Your note"]) .. "\n"
-            .. ns.UI.Format.DatedNote(note.note:gsub("|", "||"), note.writtenAt, note.at)
+        local format = ns.UI.Format
+        local words = format.EncounterNoteHeading(note):gsub("|", "||") .. "\n"
+            .. format.DatedNote(note.note:gsub("|", "||"), note.writtenAt, note.at)
         local hand = NoteHand(words)
         local pad = note.card and NOTE_CARD_PAD or 0
         add({ text = words, note = true, noteCard = note.card, font = hand,
@@ -560,7 +561,7 @@ local function EncounterNote(add, owner, encounter, font, note, study, studyLabe
             dateAnchor = note.at or encounter.at,
             studyContext = study, studyLabel = studyLabel })
     end
-    if owner == ns.ownGUID and not ns.dbReadOnly then
+    if owner == ns.ownGUID and not ns.dbReadOnly and not (note and note.questID) then
         local label = note and note.note and L["Edit note"] or L["Add note"]
         add({ text = label, font = font, height = Measure(font, label) + ENTRY.para,
             chapterKey = "encounter-note-action:" .. encounter.ref, encounter = encounter,

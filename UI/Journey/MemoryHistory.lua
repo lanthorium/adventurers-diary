@@ -4,6 +4,7 @@ local _, ns = ...
 local UI, Style, L, Fmt = ns.UI, ns.Style, ns.L, ns.Fmt
 local Diary, Format, Pad = UI.YourDiary, UI.Format, UI.Pad
 local ItemLinks = UI.JourneyText.ItemLinks
+local Memories = ns.JournalMemories
 local Font = Style.FONT
 local History = {}
 Diary.MemoryHistory = History
@@ -326,6 +327,31 @@ local function AddReadingText(rows, source, day, words, font, listHeight)
     end
 end
 
+local function AddAuthoredText(rows, source, day, words, font, listHeight)
+    AddRow(rows, source, day, words, font)
+    if rows[#rows].height <= listHeight then return end
+    rows[#rows] = nil
+    local part, number = nil, 1
+    local height = listHeight - 9 - (day ~= "" and view.dateMeasure:GetStringHeight() + 4 or 0)
+    local function AddPart(text)
+        local first = number == 1
+        AddRow(rows, source, first and day or "", text, font, first and source.key or (source.key .. ":" .. number))
+        if not first then rows[#rows].readOnly = true end
+        number = number + 1
+    end
+    for line in (words .. "\n"):gmatch("([^\n]*)\n") do
+        local candidate = part and (part .. "\n" .. line) or line
+        view.wordsMeasure:SetText(candidate)
+        if part and view.wordsMeasure:GetStringHeight() > height then
+            AddPart(part)
+            part = line
+        else
+            part = candidate
+        end
+    end
+    AddPart(part)
+end
+
 local function DrawSearch(spec)
     if not spec and not view.search then return end
     if not view.search then
@@ -385,6 +411,7 @@ local function DrawEditor(spec)
                 form.feedback:SetText(L["This note is too long. Shorten it before saving."])
             elseif edit.save(text) then
                 Back()
+                if edit.changed then edit.changed() end
             else
                 form.feedback:SetText(L["Your note could not be saved."])
             end
@@ -406,6 +433,7 @@ local function DrawEditor(spec)
     end
     if spec ~= view.editorSpec then
         view.editorSpec = spec
+        view.form.noteByteLimit = spec and spec.maxBytes
         MarkEditor(nil)
         view.editor:ClearFocus()
         view.editor:SetValue(spec and spec.text or "")
@@ -445,8 +473,9 @@ local function Draw(data, keep)
         local day = source.section or (dated and dated ~= previousDay and Format.DayMonth(source.at, now)) or ""
         previousDay = not source.section and dated or nil
         local words = source.words:gsub("|", "||")
-        local font = source.authored and Font.noteWritten or source.tool and Font.strong or reading
-        if source.readOnly then AddReadingText(rows, source, day, words, font, listHeight)
+        local font = (source.authored or source.questNote) and Font.noteWritten or source.tool and Font.strong or reading
+        if source.questNote then AddAuthoredText(rows, source, day, words, font, listHeight)
+        elseif source.readOnly then AddReadingText(rows, source, day, words, font, listHeight)
         else AddRow(rows, source, day, words, font) end
     end
     local contentHeight = 0
@@ -468,10 +497,10 @@ function History.Open(resolve, beforeOpen, back, questExpanded)
     view = view or Build(journal)
     GameTooltip:Hide()
     if copy then ClearCopy() end
-    state = { resolve = resolve, beforeOpen = beforeOpen, back = back, questExpanded = questExpanded,
-        questID = data.subject and data.subject.kind == "quest" and data.subject.id or nil,
+    local questID = data.subject and data.subject.kind == "quest" and data.subject.id or nil
+    state = { resolve = resolve, beforeOpen = beforeOpen, back = back, questExpanded = questExpanded, questID = questID,
         owner = ns.ownGUID, book = ns.db, generation = ns.wipeGeneration,
-        keyboard = data.kit or data.sourceView, sourceView = data.sourceView }
+        keyboard = data.kit or data.sourceView or questID ~= nil, sourceView = data.sourceView }
     Draw(data)
     view:Show()
     if data.editor and not Pad.Input.Active() then view.editor:SetFocus() end
@@ -593,15 +622,65 @@ local function Copy()
     return History.Copy(L["Copy this history"], Diary.SubjectHistory.Copy)
 end
 
-local function QuestDetails(rows, brief)
-    if not brief then return end
+local function EditQuestNote(data, key, note)
+    local owner, subject = data.owner, data.subject
+    local function Active()
+        return owner == ns.ownGUID and SubjectOwner() == owner and not ns.dbReadOnly
+            and (not note or Memories.GetEncounterNote(owner, note.ref) == note)
+    end
+    local edit = { text = note and note.note, maxBytes = Memories.NOTE_BYTES,
+        changed = function() UI.RefreshJourneyPage(false) end }
+    function edit.save(text)
+        if not Active() then return end
+        if note then return text == note.note or Memories.SetEncounterNote(owner, note, text) end
+        return Memories.AddQuestNote(owner, subject, subject.label or data.name, text)
+    end
+    if note then
+        function edit.remove()
+            if not Active() or not Memories.SetEncounterNote(owner, note, "") then return end
+            if History.Back() and state then RestoreRow("quest-note:add", view.rows.pos, state.keyboardKey and "quest-note:add") end
+            edit.changed()
+        end
+    end
+    return History.OpenChild(key, function()
+        if not Active() then return end
+        return { sourceView = true, name = data.name, rows = {}, editor = edit,
+            rubric = note and L["Your note"] or L["A new note"] }
+    end)
+end
+
+local function QuestDetails(rows, data)
+    if data.subject.kind ~= "quest" then return end
+    local brief = data.questBrief
+    local writable = data.owner == ns.ownGUID and not ns.dbReadOnly
+    local notes = Memories.QuestNotes(data.owner, data.subject)
+    if not (brief or writable or #notes > 0) then return end
     local expanded = state and state.questExpanded
     rows[#rows + 1] = { key = "quest-details", tool = true, words = expanded and L["Hide quest details"] or L["Quest details"],
         action = function()
             state.questExpanded = not state.questExpanded
             History.Refresh()
         end }
-    if not expanded then return end
+    local shown = {}
+    for _, note in ipairs(notes) do
+        local ref = ns.History.Ref(note, "encounterNotes")
+        if ref then shown[ref] = true end
+    end
+    if not expanded then return shown end
+    local noteHeading = #notes > 0 and L["Your notes"] or nil
+    if writable then
+        local key = "quest-note:add"
+        rows[#rows + 1] = { key = key, section = noteHeading, tool = true, words = L["Add a note"],
+            action = function() return EditQuestNote(data, key) end }
+        noteHeading = nil
+    end
+    for _, note in ipairs(notes) do
+        local key = "quest-note:" .. note.ref
+        rows[#rows + 1] = { key = key, section = noteHeading, words = note.note, at = note.at, questNote = true,
+            readOnly = not writable, action = writable and function() return EditQuestNote(data, key, note) end or nil }
+        noteHeading = nil
+    end
+    if not brief then return shown end
     local heading = L["Objectives"]
     if brief.summary then
         rows[#rows + 1] = { key = "quest-details:summary", section = heading, words = brief.summary, readOnly = true }
@@ -616,6 +695,7 @@ local function QuestDetails(rows, brief)
     if brief.description then
         rows[#rows + 1] = { key = "quest-details:description", section = L["Description"], words = brief.description, readOnly = true }
     end
+    return shown
 end
 
 -- The view and Copy consume the same immutable written paragraphs. The
@@ -677,12 +757,14 @@ function History.Rows(data)
         local label = data.edition and L["Continue this history"] or L["Write this history"]
         rows[#rows + 1] = { key = "write", tool = true, words = label, action = Write }
     end
-    QuestDetails(rows, data.questBrief)
+    local questNotes = QuestDetails(rows, data)
     for _, line in ipairs(Diary.SubjectHistory.Lines(data)) do
-        local source = line.block and ItemLinks.FromBlock(data.owner, line.block, resolve)
-        local linked, items = ItemLinks.Render(line.words:gsub("|", "||"), source)
-        rows[#rows + 1] = { key = "reading:" .. line.key, section = line.section, words = line.words,
-            linked = linked, itemLinks = items, open = line.source and Open(line.source) or nil }
+        if not (questNotes and questNotes[line.source]) then
+            local source = line.block and ItemLinks.FromBlock(data.owner, line.block, resolve)
+            local linked, items = ItemLinks.Render(line.words:gsub("|", "||"), source)
+            rows[#rows + 1] = { key = "reading:" .. line.key, section = line.section, words = line.words,
+                linked = linked, itemLinks = items, open = line.source and Open(line.source) or nil }
+        end
         if line.source then shown[line.source] = true end
     end
     for _, row in ipairs(data.rows) do

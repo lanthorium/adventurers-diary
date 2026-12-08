@@ -174,6 +174,11 @@ function Format.DatedNote(text, writtenAt, eventAt, now)
     return text
 end
 
+function Format.EncounterNoteHeading(note)
+    if note.questID and note.title then return Fmt(L["Note on “%s”"], note.title) end
+    return note.card and L["Your card"] or L["Your note"]
+end
+
 -- A heading for the day `time` falls on: "Today", "Yesterday", else
 -- "Monday, 6 October" (with the year once it is not now's).
 function Format.DayLabel(time, now)

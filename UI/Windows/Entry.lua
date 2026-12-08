@@ -132,7 +132,9 @@ local function BuildNote(form, onCommit, hint)
     local function Update(self)
         self:UpdateHint()
         local length = #(self:GetText() or "")
-        form.count:SetText(length >= limit - (NOTE_LIMIT - NOTE_WARN) and ("%d / %d"):format(length, limit) or "")
+        local budget = form.noteByteLimit or limit
+        form.count:SetText((form.noteByteLimit or length >= limit - (NOTE_LIMIT - NOTE_WARN))
+            and ("%d / %d"):format(length, budget) or "")
         scroll:UpdateScrollChildRect()
     end
     box:SetScript("OnTextChanged", Update)

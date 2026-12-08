@@ -400,6 +400,93 @@ Check(History.View().rows.pos == 0 and not History.View().rows.bar:IsShown(),
     "collapsing a short history brings the reader back into the fitted sheet")
 Eq(Subject.Copy(Subject.Reading(owner, quest)), originalCopy, "quest reference text leaves the written history intact")
 
+T.Section("write and revisit a note in quest details")
+Check(Choose("quest-details"), "reopen the quest details")
+Check(historyScope.focus:Focus("quest-note:add", "pages"), "the controller can reach Add a note")
+Press("PAD1")
+local questEditor = History.View()
+Check(questEditor.editorSpec and questEditor.editor:GetText() == "", "A opens an empty note editor")
+Press("PAD2")
+Check(not History.View().editorSpec and IndexWords("quest-details:summary"), "B returns to expanded quest details")
+Eq(historyScope.focus:Current().key, "quest-note:add", "B restores the note action's focus")
+Press("PAD1")
+questEditor.save:Click()
+Check(questEditor.editorSpec, "blank input leaves the editor open for correction")
+local tooLong = ("é"):rep(141)
+questEditor.editor:SetValue(tooLong)
+Eq(questEditor.form.count:GetText(), "282 / 280", "the editor shows the actual byte allowance while writing")
+questEditor.save:Click()
+Check(questEditor.editorSpec and questEditor.editor:GetText() == tooLong, "an over-limit draft remains available to shorten")
+local questNoteText = "  The captain's reply.\n|Q| Take the north road.  "
+questEditor.editor:SetValue(questNoteText)
+Check(historyScope.focus:Focus("save", "pages"), "the controller can reach Save")
+Press("PAD1")
+Check(not History.View().editorSpec and IndexWords("quest-details:summary"), "saving returns to expanded quest details")
+local questNotes = ns.JournalMemories.QuestNotes(owner, quest)
+local questNote = questNotes[1]
+Check(questNote and #questNotes == 1, "posting records one note")
+Check(Diary.OutingAt(questNote.at), "saving makes the note's dated reading available behind Details")
+local noteKey = "quest-note:" .. questNote.ref
+Eq(IndexWords(noteKey), questNoteText:gsub("|", "||"), "quest details display the saved note as literal text")
+local visibleNotes = 0
+for _, item in ipairs(History.View().rows.data) do
+    if item.words == IndexWords(noteKey) then visibleNotes = visibleNotes + 1 end
+end
+Eq(visibleNotes, 1, "expanded details show the note once")
+Check(Choose(noteKey), "the note opens its editor")
+Eq(History.View().editor:GetText(), questNoteText, "the editor restores the original text verbatim")
+History.View().editor:SetValue("The captain sent me north.")
+History.View().save:Click()
+Eq(IndexWords(noteKey), "The captain sent me north.", "saving an edit replaces the displayed text")
+Check(Subject.Copy(Subject.Reading(owner, quest)):find("The captain sent me north.", 1, true),
+    "Copy includes the edit in the published quest history")
+
+Check(Choose(noteKey), "return to the same editor for a longer reflection")
+local longNote = ("A\n"):rep(44) .. "  End of my note."
+local probe = History.View().wordsMeasure
+local oneLineHeight = probe.GetStringHeight
+function probe:GetStringHeight()
+    local _, breaks = self:GetText():gsub("\n", "")
+    return oneLineHeight(self) * (breaks + 1)
+end
+History.View().editor:SetValue(longNote)
+History.View().save:Click()
+local parts = {}
+for _, item in ipairs(History.View().rows.data) do
+    if item.key == noteKey or item.key:sub(1, #noteKey + 1) == noteKey .. ":" then
+        parts[#parts + 1] = item.words
+        Check(item.height <= History.View().rows.smooth, "a controller stop can reveal its whole piece of a long note")
+        Check(historyScope.focus:Focus(item.key, "pages"), "each piece of a long note is reachable on the controller")
+    end
+end
+Check(#parts > 1, "a long multiline note has multiple controller stops")
+Eq(table.concat(parts, "\n"), longNote, "the viewport split keeps every authored line and its spacing")
+probe.GetStringHeight = oneLineHeight
+
+local otherQuest = { kind = "quest", id = questID, cycle = 2, label = quest.label }
+Check(History.OpenSubject(otherQuest), "open an attempt without notes")
+Check(Choose("quest-details") and IndexWords("quest-note:add"), "other attempts can post their own notes")
+Check(not IndexWords(noteKey), "the note belongs to its original attempt")
+
+Check(History.OpenSubject(quest) and Choose("quest-details") and Choose(noteKey), "reopen the saved quest note to delete it")
+History.View().remove:Click()
+local deletion = mock.popups[#mock.popups]
+Eq(deletion.which, "ADVENTURERS_DIARY_CONFIRM", "deleting requests confirmation")
+Eq(#ns.JournalMemories.QuestNotes(owner, quest), 1, "the note remains until confirmed")
+mock.AnswerPopup("accept")
+Check(not IndexWords(noteKey) and IndexWords("quest-note:add"), "confirming removes the note and returns to details")
+Check(not Subject.Copy(Subject.Reading(owner, quest)):find("End of my note.", 1, true),
+    "the removed note also leaves the written quest history")
+
+local noBriefID = questID + 1
+ns.Journey.Append(journey, "questEpisodes", { t = start + 650, state = "accepted", cycle = 1,
+    title = "Watch at the Ford", questID = noBriefID }, where)
+local noBrief = { kind = "quest", id = noBriefID, cycle = 1, label = "Watch at the Ford" }
+Check(History.OpenSubject(noBrief), "open a quest without retained objective text")
+Check(Choose("quest-details") and IndexWords("quest-note:add"), "adding a note does not require a captured quest brief")
+mock.pad.ui = false
+mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+
 T.Section("a known later wear continues the story of the same copy")
 local craftedAt = mock.now + 100
 local wornAt = craftedAt + T.DAY

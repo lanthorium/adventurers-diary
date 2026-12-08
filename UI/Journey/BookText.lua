@@ -807,13 +807,15 @@ local function Authored(owner, chapter, through)
         end
     end
     local words = {}
-    local function Note(text, writtenAt, eventAt)
+    local function Note(text, writtenAt, eventAt, heading)
         if type(text) == "string" and text ~= "" then
-            words[#words + 1] = ns.L["Your note"] .. "\n" .. ns.UI.Format.DatedNote(text, writtenAt, eventAt)
+            words[#words + 1] = (heading or ns.L["Your note"]) .. "\n" .. ns.UI.Format.DatedNote(text, writtenAt, eventAt)
         end
     end
     for _, attachment in ipairs(attachments) do Note(attachment.memory.note) end
-    for _, note in ipairs(notes) do Note(note.note, note.writtenAt, note.at) end
+    for _, note in ipairs(notes) do
+        Note(note.note, note.writtenAt, note.at, note.questID and ns.UI.Format.EncounterNoteHeading(note))
+    end
     return Digest({ notes, attachments }), #words > 0 and "\n\n" .. table.concat(words, "\n\n") or ""
 end
 

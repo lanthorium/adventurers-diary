@@ -7776,6 +7776,7 @@ ns.Locale.Add("enUS", {
     ["%1$s %2$s %3$s##date"] = "%1$s %2$s %3$s",
     ["%1$s %2$s##date"] = "%1$s %2$s",
     ["Note dated %s"] = "Note dated %s",
+    ["Note on “%s”"] = "Note on “%s”",
     ["Today"] = "Today",
     ["Yesterday"] = "Yesterday",
     ["%1$s, %2$s##weekday date"] = "%1$s, %2$s",
