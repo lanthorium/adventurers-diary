@@ -2348,6 +2348,9 @@ local function SetQuestTip(quest)
     if overview then
         GameTooltip:AddLine(Text.Cut(Text.Written(overview), QUEST_TIP_TEXT_LIMIT), 1, 1, 1, true)
     end
+    if #objectives == 0 then return end
+    if overview then GameTooltip:AddLine(" ") end
+    GameTooltip:AddLine(L["Objectives"], 1, 0.82, 0, true)
     for _, objective in ipairs(objectives) do
         local words = objective.required and objective.required > 1
             and Fmt(L["%1$s (%2$d required)"], objective.text, objective.required) or objective.text
