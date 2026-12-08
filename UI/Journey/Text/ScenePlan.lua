@@ -219,6 +219,32 @@ local function SelectForeground(scenes, orientation, endings, displaced)
     end
 end
 
+-- A visible hand-in can make its recorded share worth keeping at the
+-- earlier point in the same dated reading, even on a crowded day.
+local function KeepQuestShares(scenes, displaced)
+    local shares = {}
+    for _, scene in ipairs(scenes) do
+        if not displaced[scene.paragraph] then
+            for _, beat in ipairs(scene.paragraph.group) do
+                local quest = beat.quest
+                local share = quest and quest.share
+                if share and share.t < beat.at then shares[Narrative.Source(share)] = true end
+            end
+        end
+    end
+    if not next(shares) then return end
+    for _, scene in ipairs(scenes) do
+        if displaced[scene.paragraph] == "dated-budget" then
+            for _, beat in ipairs(scene.paragraph.group) do
+                if beat.questShare and shares[Narrative.Source(beat.questShare)] then
+                    displaced[scene.paragraph] = nil
+                    break
+                end
+            end
+        end
+    end
+end
+
 -- Refer back to the last visible pickup only after the outline has kept a
 -- distinct side scene between it and its verified hand-in. An unrelated
 -- quest or author's note leaves the ending's standalone wording in place.
@@ -385,6 +411,7 @@ function Text.PlanDatedScenes(phases, readings, owner, sittings, stayedInZone, c
             end
         end
         OutlineRoute(scenes, displaced, stayedInZone, continuesPlace)
+        KeepQuestShares(scenes, displaced)
         ResumeAfterInterludes(scenes, displaced, resumed, owner)
         local only
         for _, scene in ipairs(scenes) do

@@ -20,6 +20,62 @@ local function CopyMatchesReading(copy, observation, label)
     Eq(body, table.concat(rows, "\n\n"), label)
 end
 
+T.Section("A quest share stays visible in order through a fight and later hand-in")
+do
+    local proof = dofile(root .. "/tests/fixtures/QuestShareCopy.lua")
+    local shared = "I shared “A Dispatch for Menethil” with Alder Moss, who took it on."
+    local handIn = "I handed in “A Dispatch for Menethil” to Warden Rowan"
+    local continuation = "I handed it in to Warden Rowan"
+    for _, variant in ipairs({ "busy", "second" }) do
+        local result = proof.Run(root, T.mock, variant)
+        local title = variant == "second" and "“A Dispatch for Dun Modr”" or "“A Dispatch for Menethil”"
+        local shareWords = "I shared " .. title .. " with Alder Moss, who took it on."
+        local function Ordered(reading)
+            local share = reading:find(shareWords, 1, true)
+            local pickup = reading:find("Dispatch for " .. title, 1, true)
+            local ending, endingLast = reading:find("I handed in " .. title .. " to Warden Rowan", 1, true)
+            if not ending then ending, endingLast = reading:find(continuation, 1, true) end
+            local fight = share and reading:find("I brought down", share, true)
+            return share and fight and pickup and ending and fight < pickup and pickup < ending
+                and not reading:find(shareWords, share + 1, true)
+                and not reading:find("Warden Rowan", endingLast + 1, true)
+        end
+        Check(Ordered(result.main), variant .. " Copy keeps the share, combat, objective and hand-in once in order: " .. result.main)
+        Check(Contains(result.details, result.shareClock .. ", Alder Moss accepted " .. title .. " after I shared it."),
+            "Details keeps the exact acceptance time")
+        if result.settled then
+            Check(Ordered(result.settled), "settled Copy keeps the order: " .. result.settled)
+            Check(Ordered(result.rewritten), "the built-in rewrite keeps the order: " .. result.rewritten)
+        end
+    end
+    local adjacent = proof.Run(root, T.mock, "adjacent")
+    Check(Contains(adjacent.main, shared .. " " .. handIn), "adjacent compatible beats share one paragraph")
+    Check(Contains(adjacent.rewritten, shared .. " " .. handIn), "the rewrite preserves the adjacent pair")
+    local shareClaim, endingClaim
+    for _, part in ipairs(adjacent.parts) do
+        for _, block in ipairs(part.blocks) do
+            if Contains(block.text, shared .. " " .. handIn) then
+                for _, claim in ipairs(block.claims or {}) do
+                    if claim.predicate == "quest.accepted-share" then shareClaim = claim end
+                    if claim.predicate == "quest.turned-in" then endingClaim = claim end
+                end
+            end
+        end
+    end
+    Check(shareClaim and endingClaim and shareClaim.last < endingClaim.first, "settlement binds each sentence separately")
+    Eq(shareClaim.at, adjacent.shareAt, "the shared paragraph retains the earlier acceptance time")
+    Eq(endingClaim.at, adjacent.handInAt, "the shared paragraph retains the real hand-in time")
+    Eq(shareClaim.sources[1].ref, adjacent.shareRef, "the share has its own evidence")
+    Eq(endingClaim.sources[1].ref, adjacent.handInRef, "the hand-in has its own evidence")
+    Check(Contains(adjacent.repaired, handIn) and not Contains(adjacent.repaired, shared),
+        "erasing the share repairs the continuation without losing the hand-in: " .. adjacent.repaired)
+    local wrongAttempt = proof.Run(root, T.mock, "differentAttempt")
+    Check(Contains(wrongAttempt.main, shared .. "\n\n" .. handIn), "same title on a different attempt cannot make a pair")
+    local noted = proof.Run(root, T.mock, "noted")
+    Check(Contains(noted.main, shared .. "\n\nYour note\nI kept watch by the bridge.\n\n" .. handIn),
+        "the player's note remains between the share and hand-in")
+end
+
 T.Section("A recorded battleground return leads into an outdoor milestone")
 do
     local Scenario = dofile(root .. "/Dev/Replay/Scenario.lua")

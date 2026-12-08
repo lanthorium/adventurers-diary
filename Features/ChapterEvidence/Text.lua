@@ -97,14 +97,6 @@ function Text.PartyQuestHandIns(entry, record, candidate, accepted, acceptance)
         candidate.records[#candidate.records + 1] = rec
     end
     if accepted and (not candidate.sources or candidate.sources[1] ~= accepted) then Detail(accepted, acceptance) end
-    if quest.shared then
-        local rec = quest.companion
-        local name = Text.Written(ns.Characters.FullName(rec.guid))
-        local words = Fmt(L["%1$s accepted “%2$s” after I shared it."], name, candidate.title)
-        Detail(words, Text.Narrative.Claim("quest.accepted-share", "recorded-party-acceptance", rec.t,
-            words, { { record = rec, fields = { "guid", "questID", "state", "title", "t" } } },
-            { quest = record.questID, person = rec.guid }))
-    end
     if quest.startedEarlier then
         local start = quest.startedEarlier
         local words = ns.DayStart(start.t) == ns.DayStart(record.t) and L["I’d taken it on earlier that day."]
@@ -160,6 +152,16 @@ local function SameRecipient(a, b)
         and b.at - a.at <= 5 * 60
 end
 
+local function ShareSource(record)
+    return { record = record, fields = { "guid", "questID", "cycle", "state", "title", "t" } }
+end
+
+local function ShareClaim(record, words, unit)
+    return Text.Narrative.Claim("quest.accepted-share", "recorded-party-acceptance", record.t,
+        words, { ShareSource(record) },
+        { quest = record.questID, cycle = record.cycle, person = record.guid }, unit)
+end
+
 local function SharedQuests(group)
     local name = ns.Characters.FullName(group[1].person)
     if not name then return end
@@ -167,15 +169,20 @@ local function SharedQuests(group)
     for _, beat in ipairs(group) do
         if not seen[beat.sharedQuest] then
             if titles[beat.title] then
-                local lines = {}
-                for _, original in ipairs(group) do lines[#lines + 1] = original.text end
-                return table.concat(lines, " ")
+                local lines, claims = {}, {}
+                for _, original in ipairs(group) do
+                    lines[#lines + 1], claims[#claims + 1] = original.text, original.claims[1]
+                end
+                return table.concat(lines, " "), claims
             end
             seen[beat.sharedQuest], titles[beat.title] = true, true
             quests[#quests + 1] = Fmt(L["“%s”"], beat.title)
         end
     end
-    return Fmt(L["I shared %1$s with %2$s, who took them on."], ns.UI.Format.List(quests), Text.Written(name))
+    local words = Fmt(L["I shared %1$s with %2$s, who took them on."], ns.UI.Format.List(quests), Text.Written(name))
+    local claims, unit = {}, {}
+    for _, beat in ipairs(group) do claims[#claims + 1] = ShareClaim(beat.questShare, words, unit) end
+    return words, claims
 end
 
 Text.RegisterLines("chapter-evidence", {
@@ -212,8 +219,17 @@ Text.RegisterLines("chapter-evidence", {
             if line then
                 local combine = shared and rec.questID and ns.Locale.Is("enUS") and entry.kind == "day"
                 local quest = combine and ("%s:%s"):format(rec.questID, rec.cycle or "")
+                local receipt
+                if shared then
+                    receipt = Fmt(L["%1$s, %2$s"], ns.UI.Format.Clock(rec.t, true), line)
+                    line = Fmt(L["I shared %2$s with %1$s, who took it on."],
+                        Text.Written(ns.Characters.FullName(rec.guid)), Fmt(L["“%s”"], title))
+                end
                 add(Text.Story({ text = line, title = title, at = rec.t, priority = shared and 50 or 24,
                     automatic = shared, detailsOnly = not shared, person = rec.guid, records = { rec },
+                    questShare = shared and rec or nil, claims = shared and { ShareClaim(rec, line) } or nil,
+                    sources = receipt and { receipt }, sourceRecords = receipt and { rec },
+                    sourceClaims = receipt and { { ShareClaim(rec, receipt) } },
                     sharedQuest = quest, join = combine and SameRecipient, compose = combine and SharedQuests }))
             end
         end

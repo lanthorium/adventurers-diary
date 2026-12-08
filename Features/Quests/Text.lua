@@ -325,8 +325,11 @@ local function Companion(journey, record, from)
         if fact.kind == "partyQuest" and fact.questID == record.questID
             and fact.cycle == record.cycle and fact.t >= from and fact.t <= record.t then
             if ns.Characters.FullName(fact.guid) then
-                if fact.state == "acceptedShare" then return fact end
-                if fact.nearby then nearby = nearby or fact end
+                if fact.state == "acceptedShare" then
+                    if ns.JourneyID(record.cycle) then return fact end
+                elseif fact.nearby then
+                    nearby = nearby or fact
+                end
             end
         end
     end
@@ -662,7 +665,7 @@ end
 
 local function CanJoin(first, next)
     local a, b = first.quest, next.quest
-    if first.finaleStory or next.finaleStory or not (a and b and a.turnedIn and b.turnedIn) or a.id == b.id or b.shared
+    if first.finaleStory or next.finaleStory or not (a and b and a.turnedIn and b.turnedIn) or a.id == b.id or b.share
         or a.recipient or b.recipient or a.startedEarlier or b.startedEarlier or a.earlierStep or b.earlierStep then
         return false
     end
@@ -678,22 +681,12 @@ local function CanJoin(first, next)
         and not (a.witnesses or b.witnesses or a.companion or b.companion)
 end
 
-local function Share(beat)
-    local name = ns.Characters.FullName(beat.companion.guid)
-    return Fmt(L["I shared %2$s with %1$s, who took it on."], Text.Written(name),
-        beat.quoted)
-end
-
 local function TurnIns(handIns, lines, claims, witness, introduced)
     if #handIns == 0 then return introduced end
-    local common, other, shared = {}, {}, false
+    local common, other = {}, {}
     for _, label in ipairs(handIns) do
-        if label.shared then
-            shared = true
-        else
-            local titles = label.held and common or other
-            titles[#titles + 1] = label.title
-        end
+        local titles = label.held and common or other
+        titles[#titles + 1] = label.title
     end
     local quests, sharedQuests = ns.UI.Format.List(other), ns.UI.Format.List(common)
     if sharedQuests then
@@ -701,7 +694,7 @@ local function TurnIns(handIns, lines, claims, witness, introduced)
             or Fmt(L["%1$s and I both had %2$s in our quest logs."], witness, sharedQuests)
         introduced = true
     end
-    local sharedCount = #common + (shared and 1 or 0)
+    local sharedCount = #common
     local place = handIns[1].place
     if sharedCount == 0 then
         lines[#lines + 1] = place and Fmt(L["I turned in %1$s %2$s.##zone"], quests, place)
@@ -748,7 +741,7 @@ local function FinalePrefix(group, owner)
     local previous, consecutive
     for i, item in ipairs(group) do
         local quest = item.quest
-        if item.manuallyChosen or item.authored or quest.shared or quest.reward
+        if item.manuallyChosen or item.authored or quest.share or quest.reward
             or item.id and ns.JournalMemories.GetEncounterNote(owner, item.id) then return 0 end
         if previous and quest.title ~= previous.title then return 0 end
         consecutive = not previous or consecutive and LaterPart(previous, quest) and quest.arc.step == previous.arc.step + 1
@@ -768,8 +761,7 @@ local function Compose(group, owner, opening)
     local prefix, details = not opening and FinalePrefix(group, owner) or 0, {}
     for i = 1, prefix do details[i] = group[i] end
     local finaleAlone = prefix > 0 and prefix + 1 == #group
-    local introduced = first.shared
-    if introduced then lines[#lines + 1] = Share(first) end
+    local introduced
     for i = prefix + 1, #group do
         local beat = group[i].quest
         local repeated = previous and previous.title == beat.title
@@ -791,7 +783,7 @@ local function Compose(group, owner, opening)
             else
                 lines[#lines + 1] = Fmt(L["I turned in another quest titled %s."], beat.quoted)
             end
-            if beat.companion and not (beat.shared or finaleAlone) then
+            if beat.companion and not finaleAlone then
                 if continued and not beat.finale then
                     lines[#lines + 1] = introduced and L["They had that part in their quest log, too."]
                         or Fmt(L["%s had that part in their quest log, too."], witness)
@@ -802,7 +794,7 @@ local function Compose(group, owner, opening)
                 introduced = true
             end
         else
-            handIns[#handIns + 1] = { title = beat.quoted, shared = beat.shared, held = beat.companion ~= nil, place = beat.place,
+            handIns[#handIns + 1] = { title = beat.quoted, held = beat.companion ~= nil, place = beat.place,
                 record = beat.record }
         end
         previous = beat
@@ -1418,7 +1410,11 @@ local function QuestEpisode(entry, journey, episode, add)
         local witnesses = TurnInCompany(entry, record) or {}
         local witnessNames = WitnessNames(witnesses)
         local companionFact = Companion(journey, record, (start or episode.records[1]).t)
-        local shared = companionFact and companionFact.state == "acceptedShare"
+        local share = companionFact and companionFact.state == "acceptedShare" and companionFact or nil
+        local shared = turnedIn and share ~= nil
+        -- The share has its own story and receipt. The hand-in can use the
+        -- relation when the planner has selected both facts.
+        if share then companionFact = nil end
         local objectives = turnedIn and episode.metObjectives
         local earlierItem, earlierItemClaims, itemScene, itemWording
         if entry.kind == "day" and objectives and objectives.t < record.t and not finale then
@@ -1444,12 +1440,14 @@ local function QuestEpisode(entry, journey, episode, add)
             or record.state == "failed" or retry and (turnedIn or record.state == "accepted")
             or turnedIn and (start or episode.metObjectives)
         local line, beat, statedStart, statedCompanion, sourceLines, finaleClaims, namedLine
-        local handInWords, acceptanceWords
+        local handInWords, acceptanceWords, shareCanJoin
         if title then
             beat = { id = record.questID, cycle = record.cycle, arc = arc,
-                turnedIn = turnedIn, shared = shared, companion = companionFact, title = title, quoted = quoted,
+                turnedIn = turnedIn, share = shared and share or nil,
+                companion = companionFact, title = title, quoted = quoted,
                 witnesses = witnessNames and witnesses, place = handInPlace, recipient = not finale and recipient or nil,
-                singleWitness = #witnesses == 1 and (not companionFact or companionFact.guid == witnesses[1]) and witnesses[1],
+                singleWitness = #witnesses == 1 and (not companionFact or companionFact.guid == witnesses[1])
+                    and (not share or share.guid == witnesses[1]) and witnesses[1],
                 startedEarlier = start, earlierStep = earlierStep, finale = finale, record = record, reward = reward }
         end
         if finale then
@@ -1475,7 +1473,9 @@ local function QuestEpisode(entry, journey, episode, add)
                 -- straight to the hand-in or the hand-in stands on its own.
                 local separateObjectives = objectives and objectives.t < record.t and (earlierItem or not objectives.encounter)
                 local guestAtItem = earlierItem and guestStep == objectives
-                if statedStart and (separateObjectives and (not companionFact or guestAtItem) or witnessNames and not shared) then
+                local standalone = separateObjectives and (not companionFact or guestAtItem) or witnessNames
+                shareCanJoin = not statedStart or standalone
+                if statedStart and (shared or standalone) then
                     sourceLines = { Fmt(WORDS.accepted, title) }
                     namedLine = recipient and Text.NamedQuestHandIn(record, quoted, handInPlace)
                     line = namedLine or (handInPlace and Fmt(L["I turned in %1$s %2$s.##zone"], quoted, handInPlace)
@@ -1519,24 +1519,10 @@ local function QuestEpisode(entry, journey, episode, add)
                 end
                 line = handInWords .. " " .. acceptanceWords
             end
-            if companionFact then
-                if shared then
-                    statedCompanion = true
-                    local share = Share(beat)
-                    if record.state == "accepted" then
-                        line = share
-                    elseif turnedIn and not (start or finale) then
-                        local ending = HandInContinuation(place, recipient)
-                        line, namedLine = share .. " " .. ending, recipient and ending
-                        statedStart = nil
-                    else
-                        line = share .. " " .. line
-                    end
-                elseif not guests and #witnesses == 0 and (standout or finale) then
-                    line = line .. " " .. Fmt(L["%s had the same quest."],
-                        Text.Written(ns.Characters.FullName(companionFact.guid)))
-                    statedCompanion = true
-                end
+            if companionFact and not guests and #witnesses == 0 and (standout or finale) then
+                line = line .. " " .. Fmt(L["%s had the same quest."],
+                    Text.Written(ns.Characters.FullName(companionFact.guid)))
+                statedCompanion = true
             end
             if earlierLine then line = line .. " " .. earlierLine end
             if batchable and not statedCompanion and (not statedStart or sourceLines) then
@@ -1574,7 +1560,6 @@ local function QuestEpisode(entry, journey, episode, add)
                 relatedAt = chapterFrom,
                 relatedLabel = start and L["Read the quest’s beginning"] or earlierStep and L["Read the earlier chapter"],
                 relatedAvailable = start and StillThere,
-                actors = shared and { [companionFact.guid] = true } or nil,
             }
             if witnessNames then
                 candidate.sources = candidate.sources or {}
@@ -1813,6 +1798,18 @@ local function QuestEpisode(entry, journey, episode, add)
                 beat.handIn, beat.namedHandIn, beat.afterProgress, beat.stopLead, beat.withoutPlace = nil, nil, nil, nil, nil
                 candidate.follow, candidate.join, candidate.sceneHandIn, candidate.arrivalHandIn = nil, nil, nil, nil
                 candidate.routineTurnIn, candidate.questPickup, candidate.finaleScene = nil, nil, nil
+            end
+            if shared and shareCanJoin and not (finale or start or earlierLine or candidate.follow or candidate.outline)
+                and candidate.text == line and candidate.claims and #candidate.claims == 1
+                and candidate.claims[1].predicate == "quest.turned-in" then
+                candidate.follow = function(previous)
+                    if Text.Narrative.Source(previous.questShare) ~= Text.Narrative.Source(share)
+                        or previous.at >= record.t or previous.manuallyChosen or candidate.manuallyChosen
+                        or #ns.JournalMemories.EncounterNotes(owner, previous.at, record.t + 1) > 0 then return end
+                    -- The two sentences keep separate claims so erasing
+                    -- the share leaves a self-contained hand-in.
+                    return candidate.text, nil, nil, nil, candidate.claims
+                end
             end
             add(Text.Story(candidate))
             if syncedEarlier then

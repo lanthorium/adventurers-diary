@@ -499,6 +499,7 @@ local quests = {
 local outing = Read({ segments = { Stop(0, 300, home, "Red Rocks") } })[1]
 local chapter = { chapterEvidence = {} }
 outing.questEpisodes, outing.partyTurnIns = {}, {}
+outing.chapterEvidence = chapter.chapterEvidence
 for i, quest in ipairs(quests) do
     local at = start + quest.at
     local state = i == 1 and "acceptedShare" or "held"
@@ -514,27 +515,24 @@ end
 outing.finales = { { t = start + 180, questID = quests[3].questID, title = quests[3].title, chainLength = 14 } }
 local questPlan = Text.PlanOuting(outing, chapter)
 local questStory = Text.OutingStory(outing, mock.now, {}, questPlan)
-Eq(#questStory.stories, 3, "each quest keeps its own story and controls")
-Eq(#questStory.lineGroups[1], 3, "the three connected beats read as one paragraph")
-local prose = questStory.lines[1]
-local _, names = prose:gsub("Bram Redfen", "")
-Eq(names, 1, "the ongoing companion is introduced once")
+Eq(#questStory.stories, 4, "the share and each quest ending keep their own story and controls")
+local prose = table.concat(questStory.lines, " ")
 Check(prose:find("I shared “The Surveyor” with Bram Redfen, who took it on.", 1, true), "the paragraph credits the actual share")
-Check(prose:find("We both had “The Overgrown Stone” in our quest logs. I turned those in.", 1, true),
-    "the account preserves the other shared quest and both turn-ins")
+Check(prose:find("The Overgrown Stone", 1, true) and prose:find("quest logs", 1, true),
+    "the account preserves the companion's other quest")
 Check(prose:find("With “The Keeper’s Door” turned in, I’d finished a chain of fourteen quests.", 1, true),
     "the finale says what the turn-in accomplished")
 Check(not prose:find("nearby", 1, true), "the shared action and quest endings carry the paragraph")
 Eq(questStory.stories[1].text,
-    "I shared “The Surveyor” with Bram Redfen, who took it on. I turned it in.",
-    "the standalone share mentions the turn-in once")
-Eq(questStory.stories[3].text,
+    "I shared “The Surveyor” with Bram Redfen, who took it on.",
+    "the standalone share describes only what was known at that moment")
+Eq(questStory.stories[4].text,
     "I turned in “The Keeper’s Door”, the last of fourteen quests.",
     "the standalone finale keeps the chain outcome")
 Check(not prose:find("together", 1, true), "presence does not become shared objective credit")
 outing.partyTurnIns[2].participants = {}
 local disconnected = Text.PlanOuting(outing, chapter)
-Eq(#disconnected.stories[outing], 2, "a quest merely held by the companion cannot join the main account")
+Eq(#disconnected.stories[outing], 3, "a quest merely held by the companion cannot join the main account")
 
 Section("different quest IDs with the same title remain separate steps")
 outing.partyTurnIns[2].participants[ally] = "nearby"
@@ -550,7 +548,7 @@ Check(repeated:find("I turned in another quest titled “The Surveyor”.", 1, t
 local company = ", Bram Redfen was nearby for the hand-in of “The Surveyor”."
 for i = 1, 2 do
     local clock = ns.UI.Format.Clock(start + quests[i].at)
-    Check(table.concat(repeatedStories[i].sources or {}, " "):find(clock .. company, 1, true),
+    Check(table.concat(repeatedStories[i + 1].sources or {}, " "):find(clock .. company, 1, true),
         "separate turn-ins of quests with the same title have distinct timestamped Details")
 end
 local chronicleQuest = ns.ChronicleBridge.Quest
@@ -579,6 +577,7 @@ local chain, savedChain = ns.QuestFinales.CHAINS, ns.QuestFinales.CHAINS[finalID
 chain[finalID] = { routes = { route } }
 local savedEvidence = chapter.chapterEvidence
 chapter.chapterEvidence = {}
+outing.chapterEvidence = chapter.chapterEvidence
 local function ReadFinale(preferences)
     return Text.OutingStory(outing, mock.now, {}, Text.PlanOuting(outing, chapter, nil, preferences))
 end

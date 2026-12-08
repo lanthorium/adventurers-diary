@@ -44,8 +44,10 @@ function Wetlands.Copy(ns, start, expanded, letter, trace)
     return box.text, page, box
 end
 
-function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
+function Wetlands.Capture(mock, addonRoot, toolRoot, variant, quest)
     mock.Reset()
+    local questID, questTitle = QUEST, TITLE
+    if quest then questID, questTitle = quest.id, quest.title end
     -- Party membership is known, and this errand belongs to the narrator.
     C_QuestLog = setmetatable({ IsUnitOnQuest = function() return false end }, { __index = C_QuestLog })
     local F = dofile(toolRoot .. "/tests/fixtures.lua")
@@ -134,8 +136,8 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
 
     At(94)
     local objective = { type = "item", text = "Dispatch: 0/1", numFulfilled = 0, numRequired = 1, finished = false }
-    mock.quests = { { questID = QUEST, title = TITLE, objectives = { objective } } }
-    mock.fire("QUEST_ACCEPTED", 1, QUEST)
+    mock.quests = { { questID = questID, title = questTitle, objectives = { objective } } }
+    mock.fire("QUEST_ACCEPTED", 1, questID)
     mock.RunTimers()
     Fight(98)
     At(100)
@@ -144,7 +146,8 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
     local creditedParty = variant == "partyHunt" or variant == "partyOnlyHunt"
     local changedParty = variant == "partyChanged"
     local overlap = variant == "partyOverlap"
-    local partyFight = variant == "partyCompany" or creditedParty or variant == "partyContrast" or changedParty or overlap
+    local noObjective = variant == "partyCompanyNoObjective"
+    local partyFight = variant == "partyCompany" or noObjective or creditedParty or variant == "partyContrast" or changedParty or overlap
     if partyFight then
         dwarf = { id = dwarf.id, name = dwarf.name, rank = "elite" }
         if creditedParty then
@@ -175,9 +178,11 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
             text = "Saltspray Glen once served as a watch post for boats headed to Menethil." }))
     end
     At(lateObjective and 120 or 111)
-    objective.text, objective.numFulfilled, objective.finished = "Dispatch: 1/1", 1, true
-    mock.fire("QUEST_LOG_UPDATE")
-    mock.RunTimers()
+    if not noObjective then
+        objective.text, objective.numFulfilled, objective.finished = "Dispatch: 1/1", 1, true
+        mock.fire("QUEST_LOG_UPDATE")
+        mock.RunTimers()
+    end
     if not lateObjective then Finish(115) end
 
     if variant == "publication" then
@@ -190,7 +195,7 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant)
     At(171)
     local movedHandIn = variant == "movedHandIn"
     if movedHandIn then mock.subZone = "Greenwarden’s Grove" end
-    if variant ~= "noHandIn" and variant ~= "lateNoHandIn" then mock.fire("QUEST_TURNED_IN", QUEST, 0, 0) end
+    if variant ~= "noHandIn" and variant ~= "lateNoHandIn" then mock.fire("QUEST_TURNED_IN", questID, 0, 0) end
     mock.quests = {}
     mock.RunTimers()
 
