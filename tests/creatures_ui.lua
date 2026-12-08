@@ -412,6 +412,10 @@ local stats = {
         link = "|cffffffff|Hitem:371:0|h[" .. statItemName .. "]|h|r", count = 6, corpses = 3,
     } } },
     milestones = {}, complete = false,
+    sections = { { key = "combat", title = "Combat records", rows = {
+        { key = "combat-speed", title = "Shortest ungrouped victory", detail = "About 12 seconds" },
+        { key = "combat-health", title = "Lowest recorded health after combat", detail = "6% health left" },
+    } } },
 }
 local npcStats = { quests = {}, loot = { samples = 0, items = {} }, milestones = {
     { kind = "questTurnIn", title = "The Last Lantern in the Flooded Hills of Redbank", t = killAt, questID = 1001 },
@@ -467,6 +471,8 @@ Check(reading:find(statItemName, 1, true) and reading:find("3 of 8", 1, true) an
     "the item shows its success denominator and mean count")
 Check(reading:find("Some archived records are unavailable", 1, true), "missing archive data is visible")
 Check(reading:find("Mire relic 15", 1, true) and list.pos > 0, "the viewport can scroll through every item")
+Check(reading:find("COMBAT RECORDS", 1, true) and reading:find("About 12 seconds", 1, true)
+    and reading:find("6% health left", 1, true), "additional statistics share the scrollable reading surface")
 local statsPosition = list.pos
 page.statsAction:Click()
 Eq(list.pos, encounterPosition, "closing stats restores exactly the encounter position")
@@ -481,6 +487,10 @@ Eq(focus:Current().group, "stats", "A opens and focuses the Statistics rows")
 local firstStat = focus:Current().key
 Press("PADDDOWN")
 Check(focus:Current().key ~= firstStat, "down moves between statistics")
+for _ = 1, #list.data do Press("PADDDOWN") end
+local current = focus:Current()
+Check(current.group == "stats" and current.words:GetText() == "Lowest recorded health after combat",
+    "the controller walks from the first row to the final added statistic")
 Press("PAD2")
 Eq(focus:Current().key, "creature-statistics", "B restores the control used to open stats")
 Check(not page.showingStats, "B returns to encounters")

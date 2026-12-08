@@ -122,6 +122,7 @@ local function Record(j, questID, cycle, state, at, where, objective, outcome)
         -- Only a hand-in already observed at this acceptance can explain it.
         local prior = PrerequisiteHandIn(j, questID, at)
         if prior then record.prerequisiteQuestID, record.prerequisiteHandIn = prior.questID, prior.diaryRecordID end
+        record.giverNPCID, record.giverName = cycle.giverNPCID, cycle.giverName
     end
     if outcome or state == "objectivesMet" then
         local build = GetBuildInfo and select(2, GetBuildInfo())
@@ -280,7 +281,7 @@ local function ForgetWork(j, id)
     if j.questReturnSince then j.questReturnSince[id] = nil end
 end
 
-function Quests.Accept(j, questID, at, title, snapshot)
+function Quests.Accept(j, questID, at, title, snapshot, giver)
     local old = Open(j, questID)
     if old and old.acceptedAt and not (old.removedAt or old.failedAt)
         and at >= old.acceptedAt and at - old.acceptedAt <= DUPLICATE_WAIT then return end
@@ -296,6 +297,7 @@ function Quests.Accept(j, questID, at, title, snapshot)
         j.questRetryPending[questID], snapshot = nil, nil
     end
     cycle.acceptedAt, cycle.snapshot = at, snapshot
+    if giver then cycle.giverNPCID, cycle.giverName = giver.id, giver.name end
     if removedAt and at < removedAt + Quests.REMOVAL_WAIT then
         -- A quick reacquisition before the event pair settles leaves a
         -- later turn-in in that window ambiguous between the two cycles.

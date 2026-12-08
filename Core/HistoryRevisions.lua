@@ -10,9 +10,10 @@ local FORMAT = 1
 local memoryVersions = setmetatable({}, { __mode = "k" })
 local creatureStatisticsVersions = setmetatable({}, { __mode = "k" })
 local CREATURE_STATISTICS_DOMAINS = { questEpisodes = true, questObjectiveObservations = true,
-    hunts = true, npcTraining = true }
+    hunts = true, npcTraining = true, npcCommerce = true }
 local MEMORY_DOMAINS = { interactions = true, sessions = true, visits = true, matches = true, creatures = true,
     chapterEvidence = true, questEpisodes = true, questObjectiveObservations = true, hunts = true, npcTraining = true,
+    npcCommerce = true,
     levels = true, upgrades = true, workmanship = true,
     combatStories = true, resurrections = true }
 

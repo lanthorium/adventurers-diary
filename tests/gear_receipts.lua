@@ -65,7 +65,7 @@ itemAPI.GetItemGUID = function(location) return At(location) and At(location).it
 
 local ns = T.Boot()
 local j = ns.Journey.Mine() or ns.Journey.Begin(ns.ownGUID, mock.now - 60, 24)
-for i = 68101, 68109 do
+for i = 68101, 68111 do
     mock.itemInfo[i] = { classID = 4, subclassID = 1, equipLoc = "INVTYPE_FINGER" }
 end
 local function Copy(n) return "Item-1-0-" .. n end
@@ -82,7 +82,11 @@ local function Settle()
     mock.now = mock.now + 6
     mock.RunTimers()
 end
-local function SelfLoot(link) mock.fire("CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(link)) end
+local lootLine = 0
+local function SelfLoot(link)
+    lootLine = lootLine + 1
+    mock.fire("CHAT_MSG_LOOT", LOOT_ITEM_SELF:format(link), "", nil, nil, nil, nil, nil, nil, nil, nil, lootLine, ns.ownGUID)
+end
 
 Section("a completed quest records what actually arrived")
 Put(1, loot)
@@ -207,10 +211,16 @@ Settle()
 Eq(Origin(9), nil, "an ordinary attachment is not loot or an auction purchase")
 
 Section("a loot receipt belongs to one new copy")
+local previousDead = UnitIsDeadOrGhost
+_G.UnitIsDeadOrGhost = function(unit)
+    if unit == "player" then return previousDead(unit) end
+    return mock.units[unit] and mock.units[unit].dead or false
+end
 local scout = "Creature-0-0-0-0-73312-00000"
-mock.SetUnit("target", { guid = scout, name = "Ashfield Scout", isPlayer = false })
+mock.SetUnit("target", { guid = scout, name = "Ashfield Scout", isPlayer = false, dead = true })
+mock.fire("PARTY_KILL", ns.ownGUID, scout)
 mock.loot = { { link = loot, sources = { scout, 1 } } }
-mock.fire("LOOT_OPENED")
+mock.fire("LOOT_OPENED", false, false)
 mock.fire("LOOT_SLOT_CLEARED", 1)
 mock.fire("LOOT_CLOSED")
 SelfLoot(loot)
@@ -220,6 +230,30 @@ mock.fire("PLAYER_ENTERING_WORLD")
 Settle()
 Eq(Origin(10) and Origin(10).kind, "loot", "a self-loot line establishes the acquisition")
 Eq(Origin(10).name, "Ashfield Scout", "a matching cleared loot slot provides the actual source name")
+Eq(Origin(10).creatureSource, scout, "the receipt binds the physical copy to the exact readable corpse")
+Eq(Origin(10).link, loot, "the retained source can describe the exact item")
+local player = mock.units.player
+mock.bags[0][10], mock.equipped[11] = nil, Gear(10, loot)
+mock.fire("PLAYER_EQUIPMENT_CHANGED", 11)
+local level = Story(10).wear.level
+mock.SetUnit("player", T.F.Like(player, { level = level + 5 }))
+mock.fire("PLAYER_LEVEL_UP", level + 5)
+Settle()
+Eq(Story(10).wearLastLevel, level + 5, "a later wearable observation is tied to the same copy")
+local function GearSection(id)
+    local stats = ns.CreatureHistory.Statistics(ns.ownGUID, id)
+    for _, section in ipairs(stats.sections) do
+        if section.key == "creature-equipment" then return section end
+    end
+end
+Eq(GearSection(73312).rows[1].title, "Test Gear", "the source creature can show the item's wear evidence")
+Eq(GearSection(73313), nil, "another creature cannot borrow the equipment")
+local sourceRow = ns.CreatureHistory.Get(73312).encounters[1]
+ns.History.EraseRevision(ns.ownGUID, ns.History.Ref(sourceRow, "creatures"))
+Eq(GearSection(73312), nil, "a forgotten corpse cannot supply a creature equipment memory")
+mock.SetUnit("player", player)
+mock.equipped[11], mock.bags[0][10] = nil, Gear(10, loot)
+mock.fire("PLAYER_EQUIPMENT_CHANGED", 11)
 Eq(Origin(1), nil, "the same design from the baseline does not inherit the receipt")
 Put(11, twins)
 Bags()
@@ -250,6 +284,24 @@ Put(17, loot)
 Bags()
 Settle()
 Eq(Origin(17), nil, "a multiple-item loot line cannot be read as a single-copy receipt")
+
+Section("An unrelated group slot-clear cannot supply the source of a copy")
+local groupLink = Link(68111)
+local groupCorpse = "Creature-0-0-0-0-73312-00001"
+mock.SetUnit("target", { guid = groupCorpse, name = "Ashfield Scout", isPlayer = false, dead = true })
+mock.groupSize = 2
+mock.fire("PARTY_KILL", ns.ownGUID, groupCorpse)
+mock.loot = { { link = groupLink, sources = { groupCorpse, 1 } } }
+mock.fire("LOOT_OPENED", false, false)
+mock.fire("LOOT_SLOT_CLEARED", 1)
+SelfLoot(groupLink)
+mock.fire("LOOT_CLOSED")
+mock.bags[0].size = 20
+Put(20, groupLink)
+Bags()
+Settle()
+Eq(Origin(20) and Origin(20).kind, "loot", "the item acquisition is still observed")
+Eq(Origin(20).creatureSource, nil, "a grouped slot clear alone cannot associate this copy with its corpse")
 
 Section("loading when the optional cursor notification is unavailable")
 mock.Reset()

@@ -625,7 +625,8 @@ Eq(Tooltip(oldPet), "", "an erased archived tame leaves no memory")
 Eq(Tooltip(nextCoyote), "After at least 34 kills, I finally had the Dustback Fangs for “A Fang for the Ferry”.",
     "an archived hunt keeps its corroborated creature connection and quest title")
 ns.History.EraseRevision(owner, huntRef)
-Eq(Tooltip(nextCoyote), "", "an erased archived hunt leaves only the routine coyote encounters")
+Eq(Tooltip(nextCoyote), "I brought down 40 of these, more than any other creature in my diary.",
+    "an erased archived hunt yields to the independent recorded combat milestone")
 copies[digest] = nil
 local partial, complete = History.Memory(owner, { kind = "creature", id = moth.npcID })
 Eq(complete, false, "an unavailable record leaves a partial reading")

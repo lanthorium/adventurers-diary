@@ -627,7 +627,10 @@ Features/Workmanship/Finances.lua
 Features/CreatureHistory/Kind.lua
 Features/CreatureHistory/Reading.lua
 Features/CreatureHistory/LootRates.lua
+Features/CreatureHistory/LootInsights.lua
+Features/CreatureHistory/CombatInsights.lua
 Features/CreatureHistory/QuestStatistics.lua
+Features/CreatureHistory/EquipmentInsights.lua
 Features/Deaths/Kind.lua
 Features/Deaths/Text.lua
 Features/Deaths/Card.lua
@@ -671,6 +674,7 @@ Capture/Group.lua
 Capture/Instances.lua
 Features/CreatureHistory/Capture.lua
 Features/CreatureHistory/Milestones.lua
+Features/CreatureHistory/Commerce.lua
 Features/CreatureHistory/Archive.lua
 # Battleground matches: the only capture that writes inside a match
 # (ns.InBattleground keeps the rest out). Independent of Instances.

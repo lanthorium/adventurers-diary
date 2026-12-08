@@ -52,7 +52,7 @@ local function Note(link, kind, details)
     Prune(now)
     local receipt = details or {}
     receipt.kind, receipt.time = kind, receipt.time or now
-    if kind == "quest" then receipt.link = link end
+    if kind == "quest" or kind == "loot" then receipt.link = link end
     local here = ns.Where()
     receipt.mapID, receipt.zone, receipt.subZone = here.mapID, here.zone, here.subZone
     local list = receipts[key] or {}
@@ -87,6 +87,22 @@ local function Paid(receipt)
         end
     end
     return match.amount
+end
+
+local function ConfirmedCorpse(slot, loot)
+    local source = slot and slot.creatureSource
+    local creatures = ns.CreatureHistory
+    local id = source and ns.NpcID(source)
+    local profile = id and creatures.Get(id)
+    for i = #(profile and profile.encounters or {}), 1, -1 do
+        local row = profile.encounters[i]
+        if row.source == source and row.me == ns.ownGUID and row.personalLootAt == slot.opened
+            and not ns.History.IsErased(ns.ownGUID, ns.History.Ref(row, "creatures")) then
+            for _, receipt in ipairs(row.personalLootSample or {}) do
+                if receipt.link == loot.link and (loot.quantity or 1) == receipt.count then return source end
+            end
+        end
+    end
 end
 
 local function Origin(copy)
@@ -128,14 +144,17 @@ local function Origin(copy)
         actual.price = Paid(actual)
         if not (actual.price or pushed) then return end
     end
-    if loot then loot.name = namedLoot and namedLoot.name or nil end
+    if loot then
+        loot.name = namedLoot and namedLoot.name or nil
+        loot.creatureSource = ConfirmedCorpse(namedLoot, loot)
+    end
     return actual or loot, firstQuestAt, lastQuestAt
 end
 
 local function SavedOrigin(source)
     local origin = {}
     for _, field in ipairs({ "kind", "time", "questID", "title", "price", "mapID", "zone", "subZone", "name",
-        "instanceID", "instanceName", "won", "questRef" }) do
+        "instanceID", "instanceName", "won", "questRef", "creatureSource", "link" }) do
         origin[field] = source[field]
     end
     return origin
@@ -209,11 +228,17 @@ function Upgrades.ObserveGear(j, copies, worn, bankOpen, now)
         end
         held = copies
     end
+    local level = Number(UnitLevel("player"))
+    local laterWear
     for guid in pairs(worn) do
+        local story = j.gearStories and j.gearStories[guid]
+        if level and story and story.origin and story.origin.creatureSource and story.wear and story.wear.level
+            and level > (story.wearLastLevel or story.wear.level) then
+            story.wearLastLevel, laterWear = level, true
+        end
         if not equipped[guid] then
-            local story = j.gearStories and j.gearStories[guid]
             local copy = arrivals[guid]
-            local wear = { t = now, level = Number(UnitLevel("player")), observedOnly = true }
+            local wear = { t = now, level = level, observedOnly = true }
             recentWear[guid] = wear
             if story and story.origin and not story.wear then
                 story.wear = wear
@@ -223,6 +248,7 @@ function Upgrades.ObserveGear(j, copies, worn, bankOpen, now)
             end
         end
     end
+    if laterWear then Journey.Touch() end
     for guid, wear in pairs(recentWear) do
         if now - wear.t > SLACK then recentWear[guid] = nil end
     end
@@ -371,6 +397,7 @@ end
 local function OpenLoot()
     if not (Live() and held and GetNumLootItems and GetLootSlotLink and GetLootSourceInfo) then return end
     lootSlots = {}
+    local now = ns.Now()
     for slot = 1, Number(GetNumLootItems()) or 0 do
         local link = Word(GetLootSlotLink(slot))
         local raw, count, other = GetLootSourceInfo(slot)
@@ -379,7 +406,11 @@ local function OpenLoot()
             for _, token in ipairs({ "target", "mouseover" }) do
                 if source == Word(UnitGUID(token)) then
                     local name = Word(UnitName(token))
-                    if name then lootSlots[slot] = { link = link, name = name, quantity = Number(count) }; break end
+                    if name then
+                        lootSlots[slot] = { link = link, name = name, quantity = Number(count),
+                            creatureSource = ns.NpcID(source) and source or nil, opened = now }
+                        break
+                    end
                 end
             end
         end
@@ -399,7 +430,8 @@ ns.On("LOOT_SLOT_CLEARED", function(_, slot)
     local source = lootSlots[slot]
     if not source then return end
     lootSlots[slot] = nil
-    Note(source.link, "lootSlot", { name = source.name, quantity = source.quantity })
+    Note(source.link, "lootSlot", { name = source.name, quantity = source.quantity, creatureSource = source.creatureSource,
+        opened = source.opened })
 end)
 
 ns.OnChat("CHAT_MSG_LOOT", function(text)

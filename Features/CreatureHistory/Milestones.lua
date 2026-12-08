@@ -125,21 +125,29 @@ local function ReadMilestones(owner, j, checkpoint)
     local quests, lessons = Journey.List(j, QUESTS), Journey.List(j, TRAINING)
     local result = { all = {}, byNPC = {}, complete = true, journey = j,
         edit = Journey.readingRevision, revision = ns.HistoryRevisions.CreatureStatisticsRevision(owner) }
-    local added, skip = {}, {}
+    local added, skip, accepted = {}, {}, {}
 
     local function Add(record, domain, ref)
         if not ref or record.hidden or record.custom or record.customOf or record.inserted
             or (record.me and record.me ~= owner) then return end
         local t, title = record.t, Text(record.title, 180)
-        if type(t) ~= "number" or t < 0 or t >= math.huge or not title then return end
-        local kind, id, name, quest, spell, key
+        if type(t) ~= "number" or t < 0 or t >= math.huge then return end
+        local kind, id, name, quest, spell, key, attempt
         if domain == QUESTS then
-            if record.state ~= "turnedIn" then return end
-            kind, id, name = "questTurnIn", ns.JourneyID(record.handInNpcID), Text(record.handInNpcName, 120)
             quest = ns.JourneyID(record.questID)
             local cycle = ns.JourneyID(record.cycle)
             if not (quest and cycle) then return end
-            key = ("q:%.0f:%.0f"):format(quest, cycle)
+            attempt = ("q:%.0f:%.0f"):format(quest, cycle)
+            if record.state == "accepted" then
+                local prior = accepted[attempt]
+                if prior == nil then accepted[attempt] = t elseif prior ~= t then accepted[attempt] = false end
+                kind, id, name = "questAccepted", ns.JourneyID(record.giverNPCID), Text(record.giverName, 120)
+            elseif record.state == "turnedIn" then
+                kind, id, name = "questTurnIn", ns.JourneyID(record.handInNpcID), Text(record.handInNpcName, 120)
+            else
+                return
+            end
+            key = attempt .. ":" .. kind
         else
             if record.kind ~= "training" then return end
             kind, id, name = "training", ns.JourneyID(record.npcID), Text(record.name, 120)
@@ -149,10 +157,20 @@ local function ReadMilestones(owner, j, checkpoint)
             if rank then title = Fmt(L["%1$s (%2$s)"], title, rank) end
             key = ref
         end
-        if not (id and name) or added[key] then return end
+        if not (id and name and title) or added[key] then return end
         added[key] = true
         local row = { kind = kind, title = title, npcID = id, npcName = name, t = t, ref = ref,
-            questID = quest, spellID = spell }
+            questID = quest, spellID = spell, attempt = attempt }
+        if kind == "questTurnIn" then
+            row.moneyReward, row.xpReward, row.acceptedAt = ns.JourneyID(record.moneyReward), ns.JourneyID(record.xpReward), record.acceptedAt
+            for _, receipt in ipairs(record.itemRewards or {}) do
+                local name = type(receipt.link) == "string" and Creatures.LootName(receipt.link)
+                if name and ns.JourneyID(receipt.quantity) then
+                    row.items = row.items or {}
+                    row.items[#row.items + 1] = { name = name, quantity = receipt.quantity, quality = ns.Timeline.Quality(receipt.link) }
+                end
+            end
+        end
         local rows = result.byNPC[id] or {}
         rows[#rows + 1], result.byNPC[id] = row, rows
         result.all[#result.all + 1] = row
@@ -177,10 +195,69 @@ local function ReadMilestones(owner, j, checkpoint)
     Collect(QUESTS, quests)
     Collect(TRAINING, lessons)
 
+    for _, row in ipairs(result.all) do
+        local start = row.attempt and accepted[row.attempt]
+        if row.kind == "questTurnIn" and start and start == row.acceptedAt and start < row.t then row.elapsed = row.t - start end
+    end
+
     table.sort(result.all, Before)
     for _, rows in pairs(result.byNPC) do table.sort(rows, Before) end
     if not result.complete then result.retryAt = ns.Now() + 2 end
     return result
+end
+
+function Creatures.NPCQuestInsights(owner, id, checkpoint, milestones)
+    milestones = milestones or Creatures.NPCMilestones(owner, id, checkpoint)
+    local summary = { accepted = 0, turnedIn = 0, sections = {} }
+    for _, row in ipairs(milestones) do
+        if checkpoint then checkpoint() end
+        if row.kind == "questAccepted" then
+            summary.accepted = summary.accepted + 1
+        elseif row.kind == "questTurnIn" then
+            summary.turnedIn = summary.turnedIn + 1
+            if row.elapsed and (not summary.longest or row.elapsed > summary.longest.elapsed) then summary.longest = row end
+            if row.moneyReward and (not summary.topCoin or row.moneyReward > summary.topCoin.moneyReward) then summary.topCoin = row end
+            if row.xpReward and (not summary.topXP or row.xpReward > summary.topXP.xpReward) then summary.topXP = row end
+            for _, item in ipairs(row.items or {}) do
+                if item.quality and (not summary.topItem or item.quality > summary.topItem.quality) then
+                    summary.topItem = { name = item.name, quality = item.quality, quest = row.title }
+                end
+            end
+        end
+    end
+    if summary.accepted + summary.turnedIn == 0 then return summary end
+    local Format, Text = ns.UI.Format, ns.UI.JourneyText
+    local rows = {
+        { key = "accepted", title = ns.Plural(summary.accepted, L["%d quest accepted|%d quests accepted##plural"]) },
+        { key = "returned", title = ns.Plural(summary.turnedIn, L["%d quest turned in|%d quests turned in##plural"]) },
+    }
+    local longest = summary.longest
+    if longest then
+        local quest, elapsed = Text.Written(longest.title), Text.Spoken(longest.elapsed)
+        rows[#rows + 1] = { key = "longest", title = L["Longest time to hand-in"],
+            detail = Fmt(L["“%1$s” took %2$s from acceptance to hand-in."], quest, elapsed) }
+        if longest.elapsed >= ns.DAY then
+            summary.line = Fmt(L["I turned in “%1$s” to them %2$s after I took it on."], quest, elapsed)
+        end
+    end
+    if summary.topCoin then
+        rows[#rows + 1] = { key = "coin", title = L["Largest coin reward"],
+            detail = Fmt(L["%1$s from “%2$s”"], Format.Money(summary.topCoin.moneyReward), Text.Written(summary.topCoin.title)) }
+    end
+    if summary.topXP then
+        rows[#rows + 1] = { key = "xp", title = L["Largest experience reward"],
+            detail = Fmt(L["%1$d XP from “%2$s”"], summary.topXP.xpReward, Text.Written(summary.topXP.title)) }
+    end
+    if summary.topItem then
+        local item, quest = Text.Written(summary.topItem.name), Text.Written(summary.topItem.quest)
+        rows[#rows + 1] = { key = "item", title = L["Rarest recorded item reward"],
+            detail = Fmt(L["%1$s from “%2$s”"], item, quest) }
+        if not summary.line and summary.topItem.quality >= 3 then
+            summary.line = Fmt(L["I received %1$s from them for “%2$s”."], item, quest)
+        end
+    end
+    summary.sections[1] = { key = "npc-quests", title = L["Quest records"], rows = rows }
+    return summary
 end
 
 -- Milestones are grouped once per book revision. Legacy archived hand-ins

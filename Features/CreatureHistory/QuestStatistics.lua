@@ -3,6 +3,7 @@
 -- in this quest attempt's objective, with personal and party kills separate.
 local _, ns = ...
 local History, Journey = ns.CreatureHistory, ns.Journey
+local L, Fmt = ns.L, ns.Fmt
 
 local cache
 
@@ -111,4 +112,97 @@ function History.QuestStatistics(owner, checkpoint)
         cache = { book = book, journey = journey, owner = owner, revision = revision, rows = rows }
     end
     return rows, complete
+end
+
+-- A hunt starts with none of the item. Date its first and last pickups only
+-- when completed personal loot windows account for the whole collection.
+function History.CollectionInsights(owner, quests, encounters, complete, checkpoint)
+    local result, rows, items = { sections = {} }, {}, {}
+    if not complete then return result end
+    for _, quest in ipairs(quests) do
+        local hunt = quest.hunt
+        if hunt and type(hunt.collectionStart) == "number" and ns.JourneyID(hunt.itemID) then items[hunt.itemID] = true end
+    end
+    if not next(items) then return result end
+    local seen, checks, journey = {}, {}, Journey.For(owner)
+    for _, row in ipairs(encounters) do
+        if checkpoint then checkpoint() end
+        if row.source and not seen[row.source] and type(row.personalLootAt) == "number"
+            and type(row.personalLootSample) == "table" then
+            seen[row.source] = true
+            local sample = {}
+            for _, receipt in ipairs(row.personalLootSample) do
+                if checkpoint then checkpoint() end
+                local id = type(receipt.link) == "string" and tonumber(receipt.link:match("|Hitem:(%d+)"))
+                if items[id] and type(receipt.count) == "number" and receipt.count > 0 then
+                    local item = sample[id] or { count = 0, link = receipt.link }
+                    item.count = item.count + receipt.count
+                    sample[id] = item
+                end
+            end
+            local check = History.TimedLootCheck(journey, row, sample)
+            if check then checks[#checks + 1] = check end
+        end
+    end
+    table.sort(checks, function(a, b) return a.at < b.at end)
+    local Format, Text = ns.UI.Format, ns.UI.JourneyText
+    for _, quest in ipairs(quests) do
+        local hunt = quest.hunt
+        if hunt and hunt.collectionStart and items[hunt.itemID] then
+            local total, first, last, lastCount, link = 0
+            local covered = {}
+            for _, check in ipairs(checks) do
+                if checkpoint then checkpoint() end
+                if check.at > hunt.collectionStart and check.at <= hunt.t then
+                    covered[#covered + 1] = check
+                    local pickup = check.items[hunt.itemID]
+                    if pickup then
+                        total = total + pickup.count
+                        first = first or check
+                        lastCount = last == check.at and lastCount + pickup.count or pickup.count
+                        last, link = check.at, pickup.link
+                    end
+                end
+            end
+            local name = link and History.LootName(link)
+            if name and total == hunt.need then
+                local title = Text.Written(quest.title)
+                local detail = {}
+                if first.at < last then
+                    detail[1] = Fmt(L["First %1$s %2$s\nLast %1$s %3$s"], name, Format.At(first.at), Format.At(last))
+                    local seconds = last - first.at
+                    local elapsed = seconds < 60 and L["Under a minute"] or Text.RunDuration(seconds)
+                    detail[#detail + 1] = Fmt(L["%s from first to last pickup"], elapsed)
+                else
+                    detail[1] = Fmt(L["Collection completed %s"], Format.At(last))
+                end
+                local opening = covered[1] == first and (not covered[2] or covered[2].at ~= first.at)
+                    and first.items[hunt.itemID]
+                if opening and opening.count >= 2 then
+                    detail[#detail + 1] = Fmt(L["First recorded solo check yielded %d"], opening.count)
+                end
+                -- Once the requirement was met, later checks belong outside this collection.
+                for i = #covered, 1, -1 do
+                    if covered[i].at <= last then break end
+                    covered[i] = nil
+                end
+                local _, dry = History.LootRuns(covered, hunt.itemID, checkpoint)
+                if dry >= 2 then
+                    detail[#detail + 1] = Fmt(L["%1$d solo checks without %2$s in one stretch"], dry, name)
+                end
+                rows[#rows + 1] = { key = quest.key or tostring(#rows + 1), title = title, detail = table.concat(detail, "\n") }
+                if not result.line and lastCount == 1 and Format.DaysBack(first.at, last) == 1 then
+                    result.line = Fmt(L["I found my first %1$s for “%2$s” on one of these, and the last the next day."],
+                        name, title)
+                elseif not result.line and opening and opening.count >= 2 then
+                    result.line = Fmt(L["My first recorded loot for “%1$s” held %2$d %3$s."], title, opening.count,
+                        Text.ItemWord(opening.count, name))
+                elseif not result.line and dry >= 5 then
+                    result.line = Fmt(L["I checked %1$d of these in one stretch without finding %2$s for “%3$s”."], dry, name, title)
+                end
+            end
+        end
+    end
+    if #rows > 0 then result.sections[1] = { key = "quest-pickups", title = L["Quest pickups"], rows = rows } end
+    return result
 end

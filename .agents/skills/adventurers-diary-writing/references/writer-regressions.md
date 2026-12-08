@@ -174,3 +174,13 @@ guide. Check the actual reads and decisions in the desktop chat.
   while the meter supplies neither its order nor the enemy spell. The
   [combat tests](../../../../tests/combat_stories.lua) also cover delayed and
   overlapping sessions, separate visits and factual repair of a settled claim.
+- Creature tooltips pick one personal memory. Check the actual tooltip and the
+  corresponding Statistics rows together. Keep timed combat scoped to the
+  verified opponent and player. A loot streak needs a recorded stop or a
+  short, bounded stretch in the same place. A shared find needs a receipt for
+  each named player on the same corpse. Keep shop and repair claims tied to
+  both the charge and the result, and gear stories tied to an observed item
+  copy. Use the `creature_combat_insights`, `creature_loot_insights`,
+  `creature_quest_collections`, `npc_quest_insights`, `npc_commerce`,
+  `gear_receipts` and `creatures_ui` fixtures for the qualifying and ambiguous
+  cases.

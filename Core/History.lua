@@ -246,6 +246,8 @@ local function Subjects(row, record, counterpart, scope)
             record.name or record.beast or record.family)
     elseif row.domain == "questEpisodes" and record.state == "turnedIn" then
         AddSubject(subjects, "creature", record.handInNpcID, record.handInNpcName, nil, "recipient")
+    elseif row.domain == "questEpisodes" and record.state == "accepted" then
+        AddSubject(subjects, "creature", record.giverNPCID, record.giverName, nil, "giver")
     elseif row.domain == "questObjectiveObservations" and ns.Quests then
         ns.Quests.EachRecordedKillObjective(record, function(npcID, _, proof)
             AddSubject(subjects, "creature", npcID, proof.name)
@@ -382,7 +384,7 @@ end
 -- Saved snapshots keep decoded gameplay fields, never authored overlays,
 -- chat, or copied player names. Unknown text fields are deliberately absent.
 local label = {}
-for key in ("type kind state outcome title name itemName recipeName zone subZone mapName profession skill"
+for key in ("type kind state outcome title name itemName recipeName zone subZone mapName profession skill giverName"
     .. " beast family link item source directContact quest questTitle ability spellName faction"
     .. " signal result boss spell status rank direction winner payment subject environment worldEvent"):gmatch("%S+") do
     label[key] = true

@@ -8,7 +8,7 @@ local REWARD_WINDOW, SUBMISSION_WINDOW = 120, 2
 local worldReady, queued = false, nil
 local readings = {}
 local readyWork = {}
-local activeJourney, progressDialog, rewardDialog
+local activeJourney, progressDialog, rewardDialog, offerDialog
 
 local function Read(fn, ...)
     if not fn then return end
@@ -137,7 +137,7 @@ end
 local function EnsureActive(j)
     if j and j ~= activeJourney then
         Quests.BreakContinuity(j)
-        activeJourney, readings, readyWork, progressDialog, rewardDialog = j, {}, {}, nil, nil
+        activeJourney, readings, readyWork, progressDialog, rewardDialog, offerDialog = j, {}, {}, nil, nil, nil
     end
     return j
 end
@@ -184,6 +184,7 @@ ns.On("QUEST_COMPLETE", function()
 end)
 
 ns.On("QUEST_FINISHED", function()
+    if offerDialog and offerDialog.submitted then offerDialog.closed = true else offerDialog = nil end
     if rewardDialog and rewardDialog.submitted then
         rewardDialog.closed = true
     else
@@ -193,8 +194,15 @@ end)
 ns.On("QUEST_GREETING", ClearReward)
 ns.On("QUEST_DETAIL", function()
     ClearReward()
-    local j, id = Journey.Kept(), QuestID(Read(GetQuestID))
+    offerDialog = nil
+    local j, id = EnsureActive(Journey.Kept()), QuestID(Read(GetQuestID))
     if j and id then Quests.RememberBrief(j, id, Read(GetQuestText), Read(GetObjectiveText)) end
+    local guid, npc = RewardNPC()
+    local name = npc and Title(Read(UnitName, "questnpc"))
+    if j and id and name and name ~= UNKNOWN and name ~= UNKNOWNOBJECT then
+        offerDialog = { journey = j, quest = id, guid = guid, id = npc, name = name,
+            title = Title(Read(GetTitleText)), opened = ns.Now() }
+    end
 end)
 ns.On("QUEST_PROGRESS", function()
     ClearReward()
@@ -216,6 +224,10 @@ ns.On("QUEST_PROGRESS", function()
 end)
 ns.On("GOSSIP_SHOW", ClearReward)
 ns.On("ZONE_CHANGED_NEW_AREA", ClearReward)
+for _, event in ipairs({ "QUEST_COMPLETE", "QUEST_PROGRESS", "QUEST_GREETING", "GOSSIP_SHOW", "MERCHANT_SHOW",
+    "TRAINER_SHOW", "ZONE_CHANGED_NEW_AREA", "PLAYER_LEAVING_WORLD" }) do
+    ns.On(event, function() offerDialog = nil end)
+end
 
 ns.On("PLAYER_LOGIN", function()
     if type(hooksecurefunc) ~= "function" then return end
@@ -223,6 +235,15 @@ ns.On("PLAYER_LOGIN", function()
     if Q and type(Q.SetSelectedQuest) == "function" then
         hooksecurefunc(Q, "SetSelectedQuest", function(id)
             if worldReady then ReadSelectedBrief(Journey.Kept(), QuestID(id)) end
+        end)
+    end
+    if type(AcceptQuest) == "function" then
+        hooksecurefunc("AcceptQuest", function()
+            local dialog = offerDialog
+            if dialog and not dialog.closed and dialog.journey == Journey.Kept()
+                and dialog.quest == QuestID(Read(GetQuestID)) and dialog.guid == RewardNPC() then
+                dialog.submitted = ns.Now()
+            end
         end)
     end
     if type(GetQuestReward) ~= "function" then return end
@@ -234,6 +255,17 @@ ns.On("PLAYER_LOGIN", function()
         end
     end)
 end)
+
+local function TakeOffer(j, quest, now)
+    local dialog = offerDialog
+    offerDialog = nil
+    if not (dialog and dialog.journey == j and dialog.quest == quest) then return end
+    local currentQuest, currentNPC = QuestID(Read(GetQuestID)), RewardNPC()
+    if (currentQuest and currentQuest ~= quest) or (currentNPC and currentNPC ~= dialog.guid) then return end
+    if dialog.submitted and now >= dialog.submitted and now - dialog.submitted <= SUBMISSION_WINDOW then return dialog end
+    if not dialog.closed and now >= dialog.opened and now - dialog.opened <= REWARD_WINDOW
+        and currentQuest == quest and currentNPC == dialog.guid then return dialog end
+end
 
 local function TakeRewardNPC(j, quest, now)
     local dialog = rewardDialog
@@ -392,9 +424,11 @@ ns.On("SD_QUEST_ACCEPTED", function(_, id)
         end
         local snapshot = worldReady and Objectives(id) or nil
         Quests.RememberBrief(j, id, nil, nil, snapshot)
-        local now, title = ns.Now(), Name(id)
+        local now = ns.Now()
+        local giver = TakeOffer(j, id, now)
+        local title = Name(id) or (giver and giver.title)
         MarkVisit(snapshot, snapshot and ns.JourneyCapture.RecallPlace())
-        local accepted = Quests.Accept(j, id, now, title, snapshot)
+        local accepted = Quests.Accept(j, id, now, title, snapshot, giver)
         if accepted then readyWork[id] = nil end
         Observed(accepted)
         if accepted and worldReady then ObserveFailure(j, id, now, title) end

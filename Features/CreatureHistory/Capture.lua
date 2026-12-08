@@ -10,8 +10,10 @@ local slotTypes = Enum and Enum.LootSlotType or {}
 local ITEM_SLOT, MONEY_SLOT = slotTypes.Item or LOOT_SLOT_ITEM, slotTypes.Money or LOOT_SLOT_MONEY
 local bossUnits = setmetatable({}, { __mode = "k" })
 local lootWindow, seenLines, personalKills = nil, {}, {}
+local combat, deathLevels = nil, setmetatable({}, { __mode = "k" })
 local function ResetLoot()
     lootWindow, personalKills = nil, {}
+    combat, deathLevels = nil, setmetatable({}, { __mode = "k" })
 end
 ns.RegisterStore("creature loot window", ResetLoot)
 
@@ -64,6 +66,28 @@ local function Observation(kind, time, where, source, items, visit, owner)
         visitID = visit and visit.id, source = source, loot = items, me = owner or ns.ownGUID }
 end
 
+local function PlayerLevel()
+    return ns.JourneyID(UnitLevel and ns.Plain(UnitLevel("player")))
+end
+
+ns.On("PLAYER_REGEN_DISABLED", function()
+    combat = nil
+    if not Enabled() or not ns.Journey.Kept() or not Solo() or not IsInInstance or ns.Plain(IsInInstance()) ~= false
+        or ns.Duelling() or ns.InBattleground() then return end
+    local source = ns.Plain(UnitGUID("target"))
+    if not ns.NpcID(source) or ns.Plain(UnitCanAttack("player", "target")) ~= true then return end
+    local threat = UnitThreatSituation and ns.Plain(UnitThreatSituation("player", "target"))
+    if type(threat) ~= "number" or threat <= 0 or not UnitIsUnit
+        or ns.Plain(UnitIsUnit("targettarget", "player")) ~= true then return end
+    local map = ns.Where().mapID
+    if map then combat = { source = source, at = ns.Now(), map = map, owner = ns.ownGUID } end
+end)
+
+local function BreakCombat() combat = nil end
+for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "SD_DUEL_STARTED" }) do
+    ns.On(event, BreakCombat)
+end
+
 ns.On("PARTY_KILL", function(_, attacker, victim)
     if not Enabled() then return end
     local rawAttacker = ns.Plain(attacker)
@@ -90,7 +114,16 @@ ns.On("PARTY_KILL", function(_, attacker, victim)
     local observation = Observation("kill", now, ns.Where(), source, nil, visit)
     observation.personal = mine and true or nil
     observation.partyKill = true
+    observation.defeatedAt, observation.playerLevel = now, mine and PlayerLevel() or nil
     local row, firstSignal = History.Record(Creature(npcID, unit), observation)
+    if combat then
+        if source ~= combat.source or not mine or not Solo() or combat.map ~= observation.mapID
+            or combat.owner ~= ns.ownGUID then
+            combat = nil
+        elseif firstSignal and row and now > combat.at then
+            combat.row, combat.seconds = row, now - combat.at
+        end
+    end
     if firstSignal and mine and Solo() and row and not row.loot then
         for guid, kill in pairs(personalKills) do
             if now - kill.time > LOOT_WINDOW then personalKills[guid] = nil end
@@ -262,7 +295,7 @@ local function FinishSample(window)
     end
     if next(expected) then return end
     window.sample = nil
-    History.ConfirmPersonalLootSample(sample.npcID, sample.kill, items)
+    History.ConfirmPersonalLootSample(sample.npcID, sample.kill, items, window.opened)
 end
 
 local function Credit(window, slot)
@@ -419,21 +452,33 @@ ns.OnChat("CHAT_MSG_LOOT", function(text, _, guid, line)
     Credit(window, matched)
 end)
 
+ns.On("SD_YOU_DIED", function(_, death)
+    BreakCombat()
+    if Enabled() and type(death) == "table" then deathLevels[death] = PlayerLevel() end
+end)
+
 ns.On("SD_DEATH_RECAP", function(_, death, killer)
     if not Enabled() or not killer.npcID or killer.player then return end
     local _, visit = ns.Instances.Inside()
+    local observation = Observation("death", death.time, death.where, nil, nil, visit)
+    observation.playerLevel, deathLevels[death] = deathLevels[death], nil
     History.Record({ npcID = killer.npcID, name = killer.name, rank = killer.rank, displayID = killer.display },
-        Observation("death", death.time, death.where, nil, nil, visit))
+        observation)
 end)
 
-function History.Fight(fight, quiet, contacts, owner)
+function History.Fight(fight, quiet, contacts, owner, sample)
     if type(fight) ~= "table" or not fight.observedFight or type(fight.t) ~= "number" then return end
     if type(contacts) == "table" then
         local start = fight.t - (fight.seconds or 0)
         for source, creature in pairs(contacts) do
-            local corpse = History.Corpse(creature.npcID, source, fight.t, nil, owner or ns.ownGUID)
-            if not corpse or corpse.time < start then
-                History.Record(creature, Observation("attempt", fight.t, fight, nil, nil, nil, owner), quiet)
+            local exact = sample and sample.source == source and sample or nil
+            local corpse = exact and exact.row or History.Corpse(creature.npcID, source, fight.t, nil, owner or ns.ownGUID)
+            if not corpse or (corpse.defeatedAt or corpse.time) < start then
+                local observation = Observation("attempt", fight.t, fight, nil, nil, nil, owner)
+                if exact then observation.survivalHealth, observation.survivalMaximum = exact.health, exact.maximum end
+                History.Record(creature, observation, quiet)
+            elseif exact then
+                History.ConfirmCombatObservation(creature.npcID, corpse, exact.seconds, exact.health, exact.maximum)
             end
         end
     elseif fight.npcID then
@@ -443,7 +488,26 @@ function History.Fight(fight, quiet, contacts, owner)
 end
 
 ns.On("SD_FIGHT_SURVIVED", function(_, fight, contacts)
-    if Enabled() then History.Fight(fight, nil, contacts) end
+    local timed = combat
+    BreakCombat()
+    if not Enabled() then return end
+    local sample
+    if type(contacts) == "table" and fight.observedFight and type(fight.seconds) == "number" and fight.seconds > 0 then
+        local source = next(contacts)
+        if source and not next(contacts, source) then
+            local health = UnitHealth and ns.Plain(UnitHealth("player"))
+            local maximum = UnitHealthMax and ns.Plain(UnitHealthMax("player"))
+            sample = { source = source }
+            if type(health) == "number" and type(maximum) == "number" and health > 0 and health <= maximum then
+                sample.health, sample.maximum = health, maximum
+            end
+            if timed and timed.source == source and timed.row and timed.owner == ns.ownGUID and Solo()
+                and timed.map == fight.mapID and timed.at == fight.t - fight.seconds then
+                sample.row, sample.seconds = timed.row, timed.seconds
+            end
+        end
+    end
+    History.Fight(fight, nil, contacts, nil, sample)
 end)
 
 -- The encounter name can describe several creatures. Bind it to an NPC only

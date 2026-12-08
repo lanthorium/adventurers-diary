@@ -438,6 +438,7 @@ function Hunts.Done(j, questID, index, rec, where)
         shared = shared, kills = kills, npcID = npcID, name = npcID and byKind[npcID].name,
         byKind = kinds > 1 and byKind or nil, partial = partial,
         dropNPCID = dropper, recordedKills = next(recordedKills) and recordedKills or nil }
+    if dropper and hunt.looted == hunt.need and ns.JourneyID(hunt.itemID) then done.collectionStart = hunt.since end
     -- Copies counted while QuestieDB was away, and known now for each
     -- their own, are left out of what was expected from the start.
     Each(done)

@@ -531,6 +531,10 @@ local function StatisticsLines(stats, hasEncounters)
             local average = Format.Decimal(item.count / loot.samples, 2)
             local rate = Fmt(L["Looted from %1$d of %2$d (%3$s%%)"], item.corpses, loot.samples, share)
             local amount = Fmt(L["%1$d received, %2$s per corpse"], item.count, average)
+            if item.count < loot.samples then
+                amount = amount .. "\n" .. Fmt(L["One piece per %s corpses checked on average"],
+                    Format.Decimal(loot.samples / item.count, 1))
+            end
             Row("stats-item:" .. tostring(item.id or item.link), ns.CreatureHistory.LootName(item.link) or item.link,
                 rate .. "\n" .. amount)
         end
@@ -540,16 +544,24 @@ local function StatisticsLines(stats, hasEncounters)
     end
     if #stats.milestones > 0 then
         Heading("stats-milestones", L["Milestones"])
+        local titles = { training = L["Learned %s"], questAccepted = L["Accepted “%s”"], questTurnIn = L["Turned in “%s”"] }
         for i, record in ipairs(stats.milestones) do
             local label = Text.Written(record.title)
-            local title = record.kind == "training" and Fmt(L["Learned %s"], label)
-                or Fmt(L["Turned in “%s”"], label)
-            local detail = Day(record)
-            if record.cost then
-                local cost = Fmt(L["Paid %s"], Format.Money(record.cost))
-                detail = detail and detail .. "\n" .. cost or cost
+            local title, detail = Fmt(titles[record.kind], label), { Day(record) }
+            if record.cost then detail[#detail + 1] = Fmt(L["Paid %s"], Format.Money(record.cost)) end
+            if record.elapsed then detail[#detail + 1] = Fmt(L["%s from acceptance to hand-in"], Format.Duration(record.elapsed)) end
+            if record.moneyReward then detail[#detail + 1] = Fmt(L["Received %s"], Format.Money(record.moneyReward)) end
+            if record.xpReward then detail[#detail + 1] = Fmt(L["%d XP"], record.xpReward) end
+            for _, item in ipairs(record.items or {}) do
+                detail[#detail + 1] = Fmt(L["Received %s"], Text.Items(item.quantity, Text.Written(item.name)))
             end
-            Row("stats-milestone:" .. Key(record, i), title, detail)
+            Row("stats-milestone:" .. Key(record, i), title, #detail > 0 and table.concat(detail, "\n") or nil)
+        end
+    end
+    for _, section in ipairs(stats.sections or {}) do
+        Heading("stats-section:" .. section.key, section.title, section.detail)
+        for _, record in ipairs(section.rows) do
+            Row("stats-section:" .. section.key .. ":" .. record.key, record.title, record.detail)
         end
     end
     return lines, byRowKey
@@ -610,7 +622,8 @@ local function FillHistory(profile, preserve, toggleStats)
     page.noteAction:SetPoint("TOPLEFT", 0, -top)
     local hasEncounters = #profile.encounters > 0
     local stats = ns.CreatureHistory.Statistics(ns.ownGUID, ProfileKey(profile))
-    local hasStats = #stats.quests > 0 or stats.loot.samples > 0 or #stats.milestones > 0 or stats.complete == false
+    local hasStats = #stats.quests > 0 or stats.loot.samples > 0 or #stats.milestones > 0
+        or (stats.sections and #stats.sections > 0) or stats.complete == false
     if not hasEncounters then page.showingStats = hasStats end
     page.statsAction:SetShown(hasEncounters)
     page.statsAction:SetText(page.showingStats and L["See encounters"] or L["See statistics"])

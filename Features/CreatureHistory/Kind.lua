@@ -118,7 +118,7 @@ function History.CreditLoot(npcID, row, link, count, recipient, quest)
     Changed(store.profiles[npcID], row, owner)
 end
 
-function History.ConfirmPersonalLootSample(npcID, row, items)
+function History.ConfirmPersonalLootSample(npcID, row, items, observedAt)
     local store = Store()
     local owner = History.Owner(row)
     if not store or ns.dbReadOnly or owner ~= ns.ownGUID or not row.personal or not row.partyKill
@@ -126,8 +126,23 @@ function History.ConfirmPersonalLootSample(npcID, row, items)
         or History.Corpse(npcID, row.source, ns.Now(), row.visitID, owner) ~= row then return end
     -- This detached tally belongs to the completed window. A later receipt
     -- may still add to the encounter without changing the sample.
-    row.personalLootSample = items
+    row.personalLootSample, row.personalLootAt = items, observedAt
     Changed(store.profiles[npcID], row, owner)
+end
+
+function History.ConfirmCombatObservation(npcID, row, seconds, health, maximum)
+    local store = Store()
+    local owner = History.Owner(row)
+    if not store or ns.dbReadOnly or owner ~= ns.ownGUID or not row.source
+        or History.Corpse(npcID, row.source, row.time, row.visitID, owner) ~= row then return end
+    local changed
+    if seconds and row.personal and not row.soloSeconds then
+        row.soloSeconds, changed = seconds, true
+    end
+    if health and not row.survivalHealth then
+        row.survivalHealth, row.survivalMaximum, changed = health, maximum, true
+    end
+    if changed then Changed(store.profiles[npcID], row, owner) end
 end
 
 function History.Boss(visit, pull)
@@ -311,6 +326,7 @@ function History.Record(creature, observation, quiet)
     if row then
         if firstPartyKill then
             row.partyKill = true
+            row.defeatedAt = observation.defeatedAt
             changed = true
         end
         if corpse and pull and corpse ~= pull then
@@ -330,6 +346,7 @@ function History.Record(creature, observation, quiet)
         end
         if observation.personal and not row.personal then
             row.personal = true
+            row.playerLevel = observation.playerLevel
             changed = true
         end
         row.source = observation.source or row.source

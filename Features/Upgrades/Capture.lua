@@ -674,6 +674,7 @@ end
 
 ns.On("BAG_UPDATE_DELAYED", function() Read(true) end)
 ns.On("PLAYER_EQUIPMENT_CHANGED", function() Read(false) end)
+ns.On("PLAYER_LEVEL_UP", function() ns.After(0, function() Read(false) end) end)
 -- The first reading after entering the world, which only arms.
 ns.On("SD_WORLD_SETTLED", function() Read(true) end)
 ns.On("SD_SETTING_CHANGED", function(_, key, enabled)

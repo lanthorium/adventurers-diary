@@ -243,10 +243,10 @@ function History.FieldNote(profile, owner, victims, checkpoint, forTooltip)
                 victory = row
             end
         end
-        if victory then return DeathNote(death, victory, typeSubject) end
+        if victory then return DeathNote(death, victory, typeSubject), "comeback" end
     end
-    if find then return find end
-    if death then return DeathNote(death, nil, typeSubject) end
+    if find then return find, "find" end
+    if death then return DeathNote(death, nil, typeSubject), "death" end
     if forTooltip and not (kill and NOTEWORTHY_RANK[profile.rank]) then return end
     if kill or fight then return FightNote(kill or fight, typeSubject) end
 end
@@ -341,9 +341,27 @@ local function Statistics(owner, id, encounters, complete, checkpoint)
     local quests, questsComplete = History.QuestStatistics(owner, checkpoint)
     local milestones, milestonesComplete = {}, true
     if type(id) == "number" then milestones, milestonesComplete = History.NPCMilestones(owner, id, checkpoint) end
-    return { quests = quests[id] and quests[id].quests or {}, milestones = milestones,
+    local stats = { quests = quests[id] and quests[id].quests or {}, milestones = milestones,
         loot = History.PersonalLootRates(encounters, owner, checkpoint),
-        complete = complete and questsComplete and milestonesComplete ~= false }
+        sections = {}, complete = complete and questsComplete and milestonesComplete ~= false }
+    local function Add(insight)
+        if not insight then return end
+        for _, section in ipairs(insight.sections or {}) do stats.sections[#stats.sections + 1] = section end
+        stats.complete = stats.complete and insight.complete ~= false
+        return insight.line
+    end
+    stats.questMemory = Add(History.NPCQuestInsights(owner, id, checkpoint, milestones))
+    stats.collectionMemory = Add(History.CollectionInsights(owner, stats.quests, encounters, complete and questsComplete, checkpoint))
+    if History.CommerceInsights and type(id) == "number" then stats.commerceMemory = Add(History.CommerceInsights(owner, id, checkpoint)) end
+    if History.CombatInsights then
+        local combat = History.CombatInsights(owner, id, encounters, checkpoint)
+        stats.combatMemory, stats.combatHighlight = Add(combat), combat.highlight
+    end
+    local loot = History.LootInsights(owner, id, encounters, checkpoint, complete)
+    stats.lootMemory = Add(loot)
+    stats.sharedLootMemory = loot.sharedLine
+    stats.equipmentMemory = Add(History.EquipmentInsights(owner, id, encounters, checkpoint))
+    return stats
 end
 
 function History.Statistics(owner, id)
@@ -365,22 +383,29 @@ function History.StatisticsProfiles(owner, profiles)
         end
     end
     for _, record in ipairs(History.NPCMilestones(owner)) do Include(record.npcID, record.npcName, record.t) end
+    if History.CommerceProfiles then
+        for _, record in ipairs(History.CommerceProfiles(owner)) do Include(record.npcID, record.npcName, record.t) end
+    end
     for id, creature in pairs(History.QuestStatistics(owner)) do Include(id, creature.name, creature.quests[1].t) end
     return profiles
 end
 
 local function StatMemory(owner, stats, checkpoint)
+    if stats.questMemory or stats.commerceMemory then return stats.questMemory or stats.commerceMemory end
     local milestone = stats.milestones[1]
     if milestone then
         local title = ns.UI.JourneyText.Written(milestone.title)
         if milestone.kind == "training" then return Fmt(L["I learned %s from them."], title) end
+        if milestone.kind == "questAccepted" then return Fmt(L["I took on “%s” from them."], title) end
         return Fmt(L["I turned in “%s” to them."], title)
     end
+    if stats.collectionMemory then return stats.collectionMemory end
     for _, quest in ipairs(stats.quests) do
         if checkpoint then checkpoint() end
         local hunt = quest.hunt and ns.Hunts.CreatureMemory(ns.Journey.For(owner), quest.hunt)
         if hunt then return hunt end
     end
+    if stats.combatMemory or stats.lootMemory then return stats.combatMemory or stats.lootMemory end
 
     local samples, best = stats.loot.samples
     if samples >= 20 then
@@ -399,11 +424,13 @@ function History.Memory(owner, subject, checkpoint)
     local id = subject.id
     local encounters, victims, tame, rank, complete = CreatureEvidence(owner, id, checkpoint, true)
     if tame then return { ns.Hunter.CreatureMemory(tame) }, complete end
-    local note = History.FieldNote({ encounters = encounters, rank = rank,
+    local note, kind = History.FieldNote({ encounters = encounters, rank = rank,
         npcID = type(id) == "number" and id or nil }, owner, victims, checkpoint, true)
-    if note then return { note }, complete end
     local stats = Statistics(owner, id, encounters, complete, checkpoint)
-    return { StatMemory(owner, stats, checkpoint) }, stats.complete
+    local standout = (stats.combatHighlight == "comeback" and stats.combatMemory)
+        or (kind == "comeback" and note) or stats.equipmentMemory or stats.sharedLootMemory or (kind == "find" and note)
+        or (stats.combatHighlight == "survival" and stats.combatMemory) or note
+    return { standout or StatMemory(owner, stats, checkpoint) }, stats.complete
 end
 
 ns.SubjectMemory.Register("creature", History.Memory)
