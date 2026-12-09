@@ -271,7 +271,7 @@ local function PluralCraftProduct(name)
     return head and Text.ItemWord(2, head) .. rest or Text.ItemWord(2, name)
 end
 
-function Work.CraftBatchAmount(record, name)
+function ns.Journey.LISTS.workmanship.memoirAmount(record, name)
     if ns.Locale.Is("enUS") then
         local plural = PluralCraftProduct(name)
         if plural ~= name then

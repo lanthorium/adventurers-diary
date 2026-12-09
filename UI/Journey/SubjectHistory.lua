@@ -225,8 +225,9 @@ local function SubjectWords(row, subject, cutoff, priorForm)
                 end
                 return Fmt(L["I made %s and put it on later."], item), nil, nil, "crafted-and-worn", item
             end
-            if subject.kind == "memoir" and ns.JourneyID(record.quantity) and record.quantity > 1 then
-                local goods = ns.Workmanship.CraftBatchAmount(record, item)
+            if subject.kind == "memoir" and feature and feature.memoirAmount
+                and ns.JourneyID(record.quantity) and record.quantity > 1 then
+                local goods = feature.memoirAmount(record, item)
                 return Claim(Fmt(L["I made %s."], goods), "item.crafted", "recorded-craft-batch",
                     { "t", "kind", "itemID", "itemGUID", "item", "link", "name", "itemName", "recipeName", "quantity" },
                     { itemType = record.itemID, quantity = record.quantity })
