@@ -201,7 +201,7 @@ local function Phases(chapter, journey, ctx, from, to, passages)
     return phases
 end
 
-local function Compose(chapter, ctx, fights, from, to, passages, repair)
+local function Compose(chapter, ctx, fights, from, to, passages, repair, repairSupport)
     local journey = Journey.For(ctx.me)
     local phases = Phases(chapter, journey, ctx, from, to, passages)
     local key = ns.StoryChapters.Key(chapter)
@@ -213,7 +213,7 @@ local function Compose(chapter, ctx, fights, from, to, passages, repair)
     -- Imported hand-ins currently lack durable History refs. Their richer
     -- reading is available in the live view and Copy without sealing it.
     scope = Copy(scope)
-    scope.forEdition, scope.forRepair = true, repair
+    scope.forEdition, scope.forRepair, scope.repairSupport = true, repair, repairSupport
     local plan = Text.PlanOuting(scope, journey, phases, preferences, ctx.now, fights, ctx.checkpoint)
     local parts = {}
     for i, phase in ipairs(phases) do
@@ -541,7 +541,7 @@ local function Repair(edition, chapter, ctx, fights, signature, undo, passages)
     end
     local function Rebuild(part, original)
         local first, through, key = part.from, part.to, part
-        local earlierHunt, closingWork
+        local earlierHunt, closingWork, repairSupport
         for _, claim in ipairs(original.claims or {}) do
             if claim.form == "recorded-gathering-total" and type(claim.arguments.from) == "number" then
                 first, through, key = math.min(first, claim.arguments.from), original.at + 1, original
@@ -554,11 +554,17 @@ local function Repair(edition, chapter, ctx, fights, signature, undo, passages)
                 closingWork = claim.form == "hand-in-after-arrival-for-work"
                 break
             end
+            if claim.form == "recorded-gathering-incident" then
+                -- A surviving action may have fallen below the live story
+                -- threshold once the incident lost the event that led it.
+                key, repairSupport = original, original.support
+                break
+            end
         end
         if not candidates[key] then
             local blocks = {}
             if first >= chapter.from and through <= chapter.to then
-                for _, newPart in ipairs(Compose(chapter, ctx, fights, first, through, passages, true)) do
+                for _, newPart in ipairs(Compose(chapter, ctx, fights, first, through, passages, true, repairSupport)) do
                     for _, block in ipairs(newPart.blocks) do
                         if earlierHunt and block.at < part.from then
                             for _, id in ipairs(block.stories) do

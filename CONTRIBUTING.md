@@ -61,7 +61,8 @@ Every string a player reads follows the house voice in
 `.claude/skills/copywriter/SKILL.md`. In short:
 
 - British English, sentence case, whole sentences.
-- The diary speaks to _you_ and calls itself _the diary_, never _I_.
+- The adventurer writes book prose in first person. Controls, hints and
+  ledger text address the player as _you_ and refer to _the diary_ by name.
 - Quiet: no exclamation marks, no warnings in capitals.
 - One word per thing: strangers are _pencilled in_ and _rubbed out_, people
   you add are _inked in_, your movement is your _road_.

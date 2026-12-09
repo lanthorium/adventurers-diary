@@ -46,8 +46,9 @@ goblin shopkeeper humour on the envelope.
   twice”).
 - **Past tense for events**, present for state (“They're level 14 now”).
   Ledger retrospectives can use later knowledge. In diary prose, put later knowledge at the point it became known or in a clearly marked later note.
-- **Short and plain.** One idea per sentence. Ledger labels can omit the
-  subject (“Reached on…”, “Flew to…”, “Bought your first…”). Keep the actor clear in diary prose.
+- **Short and plain.** Give a diary paragraph one focus. A sentence can join
+  actions when the record establishes their relationship. Keep the actor clear.
+  Ledger labels can omit the subject (“Reached on…”, “Flew to…”, “Bought your first…”).
 - **Whole sentences, not slogans.** Taglines that clip the verb (“Every
   meeting, remembered”, “Your road, inked”, “Strangers, pencilled in”)
   sound like an advert, not a diary. Keep the verb and say it plainly:

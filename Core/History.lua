@@ -603,6 +603,11 @@ local function Durable(row, ref, listed, previous)
     end
     if domain == "questEpisodes" and record then record.handInNpcName = handInNpcName end
     if domain == "sessions" and record then KeepSessionCreatureLabels(raw, record) end
+    if domain == "gathering" and type(record.encounter) == "table" then
+        -- Gathering capture takes this label from a verified hostile creature.
+        local creature = Word(ns.Plain(raw.encounter.attacker))
+        if creature and not creature:find("Player-", 1, true) then record.encounter.attacker = creature end
+    end
     -- Matching item and monster objectives use "key" for the client's label.
     -- Keep it here so other tables' untyped keys stay out of the archive.
     if domain == "questObjectiveObservations" and type(record.changes) == "table" then

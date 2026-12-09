@@ -26,6 +26,27 @@ function Narrative.Claim(predicate, form, at, words, sources, arguments, unit)
         arguments = arguments, unit = unit }
 end
 
+-- Independent actions can be written on their own or share a sentence after
+-- the scene has established that they still belong next to each other.
+function Narrative.Action(at, predicate, form, source, render)
+    local function Claim(words, unit)
+        return Narrative.Claim(predicate, form, at, words, { source }, nil, unit)
+    end
+    return { at = at, claim = Claim, write = function()
+        local words = render()
+        return words, { Claim(words) }
+    end }
+end
+
+function Narrative.Connect(first, following, render, relationship)
+    first.pair = { next = following, write = function()
+        local words, unit = render(), {}
+        local claims = { first.claim(words, unit), following.claim(words, unit) }
+        if relationship then claims[#claims + 1] = relationship(words, unit) end
+        return words, claims
+    end }
+end
+
 local function AddClaims(into, claims)
     for _, claim in ipairs(claims or {}) do into[#into + 1] = claim end
 end
@@ -628,6 +649,11 @@ local function DeathAfterPlace(event, previous)
     }, { death = death.id, map = death.mapID })
 end
 
+local function ActionBoundary(event, following, owner)
+    return owner and following and event.fact.claim and event.scene == following.scene and event.at < following.at
+        and #ns.JournalMemories.EncounterNotes(owner, event.at, following.at + 1) > 0
+end
+
 local function Scenes(beats, details, detailClaims, detailMetadata, owner)
     local scenes, events, i = {}, Events(beats), 1
     local compose = owner and ns.Locale.Is("enUS")
@@ -669,12 +695,20 @@ local function Scenes(beats, details, detailClaims, detailMetadata, owner)
                 local pair, following = fact.pair, events[i + 1]
                 local joined = pair and following and following.beat == beat and following.fact == pair.next
                     and not (event.noteAnchor or following.noteAnchor)
-                    and (pair.directed and compose and not Protected(beat, owner)
-                        or not pair.directed and not mentionedFight and (not previousFight or previousFight.id ~= event.scene))
+                    and (pair.write and not (Protected(beat, owner) or ActionBoundary(event, following, owner))
+                        or pair.directed and compose and not Protected(beat, owner)
+                        or not (pair.write or pair.directed) and not mentionedFight
+                            and (not previousFight or previousFight.id ~= event.scene))
                 local deathWords, deathClaim = DeathAfterPlace(event, last)
                 local opening = compose and not mentionedFight and fact.opening
                 local words = deathWords or joined and pair.text or opening
                     or (fact.words and fact.words(mentionedFight, laterFight) or fact.text)
+                local actionClaims
+                if joined and pair.write then
+                    words, actionClaims = pair.write()
+                elseif fact.write then
+                    words, actionClaims = Sentence(fact)
+                end
                 if joined and pair.directed or opening and words == opening then openingStop = fact.openingStop end
                 local item = fact.itemScene
                 local itemClaims
@@ -686,7 +720,9 @@ local function Scenes(beats, details, detailClaims, detailMetadata, owner)
                 elseif deathClaim then
                     claims[#claims + 1] = deathClaim
                 elseif joined then
-                    AddClaims(claims, pair.claims)
+                    AddClaims(claims, actionClaims or pair.claims)
+                elseif actionClaims then
+                    AddClaims(claims, actionClaims)
                 elseif words == fact.text then
                     AddClaims(claims, fact.claims)
                 end
@@ -698,7 +734,7 @@ local function Scenes(beats, details, detailClaims, detailMetadata, owner)
                 if joined then last, i = following, i + 1 end
             until not (first.scene and events[i] and events[i].scene == first.scene
                 and not (last.fact.endsScene or events[i].fact.partyHunt or last.isolate or events[i].isolate
-                    or first.noteAnchor or events[i].noteAnchor)
+                    or first.noteAnchor or events[i].noteAnchor or ActionBoundary(last, events[i], owner))
                 and (events[i].beat == last.beat
                     or not (HasNote(last.beat, owner) or HasNote(events[i].beat, owner))))
             local scene = {}

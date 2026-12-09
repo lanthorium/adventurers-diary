@@ -1677,3 +1677,137 @@ do
         and interrupted:find("09:01", 1, true) and interrupted:find("09:02", 1, true),
         "a personal note keeps the two original receipts distinct")
 end
+
+T.Section("a gathering incident composes in Copy and repairs its independent actions")
+do
+    ns.WipeData()
+    local firstDay = ns.DayStart(mock.now) + T.DAY + 9 * 3600
+    local secondDay, thirdDay = firstDay + T.DAY, firstDay + 2 * T.DAY
+    mock.now = firstDay
+    local route = ns.Journey.Begin(ns.ownGUID, firstDay, 20, westfall.mapID)
+    local sittings = {}
+    local function Outing(at, skill, subject, attacker, itemID, item, linked)
+        sittings[#sittings + 1] = { from = at, to = at + 600 }
+        route.segments[#route.segments + 1] = Stop(at, 600)
+        return ns.Journey.Append(route, "gathering", {
+            t = at + 60, gatheredAt = at + 64, skill = skill, subject = subject, outcome = "gathered", taps = 1,
+            yield = { { itemID = itemID, name = item, count = 2 } },
+            encounter = { started = at + 67, t = at + 80, mapID = westfall.mapID,
+                combatAfter = linked, attacker = attacker, escape = true, retreat = true },
+        }, westfall)
+    end
+    local vein = Outing(firstDay, "mining", "Copper Vein", "Brushfang", 2770, "Copper Ore", true)
+    local herb = Outing(secondDay, "herbalism", "Silverleaf", "Duskmaw", 765, "Silverleaf", true)
+    Outing(thirdDay, "herbalism", "Peacebloom", "Emberclaw", 2447, "Peacebloom", nil)
+    route.sittings = ns.Sittings.Lines(sittings)
+    local note = { ref = "gathering-incident-note", at = firstDay + 120 }
+    local noteWords = "I’ll take the longer path next time."
+    Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, note, noteWords), "keep the player's words after the incident")
+    local function Read(at, label, details)
+        if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+        local words = CopyBody(at)
+        if details then
+            Expand()
+            words = CopyBody(at)
+        end
+        if os.getenv("AD_GATHERING_SAMPLE") then
+            io.write(label, "\n", mock.popups[#mock.popups].EditBox.text, "\n\n")
+        end
+        return words
+    end
+    mock.now = thirdDay + 602
+    local mined = "I’d just finished mining the Copper Vein when the fight began."
+    local picked = "I’d just finished picking Silverleaf when the fight began."
+    local escapedBrushfang = "Brushfang came after me, but I got away."
+    local escapedDuskmaw = "Duskmaw came after me, but I got away."
+    local main = Read(firstDay, "MINING COPY")
+    Check(main:find(mined .. " " .. escapedBrushfang, 1, true) and main:find(noteWords, 1, true),
+        "the linked harvest, fight and escape read in one incident: " .. main)
+    Check(not main:find("Copper Ore", 1, true), "the routine haul belongs in Details")
+    local expanded = Read(firstDay, "MINING EXPANDED", true)
+    Check(expanded:find("2 × Copper Ore", 1, true) and expanded:find(noteWords, 1, true),
+        "expanded Copy keeps the exact receipt and authored note: " .. expanded)
+    local nextDay = Read(secondDay, "HERBALISM COPY")
+    Check(nextDay:find(picked .. " " .. escapedDuskmaw, 1, true),
+        "the same rule works for another kind of gathering: " .. nextDay)
+    Read(secondDay, "HERBALISM EXPANDED", true)
+    local contrast = Read(thirdDay, "TIMING UNKNOWN COPY")
+    Check(contrast:find("I picked Peacebloom.", 1, true) and contrast:find("Emberclaw came after me, but I got away.", 1, true)
+        and not contrast:find("just finished", 1, true),
+        "timestamps alone leave the harvest independent of the fight: " .. contrast)
+    Read(thirdDay, "TIMING UNKNOWN EXPANDED", true)
+
+    local between = { ref = "gathering-incident-between", at = herb.gatheredAt + 1 }
+    local betweenWords = "I heard my pack buckle."
+    Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, between, betweenWords), "anchor a note between the two actions")
+    local split = Read(secondDay, "INTERRUPTED COPY")
+    local harvestAt = split:find("I picked Silverleaf.", 1, true)
+    local noteAt = split:find(betweenWords, 1, true)
+    local onsetAt = split:find("A fight began.", 1, true)
+    Check(harvestAt and noteAt and onsetAt and harvestAt < noteAt and noteAt < onsetAt
+        and not split:find(picked, 1, true), "the scene leaves the note between harvest and fight: " .. split)
+    ns.JournalMemories.SetEncounterNote(ns.ownGUID, between, "")
+
+    local during = { ref = "gathering-incident-during", at = herb.encounter.started + 1 }
+    Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, during, betweenWords), "anchor a note during the fight")
+    local duringCopy = Read(secondDay, "DURING FIGHT COPY")
+    local beginning = duringCopy:find(picked, 1, true)
+    noteAt = duringCopy:find(betweenWords, 1, true)
+    local outcomeAt = duringCopy:find(escapedDuskmaw, 1, true)
+    Check(beginning and noteAt and outcomeAt and beginning < noteAt and noteAt < outcomeAt,
+        "the note follows the linked opening and precedes the outcome: " .. duringCopy)
+    ns.JournalMemories.SetEncounterNote(ns.ownGUID, during, "")
+
+    mock.now = thirdDay + 600 + ns.Sittings.GAP + 120
+    ns.UI.YourDiary.BookText.Settle(mock.now)
+    local settled = Read(firstDay, "SETTLED MINING COPY")
+    Check(settled:sub(-#main) == main, "the settled edition preserves the complete live prose and note")
+    local key = ns.JourneyDays.OutingRef(page.recap.entries[page.open].outings[page.piece])
+    local edition = assert(ns.PublishedBook.Get(ns.ownGUID, key), "the gathering outing is settled")
+    local certified
+    for _, part in ipairs(edition.parts) do
+        for _, block in ipairs(part.blocks) do
+            if block.text:find(mined, 1, true) then certified = block.claimsComplete end
+        end
+    end
+    Check(certified, "both composed sentences have complete settled claim coverage")
+    local settledContrast = Read(thirdDay, "SETTLED NEIGHBOUR COPY")
+
+    vein.encounter.combatAfter = nil
+    ns.Journey.Revise(route, "gathering", vein)
+    local untied = Read(firstDay, "REPAIRED TIMING COPY")
+    Check(untied:find("I mined Copper Vein.", 1, true) and untied:find("A fight began.", 1, true)
+        and untied:find(escapedBrushfang, 1, true) and untied:find(noteWords, 1, true)
+        and not untied:find(mined, 1, true), "removing only the timing link leaves the actions and note: " .. untied)
+
+    herb.encounter.attacker = nil
+    ns.Journey.Revise(route, "gathering", herb)
+    local unnamed = Read(secondDay, "REPAIRED ATTACKER COPY")
+    Check(unnamed:find(picked .. " I got away.", 1, true) and not unnamed:find("Duskmaw", 1, true),
+        "removing the attacker keeps the confirmed harvest, timing and escape: " .. unnamed)
+
+    herb.encounter.started = nil
+    ns.Journey.Revise(route, "gathering", herb)
+    local noOnset = Read(secondDay, "REPAIRED ONSET COPY")
+    Check(noOnset:find("I picked Silverleaf.", 1, true) and noOnset:find("I got away.", 1, true)
+        and not noOnset:find("fight began", 1, true), "removing onset leaves the independent harvest and escape: " .. noOnset)
+
+    vein.encounter.escape = nil
+    ns.Journey.Revise(route, "gathering", vein)
+    local unresolved = Read(firstDay, "REPAIRED ESCAPE COPY")
+    Check(unresolved:find("I mined Copper Vein.", 1, true) and unresolved:find("Brushfang came after me.", 1, true)
+        and not unresolved:find("got away", 1, true), "removing escape leaves the pursuit and harvest: " .. unresolved)
+    herb.outcome, herb.gatheredAt, herb.yield = nil, nil, nil
+    ns.Journey.Revise(route, "gathering", herb)
+    local noHarvest = Read(secondDay, "REPAIRED HARVEST COPY")
+    Check(noHarvest:find("I got away.", 1, true) and not noHarvest:find("Silverleaf", 1, true),
+        "removing the harvest keeps the recorded escape: " .. noHarvest)
+
+    vein.encounter = nil
+    ns.Journey.Revise(route, "gathering", vein)
+    local noFight = Read(firstDay, "REPAIRED FIGHT COPY")
+    Check(noFight:find("I mined Copper Vein.", 1, true) and noFight:find(noteWords, 1, true)
+        and not noFight:find("fight began", 1, true) and not noFight:find("Brushfang", 1, true),
+        "removing the encounter leaves the surviving harvest and note: " .. noFight)
+    Eq(Read(thirdDay, "NEIGHBOUR AFTER REPAIR"), settledContrast, "independent repairs preserve the adjoining reading")
+end

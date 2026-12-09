@@ -142,6 +142,13 @@ guide. Check the actual reads and decisions in the desktop chat.
 
 ## Start with existing proof
 
+- [Gathering incident Copy](../../../../tests/outing_copy.lua) replays consecutive
+  mining and herb outings with a confirmed pursuit and escape. Join a single
+  harvest to the fight's onset only where the capture establishes that order.
+  Keep the original receipts in Details and notes between the actions they
+  interrupt. Check a missing timing link and settled corrections to the onset,
+  pursuer, outcome, and harvest. Run the fixture with `AD_GATHERING_SAMPLE=1`
+  to read the complete main and expanded Copy.
 - [WriterReadings](../../../../tests/fixtures/WriterReadings.lua) supports
   `--quest-passage`, `--quest-delivery`, `--quest-endings`,
   `--quest-resumption`, `--archive-closure`, `--westfall-chain` and

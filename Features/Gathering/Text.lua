@@ -22,12 +22,15 @@ local SKILLS = {
 local JOURNAL_SKILLS = {
     mining = { success = L["I mined here."], named = L["I mined %s."],
         beforeFight = L["I mined %s just before the fight began."],
+        finishedWhen = L["I’d just finished mining the %s when the fight began."],
         interrupted = L["I was interrupted while mining."], started = L["I tried to mine here."] },
     herbalism = { success = L["I gathered herbs here."], named = L["I picked %s."],
         beforeFight = L["I picked %s just before the fight began."],
+        finishedWhen = L["I’d just finished picking %s when the fight began."],
         interrupted = L["I was interrupted while picking herbs."], started = L["I tried to gather herbs here."] },
     skinning = { success = L["I skinned a beast here."], named = L["I skinned %s."],
         beforeFight = L["I skinned %s just before the fight began."],
+        finishedWhen = L["I’d just finished skinning %s when the fight began."],
         interrupted = L["I was interrupted while skinning."], started = L["I tried to skin a beast here."] },
 }
 
@@ -793,10 +796,65 @@ local function AccumulatedGathering(e, journey, add)
     for _, skill in ipairs({ "mining", "herbalism", "skinning" }) do Offer(current[skill]) end
 end
 
+local function HarvestIncident(rec, subject, repairing)
+    local fight, skill = rec.encounter, JOURNAL_SKILLS[rec.skill]
+    if not (skill and (rec.outcome == "gathered" or repairing))
+        or fight and (fight.death or fight.killer or fight.deathInFight) then return end
+    local attacker = fight and type(fight.attacker) == "string" and fight.attacker ~= "" and Text.Written(fight.attacker)
+    if not (repairing or fight and (fight.escape or fight.combatAfter and attacker)) then return end
+
+    local narrative, events = Text.Narrative, {}
+    local function Action(at, predicate, fields, render)
+        local fact = narrative.Action(at, "gathering." .. predicate, "recorded-gathering-incident",
+            { record = rec, fields = fields }, render)
+        fact.series = rec
+        events[#events + 1] = fact
+        return fact
+    end
+    local at = rec.gatheredAt
+    local harvest
+    if rec.outcome == "gathered" and type(at) == "number" then
+        harvest = Action(at, "harvested", { "gatheredAt", "skill", "outcome", "subject" },
+            function() return Result(rec, true) end)
+    end
+    if not fight or type(fight.t) ~= "number" then return repairing and harvest and events or nil end
+    local onset
+    if type(fight.started) == "number" and fight.started <= fight.t then
+        onset = Action(fight.started, "fight-began", { "encounter.started" }, function() return L["A fight began."] end)
+    end
+    if harvest and onset and subject and (rec.taps or 1) == 1 and at <= fight.started and fight.combatAfter
+        and not (rec.harvestFight or rec.duringCombat or fight.duringCombat or fight.duringCast) then
+        narrative.Connect(harvest, onset, function() return Fmt(skill.finishedWhen, subject) end, function(words, unit)
+            return narrative.Claim("gathering.fight-after-harvest", "recorded-fight-after-harvest", fight.started,
+                words, { { record = rec, fields = { "encounter.combatAfter", "encounter.duringCombat",
+                    "encounter.duringCast", "harvestFight", "duringCombat", "taps" } } }, nil, unit)
+        end)
+    end
+    -- The capture names a pursuer during the fight. It does not time the
+    -- first attack, so anchor it within the outcome rather than at onset.
+    local pursuit = attacker and Action(fight.t, "pursued",
+        { "encounter.t", "encounter.attacker" },
+        function() return Fmt(L["%s came after me."], attacker) end)
+    if fight.escape then
+        local escaped = Action(fight.t, "escaped", { "encounter.t", "encounter.escape", "encounter.death" },
+            function() return L["I got away."] end)
+        if pursuit then
+            narrative.Connect(pursuit, escaped, function() return Fmt(L["%s came after me, but I got away."], attacker) end)
+        end
+    end
+    if #events > 0 then return events end
+end
+
+local function RepairingHarvest(scope, rec)
+    return scope.repairSupport and scope.repairSupport[ns.History.Ref(rec)] ~= nil
+end
+
 local function Episode(e, lead, fights, add, run, journey)
     local link = lead == e.gatheringStory and e.gatheringLink or nil
     local priority = G.StoryScore(lead, link)
-    if priority == 0 and not (run or lead.outcome == "gathered" and lead.subject and ns.JourneyID(lead.diaryRecordID)) then return end
+    local repairing = RepairingHarvest(e, lead)
+    if priority == 0 and not (repairing or run
+        or lead.outcome == "gathered" and lead.subject and ns.JourneyID(lead.diaryRecordID)) then return end
     local records, sources, evidence = { lead }, {}, {}
     local returned = G.StoryReturn(lead, link)
     local afterHarvest = not returned and FightAfterHarvest(lead, fights, e)
@@ -805,8 +863,9 @@ local function Episode(e, lead, fights, add, run, journey)
         if link.call then used[#used + 1] = link.call end
         if link.aid then used[#used + 1] = link.aid.row or link.aid end
     end
-    local words, encounter, events, claims
+    local words, encounter, events, claims, incident
     local subject = type(lead.subject) == "string" and lead.subject ~= "" and Text.Written(lead.subject)
+    local _, notable, first = Harvest(lead)
     if returned then
         local earlier = BeforeReturn(lead, e.gathering)
         if earlier then records[#records + 1] = earlier end
@@ -817,6 +876,9 @@ local function Episode(e, lead, fights, add, run, journey)
         words, events = ReturnStory(lead, earlier, e.me or ns.ownGUID)
     else
         encounter = afterHarvest or HarvestEncounter(lead, fights)
+        if not (encounter or link or notable or first or G.RecoveryScore(lead) > 0) then
+            incident = HarvestIncident(lead, subject, repairing)
+        end
         if afterHarvest then
             local harvest = Summary(lead, false, nil, true, true)
             local onset = L["The fight began just after I finished gathering."]
@@ -835,6 +897,9 @@ local function Episode(e, lead, fights, add, run, journey)
         elseif encounter then
             records, evidence = { lead }, {}
             words = FightHarvest(lead)
+        elseif incident then
+            events = incident
+            priority = math.max(55, priority)
         elseif type(run) == "table" then
             if not (HarvestEncounter(run, fights) or FightAfterHarvest(run, fights, e)) then
                 words, claims, events = NamedRun(e, journey, lead, run)
@@ -861,15 +926,14 @@ local function Episode(e, lead, fights, add, run, journey)
     end
     local at = lead.gatheredAt or lead.t
     if encounter then priority = math.max(55, priority) end
-    local condensed = not (returned or afterHarvest) and lead.outcome == "gathered"
+    local condensed = not (returned or afterHarvest or incident) and lead.outcome == "gathered"
         and (encounter or not (G.Encounter(lead).escape or G.Encounter(lead).death))
     local notes = condensed and Danger(lead, true, true) or nil
     local id = ns.JourneyID(lead.diaryRecordID)
-    local _, notable, first = Harvest(lead)
     local ordinaryGathering = condensed and not (notable or first)
     add(Text.Story({ backgroundGathering = ordinaryGathering,
         routineActivity = ordinaryGathering and not (encounter or lead.encounter or link),
-        text = words, at = at,
+        text = words, outline = incident, at = at,
         priority = math.max(priority, 32), automatic = priority > 0 or run ~= nil, claims = claims,
         title = subject or G.Title(lead), encounter = encounter, events = events, records = records, evidence = evidence, sources = sources,
         words = encounter and not afterHarvest and function(introduced, later)
@@ -1142,7 +1206,8 @@ local function Episodes(e, journey, add)
     local runs = Runs(e)
     if lead then Episode(e, lead, fights, add, runs[lead], journey) end
     for _, rec in ipairs(e.gathering or {}) do
-        if rec ~= lead and rec.outcome == "gathered" and (runs[rec] or type(rec.subject) == "string" and rec.subject ~= "")
+        if rec ~= lead and (RepairingHarvest(e, rec)
+            or rec.outcome == "gathered" and (runs[rec] or type(rec.subject) == "string" and rec.subject ~= ""))
             and not (rec.custom or rec.customOf or rec.inserted) then
             Episode(e, rec, fights, add, runs[rec], journey)
         end
