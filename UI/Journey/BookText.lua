@@ -554,9 +554,9 @@ local function Repair(edition, chapter, ctx, fights, signature, undo, passages)
                 closingWork = claim.form == "hand-in-after-arrival-for-work"
                 break
             end
-            if claim.form == "recorded-gathering-incident" then
+            if claim.form == "recorded-gathering-incident" or claim.form == "recorded-replacement-of-tracked-copy" then
                 -- A surviving action may have fallen below the live story
-                -- threshold once the incident lost the event that led it.
+                -- threshold once it lost the evidence that raised it.
                 key, repairSupport = original, original.support
                 break
             end

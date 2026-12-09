@@ -1865,3 +1865,154 @@ local function ReplayGatheringIncidents()
         "removing the onset from the harvest's evidence leaves the independent combat outcomes: " .. noFatalOnset)
 end
 ReplayGatheringIncidents()
+
+T.Section("an exact replacement of a tracked item keeps its place in dated Copy")
+local function ReplayEquipmentReplacement()
+    ns.WipeData()
+    local first = ns.DayStart(mock.now) + T.DAY + 9 * 3600
+    local nextDay, later = first + T.DAY, first + 2 * T.DAY
+    mock.now = first
+    local route = ns.Journey.Begin(ns.ownGUID, first, 20, westfall.mapID)
+    route.segments = { Stop(first, 600), Stop(nextDay, 600), Stop(later, 600) }
+    route.sittings = ns.Sittings.Lines({ { from = first, to = first + 600 },
+        { from = nextDay, to = nextDay + 600 }, { from = later, to = later + 600 } })
+    local prior, new, ordinary = "Item-1-0-A001", "Item-1-0-A002", "Item-1-0-A003"
+    local blade = "|Hitem:2848|h[Copper Blade]|h"
+    local sword = "|Hitem:1829|h[Steel Sword]|h"
+    ns.Workmanship.Add(route, { kind = "craft", t = first + 30, itemID = 2848, itemGUID = prior,
+        link = blade, name = "Copper Blade", quantity = 1 }, westfall)
+    ns.Workmanship.Wear(route, prior, 20, first + 60)
+    local visit = ns.Instances.New({ me = ns.ownGUID, name = "Test Quarry", instanceID = 900,
+        startedAt = nextDay, endedAt = nextDay + 150, pulls = {
+            { id = 1, name = "the overseer", start = nextDay + 10, stop = nextDay + 40, outcome = "failure" },
+            { id = 1, name = "the overseer", start = nextDay + 70, stop = nextDay + 130, outcome = "success" },
+        } })
+    ns.History.RecordRevision(ns.ownGUID, visit, "visits")
+    local change = ns.Journey.Append(route, "upgrades", { t = nextDay + 180, link = sword, itemGUID = new,
+        key = ns.Upgrades.Key(sword), was = { link = blade, story = prior } }, westfall)
+    local plain = "|Hitem:1818|h[Plain Sword]|h"
+    ns.Journey.Append(route, "upgrades", { t = later + 30, link = plain, itemGUID = ordinary,
+        key = ns.Upgrades.Key(plain), was = { link = sword } }, westfall)
+    mock.now = later + 620
+    ns.Journey.Touch()
+    if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+    local words = CopyBody(nextDay)
+    local success = words:find("the encounter ended in victory", 1, true)
+    local replacement = words:find("I replaced my Copper Blade with Steel Sword.", 1, true)
+    Check(success and replacement and success < replacement,
+        "the recorded replacement follows the encounter without claiming an unobserved provenance: " .. words)
+    local ordinaryReading = CopyBody(later)
+    Check(not ordinaryReading:find("Plain Sword", 1, true), "an unrelated equipment swap stays out of the main reading")
+    Expand()
+    Check(CopyBody(later):find("I replaced my Steel Sword with Plain Sword.", 1, true),
+        "the routine swap remains in Details")
+
+    mock.now = later + 700 + ns.Sittings.GAP
+    ns.UI.YourDiary.BookText.Settle(mock.now)
+    if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
+    local settled = CopyBody(nextDay)
+    Check(settled:find("I replaced my Copper Blade with Steel Sword.", 1, true), "settled Copy keeps the exact replacement")
+    change.was.link = "|Hitem:2848|h[Reforged Blade]|h"
+    ns.Journey.Revise(route, "upgrades", change)
+    local repaired = CopyBody(nextDay)
+    Check(repaired:find("I replaced my Reforged Blade with Steel Sword.", 1, true)
+        and repaired:find("the encounter ended in victory", 1, true)
+        and not repaired:find("I replaced my Copper Blade", 1, true),
+        "revising the replaced item's label leaves the separate encounter intact: " .. repaired)
+    change.was = nil
+    ns.Journey.Revise(route, "upgrades", change)
+    local worn = CopyBody(nextDay)
+    Check(worn:find("I put on Steel Sword.", 1, true)
+        and worn:find("the encounter ended in victory", 1, true)
+        and not worn:find("Reforged Blade", 1, true),
+        "removing the previous-item evidence leaves the independent wear and encounter: " .. worn)
+end
+ReplayEquipmentReplacement()
+
+T.Section("a later quest ending leaves earlier counted work on its own date")
+local function ReplayDatedQuestAdvance()
+    ns.WipeData()
+    local day = ns.DayStart(mock.now) + T.DAY + 9 * 3600
+    local middle, ending = day + T.DAY, day + 2 * T.DAY
+    mock.now = day
+    local j = ns.Journey.Begin(ns.ownGUID, day, 20, westfall.mapID)
+    local visits = {}
+    for _, at in ipairs({ day, middle, ending }) do
+        visits[#visits + 1] = { from = at, to = at + 600 }
+        j.segments[#j.segments + 1] = Stop(at, 600)
+    end
+    j.sittings = ns.Sittings.Lines(visits)
+    local name, quest, ordinary = "The Missing Charts", 99810, 99811
+    local function Step(id, title, at, state, objective)
+        return ns.Journey.Append(j, "questEpisodes", { t = at, questID = id, cycle = id,
+            state = state, title = title, acceptedAt = day + 10, objective = objective }, westfall)
+    end
+    local function ReadCount(id, at, before, have, first, label)
+        local change = { index = 1, kind = "item", key = label, from = first, to = have, need = 3, done = have == 3 }
+        if first then change.wasDone = first == 3 end
+        return ns.Journey.Append(j, "questObjectiveObservations", { t = at, questID = id, cycle = id,
+            from = before, changes = { change } }, westfall)
+    end
+    Step(quest, name, day + 10, "accepted")
+    ReadCount(quest, day + 40, nil, 1, nil, "roll of charts")
+    ns.Workmanship.Add(j, { kind = "craft", t = middle + 90, quantity = 1, itemID = 4496,
+        itemGUID = "Item-1-0-ABCD", name = "Small Brown Pouch", profession = "Tailoring" }, westfall)
+    ns.Workmanship.Wear(j, "Item-1-0-ABCD", 12, middle + 100)
+    ReadCount(ordinary, middle + 110, nil, 1, nil, "twig")
+    Step(ordinary, "Dry Kindling", middle + 120, "progress", { index = 1, from = 1, to = 2, need = 3 })
+    ReadCount(ordinary, middle + 120, middle + 110, 2, 1, "twig")
+    Step(quest, name, middle + 240, "progress", { index = 1, from = 1, to = 2, need = 3 })
+    local observation = ReadCount(quest, middle + 240, day + 40, 2, 1, "roll of charts")
+    Step(quest, name, ending + 110, "objectivesMet")
+    ReadCount(quest, ending + 110, middle + 240, 3, 2, "roll of charts")
+    Step(quest, name, ending + 215, "turnedIn")
+    mock.now = ending + 660
+    ns.Journey.Touch()
+    if page.outingDetails then Diary.ToggleOutingDetails(page.outingDetails) end
+    local progress = "I had two of the three rolls of charts I needed for “The Missing Charts”."
+    local words = CopyBody(middle)
+    local craft, work = words:find("Small Brown Pouch", 1, true), words:find(progress, 1, true)
+    Check(craft and work and craft < work and not words:find("Dry Kindling", 1, true)
+        and not words:find("turned it in", 1, true), "dated Copy keeps the verified advance after making the pouch: " .. words)
+    Check(not CopyBody(day):find(progress, 1, true), "the earlier date leaves the subsequent progress in its own date")
+    Check(not CopyBody(ending):find(progress, 1, true), "the later outcome leaves the progress in its own date")
+
+    mock.now = ending + 600 + ns.Sittings.GAP + 120
+    Diary.BookText.Settle(mock.now)
+    words = CopyBody(middle)
+    Check(words:find(progress, 1, true), "settlement keeps the counted progress on its own date")
+    ns.History.EraseRevision(ns.ownGUID, ns.History.Ref(observation, "questObjectiveObservations"))
+    ns.PublishedBook.InvalidateSource(ns.ownGUID, ns.History.Ref(observation, "questObjectiveObservations"))
+    local repaired = CopyBody(middle)
+    Check(repaired:find("Small Brown Pouch", 1, true) and not repaired:find(progress, 1, true),
+        "removing the count evidence leaves the independent craft: " .. repaired)
+end
+ReplayDatedQuestAdvance()
+
+T.Section("an open quest with observed work has a beginning in dated Copy")
+local function ReplayUnfinishedQuest()
+    ns.WipeData()
+    local day = ns.DayStart(mock.now) + T.DAY + 9 * 3600
+    mock.now = day
+    local j = ns.Journey.Begin(ns.ownGUID, day, 20, westfall.mapID)
+    j.segments[#j.segments + 1] = Stop(day, 600)
+    j.sittings = ns.Sittings.Lines({ { from = day, to = day + 600 } })
+    local id, name = 99812, "Shore Supplies"
+    ns.Journey.Append(j, "questEpisodes", {
+        t = day + 30, questID = id, cycle = id, state = "accepted", title = name,
+    }, westfall)
+    ns.Journey.Append(j, "questEpisodes", {
+        t = day + 50, questID = id + 1, cycle = id + 1, state = "accepted", title = "The Unread Notice",
+    }, westfall)
+    ns.Journey.Append(j, "questObjectiveObservations", {
+        t = day + 90, questID = id, cycle = id,
+        changes = { { index = 1, kind = "item", key = "crate of supplies", to = 1, need = 2, done = false } },
+    }, westfall)
+    mock.now = day + 660
+    ns.Journey.Touch()
+    local words = CopyBody(day)
+    Check(words:find("I took on “Shore Supplies”.", 1, true) and not words:find("turned in", 1, true)
+        and not words:find("ready to turn in", 1, true) and not words:find("The Unread Notice", 1, true),
+        "dated Copy keeps the named beginning without inventing the ending: " .. words)
+end
+ReplayUnfinishedQuest()

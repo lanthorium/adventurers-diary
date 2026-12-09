@@ -410,6 +410,20 @@ local function WearEpisodes(e, j, add)
                                 { record = rec, fields = { "t", "found", "itemGUID", "link" } },
                             }, { item = rec.itemGUID }) }
                     end
+                elseif rec.kind ~= "enchant" and rec.itemGUID then
+                    local was = WasName(rec)
+                    if was and was ~= name and rec.was.story and rec.was.story ~= rec.itemGUID then
+                        line = Fmt(L["I replaced my %1$s with %2$s."], Text.Written(was), Text.Written(name))
+                        priority = 55
+                        local wear, unit = Worn(line), {}
+                        wear.unit = unit
+                        claims = { wear, Text.Narrative.Claim("item.replaced", "recorded-replacement-of-tracked-copy",
+                            rec.t, line, { { record = rec, fields = { "t", "link", "itemGUID", "was.link", "was.story" } } },
+                            { item = rec.itemGUID, previous = rec.was.story }, unit) }
+                    elseif e.repairSupport and e.repairSupport[ns.History.Ref(rec)] then
+                        line = Fmt(L["I put on %s."], name)
+                        priority, claims = 55, { Worn(line) }
+                    end
                 end
                 if line then
                     add(Text.Story({ text = line, at = rec.t, item = rec, person = person,

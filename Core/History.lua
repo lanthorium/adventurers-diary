@@ -603,6 +603,10 @@ local function Durable(row, ref, listed, previous)
     end
     if domain == "questEpisodes" and record then record.handInNpcName = handInNpcName end
     if domain == "sessions" and record then KeepSessionCreatureLabels(raw, record) end
+    if domain == "upgrades" and type(record.was) == "table" then
+        -- This tracked copy is an item GUID, not authored story text.
+        record.was.story = ID("itemCopy", ns.Plain(raw.was.story))
+    end
     if domain == "gathering" and type(record.encounter) == "table" then
         -- Gathering capture takes this label from a verified hostile creature.
         local creature = Word(ns.Plain(raw.encounter.attacker))

@@ -4966,6 +4966,7 @@ ns.Locale.Add("enUS", {
     ["I’d finished the work for “%1$s” on %2$s."] = "I’d finished the work for “%1$s” on %2$s.",
     ["“%s” was gone from my quest log."] = "“%s” was gone from my quest log.",
     ["Later, the quest was gone from my log."] = "Later, the quest was gone from my log.",
+    ["I had %1$s of the %2$s %3$s I needed for “%4$s”."] = "I had %1$s of the %2$s %3$s I needed for “%4$s”.",
     ["%1$s, I finished the work for “%2$s” and turned it in.##zone"] = "%1$s, I finished the work for “%2$s” and turned it in.",
     ["I finished the work for “%s” and turned it in."] = "I finished the work for “%s” and turned it in.",
     ["I’d taken it on earlier that day."] = "I’d taken it on earlier that day.",

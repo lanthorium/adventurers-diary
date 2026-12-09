@@ -1377,7 +1377,62 @@ local function RemovalStory(entry, journey, episode, owner, add)
     return true
 end
 
-local function QuestEpisode(entry, journey, episode, add)
+local function ItemReading(owner, observation)
+    if not observation or (observation.me and observation.me ~= owner)
+        or observation.custom or observation.customOf or observation.inserted then return end
+    local ref = ns.History.Ref(observation, "questObjectiveObservations")
+    if not ref or ns.History.IsErased(owner, ref) then return end
+    local changes = observation.changes
+    local change = changes and #changes == 1 and changes[1]
+    if change and change.kind == "item" then return change end
+end
+
+-- A verified later count can be a development of its own. The comparison
+-- establishes a state on this date, including when it spans travel.
+local function DatedItemAdvance(owner, journey, dates, record)
+    if record.encounter or not record.title or RecordedDevelopment(owner, record) ~= "progress" then return end
+    local observation = Quests.ObjectiveObservation(journey, record)
+    local change = ItemReading(owner, observation)
+    if not (CountedGain(change) and change.from > 0 and not change.done
+        and change.to < change.need and type(observation.from) == "number" and observation.from < observation.t
+        and ns.JourneyDays.DateOf(dates, observation.from) < ns.JourneyDays.DateOf(dates, observation.t)) then return end
+    local objective = record.objective
+    if change.index ~= objective.index or change.from ~= objective.from
+        or change.to ~= objective.to or change.need ~= objective.need then return end
+    local name, title = Text.Written(change.key), Text.Written(record.title)
+    if name == "" or title == "" then return end
+    local english = ns.Locale.Is("enUS")
+    local numbers = english and Text.WORDS or {}
+    local head, rest
+    if english then head, rest = name:match("^(.-)( of .+)$") end
+    local item = head and Text.ItemWord(change.need, head) .. rest or Text.ItemWord(change.need, name)
+    local words = Fmt(L["I had %1$s of the %2$s %3$s I needed for “%4$s”."],
+        numbers[change.to] or tostring(change.to), numbers[change.need] or tostring(change.need),
+        item, title)
+    local claim = QuestClaim(record, words, "recorded-dated-item-progress")
+    claim.sources[1].fields[#claim.sources[1].fields + 1] = "objective"
+    claim.sources[2] = ObjectiveChangeSource(observation, change)
+    local id = ("quest-progress:%s"):format(record.diaryRecordID)
+    return { id = id, text = words, at = record.t, title = title, priority = 50,
+        claims = { claim }, records = { record, observation }, questDevelopment = "progress", questContinuity = true }
+end
+
+-- An opening with recorded work can give a quiet date a subject. The work
+-- changes selection; the acceptance sentence still claims only the opening.
+local function WorkedOnOpening(owner, journey, dates, record)
+    if ObservedDevelopment(owner, record) ~= "accepted" then return end
+    local day = ns.JourneyDays.DateOf(dates, record.t)
+    for _, observation in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", record.t + 1,
+        record.t + 2 * ns.DAY)) do
+        if SameAttempt(record, observation) and ns.JourneyDays.DateOf(dates, observation.t) == day then
+            local change = ItemReading(owner, observation)
+            if change and change.done == false and type(change.to) == "number" and change.to > 0
+                and type(change.need) == "number" and change.to < change.need then return true end
+        end
+    end
+end
+
+local function QuestEpisode(entry, journey, episode, dates, add)
         local record = episode.current
         local cycle = ns.JourneyID(record.cycle)
         local owner = entry.me or ns.ownGUID
@@ -1776,7 +1831,14 @@ local function QuestEpisode(entry, journey, episode, add)
                 if development then
                     candidate.text, candidate.claims, candidate.at = development, claims, ended
                 else
-                    candidate.placeReading = { record = record, write = ProgressAt(record, title) }
+                    local advance = dates and DatedItemAdvance(owner, journey, dates, record)
+                    if advance then
+                        candidate.text, candidate.claims, candidate.records = advance.text, advance.claims, advance.records
+                        candidate.priority, candidate.questContinuity = advance.priority, true
+                        candidate.automatic, candidate.detailsOnly = true, nil
+                    else
+                        candidate.placeReading = { record = record, write = ProgressAt(record, title) }
+                    end
                 end
             end
             if nativeHandIn and candidate.routineTurnIn and not (candidate.questPickup or candidate.follow or candidate.outline) then
@@ -1810,6 +1872,11 @@ local function QuestEpisode(entry, journey, episode, add)
                     -- the share leaves a self-contained hand-in.
                     return candidate.text, nil, nil, nil, candidate.claims
                 end
+            end
+            if dates and candidate.detailsOnly and record.state == "accepted"
+                and WorkedOnOpening(owner, journey, dates, record) then
+                candidate.automatic, candidate.detailsOnly = true, nil
+                candidate.priority = math.max(candidate.priority, 52)
             end
             add(Text.Story(candidate))
             if syncedEarlier then
@@ -1846,7 +1913,21 @@ local function QuestEpisode(entry, journey, episode, add)
 end
 
 local function Episodes(entry, journey, add)
-    for _, episode in ipairs(EpisodesOf(entry)) do QuestEpisode(entry, journey, episode, add) end
+    local owner = entry.me or ns.ownGUID
+    local dates = entry.kind == "day" and journey and { sittings = ns.Sittings.List(journey) }
+    for _, episode in ipairs(EpisodesOf(entry)) do
+        local current = episode.current
+        QuestEpisode(entry, journey, episode, dates, add)
+        if dates and #episode.records > 1 then
+            local day = ns.JourneyDays.DateOf(dates, current.t)
+            for _, record in ipairs(episode.records) do
+                if record.state == "progress" and ns.JourneyDays.DateOf(dates, record.t) < day then
+                    local earlier = DatedItemAdvance(owner, journey, dates, record)
+                    if earlier then add(Text.Story(earlier)) end
+                end
+            end
+        end
+    end
 end
 
 Text.RegisterLines("quest", { at = 51, outing = false, lines = Lines, episodes = Episodes })

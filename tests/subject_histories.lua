@@ -537,6 +537,49 @@ Eq(visitBlock.text, "I went to Alder Tunnels. The encounter with Flintkeeper end
 Check(visitBlock.claimsComplete and #visitBlock.claims == 5,
     "the linked retry binds both attempts without absorbing the independent success")
 
+T.Section("the memoir keeps distinct defeats and repairs their count")
+do
+    local at = mock.now + 100
+    local function Pull(from, through, outcome)
+        return { id = 73, name = "Stonewatcher", start = at + from, stop = at + through, outcome = outcome }
+    end
+    local visit = ns.Instances.New({ me = owner, startedAt = at, endedAt = at + 100, name = "Willow Vault",
+        instanceType = "party", instanceID = 779, pulls = { Pull(10, 20, "failure"), Pull(11, 21, "failure"),
+            Pull(30, 40, "failure"), Pull(50, 60, "success"),
+            { id = 74, name = "Ash Keeper", start = at + 70, stop = at + 80, outcome = "success" } } })
+    mock.now = at + 110
+    ns.History.RecordRevision(owner, visit, "visits")
+    Check(Subject.Write(owner, memoir), "publish the visit in the memoir")
+    local reading = Subject.Reading(owner, memoir)
+    local words = Subject.Copy(reading)
+    local repeated = "Two attempts against Stonewatcher ended in defeat."
+    local victory = "A later attempt against Stonewatcher succeeded."
+    local independent = "The encounter with Ash Keeper ended in victory."
+    local opening = "I went to Willow Vault."
+    local before = opening .. " " .. repeated .. " " .. victory .. " " .. independent
+    Check(words:find(before, 1, true), "Copy counts both distinct attempts, excluding the overlapping record: " .. words)
+    local key = ns.History.RefFor(owner, visit)
+    local counted
+    for _, part in ipairs(reading.edition.parts) do
+        for _, block in ipairs(part.blocks) do
+            if block.source == key then
+                for _, claim in ipairs(block.claims or {}) do
+                    if block.text:sub(claim.first, claim.last) == repeated then counted = (counted or 0) + 1 end
+                end
+            end
+        end
+    end
+    Eq(counted, 2, "the count has one certified claim per distinct failure")
+
+    table.remove(visit.pulls, 3)
+    ns.History.RecordRevision(owner, visit, "visits")
+    ns.TouchRelationshipEvidence()
+    local repaired = Subject.Copy(Subject.Reading(owner, memoir))
+    local after = opening .. " The encounter with Stonewatcher ended in defeat. " .. victory .. " " .. independent
+    Check(repaired:find(after, 1, true) and not repaired:find(repeated, 1, true),
+        "removing the distinct second defeat leaves the first defeat, retry and independent victory: " .. repaired)
+end
+
 T.Section("the memoir keeps ordinary practice and a changed scale of work")
 local practice = mock.now + 120
 local function Gather(at, name)
@@ -586,3 +629,56 @@ Check(correctedPractice:find("I made seven Linen Pouches.", 1, true)
     "a correction repairs the stated quantity in the saved reading")
 Check(correctedPractice:find("I caught Raw Brilliant Smallfish.", 1, true),
     "the independent published catch remains literal")
+
+T.Section("the memoir tells the same exact equipment change once")
+do
+    local day = ns.DayStart(mock.now) + T.DAY
+    local function CraftAndEquip(item, itemID, copy, wornCopy, wearAt, changedAt)
+        local craft = ns.Workmanship.Add(journey, { kind = "craft", t = day + 100, quantity = 1,
+            name = item, itemID = itemID, itemGUID = copy }, where)
+        ns.Workmanship.Wear(journey, copy, 13, wearAt)
+        local change = ns.Journey.Append(journey, "upgrades", { t = changedAt,
+            name = item, itemID = itemID, itemGUID = wornCopy }, where)
+        return craft, change
+    end
+    local craft, change = CraftAndEquip("Hearth Blade", 10001, "Item-1-0-A001", "Item-1-0-A001", day + 150, day + 150)
+    CraftAndEquip("Faded Cloak", 10002, "Item-1-0-A002", "Item-1-0-A003", day + 200, day + 200)
+    CraftAndEquip("Sunlit Blade", 10003, "Item-1-0-A004", "Item-1-0-A004", day + 250, day + 300)
+    local laterCraftAt, laterWearAt = day + 400, day + T.DAY + 400
+    ns.Workmanship.Add(journey, { kind = "craft", t = laterCraftAt, quantity = 1,
+        name = "Copper Talisman", itemID = 10004, itemGUID = "Item-1-0-A005" }, where)
+    ns.Workmanship.Wear(journey, "Item-1-0-A005", 13, laterWearAt)
+    ns.Journey.Append(journey, "upgrades", { t = laterWearAt,
+        name = "Copper Talisman", itemID = 10004, itemGUID = "Item-1-0-A005" }, where)
+    mock.now = laterWearAt + 100
+    ns.Journey.Touch()
+
+    Check(Subject.Write(owner, memoir), "continue the published memoir with the evidence-equivalent and contrasting changes")
+    local reading = Subject.Reading(owner, memoir)
+    local copied = Subject.Copy(reading)
+    local made, wore = copied:find("I made Hearth Blade.", 1, true), copied:find("I put on Hearth Blade.", 1, true)
+    Check(made and wore and made < wore and not copied:find("I made Hearth Blade and put it on later.", 1, true),
+        "Copy keeps the crafting and the exact equipment change without telling the same wear twice")
+    Check(copied:find("I made Copper Talisman.", 1, true) and copied:find("I put on Copper Talisman.", 1, true)
+        and not copied:find("I wore it on " .. ns.UI.Format.DayMonth(laterWearAt, laterCraftAt) .. ".", 1, true),
+        "Copy gives a cross-date wear its own dated observation once")
+    for _, item in ipairs({ "Faded Cloak", "Sunlit Blade" }) do
+        Check(copied:find("I made " .. item .. " and put it on later.", 1, true)
+            and copied:find("I put on " .. item .. ".", 1, true),
+            "a different copy or a different observed time does not displace the craft's wear evidence")
+    end
+    local refs = {}
+    for _, part in ipairs(reading.edition.parts) do
+        for _, block in ipairs(part.blocks) do refs[block.source] = block end
+    end
+    local madeBlock, wornBlock = refs[ns.History.RefFor(owner, craft)], refs[ns.History.RefFor(owner, change)]
+    Check(madeBlock and madeBlock.claimsComplete and #madeBlock.claims == 1
+        and madeBlock.claims[1].predicate == "item.crafted", "crafting retains its original source proof")
+    Check(wornBlock and wornBlock.claimsComplete and wornBlock.claims[1].predicate == "item.worn",
+        "the separate equipment change is certified by its own source")
+
+    ns.PublishedBook.InvalidateSource(owner, madeBlock.source, true)
+    local afterCorrection = Subject.Copy(Subject.Reading(owner, memoir))
+    Check(afterCorrection:find("I put on Hearth Blade.", 1, true) and not afterCorrection:find("I made Hearth Blade", 1, true),
+        "erasing the craft leaves the independently supported published wear")
+end

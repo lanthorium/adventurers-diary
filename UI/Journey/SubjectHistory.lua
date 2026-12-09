@@ -132,6 +132,13 @@ local function ItemDirection(lines, subject)
     end
 end
 
+local function DistinctAttempt(earlier, through, later)
+    return ns.JourneyID(later.id) and earlier.id == later.id and earlier.name == later.name
+        and type(earlier.start) == "number" and type(earlier.stop) == "number" and earlier.start < earlier.stop
+        and type(later.start) == "number" and type(later.stop) == "number"
+        and through <= later.start and later.start < later.stop
+end
+
 local function MemoirVisit(row, record, name, cutoff)
     local Text = ns.UI.JourneyText
     local opening = Fmt(L["I went to %s."], name)
@@ -139,36 +146,61 @@ local function MemoirVisit(row, record, name, cutoff)
         "instance.visited", "recorded-instance-entry", row.at, opening, {
             { ref = row.ref, fields = { "id", "name", "instanceID", "startedAt" } },
         }, { visit = record.id, instance = record.instanceID }) } } }
-    local prior = {}
+    local prior, turns = {}, {}
     for _, pull in ipairs(record.pulls or {}) do
         local outcome, foe = ns.Instances.PullOutcome(pull), Word(pull.name)
         local previous = pull.id and prior[pull.id]
-        if pull.id and foe and (not cutoff or type(pull.stop) == "number" and pull.stop < cutoff)
-            and (outcome == "failure" or outcome == "success") and (not previous or previous.outcome ~= outcome) then
-            local earlier = previous and previous.pull
-            local retry = outcome == "success" and previous and previous.outcome == "failure"
-                and ns.JourneyID(pull.id) and earlier.name == pull.name and type(earlier.start) == "number" and type(earlier.stop) == "number"
-                and type(pull.start) == "number" and type(pull.stop) == "number"
-                and earlier.start < earlier.stop and earlier.stop <= pull.start and pull.start < pull.stop
-            paragraph[#paragraph + 1] = { write = function()
-                local template = retry and L["A later attempt against %s succeeded."]
-                    or outcome == "failure" and L["The encounter with %s ended in defeat."]
-                    or L["The encounter with %s ended in victory."]
-                local words, claims = Fmt(template, foe), {}
-                local unit = retry and {}
-                local function Add(attempt, result, form)
-                    local claim = Text.EncounterClaim(record, attempt, result, words, form, unit)
-                    if claim then
-                        claim.sources[1].ref = row.ref
-                        claims[#claims + 1] = claim
-                    end
+        if not pull.secret and pull.id and foe and (not cutoff or type(pull.stop) == "number" and pull.stop < cutoff)
+            and (outcome == "failure" or outcome == "success") then
+            local separate = previous and DistinctAttempt(previous.pull, previous.through, pull)
+            local same = previous and previous.outcome == outcome and previous.pull.name == pull.name
+            if same and not (outcome == "failure" and separate) then
+                -- Overlapping receipts are not an extra attempt. Their
+                -- latest end still constrains the next distinct attempt.
+                if type(pull.stop) == "number" and previous.through then
+                    previous.through = math.max(previous.through, pull.stop)
                 end
-                if retry then Add(earlier, "failure", "recorded-prior-attempt") end
-                Add(pull, outcome, retry and "recorded-later-attempt" or "recorded-encounter-outcome")
-                return words, claims
-            end }
-            prior[pull.id] = { pull = pull, outcome = outcome }
+            elseif same and previous == turns[#turns] then
+                previous.failures[#previous.failures + 1] = pull
+                previous.pull, previous.through = pull, pull.stop
+            else
+                local retry = outcome == "success" and separate and previous.outcome == "failure"
+                local turn = { pull = pull, foe = foe, outcome = outcome, through = pull.stop,
+                    earlier = retry and previous.pull or nil, failures = outcome == "failure" and { pull } or nil }
+                turns[#turns + 1], prior[pull.id] = turn, turn
+            end
         end
+    end
+    for _, turn in ipairs(turns) do
+        paragraph[#paragraph + 1] = { write = function()
+            local count = turn.failures and #turn.failures or 0
+            local words
+            if count > 1 then
+                words = Text.Capital(ns.Plural(count,
+                    L["One attempt against %2$s ended in defeat.|%1$s attempts against %2$s ended in defeat.##plural"],
+                    Text.RunSaid(count), turn.foe))
+            else
+                local template = turn.earlier and L["A later attempt against %s succeeded."]
+                    or turn.outcome == "failure" and L["The encounter with %s ended in defeat."]
+                    or L["The encounter with %s ended in victory."]
+                words = Fmt(template, turn.foe)
+            end
+            local claims, unit = {}, (turn.earlier or count > 1) and {} or nil
+            local function Add(attempt, outcome, form)
+                local claim = Text.EncounterClaim(record, attempt, outcome, words, form, unit)
+                if claim then
+                    claim.sources[1].ref = row.ref
+                    claims[#claims + 1] = claim
+                end
+            end
+            if turn.earlier then Add(turn.earlier, "failure", "recorded-prior-attempt") end
+            if turn.failures then
+                for _, attempt in ipairs(turn.failures) do Add(attempt, "failure", "recorded-encounter-outcome") end
+            else
+                Add(turn.pull, turn.outcome, turn.earlier and "recorded-later-attempt" or "recorded-encounter-outcome")
+            end
+            return words, claims
+        end }
     end
     return paragraph
 end
@@ -597,6 +629,29 @@ function Subject.Reading(owner, subject, cursor)
     }
 end
 
+local function DistinctMemoirWear(owner, subject, candidates, cutoff)
+    local recorded = {}
+    for _, candidate in ipairs(candidates) do
+        local row, block = candidate.row, candidate.block
+        local copy = Word(row.record.itemGUID)
+        if copy and row.owner == owner and row.domain == "upgrades" and block.claimsComplete
+            and block.claims[1] and block.claims[1].predicate == "item.worn" then
+            ns.ListFor(recorded, copy)[row.at] = true
+        end
+    end
+    for _, candidate in ipairs(candidates) do
+        local row, block = candidate.row, candidate.block
+        if block.subjectForm == "crafted-and-worn" or block.subjectForm == "crafted-and-worn-dated" then
+            local times = recorded[row.record.itemGUID]
+            if times and times[row.record.wear.t] then
+                -- Bind the craft to its own evidence. The identical wear has
+                -- its own dated source and survives corrections to the craft.
+                candidate.block = Block(owner, row, subject, nil, cutoff, { subjectForm = "crafted" }) or block
+            end
+        end
+    end
+end
+
 local function Writer(owner, subject, base, cutoff, fixedHorizon, pause)
     local parts, title, day, used, heading = {}, SubjectName(subject)
     local candidates = subject.kind == "memoir" and {} or nil
@@ -627,7 +682,10 @@ local function Writer(owner, subject, base, cutoff, fixedHorizon, pause)
         end
     end
     local function Stage()
-        if candidates then parts = ns.Memoir.Chapters(candidates) end
+        if candidates then
+            DistinctMemoirWear(owner, subject, candidates, cutoff)
+            parts = ns.Memoir.Chapters(candidates)
+        end
         local notesOnly = candidates and #parts == 0
             and #Authored(owner, subject, base and base.through, cutoff, pause) > 0
         if #parts == 0 and not notesOnly then return end
