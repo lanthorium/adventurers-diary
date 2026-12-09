@@ -61,8 +61,15 @@ function ns.UI.ConfirmForget(guid, unlinkedName, forget)
     Dialog.Confirm(Fmt(L["Delete everything Adventurers Diary knows about %s?\n\nThis cannot be undone."], name),
         function()
             local resolved = guid or ns.Characters.FindByName(name)
-            if resolved then ns.Characters.Forget(resolved) elseif forget then forget() end
-            ns.Print(L["deleted everything about |cffffffff%s|r."], name)
+            local complete, reason = true, nil
+            if resolved then
+                local _, deleted, interrupted = ns.Characters.Forget(resolved)
+                complete, reason = deleted, interrupted
+            elseif forget then
+                forget()
+            end
+            if complete then ns.Print(L["deleted everything about |cffffffff%s|r."], name)
+            else ns.ReportIncompleteForget(reason) end
             AfterDelete()
         end)
 end

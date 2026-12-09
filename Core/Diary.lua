@@ -419,6 +419,14 @@ function Diary.Remove(guid, mode)
     if not guid or not ns.history.diary[guid] then return false end
 
     local name = ns.Characters.FullName(guid) or guid
+    if mode == "purge" then
+        local _, complete, reason = ns.Characters.Forget(guid)
+        if reason ~= "pending" then ns.AutoAdd.Decline(guid) end
+        if complete then ns.Print(L["deleted everything about |cffffffff%s|r."], name)
+        else ns.ReportIncompleteForget(reason) end
+        return complete
+    end
+
     ns.history.diary[guid] = nil
     -- Taken out by hand: auto-add must not put them back.
     ns.AutoAdd.Decline(guid)
@@ -428,13 +436,7 @@ function Diary.Remove(guid, mode)
     local record = ns.Characters.Get(guid)
     if record then record.heatFrom = ns.Now() end
 
-    if mode == "purge" then
-        ns.Characters.Forget(guid)
-        ns.Print(L["deleted everything about |cffffffff%s|r."], name)
-    else
-        ns.Print(L["removed |cffffffff%s|r from the diary; their history is now kept under the buffer's retention rules."],
-            name)
-    end
+    ns.Print(L["removed |cffffffff%s|r from the diary; their history is now kept under the buffer's retention rules."], name)
 
     return true
 end

@@ -587,6 +587,53 @@ function Memories.UnkeepOuting(me, at, ref, id)
     return SetOuting(me, at, ref, id, "kept", nil)
 end
 
+-- Visit searchable labels with their owning observations. A person must
+-- already be kept in the diary and present in this character's evidence.
+function Memories.VisitSearchSubjects(index, me, visit, place, matches)
+    if not me or (index.owner and me ~= index.owner) or (index.book and (index.book ~= ns.db
+        or index.wipeGeneration ~= ns.wipeGeneration)) then return end
+    local erased = ns.HistoryRevisions.LiveErasureCheck(me)
+    for _, item in ipairs(index.chronicle and index.chronicle.dated or {}) do
+        if not (item.id and erased(item.id)) then visit(item.t, item.title, nil, nil, item.id) end
+        if place then
+            visit(item.t, item.subZone)
+            visit(item.t, item.zone)
+        end
+    end
+    ns.JourneyRecap.VisitCards(ns.Journey.For(me), function(item, spec, _, at)
+        if not spec or not (place or spec.searchItem or spec.searchTerms) then return end
+        local ref = spec.list and ns.History.Ref(item, spec.list)
+        if ref and erased(ref) then return end
+        if place then place(at, item.mapID) end
+        if spec.searchItem then
+            local name = item.name or (item.link and item.link:match("|h%[(.-)%]|h"))
+            visit(at, name, item, spec.searchItemAction, ref)
+        end
+        if spec.searchTerms then
+            spec.searchTerms(item, function(label) visit(at, label, nil, nil, ref) end)
+        end
+    end)
+    for guid in ns.Diary.Each() do
+        local name = ns.Characters.FullName(guid)
+        if name and (not matches or matches(name)) then
+            for _, session in ipairs(ns.Sessions.For(guid)) do
+                local person = session.me == me and session.participants[guid]
+                local seen = person and ns.Sessions.NearStretches(session, person)
+                if seen and seen[1] then
+                    local ref = ns.History.Ref(session, "sessions")
+                    if not (ref and erased(ref)) then visit(seen[1][1], name, nil, nil, nil, guid) end
+                end
+            end
+            for _, row in ipairs(ns.Interactions.For(guid) or {}) do
+                if row.me == me and ns.Rows.PastEncounter(row) then
+                    local ref = ns.History.Ref(row, "interactions", guid)
+                    if not (ref and erased(ref)) then visit(row.time, name, nil, nil, nil, guid) end
+                end
+            end
+        end
+    end
+end
+
 -- Search retained labels using case-insensitive literal text. Each outing
 -- contributes its first matching clue. A note can also open its own date
 -- when the route is gone.
@@ -700,12 +747,6 @@ function Memories.Find(index, me, query, now, marksOnly)
         local zone = mapID and ns.ZoneOf(mapID)
         if zone then OnVisit(at, ns.MapName(zone)) end
     end
-    for _, item in ipairs(index.chronicle and index.chronicle.dated or {}) do
-        OnVisit(item.t, item.title)
-        OnVisit(item.t, item.subZone)
-        OnVisit(item.t, item.zone)
-    end
-
     local j = ns.Journey.For(me)
     local outingBook = ns.history.journalOutings
     local hasOutings = type(outingBook) == "table" and type(outingBook[me]) == "table"
@@ -727,33 +768,7 @@ function Memories.Find(index, me, query, now, marksOnly)
         end
     end
 
-    ns.JourneyRecap.VisitCards(j, function(item, spec, _, at)
-        if not spec then return end
-        Place(at, item.mapID)
-        if spec.searchItem then
-            local name = item.name or (item.link and item.link:match("|h%[(.-)%]|h"))
-            OnVisit(at, name, item, spec.searchItemAction)
-        end
-        if spec.searchTerms then
-            spec.searchTerms(item, function(label) OnVisit(at, label) end)
-        end
-    end)
-
-    -- The book may name a person from a retained encounter or observed
-    -- shared outing. A roster entry or a chat message is insufficient.
-    for guid in ns.Diary.Each() do
-        local name = ns.Characters.FullName(guid)
-        if Matches(name) then
-            for _, session in ipairs(ns.Sessions.For(guid)) do
-                local person = session.me == me and session.participants[guid]
-                local seen = person and ns.Sessions.NearStretches(session, person)
-                if seen and seen[1] then OnVisit(seen[1][1], name) end
-            end
-            for _, row in ipairs(ns.Interactions.For(guid) or {}) do
-                if row.me == me and ns.Rows.PastEncounter(row) then OnVisit(row.time, name) end
-            end
-        end
-    end
+    Memories.VisitSearchSubjects(index, me, OnVisit, Place, Matches)
     for i = #index.entries, 1, -1 do
         local entry = index.entries[i]
         local day = entry.day

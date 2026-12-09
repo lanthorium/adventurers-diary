@@ -522,3 +522,121 @@ local dungeonCell = SelectCell(dungeonDay)
 Check(dungeonCell and dungeonCell.icon:GetTexture():find("calendar-dungeon.tga", 1, true),
     "a recorded dungeon day uses the gate sketch")
 Eq(dungeonCell.tip[2][1], "Wailing Caverns", "the dungeon's name remains available")
+T.Section("Archive search finds a private note in its own chapter")
+local matchingAt = second + 1230
+local matchingText = "Check the brass compass. | Exactly as written."
+local receipt = { ref = "fixture:compass", at = matchingAt, mapID = 1412 }
+Check(Memories.SetEncounterNote(me, receipt, matchingText), "record the note in the second chapter")
+ns.UI.RefreshJourneyPage(false)
+archive.modeButtons.list:Click()
+Search("BRASS  compass")
+Eq(#archive.list.data, 1, "search matches authored words without case or spacing differences")
+if archive.selected then
+    Eq(archive.selected.day, ns.DayStart(second), "the match belongs to the note's diary date")
+    local matchingRow = archive.chapters.data[1]
+    Check(matchingRow.title:find("Check the brass compass.", 1, true) and matchingRow.subtitle == "Note",
+        "the match shows the authored words that were found")
+    Check(focus:Focus(matchingRow.archiveKey, "archiveLeft"), "the controller can reach the matching note")
+    Press("PAD1")
+    Eq(ReadingDay(), ns.DayStart(second), "the matching note opens its date")
+    local entry, k = Diary.OutingAt(matchingAt)
+    Eq(page.recap.entries[page.open].outings[page.piece].from, entry.outings[k].from,
+        "the reader opens the chapter that owns the matching note")
+    Press("PAD2")
+    Check(archive.right:IsShown(), "the note link returns to the Archive")
+    Eq(archive.search:GetText(), "BRASS  compass", "Back preserves the query")
+    Eq(focus:Current().key, matchingRow.archiveKey, "Back restores the note result's controller focus")
+end
+Check(Memories.SetEncounterNote(me, receipt, "Check the silver lantern."), "correct the authored note")
+ns.UI.RefreshJourneyPage(false)
+Eq(#archive.list.data, 0, "corrected words disappear from the active results")
+Check(not archive.chapters:IsShown(), "a stale preview cannot disclose the original note")
+Search("silver lantern")
+Eq(#archive.list.data, 1, "the new text is findable")
+Check(Memories.SetEncounterNote(me, receipt, ""), "clear the authored note")
+ns.UI.RefreshJourneyPage(false)
+Eq(#archive.list.data, 0, "cleared words disappear from the active results")
+
+T.Section("Archive search follows an admitted person and separate item copies")
+local companion = T.F.FRIEND.guid
+ns.Characters.Observe(companion, { first = "Amel", surname = "Cinderwick" })
+ns.Diary.Add(companion, { source = "test" })
+ns.Interactions.Add(companion, "trade", { time = first + 30, session = false })
+ns.Interactions.Add(companion, "whisper_in", { time = latest + 15, session = false, excerpt = "cedar sextant" })
+local itemName = "Windward Satchel"
+local function Satchel(at, mapID, copy)
+    return ns.Workmanship.Add(route, { kind = "craft", t = at, quantity = 1, itemID = 4496, itemGUID = copy,
+        name = itemName, profession = "Tailoring" }, { mapID = mapID })
+end
+Check(Satchel(second + 30, 1413, "Item-1-0-451"), "craft a first copy on one date")
+Check(Satchel(latest + 30, 1412, "Item-1-0-452"), "craft a different copy on the next date")
+ns.UI.RefreshJourneyPage(false)
+Search("cedar sextant")
+Eq(#archive.list.data, 0, "private whisper excerpts are outside Archive search")
+Search("Cinderwick")
+Eq(#archive.list.data, 1, "an identified archived encounter matches the kept person's name")
+Eq(archive.selected.day, ns.DayStart(first), "the person's result belongs to the confirmed encounter")
+archive.continue:Click()
+Eq(ReadingDay(), ns.DayStart(first), "open the person's dated occurrence")
+Check(Diary.ReturnToOuting(), "return to the Archive from the person")
+Check(ns.Diary.Remove(companion, "purge"), "forget the person while the Archive is open")
+ns.UI.RefreshJourneyPage(false)
+Eq(#archive.list.data, 0, "forgetting drops the cached subject result")
+Check(not archive.chapters:IsShown(), "forgetting also removes the rendered match")
+Search("Windward Satchel")
+Eq(#archive.list.data, 2, "same-name copies on two dates retain two dated results")
+Eq(archive.list.data[1].day, ns.DayStart(latest), "the later copy keeps its date")
+Eq(archive.list.data[2].day, ns.DayStart(second), "the earlier copy keeps its own date")
+archive.list:RowOf(2):Click()
+archive.continue:Click()
+Eq(ReadingDay(), ns.DayStart(second), "selecting the earlier item occurrence opens that date")
+Check(Diary.ReturnToOuting(), "return to the Archive from the item")
+
+T.Section("Archive search counts indistinguishable item receipts in the same passage")
+local sharedAt = latest + 90
+local firstCopy = Satchel(sharedAt, 1412, "Item-1-0-453")
+local secondCopy = Satchel(sharedAt, 1412, "Item-1-0-454")
+Check(firstCopy and secondCopy and firstCopy ~= secondCopy, "retain two differently identified copies at one timestamp")
+ns.UI.RefreshJourneyPage(false)
+archive.list:RowOf(1):Click()
+local day = ns.DayStart(latest)
+Eq(#archive.results.matches[day], 3, "the current date retains all three matching receipts")
+local backing = {}
+for _, match in ipairs(archive.results.matches[day]) do backing[match.target.source] = match.target.destination end
+local firstRef, secondRef = ns.History.Ref(firstCopy, "workmanship"), ns.History.Ref(secondCopy, "workmanship")
+Check(backing[firstRef] and backing[secondRef] and backing[firstRef].at == sharedAt and backing[secondRef].at == sharedAt,
+    "both exact receipts resolve to the shared passage")
+Eq(#archive.chapters.data, 2, "same-name receipts in one passage share a result row")
+local pair = archive.chapters.data[1]
+Eq(pair.subtitle, ns.UI.Format.Clock(sharedAt) .. ", twice", "the shared result shows its occurrence count")
+Eq(archive.chapters.data[2].subtitle, ns.UI.Format.Clock(latest + 30), "a single receipt keeps its simple time label")
+Check(focus:Focus(pair.archiveKey, "archiveLeft"), "focus the grouped occurrence")
+Press("PAD1")
+Eq(ReadingDay(), day, "the grouped occurrence opens its dated passage")
+Press("PAD2")
+Check(archive.right:IsShown(), "Back restores the grouped search")
+Eq(focus:Current().key, pair.archiveKey, "Back restores the grouped occurrence's focus")
+Check(ns.History.EraseRevision(me, firstRef), "erase one exact copy's historical receipt")
+ns.UI.RefreshJourneyPage(false)
+Eq(#archive.results.matches[day], 2, "an erased live receipt is excluded from a rebuilt result")
+Eq(archive.chapters.data[1].subtitle, ns.UI.Format.Clock(sharedAt), "the other copy remains as a single match")
+
+T.Section("Archive search finds a standalone day note from Level")
+Check(Memories.SetNote(T.F.STRANGER.guid, childMap, nil, "A foreign lighthouse."), "another book owner has words on the same date")
+Search("foreign lighthouse")
+Eq(#archive.list.data, 0, "another owner's note is outside the search")
+Check(Memories.SetNote(me, childMap, nil, "Follow the owl sign."), "add a day note on a date with no recorded route")
+archive.back:Click()
+if page.daily then Diary.ToggleOrder() end
+page.dateTab:Click()
+archive.modeButtons.list:Click()
+Search("owl sign")
+Eq(#archive.list.data, 1, "the route-free note remains searchable")
+archive.continue:Click()
+Eq(ReadingDay(), ns.DayStart(childMap), "the note link opens the original date even from Level")
+local foundNote
+for _, item in ipairs(page.items) do
+    if item.memoryKey == "day:note" and item.text:find("Follow the owl sign.", 1, true) then foundNote = true; break end
+end
+Check(foundNote, "the dated reader displays the authored note")
+Check(Diary.ReturnToOuting(), "the note can return to the same search")

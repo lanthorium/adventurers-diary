@@ -22,6 +22,10 @@ local function PlacedWords(L)
         visitReturn = L["We’ve been back %s together.##zone"],
         teammates = L["We’ve played on the same side %s more than once.##zone"],
         opponents = L["We’ve met on opposing sides %s more than once.##zone"],
+        alliedFirstSamePlace = L["%s, we were on the same side in one match and on opposing sides in a later one.##zone"],
+        opposedFirstSamePlace = L["%s, we were on opposing sides in one match and on the same side in a later one.##zone"],
+        alliedFirstTwoPlaces = L["We were on the same side %1$s and on opposing sides in a later match %2$s.##zone"],
+        opposedFirstTwoPlaces = L["We were on opposing sides %1$s and on the same side in a later match %2$s.##zone"],
     }
 end
 
@@ -325,15 +329,48 @@ local function InstanceScenes(history, raid, offer)
     end
 end
 
--- Conflicting sides cannot establish a relationship. Keep both recorded
--- counts available to Details without assigning either side in the story.
+-- A mixed history cannot establish a single recurring battleground role.
 function RelationshipStory.MatchHistory(profile)
     local matches = profile.matches
     if matches and not (matches.with and matches.against) then return matches end
 end
 
+local function MatchContrast(matches, offer)
+    local allied, opposed = matches.with.latest, matches.against.latest
+    local alliedFirst = allied.endedAt < opposed.endedAt
+    local earlier, later = allied, opposed
+    if not alliedFirst then earlier, later = opposed, allied end
+    -- One owner cannot play overlapping matches. An ID or a tie-breaker
+    -- alone cannot prove that two receipts describe successive games.
+    if not ns.JourneyID(earlier.id) or not ns.JourneyID(later.id) or earlier.id == later.id
+        or type(earlier.startedAt) ~= "number" or type(later.startedAt) ~= "number"
+        or earlier.startedAt >= earlier.endedAt or earlier.endedAt > later.startedAt
+        or later.startedAt >= later.endedAt then return end
+
+    local first, second = earlier.mapName, later.mapName
+    local text
+    if first and first ~= "" and second and second ~= "" then
+        if first == second then
+            local words = alliedFirst and P.alliedFirstSamePlace or P.opposedFirstSamePlace
+            text = ns.Locale.grammar.Capital(Fmt(words.text, In(words, nil, first)))
+        else
+            local words = alliedFirst and P.alliedFirstTwoPlaces or P.opposedFirstTwoPlaces
+            text = Fmt(words.text, In(words, nil, first), In(words, nil, second))
+        end
+    else
+        text = alliedFirst
+            and L["We were on the same side in one battleground match and on opposing sides in a later one."]
+            or L["We were on opposing sides in one battleground match and on the same side in a later one."]
+    end
+    offer(text, "battleground", 4, later.endedAt)
+end
+
 local function MatchScenes(profile, offer)
-    local matches = RelationshipStory.MatchHistory(profile)
+    local matches = profile.matches
+    if matches and matches.with and matches.against then
+        MatchContrast(matches, offer)
+        return
+    end
     local history = matches and (matches.with or matches.against)
     if not history then return end
     local sameSide = matches.with ~= nil

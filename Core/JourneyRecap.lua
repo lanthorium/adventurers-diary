@@ -920,7 +920,8 @@ end
 -- The day a sitting is remembered by: its local midnight, a night past
 -- midnight the day before's.
 function Recap.SittingDay(t)
-    return ns.DayStart(t - DAY_TURNS * 3600)
+    local clock = date("*t", t)
+    return ns.DayStart(t, clock.hour < DAY_TURNS and -1 or 0)
 end
 
 local function Notable(p)

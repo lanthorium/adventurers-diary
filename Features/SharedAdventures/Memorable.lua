@@ -182,7 +182,7 @@ local function Save(guid, request, session, now, encounter, cause)
         encounter = encounter and { name = encounter.name, confirmation = encounter.confirmation },
         companionSessions = request.companionSessions,
     }
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     -- A setting change may already have released the quiet greeting.
     if request.ordinary then return end
     ns.Memorable.Commit("reunion", {
@@ -264,7 +264,7 @@ ns.On("SD_CONFIRMED_ENCOUNTER", function(_, visit, pull, cause)
             end
         end
     end
-    if recorded then ns.Touch() end
+    if recorded then ns.TouchRelationshipEvidence() end
     Confirmed(session, together, pull, cause)
 end)
 

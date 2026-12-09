@@ -24,7 +24,8 @@ function Memoir.Admit(row)
     local domain, kind = row.domain, row.kind
     if domain == "questEpisodes" then return Quest(row) ~= nil end
     if domain == "interactions" then return kind == "trade" end
-    if domain == "workmanship" then return kind == "craft" or kind == "learn" end
+    if domain == "workmanship" then return kind == "craft" or kind == "learn" or kind == "fish" end
+    if domain == "gathering" then return row.record.outcome == "gathered" and Subject(row, "profession") ~= nil end
     return domain == "levels" or domain == "visits" or domain == "matches" or domain == "tames"
         or domain == "skillTraining" or domain == "skillCaps" or domain == "upgrades"
         or domain == "ownRares" or domain == "campfires" or domain == "reputationChanges"
@@ -102,7 +103,9 @@ local function RepeatKey(row)
     local skill = Subject(row, "profession")
     local item = Subject(row, "item")
     local person = Subject(row, "person")
+    if row.domain == "gathering" and skill then return row.domain .. ":" .. skill.id end
     if row.domain == "workmanship" then
+        if row.kind == "fish" then return "workmanship:fishing" end
         if row.record.itemGUID and (row.record.wear or row.record.tradeId and row.record.recipient) then return end
         local recipe = Subject(row, "recipe")
         if item or recipe then return row.domain .. ":" .. (item or recipe).id .. ":" .. (row.kind or "") end
@@ -113,8 +116,33 @@ local function RepeatKey(row)
     if row.domain == "campfires" then return row.domain .. ":" .. (Place(row) or "") end
 end
 
+-- A later, larger recorded batch can show a change of scale. Keep only the
+-- largest such batch per product within a chapter, in its original order.
+local function LargerBatches(candidates, cuts)
+    local batches, keep = {}, {}
+    for i, candidate in ipairs(candidates) do
+        if cuts[i] then batches = {} end
+        local row = candidate.row
+        if row.domain == "workmanship" and row.kind == "craft" then
+            local key = RepeatKey(row)
+            if key then
+                local quantity = ns.JourneyID(row.record.quantity)
+                local batch = batches[key]
+                if not batch then
+                    batches[key] = { day = ns.DayStart(row.at), quantity = quantity }
+                elseif batch.quantity and quantity and quantity > batch.quantity and ns.DayStart(row.at) > batch.day then
+                    if batch.index then keep[batch.index] = nil end
+                    batch.quantity, batch.index, keep[i] = quantity, i, true
+                end
+            end
+        end
+    end
+    return keep
+end
+
 function Memoir.Chapters(candidates)
     local cuts = Boundaries(candidates)
+    local larger = LargerBatches(candidates, cuts)
     local chapters, chapter, seen = {}, nil, nil
     for i, candidate in ipairs(candidates) do
         if not chapter or cuts[i] then
@@ -122,7 +150,7 @@ function Memoir.Chapters(candidates)
             chapters[#chapters + 1] = chapter
         end
         local key = RepeatKey(candidate.row)
-        if not key or not seen[key] then
+        if not key or not seen[key] or larger[i] then
             chapter.blocks[#chapter.blocks + 1] = candidate.block
             if key then seen[key] = true end
         end

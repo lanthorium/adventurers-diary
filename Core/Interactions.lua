@@ -17,6 +17,7 @@
 local addonName, ns = ...
 
 local Interactions = {}
+local revisions = setmetatable({}, { __mode = "k" })
 ns.Interactions = Interactions
 
 -- A hard ceiling per character outside the diary, so one long evening
@@ -276,15 +277,26 @@ function Interactions.Add(guid, kind, data)
 end
 
 -- Use the normal per-person retention without spending a row on every kill.
+function Interactions.RowRevision(rows)
+    return rows and revisions[rows] or 0
+end
+
+function Interactions.TouchRows(guid)
+    local rows = Interactions.For(guid)
+    if rows then revisions[rows] = Interactions.RowRevision(rows) + 1 end
+    if ns.Diary.IsDiary(guid) then ns.Touch() end
+end
+
 function Interactions.RecordPartyKill(guid, now, day)
     local rows = Interactions.For(guid) or {}
     for i = #rows, 1, -1 do
         local row = rows[i]
         if row.time < day then break end
         local c = row.context
-        if row.type == "group_kills" and row.me == ns.ownGUID and c and c.day == day then
+        if row.type == "group_kills" and row.me == ns.ownGUID and c
+            and (c.day == day or ns.DayStart(row.time) == day) then
             c.count = c.count + 1
-            if ns.Diary.IsDiary(guid) then ns.Touch() end
+            Interactions.TouchRows(guid)
             return
         end
     end

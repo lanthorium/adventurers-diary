@@ -132,8 +132,10 @@ local function BuildMemory(pane, c)
     page.wipeAll = Style.Link(pane, FONT.body, function()
         local shared = ns.diaryShared
         ns.UI.Dialog.Confirm(WipeText(), function()
-            ns.WipeData()
-            ns.Print(shared and L["the shared diary deleted."] or L["this character's diary deleted."])
+            local complete, reason = ns.WipeData()
+            if complete then
+                ns.Print(shared and L["the shared diary deleted."] or L["this character's diary deleted."])
+            else ns.ReportIncompleteForget(reason) end
             AfterDelete()
         end)
     end)

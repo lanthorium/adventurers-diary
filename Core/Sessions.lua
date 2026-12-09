@@ -394,7 +394,7 @@ end
 local function TrackZone(session, p, zone)
     if not zone then return end
     local moved = AddZone(session.zones, zone)
-    if AddZone(p.zones, zone) or moved then ns.Touch() end
+    if AddZone(p.zones, zone) or moved then ns.TouchRelationshipEvidence() end
 end
 
 -- Endpoints are range-checked observations on a specific zone map. Session
@@ -404,7 +404,7 @@ function Sessions.ObserveNearbyZone(p, mapID, now)
     if not visits then
         visits = {}
         p.nearbyZones, p.nearbySince = visits, now
-        ns.Touch()
+        ns.TouchRelationshipEvidence()
     end
     local prior = lastNearbyZone[p]
     lastNearbyZone[p] = mapID and now
@@ -417,7 +417,7 @@ function Sessions.ObserveNearbyZone(p, mapID, now)
         if #visits >= MAX_NEAR then return end
         visits[#visits + 1] = { mapID = mapID, first = now, last = now }
     end
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
 end
 
 -- A session record under the next id. `opts` may carry any of the record's
@@ -446,7 +446,7 @@ function Sessions.New(opts)
     for guid in pairs(session.participants) do Indexed(guid, id) end
     -- Written with its participants (/sd testdata): the People list counts it.
     -- An empty one changes nothing until Together adds someone.
-    if next(session.participants) then ns.Touch() end
+    if next(session.participants) then ns.TouchRelationshipEvidence() end
 
     if not session.endedAt then
         session.myLevelStart = session.myLevelStart or ns.Plain(UnitLevel("player"))
@@ -529,7 +529,7 @@ function Sessions.Together(guid, how, mayOpen, near)
     -- participant's since/last/seconds/levelStart, and the zones. Two pulses
     -- in the same second change none of it.
     if last == nil or p.last ~= last or p.seconds ~= seconds or #session.zones ~= zones then
-        ns.Touch()
+        ns.TouchRelationshipEvidence()
     end
 
     return session
@@ -664,7 +664,7 @@ local function SaveMilestone(session, field, limit, record)
     record.t, record.mapID, record.instanceID = ns.Now(), where.mapID, where.instanceID
     record.zone, record.subZone = where.zone, where.subZone
     list[#list + 1] = record
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
 end
 
 function Sessions.Quest(questID, grouped, nearby, title)
@@ -711,7 +711,7 @@ function Sessions.Rare(rare, grouped, nearby, actor)
         end
         n = n + 1
     end)
-    if next(saved) then ns.Touch() end
+    if next(saved) then ns.TouchRelationshipEvidence() end
     return n, saved
 end
 
@@ -765,7 +765,7 @@ function Sessions.Death(guid, killer)
     session.deathLog[#session.deathLog + 1] = death
     deathSession[death] = session
     ns.History.RecordRevision(session.me, session, "sessions")
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     return death
 end
 
@@ -775,7 +775,7 @@ function Sessions.SetKiller(death, killer)
     death.killer = killer
     local session = deathSession[death]
     if session and ns.history.sessions[session.id] == session then ns.History.RecordRevision(session.me, session, "sessions") end
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
 end
 
 --------------------------------------------------------------------------
@@ -906,7 +906,7 @@ function Sessions.PruneLeftovers()
     end
     if changed then
         byGuid = nil
-        ns.Touch()
+        ns.TouchRelationshipEvidence()
     end
 end
 
@@ -920,7 +920,7 @@ function Sessions.Forget(guid)
         wipe(ns.history.around)
         ns.db.meta.openSession = nil
         byGuid = nil
-        ns.Touch()
+        ns.TouchRelationshipEvidence()
         return dropped
     end
 
@@ -943,7 +943,7 @@ function Sessions.Forget(guid)
     end
     ns.history.around[guid] = nil
     byGuid = nil
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     return dropped
 end
 ns.RegisterStore("sessions", Sessions.Forget)

@@ -77,7 +77,7 @@ function Instances.New(visit)
     visit.me = visit.me or ns.ownGUID
     ns.history.instances[id] = visit
     rosterIndex = nil
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     return visit
 end
 
@@ -199,7 +199,7 @@ function Instances.Remove(id)
     if ns.db.meta.openVisit == id then ns.db.meta.openVisit = nil end
     ns.history.instances[id] = nil
     rosterIndex = nil
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     ns.History.WithdrawRevision(visit.me, ref)
     if ns.Memorable then ns.Memorable.Invalidate() end
     return true
@@ -310,7 +310,7 @@ function Instances.Close(now)
     visit.endedAt = span and span.to or now
     InterruptPull(visit, visit.endedAt)
     visit.calm, visit.fighting = nil, nil
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     if not Kept(visit, now) then
         ns.history.instances[visit.id] = nil
         rosterIndex = nil
@@ -336,7 +336,7 @@ function Instances.Enter(info, now)
             span.ghostAtBoundary = nil
             visit.spans[#visit.spans + 1] = { from = now }
             RecordKept(visit, now)
-            ns.Touch()
+            ns.TouchRelationshipEvidence()
             return visit
         end
     end
@@ -352,7 +352,7 @@ function Instances.Enter(info, now)
     ns.db.meta.openVisit = visit.id
     local session = ns.Sessions.Current and ns.Sessions.Current()
     if session then visit.sessionIds[1] = session.id end
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     return visit
 end
 
@@ -367,7 +367,7 @@ function Instances.Leave(now, ghost)
             span.ghostAtBoundary = nil
             span.ghost = ghost or nil
             RecordKept(visit, span.to)
-            ns.Touch()
+            ns.TouchRelationshipEvidence()
         end
         return
     end
@@ -382,7 +382,7 @@ function Instances.Leave(now, ghost)
         visit.fighting, visit.calm = nil, span.to
     end
     RecordKept(visit, span.to)
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
 end
 
 -- A world boundary ends the observed interval. It does not prove the
@@ -413,7 +413,7 @@ function Instances.Suspend(at, ghostAtBoundary)
     InterruptPull(visit, span.to)
     visit.fighting, visit.calm = nil, nil
     RecordKept(visit, span.to)
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
 end
 
 function Instances.Observe(visit, now)
@@ -513,7 +513,7 @@ function Instances.Roster(group, complete, now, partySince, partySize)
         if UnitClass then me.class = me.class or ns.Plain(select(2, UnitClass("player"))) end
         if UnitLevel then me.level = me.level or ns.Plain(UnitLevel("player")) end
     end
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
 end
 
 -- Whether a death or a loot line is one of this run's: the user, or a
@@ -563,7 +563,7 @@ function Instances.Pull(id, name, secret, now, recoveredFrom, recoveredGroup, re
     end
     visit.pull = #visit.pulls
     ns.History.RecordRevision(visit.me, visit, "visits")
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     return pull
 end
 
@@ -686,7 +686,7 @@ function Instances.PullEnd(id, name, outcome, secret, signal, groupDown, now, ob
                 local boss = id and ns.Dungeons and ns.Dungeons.Boss(visit.instanceID, id)
                 ConfirmKill(visit, boss and boss.name or name, now, boss)
                 ns.History.RecordRevision(visit.me, visit, "visits")
-                ns.Touch()
+                ns.TouchRelationshipEvidence()
                 return nil, nil, visit, { id = id, name = name, time = now, afterPull = i }
             elseif different and ((prior == "success" and outcome ~= "failure")
                 or (prior == "unknown" and not newAttempt and outcome == "success")) then
@@ -746,7 +746,7 @@ function Instances.PullEnd(id, name, outcome, secret, signal, groupDown, now, ob
     if not (confirmed and deferConfirmedRevision) then
         ns.History.RecordRevision(visit.me, visit, "visits")
     end
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     return pull, confirmed, visit
 end
 
@@ -781,7 +781,7 @@ function Instances.Death(guid, killer, now)
     visit.deathLog[#visit.deathLog + 1] = death
     deathVisit[death] = visit
     ns.History.RecordRevision(visit.me, visit, "visits")
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     return death
 end
 
@@ -790,7 +790,7 @@ function Instances.SetKiller(death, killer)
     death.killer = killer
     local visit = deathVisit[death]
     if visit and ns.history.instances[visit.id] == visit then ns.History.RecordRevision(visit.me, visit, "visits") end
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
 end
 
 -- Someone in the run got an item.
@@ -825,7 +825,7 @@ function Instances.Loot(guid, link, now)
     end
     if entry or inferred then
         ns.History.RecordRevision(visit.me, visit, "visits")
-        ns.Touch()
+        ns.TouchRelationshipEvidence()
     end
     return entry
 end
@@ -888,7 +888,7 @@ function Instances.Roll(key, link, what, now)
         if what.need and tonumber(what.roll) then drop.winRoll = tonumber(what.roll) end
     end
     RecordKept(visit, now)
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     return drop
 end
 

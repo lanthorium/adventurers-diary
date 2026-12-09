@@ -136,12 +136,12 @@ local function Boundary(boundary, before, after)
             if proof == nil then
                 boundaries[boundary] = { before = before.at, after = after.at }
                 p.journeyBoundaries = boundaries
-                ns.Touch()
+                ns.TouchRelationshipEvidence()
             elseif type(proof) == "table" and type(proof.before) == "number" and type(proof.after) == "number" then
                 local a, b = math.max(proof.before, before.at), math.min(proof.after, after.at)
                 if a ~= proof.before or b ~= proof.after then
                     proof.before, proof.after = a, b
-                    ns.Touch()
+                    ns.TouchRelationshipEvidence()
                 end
             end
         end

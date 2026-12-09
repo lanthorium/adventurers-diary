@@ -271,6 +271,16 @@ local function PluralCraftProduct(name)
     return head and Text.ItemWord(2, head) .. rest or Text.ItemWord(2, name)
 end
 
+function Work.CraftBatchAmount(record, name)
+    if ns.Locale.Is("enUS") then
+        local plural = PluralCraftProduct(name)
+        if plural ~= name then
+            return Text.Count(Text.WORDS[record.quantity] or record.quantity, plural)
+        end
+    end
+    return Quantity(record, name)
+end
+
 local function CraftGoods(name, quantity)
     if not ns.Locale.Is("enUS") then return name end
     local plural = PluralCraftProduct(name)

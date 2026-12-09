@@ -182,7 +182,7 @@ local participantStore, participantOwner, participantHistory, participantRevisio
 local function ParticipantsChanged(match)
     if match and match.endedAt then
         if match.me == participantOwner then participantHistory = nil end
-        ns.Touch()
+        ns.TouchRelationshipEvidence()
     end
 end
 
@@ -303,7 +303,7 @@ function Matches.SetDeathKiller(match, index, killer)
     if killer then
         match.killers = match.killers or {}
         match.killers[index] = killer
-        ns.Touch()
+        ns.TouchRelationshipEvidence()
         ns.Arathi.Changed(match)
     end
 end
@@ -321,7 +321,7 @@ function Matches.Death(match, now, killer, deathID)
         match.deathIDs[index] = deathID
     end
     Matches.SetDeathKiller(match, index, killer)
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     if not killer then ns.Arathi.Changed(match) end
     return index
 end
@@ -483,7 +483,7 @@ end
 -- Ends the match: "complete", "noboard" or "left".
 function Matches.Close(match, state, now)
     if not match then return end
-    if ns.Touch then ns.Touch() end
+    if ns.TouchRelationshipEvidence then ns.TouchRelationshipEvidence() end
     now = now or ns.Now()
     match.state = state
     match.endedAt = match.endedAt or now
@@ -886,7 +886,7 @@ end
 -- else. Keep the associated score and the user's match history.
 function Matches.Forget(guid, names)
     participantHistory = nil
-    ns.Touch()
+    ns.TouchRelationshipEvidence()
     if guid == nil then
         wipe(ns.history.matches)
         ns.db.meta.openMatch = nil

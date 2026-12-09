@@ -234,13 +234,20 @@ local function Reveal(page, key, field)
     end
 end
 
-local function OpenResult(page, result)
-    local entry = page.recap.dates[result.day]
-    if not entry and not result.outingRef then return end
-    YourDiary.FollowOutingLink(function()
-        if result.mark then
-            local mark = Memories.GetEncounterNote(page.ctx.me, result.mark)
-            local destination = mark and mark.marker and YourDiary.OutingDestination(mark.at, true)
+function YourDiary.OpenMemorySearchResult(page, result, returnLabel)
+    local fromArchive = YourDiary.ArchiveOpen(page)
+    local entry = not fromArchive and page.recap.dates[result.day]
+    if not fromArchive and not entry and not result.outingRef then return end
+    local function OpenDate()
+        if fromArchive then return YourDiary.OpenRecallDay(result.day) end
+        if not entry then return false end
+        YourDiary.OpenLevel(entry.index)
+        return true
+    end
+    return YourDiary.FollowOutingLink(function()
+        if result.mark or result.encounter then
+            local mark = Memories.GetEncounterNote(page.ctx.me, result.mark or result.encounter)
+            local destination = mark and (result.encounter or mark.marker) and YourDiary.OutingDestination(mark.at, true)
             if not destination or not YourDiary.OpenOutingDestination(destination) then return false end
             local anchor = "encounter:" .. mark.ref
             local pad = ns.UI.Pad
@@ -261,11 +268,10 @@ local function OpenResult(page, result)
                 Reveal(page, key)
                 return true
             end
-            if not entry then return false end
-            YourDiary.OpenLevel(entry.index)
+            if not OpenDate() then return false end
             Reveal(page, key)
         else
-            YourDiary.OpenLevel(entry.index)
+            if not OpenDate() then return false end
             if result.note then
                 Reveal(page, (result.note == 0 and "day" or tostring(result.note)) .. ":note")
             elseif result.nextNote then
@@ -276,7 +282,8 @@ local function OpenResult(page, result)
                 Reveal(page, "item:" .. result.itemNote .. ":note")
             end
         end
-    end, L["Back to search results"])
+        return true
+    end, returnLabel or L["Back to search results"])
 end
 
 local function ActiveSearch(page)
@@ -413,7 +420,7 @@ function YourDiary.MemorySearchItems(page, Add)
                 return
             end
             if itemAction and itemAction.press() then return end
-            OpenResult(page, result)
+            YourDiary.OpenMemorySearchResult(page, result)
         end)
     end
     return true

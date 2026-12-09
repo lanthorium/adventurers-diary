@@ -82,9 +82,11 @@ end
 
 function ArchiveData.Build(index, owner, now, previous)
     if previous and previous.index == index and previous.owner == owner
-        and previous.dataVersion == ns.dataVersion and previous.locale == ns.Locale.id
+        and previous.locale == ns.Locale.id and ArchiveData.Current(previous)
         and date("%Y-%m-%d", previous.now) == date("%Y-%m-%d", now) then return previous end
     local data = { index = index, owner = owner, now = now, dataVersion = ns.dataVersion, locale = ns.Locale.id,
+        history = ns.history, roadVersion = ns.Journey.version, generation = ns.wipeGeneration,
+        readingRevision = ns.PublishedBook.ViewRevision(), historyRevision = ns.History.InvalidationRevision(),
         rows = {}, byDay = {} }
     local mapNames = {}
     local function MapName(id)
@@ -93,7 +95,8 @@ function ArchiveData.Build(index, owner, now, previous)
         return mapNames[id] or nil
     end
     local savedDays, markedPlaces, encounterWords = {}, {}, {}
-    for _, day in ipairs(Memories.Dates(owner)) do savedDays[day] = true end
+    data.savedDates = Memories.Dates(owner)
+    for _, day in ipairs(data.savedDates) do savedDays[day] = true end
     for _, note in ipairs(Memories.EncounterNotes(owner)) do
         if (note.marker or note.note) and note.at <= now then
             local day = Days.DateOf(index, note.at)
@@ -158,11 +161,97 @@ function ArchiveData.Build(index, owner, now, previous)
     return data
 end
 
+-- Index recorded labels and authored notes once for this catalogue. Typing
+-- another query only filters these postings and never reads generated prose.
+local function BuildSearch(catalog)
+    local index, owner = catalog.index, catalog.owner
+    local postings, seen = {}, {}
+    local function Add(day, label, hit)
+        local search = SearchText(label)
+        if not search or search == "" or not catalog.byDay[day] then return end
+        hit.day, hit.search, hit.label = day, search, label
+        local key = hit.key or (tostring(hit.at) .. ":" .. (hit.source or hit.person or "") .. ":" .. search)
+        local keys = ns.ListFor(seen, day)
+        if keys[key] then return end
+        keys[key], hit.key = true, key
+        local hits = ns.ListFor(postings, day)
+        hits[#hits + 1] = hit
+    end
+    local function Visit(at, label, _record, _action, source, person)
+        if type(at) ~= "number" or at > catalog.now then return end
+        local entry, k = Days.OutingAt(index, at)
+        if not entry then return end
+        local outing = entry.outings[k]
+        Add(entry.day, label, { at = at, source = source, person = person,
+            outing = outing.from, outingRef = Days.OutingRef(outing) })
+    end
+    Memories.VisitSearchSubjects(index, owner, Visit)
+    for _, note in ipairs(Memories.EncounterNotes(owner)) do
+        if note.at <= catalog.now then
+            local entry = Days.OutingAt(index, note.at)
+            local day = entry and entry.day or Days.DateOf(index, note.at)
+            Add(day, note.note, { at = note.at, authored = true, encounter = note.ref, key = "encounter:" .. note.ref })
+        end
+    end
+
+    local savedDates = {}
+    for _, day in ipairs(catalog.savedDates) do
+        savedDates[date("%Y-%m-%d", day)] = day
+        local memory = Memories.Get(owner, day)
+        Add(day, memory and memory.note, { authored = true, note = 0, key = "note:day" })
+        for _, mapID in ipairs(Memories.Places(owner, day)) do
+            local place = Memories.Get(owner, day, mapID)
+            if place then
+                Add(day, place.note, { authored = true, note = mapID, key = "note:place:" .. mapID })
+                Add(day, place.nextNote, { authored = true, nextNote = mapID, key = "note:next:" .. mapID })
+            end
+        end
+        for _, outing in ipairs(Memories.Outings(owner, day)) do
+            Add(day, outing.note, { at = outing.ref, authored = true, outingNote = outing.ref, outingRef = outing.entryRef,
+                key = "note:outing:" .. Memories.OutingRowRef(outing.ref, outing.entryRef) })
+        end
+    end
+    for _, item in ipairs(Memories.ItemNotes(owner)) do
+        local day = savedDates[item.day]
+        if day then Add(day, item.note, { authored = true, itemNote = item.ref, key = "item:" .. item.ref }) end
+    end
+    for _, hits in pairs(postings) do
+        table.sort(hits, function(a, b)
+            if a.authored ~= b.authored then return a.authored == true end
+            if a.at ~= b.at then return (a.at or 0) > (b.at or 0) end
+            return a.key < b.key
+        end)
+    end
+    return postings
+end
+
+function ArchiveData.Current(catalog)
+    return catalog.history == ns.history and catalog.owner == ns.ownGUID and catalog.dataVersion == ns.dataVersion
+        and catalog.roadVersion == ns.Journey.version and catalog.generation == ns.wipeGeneration
+        and catalog.readingRevision == ns.PublishedBook.ViewRevision()
+        and catalog.historyRevision == ns.History.InvalidationRevision()
+end
+
 function ArchiveData.Filter(catalog, query, savedOnly)
     local needle = SearchText(ns.Diary.Clean(ns.Plain(query), 100))
-    local filtered = { rows = {}, byDay = {}, years = {}, months = {} }
+    local postings
+    if needle and not ns.dbReadOnly and ArchiveData.Current(catalog) then
+        catalog.postings = catalog.postings or BuildSearch(catalog)
+        postings = catalog.postings
+    end
+    local filtered = { rows = {}, byDay = {}, matches = {}, years = {}, months = {} }
     for _, row in ipairs(catalog.rows) do
-        if (not savedOnly or row.saved) and (not needle or row.search:find(needle, 1, true)) then
+        local hits
+        if not savedOnly or row.saved then
+            for _, hit in ipairs(postings and postings[row.day] or {}) do
+                local start = hit.search:find(needle, 1, true)
+                if start then
+                    if not hits then hits = {}; filtered.matches[row.day] = hits end
+                    hits[#hits + 1] = { target = hit, start = start }
+                end
+            end
+        end
+        if (not savedOnly or row.saved) and (not needle or hits or row.search:find(needle, 1, true)) then
             filtered.rows[#filtered.rows + 1], filtered.byDay[row.day] = row, row
             local months = filtered.months[row.year]
             if not months then
@@ -174,6 +263,25 @@ function ArchiveData.Filter(catalog, query, savedOnly)
         end
     end
     return filtered
+end
+
+function ArchiveData.MatchLabel(match, limit)
+    local hit = match.target
+    local words = hit.label:gsub("%s+", " ")
+    local start = match.start > limit / 2 and match.start or 1
+    local excerpt = words:sub(start)
+    return Text.Written((start > 1 and "…" or "") .. ns.CutBytes(excerpt, limit)
+        .. (#excerpt > limit and "…" or ""))
+end
+
+function ArchiveData.MatchDestination(catalog, hit)
+    if not hit.source then return end
+    if hit.destination == nil then
+        -- The posting's exact reference and time came from the admitted
+        -- source. The diary resolves that reference against its dated index.
+        hit.destination = Diary.SourceDestination(catalog.owner, hit.source, hit) or false
+    end
+    return hit.destination or nil
 end
 
 local function Excerpt(text, authored)

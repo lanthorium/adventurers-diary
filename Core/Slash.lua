@@ -208,6 +208,13 @@ end
 
 local function CommandForget(text)
     if not text or text == "" then
+        local complete = ns.RetryForget()
+        if complete ~= nil then
+            if complete then ns.Print(L["finished the pending deletion."])
+            else ns.ReportIncompleteForget() end
+            ns.UI.Entry.Close()
+            return
+        end
         ns.Print(L["usage: |cffffd100/sd forget <name>|r"])
         return
     end

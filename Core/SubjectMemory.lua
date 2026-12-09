@@ -7,6 +7,7 @@ ns.SubjectMemory = Memory
 local LIMIT, SLICE_MS, SLICE_RECORDS, ARCHIVE_RETRY = 32, 2, 256, 10
 local builders, cache, jobs = {}, {}, {}
 local book, owner, used = nil, nil, 0
+local priorityTurn = true
 
 function Memory.Register(kind, build)
     assert(not builders[kind], "duplicate subject memory builder: " .. kind)
@@ -15,6 +16,7 @@ end
 
 local function Reset()
     cache, jobs = {}, {}
+    priorityTurn = true
     book, owner = ns.history, ns.ownGUID
 end
 
@@ -29,26 +31,36 @@ local function SubjectInput(subject)
     if subject.kind ~= "person" then return end
     local rows = ns.Interactions.For(subject.id)
     local record = ns.Characters.Get(subject.id)
-    return rows, rows and #rows, rows and rows[#rows], record and record.first, record and record.surname
+    local name = record and record.names and record.names[#record.names]
+    local entry = ns.Diary.Get(subject.id)
+    return rows, rows and #rows, rows and rows[#rows], name and name.first, name and name.surname,
+        entry, entry and entry.relationship
+end
+
+local function LiveVersion(subject)
+    return subject.kind == "person" and ns.relationshipVersion or ns.dataVersion
 end
 
 local function ReadStamp(subject)
-    local rows, count, tail, first, surname = SubjectInput(subject)
+    local rows, count, tail, first, surname, entry, relationship = SubjectInput(subject)
     local route = ns.Journey.For(owner)
     local chapters = route and route.chapterEvidence
     local sittings = route and route.sittings
-    return { book = book, owner = owner, data = ns.dataVersion, route = route, edit = ns.Journey.readingRevision,
-        evidence = ns.HistoryRevisions.MemoryRevision(owner), locale = ns.Locale.id, retention = ns.BufferDays(),
+    return { book = book, owner = owner, live = LiveVersion(subject), route = route, edit = ns.Journey.readingRevision,
+        evidence = ns.HistoryRevisions.MemoryRevision(owner, subject.kind, subject.id), locale = ns.Locale.id,
+        retention = ns.BufferDays(),
         chapters = chapters, chapterCount = chapters and #chapters, chapterTail = chapters and chapters[#chapters],
         sittings = sittings, sittingCount = sittings and #sittings,
         tooltips = ns.Setting("tooltips"), seen = ns.Setting("tooltipSeen"),
-        rows = rows, count = count, tail = tail, first = first, surname = surname }
+        rows = rows, count = count, tail = tail, interaction = ns.Interactions.RowRevision(rows),
+        first = first, surname = surname, entry = entry, relationship = relationship }
 end
 
 local function Valid(stamp, subject)
-    if stamp.book ~= book or stamp.owner ~= owner or stamp.data ~= ns.dataVersion
+    if stamp.book ~= book or stamp.owner ~= owner or stamp.live ~= LiveVersion(subject)
         or stamp.edit ~= ns.Journey.readingRevision
-        or stamp.evidence ~= ns.HistoryRevisions.MemoryRevision(owner) or stamp.locale ~= ns.Locale.id
+        or stamp.evidence ~= ns.HistoryRevisions.MemoryRevision(owner, subject.kind, subject.id)
+        or stamp.locale ~= ns.Locale.id
         or stamp.retention ~= ns.BufferDays() or stamp.tooltips ~= ns.Setting("tooltips")
         or stamp.seen ~= ns.Setting("tooltipSeen") then return false end
     local route = ns.Journey.For(owner)
@@ -57,9 +69,11 @@ local function Valid(stamp, subject)
     if stamp.route ~= route or stamp.chapters ~= chapters or stamp.chapterCount ~= (chapters and #chapters)
         or stamp.chapterTail ~= (chapters and chapters[#chapters]) or stamp.sittings ~= sittings
         or stamp.sittingCount ~= (sittings and #sittings) then return false end
-    local rows, count, tail, first, surname = SubjectInput(subject)
+    local rows, count, tail, first, surname, entry, relationship = SubjectInput(subject)
     return stamp.rows == rows and stamp.count == count and stamp.tail == tail
         and stamp.first == first and stamp.surname == surname
+        and stamp.interaction == ns.Interactions.RowRevision(rows)
+        and stamp.entry == entry and stamp.relationship == relationship
 end
 
 local function Ready(key, subject)
@@ -88,15 +102,14 @@ function Memory.Request(subject, priority)
             return false
         end
     end
-    for i, job in ipairs(jobs) do
+    for _, job in ipairs(jobs) do
         if job.key == key then
-            if priority and i > 1 then table.remove(jobs, i); table.insert(jobs, 1, job) end
+            if priority and not job.work then job.priority = true end
             return true
         end
     end
-    if #jobs >= LIMIT and not priority then return false end
-    table.insert(jobs, priority and 1 or #jobs + 1, { key = key, subject = subject })
-    if #jobs > LIMIT then jobs[LIMIT + 1] = nil end
+    if #jobs >= LIMIT then return false end
+    jobs[#jobs + 1] = { key = key, subject = subject, priority = priority }
     return true
 end
 
@@ -115,9 +128,18 @@ end
 -- The builder checks in during evidence enumeration. No job can publish
 -- after its book, subject inputs, or revision changed across a slice.
 function Memory.Pump()
-    if not Selected() then return false end
-    local job = jobs[1]
-    if not job then return false end
+    if not Selected() or #jobs == 0 then return false end
+    -- Visible tooltips can start promptly, while at least alternate slices
+    -- follow queue order. A resumed job joins the back of that queue.
+    local index = 1
+    if priorityTurn then
+        for i, queued in ipairs(jobs) do
+            if queued.priority then index = i; break end
+        end
+    end
+    priorityTurn = not priorityTurn
+    local queue, job = jobs, jobs[index]
+    job.priority = nil
     if not job.work or not Valid(job.stamp, job.subject) then
         job.stamp = ReadStamp(job.subject)
         local build, buildOwner = builders[job.subject.kind], owner
@@ -132,8 +154,9 @@ function Memory.Pump()
     job.deadline = debugprofilestop and debugprofilestop() + SLICE_MS
     job.records = 0
     local ok, lines, complete, reading = coroutine.resume(job.work)
+    if queue ~= jobs then return #jobs > 0 end
+    table.remove(jobs, index)
     if not ok or coroutine.status(job.work) == "dead" then
-        if jobs[1] == job then table.remove(jobs, 1) end
         if ok and lines and Selected() and Valid(job.stamp, job.subject) then
             reading = reading or {}
             reading.lines, reading.complete = lines, complete
@@ -147,7 +170,7 @@ function Memory.Pump()
             end
             if geterrorhandler then geterrorhandler()(lines) end
         end
-    end
+    else jobs[#jobs + 1] = job end
     return #jobs > 0
 end
 

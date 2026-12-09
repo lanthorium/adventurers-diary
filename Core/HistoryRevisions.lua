@@ -8,7 +8,11 @@ ns.HistoryRevisions = Revisions
 
 local FORMAT = 1
 local memoryVersions = setmetatable({}, { __mode = "k" })
+local relationshipVersions = setmetatable({}, { __mode = "k" })
+local interactionVersions = setmetatable({}, { __mode = "k" })
 local creatureStatisticsVersions = setmetatable({}, { __mode = "k" })
+local RELATIONSHIP_DOMAINS = { sessions = true, visits = true, matches = true,
+    chapterEvidence = true, questEpisodes = true, questObjectiveObservations = true }
 local CREATURE_STATISTICS_DOMAINS = { questEpisodes = true, questObjectiveObservations = true,
     hunts = true, npcTraining = true, npcCommerce = true }
 local MEMORY_DOMAINS = { interactions = true, sessions = true, visits = true, matches = true, creatures = true,
@@ -19,6 +23,16 @@ local MEMORY_DOMAINS = { interactions = true, sessions = true, visits = true, ma
 
 local function TouchMemory(journal)
     memoryVersions[journal] = (memoryVersions[journal] or 0) + 1
+end
+
+local function TouchRelationships(journal)
+    relationshipVersions[journal] = (relationshipVersions[journal] or 0) + 1
+end
+
+local function TouchCounterparts(journal, state)
+    if not state then return end
+    local versions = ns.ListFor(interactionVersions, journal)
+    for guid in pairs(state.people) do versions[guid] = (versions[guid] or 0) + 1 end
 end
 
 local function TouchCreatureStatistics(journal)
@@ -222,18 +236,24 @@ function Revisions.Commit(owner, states, reconcile, project)
     end
     if (journal.current == 0 or next(pending)) and Number(journal.current + 1) then
         journal.current = journal.current + 1
-        local memoryChanged, creatureStatisticsChanged
+        local memoryChanged, creatureStatisticsChanged, relationshipsChanged
         for ref, state in pairs(pending) do
             local fact = journal.facts[ref] or { versions = {} }
             local previous = fact.versions[#fact.versions]
             local domain = state and state.domain or previous and previous.state and previous.state.domain
             memoryChanged = memoryChanged or MEMORY_DOMAINS[domain]
+            relationshipsChanged = relationshipsChanged or RELATIONSHIP_DOMAINS[domain]
+            if domain == "interactions" then
+                TouchCounterparts(journal, previous and previous.state)
+                TouchCounterparts(journal, state)
+            end
             creatureStatisticsChanged = creatureStatisticsChanged or CREATURE_STATISTICS_DOMAINS[domain]
             journal.facts[ref] = fact
             fact.versions[#fact.versions + 1] = { knownFrom = journal.current, state = state }
             Postings.Add(journal, ref, state)
         end
         if memoryChanged then TouchMemory(journal) end
+        if relationshipsChanged then TouchRelationships(journal) end
         if creatureStatisticsChanged then TouchCreatureStatistics(journal) end
     end
     return Token(owner, journal, journal.current)
@@ -244,9 +264,14 @@ function Revisions.Current(owner)
     if journal then return Token(owner, journal, journal.current) end
 end
 
-function Revisions.MemoryRevision(owner)
+function Revisions.MemoryRevision(owner, kind, id)
     local journal = Journal(owner)
-    return journal and memoryVersions[journal] or 0
+    if not journal then return 0 end
+    if kind == "person" then
+        local scoped = interactionVersions[journal]
+        return (relationshipVersions[journal] or 0) + (scoped and scoped[id] or 0)
+    end
+    return memoryVersions[journal] or 0
 end
 
 function Revisions.CreatureStatisticsRevision(owner)
@@ -346,6 +371,7 @@ function Revisions.Erase(owner, ref, privacyOnly, deferArchive)
     end
     if Number(journal.current + 1) then journal.current = journal.current + 1 end
     TouchMemory(journal)
+    TouchRelationships(journal)
     if not deferArchive then Archive.Forget(Root()) end
     return true
 end

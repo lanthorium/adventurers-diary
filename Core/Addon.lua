@@ -88,11 +88,14 @@ end
 
 ns.DAY = 24 * 60 * 60
 
--- Local midnight at or before `t`. Close enough across a DST change, which
--- only moves a time near midnight to the neighbouring day.
-function ns.DayStart(t)
+-- Convert the local calendar date back to a timestamp so midnight uses its
+-- own UTC offset, including on days with 23 or 25 hours.
+function ns.DayStart(t, days)
     local d = date("*t", t)
-    return t - (d.hour * 3600 + d.min * 60 + d.sec)
+    days = days or 0
+    local midnight = (time or os.time)({ year = d.year, month = d.month, day = d.day + days, hour = 0 })
+    -- Some runtimes cannot construct the local midnight around the Unix epoch.
+    return midnight or t - (d.hour * 3600 + d.min * 60 + d.sec) + days * ns.DAY
 end
 
 -- The data version: a counter that moves on every write the derived views
@@ -107,6 +110,15 @@ ns.dataVersion = 0
 
 function ns.Touch()
     ns.dataVersion = ns.dataVersion + 1
+end
+
+-- Live relationship facts can change before they are retained in history.
+-- Diary edits and unrelated capture do not invalidate that evidence.
+ns.relationshipVersion = 0
+
+function ns.TouchRelationshipEvidence()
+    ns.relationshipVersion = ns.relationshipVersion + 1
+    ns.Touch()
 end
 
 -- Moves when anyone at all is seen anew or dealt with, diary or not: what
@@ -143,19 +155,63 @@ end
 -- and WipeData both walk this one list, so a store added later is forgotten
 -- by both or by neither -- never by one and not the other.
 local stores = {}
+local pending = setmetatable({}, { __mode = "k" })
 
 function ns.RegisterStore(name, forget, prepareForget)
     stores[#stores + 1] = { name = name, forget = forget, prepareForget = prepareForget }
 end
 
 -- Capture context from the intact stores before any deletion. Deletion
--- still runs in registration order, which is load order.
+-- runs in load order. Retrying a failed stage keeps both the original
+-- context and the work already completed by its predecessors.
 function ns.ForgetEverywhere(guid)
-    local context = {}
-    if guid then
-        for i, store in ipairs(stores) do
-            if store.prepareForget then context[i] = store.prepareForget(guid) end
-        end
+    local book = ns.history
+    if not book or ns.dbReadOnly then return false end
+    local plan = pending[book]
+    if plan and (plan.guid ~= guid or plan.running) then return false, "pending" end
+    if not plan then
+        plan = { guid = guid, context = {}, next = 1 }
+        pending[book] = plan
     end
-    for i, store in ipairs(stores) do store.forget(guid, context[i]) end
+    plan.running = true
+    local function Interrupted(store)
+        plan.running = false
+        ns.Debug("forget interrupted in %s", store.name)
+        return false
+    end
+    if not plan.prepared then
+        if guid then
+            for i, store in ipairs(stores) do
+                if store.prepareForget then
+                    local ok, context = pcall(store.prepareForget, guid)
+                    if not ok then return Interrupted(store) end
+                    plan.context[i] = context
+                end
+            end
+        end
+        plan.prepared = true
+    end
+    for i = plan.next, #stores do
+        local store = stores[i]
+        if not pcall(store.forget, guid, plan.context[i]) then return Interrupted(store) end
+        plan.next = i + 1
+    end
+    pending[book] = nil
+    return true
+end
+
+function ns.RetryForget(wipeOnly)
+    local plan = pending[ns.history]
+    if not plan or wipeOnly and plan.guid then return end
+    local complete = ns.ForgetEverywhere(plan.guid)
+    ns.Touch()
+    return complete
+end
+
+function ns.ReportIncompleteForget(reason)
+    if reason == "pending" then
+        ns.Print(ns.L["finish the earlier deletion with /sd forget, then try this one again."])
+    else
+        ns.Print(ns.L["deletion is incomplete. Type /sd forget to retry before reloading."])
+    end
 end

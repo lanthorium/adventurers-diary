@@ -25,7 +25,6 @@ local addonName, ns = ...
 -- SIG-4: at most one row per character per zone per hour, and a meeting
 -- that crosses a zone line stays on its first row (#42).
 local BUCKET_SECONDS = 60 * 60
-local DAY = ns.DAY
 local DayStart = ns.DayStart
 
 local Sightings = {}
@@ -199,7 +198,11 @@ end
 local function Fold(summary, row)
     local day = DayStart(row.time)
     if summary.lastDay ~= day then
-        summary.days = (summary.days or 0) + 1
+        -- Earlier saves could put the saved boundary an hour either side
+        -- of midnight. The middle of that stored day is still unambiguous.
+        if not summary.lastDay or DayStart(summary.lastDay + 12 * 3600) ~= day then
+            summary.days = (summary.days or 0) + 1
+        end
         summary.lastDay = day
     end
 
@@ -370,7 +373,7 @@ local function DayFinder()
     return function(t)
         if not from or t < from or t >= to then
             from = DayStart(t)
-            to = from + DAY
+            to = DayStart(t, 1)
         end
         return from
     end
@@ -401,7 +404,7 @@ end
 -- { guid, row (their latest row that day), last (clipped to the day),
 -- hostile (attackable at any point that day) }. Unsorted.
 function Sightings.OnDay(dayStart)
-    local dayEnd = dayStart + DAY
+    local dayEnd = DayStart(dayStart, 1)
     local list = {}
 
     for guid, rows in pairs(ns.history.sightings) do
@@ -463,12 +466,12 @@ end
 -- ("together", "trade", "talk" or nil), contact, dealtAt, haystack }. Unsorted;
 -- QueryDay filters and sorts.
 function Sightings.DayEntries(dayStart)
-    local list = {}
+    local list, dayEnd = {}, DayStart(dayStart, 1)
     for _, seen in ipairs(Sightings.OnDay(dayStart)) do
         local record = ns.Characters.Get(seen.guid)
         if record and not record.isSelf then
             local summary = Sightings.Summary(seen.guid)
-            local kind, contact = Dealt(seen.guid, dayStart, dayStart + DAY)
+            local kind, contact = Dealt(seen.guid, dayStart, dayEnd)
             local name = ns.Characters.FullName(seen.guid) or "?"
             local zone = ZoneName(seen.row)
             -- The subzone only when it says more than the zone does.

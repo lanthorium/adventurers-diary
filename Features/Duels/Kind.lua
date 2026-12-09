@@ -353,7 +353,7 @@ function Duels.Added(guid, outcome, since, ended, where)
         row = SeriesRow(guid, since)
         if row then
             Count(row.context, outcome, ended)
-            if ns.Diary.IsDiary(guid) then ns.Touch() end
+            ns.Interactions.TouchRows(guid)
             ns.TouchSeen()
         else
             local c = { subZone = where and where.subZone or nil }

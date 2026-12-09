@@ -107,7 +107,7 @@ end
 Has(Tooltip(lateRuns), "I’ve had their company on outings across the months.", "duration belongs to the overall relationship")
 Check(not Tooltip(lateRuns):find("boss fights over", 1, true), "recent dungeon visits do not span the months")
 
-T.Section("opponents have their own history, and conflicting sides do not tell a story")
+T.Section("opponents have their own history, and distinct matches can show a change of side")
 local rival = "Player-1-0000A420"
 ns.Characters.Observe(rival, { first = "Gorse" })
 local function RivalMatch(daysAgo, side, place)
@@ -121,7 +121,8 @@ Has(Tooltip(rival), "We’ve played on opposing sides over the weeks, including 
     "a sustained rivalry stands on its own")
 local firstConflict = RivalMatch(4, 0, "Arathi Basin")
 local secondConflict = RivalMatch(2, 0, "Arathi Basin")
-Eq(Tooltip(rival), "", "conflicting sides do not establish a battleground role or story")
+Eq(Tooltip(rival), "We were on opposing sides in Warsong Gulch and on the same side in a later match in Arathi Basin.",
+    "ordered matches support a recollection without assigning a stable battleground role")
 ns.Diary.Add(rival, { quiet = true })
 local rivalDetails = table.concat(ns.UI.PersonText.RelationshipDetails(ns.People.Stats(rival)), "\n")
 Has(rivalDetails, "We were on the same side in 2 battleground matches.", "Details retain the exact teammate count")
@@ -430,6 +431,14 @@ Eq(crossed, "We traded in Mulgore.", "an unrelated memory still appears when bat
 ns.Matches.Remove(enemy.id)
 Has(Tooltip(mixed), "We’ve played on the same side in Warsong Gulch more than once.",
     "the earlier set of matches replaces the removed one")
+local laterMatch = Match(t - 50, 1)
+local placeGrammar = ns.Locale.grammar.SUBZONES
+local originalPlace = placeGrammar["Warsong Gulch"]
+placeGrammar["Warsong Gulch"] = { ["in"] = "à Warsong Gulch" }
+Eq(Tooltip(mixed), "In Warsong Gulch, we were on the same side in one match and on opposing sides in a later one.",
+    "two matches on one day use the same grammar as their English fallback sentence")
+placeGrammar["Warsong Gulch"] = originalPlace
+ns.Matches.Remove(laterMatch.id)
 
 local function Raid(at, present)
     ns.Instances.New({ instanceType = "raid", instanceID = 409, name = "Molten Core",
@@ -797,7 +806,9 @@ Eq(ns.History.IsErased(owner, ns.History.Ref(current)), false, "independent rece
 local rivalMatch = ns.Matches.New({ faction = 0, mapName = "Warsong Gulch", startedAt = t - 60, endedAt = t - 1,
     players = { ns.Matches.Pack({ guid = rowan, side = 1 }) } })
 ns.History.RecordRevision(owner, rivalMatch, "matches")
-Check(not Tooltip(rowan):find("Warsong Gulch", 1, true), "conflicting sides do not characterise the companion")
+Eq(Tooltip(rowan), "|cffffd100Diary:|r in your diary\nWe quested together in Mulgore."
+    .. "\nIn Warsong Gulch, we were on the same side in one match and on opposing sides in a later one.",
+    "an earlier archived match and a distinct live match support a contrast")
 ns.History.EraseRevision(owner, ns.History.Ref(rivalMatch, "matches"))
 Check(Tooltip(rowan):find(battleground, 1, true), "an erased live match cannot influence the archived side")
 C_AddOns.IsAddOnLoaded, C_AddOns.LoadAddOn = previousLoaded, previousLoad

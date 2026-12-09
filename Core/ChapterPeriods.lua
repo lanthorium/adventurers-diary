@@ -19,7 +19,14 @@ local function Sustained(signals)
         local area = signal.zone or signal.area
         if signal.kind == "quest" and area then
             if signal.progress then
-                ns.ListFor(questing, signal.base)[area] = true
+                local localWork = ns.ListFor(questing, signal.base)
+                -- A lone partial update can share the focus. False marks
+                -- more substantial local quest evidence.
+                if signal.minorProgress and localWork[area] == nil then
+                    localWork[area] = signal
+                else
+                    localWork[area] = false
+                end
             elseif signal.handIn and signal.arc then
                 -- Linked local outcomes can orient a mixed reading even
                 -- when they cannot establish where the quest work began.
@@ -36,9 +43,9 @@ local function Sustained(signals)
     for _, signal in ipairs(signals) do
         local kind = signal.kind
         local questZones = questing[signal.base]
-        -- Pickups can recur all the way through a quest outing. Only group
-        -- gathering as its own pursuit where the time and place support it.
-        if signal.gathering and (not signal.zone or questZones and questZones[signal.zone]) then
+        -- Pickups can recur all the way through a quest outing. Local
+        -- objective completion or repeated quest work still takes precedence.
+        if signal.gathering and (not signal.zone or questZones and questZones[signal.zone] == false) then
             signal.incidental = true
         elseif kind == "profession" or kind == "world-pvp" or kind == "battleground" then
             local base = groups[signal.base]
@@ -61,6 +68,18 @@ local function Sustained(signals)
                 signal.incidental = group.count < 2 or group.seconds < MATCH_TIME
             else
                 signal.incidental = group.count < 3 or group.last - group.first < SUSTAINED_WORK
+            end
+            if signal.gathering and not signal.incidental then
+                local questZones = questing[signal.base]
+                local update = questZones and questZones[signal.zone]
+                if update then
+                    -- The quest still belongs to the reading. Its one step
+                    -- does not decide the chapter before sustained gathering.
+                    update.incidental = true
+                    if update.opening and update.opening.base == signal.base then
+                        update.opening.incidental = true
+                    end
+                end
             end
         end
     end

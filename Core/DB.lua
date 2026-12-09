@@ -843,6 +843,9 @@ end
 -- is the object the client writes back at logout.
 function ns.WipeData()
     if ns.dbReadOnly then return end
+    local wipe = ns.RetryForget(true)
+    if wipe ~= nil then return wipe end
+    if ns.RetryForget() == false then return false, "pending" end
     ns.wipeGeneration = (ns.wipeGeneration or 0) + 1
     local serial, generation = diary.meta.nextJourneyID, ns.JourneyReferenceGeneration()
     for key in pairs(diary) do diary[key] = nil end
@@ -857,9 +860,10 @@ function ns.WipeData()
     -- The saved tables are fresh already. This reaches what is kept in memory
     -- only: sighting encounters, the capture queue, waiting toasts, the
     -- picker's recent list.
-    ns.ForgetEverywhere(nil)
+    local complete = ns.ForgetEverywhere(nil)
     ns.TouchOwnCharacter()
     ns.Touch()
+    return complete
 end
 
 -- DAT-3: a rough estimate before save compression. Count string bytes,

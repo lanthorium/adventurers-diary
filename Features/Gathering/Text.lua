@@ -678,13 +678,18 @@ local function NamedRun(entry, journey, first, second)
     }
 end
 
-local function Runs(e)
+local function Runs(e, journey)
     local groups, starts = {}, {}
     if e.kind ~= "day" then return starts end
+    local dates = { sittings = ns.Sittings.List(journey) }
     for _, rec in ipairs(e.gathering or {}) do
         if RUN[rec.skill] and rec.outcome == "gathered" and ns.JourneyID(rec.diaryRecordID)
             and not (rec.custom or rec.customOf or rec.inserted) then
-            local key = rec.skill .. ":" .. tostring(rec.mapID) .. ":" .. (rec.subZone or rec.zone or "")
+            -- A chapter can contain several dates at the same place. Keep
+            -- a separate representative for each date's gathering.
+            local day = ns.JourneyDays.DateOf(dates, rec.gatheredAt or rec.t)
+            local key = day .. ":" .. rec.skill .. ":"
+                .. tostring(rec.mapID) .. ":" .. (rec.subZone or rec.zone or "")
             local group = groups[key] or {}
             groups[key] = group
             if rec == e.gatheringStory or G.StoryScore(rec) > 0 then group.featured = true end
@@ -1203,7 +1208,7 @@ local function Episodes(e, journey, add)
     AccumulatedGathering(e, journey, add)
     local lead = e.gatheringStory or G.Lead(e.gathering, nil, G.StoryScore)
     local fights = journey and ns.CombatStories.List(journey) or e.combatEncounters or {}
-    local runs = Runs(e)
+    local runs = Runs(e, journey)
     if lead then Episode(e, lead, fights, add, runs[lead], journey) end
     for _, rec in ipairs(e.gathering or {}) do
         if rec ~= lead and (RepairingHarvest(e, rec)

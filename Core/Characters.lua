@@ -308,10 +308,10 @@ function Characters.Forget(guid)
     local known = ns.history.characters[guid] ~= nil or ns.history.diary[guid] ~= nil
         or ns.history.interactions[guid] ~= nil or ns.history.sightings[guid] ~= nil
 
-    ns.ForgetEverywhere(guid)
-    ns.Touch()
+    local complete, reason = ns.ForgetEverywhere(guid)
+    if reason ~= "pending" then ns.TouchRelationshipEvidence() end
 
-    return known
+    return known, complete, reason
 end
 
 -- Reads everything readable off a unit token in one pass.

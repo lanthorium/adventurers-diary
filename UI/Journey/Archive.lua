@@ -349,6 +349,10 @@ end
 local function Search(archive, value)
     if archive.settingSearch or archive.state.query == value then return end
     archive.state.query = value
+    if not Data.Current(archive.catalog) then
+        ns.UI.RefreshJourneyPage(false)
+        return
+    end
     RefreshFilter(archive, true)
     archive:Render()
 end
@@ -517,8 +521,8 @@ local function DrawPreview(archive, row, details, bookmarked)
         date = Fmt(L["%1$s — %2$s##archive relative date"], date, Format.DayLabel(row.day, archive.now))
     end
     Fit(archive.date, date, RIBBON_W - 38)
-    archive.destination:SetText(details.place or "")
-    local n = #details.chapters
+    archive.destination:SetText(row.place or "")
+    local n = details and #details.chapters or row.count
     local summary = n > 0 and ChapterCount(n) or ""
     if bookmarked then
         local lastOpened = Fmt(L["Last opened chapter %d"], bookmarked)
@@ -547,7 +551,9 @@ local function Details(archive)
     archive.selectedKey = row and "day:" .. row.day or todayPicked and "day:" .. today.day or nil
     local preferred = row and archive.callbacks.preferred and archive.callbacks.preferred(row.entry)
     local bookmarked = row and Diary.ChapterIndex(row.entry, archive.bookmarks[row.day])
-    local details = row and Data.Details(archive.page, archive.catalog, row, preferred)
+    local matches = row and archive.results.matches[row.day]
+    local details = row and not matches and Data.Details(archive.page, archive.catalog, row, preferred)
+    archive.matched = matches and matches[1].target
     archive.details = details
     local excerptTop = DrawPreview(archive, row, details, bookmarked) + 13
     local excerpt = details and details.excerpt
@@ -565,8 +571,28 @@ local function Details(archive)
     archive.chapters:ClearAllPoints()
     archive.chapters:SetPoint("TOPLEFT", 0, -chapterY)
     archive.chapters:SetNumRows(math.max(1, math.floor((HEIGHT - chapterY - 50) / ROW_H)))
-    local items = {}
-    for _, chapter in ipairs(details and details.chapters or {}) do
+    local items, shared = {}, {}
+    for _, match in ipairs(matches or {}) do
+        local hit = match.target
+        local label = Data.MatchLabel(match, 120)
+        local destination = Data.MatchDestination(archive.catalog, hit)
+        local groupKey = destination and table.concat({ hit.at, destination.at, destination.outingRef or destination.start,
+            destination.passageRef or "", hit.label }, "\0")
+        local item = groupKey and shared[groupKey]
+        if item then
+            item.occurrences = item.occurrences + 1
+            item.subtitle = Fmt(L["%1$s, %2$s"], Format.Clock(hit.at), Format.Times(item.occurrences))
+        else
+            item = { archiveKey = "match:" .. row.day .. ":" .. (groupKey or hit.key),
+                title = label, archiveLabel = label, occurrences = 1,
+                subtitle = hit.authored and L["Note"] or Format.Clock(hit.at),
+                width = CONTENT.LEFT_W - 34, current = hit == archive.matched,
+                press = function() archive:Open(nil, hit) end }
+            if groupKey then shared[groupKey] = item end
+            items[#items + 1] = item
+        end
+    end
+    for _, chapter in ipairs(not matches and details and details.chapters or {}) do
         local link = chapter.continuation
         local key = chapter.key
         local subtitle = link and Fmt(L["Continued from %s"], Format.DayMonth(link.day, archive.now))
@@ -671,7 +697,7 @@ local function Build(page)
     archive.saved:SetPoint("TOPRIGHT", 0, -5)
     archive.saved:Show()
     Rule(right, -33)
-    archive.search = Style.PageSearch(right, 0, -41, WIDTH - 46 - TODAY_W, L["Search by place or date"],
+    archive.search = Style.PageSearch(right, 0, -41, WIDTH - 46 - TODAY_W, L["Search dates, places, people, items or notes"],
         function(value) Search(archive, value) end)
     archive.search:SetMaxLetters(80)
     archive.search.holder:Show()
@@ -711,9 +737,23 @@ local function Build(page)
     return archive
 end
 
-local function Open(archive, chapter)
+local function Open(archive, chapter, hit)
     local row = archive.selected
     if not row then return end
+    if not Data.Current(archive.catalog) then
+        ns.UI.RefreshJourneyPage(false)
+        return
+    end
+    hit = hit or (chapter == nil and archive.matched)
+    if hit then
+        local destination = Data.MatchDestination(archive.catalog, hit)
+        if destination then
+            return Diary.FollowOutingLink(function()
+                return Diary.OpenOutingDestination(destination, true)
+            end, L["Back to entries"])
+        end
+        return Diary.OpenMemorySearchResult(archive.page, hit, L["Back to entries"])
+    end
     if chapter == nil and archive.details.preferred == 0 then chapter = archive.details.continuation end
     archive.callbacks.open(row.index, chapter)
 end

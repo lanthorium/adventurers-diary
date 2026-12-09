@@ -373,3 +373,63 @@ bridge.History, bridge.Quest = history, quest
 Eq(chainOuting.focusKind, "profession", "a supported heading does not repartition the chapter")
 Eq(Diary.ChapterLabel(chainPiece, true, chainDate.chapterHeadings and chainDate.chapterHeadings[chainChapter]),
     "Duskwood, “The Crossing”", "the mixed reading names the recorded local quest and place")
+
+T.Section("sustained gathering and a single quest update share one reading")
+local Copy = dofile("tests/fixtures/WetlandsCopy.lua").Copy
+local clock = date("*t", chain + 30 * T.DAY)
+clock.hour, clock.min, clock.sec, clock.isdst = 23, 40, 0, nil
+local overlap = os.time(clock)
+local returnToGather = overlap + T.DAY
+mock.now = returnToGather + 6000
+Sitting(overlap)
+Stop(overlap, overlap + 2800, stranglethorn)
+Quest(overlap + 40, stranglethorn, 901, "accepted")
+for _, offset in ipairs({ 100, 550, 1080, 1570, 2040, 2510 }) do Herbs(overlap + offset, stranglethorn) end
+Quest(overlap + 760, stranglethorn, 901, "progress")
+Sitting(returnToGather)
+Stop(returnToGather, returnToGather + 2100, stranglethorn)
+for _, offset in ipairs({ 100, 550, 1080 }) do Herbs(returnToGather + offset, stranglethorn) end
+Quest(returnToGather + 770, duskwood, 902, "progress")
+Quest(returnToGather + 1500, stranglethorn, 903, "turnedIn")
+local overlapIndex, overlapContext = Build()
+local overlapOuting, overlapDate, overlapChapter = At(overlapIndex, overlap + 550)
+local returnOuting, returnDate, returnChapter = At(overlapIndex, returnToGather + 550)
+local overlapPiece = Days.Prepare(overlapIndex, overlapDate, j, overlapContext).pieces[overlapChapter]
+local returnPiece = Days.Prepare(overlapIndex, returnDate, j, overlapContext).pieces[returnChapter]
+local overlapTitle = Diary.ChapterLabel(overlapPiece, true, overlapDate.chapterHeadings and overlapDate.chapterHeadings[overlapChapter])
+local returnTitle = Diary.ChapterLabel(returnPiece, true, returnDate.chapterHeadings and returnDate.chapterHeadings[returnChapter])
+local main, expanded = Copy(ns, overlap + 550, false), Copy(ns, overlap + 550, true)
+if os.getenv("DIARY_CHAPTER_COPY") then
+    for _, sample in ipairs({
+        { "Local quest pursued with repeated gathering", mixed + 100 },
+        { overlapTitle, overlap + 550 },
+        { returnTitle, returnToGather + 550 },
+    }) do
+        print("\n## " .. sample[1] .. "\n\n" .. Copy(ns, sample[2], false)
+            .. "\n\n### Expanded Copy\n\n" .. Copy(ns, sample[2], true))
+    end
+end
+Eq(overlapTitle, "Herbalism in Stranglethorn Vale", "a single local quest progress signal does not displace a gathering focus")
+Eq(returnTitle, "Herbalism in Stranglethorn Vale", "an unrelated quest update and a local hand-in preserve the local gathering focus")
+Eq(#overlapDate.outings, 1, "overlapping work stays in one readable dated chapter")
+Eq(At(overlapIndex, overlap + 760), overlapOuting, "the quest update remains reachable from the gathering chapter")
+Eq(returnOuting, overlapOuting, "gathering on the following date continues the same evidenced pursuit")
+Check(main:find("I gathered herbs in Stranglethorn Vale.", 1, true), "Copy includes the activity behind the gathering heading")
+Check(expanded:find("Field notes 901", 1, true), "expanded Copy retains the recorded quest development")
+local gatheringLine = "I gathered herbs in Stranglethorn Vale."
+local _, firstStatements = main:gsub("I gathered herbs in Stranglethorn Vale%.", "")
+Eq(firstStatements, 1, "civil midnight does not start a second gathering account during the same diary date")
+Check(Copy(ns, returnToGather + 550, false):find(gatheringLine, 1, true),
+    "a sustained harvest on another date still tells its own activity in the same chapter")
+local returnMain = Copy(ns, returnToGather + 550, false)
+mock.now = mock.now + ns.Sittings.GAP + 120
+Diary.BookText.Settle(mock.now)
+local settledMain, settledPage = Copy(ns, overlap + 550, false)
+local settled = ns.PublishedBook.Get(me, overlapOuting.ref)
+Check(settled and #settled.parts > 0, "the shared chapter is published through the normal settling path")
+Eq(settledMain, main, "settling preserves the opening's dated Copy")
+Eq(Copy(ns, returnToGather + 550, false), returnMain, "settling preserves the following date's separate Copy")
+Copy(ns, overlap + 550, false)
+local rewrite = Diary.BookRewritePreview(settledPage, settledPage.recap.entries[settledPage.open])
+Check(rewrite and Diary.BookRewriteAccept(rewrite), "regenerate the published chapter through the existing review workflow")
+Eq(Copy(ns, overlap + 550, true), expanded, "regeneration leaves the quest update and its expanded chronology in place")

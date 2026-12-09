@@ -536,3 +536,53 @@ Eq(visitBlock.text, "I went to Alder Tunnels. The encounter with Flintkeeper end
     "the later result resolves only the matching encounter")
 Check(visitBlock.claimsComplete and #visitBlock.claims == 5,
     "the linked retry binds both attempts without absorbing the independent success")
+
+T.Section("the memoir keeps ordinary practice and a changed scale of work")
+local practice = mock.now + 120
+local function Gather(at, name)
+    return ns.Journey.Append(journey, "gathering", { t = at, gatheredAt = at, skill = "herbalism",
+        outcome = "gathered", subject = name }, where)
+end
+local firstHerb = Gather(practice, "Peacebloom")
+local anotherHerb = Gather(practice + 300, "Silverleaf")
+local firstFish = ns.Workmanship.Add(journey, { kind = "fish", t = practice + 500,
+    name = "Raw Brilliant Smallfish", itemID = 6291, quantity = 1 }, where)
+local function Make(at, quantity)
+    return ns.Workmanship.Add(journey, { kind = "craft", t = at, quantity = quantity,
+        name = "Linen Pouch", itemID = 4238, profession = "Tailoring" }, where)
+end
+local firstPouch = Make(practice + 700, 1)
+local sameDayBatch = Make(practice + 1100, 3)
+local laterBatch = Make(practice + T.DAY, 4)
+local biggestBatch = Make(practice + 2 * T.DAY, 8)
+local repeatBatch = Make(practice + 3 * T.DAY, 8)
+mock.now = practice + 3 * T.DAY + 120
+ns.Journey.Touch()
+Check(Subject.Write(owner, memoir), "continue the published memoir with recorded ordinary work")
+local practiceReading = Subject.Reading(owner, memoir)
+local practiceWords = Subject.Copy(practiceReading)
+if os.getenv("DIARY_MEMOIR_COPY") then print(practiceWords) end
+local blocks = {}
+for _, part in ipairs(practiceReading.edition.parts) do
+    for _, block in ipairs(part.blocks) do blocks[block.source] = block end
+end
+local function BlockFor(record) return blocks[ns.History.RefFor(owner, record)] end
+Check(BlockFor(firstHerb) and not BlockFor(anotherHerb), "one source-backed gathering example represents the skill")
+Check(BlockFor(firstFish), "the recorded catch represents ordinary fishing")
+Check(BlockFor(firstPouch) and BlockFor(biggestBatch), "the first craft and the later larger batch remain in the memoir")
+Check(not (BlockFor(sameDayBatch) or BlockFor(laterBatch) or BlockFor(repeatBatch)),
+    "ordinary repetitions do not crowd the finite memoir")
+local function PlainSpaces(words) return (words:gsub("\194\160", " ")) end
+Check(PlainSpaces(practiceWords):find("I made eight Linen Pouches.", 1, true),
+    "Copy tells what changed about the later craft")
+local batchClaim = BlockFor(biggestBatch).claims[1]
+Check(BlockFor(biggestBatch).claimsComplete and batchClaim.arguments.quantity == 8,
+    "the selected batch is bound to the exact recorded quantity")
+biggestBatch.quantity = 7
+ns.Journey.Revise(journey, "workmanship", biggestBatch)
+local correctedPractice = PlainSpaces(Subject.Copy(Subject.Reading(owner, memoir)))
+Check(correctedPractice:find("I made seven Linen Pouches.", 1, true)
+    and not correctedPractice:find("I made eight Linen Pouches.", 1, true),
+    "a correction repairs the stated quantity in the saved reading")
+Check(correctedPractice:find("I caught Raw Brilliant Smallfish.", 1, true),
+    "the independent published catch remains literal")
