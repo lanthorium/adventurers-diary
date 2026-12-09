@@ -15,10 +15,31 @@
 - _Your Diary_ remembers how many Speckled Tastyfish you caught in the Stranglethorn Fishing Extravaganza, what you traded to Jang, and whether you earned a winning place.
 - _Your Diary_ remembers festival encounters, event quests and Call to Arms matches.
   - Mark a moment to keep the holidays listed on the calendar.
+- The Date calendar opens older outings and their continued chapters.
+- _Histories_ and the _Memoir_ bring back related memories across outings.
+- _Creatures_ shows encounter memories, personal notes and recorded statistics.
+- Add a personal note from a quest’s history.
+- Find recorded documents and conversations from the Date calendar.
+- Review your outing in order on its map.
+- Mark a moment with a screenshot and export a reviewed outing.
+- _Your Diary_ remembers open-world PvP encounters.
+- Profession histories show recorded auction income and spending.
+- Item stories can follow equipment through trades with permission.
+- Keep a snapshot of the equipment you wore at a milestone.
 
 ### Changes
 
 - Bring your Social Diary saves over when you log in.
+- Quest stories follow recorded progress, interruptions, retries and hand-ins.
+- Travel stories can lead into the errand or discovery at the destination.
+- Shared fights and confirmed dungeon comebacks read as connected scenes.
+- _People_ remembers gestures, explicit thanks and quest help.
+- _People_ tooltips recall a moment from your history together.
+- Search finds ordinary outings as well as marked or published memories.
+- A crafted handoff in the _Memoir_ opens its dated passage.
+- Sightings maps highlight the places where you saw someone most often.
+- Choose who can exchange quest progress and item stories.
+- Published readings keep independent facts when a supporting record is erased.
 
 ## [1.0.0]
 
