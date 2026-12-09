@@ -53,7 +53,7 @@ classic gameplay. Interface version is in `AdventurersDiary.toc`.
 | `tests/` | Offline test suite against a WoW API mock (`wowmock.lua`). Run: `luajit tests/run.lua` (`-v` verbose, or pass file names) — add new files to `FILES` in `run.lua` |
 | `.claude/` | Skills (`skills/`) and project rules (`rules/`) are in the repo. The PRD, plans, research notes and UI proposals stay local and untracked (`.gitignore`); code comments cite them by name and requirement ID |
 | `CHANGELOG.md` | Release notes |
-| `README.md`, `CONTRIBUTING.md`, `.github/` | Public front door: install, privacy, credits; contributor guide; CI (`tests.yml`), release (`release.yml`), issue forms |
+| `README.md`, `GUIDE.md`, `CONTRIBUTING.md`, `.github/` | Installation, player guide, contributor guide, CI (`tests.yml`), release (`release.yml`), issue forms |
 
 Never commit images (`*.png` is gitignored) or anything recorded from real players (names, GUIDs, chat). Tests and examples use invented names.
 
@@ -87,6 +87,16 @@ New detections (`Features/<Name>/`) go through /new-feature (`.claude/skills/new
 Releases go through /release-version (`.claude/skills/release-version/`).
 
 Use the [Adventurer’s Diary illustration skill](.agents/skills/adventurers-diary-illustration/SKILL.md) and [illustration style guide](Dev/IllustrationStyle.md) for hand-drawn artwork in the addon.
+
+## Documentation maintenance
+
+Treat the [README](README.md) and [player guide](GUIDE.md) as part of the
+addon. In the same change that affects how players install, use or understand
+it, update the affected instructions, examples and limitations. Cover
+changes to commands, navigation, story coverage, recording, retention,
+sharing and migration where they apply. Check documented labels, defaults
+and steps against the implementation. Keep the guide concise and record
+player-visible release changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 
 ## Fix generated diary writing in the addon
 

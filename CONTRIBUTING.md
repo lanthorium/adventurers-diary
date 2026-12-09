@@ -133,6 +133,13 @@ The journal is an open book on parchment, not a window. In brief:
 - Where UI code goes, how pages, settings sections, marks and cards plug
   in, and how to prove a refactor changed nothing: `.claude/rules/ui.md`.
 
+## Maintaining the player documentation
+
+Update the [README](README.md) or [player guide](GUIDE.md) in the same change
+whenever the addon’s documented behaviour or a player workflow changes.
+Verify the affected steps, labels, defaults and limitations against the
+implementation. Summarise player-visible release changes in the changelog.
+
 ## Changelog
 
 Anything a player would notice gets one line in `CHANGELOG.md`, under
@@ -153,6 +160,7 @@ screenshots to your pull request or issue.
 - [ ] Player-facing text follows the copywriter skill.
 - [ ] `CHANGELOG.md` has a line under `## [Unreleased]` for anything a player
       would notice.
+- [ ] Player documentation covers any changed workflows.
 - [ ] No images committed.
 
 ## Releases
