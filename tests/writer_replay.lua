@@ -20,6 +20,46 @@ local function CopyMatchesReading(copy, observation, label)
     Eq(body, table.concat(rows, "\n\n"), label)
 end
 
+T.Section("campfire company and the next regroup read in chronological order")
+do
+    local proof = dofile(root .. "/tests/fixtures/CampfireCopy.lua")
+    local function Run(variant, settle) return proof.Run(root, T.mock, variant, nil, settle) end
+    local first = Run("original", true)
+    local shared = "Bram and I took a break by a campfire at Red Rocks."
+    local regroup = "We grouped up again soon afterwards."
+    Check(Contains(first.main, shared) and Contains(first.main, "sleeping bag") and Contains(first.main, regroup),
+        "the recorded stop and regroup belong to one account: " .. first.main)
+    Check(Contains(first.settled or "", regroup) and Contains(first.rewritten or "", regroup),
+        "the bridge survives settlement and regeneration")
+    Check(first.regroupClaim and #first.regroupClaim.sources == 5, "the settled regroup binds the precise stop, company and roster changes")
+    Check(Contains(first.repaired or "", shared) and Contains(first.repaired or "", "I reached level 13")
+        and not Contains(first.repaired or "", regroup), "repair leaves the rest and level after the regroup time changes: " .. tostring(first.repaired))
+    local second = Run("second")
+    Check(Contains(second.main, regroup), "ten minutes exactly still qualifies: " .. second.main)
+    local regroupAt = second.main:find(regroup, 1, true)
+    local travelAt = second.main:find("I followed Tullus", 1, true)
+    Check(regroupAt and travelAt and regroupAt < travelAt, "observed travel carries the next part of the story: " .. second.main)
+    for _, variant in ipairs({ "interrupted", "late" }) do
+        local contrast = Run(variant)
+        Check(Contains(contrast.main, shared) and not Contains(contrast.main, regroup),
+            "the rest remains and the invalid bridge stays out of the story: " .. contrast.main)
+        Check(Contains(contrast.details, "I grouped up with Bram again."),
+            "the exact regroup remains in Details: " .. contrast.details)
+    end
+    local distant = Run("distant")
+    Check(not Contains(distant.main, shared) and Contains(distant.main, "I grouped up with Bram again soon afterwards."),
+        "a distant party member can regroup without being credited with the fire: " .. distant.main)
+    Check(Contains(Run("soloBag").main, "I rested in a sleeping bag at Sentinel Hill."), "a bag alone has its own reading")
+    Check(Contains(Run("bagRegroup").main,
+        "I rested in a sleeping bag at Red Rocks. I grouped up with Bram again soon afterwards."),
+        "a regroup can also continue a sleeping-bag stop")
+    local midnight = Run("midnight")
+    Check(Contains(midnight.main, shared .. " I rested in a sleeping bag. " .. regroup),
+        "civil midnight does not split a rest within the same diary date: " .. midnight.main)
+    Check(Contains(midnight.details, "00:01:00, I grouped up with Bram again."),
+        "midnight preserves the regroup time in Details")
+end
+
 T.Section("A quest share stays visible in order through a fight and later hand-in")
 do
     local proof = dofile(root .. "/tests/fixtures/QuestShareCopy.lua")

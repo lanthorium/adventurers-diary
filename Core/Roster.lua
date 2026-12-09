@@ -122,9 +122,12 @@ function Roster.Update(current, complete, raid, observed)
         local guid = joined[i]
         local record = ns.Characters.Get(guid)
         local guild = current[guid].guild
+        local party = size ~= nil or nil
         local row = ns.Interactions.Add(guid, "group_join", {
             theirLevel = record and record.level,
-            context = (raid or guild or observed) and { raid = raid or nil, guild = guild, observed = observed or nil } or nil,
+            context = (raid or guild or observed or party) and {
+                raid = raid or nil, guild = guild, observed = observed or nil, party = party,
+            } or nil,
         })
         if reservations[guid] then reservations[guid].sessionID = row and row.session end
     end

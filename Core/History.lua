@@ -999,7 +999,9 @@ local function Build(owner, now, days, scope, checkpoint)
                         or record.type == "trade"
                     local slots = linkedTrades and linkedTrades[record]
                     local listed = not spec.structural and not spec.hidden and (kept or (admitted and Temporary(at)))
-                    if listed or slots then
+                    local storySource = not scope and spec.storySource and record.diaryRecordID
+                        and (kept or Temporary(at))
+                    if listed or slots or storySource then
                         local row, admitted = Add("interactions", record.type, record, at, nil, person,
                             nil, nil, not listed or nil)
                         if admitted and record.type == "trade" and type(record.context) == "table" then

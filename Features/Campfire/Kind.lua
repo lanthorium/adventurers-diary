@@ -71,22 +71,23 @@ ns.Style.AddArt("campfire", { "Interface\\Icons\\Spell_Fire_Fire", "Interface\\I
 -- The route's list: a minute sat by one, and its benefits had
 --------------------------------------------------------------------------
 --
--- WoW Forever's campfires give camp benefits after a minute sat nearby
--- (Capture.lua). Only a minute sat out counts; a sitting that renews the
--- buff minute after minute is one campfire, not one a minute.
+-- WoW Forever's campfires give camp benefits after a minute sat nearby.
+-- Capture also recognises shorter rests with corroborating evidence, and
+-- keeps successive timers at the same stop together.
 --
--- j.campfires holds each, oldest first: { t, mapID, x, y, subZone, zone }.
--- `t` is when the first minute was done; the rest is where. The newest 300
--- are kept a character.
+-- `t` is the first confirmed rest at the stop. New records can also keep
+-- the observed rest bounds and whether it overlapped with a sleeping bag.
+-- The route keeps the newest 300 campfires per character.
 
 local Journey = ns.Journey
 Journey.RegisterList("campfires", { cap = 300 })
 
 -- A campfire sat by on route `j`, here and now unless `where` says
 -- otherwise (in ns.Where's shape).
-function Campfire.Add(j, t, where)
+function Campfire.Add(j, t, where, restBeganAt, sleepingBag)
     return Journey.Append(j, "campfires", { t = t, subZone = where and where.subZone or nil,
-        zone = where and where.zone or nil }, where)
+        zone = where and where.zone or nil, restBeganAt = restBeganAt,
+        restEndedAt = restBeganAt and t or nil, sleepingBag = sleepingBag }, where)
 end
 
 -- One sat by on the logged-in character's route, while it is kept.
@@ -104,16 +105,60 @@ end
 local SITE_MOMENTS = "campsiteMoments"
 Journey.RegisterList(SITE_MOMENTS, { retain = true })
 
-function Campfire.RecordSiteMoment(j, kind, spellID, name, where)
+local COMPANIONS = "campfireCompanions"
+
+local function RemoveCompanions(journey, discard)
+    local records = Journey.List(journey, COMPANIONS)
+    for i = #records, 1, -1 do
+        if discard(records[i]) then table.remove(records, i) end
+    end
+end
+
+Journey.RegisterList(COMPANIONS, {
+    cap = 300,
+    forget = function(journey, guid)
+        RemoveCompanions(journey, function(record) return not guid or record.guid == guid end)
+    end,
+    prune = function(journey, now)
+        local cutoff = ns.Cutoff(now)
+        RemoveCompanions(journey, function(record)
+            return record.t < cutoff and not ns.Diary.IsDiary(record.guid)
+        end)
+    end,
+})
+
+ns.JourneyRecap.RegisterMoment("campfire-companion", {
+    order = 71.5, list = COMPANIONS, readingOnly = true,
+})
+
+function Campfire.RecordCompanion(j, fire, guid, proof)
+    for _, record in ipairs(Journey.List(j, COMPANIONS)) do
+        if record.fire == fire.diaryRecordID and record.guid == guid then return end
+    end
+    Journey.Append(j, COMPANIONS, { t = fire.t, fire = fire.diaryRecordID, guid = guid,
+        seenFrom = proof.first, seenTo = proof.last }, {})
+end
+
+function Campfire.HasCompanions(j, fire)
+    for _, record in ipairs(Journey.List(j, COMPANIONS)) do
+        if record.fire == fire.diaryRecordID then return true end
+    end
+    return false
+end
+
+function Campfire.RecordSiteMoment(j, kind, spellID, name, where, restBeganAt, restEndedAt)
     local record = Journey.Append(j, SITE_MOMENTS, {
         kind = kind, spellID = spellID, name = name, zone = where.zone, subZone = where.subZone,
+        t = restEndedAt, restBeganAt = restBeganAt, restEndedAt = restEndedAt,
     }, where)
     if record then ns.Sittings.Note(j, record.t) end
     return record
 end
 
 ns.JourneyRecap.RegisterMoment("campsite", { order = 71, list = SITE_MOMENTS, readingOnly = true,
-    outingActivity = true, searchTerms = function(record, add) add(record.name) end })
+    outingActivity = true, searchTerms = function(record, add)
+        add(record.kind == "sleepingBag" and L["A sleeping bag"] or record.name)
+    end })
 
 --------------------------------------------------------------------------
 -- The recap's moment

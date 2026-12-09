@@ -68,6 +68,8 @@ The proof uses the addon's own settlement, journal, and Copy. It verifies the se
 
 On Windows, TeX Live provides `texluajit --luaonly`. These reports exercise the mocked journal. The native client is a separate verification step.
 
+Run `luajit tests/fixtures/CampfireCopy.lua` for full main and expanded Copy from fictional outings recorded through the aura and roster listeners. Pass an addon checkout path as the first argument to replay the same inputs against another revision. The cases include a shared fire with a sleeping bag, a regroup at ten minutes followed by recorded travel, an interruption, a late regroup, a distant player and a bag-only stop. The first case also exercises settlement, regeneration and repair after correcting the regroup time.
+
 ### Repair across an encounter boundary
 
 ```text

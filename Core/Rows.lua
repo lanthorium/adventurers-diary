@@ -152,9 +152,9 @@ end
 -- (its Kind.lua; .claude/skills/new-feature/folder.md).
 
 Rows.Register("group_join", { structural = true, meeting = true, dealt = "together", matters = true,
-    activity = "group", plate = 8 })
+    activity = "group", plate = 8, storySource = true })
 -- Implied by the session's end, so never a line.
-Rows.Register("group_leave", { structural = true, hidden = true })
+Rows.Register("group_leave", { structural = true, hidden = true, storySource = true })
 -- Separate records for the diary owner's hand-ins and reports from a companion.
 Rows.Register("group_quest", { hidden = true, observed = true })
 Rows.Register("group_peer_quest", { hidden = true, observed = true })

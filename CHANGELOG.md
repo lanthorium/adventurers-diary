@@ -11,6 +11,8 @@
 - _Your Diary_ remembers failed quests and counts your retries.
 - _Your Diary_ remembers new flight paths and Hearthstone homes.
 - _Your Diary_ remembers what you set out and gained at camp.
+- _Your Diary_ remembers sleeping-bag rests and who shared your campfire.
+  - A quick regroup can carry the outing forward.
 - _Your Diary_ remembers new PvP ranks and Legacy challenges.
 - _Your Diary_ remembers how many Speckled Tastyfish you caught in the Stranglethorn Fishing Extravaganza, what you traded to Jang, and whether you earned a winning place.
 - _Your Diary_ remembers festival encounters, event quests and Call to Arms matches.

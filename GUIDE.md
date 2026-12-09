@@ -25,7 +25,8 @@ your recording settings and what the diary still has on record.
 | Part of your journey | What the diary can remember |
 | --- | --- |
 | **Quests** | Accepting a quest or a share, named objectives and partial collections, readiness, setbacks, retries, hand-ins and rewards. The story can follow one attempt across travel and interruptions and return to it when you next make progress. |
-| **The road** | Named discoveries, landmarks, routes, flights, ferries, new Hearthstone homes, riding, camps and outdoor weather. An arrival can lead into the errand or discovery recorded there. Company is shown for the parts of the road where it was observed. |
+| **The road** | Named discoveries, landmarks, routes, flights, ferries, new Hearthstone homes, riding and outdoor weather. An arrival can lead into the errand or discovery recorded there. Company is shown for the parts of the road where it was observed. |
+| **Camps** | Sleeping-bag rests, campfire stops and who was observed resting beside you. A regroup with the same companion within ten minutes can continue the story when no memorable event came in between. Details give the recorded regroup time. |
 | **Fights and runs** | Hunts, rare finds, shared outdoor fights, escapes, deaths, resurrections, dungeon and raid outcomes, battlegrounds and open-world PvP. A confirmed retry can carry the story from a setback to a later victory. Details can show your recorded contributions. |
 | **Work and belongings** | Gathering, fishing, recipes, batches, trades, auction receipts and equipment you wore. The diary can connect a confirmed craft to the later handoff of that item copy. Profession histories can show recorded auction income and spending. |
 | **People and places** | Favours, greetings, returned gestures, explicit thanks or quest help, and reunions that recall a shared deed. A kept companion or creature may have a short recollection in its tooltip. |

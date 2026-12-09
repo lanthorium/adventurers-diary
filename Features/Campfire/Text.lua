@@ -12,6 +12,7 @@ local L, Fmt = ns.L, ns.Fmt
 local BENEFIT_REPEAT_WINDOW = 3 * 60
 local SITE_KEY = "campsite"
 local SITE_SETUP_WINDOW = 90
+local REGROUP_WINDOW = 10 * 60
 
 -- The margin's slip for a campfire on a plate (Slip.lua): the user's own
 -- words (14 Oct), exactly, lower case and all, however many fires the
@@ -32,19 +33,161 @@ local function RestClaim(fire, words)
         { { record = fire, fields = { "t", "mapID", "subZone", "zone" } } }, { map = fire.mapID, subzone = fire.subZone })
 end
 
+local function CompanionName(guid)
+    local name = Text.Short(guid) or ns.Characters.FullName(guid)
+    return name and Text.Written(name)
+end
+
+local function RegroupRows(owner, guid, fire, from, to)
+    local prior, left
+    for _, row in ipairs(ns.Interactions.For(guid) or {}) do
+        local context = row.context
+        if row.me == owner and row.diaryRecordID and context and (context.observed or context.party) and not context.raid then
+            if row.time >= to then break end
+            if row.type == "group_join" then
+                if row.time < fire.restBeganAt then
+                    prior, left = row, nil
+                elseif prior and left and context.observed and row.time > fire.restEndedAt then
+                    return prior, left, row
+                else
+                    prior, left = nil, nil
+                end
+            elseif row.type == "group_leave" and prior and row.time > prior.time
+                and type(context.partyRemaining) == "number" and row.time >= from then
+                left = row
+            end
+        end
+    end
+end
+
+local function PeopleAtStop(entry, shared)
+    local people = {}
+    for _, evidence in ipairs({ entry.people or {}, entry.partyJoins or {}, shared }) do
+        for _, person in ipairs(evidence) do people[person.guid] = true end
+    end
+    return people
+end
+
+local function Regroup(entry, fire, shared)
+    if not (entry.me and fire.restBeganAt and fire.restEndedAt and entry.kind == "day") then return end
+    local at, members = nil, {}
+    local to = math.min(entry.to, fire.restEndedAt + REGROUP_WINDOW + 1)
+    for guid in pairs(PeopleAtStop(entry, shared)) do
+        local first, left, next = RegroupRows(entry.me, guid, fire, entry.from, to)
+        local name = next and CompanionName(guid)
+        if name and (not at or next.time <= at) then
+            if at ~= next.time then at, members = next.time, {} end
+            members[#members + 1] = { guid = guid, name = name, first = first, left = left, next = next }
+        end
+    end
+    if not at then return end
+    table.sort(members, function(a, b) return a.guid < b.guid end)
+    local names, guids, sources, exactCompany = {}, {}, {
+        { record = fire, fields = { "t", "restBeganAt", "restEndedAt" } },
+    }, #members == 1 and #shared == 1 and members[1].guid == shared[1].guid
+    local fields = { "time", "type", "me", "context", "$counterpart" }
+    for _, member in ipairs(members) do
+        names[#names + 1] = member.name
+        guids[#guids + 1] = member.guid
+        for _, row in ipairs({ member.first, member.left, member.next }) do
+            sources[#sources + 1] = { record = row, fields = fields }
+        end
+    end
+    if exactCompany then
+        sources[#sources + 1] = { record = shared[1], fields = { "guid", "fire", "seenFrom", "seenTo" } }
+    end
+    local list = List(names)
+    local words = exactCompany and L["We grouped up again soon afterwards."]
+        or Fmt(L["I grouped up with %s again soon afterwards."], list)
+    local separate = Fmt(L["I grouped up with %s again after the break."], list)
+    return { at = at, text = words, claims = {
+        Text.Narrative.Claim("party.regrouped", "after-campfire", at, words, sources),
+    }, separate = separate, title = L["Regrouping"], records = { members[1].next }, people = guids }
+end
+
+local function CampfireEpisodes(entry, journey, add)
+    local companions = {}
+    for _, record in ipairs(entry.campfireCompanions or {}) do
+        local list = companions[record.fire] or {}
+        list[#list + 1], companions[record.fire] = record, list
+    end
+    for _, list in pairs(companions) do table.sort(list, function(a, b) return a.guid < b.guid end) end
+    Text.RecordEpisodes("campfires", 12, function(fire)
+        local words = Rest(fire)
+        if not words then return end
+        local title = L["A campfire"]
+        local claims = { RestClaim(fire, words) }
+        local shared, names, guids = {}, {}, {}
+        for _, record in ipairs(companions[fire.diaryRecordID] or {}) do
+            local name = CompanionName(record.guid)
+            if name then shared[#shared + 1], names[#names + 1], guids[#guids + 1] = record, name, record.guid end
+        end
+        if #shared > 0 then
+            local place = Text.Narrative.Place(fire)
+            words = place and Fmt(L["%1$s and I took a break by a campfire %2$s.##zone"], List(names), place)
+                or Fmt(L["%s and I took a break by a campfire."], List(names))
+            local sources = claims[1].sources
+            for _, record in ipairs(shared) do
+                sources[#sources + 1] = { record = record, fields = { "guid", "fire", "seenFrom", "seenTo" } }
+            end
+            claims[1] = Text.Narrative.Claim("campfire.rested-with", "observed-shared-rest", fire.t, words, sources)
+        end
+        if fire.sleepingBag then
+            if #shared > 0 then
+                local bagWords = L["I rested in a sleeping bag."]
+                words = words .. " " .. bagWords
+                claims[#claims + 1] = Text.Narrative.Claim("campfire.sleeping-bag", "bag-at-fire", fire.t, bagWords,
+                    { { record = fire, fields = { "t", "sleepingBag" } } })
+            else
+                local place = Text.Narrative.Place(fire)
+                words = place and Fmt(L["I rested in a sleeping bag by a campfire %s.##zone"], place)
+                    or L["I rested in a sleeping bag by a campfire."]
+                claims[1] = Text.Narrative.Claim("campfire.sleeping-bag", "bag-at-fire", fire.t, words, {
+                    { record = fire, fields = { "t", "sleepingBag", "mapID", "subZone", "zone" } },
+                })
+            end
+        end
+        local titleClaim = Text.Narrative.Claim("campfire.rested", "recorded-campfire-caption", fire.t, title,
+            { { record = fire, fields = { "$domain", "t" } } })
+        local meaningful = #shared > 0 or fire.sleepingBag
+        return { text = words, title = title, titleClaims = { titleClaim }, automatic = entry.kind == "day",
+            interlude = not meaningful, routineActivity = not meaningful, priority = meaningful and 52 or nil,
+            claims = claims, companyInScene = #guids > 0 and guids or nil, continuation = Regroup(entry, fire, shared) }
+    end)(entry, journey, add)
+end
+
+local function DetailRegroups(entry, owner, add)
+    local seen = {}
+    local people = PeopleAtStop(entry, entry.campfireCompanions or {})
+    local function Detail(fire)
+        if not (fire.restBeganAt and fire.restEndedAt) then return end
+        for guid in pairs(people) do
+            local first, left, row = RegroupRows(owner, guid, fire, entry.from, entry.to)
+            local name = row and CompanionName(guid)
+            local ref = row and ns.History.Ref(row)
+            if ref and name and not seen[ref] then
+                seen[ref] = true
+                local fields = { "time", "type", "me", "context", "$counterpart" }
+                local words = Fmt(L["%1$s, I grouped up with %2$s again."], ns.UI.Format.Clock(row.time, true), name)
+                local claim = Text.Narrative.Claim("party.regrouped", "recorded-regroup", row.time, words, {
+                    { record = first, fields = fields }, { record = left, fields = fields },
+                    { record = row, fields = fields },
+                })
+                add({ encounter = { ref = ref, at = row.time, mapID = row.mapID }, words = words, claims = { claim },
+                    recordedDetail = true })
+            end
+        end
+    end
+    for _, fire in ipairs(entry.campfires or {}) do Detail(fire) end
+    for _, record in ipairs(entry.campsiteMoments or {}) do Detail(record) end
+end
+
 Text.RegisterLines("campfire", { at = 81, outing = false, lines = function(e)
     for _, fire in ipairs(e.campfires or {}) do
         local line = Rest(fire)
         if line then return line, nil, { RestClaim(fire, line) } end
     end
-end, episodes = Text.RecordEpisodes("campfires", 12, function(fire, entry)
-    local words = Rest(fire)
-    local title = L["A campfire"]
-    local titleClaim = Text.Narrative.Claim("campfire.rested", "recorded-campfire-caption", fire.t, title,
-        { { record = fire, fields = { "$domain", "t" } } })
-    return { text = words, title = title, titleClaims = { titleClaim },
-        automatic = entry.kind == "day", interlude = true, routineActivity = true, claims = { RestClaim(fire, words) } }
-end) })
+end, episodes = CampfireEpisodes, detailMoments = DetailRegroups })
 
 local function SiteClaim(record, words, unit)
     return Text.Narrative.Claim("campsite." .. record.kind, record.kind, record.t, words, {
@@ -53,6 +196,12 @@ local function SiteClaim(record, words, unit)
 end
 
 local function SiteMoment(record)
+    if record.kind == "sleepingBag" then
+        local place = Text.Narrative.Place(record)
+        local words = place and Fmt(L["I rested in a sleeping bag %s.##zone"], place)
+            or L["I rested in a sleeping bag."]
+        return { text = words, title = L["A sleeping bag"], priority = 51, claims = { SiteClaim(record, words) } }
+    end
     local name = Text.Written(record.name)
     if name == "" then return end
     local words
@@ -75,7 +224,9 @@ local function SiteEpisodes(entry, journey, add)
     local episodes = Text.RecordEpisodes("campsiteMoments", 57, function(record)
         local beat = SiteMoment(record)
         if not beat then return end
-        if record.kind == "built" then
+        if record.kind == "sleepingBag" then
+            beat.continuation = Regroup(entry, record, {})
+        elseif record.kind == "built" then
             featured, built = {}, record
         elseif record.kind == "contributed" then
             local setup = built and record.t > built.t and record.t - built.t <= SITE_SETUP_WINDOW

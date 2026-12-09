@@ -225,3 +225,71 @@ Pass(55)
 mock.fire("PLAYER_LEAVING_WORLD")
 Gone(aura)
 Eq(#C.List(j), 3, "a countdown interrupted by loading cannot finish in the next world")
+
+Section("a sleeping bag rest is one stop even without the owner's item cast")
+local function Bag()
+    local bag = Aura(1331671, 0)
+    auras.player[#auras.player + 1] = bag
+    mock.fire("UNIT_AURA", "player", { addedAuras = { bag } })
+    return bag
+end
+
+local function LeaveBag(bag)
+    for i, current in ipairs(auras.player) do
+        if current == bag then table.remove(auras.player, i); break end
+    end
+    mock.fire("UNIT_AURA", "player", { removedAuraInstanceIDs = { bag.auraInstanceID } })
+end
+
+ns._test.Campfire().reset()
+mock.now = mock.now + 3600
+mock.ClearUnits()
+auras = { player = {} }
+local bag = Bag()
+Pass(10)
+LeaveBag(bag)
+local site = ns.Journey.List(j, "campsiteMoments")
+local sleeping = site[#site]
+Check(sleeping and sleeping.kind == "sleepingBag", "a bag rest without a player cast was missed")
+local siteCount = #site
+bag = Bag()
+LeaveBag(bag)
+Eq(#site, siteCount, "walking through the resting aura did not make another bag rest")
+
+Section("only a close resting player shares the fire in the diary evidence")
+mock.now = mock.now + 3600
+_G.UnitDistanceSquared = function(unit)
+    return ({ nameplate1 = 36, nameplate2 = 1600, nameplate3 = 36 })[unit], true
+end
+Plate(1, STRANGER, true)
+Plate(2, STRANGER2, true)
+Plate(3, FRIEND, false)
+aura = Sit()
+bag = Bag()
+Pass(60)
+Gone(aura)
+local stop = C.List(j)[#C.List(j)]
+local companions = ns.Journey.List(j, "campfireCompanions")
+Eq(#companions, 1, "only the close player with a rest signal shares the fire")
+if companions[1] then
+    Eq(companions[1].guid, STRANGER.guid, "the right person shares the fire")
+    Eq(companions[1].fire, stop.diaryRecordID, "their rest belongs to this exact stop")
+end
+Check(stop.sleepingBag, "resting in the bag at the fire enriches the same stop")
+Eq(#site, siteCount, "the bag and fire are one diary stop")
+
+Section("overlapping close rest can complete a short stop before the camp benefit")
+mock.now = mock.now + 3600
+mock.ClearUnits()
+auras = { player = {} }
+mock.SetUnit("nameplate1", STRANGER2)
+local fireCount = #C.List(j)
+auras.nameplate1 = { Aura(1289723, 60) }
+local alternate = Aura(1289723, 60)
+auras.player = { alternate }
+mock.fire("UNIT_AURA", "player", { isFullUpdate = true })
+Pass(10)
+Gone(alternate, 50)
+Eq(#C.List(j), fireCount + 1, "a shared stop survives an early departure and the alternate camp countdown")
+Eq(#companions, 2, "the close player is recorded independently at the second stop")
+Eq(companions[2].guid, STRANGER2.guid, "only the observed companion is named in the second scene")

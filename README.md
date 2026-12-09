@@ -1,7 +1,7 @@
 # Adventurers Diary
 
 Adventurers Diary is a paper journal for **WoW Forever**. It records your
-outings, quests, fights, craftwork and the people you meet, then turns the
+outings, quests, fights, craftwork, campfire stops and the people you meet, then turns the
 moments you can look back on into dated, first-person stories.
 
 Open it with `/sd` or `/adventurersdiary`. Browse **Your Diary** by date,

@@ -220,6 +220,10 @@ function Interactions.Add(guid, kind, data)
         hostile = ns.Plain(data.hostile) or nil,
         context = PlainFields(data.context),
     }
+    if spec.storySource and ns.db.settings.keepRoute and row.context and (row.context.observed or row.context.party)
+        and not row.context.raid then
+        row.diaryRecordID = ns.NewJourneyID()
+    end
 
     if data.readableContact == true and ns.SafeGUID(row.me) and row.me ~= guid then
         row.directContact = spec.directContact

@@ -543,6 +543,8 @@ end
 --            related episodes after selection and before passages are written.
 --   refinePassage optional: (phase, journey, paragraphs) adds context to
 --            the composed dated paragraphs and their source claims.
+--   continuation optional: a timed follow-up with its own text and claims.
+--            It belongs after the opening only without an intervening deed.
 --   lines may return source records second and claim descriptions for the exact wording third.
 --   origin   optional: the source of the paragraph if it describes one
 --            particular event. Allows the fallback to use the same story ID.
@@ -865,6 +867,52 @@ local function IndependentDeed(episode, owner, saved)
         or episode.interestScore >= Interest.main and Interest.Automatic(episode)
             and not (episode.crossing or episode.incidental or episode.partyJoin or episode.routineLoot
                 or Narrative.IsRoutineActivity(episode, owner))
+end
+
+local function FollowUninterruptedScenes(candidates, phases, owner, saved, hidden, add)
+    local following, latest = {}, {}
+    for _, episode in ipairs(candidates) do
+        local next = episode.continuation
+        local receipt = next and next.records[1]
+        if receipt and (not latest[receipt] or latest[receipt].at < episode.at) then latest[receipt] = episode end
+    end
+    for _, episode in ipairs(candidates) do
+        local next = episode.continuation
+        if next and latest[next.records[1]] == episode and not hidden[episode.id]
+            and #ns.JournalMemories.EncounterNotes(owner, episode.at, next.at + 1) == 0 then
+            local interrupted, opening, ending
+            for _, other in ipairs(candidates) do
+                if episode.at < other.at and other.at <= next.at and IndependentDeed(other, owner, saved) then
+                    interrupted = true
+                    break
+                end
+            end
+            if not interrupted then
+                for _, phase in ipairs(phases) do
+                    if phase.from <= episode.at and episode.at < phase.to then opening = phase end
+                    if phase.from <= next.at and next.at < phase.to then ending = phase end
+                end
+            end
+            if opening and ending then
+                episode.priority = math.max(episode.priority, Interest.main)
+                episode.interestScore = Interest.Score(episode)
+                episode.interlude, episode.routineActivity = nil, nil
+                if opening == ending then
+                    episode.outline[#episode.outline + 1] = { text = next.text, claims = next.claims }
+                    episode.endAt = next.at
+                    local people = {}
+                    for _, guid in ipairs(episode.people or {}) do people[#people + 1] = guid end
+                    for _, guid in ipairs(next.people or {}) do people[#people + 1] = guid end
+                    episode.people = people
+                else
+                    for _, claim in ipairs(next.claims) do claim.words = next.separate end
+                    next.text, next.priority, next.followsStory = next.separate, Interest.main, episode.id
+                    following[#following + 1] = { kind = episode.kind, episode = next }
+                end
+            end
+        end
+    end
+    for _, row in ipairs(following) do add(row.kind, Text.Story(row.episode)) end
 end
 
 -- A closing paragraph can span receipts at the final stop. Leave them
@@ -1499,6 +1547,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             candidates[#candidates + 1] = episode
         end
     end
+    FollowUninterruptedScenes(candidates, phases, owner, saved, hidden, Add)
     table.sort(candidates, function(a, b)
         if a.interestScore ~= b.interestScore then return a.interestScore > b.interestScore end
         if a.priority ~= b.priority then return a.priority > b.priority end
