@@ -960,12 +960,12 @@ function Book.Delete(owner)
     Book.InvalidateViews(owner)
 end
 
-local function Filter(home, remove, heading, subject)
+local function Filter(home, remove, heading, subject, rebuild)
     if type(home) ~= "table" or type(home.editions) ~= "table" then return end
     -- The live draft can be regenerated from the retained sources.
     home.draft = nil
     local function Sanitized(edition)
-        if IsEdition(edition) then return Revise(edition, remove, nil, heading(edition)) end
+        if IsEdition(edition) then return Revise(edition, remove, rebuild, heading(edition)) end
     end
     for key, edition in pairs(home.editions) do home.editions[key] = Sanitized(edition) end
     if type(home.subjects) == "table" then
@@ -1018,8 +1018,17 @@ function Book.InvalidateSource(owner, ref, erase)
             end
             return false
         end
+        -- Only a fully certified compositional passage can narrow itself.
+        -- Failures and old editions retain the original fail-closed removal.
+        local function Rebuild(part, block)
+            local meaning = ns.CompositionalMeaning
+            if meaning and meaning.ForgetBlock then
+                local ok, replacements = pcall(meaning.ForgetBlock, owner, part, block, Matches)
+                if ok and type(replacements) == "table" then return replacements end
+            end
+        end
         Filter(home, function(block) return Matches(block.source) or Uses(block.support) end,
-            function(edition) return Uses(edition.titleSupport) end)
+            function(edition) return Uses(edition.titleSupport) end, nil, erase and Rebuild or nil)
     end
     InvalidatePreviews()
     Book.InvalidateViews(owner, ref)

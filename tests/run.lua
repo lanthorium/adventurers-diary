@@ -172,6 +172,7 @@ local FILES = {
     "replay_groups",
     "replay_mixed",
     "replay_review",
+    "compositional_diary",
     "writer_proof",
     "writer_replay",
     "fight_strip",

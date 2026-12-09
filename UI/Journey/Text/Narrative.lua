@@ -975,10 +975,17 @@ local function ArrivalAction(landing, action, owner, phase)
         and #ns.JournalMemories.EncounterNotes(owner, landing.at, action.at + 1) == 0
 end
 
-function Narrative.Compose(beats, owner, context, journey, roadOpening, phase)
+function Narrative.Compose(beats, owner, context, journey, roadOpening, phase, allowComposition)
     for i, beat in ipairs(beats) do beats[i] = Realized(beat, context and context[beat]) end
     local routineDetails, detailClaims, detailMetadata = {}, {}, {}
     beats = Scenes(beats, routineDetails, detailClaims, detailMetadata, owner)
+    -- A beat can contribute at most one paragraph here. Leave the existing
+    -- scene budget in control when composition could affect dated selection.
+    if ns.CompositionalMeaning and allowComposition ~= false
+        and (not Text.FitsDatedSceneBudget or Text.FitsDatedSceneBudget(#beats)) then
+        beats = ns.CompositionalMeaning.PrepareForNarrative(beats, owner, journey, phase)
+        if not beats then return {}, {}, {}, {} end
+    end
     local function RewardDetail(quest, words, claim)
         local detail = #routineDetails + 1
         routineDetails[detail], detailClaims[detail] = words, { claim }

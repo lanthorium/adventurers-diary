@@ -84,6 +84,15 @@ treating it as a current defect.
   Deleting the actual outcome can remove dependent claims. Repeated identical
   sentences, UTF-8 and WoW markup need exact source spans rather than a search
   for the first matching words. Preserve legacy passages and their safe fallback.
+- Compose compatible selected actions after ordering timed scenes. An intervening
+  event or note keeps the actions separate. Preserve a feature's existing
+  grouping at either boundary and keep ungrouped wording unchanged. Check
+  [mixed activity and selective erasure](../../../../tests/compositional_diary.lua)
+  through main and expanded Copy. Correct a source before explicitly erasing it,
+  and check that the independent outcome, receipts and authored wording survive.
+  Check the busy workshop in [profession outings](../../../../tests/profession_outings.lua).
+  Sentence grouping must leave dated scene budgets in control of which receipts
+  appear in the main reading.
 - Compare the displayed heading, the intended scope of Copy, and the exact
   evidence separately. The archive, current reader, settled text, and replay
   wrappers can use different headings or sources. Measure the actual player

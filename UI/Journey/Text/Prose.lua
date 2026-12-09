@@ -1037,7 +1037,7 @@ local function ReadPlannedPassage(plan, phase, now, index)
     local active = episode and (not episode.fallback or #stories > 1) and stories or {}
     return ComposePassage(phase, now, index, active, plan.claimed, plan.priorArrivals[phase], plan.crossing,
         plan.hidden[phase] and #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
-        plan.companyIntroduced, plan.companyScope, plan.journey, plan.deferredJoins[phase], plan.priorPlaces[phase])
+        plan.companyIntroduced, plan.companyScope, plan.journey, plan.deferredJoins[phase], plan.priorPlaces[phase], plan.singlePassage)
 end
 
 local function RouteInDetails(paragraph, reading)
@@ -1512,7 +1512,8 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     }
     local plan = { episodes = {}, stories = {}, claimed = {}, options = {}, hidden = {},
         phaseKeys = {}, priorArrivals = {}, priorPlaces = {}, companyIntroduced = {}, companyScope = companyScope, journey = journey,
-        hiddenAccounts = {}, readings = {}, deferredJoins = {}, now = now, index = index }
+        hiddenAccounts = {}, readings = {}, deferredJoins = {}, now = now, index = index,
+        singlePassage = #phases == 1 }
     local visible, available, hiddenRecords, hiddenOutcomes = {}, {}, {}, {}
     for _, phase in ipairs(phases) do
         plan.options[phase], plan.hidden[phase] = {}, {}
@@ -1821,7 +1822,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             if not reading or #active > 0 or #plan.hidden[phase] > 0 or plan.hiddenAccounts[phase] then
                 reading = ComposePassage(phase, now, index, active, plan.claimed, arrival, plan.crossing,
                     #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
-                    plan.companyIntroduced, plan.companyScope, journey, plan.deferredJoins[phase], placeShown)
+                    plan.companyIntroduced, plan.companyScope, journey, plan.deferredJoins[phase], placeShown, plan.singlePassage)
             end
             plan.readings[phase] = reading
             for _, guid in ipairs(reading.companyPeople or {}) do
@@ -2156,7 +2157,7 @@ local function LevelAtStop(stories, stop)
 end
 
 ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossing, removed, hiddenAccount, options,
-    background, earlierCompany, companyScope, journey, deferredJoins, priorPlace)
+    background, earlierCompany, companyScope, journey, deferredJoins, priorPlace, allowComposition)
     local companions = companyScope and companyScope.companions
     local hasStory = false
     for _, beat in ipairs(stories) do
@@ -2363,7 +2364,7 @@ ComposePassage = function(e, now, index, stories, claimed, priorArrival, crossin
     local roadOpening = travel and travel.activityOpening and #roads > 0 and RoadOpening or nil
     local readingOwner = (e.kind == "day" or e.kind == "level" or e.kind == "week") and e.me
     local paragraphs, routineDetails, routineClaims, routineMetadata = Narrative.Compose(beats, readingOwner, sceneContext,
-        e.kind == "day" and journey or nil, roadOpening, e.kind == "day" and e or nil)
+        e.kind == "day" and journey or nil, roadOpening, e.kind == "day" and e or nil, allowComposition)
     if journey and e.kind == "day" then
         for _, writer in ipairs(Text.Paragraphs()) do
             if writer.refinePassage then writer.refinePassage(e, journey, paragraphs) end

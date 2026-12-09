@@ -300,6 +300,10 @@ UI/Journey/Text/Grammar.lua
 UI/Journey/Text/Time.lua
 UI/Journey/Text/Notes.lua
 UI/Journey/Text/Narrative.lua
+Core/CompositionalMeaning.lua
+UI/Journey/Text/CompositionalEnglish.lua
+UI/Journey/Text/Compositional.lua
+UI/Journey/Text/CompositionalRepair.lua
 UI/Journey/Text/ScenePlan.lua
 UI/Journey/Text/ItemLinks.lua
 UI/Journey/Text/Prose.lua
@@ -483,6 +487,7 @@ UI/Blizzard/Minimap.lua
 # the two messages it fires are heard by core first (ns.Duelling).
 Features/LevelUps/Kind.lua
 Features/LevelUps/Text.lua
+Features/LevelUps/Meaning.lua
 Features/LevelUps/Capture.lua
 Features/Trade/Kind.lua
 Features/Trade/ItemStoryFacts.lua
@@ -540,6 +545,7 @@ Features/Reputation/Capture.lua
 Features/Gathering/Kind.lua
 Features/Gathering/People.lua
 Features/Gathering/Text.lua
+Features/Gathering/Meaning.lua
 Features/Gathering/Person.lua
 Features/Gathering/Card.lua
 Features/Gathering/Mark.lua
@@ -551,6 +557,7 @@ Features/CombatStories/Meter.lua
 Features/CombatStories/Capture.lua
 Features/Workmanship/Kind.lua
 Features/Workmanship/Text.lua
+Features/Workmanship/Meaning.lua
 Features/Workmanship/Mark.lua
 Features/Workmanship/FishingLog.lua
 Features/Workmanship/Capture.lua
@@ -580,6 +587,7 @@ Features/Quests/Passages.lua
 Features/Quests/PassageData.lua
 Features/Quests/Rewards.lua
 Features/Quests/Text.lua
+Features/Quests/Meaning.lua
 Features/Quests/Capture.lua
 Features/ChapterEvidence/Kind.lua
 Features/ChapterEvidence/Text.lua

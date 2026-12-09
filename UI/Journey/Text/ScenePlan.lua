@@ -177,12 +177,16 @@ end
 -- evidence. Even a crowded date full of worthwhile scenes needs a budget.
 local DENSE_DATE, FOREGROUND_SCENES = 8, 6
 
+function Text.FitsDatedSceneBudget(count)
+    return count <= DENSE_DATE
+end
+
 local function SelectForeground(scenes, orientation, endings, displaced)
     local ranked = {}
     for _, scene in ipairs(scenes) do
         if not displaced[scene.paragraph] then ranked[#ranked + 1] = scene end
     end
-    if #ranked <= DENSE_DATE then return end
+    if Text.FitsDatedSceneBudget(#ranked) then return end
 
     table.sort(ranked, function(a, b)
         if a.rank ~= b.rank then return a.rank > b.rank end

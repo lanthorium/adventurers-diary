@@ -1,0 +1,271 @@
+[
+  {
+    "id": "H01",
+    "title": "Unseen order: fishing, hand-in, crafting",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "fish",
+        "label": "Raw Brilliant Smallfish",
+        "offset": 0
+      },
+      {
+        "kind": "quest",
+        "label": "The Sealed Parcel",
+        "offset": 20
+      },
+      {
+        "kind": "craft",
+        "label": "Linen Bandage",
+        "offset": 40,
+        "quantity": 3
+      }
+    ],
+    "date": "2026-11-17",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1794909600
+  },
+  {
+    "id": "H02",
+    "title": "Unseen order: level, herbs, learning",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "level",
+        "label": "15",
+        "offset": 0
+      },
+      {
+        "kind": "herbalism",
+        "label": "Earthroot",
+        "offset": 20
+      },
+      {
+        "kind": "learn",
+        "label": "Coarse Sharpening Stone",
+        "offset": 40
+      }
+    ],
+    "date": "2026-11-18",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1794996000
+  },
+  {
+    "id": "H03",
+    "title": "Two sums followed by a milestone",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "craft",
+        "label": "Linen Bandage",
+        "offset": 0,
+        "itemID": 1,
+        "quantity": 2
+      },
+      {
+        "kind": "craft",
+        "label": "Linen Bandage",
+        "offset": 10,
+        "itemID": 1,
+        "quantity": 3
+      },
+      {
+        "kind": "fish",
+        "label": "Raw Brilliant Smallfish",
+        "offset": 20,
+        "itemID": 2,
+        "quantity": 2
+      },
+      {
+        "kind": "fish",
+        "label": "Raw Brilliant Smallfish",
+        "offset": 30,
+        "itemID": 2,
+        "quantity": 4
+      },
+      {
+        "kind": "level",
+        "label": "16",
+        "offset": 40
+      }
+    ],
+    "date": "2026-11-19",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795082400
+  },
+  {
+    "id": "H04",
+    "title": "UTF-8 quest titles",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "quest",
+        "label": "Échos du passé",
+        "offset": 0
+      },
+      {
+        "kind": "craft",
+        "label": "Linen Bandage",
+        "offset": 20
+      }
+    ],
+    "date": "2026-11-20",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795168800
+  },
+  {
+    "id": "H05",
+    "title": "Sparse observation",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "herbalism",
+        "label": "Silverleaf",
+        "offset": 0
+      }
+    ],
+    "date": "2026-11-21",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795255200
+  },
+  {
+    "id": "H06",
+    "title": "No observation",
+    "split": "held-out",
+    "events": [],
+    "date": "2026-11-22",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795341600
+  },
+  {
+    "id": "H07",
+    "title": "Exceptional harvest and ordinary work",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "mining",
+        "label": "Copper Vein",
+        "offset": 0,
+        "notableYield": true
+      },
+      {
+        "kind": "craft",
+        "label": "Linen Bandage",
+        "offset": 20
+      }
+    ],
+    "date": "2026-11-23",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795428000
+  },
+  {
+    "id": "H08",
+    "title": "Another owner in the shared book",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "craft",
+        "label": "Linen Bandage",
+        "offset": 0,
+        "me": "Player-Other",
+        "baselineText": "Rowan made one Linen Bandage at Sentinel Hill."
+      },
+      {
+        "kind": "herbalism",
+        "label": "Earthroot",
+        "offset": 20
+      }
+    ],
+    "date": "2026-11-24",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795514400
+  },
+  {
+    "id": "H09",
+    "title": "Two observations at the same timestamp",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "herbalism",
+        "label": "Earthroot",
+        "offset": 0
+      },
+      {
+        "kind": "level",
+        "label": "16",
+        "offset": 0
+      }
+    ],
+    "date": "2026-11-25",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795600800
+  },
+  {
+    "id": "H10",
+    "title": "Overlap is not evidence of simultaneous actions",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "craft",
+        "label": "Linen Bandage",
+        "offset": 0,
+        "endOffset": 40
+      },
+      {
+        "kind": "level",
+        "label": "16",
+        "offset": 20
+      }
+    ],
+    "date": "2026-11-26",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795687200
+  },
+  {
+    "id": "H11",
+    "title": "A first-use record stays specialized",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "craft",
+        "label": "Linen Bandage",
+        "offset": 0,
+        "first": true
+      },
+      {
+        "kind": "herbalism",
+        "label": "Silverleaf",
+        "offset": 20
+      }
+    ],
+    "date": "2026-11-27",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795773600
+  },
+  {
+    "id": "H12",
+    "title": "Long lexical arguments exercise sentence splitting",
+    "split": "held-out",
+    "events": [
+      {
+        "kind": "quest",
+        "label": "An Account of the Northern Road and the Missing Supplies",
+        "offset": 0
+      },
+      {
+        "kind": "learn",
+        "label": "Pattern for Reinforced Travelling Clothes",
+        "offset": 0
+      },
+      {
+        "kind": "craft",
+        "label": "Reinforced Travelling Clothes",
+        "offset": 40,
+        "quantity": 2
+      }
+    ],
+    "date": "2026-11-28",
+    "clock": "Events begin at 10:00 UTC in a synthetic day; production date ownership remains ns.DayStart.",
+    "epoch": 1795860000
+  }
+]

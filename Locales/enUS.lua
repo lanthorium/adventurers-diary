@@ -808,6 +808,11 @@ ns.Locale.Add("enUS", {
     ["Herbalism"] = "Herbalism",
     ["Mining"] = "Mining",
     ["Skinning"] = "Skinning",
+    -- Features/Gathering/Meaning.lua
+    ["mined %s"] = "mined %s",
+    ["mining %s"] = "mining %s",
+    ["picked %s"] = "picked %s",
+    ["picking %s"] = "picking %s",
     -- Features/Gathering/Person.lua
     ["Crossed paths while gathering herbs %s##zone"] = "Crossed paths while gathering herbs %s",
     ["Crossed paths while gathering herbs"] = "Crossed paths while gathering herbs",
@@ -1042,6 +1047,9 @@ ns.Locale.Add("enUS", {
     ["I was nearby when they reached level %d."] = "I was nearby when they reached level %d.",
     ["%1$s is now level %2$s"] = "%1$s is now level %2$s",
     ["Now level %s"] = "Now level %s",
+    -- Features/LevelUps/Meaning.lua
+    ["reached level %s"] = "reached level %s",
+    ["reaching level %s"] = "reaching level %s",
     -- Features/LevelUps/Text.lua
     ["I reached level %1$d once I was outside %2$s."] = "I reached level %1$d once I was outside %2$s.",
     ["After leaving %1$s, I reached level %2$d %3$s.##zone"] = "After leaving %1$s, I reached level %2$d %3$s.",
@@ -1159,6 +1167,9 @@ ns.Locale.Add("enUS", {
     ["Chain begun %s"] = "Chain begun %s",
     ["%1$s, a chain of %2$d quest|%1$s, a chain of %2$d quests##plural"] = "%1$s, a chain of %2$d quest|%1$s, a chain of %2$d quests",
     ["%s chain finished|%s chains finished##plural"] = "%s chain finished|%s chains finished",
+    -- Features/Quests/Meaning.lua
+    ["turned in %s"] = "turned in %s",
+    ["turning in %s"] = "turning in %s",
     -- Features/Quests/PassageData.lua
     ["Bounty on Garrick Padfoot"] = "Bounty on Garrick Padfoot",
     ["%s kobold vermin|%s kobold vermin##plural"] = "%s kobold vermin|%s kobold vermin",
@@ -5509,6 +5520,13 @@ ns.Locale.Add("enUS", {
     ["%1$s — auction cost %2$s"] = "%1$s — auction cost %2$s",
     -- Features/Workmanship/Kind.lua
     ["Fishing"] = "Fishing",
+    -- Features/Workmanship/Meaning.lua
+    ["made %s"] = "made %s",
+    ["making %s"] = "making %s",
+    ["catching %s"] = "catching %s",
+    ["caught %s"] = "caught %s",
+    ["learned %s"] = "learned %s",
+    ["learning %s"] = "learning %s",
     -- Features/Workmanship/Text.lua
     ["You learned %s."] = "You learned %s.",
     ["You learned a new recipe."] = "You learned a new recipe.",
@@ -6270,7 +6288,6 @@ ns.Locale.Add("enUS", {
     ["No dated entries yet."] = "No dated entries yet.",
     ["Manage this page"] = "Manage this page",
     ["Write about today"] = "Write about today",
-    ["%1$s %2$s"] = "%1$s %2$s",
     ["Last read chapter %1$d of %2$d"] = "Last read chapter %1$d of %2$d",
     ["Reading chapter %1$d of %2$d"] = "Reading chapter %1$d of %2$d",
     ["Continued from %s"] = "Continued from %s",
@@ -6742,6 +6759,14 @@ ns.Locale.Add("enUS", {
     ["Party invitation at %s"] = "Party invitation at %s",
     ["Seen together at %s"] = "Seen together at %s",
     ["Read where you set out"] = "Read where you set out",
+    -- UI/Journey/Text/CompositionalEnglish.lua
+    ["%1$s pairs of %2$s"] = "%1$s pairs of %2$s",
+    ["one pair of %s"] = "one pair of %s",
+    ["%1$s %2$s"] = "%1$s %2$s",
+    ["%1$s, I %2$s."] = "%1$s, I %2$s.",
+    ["I %s."] = "I %s.",
+    ["After %1$s %2$s, I %3$s."] = "After %1$s %2$s, I %3$s.",
+    ["After %1$s, I %2$s."] = "After %1$s, I %2$s.",
     -- UI/Journey/Text/DungeonStory.lua
     ["I ran %s again.##dungeon"] = "I ran %s again.",
     ["We ran %s again.##dungeon"] = "We ran %s again.",
@@ -7047,7 +7072,6 @@ ns.Locale.Add("enUS", {
     ["lost a fight"] = "lost a fight",
     ["lost to %s"] = "lost to %s",
     ["lost to %s##foe"] = "lost to %s",
-    ["I %s."] = "I %s.",
     ["I have no entry for the road at this level."] = "I have no entry for the road at this level.",
     ["I visited %s."] = "I visited %s.",
     ["I entered a dungeon."] = "I entered a dungeon.",
