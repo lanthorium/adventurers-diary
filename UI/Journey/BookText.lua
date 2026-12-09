@@ -684,6 +684,38 @@ function Reading.Passage(page, reading, phase, date)
     return story, anchor
 end
 
+-- Locate the displayed paragraph through its exact receipt binding. A
+-- projected edition can retain the draft's line evidence at the same index.
+function Reading.ReceiptBlock(page, chapter, date, ref, at)
+    local reading = Reading.Chapter(page, chapter, true)
+    local function Bound(claims)
+        for _, claim in ipairs(claims or {}) do
+            if claim.at == at then
+                for _, source in ipairs(claim.sources) do
+                    if source.ref == ref then return true end
+                end
+            end
+        end
+    end
+    for _, phase in ipairs(reading.phases) do
+        if at >= phase.from and at < phase.to then
+            local story = Reading.Passage(page, reading, phase, date)
+            if not story then return end
+            local found
+            for i = 1, #story.lines do
+                local block = story.lineBlocks and story.lineBlocks[i]
+                local evidence = block or story.lineEvidence and story.lineEvidence[i]
+                if evidence and (Bound(evidence.claims) or block and not block.claimsComplete
+                    and block.at == at and block.support[ref]) then
+                    if found then return end
+                    found = { from = phase.from, key = story.keys[i] or i }
+                end
+            end
+            return found
+        end
+    end
+end
+
 -- The player's existing passage choices authorize changing that passage.
 -- Reuse its saved scope and leave every other sealed part literal.
 function Reading.ApplyChoice(chapter, phase, ctx, fights)

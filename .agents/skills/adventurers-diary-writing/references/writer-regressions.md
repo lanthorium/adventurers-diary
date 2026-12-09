@@ -101,6 +101,10 @@ treating it as a current defect.
   wrappers can use different headings or sources. Measure the actual player
   surface, including grouped receipts and chronology where needed. Keep note
   text and the referenced encounter unchanged.
+- A Memoir transfer opens the dated paragraph that cites its exact outgoing
+  receipt. Verify the currently displayed prose in both unsealed and published
+  passages. Check two transfers in one passage, an unlinked sibling receipt, an
+  erased leg, a hidden story, and return focus with the [subject histories](../../../../tests/subject_histories.lua).
 
 ## Evidence of completion
 

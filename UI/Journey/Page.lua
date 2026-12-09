@@ -1683,7 +1683,7 @@ local function RememberLevelMoment(page, at)
     end
 end
 
-local function OpenOuting(e, k, at, top, selectionAt)
+local function OpenOuting(e, k, at, top, selectionAt, receiptBlock)
     local page = YourDiary.page
     local current = page.recap and page.recap.entries[page.open]
     local estimate, piece
@@ -1692,7 +1692,20 @@ local function OpenOuting(e, k, at, top, selectionAt)
     e, k = estimate or e, piece or k
     OpenPiece(e.index, k)
     if top or e.stageAt then page.entries:SetOffset(estimate and (page.rubrics[e.index] or 1) - 1 or 0) end
-    if at and not e.stageAt then
+    if receiptBlock then
+        local found
+        for i, row in ipairs(page.items) do
+            if row.readAt == receiptBlock.from and row.readBlock == receiptBlock.key and not row.expandedDetail then
+                page.entries:Reveal(i)
+                local pad = ns.UI.Pad
+                local scope = pad.Input.Active() and pad.Scope("yourdiary")
+                if scope and scope.focus then scope.focus:Focus(ReadingKey(row), "left") end
+                found = true
+                break
+            end
+        end
+        if not found then return false end
+    elseif at and not e.stageAt then
         YourDiary.RevealPassageAt(e, k, at)
     else
         RevealDatePassage(e, k)
@@ -1803,6 +1816,17 @@ function YourDiary.OutingDestination(at, withPassage)
     return destination
 end
 
+local function LinkedReceipt(source)
+    return source and source.domain == "interactions" and source.kind == "given" and source.linkedList
+end
+
+local function ReceiptBlock(page, index, entry, k, source)
+    local journey = ns.Journey.For(page.ctx.me)
+    local chapter = Days.Prepare(index, entry, journey, page.ctx).pieces[k]
+    local reading = YourDiary.BookText
+    return reading.ReceiptBlock(page, chapter, reading.DateScope(entry, entry.outings[k]), source.ref, source.at)
+end
+
 -- A history fact may have no dated representation. A time overlap alone
 -- never makes a coincident outing the original occurrence.
 function YourDiary.SourceDestination(owner, ref, source)
@@ -1813,6 +1837,14 @@ function YourDiary.SourceDestination(owner, ref, source)
     end
     local index = DayIndex(page)
     if not OwningIndex(index) then return end
+    if LinkedReceipt(source) then
+        if source.owner ~= owner or source.ref ~= ref or source.hidden then return end
+        local entry, k = Days.OutingAt(index, source.at)
+        if not entry or not ReceiptBlock(page, index, entry, k, source) then return end
+        local destination = YourDiary.OutingDestination(source.at)
+        if destination then destination.receiptRef = ref end
+        return destination
+    end
     local observed = index.factTimes and index.factTimes[ref]
     if type(observed) == "number" then return YourDiary.OutingDestination(observed, true) end
     local entry, k = Days.OutingAt(index, source.at)
@@ -1905,7 +1937,14 @@ function YourDiary.OpenOutingDestination(destination, dated)
         at = Days.PlaceAt(Days.ChapterDate(e, e.outings[k]), destination.mapID, destination.subZone)
         if not at then return false end
     end
-    if destination.passageRef then
+    local receiptBlock
+    if destination.receiptRef then
+        local source = ns.History.Resolve(page.ctx.me, destination.receiptRef)
+        if not LinkedReceipt(source) or source.hidden or source.at ~= at then return false end
+        receiptBlock = ReceiptBlock(page, DayIndex(page), e, k, source)
+        if not receiptBlock then return false end
+        dated = true
+    elseif destination.passageRef then
         local j = ns.Journey.For(page.ctx.me)
         local index = DayIndex(page)
         local piece = Days.Prepare(index, e, j, page.ctx).pieces[k]
@@ -1920,8 +1959,16 @@ function YourDiary.OpenOutingDestination(destination, dated)
         local observed, i = YourDiary.OutingAt(at)
         if observed ~= e or i ~= k then return false end
     end
+    local previous = receiptBlock and { daily = page.daily, entry = page.open, piece = page.piece,
+        position = ReadingPosition(page, true) }
     if dated then SetOrder(page, true) end
-    return OpenOuting(e, k, at)
+    local opened = OpenOuting(e, k, at, nil, nil, receiptBlock)
+    if not opened and previous then
+        SetOrder(page, previous.daily)
+        OpenPiece(previous.entry, previous.piece)
+        RestoreReading(page, previous.position)
+    end
+    return opened
 end
 
 local function ContinuationDestination(link, destination)

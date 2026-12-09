@@ -1028,7 +1028,10 @@ Pad.RegisterScope("memoryHistory", {
                 if view.searchSpec and view.search:HasFocus() then view.search:ClearFocus() end
                 if item.readOnly then return end
                 if not item.itemLinks then return Follow(key) end
-                local actions = item.open and { { label = L["Read the source"], press = function() Follow(key) end } }
+                local actions = item.open and { { label = L["Read the source"], press = function()
+                    Pad.Menu.Close()
+                    Follow(key)
+                end } }
                 return ItemLinks.Choose(view.rows:RowOf(i), item.itemLinks, actions)
             end })
         end

@@ -684,12 +684,18 @@ do
 end
 
 T.Section("the memoir recalls separately dated transfers of exact crafted copies")
-do
+local function ExactTransfers()
     ns.WipeData()
     local finish = ns.DayStart(mock.now) + 36000
     local old = finish - (ns.BufferDays() + 2) * T.DAY
     local recent = finish - 2 * T.DAY
     local route = ns.Journey.Begin(owner, old - T.DAY, 13, map)
+    local function Stop(at)
+        return { kind = "stop", from = at - 25, to = at + 120, seconds = 145, mapID = map,
+            subZone = where.subZone, x = where.x, y = where.y, r = 20, levelFrom = 13, levelTo = 13,
+            diaryRecordID = ns.NewJourneyID() }
+    end
+    route.segments = { Stop(old), Stop(recent) }
     local blade = "|Hitem:2848|h[Copper Blade]|h"
     local function Handoff(at, serial, name, outgoing, kept)
         local guid = ("Player-1-%08X"):format(0xf100 + serial)
@@ -706,6 +712,7 @@ do
     end
     local _, firstTrade, firstPerson = Handoff(old, 1, "Alder Moss")
     local secondCraft, secondTrade = Handoff(recent, 2, "Bram Ash", nil, true)
+    secondTrade.context.given[2] = { slot = 2, itemID = 2848, itemGUID = "Item-1-0-FFEF", link = blade, count = 1 }
     local _, thirdTrade, thirdPerson = Handoff(recent + 10, 3, "Cora Reed", nil, true)
     Handoff(recent + 20, 4, "Dara Vale", "Item-1-0-FFFF")
     mock.now = finish
@@ -744,6 +751,71 @@ do
     Check(ns.PublishedBook.SubjectGet(owner, "memoir").parts[1].blocks[1].text:find("I made Copper Blade.", 1, true),
         "the earlier craft is its own passage")
 
+    ns.UI.ShowJournal(nil, "journey")
+    local reader = ns.UI.JourneyPage()
+    local diaryDate, diaryPiece = Diary.OutingAt(recent + 10)
+    Check(diaryDate and diaryPiece, "the two later trades have a dated outing")
+    local target = assert(ns.JourneyDays.OutingRef(diaryDate.outings[diaryPiece]))
+    Check(not ns.PublishedBook.Get(owner, target), "the exact source can lead to an unsealed outing")
+    local reveal, revealRow = reader.entries.Reveal
+    reader.entries.Reveal = function(self, index)
+        revealRow = reader.items[index]
+        return reveal(self, index)
+    end
+    local function Jump(trade, words)
+        local ref = ns.History.TradeLineRef(trade, "given", 1)
+        Check(History.OpenMemoir() and Choose("reading:" .. ref), "click the exact Memoir transfer")
+        Check(not History.View(), "a supported transfer opens the dated reader")
+        Eq(reader.recap.entries[reader.open].day, ns.DayStart(trade.time), "open the transfer date")
+        Check(revealRow and Diary.PlainOutingText(revealRow.text):find(words, 1, true),
+            "reveal the paragraph carrying this exact receipt")
+        local at, paragraph = revealRow.readAt, revealRow.readBlock
+        Check(Diary.ReturnToOuting() and History.View(), "Back restores Memoir")
+        return at, paragraph
+    end
+    Jump(firstTrade, firstWords)
+    local secondAt, secondParagraph = Jump(secondTrade, secondWords)
+    local thirdAt, thirdParagraph = Jump(thirdTrade, thirdWords)
+    Check(secondAt == thirdAt and secondParagraph ~= thirdParagraph,
+        "two similar transfers in one passage scroll to different paragraphs")
+
+    local thirdRef = ns.History.TradeLineRef(thirdTrade, "given", 1)
+    local keyToRestore = "reading:" .. thirdRef
+    mock.pad.ui = true
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", true)
+    pad.Opened(ns.UI.JournalFrame())
+    local scope = pad.Scope("memoryHistory")
+    Check(scope.focus:Focus(keyToRestore, "pages"), "focus the source row with the controller")
+    Press("PAD1")
+    Check(pad.Menu.IsOpen() and pad.Top().focus:Current().element.text == "Read the source",
+        "the existing item menu offers the exact source first")
+    Press("PAD1")
+    Check(not History.View(), "selecting Read the source opens the dated reader")
+    Eq(pad.Scope("yourdiary").focus:Current().key, ("passage:%s:%s"):format(thirdAt, thirdParagraph),
+        "controller focus lands on the exact prose row")
+    Press("PAD2")
+    Check(History.View() and scope.focus:Current().key == keyToRestore,
+        "controller Back restores the source row in Memoir")
+    mock.pad.ui = false
+    mock.fire("GAME_PAD_ACTIVE_CHANGED", false)
+
+    reader.entries.Reveal = reveal
+    local sibling = ns.History.TradeLineRef(secondTrade, "given", 2)
+    Check(ns.History.Resolve(owner, sibling) and not Subject.OpenSource(owner, sibling, memoir),
+        "the sibling receipt cannot borrow the exact copy's target")
+    local secondRef = ns.History.TradeLineRef(secondTrade, "given", 1)
+    local destination = assert(Diary.SourceDestination(owner, secondRef, ns.History.Resolve(owner, secondRef)))
+    local key = ns.StoryChapters.Key(diaryDate.outings[diaryPiece])
+    local story = assert(secondParagraph:match("^story:(.+)$"))
+    Check(ns.StoryChapters.Set(owner, key, "hide", story), "hide the exact story")
+    Check(not Diary.OpenOutingDestination(destination), "a saved jump cannot reveal a story after it is hidden")
+    Check(ns.StoryChapters.Set(owner, key, "restore", story), "restore the exact story")
+    Check(Diary.OpenOutingDestination(destination), "the restored source opens again")
+    local proposal = Diary.BookRewritePreview(reader, reader.recap.entries[reader.open])
+    Check(proposal and Diary.BookRewriteAccept(proposal) and ns.PublishedBook.Get(owner, target),
+        "publish the target through the dated reader's existing review")
+    Check(Subject.OpenSource(owner, secondRef, memoir), "the exact source still opens its published paragraph")
+
     local nextTrade = finish + T.DAY / 2
     local _, nextReceipt = Handoff(nextTrade, 5, "Fenn Grove")
     mock.now = nextTrade + 1
@@ -766,6 +838,8 @@ do
     Check(not erased:find(secondWords, 1, true) and erased:find(thirdWords, 1, true)
         and not ns.Upgrades.ItemStory(route, secondCraft).trade,
         "erasing the exact leg removes its linkage from both readers and preserves the independent transfer")
+    Check(not Subject.OpenSource(owner, ns.History.TradeLineRef(secondTrade, "given", 1), memoir),
+        "an erased exact receipt cannot jump to the remaining outing")
     ns.PublishedBook.InvalidateSource(owner, ns.History.Ref(nextReceipt, "interactions"), true)
     Check(not Copy():find(PlainTrade("Fenn Grove"), 1, true) and Copy():find(thirdWords, 1, true),
         "erasing the transaction removes its outgoing leg without touching a separate handoff")
@@ -773,3 +847,4 @@ do
     Check(not Copy():find(thirdWords, 1, true) and Copy():find("I made Copper Blade.", 1, true),
         "forgetting the recipient takes the named transfer out of published Copy and leaves the craft")
 end
+ExactTransfers()
