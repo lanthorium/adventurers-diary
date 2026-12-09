@@ -21,15 +21,12 @@ local SKILLS = {
 
 local JOURNAL_SKILLS = {
     mining = { success = L["I mined here."], named = L["I mined %s."],
-        beforeFight = L["I mined %s just before the fight began."],
         finishedWhen = L["I’d just finished mining the %s when the fight began."],
         interrupted = L["I was interrupted while mining."], started = L["I tried to mine here."] },
     herbalism = { success = L["I gathered herbs here."], named = L["I picked %s."],
-        beforeFight = L["I picked %s just before the fight began."],
         finishedWhen = L["I’d just finished picking %s when the fight began."],
         interrupted = L["I was interrupted while picking herbs."], started = L["I tried to gather herbs here."] },
     skinning = { success = L["I skinned a beast here."], named = L["I skinned %s."],
-        beforeFight = L["I skinned %s just before the fight began."],
         finishedWhen = L["I’d just finished skinning %s when the fight began."],
         interrupted = L["I was interrupted while skinning."], started = L["I tried to skin a beast here."] },
 }
@@ -606,10 +603,10 @@ end
 
 -- A fatal fight is owned by the combat story when both captures identify
 -- the same span. The harvest and the onset keep their own times.
-local function FightAfterHarvest(rec, fights, scope)
+local function FightAfterHarvest(rec, fights, scope, repairing)
     local d, at = rec.encounter, rec.gatheredAt
-    if not (rec.outcome == "gathered" and d and d.combatAfter and d.deathInFight and d.mapID
-        and at and d.started and d.t and at < d.started and d.started <= d.t
+    if not (d and d.deathInFight and d.mapID and d.started and d.t and d.started <= d.t
+        and (repairing or rec.outcome == "gathered" and d.combatAfter and at and at < d.started)
         and (not scope.to or d.t < scope.to)) then return end
     local fight = ns.CombatStories.MatchFatalSpan(fights, d.started, d.t, d.mapID)
     if fight then
@@ -801,12 +798,12 @@ local function AccumulatedGathering(e, journey, add)
     for _, skill in ipairs({ "mining", "herbalism", "skinning" }) do Offer(current[skill]) end
 end
 
-local function HarvestIncident(rec, subject, repairing)
+local function HarvestIncident(rec, subject, repairing, fatalFight)
     local fight, skill = rec.encounter, JOURNAL_SKILLS[rec.skill]
-    if not (skill and (rec.outcome == "gathered" or repairing))
-        or fight and (fight.death or fight.killer or fight.deathInFight) then return end
+    if not (skill and (rec.outcome == "gathered" or repairing)) then return end
+    local fatal = fight and (fight.death or fight.killer or fight.deathInFight)
     local attacker = fight and type(fight.attacker) == "string" and fight.attacker ~= "" and Text.Written(fight.attacker)
-    if not (repairing or fight and (fight.escape or fight.combatAfter and attacker)) then return end
+    if not (repairing or fatalFight or not fatal and fight and (fight.escape or fight.combatAfter and attacker)) then return end
 
     local narrative, events = Text.Narrative, {}
     local function Action(at, predicate, fields, render)
@@ -822,10 +819,13 @@ local function HarvestIncident(rec, subject, repairing)
         harvest = Action(at, "harvested", { "gatheredAt", "skill", "outcome", "subject" },
             function() return Result(rec, true) end)
     end
-    if not fight or type(fight.t) ~= "number" then return repairing and harvest and events or nil end
+    if not fight or type(fight.t) ~= "number" or fatal and not fatalFight then
+        return repairing and harvest and events or nil
+    end
     local onset
     if type(fight.started) == "number" and fight.started <= fight.t then
         onset = Action(fight.started, "fight-began", { "encounter.started" }, function() return L["A fight began."] end)
+        onset.fightContext = fatalFight and true or nil
     end
     if harvest and onset and subject and (rec.taps or 1) == 1 and at <= fight.started and fight.combatAfter
         and not (rec.harvestFight or rec.duringCombat or fight.duringCombat or fight.duringCast) then
@@ -835,6 +835,8 @@ local function HarvestIncident(rec, subject, repairing)
                     "encounter.duringCast", "harvestFight", "duringCombat", "taps" } } }, nil, unit)
         end)
     end
+    -- The exact combat encounter supplies its own independently supported death.
+    if fatalFight then return events end
     -- The capture names a pursuer during the fight. It does not time the
     -- first attack, so anchor it within the outcome rather than at onset.
     local pursuit = attacker and Action(fight.t, "pursued",
@@ -881,10 +883,15 @@ local function Episode(e, lead, fights, add, run, journey)
         words, events = ReturnStory(lead, earlier, e.me or ns.ownGUID)
     else
         encounter = afterHarvest or HarvestEncounter(lead, fights)
-        if not (encounter or link or notable or first or G.RecoveryScore(lead) > 0) then
-            incident = HarvestIncident(lead, subject, repairing)
+        if not ((encounter and not afterHarvest) or link or notable or first or G.RecoveryScore(lead) > 0) then
+            local matched = afterHarvest or repairing and FightAfterHarvest(lead, fights, e, true)
+            incident = HarvestIncident(lead, subject, repairing, matched)
+            if incident and matched then encounter = matched end
         end
-        if afterHarvest then
+        if incident then
+            events = incident
+            priority = math.max(55, priority)
+        elseif afterHarvest then
             local harvest = Summary(lead, false, nil, true, true)
             local onset = L["The fight began just after I finished gathering."]
             words = harvest .. " " .. onset
@@ -892,19 +899,9 @@ local function Episode(e, lead, fights, add, run, journey)
             local started = { at = afterHarvest.started, text = onset, record = lead, encounter = afterHarvest, fightContext = true }
             picked.endsScene = #ns.JournalMemories.EncounterNotes(e.me or ns.ownGUID, picked.at, started.at) > 0
             events = { picked, started }
-            local skill = JOURNAL_SKILLS[lead.skill]
-            if not picked.endsScene and skill and subject and (lead.taps or 1) == 1 and harvest == Result(lead, true) then
-                local line = Fmt(skill.beforeFight, subject)
-                local claim = Text.Narrative.Claim("gathering.harvested-before-combat", "recorded-fight-after-harvest",
-                    started.at, line, { { record = lead, fields = { "gatheredAt", "skill", "outcome", "subject", "encounter" } } })
-                picked.pair = { next = started, text = line, claims = { claim } }
-            end
         elseif encounter then
             records, evidence = { lead }, {}
             words = FightHarvest(lead)
-        elseif incident then
-            events = incident
-            priority = math.max(55, priority)
         elseif type(run) == "table" then
             if not (HarvestEncounter(run, fights) or FightAfterHarvest(run, fights, e)) then
                 words, claims, events = NamedRun(e, journey, lead, run)
@@ -938,7 +935,7 @@ local function Episode(e, lead, fights, add, run, journey)
     local ordinaryGathering = condensed and not (notable or first)
     add(Text.Story({ backgroundGathering = ordinaryGathering,
         routineActivity = ordinaryGathering and not (encounter or lead.encounter or link),
-        text = words, outline = incident, at = at,
+        text = words, at = at,
         priority = math.max(priority, 32), automatic = priority > 0 or run ~= nil, claims = claims,
         title = subject or G.Title(lead), encounter = encounter, events = events, records = records, evidence = evidence, sources = sources,
         words = encounter and not afterHarvest and function(introduced, later)

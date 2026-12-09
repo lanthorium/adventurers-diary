@@ -145,8 +145,10 @@ guide. Check the actual reads and decisions in the desktop chat.
 ## Start with existing proof
 
 - [Gathering incident Copy](../../../../tests/outing_copy.lua) replays consecutive
-  mining and herb outings with a confirmed pursuit and escape. Join a single
-  harvest to the fight's onset only where the capture establishes that order.
+  mining and herb outings with a confirmed pursuit and escape, plus an herb
+  harvest followed by a separately recorded fatal fight. Join a single
+  harvest to the fight's onset only where the capture establishes that order,
+  and leave the combat writer responsible for the matched fight's outcome.
   Keep the original receipts in Details and notes between the actions they
   interrupt. Check a missing timing link and settled corrections to the onset,
   pursuer, outcome, and harvest. Run the fixture with `AD_GATHERING_SAMPLE=1`

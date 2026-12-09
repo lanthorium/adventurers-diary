@@ -562,7 +562,8 @@ local herb = ns.Journey.Append(outing, "gathering", {
 }, westfall)
 ns.Journey.Touch()
 local field = CopyBody(fieldDay)
-local harvest = field:find("I picked Briarthorn just before the fight began.", 1, true)
+if os.getenv("AD_GATHERING_SAMPLE") then io.write("FATAL FIGHT COPY\n", mock.popups[#mock.popups].EditBox.text, "\n\n") end
+local harvest = field:find("I’d just finished picking Briarthorn when the fight began.", 1, true)
 local firstDeath = field:find("Ridge Gnoll killed me at Sentinel Hill.", 1, true)
 local laterDeath = firstDeath and field:find("Ridge Gnoll killed me at Sentinel Hill.", firstDeath + 1, true)
 Check(firstDeath and harvest and firstDeath < harvest and laterDeath and harvest < laterDeath,
@@ -573,6 +574,7 @@ Check(not field:find("I took a flight.", 1, true), "unlocated travel does not in
 if page.outingDetails then ns.UI.YourDiary.ToggleOutingDetails(page.outingDetails) end
 Expand()
 local expandedField = CopyBody(fieldDay)
+if os.getenv("AD_GATHERING_SAMPLE") then io.write("FATAL FIGHT EXPANDED\n", mock.popups[#mock.popups].EditBox.text, "\n\n") end
 Check(expandedField:find("I took a flight.", 1, true), "the unlocated flight remains in Details")
 Check(expandedField:find("I went back to the area later.", 1, true), "the separately observed return remains in Details")
 Check(not expandedField:find("I died at Sentinel Hill.", 1, true), "route Details do not retell the fight's fatal outcome")
@@ -580,9 +582,10 @@ local harvestNote = { ref = "harvest-before-fight-note", at = picked + 1, mapID 
 Check(ns.JournalMemories.SetEncounterNote(ns.ownGUID, harvestNote, "I put the Briarthorn away."),
     "a note can sit between the harvest and the fight")
 local notedHarvest = CopyBody(fieldDay)
+if os.getenv("AD_GATHERING_SAMPLE") then io.write("FATAL FIGHT WITH NOTE\n", mock.popups[#mock.popups].EditBox.text, "\n\n") end
 local pickedAt = notedHarvest:find("I picked Briarthorn.", 1, true)
 local noteAt = notedHarvest:find("I put the Briarthorn away.", 1, true)
-local onsetAt = notedHarvest:find("The fight began just after I finished gathering.", 1, true)
+local onsetAt = notedHarvest:find("A fight began.", 1, true)
 Check(pickedAt and noteAt and onsetAt and pickedAt < noteAt and noteAt < onsetAt,
     "the note keeps the two actions in their original order: " .. notedHarvest)
 ns.JournalMemories.SetEncounterNote(ns.ownGUID, harvestNote, "")
@@ -1679,10 +1682,11 @@ do
 end
 
 T.Section("a gathering incident composes in Copy and repairs its independent actions")
-do
+local function ReplayGatheringIncidents()
     ns.WipeData()
     local firstDay = ns.DayStart(mock.now) + T.DAY + 9 * 3600
     local secondDay, thirdDay = firstDay + T.DAY, firstDay + 2 * T.DAY
+    local fourthDay = thirdDay + T.DAY
     mock.now = firstDay
     local route = ns.Journey.Begin(ns.ownGUID, firstDay, 20, westfall.mapID)
     local sittings = {}
@@ -1699,6 +1703,18 @@ do
     local vein = Outing(firstDay, "mining", "Copper Vein", "Brushfang", 2770, "Copper Ore", true)
     local herb = Outing(secondDay, "herbalism", "Silverleaf", "Duskmaw", 765, "Silverleaf", true)
     Outing(thirdDay, "herbalism", "Peacebloom", "Emberclaw", 2447, "Peacebloom", nil)
+    local fatal = Outing(fourthDay, "herbalism", "Briarthorn", nil, 2450, "Briarthorn", true)
+    fatal.encounter.escape, fatal.encounter.retreat = nil, nil
+    fatal.encounter.death, fatal.encounter.deathInFight = true, true
+    ns.Journey.Revise(route, "gathering", fatal)
+    local function FatalEncounter(began, ended, foe)
+        local fight = ns.Journey.Append(route, "combatEncounters",
+            { t = began, started = began, ended = ended, result = "died" }, westfall)
+        local death = ns.Deaths.RecordOwn(ended, westfall, "world", nil, nil, fight.diaryRecordID)
+        ns.Deaths.Confirm(death, { source = "recap", name = foe, attackers = 1 })
+    end
+    FatalEncounter(fourthDay + 30, fourthDay + 45, "Ridge Gnoll")
+    FatalEncounter(fatal.encounter.started, fatal.encounter.t, "Ridge Scout")
     route.sittings = ns.Sittings.Lines(sittings)
     local note = { ref = "gathering-incident-note", at = firstDay + 120 }
     local noteWords = "I’ll take the longer path next time."
@@ -1758,7 +1774,7 @@ do
         "the note follows the linked opening and precedes the outcome: " .. duringCopy)
     ns.JournalMemories.SetEncounterNote(ns.ownGUID, during, "")
 
-    mock.now = thirdDay + 600 + ns.Sittings.GAP + 120
+    mock.now = fourthDay + 600 + ns.Sittings.GAP + 120
     ns.UI.YourDiary.BookText.Settle(mock.now)
     local settled = Read(firstDay, "SETTLED MINING COPY")
     Check(settled:sub(-#main) == main, "the settled edition preserves the complete live prose and note")
@@ -1810,4 +1826,42 @@ do
         and not noFight:find("fight began", 1, true) and not noFight:find("Brushfang", 1, true),
         "removing the encounter leaves the surviving harvest and note: " .. noFight)
     Eq(Read(thirdDay, "NEIGHBOUR AFTER REPAIR"), settledContrast, "independent repairs preserve the adjoining reading")
+
+    local settledFatal = Read(fourthDay, "SETTLED FATAL FIGHT COPY")
+    local fatalOpening = "I’d just finished picking Briarthorn when the fight began."
+    local firstDeath = "Ridge Gnoll killed me at Sentinel Hill."
+    local secondDeath = "Ridge Scout killed me at Sentinel Hill."
+    local earlier, opening, later = settledFatal:find(firstDeath, 1, true), settledFatal:find(fatalOpening, 1, true),
+        settledFatal:find(secondDeath, 1, true)
+    Check(earlier and opening and later and earlier < opening and opening < later,
+        "settled Copy places the harvest between its two separately confirmed deaths: " .. settledFatal)
+    local fatalKey = ns.JourneyDays.OutingRef(page.recap.entries[page.open].outings[page.piece])
+    local fatalEdition = assert(ns.PublishedBook.Get(ns.ownGUID, fatalKey), "the fatal outing is settled")
+    local fatalCertified
+    for _, part in ipairs(fatalEdition.parts) do
+        for _, block in ipairs(part.blocks) do
+            if block.text:find(fatalOpening, 1, true) then fatalCertified = block.claimsComplete end
+        end
+    end
+    Check(fatalCertified, "the composed opening and independent death are certified together")
+
+    fatal.encounter.combatAfter = nil
+    ns.Journey.Revise(route, "gathering", fatal)
+    local splitFatal = Read(fourthDay, "REPAIRED FATAL FIGHT TIMING COPY")
+    earlier, opening, later = splitFatal:find(firstDeath, 1, true), splitFatal:find("I picked Briarthorn.", 1, true),
+        splitFatal:find(secondDeath, 1, true)
+    local onset = splitFatal:find("A fight began.", 1, true)
+    local _, deathCount = splitFatal:gsub("killed me", "")
+    Check(earlier and opening and onset and later and earlier < opening and opening < onset and onset < later
+        and deathCount == 2 and not splitFatal:find(fatalOpening, 1, true),
+        "removing the timing relation keeps both deaths and the separately recorded actions: " .. splitFatal)
+
+    fatal.encounter.started = nil
+    ns.Journey.Revise(route, "gathering", fatal)
+    local noFatalOnset = Read(fourthDay, "REPAIRED FATAL FIGHT ONSET COPY")
+    local _, survivingDeaths = noFatalOnset:gsub("killed me", "")
+    Check(noFatalOnset:find("I picked Briarthorn.", 1, true) and survivingDeaths == 2
+        and not noFatalOnset:find("fight began", 1, true),
+        "removing the onset from the harvest's evidence leaves the independent combat outcomes: " .. noFatalOnset)
 end
+ReplayGatheringIncidents()

@@ -1423,7 +1423,8 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     local ranks = preferences and preferences.ranks or {}
     for key, id in pairs(selected) do saved[id] = math.max(saved[id] or 0, ranks[key] or 0) end
     local function Add(kind, episode)
-        if not episode.outline or type(episode.at) ~= "number" then return end
+        local action = episode.events and episode.events[1]
+        if not (episode.outline or action and action.claim) or type(episode.at) ~= "number" then return end
         episode.order, episode.kind = #candidates + 1, kind
         episode.id = StoryID(episode)
         episode.interestScore, episode.authored = Interest.Score(episode)
@@ -1587,8 +1588,12 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
         if planDatedStory and not manual and episode.arrivalHandIn then
             ArrivalHandIn(episode, visible, plan, owner, saved, hiddenRecords)
         end
-        episode.text, episode.claims = Narrative.Words(episode)
-        if not episode.companyInScene then episode.outline = nil end
+        -- Timed actions can go directly to scene planning. Sentence
+        -- outlines still serve the older text-based story rules.
+        if episode.outline then
+            episode.text, episode.claims = Narrative.Words(episode)
+            if not episode.companyInScene then episode.outline = nil end
+        end
         episode.chosen = true
         episode.manuallyChosen = manual or nil
         if episode.questPickup then PlanQuestPickup(episode, owner) end
