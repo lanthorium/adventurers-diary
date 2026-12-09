@@ -23,7 +23,7 @@ end
 function Memoir.Admit(row)
     local domain, kind = row.domain, row.kind
     if domain == "questEpisodes" then return Quest(row) ~= nil end
-    if domain == "interactions" then return kind == "trade" end
+    if domain == "interactions" then return kind == "trade" or kind == "given" end
     if domain == "workmanship" then return kind == "craft" or kind == "learn" or kind == "fish" end
     if domain == "gathering" then return row.record.outcome == "gathered" and Subject(row, "profession") ~= nil end
     return domain == "levels" or domain == "visits" or domain == "matches" or domain == "tames"
@@ -100,6 +100,7 @@ local function RepeatKey(row)
     if quest then return quest .. ":" .. row.record.state end
     if row.domain == "visits" or row.domain == "matches" or row.domain == "upgrades"
         or row.domain == "tames" or row.domain == "levels" or row.domain == "ownRares" then return end
+    if row.domain == "interactions" and row.kind == "given" then return end
     local skill = Subject(row, "profession")
     local item = Subject(row, "item")
     local person = Subject(row, "person")

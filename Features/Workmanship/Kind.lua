@@ -36,6 +36,7 @@ end
 Journey.RegisterList(LIST, {
     retain = true,
     forget = Forget,
+    historyTrade = function(j, rec, owner) return Work.TransferSource(j, rec, owner) end,
     prune = function(j, now)
         local cutoff = ns.Cutoff(now)
         for _, rec in ipairs(Work.List(j)) do
@@ -351,16 +352,45 @@ end
 local function TradeRow(j, item, owner)
     if not (item.recipient and item.tradeId) then return end
     owner = owner or (j == Journey.Mine() and ns.ownGUID)
+    local trade
     for _, row in ipairs(ns.Interactions.For(item.recipient) or {}) do
         if row.me == owner and row.type == "trade" and row.context and row.context.tradeId == item.tradeId then
-            -- Legacy exact trade relations bound only the transaction. New
-            -- ones have to retain the original outgoing leg to stay valid.
-            if not item.tradeSlot then return row end
-            for _, leg in ipairs(row.context.given or {}) do
-                if leg.slot == item.tradeSlot and leg.count == 1 and leg.itemGUID == item.itemGUID then return row, leg end
-            end
+            if trade then return end
+            trade = row
         end
     end
+    return trade
+end
+
+-- Keep the linked transaction resolvable while its raw receipt is present,
+-- including when a correction changed what was in the recorded slot.
+function Work.TransferSource(j, craft, owner)
+    if craft.kind ~= "craft" or not craft.itemGUID or not ns.JourneyID(craft.tradeSlot)
+        or type(craft.t) ~= "number" or type(craft.tradedAt) ~= "number" or craft.tradedAt < craft.t
+        or craft.custom or craft.customOf or craft.inserted then return end
+    return TradeRow(j, craft, owner), craft.tradeSlot
+end
+
+function Work.ExactTransfer(j, craft, owner)
+    owner = owner or (j == Journey.Mine() and ns.ownGUID)
+    if not owner then return end
+    local trade, slot = Work.TransferSource(j, craft, owner)
+    local ref = trade and ns.History.TradeLineRef(trade, "given", slot)
+    if not ref or trade.time ~= craft.tradedAt or ns.History.IsErased(owner, ref)
+        or ns.History.IsErased(owner, ns.History.Ref(craft, LIST)) then return end
+    local given, outgoing = nil, trade.context.given
+    for _, leg in ipairs(type(outgoing) == "table" and outgoing or {}) do
+        if type(leg) == "table" and leg.slot == slot then
+            if given or leg.count ~= 1 or leg.itemGUID ~= craft.itemGUID then return end
+            given = leg
+        end
+    end
+    if given then return trade, given, ref end
+end
+
+function Work.OneWayTransfer(trade)
+    local context = trade and trade.context
+    return context and not next(context.received or {}) and (context.moneyReceived or 0) == 0
 end
 
 local function MatchingLink(leg, link)
@@ -374,10 +404,8 @@ function Work.GiftWearProof(j, sight, owner)
     if not (craft and craft.recipient == sight.recipient and craft.itemID == sight.itemID and craft.tradeSlot
         and not (craft.custom or craft.customOf or craft.inserted)
         and craft.tradedAt and sight.t > craft.tradedAt) then return end
-    local trade, leg = TradeRow(j, craft, owner)
-    local ref = trade and ns.History.TradeLineRef(trade, "given", craft.tradeSlot)
-    if not ref or trade.time ~= craft.tradedAt or ns.History.IsErased(owner, ref)
-        or ns.History.IsErased(owner, ns.History.Ref(craft, LIST)) then return end
+    local trade, leg, ref = Work.ExactTransfer(j, craft, owner)
+    if not ref then return end
     if sight.certainty == "exact" then
         if sight.itemGUID ~= craft.itemGUID then return end
     elseif sight.certainty ~= "matching" or not MatchingLink(leg, sight.link) then
@@ -394,7 +422,7 @@ local function MatchingGift(j, person, itemID, link)
     local gifts = index and index.gifts[person]
     local match
     for _, craft in ipairs(gifts and gifts[itemID] or {}) do
-        local _, leg = TradeRow(j, craft, ns.ownGUID)
+        local _, leg = Work.ExactTransfer(j, craft, ns.ownGUID)
         if MatchingLink(leg, link) then
             if match then return end
             match = craft.itemGUID
@@ -447,16 +475,16 @@ local function ItemStory(j, rec, previous)
         end
     end
     local latest = Work.Copy(j, id)
-    local trade = TradeRow(j, work)
-    local context = trade and trade.context
-    local oneWayTrade = context and not next(context.received or {}) and (context.moneyReceived or 0) == 0
+    local trade
+    if work.tradeSlot then trade = Work.ExactTransfer(j, work)
+    else trade = TradeRow(j, work) end
     local index = work.wornGiftAt and Copies(j)
     local sight = index and index.sightings[id]
     local seenWearing = sight and Work.GiftWearProof(j, sight, ns.ownGUID) and sight or nil
     return { item = work, work = work, replacement = replacement, words = Work.StoryWords,
         enchanted = work.kind == "craft" and latest and latest.kind == "enchant" and latest.t >= work.t,
         learned = Work.Learned(j, work.recipeID, work.t, work), trade = trade, person = trade and work.recipient,
-        oneWayTrade = oneWayTrade, seenWearing = seenWearing }
+        oneWayTrade = Work.OneWayTransfer(trade), seenWearing = seenWearing }
 end
 
 ns.Upgrades.RegisterStorySource({ resolve = ItemStory, tracks = Work.Copy })

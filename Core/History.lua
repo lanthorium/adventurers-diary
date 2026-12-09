@@ -815,6 +815,7 @@ end
 local function Build(owner, now, days, scope, checkpoint)
     local index = { rows = {}, refs = {}, byRecord = {}, domains = {}, subjects = {}, invalid = {}, authored = {} }
     local rawRefs = scope and {} or nil
+    local linkedTrades = (not scope or scope.memoir) and {}
     local graph, route, sequence = ns.history, Journey.For(owner), 0
     local erased = Revisions.LiveErasureCheck(owner)
     local cutoff = ns.Cutoff(now, days)
@@ -838,7 +839,7 @@ local function Build(owner, now, days, scope, checkpoint)
     local function BindAlias(ref, record, row)
         if ref and not erased(ref) then Bind(ref, record, row, Bound(ref)) end
     end
-    local function Add(domain, kind, record, at, to, counterpart, sourceScope, hidden)
+    local function Add(domain, kind, record, at, to, counterpart, sourceScope, hidden, linkedOnly)
         if checkpoint then checkpoint() end
         at = Time(at)
         if not at or type(record) ~= "table" then return end
@@ -853,7 +854,7 @@ local function Build(owner, now, days, scope, checkpoint)
             sequence = sequence + 1
             row = { owner = owner, domain = domain, kind = Word(kind) or domain, at = at, to = to,
                 ref = ref, key = ref, record = record, order = sequence, counterpart = counterpart,
-                hidden = hidden or Hidden(record) or nil,
+                hidden = hidden or Hidden(record) or nil, linkedOnly = linkedOnly,
                 test = (core[domain] == "journey" or Journey.LISTS[domain]) and route and route.test }
             if not rawRefs then index.byRecord[record] = row end
         end
@@ -866,7 +867,7 @@ local function Build(owner, now, days, scope, checkpoint)
         if domain == "creatures" and record.me == owner and type(record.mergedRecordIDs) == "table" then
             for _, id in ipairs(record.mergedRecordIDs) do BindAlias(NumberRef("r", id), record, row) end
         end
-        if row and not row.hidden then
+        if row and not row.hidden and (not linkedOnly or scope and scope.memoir) then
             local visible = type(record.custom) == "table" and ns.Custom and ns.Custom.Read(record)
             row.visible = visible ~= record and visible or nil
             row.subjects = Subjects(row, visible or record, counterpart, sourceScope)
@@ -874,16 +875,17 @@ local function Build(owner, now, days, scope, checkpoint)
         end
         return row, true
     end
-    local function BindTradeLines(row, record)
+    local function BindTradeLines(row, record, slots)
         local transaction = NumberRef("trade", record.context.tradeId)
         BindAlias(transaction, record, row)
         for _, direction in ipairs({ "given", "received" }) do
             local items = record.context[direction]
             for _, item in ipairs(type(items) == "table" and items or {}) do
                 local ref = type(item) == "table" and History.TradeLineRef(record, direction, item.slot)
-                if ref then
+                if ref and (not slots or direction == "given" and slots[item.slot]) then
                     local line = row and { owner = row.owner, domain = row.domain, kind = direction, at = row.at, ref = ref,
-                        counterpart = row.counterpart, record = item, transaction = transaction, hidden = row.hidden }
+                        counterpart = row.counterpart, record = item, transaction = transaction, hidden = row.hidden,
+                        linkedList = direction == "given" and row.linkedSlots and row.linkedSlots[item.slot] or nil }
                     if not rawRefs then index.byRecord[item] = line end
                     BindAlias(ref, item, line)
                 end
@@ -893,6 +895,7 @@ local function Build(owner, now, days, scope, checkpoint)
     if route then
         for _, domain in ipairs(SortedKeys(Journey.LISTS)) do
             local records = Journey.List(route, domain)
+            local historyTrade = linkedTrades and Journey.LISTS[domain].historyTrade
             for _, key in ipairs(SortedKeys(records)) do
                 local record = records[key]
                 if type(record) == "table" then
@@ -903,6 +906,13 @@ local function Build(owner, now, days, scope, checkpoint)
                     local invite = domain == "chapterEvidence" and record.kind == "invite" and record.guid
                     if at and (not invite or ns.Diary.IsDiary(record.guid) or Temporary(at)) then
                         local row, admitted = Add(domain, record.kind or record.state, record, at, record.endedAt)
+                        if admitted and historyTrade then
+                            local trade, slot = historyTrade(route, record, owner)
+                            if trade then
+                                ns.ListFor(linkedTrades, trade)[slot] = domain
+                                if row then row.linksTrade = true end
+                            end
+                        end
                         if admitted and domain == "deaths" and ns.JourneyID(record.deathID) then
                             if row then row.deathAlias = record.deathID end
                             if Hidden(record) then hiddenDeaths[record.deathID] = true end
@@ -987,10 +997,14 @@ local function Build(owner, now, days, scope, checkpoint)
                     local spec = ns.Rows.Get(record.type)
                     local admitted = record.directContact == "in" or record.directContact == "out"
                         or record.type == "trade"
-                    if not spec.structural and not spec.hidden and (kept or (admitted and Temporary(at))) then
-                        local row, admitted = Add("interactions", record.type, record, at, nil, person)
+                    local slots = linkedTrades and linkedTrades[record]
+                    local listed = not spec.structural and not spec.hidden and (kept or (admitted and Temporary(at)))
+                    if listed or slots then
+                        local row, admitted = Add("interactions", record.type, record, at, nil, person,
+                            nil, nil, not listed or nil)
                         if admitted and record.type == "trade" and type(record.context) == "table" then
-                            BindTradeLines(row, record)
+                            if row then row.linkedSlots = slots end
+                            BindTradeLines(row, record, not listed and slots or nil)
                         end
                     end
                 end
@@ -1090,7 +1104,7 @@ local function SameScope(a, b)
     if not a or not b then return a == b end
     return a.domain == b.domain and a.subject == b.subject and a.role == b.role and a.from == b.from and a.to == b.to
         and a.catalog == b.catalog
-        and a.authored == b.authored
+        and a.authored == b.authored and a.memoir == b.memoir
 end
 
 local function SameStores(days)
@@ -1124,7 +1138,7 @@ local function Index(owner, scope, resumed, checkpoint)
         end
         local full = indexes[owner]
         local index
-        if full and full.posted and (not full.expires or now <= full.expires) then
+        if full and full.posted and not scope.memoir and (not full.expires or now <= full.expires) then
             index = PostedScope(full, scope)
         else
             index = Build(owner, now, days, scope)
@@ -1164,12 +1178,14 @@ IndexListChange = function(row, previous, version, change)
     -- These lists can alter another source's admission or visible identity.
     local ended = Time(record.endedAt)
     ended = ended and ended > row.at and ended or nil
-    if not Journey.LISTS[domain] or domain == "deaths" or domain == "chapterEvidence"
+    local list = Journey.LISTS[domain]
+    if not list or domain == "deaths" or domain == "chapterEvidence"
         or row.test or row.hidden or type(record.custom) == "table" or index.invalid[ref]
         or row.at ~= Time(record.t) or row.to ~= ended
         or row.kind ~= (Word(record.kind or record.state) or domain) then return end
 
     local old = index.refs[ref]
+    if list.historyTrade and (old and old.linksTrade or list.historyTrade(Journey.For(owner), record, owner)) then return end
     if change == "append" then
         if old or index.byRecord[record] then return end
         index.lastOrder = index.lastOrder + 1
@@ -1517,6 +1533,7 @@ function History.Query(owner, options)
         end
     elseif interactive then
         local scope = { domain = domain, subject = subject, role = role, from = from, to = to, authored = onlyAuthored }
+        scope.memoir = options.memoir == true and not (domain or subject or onlyAuthored)
         if subject and options.subject.kind == "quest" then scope.questID = options.subject.id end
         index = Index(owner, scope, prior and prior.index)
         if index and not index.posted then PostScoped(index, scope) end

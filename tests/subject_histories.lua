@@ -682,3 +682,94 @@ do
     Check(afterCorrection:find("I put on Hearth Blade.", 1, true) and not afterCorrection:find("I made Hearth Blade", 1, true),
         "erasing the craft leaves the independently supported published wear")
 end
+
+T.Section("the memoir recalls separately dated transfers of exact crafted copies")
+do
+    ns.WipeData()
+    local finish = ns.DayStart(mock.now) + 36000
+    local old = finish - (ns.BufferDays() + 2) * T.DAY
+    local recent = finish - 2 * T.DAY
+    local route = ns.Journey.Begin(owner, old - T.DAY, 13, map)
+    local blade = "|Hitem:2848|h[Copper Blade]|h"
+    local function Handoff(at, serial, name, outgoing, kept)
+        local guid = ("Player-1-%08X"):format(0xf100 + serial)
+        local copy = ("Item-1-0-%04X"):format(0xf200 + serial)
+        ns.Characters.Observe(guid, { first = name })
+        if kept then ns.Diary.Add(guid, { source = "test" }) end
+        local craft = ns.Workmanship.Add(route, { kind = "craft", t = at - T.DAY, itemID = 2848,
+            itemGUID = copy, link = blade, quantity = 1 }, where)
+        local leg = { slot = 1, itemID = 2848, itemGUID = outgoing or copy, link = blade, count = 1 }
+        local trade = ns.Interactions.Add(guid, "trade", { time = at, session = false, where = where,
+            context = { tradeId = 500 + serial, given = { leg } } })
+        ns.Workmanship.Transfer(route, copy, guid, trade, 1)
+        return craft, trade, guid
+    end
+    local _, firstTrade, firstPerson = Handoff(old, 1, "Alder Moss")
+    local secondCraft, secondTrade = Handoff(recent, 2, "Bram Ash", nil, true)
+    local _, thirdTrade, thirdPerson = Handoff(recent + 10, 3, "Cora Reed", nil, true)
+    Handoff(recent + 20, 4, "Dara Vale", "Item-1-0-FFFF")
+    mock.now = finish
+    ns.Journey.Touch()
+
+    local function PlainTrade(name)
+        return "I gave " .. name .. " the Copper Blade I’d made yesterday."
+    end
+    local firstWords = PlainTrade("Alder Moss")
+    local secondWords = PlainTrade("Bram Ash")
+    local thirdWords = PlainTrade("Cora Reed")
+    local function Copy() return Subject.Copy(Subject.Reading(owner, memoir)) end
+    Check(Subject.Write(owner, memoir), "publish the memoir through its normal writer")
+    local copied = Copy()
+    local a, b, c = copied:find(firstWords, 1, true), copied:find(secondWords, 1, true), copied:find(thirdWords, 1, true)
+    Check(a and b and c and a < b and b < c,
+        "Copy keeps the still-retained old handoff and two distinct same-product transfers in order: " .. copied)
+    Check(copied:find("I traded with Dara Vale.", 1, true) and not copied:find("I gave Dara Vale", 1, true),
+        "the identical link of a different copy supports only the ordinary trade")
+    Check(not copied:find("I traded with Bram Ash.", 1, true) and not copied:find("I traded with Cora Reed.", 1, true),
+        "the exact handoff supplies the trade's one account")
+    local oldRef = ns.History.Ref(firstTrade, "interactions", firstPerson)
+    local query = ns.History.Query(owner, { domain = "interactions", checkpoint = false })
+    for _, row in ipairs(query.rows) do Check(row.ref ~= oldRef, "ordinary History keeps its existing age gate") end
+    Check(not ns.History.Version(owner, oldRef), "the unkept receipt stays outside the durable archive")
+
+    local function Evidence(trade)
+        local leg = ns.History.TradeLineRef(trade, "given", 1)
+        for _, line in ipairs(Subject.Lines(Subject.Reading(owner, memoir))) do
+            if line.source == leg then return line.block end
+        end
+    end
+    local proof = Evidence(secondTrade)
+    Check(proof and proof.claimsComplete and proof.claims[2].predicate == "item.transferred",
+        "the kept trade binds the exact receipt and separately supported origin")
+    Check(ns.PublishedBook.SubjectGet(owner, "memoir").parts[1].blocks[1].text:find("I made Copper Blade.", 1, true),
+        "the earlier craft is its own passage")
+
+    local nextTrade = finish + T.DAY / 2
+    local _, nextReceipt = Handoff(nextTrade, 5, "Fenn Grove")
+    mock.now = nextTrade + 1
+    ns.Journey.Touch()
+    Check(Subject.Reading(owner, memoir).writable and Subject.Write(owner, memoir),
+        "continue the published memoir with a transfer whose craft is before its earlier horizon")
+    local continued = Copy()
+    local d, e = continued:find(thirdWords, 1, true), continued:find(PlainTrade("Fenn Grove"), 1, true)
+    Check(d and e and d < e and not continued:find(thirdWords, d + 1, true),
+        "the continuation appends the transfer once at its own date")
+
+    firstTrade.context.given[1].itemGUID = "Item-1-0-eeee"
+    ns.TouchSeen()
+    local corrected = Copy()
+    Check(not corrected:find(firstWords, 1, true) and corrected:find(secondWords, 1, true)
+        and corrected:find("I made Copper Blade.", 1, true),
+        "correcting an aged receipt removes just the unsupported link")
+    ns.PublishedBook.InvalidateSource(owner, ns.History.TradeLineRef(secondTrade, "given", 1), true)
+    local erased = Copy()
+    Check(not erased:find(secondWords, 1, true) and erased:find(thirdWords, 1, true)
+        and not ns.Upgrades.ItemStory(route, secondCraft).trade,
+        "erasing the exact leg removes its linkage from both readers and preserves the independent transfer")
+    ns.PublishedBook.InvalidateSource(owner, ns.History.Ref(nextReceipt, "interactions"), true)
+    Check(not Copy():find(PlainTrade("Fenn Grove"), 1, true) and Copy():find(thirdWords, 1, true),
+        "erasing the transaction removes its outgoing leg without touching a separate handoff")
+    ns.Characters.Forget(thirdPerson)
+    Check(not Copy():find(thirdWords, 1, true) and Copy():find("I made Copper Blade.", 1, true),
+        "forgetting the recipient takes the named transfer out of published Copy and leaves the craft")
+end

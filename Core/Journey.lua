@@ -1084,6 +1084,10 @@ Journey.Kept = Kept
 --            historyWords(record, row) returns words, the named GUID, and claims.
 --   historyCreatures function(record, offer): calls offer(npcID, name) for
 --            creatures identified by the record's feature-specific evidence.
+--   historyTrade function(j, record, owner): the retained transaction and
+--            linked outgoing slot used as exact-copy evidence.
+--   historyTradeWords(leg): describes the linked outgoing copy in Memoir,
+--            returning words, the named GUID, and claims.
 --   forget   optional function(j, guid): PRV-3, someone forgotten (the
 --            "journey" store, below), for each character's route: the
 --            feature lets go of `guid` wherever it kept it, `nil` being

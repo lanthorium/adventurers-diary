@@ -213,8 +213,8 @@ local function CraftClaims(rec, words, at, trade, recipient, worn, origin, outco
             { { record = rec, fields = { "itemGUID", "wear.t" } } }, item, unit)
     end
     if ref then
-        local tradeFields = { "context.moneyReceived", "context.received" }
-        if transferPlace then tradeFields[3], tradeFields[4], tradeFields[5] = "mapID", "subZone", "zone" end
+        local tradeFields = { "time", "$counterpart", "context.moneyReceived", "context.received" }
+        if transferPlace then tradeFields[5], tradeFields[6], tradeFields[7] = "mapID", "subZone", "zone" end
         claims[#claims + 1] = claim("item.transferred", "settled-outgoing-crafted-copy", at, outcome or words, {
             { record = rec, fields = { "itemGUID", "recipient", "tradeId", "tradeSlot", "tradedAt" } },
             { ref = ref, fields = { "itemGUID", "link", "count", "slot" } },
@@ -222,6 +222,38 @@ local function CraftClaims(rec, words, at, trade, recipient, worn, origin, outco
         }, { item = rec.itemGUID, recipient = recipient, slot = rec.tradeSlot }, unit)
     end
     return claims
+end
+
+function Work.TransferWords(rec, name, trade, person, earlier, worn, place)
+    local who = ns.Characters.FullName(person)
+    if not who then return end
+    local words, origin, outcome = CraftOutcome(rec, trade.time, name, Text.Written(who), earlier, worn,
+        Work.OneWayTransfer(trade), place)
+    return words, CraftClaims(rec, words, trade.time, trade, person, worn, origin, outcome, place)
+end
+
+function ns.Journey.LISTS.workmanship.historyTradeWords(row)
+    local History = ns.History
+    local route = ns.Journey.For(row.owner)
+    local craft = Work.CraftedCopy(route, row.record.itemGUID)
+    if not craft then return end
+    local craftRef = History.Ref(craft, "workmanship")
+    local source = craftRef and History.Resolve(row.owner, craftRef)
+    if not source or source.record ~= craft or source.hidden or source.visible then return end
+    local trade, leg, ref = Work.ExactTransfer(route, craft, row.owner)
+    if not trade or ref ~= row.ref or leg ~= row.record or row.at ~= trade.time
+        or row.counterpart ~= craft.recipient then return end
+    local name = Work.Title(craft, true)
+    if not name then return end
+    local earlier = ns.DayStart(craft.t) < ns.DayStart(row.at)
+    local words, claims = Work.TransferWords(craft, name, trade, row.counterpart, earlier)
+    for _, claim in ipairs(claims or {}) do
+        for _, binding in ipairs(claim.sources) do
+            if binding.record == craft then binding.ref = craftRef end
+            if binding.record == trade then binding.ref = row.transaction end
+        end
+    end
+    return words, row.counterpart, claims
 end
 
 -- Wear is stored on the crafted copy even for a previously empty slot.
@@ -626,9 +658,7 @@ local function WorkEpisodes(e, j, add)
                         and Text.Narrative.Place(handoff) or nil
                     if transferPlace and transferPlace == CraftPlace(rec, "at") then transferPlace = nil end
                     local function Write()
-                        local words, origin, outcome = CraftOutcome(rec, trade, name, Text.Written(person), earlier,
-                            woreBeforeTrade, story.oneWayTrade, transferPlace)
-                        return words, CraftClaims(rec, words, trade, handoff, story.person, woreBeforeTrade, origin, outcome, transferPlace)
+                        return Work.TransferWords(rec, name, handoff, story.person, earlier, woreBeforeTrade, transferPlace)
                     end
                     add({ outline = { { write = Write } },
                         at = trade, item = rec, itemAction = ns.Upgrades.Story.Action, title = name,

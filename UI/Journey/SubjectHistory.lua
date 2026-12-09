@@ -48,6 +48,7 @@ end
 local function Query(owner, subject, options)
     if subject.kind == "memoir" then
         if subject.id ~= owner then return end
+        options.memoir = true
     else
         options.subject = subject
     end
@@ -387,6 +388,14 @@ local function SubjectWords(row, subject, cutoff, priorForm)
             end
         end
     elseif domain == "interactions" then
+        if kind == "given" and subject.kind == "memoir" then
+            local source = ns.Journey.LISTS[row.linkedList]
+            if source and source.historyTradeWords then
+                local words, person, claims = source.historyTradeWords(row)
+                return words, nil, person, nil, nil, claims
+            end
+            return
+        end
         local name, guid = Mention(row)
         if kind == "trade" then
             local context = record.context or {}
@@ -450,6 +459,26 @@ local function SubjectWords(row, subject, cutoff, priorForm)
     end
 end
 
+-- Offer the exact outgoing legs in their receipt order. The transaction's
+-- ordinary summary remains available when no link can be read.
+local function ReadingSources(owner, subject, row, accept)
+    local read
+    if subject.kind == "memoir" and row.linkedSlots then
+        local outgoing = row.record.context.given
+        for _, item in ipairs(type(outgoing) == "table" and outgoing or {}) do
+            if type(item) == "table" and row.linkedSlots[item.slot] then
+                local ref = ns.History.TradeLineRef(row.record, "given", item.slot)
+                local leg = ref and ns.History.Resolve(owner, ref)
+                if leg and not leg.hidden and leg.transaction == row.ref and leg.record == item then
+                    if accept(leg) then read = true end
+                end
+            end
+        end
+    end
+    if not read and not row.linkedOnly then return accept(row) end
+    return read
+end
+
 local function Words(row, subject, cutoff, priorForm)
     local words, authored, person, form, label, claims = SubjectWords(row, subject, cutoff, priorForm)
     if not words or authored then return words, authored end
@@ -494,8 +523,9 @@ local function Block(owner, row, subject, ref, cutoff, prior)
     people = people or {}
     if person then people[person] = true end
     local claims, complete = ns.PublishedBook.Claims(owner, text, descriptions, support, nil, nil, cutoff or ns.Now() + 1)
+    local transfer = subject.kind == "memoir" and row.domain == "interactions" and row.kind == "given"
     return { key = ref, at = row.at, source = ref, text = text, support = support, people = people,
-        route = RouteSource(row) or nil, stories = {}, subjectForm = form, subjectLabel = label,
+        route = (transfer or RouteSource(row)) or nil, stories = {}, subjectForm = form, subjectLabel = label,
         claims = claims, claimsComplete = complete }
 end
 
@@ -589,7 +619,7 @@ function Subject.Reading(owner, subject, cursor)
     local query = Query(owner, subject, { limit = PAGE, cursor = cursor })
     if not query or query.status == "unavailable" or query.status == "stale" then return end
     local rows, name, writable = {}, SubjectName(subject), false
-    for _, row in ipairs(query.rows) do
+    local function Preview(row)
         local live = Member(row, subject) or subject
         name = name or SubjectName(live, row.visible or row.record)
         local text, authored = Words(row, live)
@@ -597,8 +627,10 @@ function Subject.Reading(owner, subject, cursor)
             rows[#rows + 1] = { key = row.ref or row.key, source = row.ref, at = row.at,
                 words = text, authored = authored }
             writable = writable or row.ref ~= nil and not authored
+            return true
         end
     end
+    for _, row in ipairs(query.rows) do ReadingSources(owner, subject, row, Preview) end
     local notes = Authored(owner, subject)
     local edition = ReadingEdition(owner, subject, key)
     if not name and not edition then return end
@@ -607,13 +639,13 @@ function Subject.Reading(owner, subject, cursor)
         local newer = Query(owner, subject, { from = edition.through, limit = PAGE })
         if newer then
             writable = newer.cursor ~= nil
-            for _, row in ipairs(newer.rows) do
+            local function CanWrite(row)
                 local text, authored = Words(row, Member(row, subject) or subject)
-                if row.at >= edition.through and row.ref and text and not authored
-                    and (subject.kind ~= "memoir" or ns.Memoir.Admit(row)) then
-                    writable = true
-                    break
-                end
+                return row.at >= edition.through and row.ref and text and not authored
+                    and (subject.kind ~= "memoir" or ns.Memoir.Admit(row))
+            end
+            for _, row in ipairs(newer.rows) do
+                if ReadingSources(owner, subject, row, CanWrite) then writable = true; break end
             end
         end
         if not writable and subject.kind == "memoir" then
@@ -656,30 +688,32 @@ local function Writer(owner, subject, base, cutoff, fixedHorizon, pause)
     local parts, title, day, used, heading = {}, SubjectName(subject)
     local candidates = subject.kind == "memoir" and {} or nil
     local linkedTitle = subject.kind ~= "person" and subject.kind ~= "activity" and subject.kind ~= "place"
-    local function Read(rows)
-        for _, row in ipairs(rows) do
-            local live = Member(row, subject) or subject
-            title = title or SubjectName(live, row.visible or row.record)
-            local block = row.at > 0 and (not base or row.at >= base.through) and Block(owner, row, live, nil, cutoff)
-            if block and candidates then
-                candidates[#candidates + 1] = { row = row, block = block }
-            elseif block then
-                if not base and linkedTitle and not heading then heading = Heading(owner, subject, row, block.source) end
-                local on = ns.DayStart(block.at)
-                local part = parts[#parts]
-                if on ~= day then
-                    part, day, used = { from = block.at, blocks = {} }, on, {}
-                    parts[#parts + 1] = part
-                end
-                -- Identical routine words are enough once in a dated paragraph.
-                -- The suppressed occurrences retain their own original links.
-                if not used[block.text] then
-                    part.to = block.at + 1
-                    part.blocks[#part.blocks + 1] = block
-                    used[block.text] = true
-                end
+    local function ReadSource(row)
+        local live = Member(row, subject) or subject
+        title = title or SubjectName(live, row.visible or row.record)
+        local block = row.at > 0 and (not base or row.at >= base.through) and Block(owner, row, live, nil, cutoff)
+        if block and candidates then
+            candidates[#candidates + 1] = { row = row, block = block }
+        elseif block then
+            if not base and linkedTitle and not heading then heading = Heading(owner, subject, row, block.source) end
+            local on = ns.DayStart(block.at)
+            local part = parts[#parts]
+            if on ~= day then
+                part, day, used = { from = block.at, blocks = {} }, on, {}
+                parts[#parts + 1] = part
+            end
+            -- Identical routine words are enough once in a dated paragraph.
+            -- The suppressed occurrences retain their own original links.
+            if not used[block.text] then
+                part.to = block.at + 1
+                part.blocks[#part.blocks + 1] = block
+                used[block.text] = true
             end
         end
+        return block ~= nil
+    end
+    local function Read(rows)
+        for _, row in ipairs(rows) do ReadingSources(owner, subject, row, ReadSource) end
     end
     local function Stage()
         if candidates then
