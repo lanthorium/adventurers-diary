@@ -172,7 +172,7 @@ local function Column(parent, x, y, width)
         end
 
         row.label = Style.Text(row, FONT.body)
-        row.label:SetPoint("TOPLEFT")
+        row.label:SetPoint("TOPLEFT", 0, -4)
         row.label:SetText(text)
 
         function row.menu()
@@ -183,20 +183,24 @@ local function Column(parent, x, y, width)
             if row.unavailable then return end
             MenuUtil.CreateContextMenu(self, row.menu())
         end)
-        row.choice:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 1)
-
-        local height = math.max(18, row.label:GetStringHeight())
-        row:SetSize(width, height)
+        Style.WorkspaceAction(row.choice)
+        row.choice:SetPoint("TOPRIGHT")
         row.group = self.group
 
-        -- What is chosen, written out; the sentence keeps the room left.
+        -- Reserve room for the longest value so the text stays in place as
+        -- the player chooses another value.
+        local reserve = 0
+        for _, choice in ipairs(List()) do
+            row.choice:SetText(choice.label)
+            reserve = math.max(reserve, row.choice:GetWidth())
+        end
         function row:Refresh()
             local key, label = get(), nil
             for _, choice in ipairs(List()) do
                 if choice.key == key then label = choice.label break end
             end
             self.choice:SetText(label or "")
-            self.label:SetWidth(math.max(40, width - self.choice:GetWidth() - CHOICE_GAP))
+            self.label:SetWidth(math.max(40, width - math.max(reserve, self.choice:GetWidth()) - CHOICE_GAP))
         end
         function row:SetAvailable(available)
             self.unavailable = not available
@@ -204,6 +208,8 @@ local function Column(parent, x, y, width)
         end
         row:Refresh()
 
+        local height = math.max(row.choice:GetHeight(), row.label:GetStringHeight() + 4)
+        row:SetSize(width, height)
         return self:Place(row, height)
     end
 
@@ -310,10 +316,16 @@ local function Pane(s)
     pane:SetSize(CONTENT.RIGHT_W, CONTENT.FOOT - CONTENT.TOP)
     page.panes[s.key] = pane
 
-    pane.title = Style.Text(pane, s.parent and FONT.titleSmall or FONT.title)
+    pane.title = Style.Text(pane, FONT.workspaceTitle)
     pane.title:SetPoint("TOPLEFT", 0, 0)
     pane.title:SetHeight(28)
-    pane.title:SetText(Style.Upper(s.label))
+    pane.title:SetText(s.label)
+
+    local divider = pane:CreateTexture(nil, "ARTWORK")
+    divider:SetPoint("TOPLEFT", 0, -31)
+    divider:SetPoint("TOPRIGHT", 0, -31)
+    divider:SetHeight(1)
+    divider:SetColorTexture(unpack(Style.WORKSPACE.dividing))
 
     pane.about = Style.Text(pane, FONT.faded)
     pane.about:SetPoint("BOTTOMLEFT", pane.title, "BOTTOMRIGHT", 10, 5)

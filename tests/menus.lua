@@ -193,7 +193,7 @@ Check(not pickerFrame:IsShown(), "the picker stayed open after a pick")
 local dialogFrame = _G.AdventurersDiaryEntryFrame
 local form = dialogFrame.form
 Check(dialogFrame:IsShown(), "the entry sheet did not open")
-Eq(dialogFrame.name:GetText(), "BRAM REDFEN", "wrong name on the sheet")
+Eq(dialogFrame.name:GetText(), "Bram Redfen", "the sheet preserves the character name's case")
 Check(form.note:HasFocus(), "the quick add did not put the cursor in the note")
 Check(dialogFrame.meta:GetText():find("no interactions yet"), "no 'not yet' line: " .. dialogFrame.meta:GetText())
 Eq(form.remove:GetText(), "Cancel", "the way out of a draft offers removal")
@@ -203,7 +203,8 @@ form.presets.friend:Click()
 Eq(form.presets.friend.on, true, "a chip on the draft did not turn on")
 form.note:SetText("lost")
 form.note.scripts.OnEditFocusLost(form.note)
-dialogFrame:Hide()  -- the close button, or Escape
+dialogFrame.close:Click()
+Check(not dialogFrame:IsShown(), "the close button did not hide the draft sheet")
 Eq(ns.Diary.IsDiary(GUID), false, "closing the page without Done added them")
 
 -- Cancel closes it the same way.

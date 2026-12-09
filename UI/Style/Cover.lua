@@ -136,64 +136,38 @@ function Style.Cover(frame, margin, top)
     frame:FitPages(0, 0)
 end
 
--- A loose page on its own, for the entry editor outside the journal: the
--- journal's paper, grain and edge shading on one sheet, two more sheets
--- askew underneath, and its shadow on the world.
-local UNDER_SHEETS = { { -1.6, -6, -4, 0.90 }, { 1.1, 5, -6, 0.94 } }  -- degrees, dx, dy, shade
-
-function Style.EntryPaper(frame)
-    local P, INK = Style.PAPER, Style.INK
-
-    DropShadow(frame, 12)
-
-    for _, under in ipairs(UNDER_SHEETS) do
-        local angle, dx, dy, shade = math.rad(under[1]), under[2], under[3], under[4]
-        local edge = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
-        edge:SetPoint("TOPLEFT", dx - 1, dy + 1)
-        edge:SetPoint("BOTTOMRIGHT", dx + 1, dy - 1)
-        edge:SetColorTexture(INK[1], INK[2], INK[3], 0.55)
-        edge:SetRotation(angle)
-        local sheet = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
-        sheet:SetPoint("TOPLEFT", dx, dy)
-        sheet:SetPoint("BOTTOMRIGHT", dx, dy)
-        sheet:SetColorTexture(P[1] * shade, P[2] * shade, P[3] * shade, 1)
-        sheet:SetRotation(angle)
-    end
-
-    local leaf = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
-    leaf:SetAllPoints()
-    leaf:SetColorTexture(P[1], P[2], P[3], 1)
-
-    local function Edge(a, b, size, orientation, from, to)
-        local edge = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
-        edge:SetPoint(a)
-        edge:SetPoint(b)
-        if orientation == "HORIZONTAL" then edge:SetWidth(size) else edge:SetHeight(size) end
-        Style.Shade(edge, orientation, INK[1], INK[2], INK[3], from, to)
-    end
-    Edge("TOPLEFT", "BOTTOMLEFT", 22, "HORIZONTAL", 0.24, 0)
-    Edge("TOPRIGHT", "BOTTOMRIGHT", 22, "HORIZONTAL", 0, 0.24)
-    Edge("TOPLEFT", "TOPRIGHT", 5, "VERTICAL", 0, 0.22)
-    Edge("BOTTOMLEFT", "BOTTOMRIGHT", 5, "VERTICAL", 0.22, 0)
-
-    Style.Hairline(frame, "BACKGROUND", -4, Style.HAIRLINE)
-
-    -- The grain follows `/sd art grain` as the book's does: frame.grain in
-    -- book.grain's shape, and ApplyGrain to call on SD_PAPER_CHANGED.
-    frame.grain = {}
+function Style.WorkspaceGrain(parent)
     local path = Style.Art("grain")
-    if path then
-        for _, layer in ipairs({ { { 0.10, 0.95, 0.02, 0.98 }, 0.18 }, { { 0.90, 0.20, 0.95, 0.15 }, 0.08 } }) do
-            local grain = frame:CreateTexture(nil, "BORDER", nil, 0)
-            grain:SetAllPoints()
-            grain:SetTexture(path)
-            grain:SetTexCoord(unpack(layer[1]))
-            frame.grain[#frame.grain + 1] = { texture = grain, alpha = layer[2] }
-        end
-    end
+    if not path then return end
+    local grain = parent:CreateTexture(nil, "BORDER")
+    grain:SetAllPoints()
+    grain:SetTexture(path)
+    grain:SetTexCoord(0.10, 0.95, 0.02, 0.98)
+    grain:SetAlpha(0)
+    return grain
+end
 
+-- A loose working sheet with a quiet header and a solid writing surface.
+function Style.EntryPaper(frame, headerHeight)
+    local W = Style.WORKSPACE
+    DropShadow(frame, 12)
+    local paper = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
+    paper:SetAllPoints()
+    paper:SetColorTexture(unpack(W.paper))
+    local header = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
+    header:SetPoint("TOPLEFT")
+    header:SetPoint("TOPRIGHT")
+    header:SetHeight(headerHeight)
+    header:SetColorTexture(unpack(W.sidebar))
+    local edge = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
+    edge:SetPoint("TOPLEFT")
+    edge:SetPoint("TOPRIGHT")
+    edge:SetHeight(3)
+    edge:SetColorTexture(unpack(W.slate))
+    Style.Hairline(frame, "BACKGROUND", -4, 0.30)
+    frame.workspaceGrain = Style.WorkspaceGrain(frame)
     function frame:ApplyGrain()
-        for _, layer in ipairs(self.grain) do layer.texture:SetAlpha(layer.alpha * Style.GrainStrength()) end
+        if self.workspaceGrain then self.workspaceGrain:SetAlpha(0.045 * Style.GrainStrength()) end
     end
     frame:ApplyGrain()
 end

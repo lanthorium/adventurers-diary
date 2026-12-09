@@ -85,10 +85,9 @@ function Style.Portrait(parent, size)
     return portrait
 end
 
--- A person's heading, on their page in the journal and on the loose sheet:
--- the round portrait, their name in capitals beside it, and the "who" line
--- under the name. HEADING is its measure: the portrait, how far in the name
--- and who line start, the name line's height and the gap under it.
+-- The heading on the loose sheet: a round portrait, their name beside it,
+-- and the "who" line under the name. HEADING gives the portrait size, the
+-- text inset, the name line's height and the gap under it.
 local HEADING_PORTRAIT = 56
 Style.HEADING = { portrait = HEADING_PORTRAIT, indent = HEADING_PORTRAIT + 12, name = 28, gap = 4 }
 
@@ -99,30 +98,28 @@ Style.HEADING = { portrait = HEADING_PORTRAIT, indent = HEADING_PORTRAIT + 12, n
 function Style.PersonHeading(owner, parent, width, right)
     local H = Style.HEADING
     owner.portrait = Style.Portrait(parent, H.portrait)
-    owner.portrait:SetPoint("TOPLEFT", -4, 4)
+    owner.portrait:SetPoint("TOPLEFT", 0, 0)
 
-    owner.name = Style.Text(parent, Style.FONT.title)
+    owner.name = Style.Text(parent, Style.FONT.workspaceTitle)
     owner.name:SetPoint("TOPLEFT", H.indent, 0)
-    owner.name:SetPoint("RIGHT", parent, "RIGHT", -right, 0)
+    owner.nameRoom = width - right - H.indent
+    owner.name:SetWidth(owner.nameRoom)
     owner.name:SetHeight(H.name)
     owner.name:SetWordWrap(false)
-    owner.nameRoom = width - right - H.indent
 
     owner.who = Style.Text(parent, Style.FONT.body)
     owner.who:SetPoint("TOPLEFT", owner.name, "BOTTOMLEFT", 0, -H.gap)
-    owner.who:SetPoint("RIGHT", parent, "RIGHT")
+    owner.who:SetWidth(owner.nameRoom)
     owner.who:SetWordWrap(false)
 end
 
--- Fills the heading Style.PersonHeading put on `owner`. The name is set in
--- Morpheus capitals: its lowercase is hard to read ("Eatmorchikin"). A long
--- name steps down a size rather than lose its end.
+-- A long name steps down a size before truncating.
 function Style.SetPersonHeading(owner, record, name, who)
     owner.portrait:SetCharacter(record)
-    owner.name:SetFontObject(Style.FONT.title)
-    owner.name:SetText(Style.Upper(name))
+    owner.name:SetFontObject(Style.FONT.workspaceTitle)
+    owner.name:SetText(name)
     if owner.name:GetUnboundedStringWidth() > owner.nameRoom then
-        owner.name:SetFontObject(Style.FONT.titleSmall)
+        owner.name:SetFontObject(Style.FONT.workspaceTitleSmall)
     end
     owner.who:SetText(who)
 end

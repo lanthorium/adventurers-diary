@@ -29,6 +29,8 @@
 
 ### Changes
 
+- _Settings_ highlights the current section in a separate sidebar.
+- The character sheet has a dedicated note field and a clearer Done button.
 - Bring your Social Diary saves over when you log in.
 - Quest stories follow recorded progress, interruptions, retries and hand-ins.
 - Travel stories can lead into the errand or discovery at the destination.

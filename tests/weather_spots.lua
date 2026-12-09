@@ -74,6 +74,14 @@ Eq(first.region.recorded.calls.SetTexCoord, crop, "fading samples the same area 
 Check(first.region:GetAlpha() > damp and damp > 0, "dampness fades in over the fixed area")
 panel.ribbons.settings:Click()
 Check(panel.views.settings:IsShown() and first.region:IsVisible(), "changing tabs leaves the settled wet spots in place")
+Check(panel.book.settingsSurface:IsShown(), "Settings opens on the flat workspace")
+Eq(panel.book.paperLeft:GetAlpha(), 0, "painted parchment is suppressed under the Settings workspace")
+Check(panel.book.workspaceGrain:GetAlpha() > 0, "Settings paper shows a softer preview of the grain setting")
+panel.ribbons.journey:Click()
+Check(not panel.book.settingsSurface:IsShown() and panel.book.paperLeft:GetAlpha() > 0,
+    "returning to the diary restores the painted parchment")
+Eq(panel.book.workspaceGrain:GetAlpha(), 0, "the softer grain only applies in Settings")
+panel.ribbons.settings:Click()
 Run(12)
 local aligned
 local leaves = {}

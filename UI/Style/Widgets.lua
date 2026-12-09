@@ -237,6 +237,56 @@ function Style.Link(parent, font, onClick)
     return link
 end
 
+-- Give a workspace link a filled hit area while keeping the same control
+-- and focus contract. The primary action uses the stronger fill.
+function Style.WorkspaceAction(link, primary)
+    local W = Style.WORKSPACE
+    local fill = link:CreateTexture(nil, "BACKGROUND")
+    fill:SetAllPoints()
+    fill:SetColorTexture(unpack(primary and W.selected or W.field))
+    Style.Hairline(link, "BORDER", nil, 0.26)
+    local hover = link:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(W.accent[1], W.accent[2], W.accent[3], 0.12)
+    link.line:SetAlpha(0)
+    link.label:ClearAllPoints()
+    link.label:SetPoint("CENTER", primary and 0 or -6, 0)
+    if not primary then
+        for _, side in ipairs({ -1, 1 }) do
+            local stroke = link:CreateTexture(nil, "ARTWORK")
+            stroke:SetPoint("CENTER", link, "RIGHT", -10 + 1.8 * side, 0)
+            stroke:SetSize(5, 1)
+            stroke:SetRotation(side * math.pi / 4)
+            stroke:SetColorTexture(unpack(W.accent))
+        end
+    end
+    local setText = link.SetText
+    function link:SetText(text)
+        setText(self, text)
+        self:SetWidth(math.max(primary and 84 or 52, self:GetWidth() + (primary and 22 or 30)))
+    end
+    link:SetHeight(primary and 30 or 24)
+end
+
+function Style.WorkspaceClose(button)
+    button:SetSize(28, 28)
+    local function Face(color)
+        local texture = button:CreateTexture(nil, "BACKGROUND")
+        texture:SetAllPoints()
+        texture:SetColorTexture(unpack(color))
+        return texture
+    end
+    button:SetNormalTexture(Face({ 0, 0, 0, 0 }))
+    button:SetPushedTexture(Face(Style.WORKSPACE.selected))
+    button:SetDisabledTexture(Face({ 0, 0, 0, 0 }))
+    local hover = button:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetColorTexture(unpack(Style.WORKSPACE.selected))
+    button:SetHighlightTexture(hover, "BLEND")
+    Style.Stroke(button, "ARTWORK", 10, 10, 18, 18, Style.INK_STRONG, 1, 1.5)
+    Style.Stroke(button, "ARTWORK", 18, 10, 10, 18, Style.INK_STRONG, 1, 1.5)
+end
+
 -- A row of a list grouped under headings (the People list, the days on
 -- Recently nearby): a heading in small capitals with a rule after it, or an
 -- item that lights up under the mouse and is shaded while selected.
@@ -422,7 +472,7 @@ end
 -- A tag you can click: filled in its colour when on, an ink outline on
 -- the paper when off. A removable (custom) tag carries a small cross, which
 -- is its own button.
-function Style.TagButton(parent)
+function Style.TagButton(parent, maxWidth)
     local button = CreateFrame("Button", nil, parent)
     button:SetHeight(18)
 
@@ -434,6 +484,7 @@ function Style.TagButton(parent)
 
     button.label = Style.Text(button, Style.FONT.tag)
     button.label:SetPoint("LEFT", 7, 0)
+    if maxWidth then button.label:SetWordWrap(false) end
 
     local hover = button:CreateTexture(nil, "HIGHLIGHT")
     hover:SetAllPoints()
@@ -449,6 +500,15 @@ function Style.TagButton(parent)
     button.cross:SetScript("OnEnter", function() cross:SetAlpha(1) end)
     button.cross:SetScript("OnLeave", function() cross:SetAlpha(0.75) end)
 
+    if maxWidth then
+        local function FullTag(self)
+            if self.fullTag then return { { self.fullTag } } end
+        end
+        Style.Tooltip(button, FullTag)
+        Style.Tooltip(button.cross, function() return FullTag(button) end, nil,
+            function(_, over) cross:SetAlpha(over and 1 or 0.75) end)
+    end
+
     -- `label` is what it reads, where that is not the tag (a preset in the
     -- reader's language); the colour goes by the tag.
     function button:SetTag(tag, on, removable, label)
@@ -460,13 +520,27 @@ function Style.TagButton(parent)
             self.fill:SetColorTexture(color[1], color[2], color[3], 1)
             self.label:SetTextColor(unpack(Style.TAG_TEXT))
         else
-            self.edge:SetColorTexture(INK[1], INK[2], INK[3], Style.HAIRLINE)
-            self.fill:SetColorTexture(P[1], P[2], P[3], 1)
+            if maxWidth then
+                self.edge:SetColorTexture(unpack(Style.WORKSPACE.dividing))
+                self.fill:SetColorTexture(unpack(Style.WORKSPACE.field))
+            else
+                self.edge:SetColorTexture(INK[1], INK[2], INK[3], Style.HAIRLINE)
+                self.fill:SetColorTexture(P[1], P[2], P[3], 1)
+            end
             self.label:SetTextColor(unpack(Style.INK_FADED))
         end
         self.label:SetText(label or tag)
         self.cross:SetShown(removable == true)
-        self:SetWidth(self.label:GetStringWidth() + 14 + (removable and 12 or 0))
+        local padding = 14 + (removable and 12 or 0)
+        if maxWidth then
+            local natural = self.label:GetUnboundedStringWidth()
+            local width = math.min(natural + padding, maxWidth)
+            self.fullTag = natural + padding > maxWidth and (label or tag) or nil
+            self.label:SetWidth(width - padding)
+            self:SetWidth(width)
+        else
+            self:SetWidth(self.label:GetStringWidth() + padding)
+        end
     end
 
     return button
@@ -532,7 +606,7 @@ end
 
 -- A single line to write on: an EditBox in ink over an ink underline, with
 -- a faded hint while empty. `onCommit(text)` on Enter and on losing focus.
-function Style.WritingLine(parent, width, font, hint, onCommit)
+function Style.WritingLine(parent, width, font, hint, onCommit, workspace)
     local box = CreateFrame("EditBox", nil, parent)
     box:SetSize(width, 20)
     box:SetFontObject(font or Style.FONT.strong)
@@ -545,7 +619,18 @@ function Style.WritingLine(parent, width, font, hint, onCommit)
     box.line:SetPoint("BOTTOMRIGHT", 0, -1)
     box.line:SetColorTexture(Style.INK[1], Style.INK[2], Style.INK[3], Style.HAIRLINE)
 
-    Style.Placeholder(box, hint, true):SetPoint("LEFT", 0, 0)
+    local inset = workspace and 8 or 0
+    local placeholder = Style.Placeholder(box, hint, true)
+    placeholder:SetPoint("LEFT", inset, 0)
+    if workspace then
+        box:SetTextInsets(inset, inset, 0, 0)
+        placeholder:SetPoint("RIGHT", -inset, 0)
+        placeholder:SetWordWrap(false)
+        local fill = box:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints()
+        fill:SetColorTexture(unpack(Style.WORKSPACE.field))
+        Style.Hairline(box, "BORDER", nil, 0.26)
+    end
 
     box:SetScript("OnTextChanged", box.UpdateHint)
     box:SetScript("OnEditFocusGained", function(self)

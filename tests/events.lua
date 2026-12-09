@@ -85,19 +85,16 @@ ns.Style.SetGrain(100)
 ns.UI.CloseJournal()
 
 -- The loose sheet's grain follows /sd art grain too, as the book's does.
--- Its alpha is only on what the mock recorded (wowmock.lua, `recorded`).
 ns.TestData.Write()
 ns.UI.ShowEntry(ns.TestData.GUID)
 local sheet = _G.AdventurersDiaryEntryFrame
-local function GrainAlpha()
-    return sheet.grain[1].texture.recorded.calls.SetAlpha[1]
-end
-Check(#sheet.grain > 0, "setup: the sheet has no grain")
-local designed = GrainAlpha()
+local grain = sheet.workspaceGrain
+Check(grain and grain:GetAlpha() > 0, "setup: the sheet has no grain")
+local designed = grain:GetAlpha()
 ns.Style.SetGrain(50)
-Eq(GrainAlpha(), designed / 2, "the sheet's grain ignored /sd art grain")
+Eq(grain:GetAlpha(), designed / 2, "the sheet's grain ignored /sd art grain")
 ns.Style.SetGrain(100)
-Eq(GrainAlpha(), designed, "the sheet's grain did not come back")
+Eq(grain:GetAlpha(), designed, "the sheet's grain did not come back")
 sheet:Hide()
 
 -- One handler's error cannot silence the next for the same event: with the

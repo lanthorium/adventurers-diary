@@ -153,7 +153,7 @@ local NOOPS = {
     "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor",
     "SetColorTexture", "SetTexture", "SetTexCoord", "SetVertexColor",
     "SetJustifyH", "SetJustifyV", "SetFontObject", "SetFont", "SetTextColor",
-    "SetMultiLine", "SetAutoFocus", "SetMaxLetters", "SetCursorPosition",
+    "SetMultiLine", "SetAutoFocus", "SetMaxLetters", "SetCursorPosition", "SetTextInsets",
     "HighlightText", "Insert",
     "LockHighlight", "UnlockHighlight", "Disable", "Enable", "SetAlpha",
     "RegisterForClicks", "SetNormalTexture", "SetPushedTexture", "SetDisabledTexture", "SetHighlightTexture",
