@@ -17,10 +17,14 @@ local function Friend(guid)
     local friends = C_FriendList
     if not friends then return false end
     local isFriend = Read(friends.IsFriend, guid)
-    if type(isFriend) == "boolean" then return isFriend end
+    if isFriend == true then return true end
+    -- Check the list itself for an exact match when the quick lookup misses.
     local count = Read(friends.GetNumFriends)
     if count == nil and not (friends.IsFriend or friends.GetNumFriends) then return false end
-    if type(count) ~= "number" or count < 0 or count > 500 then return end
+    if type(count) ~= "number" or count < 0 or count > 500 then
+        if isFriend == false then return false end
+        return
+    end
     local complete = true
     for i = 1, count do
         local entry = Read(friends.GetFriendInfoByIndex, i)
@@ -28,7 +32,7 @@ local function Friend(guid)
         if friend == guid then return true end
         if not friend then complete = false end
     end
-    if complete then return false end
+    if complete or isFriend == false then return false end
 end
 
 local function Grouped(guid)

@@ -102,6 +102,23 @@ Check(ActivityWords():find("Quest hand-in sharing is off", 1, true), "a friend u
 ns.SetSetting("shareWithFriends", true)
 ns.UI.RefreshJournal()
 Check(ActivityWords():find("No quest hand-ins shared", 1, true), "resuming restores the active sharing status")
+ns.SetSetting("shareWithParty", false)
+local friendRows = { { guid = F.GARRICK.guid, name = ns.Characters.FullName(companion) } }
+_G.C_FriendList = {
+    IsFriend = function() return false end,
+    GetNumFriends = function() return #friendRows end,
+    GetFriendInfoByIndex = function(index) return friendRows[index] end,
+}
+ns.UI.RefreshJournal()
+Check(ActivityWords():find("Quest hand-in sharing is off", 1, true), "a matching name alone gives no permission")
+friendRows[2] = { guid = companion }
+ns.UI.RefreshJournal()
+Check(ActivityWords():find("No quest hand-ins shared", 1, true), "an exact friend-list entry enables sharing on the People page")
+ns.SetSetting("shareWithParty", true)
+ns.SetSetting("shareWithFriends", false)
+ns.UI.RefreshJournal()
+Check(ActivityWords():find("Quest hand-in sharing is off", 1, true), "a listed friend cannot fall back to party consent")
+ns.SetSetting("shareWithFriends", true)
 local x, y, w, h = unpack(strip.box)
 Check(x + w <= clippings.frame:GetWidth() and y + h <= clippings.frame:GetHeight()
     and y > clippings.note.box[2] + clippings.note.box[4], "the strip fits below the note within the page")

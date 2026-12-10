@@ -43,6 +43,7 @@
 - A crafted handoff in the _Memoir_ opens its dated passage.
 - Sightings maps highlight the places where you saw someone most often.
 - Choose who can exchange quest progress and item stories.
+- Recognise WoW character friends for sharing when the quick friend lookup misses them.
 - Published readings keep independent facts when a supporting record is erased.
 
 ## [1.0.0]

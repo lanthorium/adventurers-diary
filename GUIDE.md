@@ -101,6 +101,9 @@ from the older sharing switches, Party and Friends start off, and previously
 enabled item sharing carries over to Other trade partners.
 
 Quest hand-ins can be exchanged while grouped with route recording off.
+If you’ve handed in quests while grouped and have received no reports from
+that companion, **Together** on their People page shows whether sharing is
+enabled for them on your side.
 Objective completion reports also require route recording, the open world
 and a nearby party member. Reports include the quest ID and completion time,
 and can include the map for a nearby companion when recording outdoors.

@@ -657,6 +657,11 @@ do
     mock.groupSize = 3
     mock.SetUnit("party2", T.F.PUG)
     mock.fire("GROUP_ROSTER_UPDATE")
+    _G.C_FriendList = {
+        IsFriend = function() return false end,
+        GetNumFriends = function() return 1 end,
+        GetFriendInfoByIndex = function() return { guid = T.F.FRIEND.guid } end,
+    }
     count = #sent
     mock.now = mock.now + 5
     mock.fire("QUEST_TURNED_IN", firstQuest + 6, 100, 0)
@@ -665,5 +670,7 @@ do
     Eq(sent[#sent][4], sender, "only the friend is offered sharing")
     Receive("Q|505", "WHISPER")
     Eq(sent[#sent][2], "A|505", "the recipient accepts a private request from an eligible friend")
+    Receive(("D|505|%d|%d|%d"):format(firstQuest + 6, mock.now, map))
+    Eq(FriendHandIns(), handInsBefore + 1, "the listed friend's hand-in is recorded")
     _G.C_FriendList = nil
 end
