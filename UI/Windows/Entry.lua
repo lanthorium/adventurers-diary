@@ -33,12 +33,7 @@ local FONT = Style.FONT
 
 local MAX_CHIPS = #ns.Diary.PRESET_TAGS + 12
 local CHIP_GAP, CHIP_ROW = 6, 24
-local NOTE_LINE = 22                -- ruled line spacing, and the note's line height
--- The note font's own line height in this client, measured in game (7 Oct):
--- SetSpacing adds to it, so the gap between text lines is the difference.
-local NOTE_FONT_LINE = 14
--- Where a rule sits in its 22px band: just under the 14px of text.
-local NOTE_RULE_AT = 16
+local NOTE_SCROLL_STEP = 22
 local NOTE_LIMIT, NOTE_WARN = 2000, 1800
 
 local SHEET_W, SHEET_H, SHEET_MARGIN = 500, 560, 24
@@ -67,20 +62,23 @@ function Entry.Meta(guid, draft)
     return Fmt(L["Added %1$s, %2$s"], day, count)
 end
 
-local function Label(parent, text, workspace)
-    local label = Style.Text(parent, workspace and FONT.strong or FONT.heading)
-    label:SetText(workspace and text or Style.Upper(text))
+local function Label(parent, text)
+    local label = Style.Text(parent, FONT.strong)
+    label:SetText(text)
     return label
 end
 
--- The note: a multi-line EditBox on ruled lines, scrolled by its own frame.
--- The lines belong to the box, so they move with the text. `form` gives it
--- its `width` and a `count` to show the length in, and gets `noteScroll`
--- to anchor; `onCommit`, if any, has the text when the box lets go. Shared
--- with the page a timeline note is written on (UI/Journal/Profile.lua).
+-- A parchment writing field. The form supplies its width and count and
+-- anchors `noteField`. `onCommit`, if supplied, gets the text on blur.
 local function BuildNote(form, onCommit, hint)
-    local workspace = form.workspace
+    local field = form:CreateTexture(nil, "BACKGROUND")
+    field:SetColorTexture(unpack(Style.STATIONERY.field))
+    Style.Hairline(form, "BORDER", nil, 0.26, field)
+    form.noteField = field
+
     local scroll = CreateFrame("ScrollFrame", nil, form)
+    scroll:SetPoint("TOPLEFT", field, "TOPLEFT", NOTE_INSET, -NOTE_INSET)
+    scroll:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -NOTE_INSET, NOTE_INSET)
     scroll:EnableMouse(true)
     scroll:EnableMouseWheel(true)
 
@@ -88,38 +86,27 @@ local function BuildNote(form, onCommit, hint)
     box:SetMultiLine(true)
     box:SetAutoFocus(false)
     box:SetFontObject(FONT.note)
-    box:SetSpacing(workspace and 3 or NOTE_LINE - NOTE_FONT_LINE)
-    box:SetWidth(form.width - (workspace and 2 * NOTE_INSET or 0))
-    box:SetHeight(NOTE_LINE)
+    box:SetSpacing(3)
+    box:SetWidth(form.width - 2 * NOTE_INSET)
+    box:SetHeight(NOTE_SCROLL_STEP)
     scroll:SetScrollChild(box)
 
-    box.lines = {}
     local limit
     function box:SetNoteLimit(maxLetters)
         limit = math.max(NOTE_LIMIT, maxLetters or 0)
         self:SetMaxLetters(limit)
-        if workspace then return end
-        for i = #self.lines + 1, math.ceil(limit / 40) do
-            local line = self:CreateTexture(nil, "BACKGROUND")
-            line:SetHeight(1)
-            local y = -((i - 1) * NOTE_LINE + NOTE_RULE_AT)
-            line:SetPoint("TOPLEFT", 0, y)
-            line:SetPoint("TOPRIGHT", 0, y)
-            line:SetColorTexture(Style.INK[1], Style.INK[2], Style.INK[3], 0.22)
-            self.lines[i] = line
-        end
     end
     box:SetNoteLimit()
 
     local placeholder = Style.Placeholder(box, hint or L["What happened? What should you remember about them?"], true)
     placeholder:SetPoint("TOPLEFT", 0, -2)
-    if workspace then placeholder:SetWidth(box:GetWidth()) end
+    placeholder:SetWidth(box:GetWidth())
 
-    -- Clicking anywhere on the ruled area writes there.
+    -- Clicking anywhere inside the scrolling text area writes there.
     scroll:SetScript("OnMouseDown", function() box:SetFocus() end)
     scroll:SetScript("OnMouseWheel", function(self, delta)
         local range = self:GetVerticalScrollRange()
-        self:SetVerticalScroll(math.max(0, math.min(range, self:GetVerticalScroll() - delta * NOTE_LINE)))
+        self:SetVerticalScroll(math.max(0, math.min(range, self:GetVerticalScroll() - delta * NOTE_SCROLL_STEP)))
     end)
 
     -- Keep the cursor in view while writing.
@@ -157,17 +144,16 @@ local function BuildNote(form, onCommit, hint)
     form.noteScroll = scroll
     return box
 end
-Entry.RuledNote = BuildNote
+Entry.NoteField = BuildNote
 
 -- The editable part of a person's page: tags, relationship, note, and the
 -- footer. `width` and `height` are fixed; the tags flow and push the rest.
 -- `form.store` is what it writes on: ns.Diary, or a draft (SetPerson).
-function Entry.Form(parent, width, height, chipRow, workspace)
+function Entry.Form(parent, width, height, chipRow)
     chipRow = chipRow or CHIP_ROW
     local form = CreateFrame("Frame", nil, parent)
     form:SetSize(width, height)
     form.width = width
-    form.workspace = workspace
     form.store = ns.Diary
 
     -- A draft is nobody else's business until Done.
@@ -204,14 +190,14 @@ function Entry.Form(parent, width, height, chipRow, workspace)
     ----------------------------------------------------------------------
     -- Tags
 
-    form.tagsLabel = Label(form, L["Tags"], workspace)
+    form.tagsLabel = Label(form, L["Tags"])
     form.tagsLabel:SetPoint("TOPLEFT")
 
     form.chips, form.presets = {}, {}
     for i = 1, MAX_CHIPS do
         -- Two chips always fit side by side, leaving space for the note
         -- even when the entry has the maximum number of long custom tags.
-        local chip = Style.TagButton(form, workspace and math.floor((width - CHIP_GAP) / 2) or nil)
+        local chip = Style.TagButton(form, math.floor((width - CHIP_GAP) / 2))
         chip:SetScript("OnClick", function(self)
             if not form.guid or self.removable then return end
             form:CommitText()
@@ -230,7 +216,7 @@ function Entry.Form(parent, width, height, chipRow, workspace)
 
     -- DIA-6 allows custom tags alongside the presets. Enter adds the tag and
     -- keeps the line, for the next one.
-    form.addTag = Style.WritingLine(form, 120, FONT.body, L["+ add a tag"], nil, workspace)
+    form.addTag = Style.WritingLine(form, 120, FONT.body, L["+ add a tag"], nil, true)
     form.addTag:SetScript("OnEnterPressed", function(self)
         local text = self:GetText() or ""
         if form.guid and text:match("%S") then
@@ -246,38 +232,28 @@ function Entry.Form(parent, width, height, chipRow, workspace)
     ----------------------------------------------------------------------
     -- Relationship, note
 
-    form.relLabel = Label(form, L["Relationship"], workspace)
+    form.relLabel = Label(form, L["Relationship"])
     form.relationship = Style.WritingLine(form, width, FONT.note,
-        L["'leveling buddy', 'weirdo', 'Sulfuras Guy', …"], Commit("SetRelationship"), workspace)
+        L["'leveling buddy', 'weirdo', 'Sulfuras Guy', …"], Commit("SetRelationship"), true)
     form.relationship:SetPoint("TOPLEFT", form.relLabel, "BOTTOMLEFT", 0, -6)
-    if workspace then form.relationship:SetHeight(26) end
+    form.relationship:SetHeight(26)
 
-    form.noteLabel = Label(form, L["Note"], workspace)
-    form.noteLabel:SetPoint("TOPLEFT", form.relationship, "BOTTOMLEFT", 0, workspace and -13 or -18)
+    form.noteLabel = Label(form, L["Note"])
+    form.noteLabel:SetPoint("TOPLEFT", form.relationship, "BOTTOMLEFT", 0, -13)
 
     form.count = Style.Text(form, FONT.small)
-    form.count:SetPoint("BOTTOMRIGHT", 0, workspace and 43 or 28)
+    form.count:SetPoint("BOTTOMRIGHT", 0, 43)
     form.count:SetJustifyH("RIGHT")
 
     form.note = BuildNote(form, Commit("SetNote"))
-    if workspace then
-        local fill = form:CreateTexture(nil, "BACKGROUND")
-        fill:SetPoint("TOPLEFT", form.noteLabel, "BOTTOMLEFT", 0, -6)
-        fill:SetPoint("BOTTOMRIGHT", 0, 59)
-        fill:SetColorTexture(unpack(Style.WORKSPACE.field))
-        Style.Hairline(form, "BORDER", nil, 0.26, fill)
-        form.noteScroll:SetPoint("TOPLEFT", fill, "TOPLEFT", NOTE_INSET, -NOTE_INSET)
-        form.noteScroll:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", -NOTE_INSET, NOTE_INSET)
+    form.noteField:SetPoint("TOPLEFT", form.noteLabel, "BOTTOMLEFT", 0, -6)
+    form.noteField:SetPoint("BOTTOMRIGHT", 0, 59)
 
-        local footer = form:CreateTexture(nil, "BACKGROUND")
-        footer:SetHeight(1)
-        footer:SetPoint("BOTTOMLEFT", 0, 40)
-        footer:SetPoint("BOTTOMRIGHT", 0, 40)
-        footer:SetColorTexture(unpack(Style.WORKSPACE.dividing))
-    else
-        form.noteScroll:SetPoint("TOPLEFT", form.noteLabel, "BOTTOMLEFT", 0, -6)
-        form.noteScroll:SetPoint("BOTTOMRIGHT", 0, 44)
-    end
+    local footer = form:CreateTexture(nil, "BACKGROUND")
+    footer:SetHeight(1)
+    footer:SetPoint("BOTTOMLEFT", 0, 40)
+    footer:SetPoint("BOTTOMRIGHT", 0, 40)
+    footer:SetColorTexture(unpack(Style.STATIONERY.dividing))
 
     -- Tab walks the three lines.
     form.addTag:SetScript("OnTabPressed", function() form.relationship:SetFocus() end)
@@ -305,7 +281,7 @@ function Entry.Form(parent, width, height, chipRow, workspace)
     end)
     form.remove:SetText(L["Remove from the diary"])
     form.remove:SetColor(Style.ACCENT[1], Style.ACCENT[2], Style.ACCENT[3])
-    form.remove:SetPoint("BOTTOMLEFT", 0, workspace and 6 or 2)
+    form.remove:SetPoint("LEFT", form, "BOTTOMLEFT", 0, 17)
 
     form.done = Style.Link(form, FONT.strong, function()
         form:Commit()
@@ -317,7 +293,7 @@ function Entry.Form(parent, width, height, chipRow, workspace)
         end
         if form.onDone then form.onDone() end
     end)
-    if workspace then Style.WorkspaceAction(form.done, true) end
+    Style.JournalAction(form.done, true)
     form.done:SetText(L["Done"])
     form.done:SetPoint("BOTTOMRIGHT", 0, 2)
 
@@ -398,9 +374,9 @@ local function BuildSheet()
     local panel = ns.UI.Chrome.Panel("AdventurersDiaryEntryFrame", SHEET_W, SHEET_H, nil,
         { bare = true, closeOutset = -10 })
     ns.UI.Scale.Register(panel, SHEET_W, SHEET_H)
-    Style.EntryPaper(panel, HEADER_H)
+    Style.JournalSheet(panel, HEADER_H)
     ns.On("SD_PAPER_CHANGED", function() panel:ApplyGrain() end)
-    Style.WorkspaceClose(panel.close)
+    Style.JournalClose(panel.close)
     panel.close:SetFrameLevel(panel:GetFrameLevel() + 3)
 
     local content = CreateFrame("Frame", nil, panel)
@@ -416,7 +392,7 @@ local function BuildSheet()
     panel.meta:SetMaxLines(2)
 
     local formTop = HEADER_H + 17
-    panel.form = Entry.Form(content, width, SHEET_H - SHEET_MARGIN - formTop, nil, true)
+    panel.form = Entry.Form(content, width, SHEET_H - SHEET_MARGIN - formTop)
     panel.form:SetPoint("TOPLEFT", panel, "TOPLEFT", SHEET_MARGIN, -formTop)
     panel.form.onDone = function() panel:Hide() end
     -- Closed without Done: the draft goes, and nobody was added.

@@ -1,7 +1,7 @@
 -- /sd portraits makes local contact sheets. The marker under each photo
 -- identifies its file without putting names or GUIDs in the screenshot.
 local _, ns = ...
-local L, Fmt, Portraits, Pad = ns.L, ns.Fmt, ns.PersonPortraits, ns.UI.Pad
+local L, Fmt, Portraits, Pad, Style = ns.L, ns.Fmt, ns.PersonPortraits, ns.UI.Pad, ns.Style
 local COLS, ROWS = 8, 4
 local MARKER_COLS, MAGIC = 12, "ad71"
 local frame, tiles, active
@@ -65,20 +65,29 @@ local function MakeFrame()
     background:SetColorTexture(0.08, 0.07, 0.06, 1)
     local footer = CreateFrame("Frame", nil, frame)
     frame.footer = footer
-    footer.hint = footer:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    Style.JournalSheet(footer)
+    ns.On("SD_PAPER_CHANGED", function() footer:ApplyGrain() end)
+    footer.hint = Style.Text(footer, Style.FONT.body)
     footer.hint:SetJustifyH("CENTER")
     footer.hint:SetWordWrap(true)
     footer.hint:Show()
     footer:Show()
-    local function Button(action)
-        local button = CreateFrame("Button", nil, footer, "UIPanelButtonTemplate")
-        button:SetScript("OnClick", action)
+    local function Button(action, primary)
+        local button = Style.Link(footer, Style.FONT.strong, action)
+        if primary then Style.JournalAction(button, true) end
+        button.label:ClearAllPoints()
+        button.label:SetPoint("LEFT", 6, 0)
+        button.label:SetPoint("RIGHT", -6, 0)
+        button.label:SetJustifyH("CENTER")
+        button.label:SetWordWrap(false)
+        button:HookScript("OnEnable", function(self) self:SetAlpha(1) end)
+        button:HookScript("OnDisable", function(self) self:SetAlpha(0.5) end)
         button:Show()
         return button
     end
-    frame.capture = Button(function() TakeScreenshot() end)
+    frame.capture = Button(function() TakeScreenshot() end, true)
     frame.capture:SetText(L["Take screenshot"])
-    frame.advance = Button(function() Advance() end)
+    frame.advance = Button(function() Advance() end, true)
     frame.close = Button(function() Stop() end)
     frame.close:SetText(L["Close"])
     frame:Hide()
@@ -125,6 +134,7 @@ end
 local function SheetControls(run, message)
     frame.footer.hint:SetText(message)
     frame.advance:SetText(run.next <= #run.items and L["Next sheet"] or L["Done"])
+    frame.advance:SetWidth(frame.capture:GetWidth())
     if run.requested and not run.requesting then frame.advance:Enable() else frame.advance:Disable() end
     Pad.Refresh()
 end

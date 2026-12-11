@@ -999,7 +999,7 @@ local function Build(parent)
     page.title = title
     local searchTop = CONTENT.TOP + 26
     page.search = Style.PageSearch(parent, CONTENT.LEFT_X, -searchTop, CONTENT.LEFT_W, L["Search creatures"],
-        function() Refresh(false, false) end)
+        function() Refresh(false, false) end, Style.STATIONERY.field)
     local sortCenter = searchTop + page.search.holder:GetHeight() + 12
     page.sortedBy = Style.Text(parent, FONT.faded)
     page.sortedBy:SetPoint("LEFT", parent, "TOPLEFT", CONTENT.LEFT_X, -sortCenter)

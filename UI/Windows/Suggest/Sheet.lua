@@ -20,18 +20,9 @@ Suggest.Sheet = Sheet
 -- The sheet in its own coordinates (x right, y down): `w` wide, `margin`
 -- each side; the title's middle `title` down; each part a heading then its
 -- lines, `line` apart, `gap` between parts; at most `most` lines of a text.
-local SHEET = { w = 420, margin = 30, title = 34, first = 68, heading = 18, line = 16, gap = 16,
-    write = 22, foot = 30, copy = 10, most = 3 }
+local SHEET = { w = 420, margin = 30, title = 29, first = 68, heading = 18, line = 16, gap = 16,
+    write = 26, foot = 30, copy = 10, most = 3 }
 Sheet.SHEET = SHEET
--- Folded once across, hardly crumpled; it lies straight (it holds a box
--- to write in).
-local CREASE = {
-    columns = { 0, 0.08, 0.92, 1 },
-    rows = { 0, 0.08, 0.5, 0.92, 1 },
-    folds = { columns = {}, rows = { [3] = -1 } },
-    crumple = 0.4, drift = 0.3, edge = 0.5, wander = 0, shift = 2, lean = 1,
-    curl = { lift = 4, pull = 2 },
-}
 local HOST = { w = SHEET.w + 60, h = 520 }
 local ELLIPSIS = "\226\128\166"
 
@@ -62,7 +53,7 @@ local function Build()
     UISpecialFrames[#UISpecialFrames + 1] = "AdventurersDiarySuggestFrame"
     ns.UI.Scale.Register(host, HOST.w, HOST.h)
 
-    view, K = ns.UI.LooseSheet(host, SHEET.w, 400, { crease = CREASE, straight = true })
+    view, K = ns.UI.LooseSheet(host, SHEET.w, 400, { formHeader = 50 })
     local S = view.sheet
     host:SetScript("OnHide", function() if view:IsShown() then view:Hide(true) end end)
 
@@ -77,18 +68,26 @@ local function Build()
     view.headings.yours:SetText(Style.Upper(L["Your wording"]))
     view.texts = {}
 
-    view.box = Style.WritingLine(S, SHEET.w - 2 * SHEET.margin, FONT.strong, L["How should it read?"])
+    view.box = Style.WritingLine(S, SHEET.w - 2 * SHEET.margin, FONT.strong, L["How should it read?"], nil, true)
     view.box:SetScript("OnEnterPressed", function() Sheet.Make() end)
 
-    view.cancel = K.Link(FONT.body, function() Sheet.Close() end)
-    view.cancel:SetText(L["Cancel"])
-    view.make = K.Link(FONT.strong, function() Sheet.Make() end)
+    view.make = Style.Link(S, FONT.strong, function() Sheet.Make() end)
+    Style.JournalAction(view.make, true)
     view.make:SetText(L["Make the link"])
+    view.make:SetPoint("RIGHT", S, "BOTTOMRIGHT", -SHEET.margin, SHEET.foot)
+    view.cancel = Style.Link(S, FONT.body, function() Sheet.Close() end)
+    view.cancel:SetText(L["Cancel"])
+    view.cancel:SetPoint("RIGHT", view.make, "LEFT", -16, 0)
 
     view.copy = Style.CopyField(S, SHEET.w - 2 * SHEET.margin, "")
     view.copyHint = Style.Text(S, FONT.small)
-    view.done = K.Link(FONT.strong, function() Sheet.Close() end)
+    view.copyHint:SetWidth(SHEET.w - 2 * SHEET.margin)
+    view.copyHint:SetWordWrap(true)
+    view.copyHint:SetText(L["Copy this link into your browser. It opens a GitHub issue with everything filled in."])
+    view.done = Style.Link(S, FONT.strong, function() Sheet.Close() end)
+    Style.JournalAction(view.done, true)
     view.done:SetText(L["Done"])
+    view.done:SetPoint("RIGHT", S, "BOTTOMRIGHT", -SHEET.margin, SHEET.foot)
 end
 
 -- A text's lines from the pool, laid from `y`; returns the y under them.
@@ -118,14 +117,14 @@ local function Lay()
     -- First the size: the same walk, measuring only.
     local function Count(text, font) return #Lines(text, W - 2 * M, font, SHEET.most) end
     local english = p.english or L["The diary couldn’t find the English for this line. It goes as it is shown."]
+    local hintHeight = math.max(SHEET.line, view.copyHint:GetStringHeight())
     local h = SHEET.first
         + SHEET.heading + Count(p.shown, FONT.strong) * SHEET.line + SHEET.gap
         + SHEET.heading + Count(english, FONT.body) * SHEET.line + SHEET.gap
         + SHEET.heading + SHEET.write + SHEET.gap
-        + (view.url and (view.copy.height + SHEET.copy + SHEET.line + SHEET.gap) or 0)
+        + (view.url and (view.copy.height + SHEET.copy + hintHeight + SHEET.gap) or 0)
         + SHEET.foot
     K.Reshape(W, h)
-    K.Fall("suggest")
     K.Lay()
 
     K.PlaceText(view.title, M, SHEET.title)
@@ -138,7 +137,7 @@ local function Lay()
     for i = used + 1, #view.texts do view.texts[i]:Hide() end
     K.PlaceText(view.headings.yours, M, y)
     y = y + SHEET.heading
-    K.PlaceButton(view.box, M, y - 4, W - 2 * M, 20)
+    K.PlaceButton(view.box, M, y - 4, W - 2 * M, SHEET.write)
     y = y + SHEET.write + SHEET.gap
 
     view.copy:SetShown(view.url ~= nil)
@@ -150,12 +149,7 @@ local function Lay()
         view.copy:SetValue(view.url)
         K.PlaceButton(view.copy, M, y - 8, W - 2 * M, view.copy.height)
         y = y + view.copy.height + SHEET.copy
-        view.copyHint:SetText(L["Copy this link into your browser. It opens a GitHub issue with everything filled in."])
-        K.PlaceText(view.copyHint, M, y)
-        view.done:PlaceAt(W - M, h - SHEET.foot, "RIGHT")
-    else
-        view.make:PlaceAt(W - M, h - SHEET.foot, "RIGHT")
-        view.cancel:PlaceAt(W - M - K.Width(view.make.label) - 18, h - SHEET.foot, "RIGHT")
+        K.Place(view.copyHint, M, y - 8, W - 2 * M, hintHeight)
     end
 end
 

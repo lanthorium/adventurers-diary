@@ -29,7 +29,8 @@ end
 
 local function Build(journal)
     local book = UI.Journal.BOOK
-    local view, K = UI.LooseSheet(journal.book, W, MIN_H, { glued = true, straight = true, quiet = true, level = 75 })
+    local view, K = UI.LooseSheet(journal.book, W, MIN_H,
+        { glued = true, straight = true, quiet = true, level = 75, painted = true })
     local S = view.sheet
     view.paper = K
     view:Hide()

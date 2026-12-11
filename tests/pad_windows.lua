@@ -181,6 +181,9 @@ Check(pc:IsGamePadButtonEnabled(), "the picker's catcher not on")
 local shown = 0
 for _, row in ipairs(picker.rows) do if row:IsShown() then shown = shown + 1 end end
 Check(shown >= 2, "setup: fewer than two people to pick")
+local lastRow = picker.rows[shown]
+local footerRoom = picker:GetHeight() + lastRow.recorded.points[1].args[2] - lastRow:GetHeight()
+Check(footerRoom >= 24 and footerRoom <= 64, "the picker leaves room for its footer without blank rows")
 Eq(At().row, picker.rows[1], "the pad not on the first row")
 Check(Pad.Look.parts[picker].pen:IsShown(), "the first row's name not boxed")
 Eq(Pad.Look.parts[picker].pen:GetParent(), picker, "the box not on the picker")

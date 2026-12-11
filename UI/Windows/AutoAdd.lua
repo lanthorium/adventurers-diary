@@ -26,17 +26,8 @@ Sheet.NAMES = 3
 -- The sheet in its own coordinates (x right, y down): `w` wide, `margin`
 -- each side; the title's middle `title` down, the words from `first`, a
 -- line `line` apart, `gap` between parts, the links `foot` up from the foot.
-local SHEET = { w = 380, margin = 30, title = 34, first = 68, line = 16, gap = 10, foot = 30 }
+local SHEET = { w = 380, margin = 30, title = 29, first = 68, line = 16, gap = 10, foot = 30 }
 Sheet.SHEET = SHEET
--- Folded once across and hardly crumpled, as the suggestion's; it lies
--- straight, so its words read level.
-local CREASE = {
-    columns = { 0, 0.08, 0.92, 1 },
-    rows = { 0, 0.08, 0.5, 0.92, 1 },
-    folds = { columns = {}, rows = { [3] = -1 } },
-    crumple = 0.4, drift = 0.3, edge = 0.5, wander = 0, shift = 2, lean = 1,
-    curl = { lift = 4, pull = 2 },
-}
 local HOST = { w = SHEET.w + 60, h = 360 }
 
 local host, view, K
@@ -51,7 +42,7 @@ local function Build()
     UISpecialFrames[#UISpecialFrames + 1] = "AdventurersDiaryAutoAddFrame"
     ns.UI.Scale.Register(host, HOST.w, HOST.h)
 
-    view, K = ns.UI.LooseSheet(host, SHEET.w, 240, { crease = CREASE, straight = true })
+    view, K = ns.UI.LooseSheet(host, SHEET.w, 240, { formHeader = 50 })
     local S = view.sheet
     host:SetScript("OnHide", function()
         if view:IsShown() then view:Hide(true) end
@@ -64,10 +55,11 @@ local function Build()
     view.title:SetText(L["Familiar faces"])
     view.texts = {}
 
-    view.later = K.Link(FONT.body, function() Sheet.Close() end)
-    view.later:SetText(L["Not now"])
-    view.add = K.Link(FONT.strong, function() Sheet.Add() end)
+    view.add = Style.Link(S, FONT.strong, function() Sheet.Add() end)
+    Style.JournalAction(view.add, true)
     view.add:SetText(L["Add them"])
+    view.later = Style.Link(S, FONT.body, function() Sheet.Close() end)
+    view.later:SetText(L["Not now"])
 end
 
 -- The words, a part at a time: { text, font, faded }.
@@ -103,7 +95,6 @@ local function Lay()
     for _, l in ipairs(lines) do h = h + #l * SHEET.line + SHEET.gap end
     h = h + SHEET.foot + SHEET.line
     K.Reshape(W, h)
-    K.Fall("autoadd")
     K.Lay()
 
     K.PlaceText(view.title, M, SHEET.title)
@@ -126,8 +117,11 @@ local function Lay()
     end
     for i = used + 1, #view.texts do view.texts[i]:Hide() end
 
-    view.add:PlaceAt(W - M, h - SHEET.foot, "RIGHT")
-    view.later:PlaceAt(W - M - K.Width(view.add.label) - 18, h - SHEET.foot, "RIGHT")
+    local buttonY = h - SHEET.foot
+    local addW, addH = view.add:GetWidth(), view.add:GetHeight()
+    local laterW, laterH = view.later:GetWidth(), view.later:GetHeight()
+    K.PlaceButton(view.add, W - M - addW, buttonY - addH / 2, addW, addH)
+    K.PlaceButton(view.later, W - M - addW - 16 - laterW, buttonY - laterH / 2, laterW, laterH)
     view.add:Show()
     view.later:Show()
 end

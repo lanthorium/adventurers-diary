@@ -1,6 +1,6 @@
 -- The book's cover and the sheets like it (Style, from UI/Style/Tokens.lua):
 -- the leather cover with its corner repairs (Style.Cover), the loose sheet
--- the entry editor sits on outside the journal (Style.EntryPaper), the book
+-- the entry editor sits on outside the journal (Style.JournalSheet), the book
 -- closed for the parcel at login (Style.ClosedBook). The open book, its
 -- ribbons and the brass are
 -- in UI/Style/Book.lua, which loads first.
@@ -136,43 +136,7 @@ function Style.Cover(frame, margin, top)
     frame:FitPages(0, 0)
 end
 
-function Style.WorkspaceGrain(parent)
-    local path = Style.Art("grain")
-    if not path then return end
-    local grain = parent:CreateTexture(nil, "BORDER")
-    grain:SetAllPoints()
-    grain:SetTexture(path)
-    grain:SetTexCoord(0.10, 0.95, 0.02, 0.98)
-    grain:SetAlpha(0)
-    return grain
-end
-
--- A loose working sheet with a quiet header and a solid writing surface.
-function Style.EntryPaper(frame, headerHeight)
-    local W = Style.WORKSPACE
-    DropShadow(frame, 12)
-    local paper = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
-    paper:SetAllPoints()
-    paper:SetColorTexture(unpack(W.paper))
-    local header = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
-    header:SetPoint("TOPLEFT")
-    header:SetPoint("TOPRIGHT")
-    header:SetHeight(headerHeight)
-    header:SetColorTexture(unpack(W.sidebar))
-    local edge = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
-    edge:SetPoint("TOPLEFT")
-    edge:SetPoint("TOPRIGHT")
-    edge:SetHeight(3)
-    edge:SetColorTexture(unpack(W.slate))
-    Style.Hairline(frame, "BACKGROUND", -4, 0.30)
-    frame.workspaceGrain = Style.WorkspaceGrain(frame)
-    function frame:ApplyGrain()
-        if self.workspaceGrain then self.workspaceGrain:SetAlpha(0.045 * Style.GrainStrength()) end
-    end
-    frame:ApplyGrain()
-end
-
--- Parchment for a form that lies over the open journal.
+-- Parchment for an upright form, with room for an optional header rule.
 function Style.JournalSheet(frame, headerHeight)
     DropShadow(frame, 10)
     local paper = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
@@ -180,18 +144,20 @@ function Style.JournalSheet(frame, headerHeight)
     paper:SetPoint("BOTTOMRIGHT", -2, 2)
     paper:SetColorTexture(0.94, 0.87, 0.71, 1)
 
-    local painted = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
-    painted:SetAllPoints()
-    painted:SetShown(painted:SetTexture(Style.JOURNAL_ART.portraitParchment) ~= false)
+    local path = Style.Art("sheetPaper")
+    local painted = path and Style.NinePatch(frame, path, 12, 12, 1 / 8, 1 / 8, -6) or {}
 
-    local rule = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
-    rule:SetPoint("TOPLEFT", 22, -headerHeight)
-    rule:SetPoint("TOPRIGHT", -22, -headerHeight)
-    rule:SetHeight(1)
-    rule:SetColorTexture(unpack(Style.STATIONERY.dividing))
+    if headerHeight then
+        local rule = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
+        rule:SetPoint("TOPLEFT", 22, -headerHeight)
+        rule:SetPoint("TOPRIGHT", -22, -headerHeight)
+        rule:SetHeight(1)
+        rule:SetColorTexture(unpack(Style.STATIONERY.dividing))
+    end
 
     function frame:ApplyGrain()
-        painted:SetAlpha(math.min(1, Style.GrainStrength()))
+        local alpha = math.min(1, Style.GrainStrength())
+        for _, piece in ipairs(painted) do piece:SetAlpha(alpha) end
     end
     frame:ApplyGrain()
 end

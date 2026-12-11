@@ -157,11 +157,12 @@ local function Build(pane, c)
             RefreshQuiet()
             local Pad = ns.UI.Pad
             if Pad and Pad.Top() and Pad.Top().key == "settings" then Pad.Refresh() end
-        end))
+        end), Style.STATIONERY.field)
+    local searchHeight = page.quietSearch.holder:GetHeight()
     page.quietCount = Style.Text(pane, FONT.small)
-    page.quietCount:SetPoint("RIGHT", pane, "TOPRIGHT", 0, c.y - 12)
+    page.quietCount:SetPoint("RIGHT", pane, "TOPRIGHT", 0, c.y - searchHeight / 2)
     page.quietCount:SetJustifyH("RIGHT")
-    c.y = c.y - 24 - 8
+    c.y = c.y - searchHeight - 8
 
     local rows = math.max(MIN_QUIET_ROWS, math.floor((pane:GetHeight() + c.y) / ROW_HEIGHT))
     page.quiet = ns.UI.Journal.List(pane, ROW_HEIGHT, rows, BuildQuietRow, UpdateQuietRow, c.width)

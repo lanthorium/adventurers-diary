@@ -24,7 +24,6 @@ local L, Fmt = ns.L, ns.Fmt
 -- The sheet and what is on it, in its own coordinates (x right, y down).
 local SHEET = { w = 460, h = 440, margin = 24, header = 86, about = 110, portraits = 143,
     box = 171, fieldBottom = 68, footer = 27 }
-local NOTE_INSET = 9
 -- The portraits: their size, the gap between them, how many before "+N",
 -- and the cross on each: its size, and how far it sits out on the rim.
 local PORTRAIT = { size = 34, gap = 12, most = 6, cross = 18, out = 3 }
@@ -151,17 +150,12 @@ function ns.UI.NoteSheet.New(parent, standalone)
     -- The entry form's writing field and length counter.
     local page = CreateFrame("Frame", nil, S)
     page:SetAllPoints(S)
-    page.width, page.workspace = W - 2 * M, true
+    page.width = W - 2 * M
     page.count = Style.Text(page, FONT.small)
     page.count:SetPoint("BOTTOMRIGHT", -M, SHEET.fieldBottom - 16)
-    local field = page:CreateTexture(nil, "BACKGROUND")
-    field:SetPoint("TOPLEFT", M, -SHEET.box)
-    field:SetPoint("BOTTOMRIGHT", -M, SHEET.fieldBottom)
-    field:SetColorTexture(unpack(Style.STATIONERY.field))
-    Style.Hairline(page, "BORDER", nil, 0.26, field)
-    view.box = ns.UI.Entry.RuledNote(page, nil, L["What happened? Write it down while you remember it."])
-    page.noteScroll:SetPoint("TOPLEFT", field, "TOPLEFT", NOTE_INSET, -NOTE_INSET)
-    page.noteScroll:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -NOTE_INSET, NOTE_INSET)
+    view.box = ns.UI.Entry.NoteField(page, nil, L["What happened? Write it down while you remember it."])
+    page.noteField:SetPoint("TOPLEFT", M, -SHEET.box)
+    page.noteField:SetPoint("BOTTOMRIGHT", -M, SHEET.fieldBottom)
     view.page = page
 
     local rule = S:CreateTexture(nil, "BACKGROUND")

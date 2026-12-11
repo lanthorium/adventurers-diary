@@ -11,9 +11,10 @@ local CHECKS = {
     { "position", L["The position mark matches at more than one spot."] },
     { "labels", L["The English labels and the full map extent match."] },
 }
-local WIDTH, HEIGHT, MARGIN = 600, 566, 30
+local WIDTH, HEIGHT, MARGIN = 600, 576, 30
 local MAP_W = WIDTH - 2 * MARGIN
 local MAP_Y = 65
+local CHECK_TOP, CHECK_GAP = 447, 3
 
 local function Clear(pool)
     pool:Begin()
@@ -21,16 +22,19 @@ local function Clear(pool)
 end
 
 local function Create(parent, pack)
-    local view, K = ns.UI.LooseSheet(parent, WIDTH, HEIGHT, { straight = true, level = 55, quiet = true })
-    K.Fall("cartography", 0, { dx = 0, dy = 0 })
+    local view, K = ns.UI.LooseSheet(parent, WIDTH, HEIGHT, {
+        straight = true, level = 55, quiet = true, scrim = parent,
+    })
     view.tabs, view.checkboxes = {}, {}
     view.checks = {}
     local paint = U.Paint.New(K)
     local tiles, explored = K.Pool("BORDER", 1), K.Pool("BORDER", 2)
     local box = { x = MARGIN, y = MAP_Y, w = MAP_W, h = MAP_W * pack.height / pack.width }
 
-    local title = Style.Text(view.sheet, Style.FONT.heading)
-    title:SetText(Style.Upper(L["Review map artwork"]))
+    local title = Style.Text(view.sheet, Style.FONT.page)
+    title:SetText(L["Review map artwork"])
+    local header = K.Texture("ARTWORK")
+    header:SetColorTexture(unpack(Style.STATIONERY.dividing))
     local note = Style.Text(view.sheet, Style.FONT.small)
     local placeholder = Style.Text(view.sheet, Style.FONT.body)
     placeholder:SetJustifyH("CENTER")
@@ -94,6 +98,7 @@ local function Create(parent, pack)
     local function Ready(allowed, x)
         return allowed and x ~= nil and view.checks.nativeViewed and view.checks.referenceViewed
     end
+    local checkBottom = CHECK_TOP
     for _, item in ipairs(CHECKS) do
         local key, words = item[1], item[2]
         view.checkboxes[key] = Style.Checkbox(view.sheet, MAP_W, words, function() return view.checks[key] end,
@@ -101,7 +106,12 @@ local function Create(parent, pack)
                 view.checks[key], view.message = checked, nil
                 view:Refresh()
             end)
+        checkBottom = checkBottom + view.checkboxes[key].height + CHECK_GAP
     end
+    local actionY = checkBottom + 18
+    local detailY = actionY + 23
+    K.Reshape(WIDTH, math.max(HEIGHT, detailY + 32))
+    K.Fall("cartography", 0)
 
     local function ReadContext()
         local now = U.Client.Current()
@@ -111,7 +121,7 @@ local function Create(parent, pack)
         return now, allowed, reason, x, y
     end
 
-    view.approve = Link(L["Approve this map artwork"], function()
+    view.approve = Style.Link(view.sheet, Style.FONT.strong, function()
         local now, allowed, reason, x = ReadContext()
         if Ready(allowed, x) and view.context and now.signature == view.context.signature then
             local ok, why = C.Store.Bind(pack, now, view.checks)
@@ -125,6 +135,8 @@ local function Create(parent, pack)
         end
         view:Refresh()
     end)
+    Style.JournalAction(view.approve, true)
+    view.approve:SetText(L["Approve this map artwork"])
     view.forget = Link(L["Forget map approval"], function()
         local now = U.Client.Current()
         if now and view.context and now.signature == view.context.signature then
@@ -194,6 +206,7 @@ local function Create(parent, pack)
         placeholder:SetShown(mapHeight == nil)
 
         K.PlaceText(title, MARGIN, 19)
+        K.Place(header, MARGIN, 35, MAP_W, 1)
         close:PlaceAt(WIDTH - MARGIN, 19, "RIGHT")
         client:PlaceAt(MARGIN, 43)
         reference:PlaceAt(WIDTH / 2, 43, "CENTER")
@@ -201,19 +214,20 @@ local function Create(parent, pack)
 
         local ready = mapHeight and Ready(allowed, x)
         local allChecked = ready
-        local checkY = 447
+        local checkY = CHECK_TOP
         for _, item in ipairs(CHECKS) do
             local check = self.checkboxes[item[1]]
             check:SetShown(ready and true or false)
             check:Refresh()
             K.PlaceButton(check, MARGIN, checkY, MAP_W, check.height)
-            checkY = checkY + check.height + 3
+            checkY = checkY + check.height + CHECK_GAP
             allChecked = allChecked and check:GetChecked()
         end
-        self.approve:PlaceAt(MARGIN, 518)
+        local approveW, approveH = self.approve:GetWidth(), self.approve:GetHeight()
+        K.PlaceButton(self.approve, MARGIN, actionY - approveH / 2, approveW, approveH)
         self.approve:SetShown(allChecked and not C.Store.Get().readOnly or false)
         local binding = now and C.Store.Get().bindings[tostring(now.mapID)]
-        self.forget:PlaceAt(WIDTH - MARGIN, 518, "RIGHT")
+        self.forget:PlaceAt(WIDTH - MARGIN, actionY, "RIGHT")
         self.forget:SetShown(binding ~= nil and not C.Store.Get().readOnly)
 
         local hint
@@ -222,7 +236,7 @@ local function Create(parent, pack)
                 or L["Your position is unavailable. Try again when the map can show it."]
         end
         detail:SetText(self.message or hint or "")
-        K.Place(detail, MARGIN, 532, MAP_W, 25)
+        K.Place(detail, MARGIN, detailY, MAP_W, 25)
         Pad.Refresh()
     end
 

@@ -570,19 +570,21 @@ do
         tags[i] = tag
     end
     for i, chip in ipairs(form.chips) do
-        local width = chip.label.GetStringWidth
+        local width = chip.label.GetUnboundedStringWidth
         widths[i] = width
-        chip.label.GetStringWidth = function(self)
+        chip.label.GetUnboundedStringWidth = function(self)
             return self:GetText():match("^mmmm") and 201 or width(self)
         end
     end
     ns.UI.RefreshJournal()
     local function gap(widget) return -widget.recorded.points[1].args[4] end
+    local scrollTop, scrollBottom = unpack(form.noteScroll.recorded.points)
     local noteTop = gap(form.relLabel) + form.relLabel:GetStringHeight() + gap(form.relationship)
-        + form.relationship:GetHeight() + gap(form.noteLabel) + form.noteLabel:GetStringHeight() + gap(form.noteScroll)
-    local noteFoot = form:GetHeight() - form.noteScroll.recorded.points[2].args[2]
+        + form.relationship:GetHeight() + gap(form.noteLabel) + form.noteLabel:GetStringHeight()
+        + gap(form.noteField) - scrollTop.args[4]
+    local noteFoot = form:GetHeight() - form.noteField.recorded.points[2].args[2] - scrollBottom.args[4]
     Check(noteFoot - noteTop >= 22, "wide tags leave no writable line for the note: " .. (noteFoot - noteTop))
-    for i, chip in ipairs(form.chips) do chip.label.GetStringWidth = widths[i] end
+    for i, chip in ipairs(form.chips) do chip.label.GetUnboundedStringWidth = widths[i] end
     for _, tag in ipairs(tags) do ns.Diary.RemoveTag(A, tag) end
     ns.Diary.AddTag(A, "friend")
     ns.UI.RefreshJournal()

@@ -184,6 +184,7 @@ Style.ART = {
     paperLeft = {},
     paperRight = {},
     grain = { "Interface\\Stationery\\StationeryTest1" },
+    sheetPaper = { Style.JOURNAL_ART.portraitParchment },
     -- Grime and wear on the cover and brass: a rough, high-contrast texture.
     grime = { "Interface\\FrameGeneral\\UI-Background-Rock", "Interface\\FrameGeneral\\UI-Background-Marble",
         "Interface\\Stationery\\StationeryTest1" },

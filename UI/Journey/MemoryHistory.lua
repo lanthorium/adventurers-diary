@@ -267,7 +267,7 @@ end
 local function Build(journal)
     local book = UI.Journal.CONTENT
     local sheet, paper = UI.LooseSheet(journal.book, WIDTH, 270,
-        { glued = true, straight = true, quiet = true, level = 82, paper = Style.PAPER })
+        { glued = true, straight = true, quiet = true, level = 82, paper = Style.PAPER, painted = true })
     local surface = sheet.sheet
     sheet.paper = paper
     sheet.rubric = Words(surface, Font.headingRubric, CONTENT)
@@ -357,7 +357,7 @@ local function DrawSearch(spec)
     if not view.search then
         view.search = Style.PageSearch(view.sheet, 0, 0, CONTENT, L["Search documents and conversations"], function(text)
             if view.searchSpec then view.searchSpec.change(text) end
-        end)
+        end, Style.STATIONERY.field)
         view.search:SetMaxLetters(80)
         view.search:SetScript("OnTabPressed", function(self)
             self:ClearFocus()
@@ -393,13 +393,13 @@ local function DrawEditor(spec)
         form.count:SetJustifyH("RIGHT")
         form.feedback = Words(form, Font.faded, CONTENT)
         form.feedback:SetPoint("TOPLEFT", 0, -166)
-        view.editor = UI.Entry.RuledNote(form, nil, L["What did you learn or wonder about?"])
+        view.editor = UI.Entry.NoteField(form, nil, L["What did you learn or wonder about?"])
         view.editor:SetScript("OnTabPressed", function(self)
             self:ClearFocus()
             MarkEditor(IsShiftKeyDown() and view.back or view.save)
         end)
-        form.noteScroll:SetPoint("TOPLEFT")
-        form.noteScroll:SetSize(CONTENT, 146)
+        form.noteField:SetPoint("TOPLEFT")
+        form.noteField:SetSize(CONTENT, 146)
         view.form = form
         view.save = Style.Link(view.sheet, Font.strong, function()
             local edit = view.editorSpec
@@ -416,8 +416,8 @@ local function DrawEditor(spec)
                 form.feedback:SetText(L["Your note could not be saved."])
             end
         end)
-        view.save:SetHeight(24)
-        view.save:SetPoint("BOTTOMRIGHT", -INSET, 7)
+        Style.JournalAction(view.save, true)
+        view.save:SetPoint("BOTTOMRIGHT", -INSET, 4)
         view.save:SetText(L["Save"])
         view.remove = Style.Link(form, Font.secondary, function()
             local edit = view.editorSpec
@@ -458,7 +458,7 @@ local function Draw(data, keep)
     view.back:SetText(data.editor and L["Cancel"] or state.back and L["Back"] or L["Close"])
     DrawSearch(data.search)
     DrawEditor(data.editor)
-    local searchHeight = data.search and 30 or 0
+    local searchHeight = data.search and view.search.holder:GetHeight() + 6 or 0
     view.rows:ClearAllPoints()
     view.rows:SetPoint("TOPLEFT", view.rule, "BOTTOMLEFT", 0, -LIST_GAP - searchHeight)
     view.rows:SetShown(data.editor == nil)

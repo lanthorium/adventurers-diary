@@ -40,20 +40,15 @@ local BOOK = ns.UI.Journal.BOOK
 -- The slip (x right, y down, from its top left). w: wide enough for a label
 -- column, a line for a long creature's name ("Razormane Battleguard") and the
 -- margins. margin: its writing's. title: the heading's middle. first: the first
--- row's middle. row: from row to row. label: the labels' column. line, short:
+-- row's middle, below the header rule. row: from row to row. label: the labels' column. line, short:
 -- the width of a text's line and of a number's (a number's hint goes beside it,
 -- `gap` on). toggle: a choice's box and its word, one after another along the
 -- line, as many as fit its width (`wrap` on from there, a first found's five
 -- firsts running to three lines). links: from the last row to the quiet links' middle, foot: from
 -- there, or from the last row where it has none, to Save's. bottom: under Save.
 -- Its height comes of its rows: a later kind may have more.
-local SHEET = { w = 320, margin = 26, title = 32, first = 66, row = 30, label = 92, line = 176, short = 48, gap = 8, toggle = 86, wrap = 22,
+local SHEET = { w = 320, margin = 26, title = 30, header = 51, first = 70, row = 30, label = 92, line = 176, short = 48, gap = 8, toggle = 86, wrap = 22,
     links = 34, foot = 28, bottom = 26, linkGap = 18 }
--- Not folded: a slip, not a sheet carried in the book. Its corners curl a
--- little and it is hardly crumpled, as the note sheet's (NoteSheet.lua's CREASE,
--- whose every value is said there).
-local CREASE = { columns = { 0, 0.07, 0.93, 1 }, rows = { 0, 0.07, 0.93, 1 }, folds = { columns = {}, rows = {} },
-    crumple = 0.5, drift = 0.4, edge = 0.6, wander = 0, shift = 3, lean = 2, curl = { lift = 5, pull = 3 } }
 
 -- The picker. edge: how far in from the book's left edge the sheet (form too) is
 -- laid, x from the pages, so neither lies on the cover; both are wider than the
@@ -65,7 +60,7 @@ local CREASE = { columns = { 0, 0.07, 0.93, 1 }, rows = { 0, 0.07, 0.93, 1 }, fo
 -- most: the rows shown before it scrolls, what the book's 568 px of height holds
 -- with the heading and foot. foot: from the list to Cancel's middle; bottom:
 -- under it. The list's bar is SCROLLBAR_WIDTH + 2 on its right, always kept.
-local PICKER = { edge = 8, margin = 26, title = 30, top = 54, row = 78, gap = 22, most = 5, foot = 8, bottom = 24,
+local PICKER = { edge = 8, margin = 26, title = 30, top = 62, row = 78, gap = 22, most = 5, foot = 8, bottom = 24,
     card = { w = 176, h = 62, turn = 0.8, pad = 10, eyebrow = 17, name = 39, mark = 20 } }
 -- The types, in their order. The kinds say which by its key; the words are here
 -- alone, so a kind cannot make a fifth. One not among them is Other.
@@ -212,7 +207,7 @@ local function NewRow(field)
         end
         function row:Get() return self.value or "" end
     elseif field.type == "person" then
-        row.box = Style.WritingLine(S, SHEET.line, FONT.note, field.hint)
+        row.box = Style.WritingLine(S, SHEET.line, FONT.note, field.hint, nil, true)
         row.box:SetMaxLetters(field.most or 60)
         row.box.group = row.label
         local found = CreateFrame("Frame", nil, S)
@@ -244,7 +239,7 @@ local function NewRow(field)
                     line:SetPoint("TOPLEFT", PERSON.out, -(i - 1) * PERSON.row)
                     line:SetPoint("TOPRIGHT", -PERSON.out, -(i - 1) * PERSON.row)
                     line.text = Style.Text(line, FONT.note)
-                    line.text:SetPoint("LEFT")
+                    line.text:SetPoint("LEFT", 8, 0)
                     local hot = line:CreateTexture(nil, "HIGHLIGHT")
                     hot:SetAllPoints()
                     hot:SetColorTexture(Style.INK[1], Style.INK[2], Style.INK[3], PERSON.hot)
@@ -278,7 +273,7 @@ local function NewRow(field)
     else
         local number = field.type == "number"
         row.box = Style.WritingLine(S, number and SHEET.short or SHEET.line, number and FONT.strong or FONT.note,
-            not number and field.hint or nil)
+            not number and field.hint or nil, nil, true)
         row.box:SetMaxLetters(number and 4 or (field.most or 60))
         row.box.group = row.label
         if number and field.hint then
@@ -438,10 +433,10 @@ end
 
 local function Build()
     local book = ns.UI.JournalFrame()
-    view, K = ns.UI.LooseSheet(book, SHEET.w, 300, { crease = CREASE, straight = true })
+    view, K = ns.UI.LooseSheet(book, SHEET.w, 300, { formHeader = SHEET.header, straight = true })
     view.rowsOf = {}
     view.title = Style.Text(view.sheet, FONT.page)
-    view.heading = Style.Text(view.sheet, FONT.noteWritten)
+    view.heading = Style.Text(view.sheet, FONT.page)
     view.heading:SetText(WORDS.pick)
     view.list = BuildList()
     view.another = K.Link(FONT.body, function()
@@ -450,7 +445,7 @@ local function Build()
     end)
     view.another:SetText(WORDS.another)
 
-    view.save = K.Link(FONT.strong, function()
+    view.save = Style.Link(view.sheet, FONT.strong, function()
         local t
         if view.where then
             local rec = ns.Custom.Insert(view.kind, (Fields()), view.where, view.anchor)
@@ -466,6 +461,7 @@ local function Build()
         Close(true)
         Redraw(t)
     end)
+    Style.JournalAction(view.save, true)
     view.save:SetText(WORDS.save)
     view.cancel = K.Link(FONT.body, function() Close() end)
     view.cancel:SetText(WORDS.cancel)
@@ -541,7 +537,7 @@ local function Lay(spec)
     local detected = rec and not inserted and not view.confirmation
     local saved = rec and (rec.customOf or rec)
     local changed = detected and saved.custom ~= nil
-    local quiet = detected or inserted
+    local quiet = detected or inserted or view.where
     -- A row's middle: the rows before it, one taller for each line its toggles
     -- wrap to.
     local across = math.max(1, math.floor(SHEET.line / SHEET.toggle))
@@ -579,15 +575,16 @@ local function Lay(spec)
     view.reset:SetShown(changed)
     view.remove:SetShown(inserted)
     view.another:SetShown(view.where ~= nil)
-    if view.where then view.another:PlaceAt(M, footAt) end
+    if view.where then view.another:PlaceAt(M, linksAt) end
     if detected then
         view.hide:PlaceAt(M, linksAt)
         if changed then view.reset:PlaceAt(M + K.Width(view.hide.label) + SHEET.linkGap, linksAt) end
     elseif inserted then
         view.remove:PlaceAt(M, linksAt)
     end
-    view.save:PlaceAt(W - M, footAt, "RIGHT")
-    view.cancel:PlaceAt(W - M - K.Width(view.save.label) - SHEET.linkGap, footAt, "RIGHT")
+    local saveW, saveH = view.save:GetWidth(), view.save:GetHeight()
+    K.PlaceButton(view.save, W - M - saveW, footAt - saveH / 2, saveW, saveH)
+    view.cancel:PlaceAt(W - M - saveW - SHEET.linkGap, footAt, "RIGHT")
 end
 
 -- Each kind's rows off but `kind`'s.

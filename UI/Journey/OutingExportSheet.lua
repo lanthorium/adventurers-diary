@@ -4,8 +4,9 @@ local _, ns = ...
 local UI, Style, L = ns.UI, ns.Style, ns.L
 local Diary, Pad, FONT = UI.YourDiary, UI.Pad, Style.FONT
 local W, H, M, OPTIONS = 650, 404, 24, 184
-local PREVIEW_X, PREVIEW_Y = M + OPTIONS + 22, 68
+local PREVIEW_X, PREVIEW_Y, INSET = M + OPTIONS + 22, 76, 8
 local PREVIEW_W, PREVIEW_H = W - PREVIEW_X - M - 16, H - PREVIEW_Y - 95
+local TEXT_W = PREVIEW_W - 2 * INSET
 local fields = {
     { "details", L["Activity details"] }, { "names", L["Player names"] },
     { "notes", L["My notes"] }, { "times", L["Exact times"] },
@@ -126,7 +127,8 @@ local function EnableKeyboard()
 end
 
 local function Build()
-    local sheet, paper = UI.LooseSheet(UI.JournalFrame().book, W, H, { straight = true, level = 85 })
+    local book = UI.JournalFrame().book
+    local sheet, paper = UI.LooseSheet(book, W, H, { formHeader = 47, straight = true, level = 85, scrim = book })
     local surface = sheet.sheet
     local function Words(font, value, x, y, width)
         local words = Style.Text(surface, font)
@@ -138,8 +140,8 @@ local function Build()
         return words
     end
     Words(FONT.page, L["Export this outing"], M, 16, W - M * 2)
-    Words(FONT.headingRubric, L["Include"], M, 48, OPTIONS)
-    Words(FONT.headingRubric, L["Preview"], PREVIEW_X, 48, PREVIEW_W)
+    Words(FONT.headingRubric, L["Include"], M, 53, OPTIONS)
+    Words(FONT.headingRubric, L["Preview"], PREVIEW_X, 53, PREVIEW_W)
     sheet.controls, sheet.options = {}, {}
     local y = PREVIEW_Y
     for _, field in ipairs(fields) do
@@ -159,12 +161,12 @@ local function Build()
         M, y + 2, OPTIONS)
 
     local scroll = CreateFrame("ScrollFrame", nil, surface)
-    scroll:SetSize(PREVIEW_W, PREVIEW_H)
-    scroll:SetPoint("TOPLEFT", surface, "TOPLEFT", PREVIEW_X, -PREVIEW_Y)
+    scroll:SetSize(TEXT_W, PREVIEW_H)
+    scroll:SetPoint("TOPLEFT", surface, "TOPLEFT", PREVIEW_X + INSET, -PREVIEW_Y)
     local body = CreateFrame("Frame", nil, scroll)
-    body:SetSize(PREVIEW_W, PREVIEW_H)
+    body:SetSize(TEXT_W, PREVIEW_H)
     local text = Style.Text(body, FONT.reading)
-    text:SetWidth(PREVIEW_W)
+    text:SetWidth(TEXT_W)
     text:SetWordWrap(true)
     text:SetNonSpaceWrap(true)
     text:SetPoint("TOPLEFT")
@@ -182,9 +184,16 @@ local function Build()
     bar:SetScript("OnValueChanged", function(_, value) scroll:SetVerticalScroll(value) end)
     sheet.scroll, sheet.body, sheet.text, sheet.bar = scroll, body, text, bar
 
+    local field = surface:CreateTexture(nil, "BACKGROUND")
+    field:SetPoint("TOPLEFT", scroll, "TOPLEFT", -INSET, INSET)
+    field:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", INSET / 2, -INSET)
+    field:SetColorTexture(unpack(Style.STATIONERY.field))
+    Style.Hairline(surface, "BORDER", nil, 0.26, field)
+
     Words(FONT.small, L["To add a screenshot, copy the text and open Tools/OutingExport.html in the addon folder."],
         M, H - 76, W - M * 2)
     sheet.copy = Style.Link(surface, FONT.strong, Copy)
+    Style.JournalAction(sheet.copy, true)
     sheet.copy:SetText(L["Copy text"])
     sheet.copy:SetPoint("BOTTOMRIGHT", surface, "BOTTOMRIGHT", -M, 16)
     sheet.close = Style.Link(surface, FONT.body, Close)

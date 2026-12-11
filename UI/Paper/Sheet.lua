@@ -138,6 +138,7 @@ end
 --             turned `turn` (radians), never fallen, put away or rustled
 --   paper     its own stock ({ r, g, b }) in place of its look's: a plate's
 --             photo stock (JourneyPlate's PLATE.stock)
+--   painted   use the illustrated stationery on a mounted reading folio
 --   shadows   its own unbent shadows, in SHADOWS' shape, in place of its
 --             look's; {} for none, where the caller casts its own (a plate's
 --             contact shadow, JourneyPlate's SHADOW)
@@ -613,7 +614,8 @@ function ns.UI.LooseSheet(parent, W, H, opts)
     end
     local inkPool = Pool("BACKGROUND", -6, function(t) t:SetColorTexture(INK[1], INK[2], INK[3], LOOK.edge) end)
     local paperPool = Pool("BACKGROUND", -5)
-    local grainPath = Style.Art("grain")
+    local painted = (opts.painted or not opts.glued and not opts.paper) and Style.Art("sheetPaper")
+    local grainPath = painted or Style.Art("grain")
     local grainPool = Pool("BORDER", 0, function(t)
         t:SetTexture(grainPath)
     end)
@@ -670,6 +672,8 @@ function ns.UI.LooseSheet(parent, W, H, opts)
         inkPool:Begin()
         paperPool:Begin()
         grainPool:Begin()
+        local grainAlpha = (painted and 0.48 or 0.14) * Style.GrainStrength()
+        local stock = LOOK.paper
         for i = 1, NX - 1 do
             for j = 1, NY - 1 do
                 local x0, x1, y0, y1 = X[i], X[i + 1], Y[j], Y[j + 1]
@@ -684,8 +688,17 @@ function ns.UI.LooseSheet(parent, W, H, opts)
                 end
                 if grainPath then
                     local grain = grainPool:Next()
-                    grain:SetAlpha(0.14 * Style.GrainStrength())
-                    grain:SetTexCoord(x0 / W, x1 / W, y0 / H, y1 / H)
+                    grain:SetAlpha(grainAlpha)
+                    if painted then
+                        -- Sample the interior of a single sheet across the entire mesh.
+                        -- Let the original stock and light tint its folds.
+                        grain:SetTexCoord(0.065 + 0.87 * x0 / W, 0.065 + 0.87 * x1 / W,
+                            0.065 + 0.83 * y0 / H, 0.065 + 0.83 * y1 / H)
+                        grain:SetVertexColor(math.min(1, light * P[1] / stock[1]),
+                            math.min(1, light * P[2] / stock[2]), math.min(1, light * P[3] / stock[3]))
+                    else
+                        grain:SetTexCoord(x0 / W, x1 / W, y0 / H, y1 / H)
+                    end
                     Bend(grain, x0, y0, x1, y1)
                 end
             end
@@ -791,14 +804,14 @@ function ns.UI.LooseSheet(parent, W, H, opts)
         turn, view.dx, view.dy, seed = Fall(key)
         if given then turn, view.dx, view.dy = given, 0, 0 end
         if at then view.dx, view.dy = at[1], at[2] end
-        if opts.straight or not view.turnsText then turn = 0 end
+        if opts.straight or opts.formHeader or not view.turnsText then turn = 0 end
         angle, cos, sin = turn, math.cos(turn), math.sin(turn)
         -- Its turn as it lies (radians, as SetRotation), for what is laid
         -- on it that turns by itself (the dungeon map's strips).
         view.angle = turn
         view.seed = seed
         nudge = { columns = {}, rows = {} }
-        Crumple(seed)
+        if not opts.formHeader then Crumple(seed) end
     end
 
     -- A fold kept clear of the spots: of the places within `reach` of its
@@ -864,11 +877,12 @@ function ns.UI.LooseSheet(parent, W, H, opts)
     end
 
     function K.Lay(printOnPage)
+        view.flat = ns.Setting("flatSheets") == true
         if opts.formHeader then
-            S:SetPoint("CENTER", view, "CENTER")
+            view.bends = false
+            S:SetPoint("CENTER", view, "CENTER", view.dx or 0, view.dy or 0)
             return
         end
-        view.flat = ns.Setting("flatSheets") == true
         view.bends = view.canBend and not view.flat and not opts.glued
         S:ClearAllPoints()
         if opts.glued then

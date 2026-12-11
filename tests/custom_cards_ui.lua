@@ -482,8 +482,15 @@ do
         -- (The mock keeps a frame's height only on its record.)
         local W, H = S:GetWidth(), S.recorded.height
         Check(H and H > 0, what .. " has a height")
-        local left, top = BOOK.BOOK_W / 2 + view.dx - W / 2, BOOK.BOOK_H / 2 - view.dy - H / 2
-        Check(left >= 0 and left + W <= BOOK.BOOK_W, what .. " runs off the book across: " .. left .. " + " .. W)
+        local anchor
+        for _, point in ipairs(S.recorded.points) do
+            if point.point == "CENTER" then anchor = point.args end
+        end
+        Check(anchor and anchor[1] == view and anchor[2] == "CENTER", what .. " is not anchored to the book")
+        local left = BOOK.BOOK_W / 2 + (anchor[3] or 0) - W / 2
+        local top = BOOK.BOOK_H / 2 - (anchor[4] or 0) - H / 2
+        Check(left >= 0 and left < 30 and left + W <= BOOK.BOOK_W,
+            what .. " is outside the left side of the book: " .. left .. " + " .. W)
         Check(top >= 0 and top + H <= BOOK.BOOK_H, what .. " runs off the book down: " .. top .. " + " .. H)
     end
     OpenFirst()

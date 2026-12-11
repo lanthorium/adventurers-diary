@@ -546,15 +546,17 @@ local function BuildPage(parent)
     page.count:SetPoint("TOPRIGHT", 0, -10)
     page.count:SetJustifyH("RIGHT")
 
-    page.search = Style.PageSearch(r, 0, -40, 260, L["Search names, zones, subzones"],
-        Style.SearchInto(query, RefreshTable))
+    local searchTop, searchWidth = 40, 260
+    page.search = Style.PageSearch(r, 0, -searchTop, searchWidth, L["Search names, zones, subzones"],
+        Style.SearchInto(query, RefreshTable), Style.STATIONERY.field)
+    local searchCenter = searchTop + page.search.holder:GetHeight() / 2
     -- (`padAt`: where each control lies on the right page, y down, for the
     -- pad's left and right between them: UI/Journal/NearbyPad.lua)
-    page.search.holder.padAt = { 130, 52 }
+    page.search.holder.padAt = { searchWidth / 2, searchCenter }
 
     page.filter = Style.Link(r, FONT.body, function(self) ShowFilterMenu(self) end)
-    page.filter:SetPoint("RIGHT", r, "TOPRIGHT", 0, -52)
-    page.filter.padAt = { CONTENT.RIGHT_W - 30, 52 }
+    page.filter:SetPoint("RIGHT", r, "TOPRIGHT", 0, -searchCenter)
+    page.filter.padAt = { CONTENT.RIGHT_W - 30, searchCenter }
 
     -- Column headings, on the rows' own coordinates.
     -- Reserve the translated actions first, then divide the remaining
@@ -589,7 +591,7 @@ local function BuildPage(parent)
     rule:SetHeight(1)
     rule:SetPoint("TOPLEFT", 0, -TABLE_TOP + 4)
     rule:SetPoint("TOPRIGHT", r, "TOPLEFT", ROW_W, -TABLE_TOP + 4)
-    rule:SetColorTexture(INK[1], INK[2], INK[3], 0.30)
+    rule:SetColorTexture(unpack(Style.STATIONERY.dividing))
 
     page.table = J.List(r, ROW_HEIGHT, TABLE_ROWS, BuildEntryRow, UpdateEntryRow,
         CONTENT.RIGHT_W, "TOPLEFT", 0, -TABLE_TOP)

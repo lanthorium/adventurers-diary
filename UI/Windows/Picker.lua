@@ -9,28 +9,37 @@
 
 local addonName, ns = ...
 
-local L = ns.L
+local L, Style = ns.L, ns.Style
+local FONT = Style.FONT
 
 local MAX_ROWS = 12
-local ROW_HEIGHT = ns.Style.ROW_HEIGHT
+local SHEET = { width = 400, margin = 24, header = 52, rowsTop = 64, footer = 36 }
+local ROW_HEIGHT = Style.ROW_HEIGHT
 
 local picker
 
 local function BuildRow(panel, index)
     local row = CreateFrame("Button", nil, panel)
-    row:SetSize(344, ROW_HEIGHT)
-    row:SetPoint("TOPLEFT", 18, -52 - (index - 1) * ROW_HEIGHT)
+    row:SetSize(SHEET.width - 2 * SHEET.margin, ROW_HEIGHT)
+    row:SetPoint("TOPLEFT", SHEET.margin, -SHEET.rowsTop - (index - 1) * ROW_HEIGHT)
 
     local highlight = row:CreateTexture(nil, "HIGHLIGHT")
     highlight:SetAllPoints()
-    highlight:SetColorTexture(1, 1, 1, 0.12)
+    highlight:SetColorTexture(Style.INK[1], Style.INK[2], Style.INK[3], Style.HOVER_ALPHA)
 
-    row.name = ns.UI.Chrome.Label(row, "", "GameFontNormal")
-    row.name:SetPoint("LEFT", 2, 0)
+    row.name = Style.Text(row, FONT.strong)
+    row.name:SetPoint("LEFT", 4, 0)
+    row.name:SetPoint("RIGHT", -136, 0)
+    row.name:SetWordWrap(false)
 
-    row.why = ns.UI.Chrome.Label(row, "", "GameFontDisableSmall")
-    row.why:SetPoint("RIGHT", -2, 0)
+    row.why = Style.Text(row, FONT.secondary)
+    row.why:SetPoint("RIGHT", -4, 0)
+    row.why:SetWidth(124)
+    row.why:SetWordWrap(false)
     row.why:SetJustifyH("RIGHT")
+    Style.Tooltip(row, function(self)
+        if self.key then return Style.TipList(self.name:GetText(), { self.why:GetText() }) end
+    end)
 
     row:SetScript("OnClick", function(self)
         if not self.key then return end
@@ -49,23 +58,36 @@ local function BuildRow(panel, index)
 end
 
 local function Build()
-    local height = 52 + MAX_ROWS * ROW_HEIGHT + 40
-    local panel = ns.UI.Chrome.Panel("AdventurersDiaryPickerFrame", 380, height, L["Remember this"])
-    ns.UI.Scale.Register(panel, 380, height)
+    local width, margin = SHEET.width, SHEET.margin
+    local height = SHEET.rowsTop + MAX_ROWS * ROW_HEIGHT + SHEET.footer
+    local panel = ns.UI.Chrome.Panel("AdventurersDiaryPickerFrame", width, height, nil,
+        { bare = true, closeOutset = -10 })
+    ns.UI.Scale.Register(panel, width, height)
+    Style.JournalSheet(panel, SHEET.header)
+    Style.JournalClose(panel.close)
+    panel.close:SetFrameLevel(panel:GetFrameLevel() + 3)
+    ns.On("SD_PAPER_CHANGED", function() panel:ApplyGrain() end)
+
+    panel.heading = Style.Text(panel, FONT.page)
+    panel.heading:SetPoint("TOPLEFT", margin, -17)
+    panel.heading:SetPoint("TOPRIGHT", panel.close, "TOPLEFT", -8, -7)
+    panel.heading:SetWordWrap(false)
+    panel.heading:SetText(L["Remember this"])
 
     panel.rows = {}
     for i = 1, MAX_ROWS do
         panel.rows[i] = BuildRow(panel, i)
     end
 
-    panel.empty = ns.UI.Chrome.Label(panel, "", "GameFontDisableSmall")
-    panel.empty:SetPoint("TOPLEFT", 18, -56)
+    panel.empty = Style.Text(panel, FONT.faded)
+    panel.empty:SetPoint("TOPLEFT", margin, -SHEET.rowsTop)
+    panel.empty:SetWidth(width - 2 * margin)
+    panel.empty:SetText(L["Target a player or creature to remember them."])
 
-    panel.hint = ns.UI.Chrome.Label(panel,
-        "|cff808080" .. L["Choose a player or creature to remember."] .. "|r",
-        "GameFontDisableSmall")
-    panel.hint:SetPoint("BOTTOMLEFT", 18, 18)
-    panel.hint:SetPoint("RIGHT", -18, 0)
+    panel.hint = Style.Text(panel, FONT.small)
+    panel.hint:SetText(L["Choose a player or creature to remember."])
+    panel.hint:SetPoint("BOTTOMLEFT", margin, 14)
+    panel.hint:SetWidth(width - 2 * margin)
 
     return panel
 end
@@ -74,6 +96,8 @@ local function Refresh()
     if not picker then return end
 
     local candidates = ns.Candidates()
+    local shown = math.min(MAX_ROWS, #candidates)
+    picker:SetHeight(SHEET.rowsTop + math.max(2, shown) * ROW_HEIGHT + SHEET.footer)
 
     for i = 1, MAX_ROWS do
         local row = picker.rows[i]
@@ -85,10 +109,10 @@ local function Refresh()
             row.creature = candidate.creature
             row.key = candidate.guid or ("creature:" .. candidate.creature.npcID)
 
-            local marker = candidate.inDiary and " |cffffd100*|r" or ""
+            local marker = candidate.inDiary and " *" or ""
             local name = candidate.name:gsub("|", "||")
             if candidate.guid then name = ns.UI.Format.ClassColor(candidate.guid) .. name .. "|r" end
-            row.name:SetText(name .. marker)
+            row.name:SetText(Style.Inkify(name) .. marker)
             row.why:SetText(candidate.why)
             row:Show()
         else
@@ -97,11 +121,8 @@ local function Refresh()
         end
     end
 
-    if #candidates == 0 then
-        picker.empty:SetText(L["Target a player or creature to remember them."])
-    else
-        picker.empty:SetText("")
-    end
+    picker.empty:SetShown(shown == 0)
+    picker.hint:SetShown(shown > 0)
 end
 
 function ns.UI.ShowPicker()

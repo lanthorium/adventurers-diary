@@ -380,6 +380,9 @@ end
 
 local function BuildRow(list)
     local row = CreateFrame("Button", nil, list)
+    row.selection = row:CreateTexture(nil, "BACKGROUND")
+    row.selection:SetPoint("BOTTOMRIGHT", 0, 1)
+    row.selection:SetColorTexture(unpack(Style.SELECTED))
     local hover = row:CreateTexture(nil, "HIGHLIGHT")
     hover:SetAllPoints()
     hover:SetColorTexture(Style.INK[1], Style.INK[2], Style.INK[3], Style.HOVER_ALPHA)
@@ -394,6 +397,8 @@ end
 
 local function PaintRow(row, item)
     row.item = item
+    row.selection:SetPoint("TOPLEFT", item.indent, 0)
+    row.selection:SetShown(item.current)
     row.mark:ClearAllPoints()
     row.mark:SetPoint("TOPLEFT", item.indent, -6)
     row.mark:SetShown(item.current)

@@ -88,8 +88,12 @@ ns.UI.CloseJournal()
 ns.TestData.Write()
 ns.UI.ShowEntry(ns.TestData.GUID)
 local sheet = _G.AdventurersDiaryEntryFrame
-local grain = sheet.workspaceGrain
-Check(grain and grain:GetAlpha() > 0, "setup: the sheet has no grain")
+local grain
+for _, texture in ipairs(mock.frames) do
+    if texture:GetParent() == sheet and texture.frameType == "Texture"
+        and texture:GetTexture() == ns.Style.JOURNAL_ART.portraitParchment then grain = texture; break end
+end
+Check(grain and grain:GetAlpha() > 0, "the character sheet has no illustrated parchment")
 local designed = grain:GetAlpha()
 ns.Style.SetGrain(50)
 Eq(grain:GetAlpha(), designed / 2, "the sheet's grain ignored /sd art grain")

@@ -100,7 +100,7 @@ function Style.PersonHeading(owner, parent, width, right)
     owner.portrait = Style.Portrait(parent, H.portrait)
     owner.portrait:SetPoint("TOPLEFT", 0, 0)
 
-    owner.name = Style.Text(parent, Style.FONT.workspaceTitle)
+    owner.name = Style.Text(parent, Style.FONT.personName)
     owner.name:SetPoint("TOPLEFT", H.indent, 0)
     owner.nameRoom = width - right - H.indent
     owner.name:SetWidth(owner.nameRoom)
@@ -116,10 +116,10 @@ end
 -- A long name steps down a size before truncating.
 function Style.SetPersonHeading(owner, record, name, who)
     owner.portrait:SetCharacter(record)
-    owner.name:SetFontObject(Style.FONT.workspaceTitle)
+    owner.name:SetFontObject(Style.FONT.personName)
     owner.name:SetText(name)
     if owner.name:GetUnboundedStringWidth() > owner.nameRoom then
-        owner.name:SetFontObject(Style.FONT.workspaceTitleSmall)
+        owner.name:SetFontObject(Style.FONT.personNameSmall)
     end
     owner.who:SetText(who)
 end

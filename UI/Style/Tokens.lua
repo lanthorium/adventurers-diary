@@ -56,17 +56,6 @@ Style.STATIONERY = {
     accent = Style.ACCENT,
 }
 
--- Neutral paper for the standalone character entry form.
-Style.WORKSPACE = {
-    slate = { 0.115, 0.160, 0.200, 1 },
-    paper = { 0.985, 0.975, 0.946, 1 },
-    sidebar = { 0.925, 0.933, 0.918, 1 },
-    field = { 0.998, 0.994, 0.979, 1 },
-    dividing = { 0.44, 0.49, 0.47, 0.46 },
-    selected = { 0.815, 0.887, 0.857, 1 },
-    accent = { 0.19, 0.37, 0.33, 1 },
-}
-
 -- The same inks as colour codes, for text that carries its colour inline
 -- (|cff...|r): each written out from its RGB above, so the two never drift.
 local function Hex(color)
@@ -278,8 +267,6 @@ Style.FONT = {
     -- same hand a size down, so the name still leads.
     noteQuoted = Font("AdventurersDiaryFontNoteQuoted", NEUTON_ITALIC, 14, Style.INK),
     reading = Font("AdventurersDiaryFontReading", READING, 16, Style.INK),
-    workspaceTitle = Font("AdventurersDiaryFontWorkspaceTitle", READING, 26, Style.INK_STRONG),
-    workspaceTitleSmall = Font("AdventurersDiaryFontWorkspaceTitleSmall", READING, 20, Style.INK_STRONG),
     readingTitle = Font("AdventurersDiaryFontReadingTitle", READING_HEADING, 20, Style.INK_STRONG),
     readingName = Font("AdventurersDiaryFontReadingName", READING_HEADING, 26, Style.INK_STRONG),
     card = Font("AdventurersDiaryFontCard", FRIZ, 13, Style.INK),
