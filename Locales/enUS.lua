@@ -65,6 +65,13 @@ ns.Locale.Add("enUS", {
     -- Core/MemorableEntries.lua
     ["A chapter comes to a close"] = "A chapter comes to a close",
     ["Preview of a memorable entry"] = "Preview of a memorable entry",
+    -- Core/Milestones.lua
+    ["Reached level %d"] = "Reached level %d",
+    ["Character"] = "Character",
+    ["First recorded clear of %s"] = "First recorded clear of %s",
+    ["Dungeons and raids"] = "Dungeons and raids",
+    ["First recorded victory in %s"] = "First recorded victory in %s",
+    ["PvP"] = "PvP",
     -- Core/People.lua
     ["Last met"] = "Last met",
     ["Times met"] = "Times met",
@@ -268,6 +275,8 @@ ns.Locale.Add("enUS", {
     ["Said"] = "Said",
     ["Yelled"] = "Yelled",
     ["Said in party"] = "Said in party",
+    -- Features/Classes/ClassLearning/Kind.lua
+    ["First recorded use of %s"] = "First recorded use of %s",
     -- Features/Classes/ClassLearning/Text.lua
     ["I cast %s on myself. It was still active underwater."] = "I cast %s on myself. It was still active underwater.",
     ["I cast it on myself, and it was still active underwater."] = "I cast it on myself, and it was still active underwater.",
@@ -276,6 +285,7 @@ ns.Locale.Add("enUS", {
     ["I teleported to %s."] = "I teleported to %s.",
     ["I used it to reach %s."] = "I used it to reach %s.",
     -- Features/Classes/Hunter/Kind.lua
+    ["Tamed %s"] = "Tamed %s",
     ["Tamed Pet"] = "Tamed Pet",
     ["A pet tamed"] = "A pet tamed",
     ["the name you gave it, or leave this empty"] = "the name you gave it, or leave this empty",
@@ -414,6 +424,10 @@ ns.Locale.Add("enUS", {
     ["Interrupts — %s"] = "Interrupts — %s",
     ["Dispels — %s"] = "Dispels — %s",
     ["%s — My combat totals"] = "%s — My combat totals",
+    -- Features/CompanionMilestones/Kind.lua
+    ["%s joined an empty pet collection"] = "%s joined an empty pet collection",
+    -- Features/CompanionMilestones/Text.lua
+    ["My pet collection was empty when %s joined it."] = "My pet collection was empty when %s joined it.",
     -- Features/CreatureHistory/CombatInsights.lua
     ["%d personal defeat|%d personal defeats##plural"] = "%d personal defeat|%d personal defeats",
     ["%d party defeat|%d party defeats##plural"] = "%d party defeat|%d party defeats",
@@ -547,7 +561,6 @@ ns.Locale.Add("enUS", {
     ["%1$d received, %2$s per corpse"] = "%1$d received, %2$s per corpse",
     ["One piece per %s corpses checked on average"] = "One piece per %s corpses checked on average",
     ["No item rates available for these loots."] = "No item rates available for these loots.",
-    ["Milestones"] = "Milestones",
     ["Accepted “%s”"] = "Accepted “%s”",
     ["Learned %s"] = "Learned %s",
     ["Paid %s"] = "Paid %s",
@@ -753,6 +766,8 @@ ns.Locale.Add("enUS", {
     ["your first epic"] = "your first epic",
     ["a first find"] = "a first find",
     ["your first find"] = "your first find",
+    ["%1$s, %2$s##item milestone"] = "%1$s, %2$s",
+    ["First finds"] = "First finds",
     ["from %s"] = "from %s",
     ["from a trade"] = "from a trade",
     ["%1$s traded you %2$s"] = "%1$s traded you %2$s",
@@ -1090,6 +1105,10 @@ ns.Locale.Add("enUS", {
     ["What you did, in a line"] = "What you did, in a line",
     -- Features/Met/Text.lua
     ["%1$s; %2$s##list"] = "%1$s; %2$s",
+    -- Features/MountMilestones/Kind.lua
+    ["First mount in the collection, %s"] = "First mount in the collection, %s",
+    ["First recorded ride on %s"] = "First recorded ride on %s",
+    ["Mounts and riding"] = "Mounts and riding",
     -- Features/MountMilestones/Text.lua
     ["%1$s, I learned %2$s and %3$s.##riding scene"] = "%1$s, I learned %2$s and %3$s.",
     ["%1$s, I learned %2$s and rode %3$s.##riding scene"] = "%1$s, I learned %2$s and rode %3$s.",
@@ -1123,6 +1142,9 @@ ns.Locale.Add("enUS", {
     ["snow falling##weather seen"] = "snow falling",
     ["I saw %1$s %2$s along the way.##zone"] = "I saw %1$s %2$s along the way.",
     ["Other weather"] = "Other weather",
+    -- Features/ProfessionCaps/Kind.lua
+    ["Reached %2$d in %1$s"] = "Reached %2$d in %1$s",
+    ["Raised the %1$s limit to %2$d"] = "Raised the %1$s limit to %2$d",
     -- Features/ProfessionCaps/Memorable.lua
     ["Mastery in %1$s"] = "Mastery in %1$s",
     ["Skill reached 300"] = "Skill reached 300",
@@ -1136,17 +1158,23 @@ ns.Locale.Add("enUS", {
     ["I later reached the new limit of %d."] = "I later reached the new limit of %d.",
     ["I reached the skill limit of %2$d in %1$s."] = "I reached the skill limit of %2$d in %1$s.",
     ["Skill limit reached"] = "Skill limit reached",
+    ["I learned %s."] = "I learned %s.",
     ["My skill limit in %1$s rose from %2$d to %3$d."] = "My skill limit in %1$s rose from %2$d to %3$d.",
     ["I’d reached the limit of %1$d in %2$s and could now work towards %3$d."] = "I’d reached the limit of %1$d in %2$s and could now work towards %3$d.",
     ["Read when you reached the old limit"] = "Read when you reached the old limit",
     ["%s profession at its cap|%s professions at their cap##plural"] = "%s profession at its cap|%s professions at their cap",
     ["%1$s, then %2$s"] = "%1$s, then %2$s",
+    -- Features/ProgressionMilestones/Kind.lua
+    ["Legacy challenges"] = "Legacy challenges",
+    ["Reached PvP rank %d"] = "Reached PvP rank %d",
     -- Features/ProgressionMilestones/Text.lua
     ["PvP rank %d"] = "PvP rank %d",
     ["My PvP rank rose from %1$d to %2$d."] = "My PvP rank rose from %1$d to %2$d.",
     ["I reached PvP rank %d."] = "I reached PvP rank %d.",
     ["I was promoted to PvP rank %d."] = "I was promoted to PvP rank %d.",
     ["I completed the Legacy challenge “%s”."] = "I completed the Legacy challenge “%s”.",
+    -- Features/QuestFinales/Kind.lua
+    ["Finished the chain ending with “%s”"] = "Finished the chain ending with “%s”",
     -- Features/QuestFinales/Text.lua
     ["a quest"] = "a quest",
     ["a day|%s days##plural"] = "a day|%s days",
@@ -5006,6 +5034,7 @@ ns.Locale.Add("enUS", {
     -- Features/Rares/Text.lua
     ["I landed killing blows on %s."] = "I landed killing blows on %s.",
     -- Features/Reputation/Text.lua
+    ["Reached %1$s with %2$s"] = "Reached %1$s with %2$s",
     ["My standing with %3$s rose from %1$s to %2$s."] = "My standing with %3$s rose from %1$s to %2$s.",
     ["My standing with %3$s fell from %1$s to %2$s."] = "My standing with %3$s fell from %1$s to %2$s.",
     ["My standing with %1$s rose to %2$s."] = "My standing with %1$s rose to %2$s.",
@@ -5228,6 +5257,10 @@ ns.Locale.Add("enUS", {
     ["I received %s in a trade."] = "I received %s in a trade.",
     ["I gave %s in a trade."] = "I gave %s in a trade.",
     ["A trade"] = "A trade",
+    -- Features/TravelMilestones/Kind.lua
+    ["Discovered %s"] = "Discovered %s",
+    ["Unlocked the flight path to %s"] = "Unlocked the flight path to %s",
+    ["Exploration"] = "Exploration",
     -- Features/TravelMilestones/Text.lua
     ["%s was now on my flight map."] = "%s was now on my flight map.",
     ["I bound my Hearthstone to %s."] = "I bound my Hearthstone to %s.",
@@ -5561,7 +5594,6 @@ ns.Locale.Add("enUS", {
     ["You fished here again and caught %s."] = "You fished here again and caught %s.",
     ["You made %s."] = "You made %s.",
     ["You made something here."] = "You made something here.",
-    ["I learned %s."] = "I learned %s.",
     ["I learned a new recipe."] = "I learned a new recipe.",
     ["I enchanted a piece of gear."] = "I enchanted a piece of gear.",
     ["I bandaged %s."] = "I bandaged %s.",
@@ -6422,6 +6454,12 @@ ns.Locale.Add("enUS", {
     ["History"] = "History",
     ["Back"] = "Back",
     ["Read a kept outing"] = "Read a kept outing",
+    ["All milestones"] = "All milestones",
+    ["Filter milestones"] = "Filter milestones",
+    ["No milestones in this category."] = "No milestones in this category.",
+    ["Milestones will appear here as you reach them."] = "Milestones will appear here as you reach them.",
+    ["Milestones"] = "Milestones",
+    ["Back to milestones"] = "Back to milestones",
     ["Copy this history"] = "Copy this history",
     ["Hide quest details"] = "Hide quest details",
     ["Quest details"] = "Quest details",
@@ -6655,7 +6693,6 @@ ns.Locale.Add("enUS", {
     ["Professions"] = "Professions",
     ["Activities"] = "Activities",
     ["Creatures"] = "Creatures",
-    ["Dungeons and raids"] = "Dungeons and raids",
     ["Factions"] = "Factions",
     ["Recipes"] = "Recipes",
     ["Memoir"] = "Memoir",

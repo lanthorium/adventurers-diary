@@ -133,3 +133,39 @@ Journey.Append(journey, ns.ProgressionMilestones.list, { kind = "rank", before =
 local malformed = Copy(ns, mock.now, false)
 Check(malformed:find("I reached PvP rank 7.", 1, true) and not malformed:find("from 4 to 7", 1, true),
     "a fractional starting rank does not describe a promotion: " .. malformed)
+
+Section("Legacy points identify new challenge categories without an addon update")
+local newChallenge, accountChallenge, oldChallenge = 66001, 66002, 66003
+local newCategory, legacyCurrency = 15901, 4225
+achievements[newChallenge] = { name = "Beyond the Far Ridge", category = newCategory, personal = true }
+achievements[accountChallenge] = { name = "An Account Accomplishment", category = newCategory, personal = false, points = 1 }
+achievements[oldChallenge] = { name = "An Earlier Accomplishment", category = newCategory, personal = true, points = 1 }
+_G.Constants = { LegacyConsts = { LEGACY_POINTS_TRAIT_CURRENCY_ID = legacyCurrency } }
+_G.C_Traits = {
+    GetTraitCurrencyForAchievement = function(currency, id)
+        if currency == legacyCurrency and achievements[id] then return achievements[id].points or 0 end
+    end,
+}
+
+mock.now = mock.now + T.DAY
+local earnedAt, before = mock.now, #Records()
+mock.fire("ACHIEVEMENT_EARNED", 300, false)
+mock.fire("ACHIEVEMENT_EARNED", accountChallenge, false)
+mock.fire("ACHIEVEMENT_EARNED", oldChallenge, true)
+mock.RunTimers()
+Eq(#Records(), before, "zero points, another character and old credit cannot write an entry")
+
+mock.fire("ACHIEVEMENT_EARNED", newChallenge, false)
+Eq(#Records(), before, "unconfirmed challenge data does not write an immediate entry")
+achievements[newChallenge].points = 1
+mock.now = earnedAt + 1
+mock.RunTimers()
+mock.fire("ACHIEVEMENT_EARNED", newChallenge, false)
+Eq(#Records(), before + 1, "a live challenge outside the old category list is recorded exactly once")
+local record = Records()[before + 1]
+Eq(record.t, earnedAt, "confirmation preserves the earning time")
+Eq(record.achievementID, newChallenge, "the achievement retains its game identity")
+Eq(record.categoryID, newCategory, "the achievement retains its new game category")
+local fresh = Copy(ns, earnedAt, false)
+Check(fresh:find("I completed the Legacy challenge “Beyond the Far Ridge”.", 1, true),
+    "Copy writes the newly recognised challenge as a personal accomplishment: " .. fresh)

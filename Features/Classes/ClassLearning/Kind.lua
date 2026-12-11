@@ -33,6 +33,14 @@ Journey.RegisterList(Learning.list, { cap = 32 })
 ns.JourneyRecap.RegisterMoment("class-learning", { order = 62, list = Learning.list, readingOnly = true,
     searchTerms = function(record, add) add(record.name); add(record.destination) end })
 
+local L, Fmt = ns.L, ns.Fmt
+local firstUse = L["First recorded use of %s"]
+local labels = { learn = L["Learned %s"], dive = firstUse, ["swim-in-form"] = firstUse, teleport = firstUse }
+ns.Milestones.RegisterList(Learning.list, L["Character"], function(record)
+    local name, label = ns.Diary.Clean(record.name, 160), labels[record.kind]
+    if name and label then return Fmt(label, name) end
+end)
+
 function Learning.Records(journey, spellID)
     local lesson, use
     for _, record in ipairs(Journey.List(journey, Learning.list)) do

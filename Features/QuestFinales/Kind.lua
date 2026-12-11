@@ -48,6 +48,11 @@ local Journey = ns.Journey
 
 Journey.RegisterList("finales", { cap = 200 })
 
+ns.Milestones.RegisterList("finales", ns.L["Quests"], function(record)
+    local title = ns.Diary.Clean(record.title, 160)
+    if title then return ns.Fmt(ns.L["Finished the chain ending with “%s”"], title) end
+end)
+
 local firstOf
 
 -- [first quest] = true, for every chain chosen.

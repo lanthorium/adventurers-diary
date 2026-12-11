@@ -4,6 +4,8 @@
 
 ### Shiny new Things
 
+- Open _Milestones_ from _Diary tools_ to browse firsts and achievements and return to the outings where they happened.
+- _Your Diary_ remembers your first collection pet and newly learned professions. New categories of confirmed _Legacy_ challenges can appear as they are earned.
 - _Your Diary_ records outdoor weather you can add notes to.
   - Heavy weather can set the scene for questing and flights.
 - _Your Diary_ remembers the first mount added to your collection, Riding ranks learned through training or class grants, and your first recorded ride.

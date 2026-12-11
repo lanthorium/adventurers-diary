@@ -215,6 +215,7 @@ Core/HistoryArchive.lua
 Core/HistoryPostings.lua
 Core/HistoryRevisions.lua
 Core/History.lua
+Core/Milestones.lua
 Core/SubjectMemory.lua
 Core/Memoir.lua
 Core/MemorableEntries.lua
@@ -570,6 +571,9 @@ Features/TravelStories/Capture.lua
 Features/MountMilestones/Kind.lua
 Features/MountMilestones/Text.lua
 Features/MountMilestones/Capture.lua
+Features/CompanionMilestones/Kind.lua
+Features/CompanionMilestones/Text.lua
+Features/CompanionMilestones/Capture.lua
 Features/TravelMilestones/Kind.lua
 Features/TravelMilestones/Text.lua
 Features/TravelMilestones/Capture.lua

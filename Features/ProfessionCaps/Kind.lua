@@ -40,6 +40,31 @@ ns.ProfessionCaps = ProfessionCaps
 local Journey = ns.Journey
 Journey.RegisterList("skillCaps", { cap = 100 })
 Journey.RegisterList("skillTraining", { cap = 100 })
+Journey.RegisterList("skillLearning", { retain = true })
+
+local L, Fmt = ns.L, ns.Fmt
+local function SkillWords(record, value, template)
+    local name = ns.Diary.Clean(record.name, 160)
+    if name and type(value) == "number" and value > 0 and value % 1 == 0 then return Fmt(template, name, value) end
+end
+ns.Milestones.RegisterList("skillCaps", L["Professions"], function(record)
+    return SkillWords(record, record.rank, L["Reached %2$d in %1$s"])
+end)
+ns.Milestones.RegisterList("skillTraining", L["Professions"], function(record)
+    return SkillWords(record, record.limit, L["Raised the %1$s limit to %2$d"])
+end)
+ns.Milestones.RegisterList("skillLearning", L["Professions"], function(record)
+    local name = ns.Diary.Clean(record.name, 160)
+    if name then return Fmt(L["Learned %s"], name) end
+end)
+
+function ProfessionCaps.Learned(journey, line, name)
+    if not name then return end
+    for _, record in ipairs(Journey.List(journey, "skillLearning")) do
+        if record.skillLine == line then return end
+    end
+    return Journey.Append(journey, "skillLearning", { skillLine = line, name = name })
+end
 
 -- Whether a profession went from below its cap to it between two
 -- readings, each { rank, max }. Only a rank that climbed under a max that
@@ -87,4 +112,6 @@ end
 -- chains' ends among the features' moments.
 ns.JourneyRecap.RegisterMoment("skill", { order = 60, list = "skillCaps", field = "cap", rank = 2, light = true })
 ns.JourneyRecap.RegisterMoment("skill-limit", { order = 61, list = "skillTraining", readingOnly = true,
+    searchTerms = function(record, add) add(record.name) end })
+ns.JourneyRecap.RegisterMoment("skill-learned", { order = 61.5, list = "skillLearning", readingOnly = true,
     searchTerms = function(record, add) add(record.name) end })

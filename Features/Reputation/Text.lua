@@ -23,6 +23,15 @@ local function Tier(value)
     if reaction and reaction >= 1 and reaction <= 8 and reaction % 1 == 0 then return reaction end
 end
 
+ns.Milestones.RegisterList("reputationChanges", L["Reputation"], function(record, _, owner)
+    local before, after = Tier(record.before), Tier(record.after)
+    local name = ns.Diary.Clean(record.title, 160)
+    if name and before and after and after > before and after >= 5 then
+        local standing = Label(after, owner)
+        if standing then return Fmt(L["Reached %1$s with %2$s"], standing, name) end
+    end
+end)
+
 local function Standing(rec, owner)
     if not rec or not rec.title then return end
     local title = Text.Written(rec.title)

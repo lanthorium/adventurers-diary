@@ -1621,6 +1621,9 @@ function YourDiary.HistoryItems(page, index, current, currentChapter)
         local histories = L["Histories"]
         items[#items + 1] = { text = histories, font = FONT.body, height = Measure(FONT.body, histories) + ENTRY.para,
             memoryKey = "subject-histories", action = YourDiary.MemoryHistory.OpenIndex }
+        local milestones = L["Milestones"]
+        items[#items + 1] = { text = milestones, font = FONT.body, height = Measure(FONT.body, milestones) + ENTRY.para,
+            memoryKey = "milestones", action = YourDiary.MemoryHistory.OpenMilestones }
         local memoir = L["Memoir"]
         items[#items + 1] = { text = memoir, font = FONT.body, height = Measure(FONT.body, memoir) + ENTRY.para,
             memoryKey = "memoir", action = YourDiary.MemoryHistory.OpenMemoir }

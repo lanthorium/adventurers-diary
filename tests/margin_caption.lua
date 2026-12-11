@@ -39,7 +39,7 @@ local function Paragraphs()
     for _, p in ipairs(Text.Paragraphs()) do list[#list + 1] = p.key .. " " .. p.at end
     return table.concat(list, ", ")
 end
-local expectedParagraphs = "opening 10, time 20, people 30, level-milestone 31, find 40, upgrade 45, local-trade 48, received-item-history 48.1, finale 50, quest 51, lastQuestObjective 51.5, chapter-evidence 52, reputation 59, reputation-points 59.1, skill 60, skill-limit 61, class-learning 62, mount-milestones 63, travel-milestones 64, progression-milestones 64.5, "
+local expectedParagraphs = "opening 10, time 20, people 30, level-milestone 31, find 40, upgrade 45, local-trade 48, received-item-history 48.1, finale 50, quest 51, lastQuestObjective 51.5, chapter-evidence 52, reputation 59, reputation-points 59.1, skill 60, skill-limit 61, skill-learned 61.5, class-learning 62, mount-milestones 63, companion-milestones 63.5, travel-milestones 64, progression-milestones 64.5, "
     .. "gathering 65, workmanship 67, death-event 68, combat-story 68.5, witness-aid 69, bad-pull 69.5, close 70, resurrection 70.5, shared_drink 71, small-favor 71.3, shared_play 71.5, observed-gesture 71.6, shared_travel 71.6, own-rare 72, aid-return 73, earlier-encounter 74, pvp-contact 74, pvp-aid 74.1, quiet-fight 74.2, hunts 75, partial-hunt 76, memorable-place 78, landmark-return 78.1, duel 79, travel 80, campfire 81, campsite 81.5, tame 82, worldMoment 83, world-participation 83.5, auctionSale 84, auctionPurchase 85, profession-finances 86, outing-atmosphere 90"
 Eq(Paragraphs(), expectedParagraphs, "the prose's paragraphs")
 

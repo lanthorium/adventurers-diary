@@ -71,6 +71,18 @@ local function SkillThread(rec)
     return rec.skillLine and ("profession:" .. rec.skillLine)
 end
 
+Text.RegisterLines("skill-learned", { at = 61.5, lines = function() end,
+    episodes = Text.RecordEpisodes("skillLearning", 57, function(record)
+        local name = Text.Written(record.name)
+        if name == "" then return end
+        local words = Fmt(L["I learned %s."], name)
+        return { text = words, title = name, thread = SkillThread(record), claims = {
+            Text.Narrative.Claim("profession.learned", "recorded-profession-learn", record.t, words,
+                { { record = record, fields = { "t", "skillLine", "name" } } }),
+        } }
+    end),
+})
+
 Text.RegisterLines("skill", { at = 60, lines = ProfessionCaps.Lines,
     episodes = Text.RecordEpisodes("skillCaps", 36, function(cap)
         return { text = ProfessionCaps.Sentence(cap), title = ProfessionCaps.Words(cap), thread = SkillThread(cap) }

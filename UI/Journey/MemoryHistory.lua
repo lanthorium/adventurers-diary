@@ -120,8 +120,8 @@ local function Follow(key)
             local keyboardKey = state.keyboardKey
             Close()
             if beforeOpen then beforeOpen() end
-            local label = data.kit and L["Back to my kit"]
-                or (data.subject or data.index) and L["Back to history"] or L["Back to earlier pages"]
+            local label = data.returnLabel or (data.kit and L["Back to my kit"]
+                or (data.subject or data.index) and L["Back to history"] or L["Back to earlier pages"])
             local function Resume()
                 if History.Open(resolve, beforeOpen, back, questExpanded) then RestoreRow(key, position, keyboardKey) end
             end
@@ -260,8 +260,9 @@ local function RowText(row, item)
     if row.itemWords ~= item.linked then ItemLinks.Hide(row) end
     row.itemWords = item.linked
     row.words:SetText(item.linked or item.words)
-    if item.tool then row.underline:SetWidth(math.min(TEXT_WIDTH, row.words:GetStringWidth())) end
-    row.underline:SetShown(item.tool == true)
+    local link = item.tool or item.sourceLink
+    if link then row.underline:SetWidth(math.min(TEXT_WIDTH, row.words:GetStringWidth())) end
+    row.underline:SetShown(link == true)
 end
 
 local function Build(journal)
@@ -308,7 +309,8 @@ local function AddRow(rows, source, day, words, font, key, minimumWordsHeight)
         source.icon and ITEM_ICON or 0) + 9
     rows[#rows + 1] = { key = key or source.key, date = day, words = words, linked = source.linked,
         itemLinks = source.itemLinks, open = source.open, readOnly = source.readOnly,
-        tool = source.tool, icon = source.icon, font = font, height = math.max(ROW, math.ceil(height)) }
+        tool = source.tool, sourceLink = source.sourceLink, icon = source.icon, font = font,
+        height = math.max(ROW, math.ceil(height)) }
 end
 
 -- Controller reading moves a row at a time. Keep every piece of a long
@@ -601,6 +603,72 @@ end
 
 function History.OpenMemoir()
     return History.OpenSubject({ kind = "memoir", id = SubjectOwner() })
+end
+
+function History.OpenMilestones()
+    local owner, selected = SubjectOwner(), nil
+    local filter = "milestone-filter"
+    local function Entries()
+        if SubjectOwner() == owner then return ns.Milestones.Entries(owner) end
+    end
+
+    local function Filter()
+        local function Choose(category)
+            selected = category
+            History.Back()
+        end
+        return History.OpenChild(filter, function()
+            local entries = Entries()
+            if not entries then return end
+            local choices = { { key = "category:all", tool = true, words = L["All milestones"],
+                action = function() Choose(nil) end } }
+            local categories, seen = {}, {}
+            for _, entry in ipairs(entries) do
+                if not seen[entry.category] then
+                    categories[#categories + 1], seen[entry.category] = entry.category, true
+                end
+            end
+            table.sort(categories)
+            for _, category in ipairs(categories) do
+                choices[#choices + 1] = { key = "category:" .. category, tool = true, words = category,
+                    action = function() Choose(category) end }
+            end
+            return { name = L["Filter milestones"], rubric = selected or "", rows = choices, sourceView = true }
+        end)
+    end
+
+    return History.Open(function()
+        local entries = Entries()
+        if not entries then return end
+        local rows = {}
+        local resolve = ns.History.Resolver(owner)
+        local firstCategory, multiple = nil, false
+        for _, entry in ipairs(entries) do
+            firstCategory = firstCategory or entry.category
+            multiple = multiple or firstCategory ~= entry.category
+            if not selected or entry.category == selected then
+                local ref = entry.ref
+                local source = ref and resolve(ref)
+                local destination = source and not source.hidden and Diary.SourceDestination(owner, ref, source, true)
+                rows[#rows + 1] = { key = entry.key, at = entry.at, words = entry.words, readOnly = not destination,
+                    sourceLink = destination ~= nil,
+                    open = destination and function()
+                        local current = resolve(ref)
+                        local target = current and not current.hidden and Diary.SourceDestination(owner, ref, current)
+                        return target and Diary.OpenOutingDestination(target, true) or false
+                    end or nil }
+            end
+        end
+        if #rows == 0 then
+            rows[1] = { key = "empty", words = selected and L["No milestones in this category."]
+                or L["Milestones will appear here as you reach them."], readOnly = true }
+        end
+        if multiple or selected then
+            table.insert(rows, 1, { key = filter, tool = true, words = L["Filter milestones"], action = Filter })
+        end
+        return { name = L["Milestones"], rubric = selected or "", rows = rows, sourceView = true,
+            returnLabel = L["Back to milestones"] }
+    end)
 end
 
 function History.Copy(title, current)

@@ -1,13 +1,13 @@
 -- Forever exposes PvP Rank Points through major faction 2800. The renown
 -- event gives the old and new levels, and the progression read confirms
 -- the new one. Login state is only a comparison point for future events.
--- The Forever Legacy panel reads achievement categories and completion
--- credit for this character. An account completion alone supplies neither
--- the actor nor the date of the character's own accomplishment.
+-- Forever's Legacy panel reads the point reward for each challenge and
+-- completion credit for this character. An account completion alone
+-- supplies neither the actor nor the date of the character's accomplishment.
 local _, ns = ...
 local Journey, Progression = ns.Journey, ns.ProgressionMilestones
 local PVP_FACTION = 2800
-local LEGACY_CATEGORIES = {
+local KNOWN_LEGACY_CATEGORIES = {
     -- Class categories (Blizzard's Constants.LegacyConsts default categories).
     [15577] = true, [15578] = true, [15579] = true, [15580] = true, [15581] = true,
     [15582] = true, [15583] = true, [15584] = true, [15585] = true,
@@ -97,13 +97,23 @@ local function ChallengeName(id)
     return ns.Diary.Clean(ns.Plain(name), 160)
 end
 
+local function LegacyCategory(id)
+    local category = Integer(Read(GetAchievementCategory, id))
+    if not category or category == 0 then return end
+    if KNOWN_LEGACY_CATEGORIES[category] then return category end
+
+    -- Blizzard_LegacyAchievementOverrides.lua uses this currency to read
+    -- challenge points. The reward also identifies newly added categories.
+    local constants = Constants and Constants.LegacyConsts
+    local currency = constants and Integer(constants.LEGACY_POINTS_TRAIT_CURRENCY_ID)
+    if not currency or currency == 0 then return end
+    local points = Integer(Read(C_Traits and C_Traits.GetTraitCurrencyForAchievement, currency, id))
+    if points and points > 0 then return category end
+end
+
 local function ConfirmChallenge(id, ticket, retries)
     if pendingChallenges[id] ~= ticket or Live() ~= ticket.journey then return end
-    local category = Integer(Read(GetAchievementCategory, id))
-    if category and not LEGACY_CATEGORIES[category] then
-        pendingChallenges[id] = nil
-        return
-    end
+    local category = LegacyCategory(id)
     local name = category and ChallengeName(id)
     if name then
         pendingChallenges[id] = nil

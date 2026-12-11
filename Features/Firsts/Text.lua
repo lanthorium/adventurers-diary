@@ -40,6 +40,17 @@ local function Name(rec)
 end
 Firsts.Name = Name
 
+ns.Milestones.Register("firsts", function(journey, add)
+    local function Describe(record, kind)
+        local name = ns.Diary.Clean(Name(record), 160)
+        local _, label = Words(record.what or kind)
+        if name then return Text.Capital(Fmt(L["%1$s, %2$s##item milestone"], label, name)) end
+    end
+    for _, first in ipairs(Firsts.List(journey)) do
+        add(first.rec, L["First finds"], Describe, first.kind)
+    end
+end)
+
 -- A first found card's heading (Card.lua), in the diary's hand:
 -- "Your first green item!", "Your first bag!". `what` is one kind or a
 -- list of them, for one item that was the first of several ("Your first

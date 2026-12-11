@@ -28,7 +28,7 @@ local SKILLS = {
 
 -- The last reading, { [skillLine] = { rank, max, name } }; nil while there
 -- is none since the diary last watched.
-local skills
+local skills, complete
 local skillsDue, settled
 
 local function Level()
@@ -39,7 +39,7 @@ end
 -- Each readable profession, by its id; nil where the client has no such API.
 local function Professions()
     if not (GetProfessions and GetProfessionInfo) then return nil end
-    local list = {}
+    local list, readable = {}, true
     -- pairs: an empty slot (no second profession, no fishing) is a nil.
     for _, index in pairs({ GetProfessions() }) do
         index = ns.Plain(index)
@@ -48,23 +48,29 @@ local function Professions()
             name, rank, max, line = ns.Plain(name), ns.Plain(rank), ns.Plain(max), ns.Plain(line)
             if type(line) == "number" and line > 0 and type(rank) == "number" and type(max) == "number" then
                 list[line] = { rank = rank, max = max, name = type(name) == "string" and name ~= "" and name or nil }
+            else
+                readable = false
             end
+        else
+            readable = false
         end
     end
-    return list
+    return list, readable
 end
 
 local function ReadSkills(capsOnly)
     if not capsOnly then skillsDue = nil end
     local j = ns.Journey.Kept()
-    local now = j and Professions()
+    local now, readable
+    if j then now, readable = Professions() end
     if not now then
-        if not capsOnly then skills = nil end
+        if not capsOnly then skills, complete = nil, nil end
         return
     end
     if skills then
         for line, s in pairs(now) do
-            if ProfessionCaps.IsCap(skills[line], s) then
+            local before = skills[line]
+            if ProfessionCaps.IsCap(before, s) then
                 local cap = ProfessionCaps.Add(j, { t = ns.Now(), level = Level(), skillLine = line, name = s.name,
                     rank = s.rank })
                 if cap then
@@ -72,19 +78,21 @@ local function ReadSkills(capsOnly)
                     ProfessionCaps.FinalizeMastery(j, cap, s)
                 end
                 skills[line] = s
+            elseif not before and complete and readable and s.rank == 1 and s.max > 0 then
+                ProfessionCaps.Learned(j, line, s.name)
             elseif not capsOnly then
-                ProfessionCaps.RecordLimit(j, line, skills[line], s, ns.Now())
+                ProfessionCaps.RecordLimit(j, line, before, s, ns.Now())
             end
         end
     end
     -- An unreadable profession loses its own baseline for the next scan.
-    if not capsOnly then skills = now end
+    if not capsOnly then skills, complete = now, readable end
 end
 
 local function SkillsChanged()
     if not settled then return end
-    -- A cap can be readable now and replaced by a higher limit before the
-    -- deferred read. Remember only that proven transition immediately.
+    -- A cap or a new profession at starting skill can be replaced by a
+    -- later state before the deferred read.
     if skills then ReadSkills(true) end
     if skillsDue then return end
     local reading = {}
@@ -97,10 +105,11 @@ end
 ns.On("SKILL_LINES_CHANGED", SkillsChanged)
 ns.On("CHAT_MSG_SKILL", SkillsChanged)
 ns.On("SD_WORLD_SETTLED", function() settled = true; ReadSkills() end)
+ns.On("SD_ROUTE_RESUMED", function() if settled and not skills then ReadSkills() end end)
 ns.On("PLAYER_LEAVING_WORLD", function()
     if skillsDue then ReadSkills() end
-    skills, settled = nil, nil
+    skills, complete, settled = nil, nil, nil
 end)
 ns.On("SD_SETTING_CHANGED", function(_, key)
-    if key == "keepRoute" then skills, skillsDue = nil, nil end
+    if key == "keepRoute" then skills, complete, skillsDue = nil, nil, nil end
 end)

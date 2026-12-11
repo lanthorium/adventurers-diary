@@ -90,6 +90,8 @@ local FILES = {
     "travel_stories",
     "mount_milestones",
     "mount_collection",
+    "milestones",
+    "milestones_ui",
     "travel_milestones",
     "progression_milestones",
     "travel_stories_ui",

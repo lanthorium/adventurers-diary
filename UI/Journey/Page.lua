@@ -1829,7 +1829,7 @@ end
 
 -- A history fact may have no dated representation. A time overlap alone
 -- never makes a coincident outing the original occurrence.
-function YourDiary.SourceDestination(owner, ref, source)
+function YourDiary.SourceDestination(owner, ref, source, skipPassage)
     local page = YourDiary.page
     if not (page and page.ctx and page.ctx.me == owner and source) then return end
     if page.readVersion ~= ns.dataVersion or page.roadVersion ~= ns.Journey.version then
@@ -1846,13 +1846,13 @@ function YourDiary.SourceDestination(owner, ref, source)
         return destination
     end
     local observed = index.factTimes and index.factTimes[ref]
-    if type(observed) == "number" then return YourDiary.OutingDestination(observed, true) end
+    if type(observed) == "number" then return YourDiary.OutingDestination(observed, not skipPassage) end
     local entry, k = Days.OutingAt(index, source.at)
     local key = entry and Days.OutingRef(entry.outings[k])
     local edition = key and ns.PublishedBook.Get(owner, key)
     for _, part in ipairs(edition and edition.parts or {}) do
         for _, block in ipairs(part.blocks) do
-            if block.support[ref] then return YourDiary.OutingDestination(block.at, true) end
+            if block.support[ref] then return YourDiary.OutingDestination(block.at, not skipPassage) end
         end
     end
 end

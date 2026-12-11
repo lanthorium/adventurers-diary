@@ -79,7 +79,6 @@ local function Baseline()
     if not journey then return end
     baseline = { journey = journey, known = {}, pending = {} }
     for spellID in pairs(RIDING) do baseline.known[spellID] = Known(spellID) end
-    baseline.emptyCollection = not Mounts.Record(journey, "collect") and Collection() == 0
 end
 
 local function ConfirmLesson(snapshot, spellID, tries)
@@ -123,35 +122,6 @@ local function SpellbookChanged()
             StartLesson(spellID, true)
         end
     end
-end
-
-local function ConfirmCollection(snapshot, ticket, retries)
-    if baseline ~= snapshot or ticket ~= snapshot.addition or snapshot.journey ~= Live() then return end
-    local count, id, name = Collection()
-    if count == 2 or (id and id ~= ticket.mountID) then
-        snapshot.emptyCollection, snapshot.addition = false, nil
-    elseif id and name then
-        -- The collection is shared. The event has no actor or place.
-        Journey.Append(snapshot.journey, Mounts.list, { t = ticket.t, kind = "collect", mountID = id, name = name }, {})
-        snapshot.emptyCollection, snapshot.addition = false, nil
-    elseif retries > 0 then
-        ns.After(0.5, function() ConfirmCollection(snapshot, ticket, retries - 1) end)
-    else
-        snapshot.emptyCollection, snapshot.addition = false, nil
-    end
-end
-
-local function MountAdded(_, mountID)
-    local id = MountID(mountID)
-    if not id or not baseline or not baseline.emptyCollection or baseline.journey ~= Live() then return end
-    local pending = baseline.addition
-    if pending then
-        if pending.mountID ~= id then baseline.emptyCollection, baseline.addition = false, nil end
-        return
-    end
-    local ticket = { t = ns.Now(), mountID = id }
-    baseline.addition = ticket
-    ConfirmCollection(baseline, ticket, 3)
 end
 
 local function ActiveName(api, id)
@@ -228,9 +198,9 @@ ns.On("PLAYER_MOUNT_DISPLAY_CHANGED", ResetRide)
 ns.On("PLAYER_REGEN_DISABLED", ResetRide)
 ns.On("SD_ROAD_SAMPLE", RoadSample)
 ns.On("SPELLS_CHANGED", SpellbookChanged)
-if not C_EventUtils or not C_EventUtils.IsEventValid or C_EventUtils.IsEventValid("NEW_MOUNT_ADDED") then
-    ns.On("NEW_MOUNT_ADDED", MountAdded)
-end
+ns.Milestones.WatchCollection("NEW_MOUNT_ADDED", { list = Mounts.list, id = MountID, read = Collection,
+    recorded = function(journey) return Mounts.Record(journey, "collect") end,
+    record = function(id, name, at) return { t = at, kind = "collect", mountID = id, name = name } end })
 if not C_EventUtils or not C_EventUtils.IsEventValid or C_EventUtils.IsEventValid("LEARNED_SPELL_IN_SKILL_LINE") then
     ns.On("LEARNED_SPELL_IN_SKILL_LINE", Learned)
 end

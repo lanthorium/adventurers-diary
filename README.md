@@ -6,7 +6,8 @@ moments you can look back on into dated, first-person stories.
 
 Open it with `/sd` or `/adventurersdiary`. Browse **Your Diary** by date,
 chapter or level. Open **People** for shared history and **Creatures** for
-encounters and notes. [Read the player guide](GUIDE.md) for search, Memoir,
+encounters and notes. Open **Date → Diary tools → Milestones** for recorded
+firsts and achievements. [Read the player guide](GUIDE.md) for search, Memoir,
 reviewing outings on the map, and keeping or sharing memories.
 
 ## Install

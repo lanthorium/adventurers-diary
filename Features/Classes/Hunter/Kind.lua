@@ -63,6 +63,11 @@ local L = ns.L
 
 Journey.RegisterList("tames", { cap = 50 })
 
+ns.Milestones.RegisterList("tames", ns.L["Companions"], function(record)
+    local name = ns.Diary.Clean(record.name, 160) or ns.Diary.Clean(record.beast, 160)
+    if name then return ns.Fmt(ns.L["Tamed %s"], name) end
+end)
+
 -- A tame within this long of the one before stands in for it: the pet the
 -- hunter kept is the moment, and the ones tried and let go on the way are
 -- not (the user's rule, 4 Nov). Counted from the last tame, so a run of
