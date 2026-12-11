@@ -172,6 +172,30 @@ function Style.EntryPaper(frame, headerHeight)
     frame:ApplyGrain()
 end
 
+-- Parchment for a form that lies over the open journal.
+function Style.JournalSheet(frame, headerHeight)
+    DropShadow(frame, 10)
+    local paper = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
+    paper:SetPoint("TOPLEFT", 2, -2)
+    paper:SetPoint("BOTTOMRIGHT", -2, 2)
+    paper:SetColorTexture(0.94, 0.87, 0.71, 1)
+
+    local painted = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
+    painted:SetAllPoints()
+    painted:SetShown(painted:SetTexture(Style.JOURNAL_ART.portraitParchment) ~= false)
+
+    local rule = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
+    rule:SetPoint("TOPLEFT", 22, -headerHeight)
+    rule:SetPoint("TOPRIGHT", -22, -headerHeight)
+    rule:SetHeight(1)
+    rule:SetColorTexture(unpack(Style.STATIONERY.dividing))
+
+    function frame:ApplyGrain()
+        painted:SetAlpha(math.min(1, Style.GrainStrength()))
+    end
+    frame:ApplyGrain()
+end
+
 --------------------------------------------------------------------------
 -- The book closed
 --------------------------------------------------------------------------

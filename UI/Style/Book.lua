@@ -85,8 +85,7 @@ function Style.Book(parent, leftWidth, width, height)
 
     -- The atlas paints each leaf in one pass. The plain stock follows its
     -- outline too, with a solid fill available if the atlas cannot load.
-    local P, INK, W = Style.PAPER, Style.INK, Style.WORKSPACE
-    local curvedEdges = {}
+    local P, INK = Style.PAPER, Style.INK
     local function Leaf(x1, x2, left)
         local flat = book:CreateTexture(nil, "BACKGROUND", nil, -6)
         flat:SetPoint("TOPLEFT", book, "TOPLEFT", x1, 0)
@@ -111,7 +110,6 @@ function Style.Book(parent, leftWidth, width, height)
             band:SetHeight(depth)
             Style.Shade(band, "VERTICAL", INK[1], INK[2], INK[3], from, to)
             band:AddMaskTexture(mask)
-            curvedEdges[#curvedEdges + 1] = band
         end
         local outer = left and "LEFT" or "RIGHT"
         local edge = book:CreateTexture(nil, "BACKGROUND", nil, -4)
@@ -120,7 +118,6 @@ function Style.Book(parent, leftWidth, width, height)
         edge:SetWidth(24)
         Style.Shade(edge, "HORIZONTAL", INK[1], INK[2], INK[3], left and 0.20 or 0, left and 0 or 0.20)
         edge:AddMaskTexture(mask)
-        curvedEdges[#curvedEdges + 1] = edge
         return painted, mask, flat
     end
     book.paperMasks, book.paperStock = {}, {}
@@ -129,21 +126,6 @@ function Style.Book(parent, leftWidth, width, height)
     book.paperRight, book.paperMasks[2], book.paperStock[2] = Leaf(leftWidth, BOOK_RIGHT, false)
     PageStack(book)
     Style.Grain(book, leftWidth, width)
-
-    -- Same book and weather anchors, with different stationery on Settings.
-    -- Weather coats start at -4 and remain visible above these surfaces.
-    local surface = book:CreateTexture(nil, "BACKGROUND", nil, -6)
-    surface:SetAllPoints()
-    surface:SetColorTexture(unpack(W.paper))
-    surface:Hide()
-    book.settingsSurface = surface
-    local sidebar = book:CreateTexture(nil, "BACKGROUND", nil, -5)
-    sidebar:SetPoint("TOPLEFT")
-    sidebar:SetPoint("BOTTOMLEFT")
-    sidebar:SetWidth(leftWidth)
-    sidebar:SetColorTexture(unpack(W.sidebar))
-    sidebar:Hide()
-    book.workspaceGrain = Style.WorkspaceGrain(book)
 
     function book:ApplyPaper()
         for i, side in ipairs({ "Left", "Right" }) do
@@ -163,27 +145,14 @@ function Style.Book(parent, leftWidth, width, height)
             local alpha = painted and math.min(1, Style.GrainStrength()) or 1
             local u = (i - 1) / 2
             if painted then texture:SetTexCoord(u, u + 0.5, 0, 1) else texture:SetTexCoord(0, 1, 0, 1) end
-            texture:SetAlpha(self.workspace and 0 or alpha)
+            texture:SetAlpha(alpha)
             texture:SetShown(loaded and alpha > 0)
-            self.paperStock[i]:SetAlpha(self.workspace and 0 or 1)
             self.paperStock[i]:SetShown(not painted or not loaded or alpha < 1)
             for _, layer in ipairs(self.leafGrain[i]) do layer:SetShown(not painted) end
         end
     end
     book:ApplyPaper()
-    Style.Gutter(book, leftWidth, curvedEdges)
-
-    function book:SetWorkspace(workspace)
-        if self.workspace == workspace then return end
-        self.workspace = workspace
-        surface:SetShown(workspace)
-        sidebar:SetShown(workspace)
-        spine:SetShown(not workspace)
-        bookmark:SetShown(not workspace)
-        for _, piece in ipairs(curvedEdges) do piece:SetShown(not workspace) end
-        self:ApplyPaper()
-        self:ApplyGrain()
-    end
+    Style.Gutter(book, leftWidth)
 
     return book
 end
@@ -259,10 +228,8 @@ function Style.Grain(book, leftWidth, width)
     end
 
     function book:ApplyGrain()
-        local strength = self.workspace and 0 or grainStrength
-        for _, layer in ipairs(self.grain) do layer.texture:SetAlpha(layer.alpha * strength) end
-        for _, stain in ipairs(self.stains or {}) do stain.texture:SetAlpha(stain.alpha * strength) end
-        if self.workspaceGrain then self.workspaceGrain:SetAlpha(self.workspace and 0.045 * grainStrength or 0) end
+        for _, layer in ipairs(self.grain) do layer.texture:SetAlpha(layer.alpha * grainStrength) end
+        for _, stain in ipairs(self.stains or {}) do stain.texture:SetAlpha(stain.alpha * grainStrength) end
     end
     book:ApplyGrain()
 end
@@ -346,30 +313,8 @@ function Style.JournalTab(cover, width, height, ribbon, reverse, onClick)
     if text:GetUnboundedStringWidth() > width - 18 then text:SetFontObject(Style.FONT.small) end
     text:SetShadowOffset(0, -1)
 
-    local W = Style.WORKSPACE
-    local tabFill = tab:CreateTexture(nil, "BACKGROUND")
-    tabFill:SetPoint("TOPLEFT", 0, -2)
-    tabFill:SetPoint("BOTTOMRIGHT", 0, 0)
-    tabFill:Hide()
-    local underline = tab:CreateTexture(nil, "ARTWORK")
-    underline:SetPoint("BOTTOMLEFT", 0, 0)
-    underline:SetPoint("BOTTOMRIGHT", 0, 0)
-    underline:SetHeight(2)
-    underline:SetColorTexture(unpack(W.brass))
-    underline:Hide()
-
     local hovered = false
     local function Paint()
-        local workspace = tab.workspace
-        stock:SetShown(not workspace)
-        tabFill:SetShown(workspace == true)
-        underline:SetShown(workspace == true and tab.active)
-        if workspace then
-            tabFill:SetColorTexture(unpack((tab.active or hovered) and { 0.22, 0.29, 0.32 } or W.slate))
-            text:SetTextColor(0.98, 0.96, 0.89)
-            text:SetShadowColor(0, 0, 0, 0)
-            return
-        end
         local light = hovered and 0.50 or 0.43
         local r, g, b = light + 0.40 * cloth[1], light + 0.40 * cloth[2], light + 0.40 * cloth[3]
         if painted then
@@ -389,7 +334,7 @@ function Style.JournalTab(cover, width, height, ribbon, reverse, onClick)
             text:SetShadowColor(0.08, 0.04, 0.02, 0.8)
         end
     end
-    function tab:SetActive(active, workspace)
+    function tab:SetActive(active)
         if self.active ~= active then
             -- The paper cut starts 13 texels higher, about 5 UI units here.
             -- Meet in the middle without moving the button or its label.
@@ -398,7 +343,6 @@ function Style.JournalTab(cover, width, height, ribbon, reverse, onClick)
             stock:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -1, -20 + lift)
         end
         self.active = active
-        self.workspace = workspace
         Paint()
     end
     Style.Tooltip(tab, function() return label end, "ANCHOR_BOTTOM", function(_, over)
@@ -425,14 +369,13 @@ local GUTTER_SHADOWS = {
 }
 local GUTTER_LIGHT = { 20, 9, 0.10 }  -- distance, half width, peak alpha
 
-function Style.Gutter(book, x, pieces)
+function Style.Gutter(book, x)
     local INK = Style.INK
 
     -- `side` is -1 for the left page, 1 for the right. `from` and `to` are
     -- distances from the fold; alphas follow the same direction.
     local function Band(sublevel, side, from, to, r, g, b, nearAlpha, farAlpha)
         local band = book:CreateTexture(nil, "BACKGROUND", nil, sublevel)
-        pieces[#pieces + 1] = band
         local left, right = x + side * from, x + side * to
         if side < 0 then left, right = right, left end
         band:SetPoint("TOPLEFT", left, 0)

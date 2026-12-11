@@ -151,6 +151,8 @@ end
 -- Returns the view, with `sheet` (the frame everything is drawn on),
 -- `bends` (whether it bends as it is laid now), `flat` (laid flat by the
 -- setting) and `turnsText`, and the toolkit K:
+-- For a fixed parchment form, set `opts.formHeader` to its header height
+-- and `opts.scrim` to the frame behind it that should dim. Lay it with K.Lay.
 --   K.Fall(key, turn, at)  how it lies (view.angle, its turn) and was
 --                 crumpled, the same for the
 --                 same key; given a `turn` (radians), it lies turned that
@@ -219,6 +221,15 @@ function ns.UI.LooseSheet(parent, W, H, opts)
     S:SetSize(W, H)
     S:EnableMouse(true)
     view.sheet = S
+    if opts.scrim then
+        local shade = view:CreateTexture(nil, "BACKGROUND")
+        shade:SetAllPoints(opts.scrim)
+        shade:SetColorTexture(0.13, 0.08, 0.035, 0.26)
+    end
+    if opts.formHeader then
+        Style.JournalSheet(S, opts.formHeader)
+        ns.On("SD_PAPER_CHANGED", function() S:ApplyGrain() end)
+    end
     -- Its stock, for what is laid over it in its colour.
     view.paper = P
 
@@ -551,7 +562,7 @@ function ns.UI.LooseSheet(parent, W, H, opts)
     -- colour and darkness.
     local GROUND = opts.ground
     local shadows, SHADE = {}, GROUND and GROUND.colour or LOOK.shade
-    for i, shadow in ipairs(SHADOW_LIST) do
+    for i, shadow in ipairs(opts.formHeader and {} or SHADOW_LIST) do
         shadows[i] = Texture("BACKGROUND", -8 + i - 1)
         shadows[i]:SetColorTexture(SHADE[1], SHADE[2], SHADE[3],
             math.min(0.9, shadow[4] * (GROUND and GROUND.strength or 1)))
@@ -853,6 +864,10 @@ function ns.UI.LooseSheet(parent, W, H, opts)
     end
 
     function K.Lay(printOnPage)
+        if opts.formHeader then
+            S:SetPoint("CENTER", view, "CENTER")
+            return
+        end
         view.flat = ns.Setting("flatSheets") == true
         view.bends = view.canBend and not view.flat and not opts.glued
         S:ClearAllPoints()

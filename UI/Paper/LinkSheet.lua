@@ -1,5 +1,5 @@
 -- "Link others" for a note (DIA-11): a small card laid over the note's sheet
--- (UI/Paper/NoteSheet.lua), on the same paper (UI/Paper/Sheet.lua).
+-- (UI/Paper/NoteSheet.lua), on the same parchment.
 --
 -- It lists everyone in the diary but the person the note is on, the likely
 -- ones first:
@@ -23,22 +23,9 @@ local Style = ns.Style
 local FONT = Style.FONT
 local L, Fmt = ns.L, ns.Fmt
 
--- The card and what is on it, in its own coordinates (x right, y down),
--- in steps of 4 from the top: the title's middle; the search field's top
--- and height, close under the title as one header; the list, a clear gap
--- below it; the rule that closes the list off; the footer's middle.
-local SHEET = { w = 330, h = 420, margin = 24, title = 34, search = 56, searchH = 24, list = 96,
-    rule = 372, footer = 396 }
-SHEET.listH = SHEET.rule - 12 - SHEET.list
-local ROW_H, HEADER_H, PORTRAIT = 30, 24, 26
--- Not folded: a card with its corners curling a little, like the note's.
-local CREASE = {
-    columns = { 0, 0.08, 0.92, 1 },
-    rows = { 0, 0.08, 0.92, 1 },
-    folds = { columns = {}, rows = {} },
-    crumple = 0.5, drift = 0.4, edge = 0.6, wander = 0,
-    curl = { lift = 4, pull = 2 },
-}
+local SHEET = { w = 352, h = 356, margin = 22, header = 52, search = 65,
+    list = 105, rule = 51, footer = 27 }
+local ROW_H, HEADER_H, PORTRAIT = 32, 24, 26
 
 -- The sections, in order, from what the note is on.
 local function Sections(ctx)
@@ -76,14 +63,17 @@ end
 
 ns.UI.LinkSheet = {}
 
--- `parent` is the book. Returns the card; :Open(ctx) lays it over the note,
+-- `parent` is the note's full overlay. :Open(ctx) lays the card over the note,
 -- where ctx = { guid, time, linked(guid), toggle(guid) }: whom the note is
 -- on and when it is about, and how to ask and change who is linked.
 -- `onClose` runs when it is put away.
 function ns.UI.LinkSheet.New(parent)
     local W, H, M = SHEET.w, SHEET.h, SHEET.margin
-    local view, K = ns.UI.LooseSheet(parent, W, H, { crease = CREASE, straight = true, level = 60 })
+    local view, K = ns.UI.LooseSheet(parent, W, H, {
+        formHeader = SHEET.header, level = 20, scrim = parent.sheet,
+    })
     local S = view.sheet
+    K.Lay()
 
     function view:Close()
         self.search:ClearFocus()
@@ -93,12 +83,15 @@ function ns.UI.LinkSheet.New(parent)
     view.onPutAway = function() view:Close() end
 
     view.title = Style.Text(S, FONT.page)
+    view.title:SetPoint("TOPLEFT", M, -16)
+    view.title:SetPoint("TOPRIGHT", -M, -16)
+    view.title:SetWordWrap(false)
     view.title:SetText(L["Link others"])
 
     local Fill
 
     view.search = Style.PageSearch(S, M, -SHEET.search, W - 2 * M, L["Search names, tags, notes"],
-        function() Fill() end)
+        function() Fill() end, Style.STATIONERY.field)
 
     ----------------------------------------------------------------------
     -- The list: section headings and people, a tick box on each person
@@ -106,21 +99,28 @@ function ns.UI.LinkSheet.New(parent)
     local function BuildRow(list)
         local row = CreateFrame("Button", nil, list)
 
+        row.selected = row:CreateTexture(nil, "BACKGROUND")
+        row.selected:SetAllPoints()
+        row.selected:SetColorTexture(unpack(Style.SELECTED))
+
         row.hover = row:CreateTexture(nil, "HIGHLIGHT")
         row.hover:SetAllPoints()
-        row.hover:SetColorTexture(1, 0.95, 0.8, 0.18)
+        local accent = Style.STATIONERY.accent
+        row.hover:SetColorTexture(accent[1], accent[2], accent[3], 0.12)
 
-        row.heading = Style.Text(row, FONT.heading)
-        row.heading:SetPoint("BOTTOMLEFT", 2, 4)
+        row.heading = Style.Text(row, FONT.small)
+        row.heading:SetPoint("BOTTOMLEFT", 4, 4)
+        row.heading:SetPoint("BOTTOMRIGHT", -4, 4)
+        row.heading:SetWordWrap(false)
 
         row.portrait = Style.Portrait(row, PORTRAIT)
-        row.portrait:SetPoint("LEFT", 2, 0)
+        row.portrait:SetPoint("LEFT", 4, 0)
         row.name = Style.Text(row, FONT.body)
         row.name:SetPoint("LEFT", row.portrait, "RIGHT", 8, 0)
-        row.name:SetPoint("RIGHT", row, "RIGHT", -24, 0)
+        row.name:SetPoint("RIGHT", row, "RIGHT", -32, 0)
         row.name:SetWordWrap(false)
         row.tick = Style.Tick(row)
-        row.tick:SetPoint("RIGHT", -4, 0)
+        row.tick:SetPoint("RIGHT", -8, 0)
 
         row:SetScript("OnClick", function(self)
             if not self.guid then return end
@@ -137,17 +137,19 @@ function ns.UI.LinkSheet.New(parent)
 
     local function UpdateRow(row, item)
         local person = item.guid ~= nil
+        local linked = person and view.ctx.linked(item.guid)
         row.guid = item.guid
         row.heading:SetShown(not person)
         row.portrait:SetShown(person)
         row.name:SetShown(person)
         row.tick:SetShown(person)
         row.hover:SetShown(person)
+        row.selected:SetShown(linked and true or false)
         row:EnableMouse(person)
         if person then
             row.portrait:SetCharacter(ns.Characters.Get(item.guid))
             row.name:SetText(ns.Characters.FullName(item.guid) or item.guid)
-            row.tick:SetChecked(view.ctx.linked(item.guid))
+            row.tick:SetChecked(linked)
             row.tick:SetHot(false)
         else
             row.heading:SetText(item.heading)
@@ -157,25 +159,29 @@ function ns.UI.LinkSheet.New(parent)
     -- As many rows as fit in full: the list never runs past its rule.
     -- Headings are shorter than rows, so a list with them simply ends a
     -- little higher.
-    local listH = SHEET.listH
-    view.list = ns.UI.Journal.List(S, ROW_H, math.floor(listH / ROW_H), BuildRow, UpdateRow)
+    local listH = H - SHEET.rule - 8 - SHEET.list
+    view.list = ns.UI.Journal.List(S, ROW_H, math.floor(listH / ROW_H), BuildRow, UpdateRow,
+        W - 2 * M, "TOPLEFT", M, -SHEET.list)
 
     view.empty = Style.Text(S, FONT.faded)
     view.empty:SetText(L["Nobody in the diary matches."])
+    view.empty:SetPoint("TOPLEFT", M, -SHEET.list - 20)
+    view.empty:SetPoint("TOPRIGHT", -M, -SHEET.list - 20)
+    view.empty:SetJustifyH("CENTER")
 
-    -- The rule between the list and the footer, fading out at both ends
-    -- like the profile's (Style.Rule).
-    local INK = Style.INK
-    view.rule = {}
-    for i, alpha in ipairs({ { 0, Style.HAIRLINE }, { Style.HAIRLINE, 0 } }) do
-        local half = K.Texture("ARTWORK", 0)
-        Style.Shade(half, "HORIZONTAL", INK[1], INK[2], INK[3], alpha[1], alpha[2])
-        view.rule[i] = half
-    end
+    local rule = S:CreateTexture(nil, "BACKGROUND")
+    rule:SetPoint("BOTTOMLEFT", M, SHEET.rule)
+    rule:SetPoint("BOTTOMRIGHT", -M, SHEET.rule)
+    rule:SetHeight(1)
+    rule:SetColorTexture(unpack(Style.STATIONERY.dividing))
 
     view.count = Style.Text(S, FONT.small)
-    view.done = K.Link(FONT.strong, function() view:Close() end)
+    view.count:SetPoint("LEFT", S, "BOTTOMLEFT", M, SHEET.footer)
+    view.done = Style.Link(S, FONT.strong, function() view:Close() end)
+    Style.JournalAction(view.done, true)
     view.done:SetText(L["Done"])
+    view.done:SetPoint("RIGHT", S, "BOTTOMRIGHT", -M, SHEET.footer)
+    view.done:Show()
 
     -- The list for the search as it stands. `keep` holds the scroll, for a
     -- tick changing under the mouse.
@@ -200,32 +206,16 @@ function ns.UI.LinkSheet.New(parent)
         view.list:SetData(data, keep)
         view.empty:SetShown(#data == 0)
         view.count:SetText(linked > 0 and Fmt(L["%d linked"], linked) or "")
-        K.PlaceText(view.count, M, SHEET.footer)
         -- The pad's rows were handed round (UI/Journal/NotePad.lua); with
         -- the pad down this does nothing.
         ns.UI.Pad.Refresh()
-    end
-
-    local function Lay()
-        K.Lay()
-        K.PlaceText(view.title, M, SHEET.title)
-        K.PlaceButton(view.search.holder, M, SHEET.search, W - 2 * M, SHEET.searchH)
-        K.PlaceButton(view.list, M, SHEET.list, W - 2 * M, listH)
-        K.PlaceText(view.empty, W / 2, SHEET.list + 30, "CENTER")
-        local half = (W - 2 * M) / 2
-        K.Place(view.rule[1], M, SHEET.rule, half, 1)
-        K.Place(view.rule[2], M + half, SHEET.rule, half, 1)
-        view.done:PlaceAt(W - M, SHEET.footer, "RIGHT")
-        view.done:Show()
     end
 
     function view:Open(ctx)
         self.ctx = ctx
         self.search:SetText("")
         self.search:UpdateHint()
-        K.Fall(ctx.guid)
         self:Show()
-        Lay()
         Fill()
     end
 

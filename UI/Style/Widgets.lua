@@ -237,10 +237,8 @@ function Style.Link(parent, font, onClick)
     return link
 end
 
--- Give a workspace link a filled hit area while keeping the same control
--- and focus contract. The primary action uses the stronger fill.
-function Style.WorkspaceAction(link, primary)
-    local W = Style.WORKSPACE
+-- Keep the link's control and focus contract under a filled hit area.
+local function FilledAction(link, primary, W)
     local fill = link:CreateTexture(nil, "BACKGROUND")
     fill:SetAllPoints()
     fill:SetColorTexture(unpack(primary and W.selected or W.field))
@@ -266,6 +264,14 @@ function Style.WorkspaceAction(link, primary)
         self:SetWidth(math.max(primary and 84 or 52, self:GetWidth() + (primary and 22 or 30)))
     end
     link:SetHeight(primary and 30 or 24)
+end
+
+function Style.WorkspaceAction(link, primary)
+    FilledAction(link, primary, Style.WORKSPACE)
+end
+
+function Style.JournalAction(link, primary)
+    FilledAction(link, primary, Style.STATIONERY)
 end
 
 function Style.WorkspaceClose(button)
@@ -561,15 +567,19 @@ end
 -- A search field drawn on the page rather than the dark InputBox template.
 -- `onChange(text)` on every keystroke, the text never nil. Returns the
 -- EditBox; its `hint` is the placeholder text.
-function Style.PageSearch(parent, x, y, width, hint, onChange)
+function Style.PageSearch(parent, x, y, width, hint, onChange, paper)
     local INK, FONT = Style.INK, Style.FONT
     local holder = CreateFrame("Frame", nil, parent)
-    holder:SetSize(width, 24)
+    holder:SetSize(width, paper and 28 or 24)
     holder:SetPoint("TOPLEFT", x, y)
 
     local fill = holder:CreateTexture(nil, "BACKGROUND")
     fill:SetAllPoints()
-    fill:SetColorTexture(INK[1], INK[2], INK[3], 0.10)
+    if paper then
+        fill:SetColorTexture(unpack(paper))
+    else
+        fill:SetColorTexture(INK[1], INK[2], INK[3], 0.10)
+    end
 
     Style.Hairline(holder, "BORDER", nil, { Style.HAIRLINE, 0.20, 0.30, 0.30 })
 
@@ -595,6 +605,10 @@ function Style.PageSearch(parent, x, y, width, hint, onChange)
     -- Unlike a writing line's, this hint stays while the box has the
     -- cursor, until the first letter.
     Style.Placeholder(box, hint):SetPoint("LEFT", 0, 0)
+    if paper then
+        box.hint:SetPoint("RIGHT", 0, 0)
+        box.hint:SetWordWrap(false)
+    end
 
     box:SetScript("OnTextChanged", function(self)
         self:UpdateHint()

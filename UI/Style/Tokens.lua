@@ -48,7 +48,15 @@ Style.LAPIS = { 0.17, 0.23, 0.47 }
 -- (UI/Journal/Empty.lua). Grey, but dark enough to read on the page.
 Style.GRAPHITE = { 0.31, 0.30, 0.28 }
 
--- The settings and entry workspaces share a slate binding and neutral paper.
+-- Writing fields and actions on the book's parchment.
+Style.STATIONERY = {
+    field = { 1, 0.96, 0.84, 0.68 },
+    dividing = { Style.INK[1], Style.INK[2], Style.INK[3], 0.30 },
+    selected = { 0.79, 0.62, 0.36, 0.68 },
+    accent = Style.ACCENT,
+}
+
+-- Neutral paper for the standalone character entry form.
 Style.WORKSPACE = {
     slate = { 0.115, 0.160, 0.200, 1 },
     paper = { 0.985, 0.975, 0.946, 1 },
@@ -57,7 +65,6 @@ Style.WORKSPACE = {
     dividing = { 0.44, 0.49, 0.47, 0.46 },
     selected = { 0.815, 0.887, 0.857, 1 },
     accent = { 0.19, 0.37, 0.33, 1 },
-    brass = { 0.80, 0.66, 0.39, 1 },
 }
 
 -- The same inks as colour codes, for text that carries its colour inline

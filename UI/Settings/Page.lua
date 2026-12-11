@@ -316,14 +316,13 @@ end
 -- group's rows come and go.
 local function BuildNav(parent)
     page.version, page.heading = ns.UI.Journal.PageHeading(parent, L["Settings"])
-    page.heading:SetFontObject(FONT.workspaceTitle)
     page.nav, page.brackets = {}, {}
 
-    local W = Style.WORKSPACE
+    local paper = Style.STATIONERY
     local rule = parent:CreateTexture(nil, "ARTWORK")
     rule:SetPoint("TOPLEFT", CONTENT.LEFT_X, -CONTENT.TOP - 31)
     rule:SetSize(CONTENT.LEFT_W, 1)
-    rule:SetColorTexture(unpack(W.dividing))
+    rule:SetColorTexture(unpack(paper.dividing))
 
     local subs = {}
     for _, s in ipairs(sections:Ordered()) do
@@ -347,13 +346,11 @@ local function BuildNav(parent)
         row.height = sub and SUB_ROW or plain and NAV_PLAIN or NAV_ROW
         row.indent = sub and SUB_INDENT or 0
         row:SetSize(CONTENT.LEFT_W + 10 - row.indent, row.height)
-        row.selected:SetColorTexture(unpack(W.selected))
-        row.highlight:SetColorTexture(W.accent[1], W.accent[2], W.accent[3], 0.10)
         row.selectionMark = row:CreateTexture(nil, "ARTWORK")
         row.selectionMark:SetWidth(2)
         row.selectionMark:SetPoint("TOPLEFT", 0, -3)
         row.selectionMark:SetPoint("BOTTOMLEFT", 0, 3)
-        row.selectionMark:SetColorTexture(unpack(W.accent))
+        row.selectionMark:SetColorTexture(unpack(paper.accent))
         row:SetHeading(s)
         row.label:SetText(s.label)
         if row.about then row.about:SetText(s.about) end
@@ -372,7 +369,7 @@ local function BuildNav(parent)
         ns.UI.ShowIntro()
     end)
     page.intro:SetText(L["Show the introduction again"])
-    page.intro:SetColor(unpack(W.accent))
+    page.intro:SetColor(unpack(paper.accent))
     page.intro:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", CONTENT.LEFT_X + 6, -CONTENT.FOOT)
 end
 

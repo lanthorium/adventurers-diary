@@ -223,13 +223,11 @@ end
 -- beneath to it. The pages that are not People read live data, so they are
 -- brought up to date as they open.
 local function ShowView()
-    local workspace = J.view == "settings"
-    J.journal.settingsBinding:SetShown(workspace)
-    J.journal.book:SetWorkspace(workspace)
+    local open = J.Page(J.view)
     for _, spec in ipairs(J.PagesByKey()) do
         local key = spec.key
         J.journal.views[key]:SetShown(key == J.view)
-        if J.journal.ribbons[key] then J.journal.ribbons[key]:SetActive(key == J.view, workspace) end
+        if J.journal.ribbons[key] then J.journal.ribbons[key]:SetActive(key == J.view) end
     end
     TurnStack()
     -- A run out on the table lies over a person's page (or Your Diary's,
@@ -237,7 +235,6 @@ local function ShowView()
     if J.visit and J.view ~= (J.visit.from == "journey" and "journey" or "people") then
         ns.UI.DungeonPage.Close(true)
     end
-    local open = J.Page(J.view)
     if open.refresh then open.refresh() end
     -- The introduction's sheet lies on Your Diary, its example on Thex's
     -- page: either goes once its page is turned away from
@@ -256,10 +253,6 @@ local function Build()
     -- As large as the player chose (Settings > Interface, UI/Kit/Scale.lua).
     ns.UI.Scale.Register(panel, WIDTH, HEIGHT)
     Style.Cover(panel, COVER, COVER_TOP)
-    panel.settingsBinding = panel:CreateTexture(nil, "BACKGROUND", nil, -4)
-    panel.settingsBinding:SetAllPoints()
-    panel.settingsBinding:SetColorTexture(unpack(Style.WORKSPACE.slate))
-    panel.settingsBinding:Hide()
 
     -- UnitLevel can lag behind PLAYER_LEVEL_UP by a sample. Keep using the
     -- event's level until the unit reading reaches it.

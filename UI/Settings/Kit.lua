@@ -183,7 +183,7 @@ local function Column(parent, x, y, width)
             if row.unavailable then return end
             MenuUtil.CreateContextMenu(self, row.menu())
         end)
-        Style.WorkspaceAction(row.choice)
+        Style.JournalAction(row.choice)
         row.choice:SetPoint("TOPRIGHT")
         row.group = self.group
 
@@ -316,7 +316,7 @@ local function Pane(s)
     pane:SetSize(CONTENT.RIGHT_W, CONTENT.FOOT - CONTENT.TOP)
     page.panes[s.key] = pane
 
-    pane.title = Style.Text(pane, FONT.workspaceTitle)
+    pane.title = Style.Text(pane, FONT.page)
     pane.title:SetPoint("TOPLEFT", 0, 0)
     pane.title:SetHeight(28)
     pane.title:SetText(s.label)
@@ -325,7 +325,7 @@ local function Pane(s)
     divider:SetPoint("TOPLEFT", 0, -31)
     divider:SetPoint("TOPRIGHT", 0, -31)
     divider:SetHeight(1)
-    divider:SetColorTexture(unpack(Style.WORKSPACE.dividing))
+    divider:SetColorTexture(unpack(Style.STATIONERY.dividing))
 
     pane.about = Style.Text(pane, FONT.faded)
     pane.about:SetPoint("BOTTOMLEFT", pane.title, "BOTTOMRIGHT", 10, 5)

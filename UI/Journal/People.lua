@@ -365,7 +365,7 @@ local function BuildLeftPage(panel, book)
     panel:HookScript("OnHide", LeaveOutingLink)
 
     panel.search = Style.PageSearch(book, LEFT_X, -PAGE.TOP - 26, LEFT_W, L["Search names, items, places…"],
-        Style.SearchInto(J.query, RefreshList))
+        Style.SearchInto(J.query, RefreshList), Style.STATIONERY.field)
 
     local sortedBy = Style.Text(book, FONT.faded)
     panel.sortedBy = sortedBy

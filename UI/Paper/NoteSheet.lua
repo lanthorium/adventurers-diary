@@ -3,10 +3,8 @@
 -- tab or a note clicked on the timeline. The Remember this keybind lays the
 -- same sheet over the game, on nobody yet (ns.UI.QuickNote, below).
 --
--- The sheet was folded once across the middle, its corners curl up a
--- little, and it lies straight: the box being written in cannot turn with
--- it. At the top, whom the note is about,
--- as round portraits: the open person, and everyone else linked to it, each
+-- The people the note is about appear as round portraits above the writing
+-- field: the open person, and everyone else linked to it, each
 -- with a cross to unlink them. "Link others..." opens a card to link
 -- anyone in the diary, the group they were in at the time first, with a
 -- search (UI/Paper/LinkSheet.lua), so a group evening can be one note.
@@ -24,21 +22,12 @@ local FONT = Style.FONT
 local L, Fmt = ns.L, ns.Fmt
 
 -- The sheet and what is on it, in its own coordinates (x right, y down).
-local SHEET = { w = 440, h = 430, margin = 30, title = 36, about = 70, portraits = 98,
-    box = 132, footer = 30 }
+local SHEET = { w = 460, h = 440, margin = 24, header = 86, about = 110, portraits = 143,
+    box = 171, fieldBottom = 68, footer = 27 }
+local NOTE_INSET = 9
 -- The portraits: their size, the gap between them, how many before "+N",
 -- and the cross on each: its size, and how far it sits out on the rim.
-local PORTRAIT = { size = 34, gap = 10, most = 6, cross = 14, out = 3 }
--- Folded once across the middle, a valley, and hardly crumpled: a mesh of
--- the fold and narrow strips round the edges, for the corners to curl up
--- in. Its other lines stay true, so the paper does not break into patches.
-local CREASE = {
-    columns = { 0, 0.07, 0.93, 1 },
-    rows = { 0, 0.07, 0.5, 0.93, 1 },
-    folds = { columns = {}, rows = { [3] = -1 } },
-    crumple = 0.5, drift = 0.4, edge = 0.6, wander = 0, shift = 3, lean = 2,
-    curl = { lift = 5, pull = 3 },
-}
+local PORTRAIT = { size = 34, gap = 12, most = 6, cross = 18, out = 3 }
 
 local ELLIPSIS = "\226\128\166"
 
@@ -52,7 +41,7 @@ local function Ornament(S, onUnlink)
     cross:SetPoint("CENTER", o, "TOPRIGHT", -PORTRAIT.out, -PORTRAIT.out)
     local disc = cross:CreateTexture(nil, "BACKGROUND", nil, 0)
     disc:SetAllPoints()
-    local INK, P = Style.INK, Style.PAPER
+    local INK, P = Style.INK, Style.STATIONERY.field
     Style.Disc(disc, INK[1], INK[2], INK[3], 0.85)
     local face = cross:CreateTexture(nil, "BACKGROUND", nil, 1)
     face:SetPoint("TOPLEFT", 1, -1)
@@ -76,10 +65,13 @@ ns.UI.NoteSheet = {}
 -- `parent` is the book. Returns the sheet; :Open(guid, note) lays it on
 -- the book for a new note about `guid`, or to change `note`. `onDone` runs
 -- once it is saved, cancelled or deleted.
-function ns.UI.NoteSheet.New(parent)
+function ns.UI.NoteSheet.New(parent, standalone)
     local W, H, M = SHEET.w, SHEET.h, SHEET.margin
-    local view, K = ns.UI.LooseSheet(parent, W, H, { crease = CREASE, straight = true })
+    local view, K = ns.UI.LooseSheet(parent, W, H, {
+        formHeader = SHEET.header, level = 55, scrim = not standalone and parent or nil,
+    })
     local S = view.sheet
+    K.Lay()
 
     -- What it holds: `guid`, the person it was opened on, if anyone;
     -- `editing`, the note being changed, if any; `others`, everyone else
@@ -98,9 +90,19 @@ function ns.UI.NoteSheet.New(parent)
     -- The pieces
 
     view.title = Style.Text(S, FONT.page)
+    view.title:SetPoint("TOPLEFT", M, -14)
+    view.title:SetPoint("TOPRIGHT", -M, -14)
+    view.title:SetWordWrap(false)
     view.written = Style.Text(S, FONT.small)
+    view.written:SetPoint("TOPLEFT", M, -48)
+    view.written:SetPoint("TOPRIGHT", -M, -48)
+    view.written:SetWordWrap(false)
     view.occasion = Style.Text(S, FONT.small)
-    view.aboutLabel = Style.Text(S, FONT.heading)
+    view.occasion:SetPoint("TOPLEFT", view.written, "TOPLEFT")
+    view.occasion:SetPoint("TOPRIGHT", view.written, "TOPRIGHT")
+    view.occasion:SetWordWrap(false)
+    view.aboutLabel = Style.Text(S, FONT.strong)
+    view.aboutLabel:SetPoint("LEFT", S, "TOPLEFT", M, -SHEET.about)
     view.aboutLabel:SetText(L["ABOUT"])
 
     local Refresh
@@ -124,7 +126,7 @@ function ns.UI.NoteSheet.New(parent)
     -- Link others: a card laid over this one (UI/Paper/LinkSheet.lua), with the
     -- group they were in first and a search over the whole diary. Hidden
     -- with this sheet.
-    view.picker = ns.UI.LinkSheet.New(parent)
+    view.picker = ns.UI.LinkSheet.New(view)
     view:SetScript("OnHide", function() if view.picker:IsShown() then view.picker:Close() end end)
 
     local function OpenPicker()
@@ -141,26 +143,43 @@ function ns.UI.NoteSheet.New(parent)
             end,
         })
     end
-    view.link = K.Link(FONT.small, OpenPicker)
+    view.link = Style.Link(S, FONT.small, OpenPicker)
+    Style.JournalAction(view.link)
+    view.link:SetPoint("RIGHT", S, "TOPRIGHT", -M, -SHEET.about)
+    view.link:Show()
 
-    -- The ruled box, the entry form's (UI/Windows/Entry.lua), on a frame of
-    -- its own that gives it its width and length counter.
+    -- The entry form's writing field and length counter.
     local page = CreateFrame("Frame", nil, S)
     page:SetAllPoints(S)
-    page.width = W - 2 * M
+    page.width, page.workspace = W - 2 * M, true
     page.count = Style.Text(page, FONT.small)
+    page.count:SetPoint("BOTTOMRIGHT", -M, SHEET.fieldBottom - 16)
+    local field = page:CreateTexture(nil, "BACKGROUND")
+    field:SetPoint("TOPLEFT", M, -SHEET.box)
+    field:SetPoint("BOTTOMRIGHT", -M, SHEET.fieldBottom)
+    field:SetColorTexture(unpack(Style.STATIONERY.field))
+    Style.Hairline(page, "BORDER", nil, 0.26, field)
     view.box = ns.UI.Entry.RuledNote(page, nil, L["What happened? Write it down while you remember it."])
+    page.noteScroll:SetPoint("TOPLEFT", field, "TOPLEFT", NOTE_INSET, -NOTE_INSET)
+    page.noteScroll:SetPoint("BOTTOMRIGHT", field, "BOTTOMRIGHT", -NOTE_INSET, NOTE_INSET)
     view.page = page
 
-    view.delete = K.Link(FONT.body, function()
+    local rule = S:CreateTexture(nil, "BACKGROUND")
+    rule:SetPoint("BOTTOMLEFT", M, 49)
+    rule:SetPoint("BOTTOMRIGHT", -M, 49)
+    rule:SetHeight(1)
+    rule:SetColorTexture(unpack(Style.STATIONERY.dividing))
+
+    view.delete = Style.Link(S, FONT.body, function()
         if view.editing then ns.Notes.Delete(view.editing.id) end
         view.guid, view.kept = nil, false
         Done()
     end)
     view.delete:SetText(L["Delete this note"])
     view.delete:SetColor(Style.ACCENT[1], Style.ACCENT[2], Style.ACCENT[3])
+    view.delete:SetPoint("LEFT", S, "BOTTOMLEFT", M, SHEET.footer)
 
-    view.cancel = K.Link(FONT.body, function()
+    view.cancel = Style.Link(S, FONT.body, function()
         view.guid, view.kept = nil, false
         Done()
     end)
@@ -169,7 +188,7 @@ function ns.UI.NoteSheet.New(parent)
     -- The note goes into the diary, or the changed one back, about everyone
     -- linked; a note being changed and emptied goes. Written but about
     -- nobody yet, it asks whom first.
-    view.save = K.Link(FONT.strong, function()
+    view.save = Style.Link(S, FONT.strong, function()
         local note, text, written = view.editing, view.box:GetText(), false
         if not note and not view.guid and #view.others == 0 and (text or ""):match("%S") then
             OpenPicker()
@@ -193,7 +212,12 @@ function ns.UI.NoteSheet.New(parent)
         view.guid, view.kept = nil, false
         Done(written)
     end)
+    Style.JournalAction(view.save, true)
     view.save:SetText(L["Save"])
+    view.save:SetPoint("RIGHT", S, "BOTTOMRIGHT", -M, SHEET.footer)
+    view.cancel:SetPoint("RIGHT", view.save, "LEFT", -16, 0)
+    view.cancel:Show()
+    view.save:Show()
 
     ----------------------------------------------------------------------
     -- Laying it out
@@ -212,7 +236,8 @@ function ns.UI.NoteSheet.New(parent)
                 o.guid = guid
                 o:SetCharacter(ns.Characters.Get(guid))
                 o.cross:SetShown(guid ~= view.guid)
-                K.PlaceButton(o, x, y - size / 2, size, size)
+                o:ClearAllPoints()
+                o:SetPoint("LEFT", S, "TOPLEFT", x, -y)
                 o:Show()
                 x, shown = x + size + PORTRAIT.gap, shown + 1
             else
@@ -220,19 +245,16 @@ function ns.UI.NoteSheet.New(parent)
             end
         end
         local rest = #list - shown
-        view.more:SetText(rest > 0 and ("+" .. rest) or "")
+        view.more:SetShown(rest > 0)
         if rest > 0 then
-            local _, w = K.PlaceText(view.more, x, y)
-            x = x + w + PORTRAIT.gap
+            view.more:SetText("+" .. rest)
+            view.more:ClearAllPoints()
+            view.more:SetPoint("LEFT", S, "TOPLEFT", x, -y)
         end
-        view.link:PlaceAt(x + 4, y)
-        view.link:Show()
     end
 
     function Refresh()
-        K.Lay()
         view.title:SetText(view.editing and L["Your note"] or L["A new note"])
-        K.PlaceText(view.title, M, SHEET.title)
         local note = view.editing
         local anchor = view.anchor
         local now = ns.Now()
@@ -243,20 +265,13 @@ function ns.UI.NoteSheet.New(parent)
         view.written:SetText(note and (not occurrence and note.zone
             and Fmt(L["Written %1$s %2$s##zone"], day, ns.ZoneIn(note.mapID, note.zone))
             or Fmt(L["Written %s"], day)) or "")
-        K.PlaceText(view.written, W - M, SHEET.title, "RIGHT")
         view.occasion:SetText(occurrence and Fmt(L["About %s"], ns.UI.Format.DayMonth(occurrence, now)) or "")
-        K.PlaceText(view.occasion, M, SHEET.title + 20)
-        K.PlaceText(view.aboutLabel, M, SHEET.about)
+        local offset = written and -17 or 0
+        view.occasion:ClearAllPoints()
+        view.occasion:SetPoint("TOPLEFT", view.written, "TOPLEFT", 0, offset)
+        view.occasion:SetPoint("TOPRIGHT", view.written, "TOPRIGHT", 0, offset)
         PlacePortraits()
-
-        K.PlaceButton(view.page.noteScroll, M, SHEET.box, W - 2 * M, H - SHEET.box - SHEET.footer - 30)
-        K.PlaceText(page.count, W - M, H - SHEET.footer - 18, "RIGHT")
-
-        local y = H - SHEET.footer
         view.delete:SetShown(note ~= nil)
-        view.delete:PlaceAt(M, y)
-        view.save:PlaceAt(W - M, y, "RIGHT")
-        view.cancel:PlaceAt(W - M - K.Width(view.save.label) - 18, y, "RIGHT")
     end
 
     -- A new note about `guid` keeps the draft it was hidden with; a note
@@ -274,7 +289,6 @@ function ns.UI.NoteSheet.New(parent)
             self.box:SetValue(note and note.text or "")
             page.noteScroll:SetVerticalScroll(0)
         end
-        K.Fall(guid)
         self:Show()
         Refresh()
         -- (with the pad in hand the box waits for A: UI/Journal/NotePad.lua)
@@ -317,7 +331,7 @@ local function BuildQuick()
     -- As large as the book (Settings > Interface, UI/Kit/Scale.lua).
     ns.UI.Scale.Register(host, SHEET.w + 60, SHEET.h + 60)
 
-    host.note = ns.UI.NoteSheet.New(host)
+    host.note = ns.UI.NoteSheet.New(host, true)
     host.note.onDone = function() host:Hide() end
     return host
 end

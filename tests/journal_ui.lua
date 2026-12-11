@@ -623,6 +623,7 @@ do
     Check(not N:IsShown(), "the note sheet lies on the book unasked")
     P.tabNote:Click()
     Check(N:IsShown(), "the tab did not lay the note sheet on the book")
+    Check(N.sheet:GetFrameLevel() > P.header.sheet:GetFrameLevel(), "the profile header draws over the note")
     Check(P.timeline:IsShown(), "the page under the note sheet is gone")
     Check(P.tabNote.selected and not P.tabStory.selected, "the tabs do not say the note sheet is open")
     Check(N.box:HasFocus(), "the note sheet has no cursor")
@@ -703,18 +704,27 @@ do
     P.tabNote:Click()
     N.link:Click()
     Check(L:IsShown() and N:IsShown(), "Link others did not lay its card over the note")
+    Check(L.sheet:GetFrameLevel() > N.sheet:GetFrameLevel(), "the note draws over the link picker")
     Check(not L.search:HasFocus(), "the card's search took the cursor, hiding its hint")
     Check(L.search.hint:IsShown(), "the card's search shows no hint")
-    Check(#L.list.rows * 30 <= L.list.recorded.height, "the card's rows run past its list")
+    local used = 0
+    for _, row in ipairs(L.list.rows) do
+        if row:IsShown() then used = used + row:GetHeight() end
+    end
+    Check(used <= L.list:GetHeight(), "the card's rows run past its list")
     Eq(Lines(), "WITH THEM BEFORE,Garrick Fallow,EVERYONE ELSE,Norwood Sparks", "the card's sections")
     local picked = Pick(C)
     Check(picked, "someone in the diary is not offered to link")
     Check(picked.tick.recorded and true, "a row has no tick box")
+    Check(picked.selected:IsShown(), "the linked person is not highlighted")
     Eq(L.count:GetText(), "1 linked", "the card's count")
     Search("norw")
     Eq(Lines(), "EVERYONE ELSE,Norwood Sparks", "the search did not narrow the card")
     Search("FOE")
     Eq(Lines(), "WITH THEM BEFORE,Garrick Fallow", "the search does not reach tags")
+    for _, row in ipairs(L.list.rows) do
+        if row:IsShown() then Check(not row.selected:IsShown(), "the highlight carried over to a different result") end
+    end
     Search("zzz")
     Eq(Lines(), "", "a search for nobody listed someone")
     Check(L.empty:IsShown(), "a search for nobody does not say so")
