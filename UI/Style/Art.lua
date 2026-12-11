@@ -1,7 +1,7 @@
 -- The journal's art (Style, from UI/Style/Tokens.lua): each key a list of
 -- candidate files, the first the client has winning, and flat colour when
--- none does. Also the instance and character pictures, which fall back the
--- same way. Its sounds are in UI/Style/Sound.lua; the gradients, shades,
+-- none does. Character pictures come from the client. The sounds are in
+-- UI/Style/Sound.lua; the gradients, shades,
 -- hairlines and noise the book is drawn with in UI/Style/Draw.lua.
 
 local addonName, ns = ...
@@ -9,9 +9,11 @@ local addonName, ns = ...
 local Style = ns.Style
 
 -- These textures ship with the addon and have no client file IDs.
-local journalArt = "Interface\\AddOns\\" .. addonName .. "\\Art\\Journal\\"
+local addonArt = "Interface\\AddOns\\" .. addonName .. "\\Art\\"
+local journalArt = addonArt .. "Journal\\"
 local chapterArt = journalArt .. "Chapters\\"
 Style.JOURNAL_ART = {
+    emblem = addonArt .. "Minimap\\logo.tga",
     leather = journalArt .. "leather.tga",
     indexTab = journalArt .. "index-tab.tga",
     dateTab = journalArt .. "tab-date.tga",
@@ -41,6 +43,7 @@ Style.JOURNAL_ART = {
     photoCorner = journalArt .. "photo-corner.tga",
     photoClip = journalArt .. "photo-keeper.tga",
     portraitParchment = journalArt .. "portrait-parchment.tga",
+    paperFibre = journalArt .. "paper-fibre.tga",
     creatureFieldPrint = journalArt .. "creature-field-print.tga",
     creatureHabitats = {
         badlands = journalArt .. "creature-badlands.tga",
@@ -48,6 +51,7 @@ Style.JOURNAL_ART = {
         snow = journalArt .. "creature-snow.tga",
         wetland = journalArt .. "creature-wetland.tga",
         woodland = journalArt .. "creature-woodland.tga",
+        dungeon = journalArt .. "creature-dungeon.tga",
     },
     chapterPlaces = {
         [1411] = chapterArt .. "durotar.tga",
@@ -178,67 +182,47 @@ end
 -- Art, with fallbacks
 --------------------------------------------------------------------------
 
+function Style.Glyph(name)
+    return journalArt .. "Glyphs\\" .. name .. ".tga"
+end
+
+local Glyph = Style.Glyph
 Style.ART = {
-    -- Flat colour by default: in-client (6 Oct) every paper texture cost
-    -- contrast, and the Spellbook pages are sprite sheets. PAPER_TRIALS below.
-    paperLeft = {},
-    paperRight = {},
-    grain = { "Interface\\Stationery\\StationeryTest1" },
+    grain = { Style.JOURNAL_ART.paperFibre },
     sheetPaper = { Style.JOURNAL_ART.portraitParchment },
-    -- Grime and wear on the cover and brass: a rough, high-contrast texture.
-    grime = { "Interface\\FrameGeneral\\UI-Background-Rock", "Interface\\FrameGeneral\\UI-Background-Marble",
-        "Interface\\Stationery\\StationeryTest1" },
+    grime = { journalArt .. "paper-wear.tga" },
     circle = { "Interface\\CharacterFrame\\TempPortraitAlphaMask" },
     classes = { "Interface\\TargetingFrame\\UI-Classes-Circles" },
-    book = { "Interface\\Icons\\INV_Misc_Book_09" },
-    map = { "Interface\\Icons\\INV_Misc_Map_01" },
-    search = { "Interface\\Common\\UI-Searchbox-Icon" },
-    together = { "Interface\\GossipFrame\\TabardGossipIcon" },
-    -- A word said: the timeline's chat activity, and a /say.
-    talk = { "Interface\\GossipFrame\\GossipGossipIcon" },
-    trade = { "Interface\\GossipFrame\\VendorGossipIcon" },
-    -- An instance visit on the timeline (TLN-4).
-    dungeon = { "Interface\\Icons\\INV_Misc_Key_03", "Interface\\Icons\\INV_Sword_04" },
-    -- A rare killed together: a timeline moment (TLN-2).
-    rare = { "Interface\\Icons\\INV_Misc_Head_Dragon_01", "Interface\\Icons\\INV_Sword_04" },
-    -- A death in a session: a timeline moment.
-    death = { "Interface\\TargetingFrame\\UI-TargetingFrame-Skull", "Interface\\Icons\\Ability_Rogue_FeignDeath",
-        "Interface\\Icons\\INV_Sword_04" },
-    -- A diary entry's level-up: a timeline moment, its row's icon and a
-    -- climb of them's (UI/Words/Timeline.lua).
-    levelup = { "Interface\\Icons\\Spell_Holy_SurgeOfLight", "Interface\\Icons\\Spell_Holy_Restoration",
-        "Interface\\Icons\\INV_Sword_04" },
-    -- The Recently nearby table: attackable when seen, and the sort direction.
-    hostile = { "Interface\\Icons\\Ability_DualWield", "Interface\\Icons\\INV_Sword_04" },
-    sortArrow = { "Interface\\Buttons\\UI-SortArrow" },
-    -- SES-9's "seen around": something glimpsed, not done.
-    around = { "Interface\\Icons\\INV_Misc_Spyglass_03", "Interface\\Icons\\Ability_Tracking" },
-    -- An inventory icon, so it keeps its dark square (fine at 14 px).
-    added = { "Interface\\Icons\\INV_Feather_05" },
-    -- A note the user wrote (DIA-11), standing on its own on the timeline.
-    note = { "Interface\\Icons\\INV_Misc_Note_01", "Interface\\Icons\\INV_Scroll_03" },
+    minimapLogo = { Style.JOURNAL_ART.emblem },
+    book = { Glyph("book") },
+    map = { Glyph("map") },
+    search = { Glyph("search") },
+    together = { Glyph("together") },
+    talk = { Glyph("talk") },
+    trade = { Glyph("trade") },
+    dungeon = { Glyph("dungeon") },
+    rare = { Glyph("rare") },
+    death = { Glyph("death") },
+    levelup = { Glyph("levelup") },
+    hostile = { Glyph("hostile") },
+    sortArrow = { Glyph("sort-arrow") },
+    around = { Glyph("around") },
+    added = { Glyph("added") },
+    note = { Glyph("note") },
 }
 
--- What `/sd art paper` steps through, as { left page, right page }.
-Style.PAPER_TRIALS = {
-    { "Interface\\Stationery\\StationeryTest1", "Interface\\Stationery\\StationeryTest1" },
-    { "Interface\\QuestFrame\\QuestBG", "Interface\\QuestFrame\\QuestBG" },
-    { "Interface\\Spellbook\\Spellbook-Page-1", "Interface\\Spellbook\\Spellbook-Page-2" },
-}
-
--- `/sd art paper` steps through PAPER_TRIALS, for picking one in the client.
--- Not saved: a winner goes into ART instead.
-local override = {}
-
+-- The art command can inspect the painted spread, the paper fibres, and
+-- the flat paper during the current session.
+local paperTrial = 0
 local resolved = {}
 
 local function Exists(path)
+    if path:sub(1, #addonArt) == addonArt then return true end
     if not GetFileIDFromPath then return true end  -- cannot tell; try it
     return GetFileIDFromPath(path) ~= nil
 end
 
 function Style.Art(key)
-    if override[key] ~= nil then return override[key] or nil end
     if resolved[key] == nil then
         resolved[key] = false
         for _, path in ipairs(Style.ART[key] or {}) do
@@ -251,11 +235,9 @@ function Style.Art(key)
     return resolved[key] or nil
 end
 
--- A nil override uses the painted spread. The debug cycle can still use
--- a client texture at full size on each page, or show the plain paper.
-function Style.JournalPaper(side)
-    local path = override["paper" .. side]
-    if path ~= nil then return path or nil, false end
+function Style.JournalPaper()
+    if paperTrial == 1 then return Style.JOURNAL_ART.paperFibre, false end
+    if paperTrial == 2 then return nil, false end
     return Style.JOURNAL_ART.parchment, true
 end
 
@@ -274,29 +256,10 @@ function Style.AddArt(key, paths, tint)
     resolved[key] = nil
 end
 
--- Cycles both pages through the trials, then flat colour, then around.
-local trial = 0
-
 function Style.NextPaper()
-    local list = Style.PAPER_TRIALS
-    trial = trial % (#list + 1) + 1
-    if trial > #list then
-        override.paperLeft, override.paperRight = false, false
-        ns.Print("paper: flat colour")
-    else
-        override.paperLeft, override.paperRight = list[trial][1], list[trial][2]
-        ns.Print("paper %d of %d: %s", trial, #list, list[trial][1])
-    end
+    paperTrial = (paperTrial + 1) % 3
+    ns.Print(({ "painted parchment", "paper fibres", "flat colour" })[paperTrial + 1])
     ns.Fire("SD_PAPER_CHANGED")
-end
-
--- Inventory icons have a baked-in dark square and a frame at the edge.
--- ICON_CROP, as texture coordinates, cuts the frame off.
-Style.ICON_CROP = { 0.08, 0.92, 0.08, 0.92 }
-
-function Style.IsInventoryIcon(key)
-    local path = Style.Art(key)
-    return path ~= nil and path:find("^Interface\\Icons\\") ~= nil
 end
 
 -- The colour to draw art `key` in: white (as drawn) unless it is tinted.
@@ -307,45 +270,12 @@ function Style.ArtTint(key)
 end
 function Style.SetTexture(texture, key, r, g, b, a)
     local path = Style.Art(key)
-    if path then
-        texture:SetTexture(path)
+    if path and texture:SetTexture(path) ~= false then
+        texture:SetTexCoord(0, 1, 0, 1)
         return true
     end
     if r then texture:SetColorTexture(r, g, b, a or 1) end
     return false
-end
-
--- The group finder's picture of each instance, by the instanceID
--- GetInstanceInfo gives (db.instances). Any id missing here, or any file the
--- client lacks, falls back to the name with its spaces and marks taken out,
--- then to a drop cap. In-client (7 Oct): WailingCaverns, RazorfenKraul and
--- Deadmines exist; the rest of the ids and names are unverified.
-local INSTANCE_ART = {
-    [389] = "RagefireChasm", [43] = "WailingCaverns", [36] = "Deadmines", [33] = "ShadowfangKeep",
-    [48] = "BlackfathomDeeps", [34] = "StormwindStockades", [90] = "Gnomeregan",
-    [47] = "RazorfenKraul", [189] = "ScarletMonastery", [129] = "RazorfenDowns", [70] = "Uldaman",
-    [209] = "ZulFarak", [349] = "Maraudon", [109] = "SunkenTemple", [230] = "BlackrockDepths",
-    [229] = "BlackrockSpire", [429] = "DireMaul", [289] = "Scholomance", [329] = "Stratholme",
-    [409] = "MoltenCore", [249] = "OnyxiaEncounter", [469] = "BlackwingLair", [309] = "ZulGurub",
-    [509] = "AQRuins", [531] = "AQTemple", [533] = "Naxxramas",
-}
-local INSTANCE_ART_PATH = "Interface\\LFGFrame\\LFGIcon-"
-
-local instanceArt = {}
-
-function Style.InstanceArt(visit)
-    local key = visit.instanceID or visit.name or "?"
-    if instanceArt[key] == nil then
-        instanceArt[key] = false
-        local bare = visit.name and visit.name:gsub("^The ", ""):gsub("[^%a]", "")
-        for _, name in ipairs({ INSTANCE_ART[visit.instanceID] or false, bare or false }) do
-            if name and Exists(INSTANCE_ART_PATH .. name) then
-                instanceArt[key] = INSTANCE_ART_PATH .. name
-                break
-            end
-        end
-    end
-    return instanceArt[key] or nil
 end
 
 --------------------------------------------------------------------------

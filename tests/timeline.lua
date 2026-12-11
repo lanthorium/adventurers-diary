@@ -463,19 +463,29 @@ for _, row in ipairs(_G.AdventurersDiaryJournalFrame.profile.timeline.rows) do
 end
 Check(drawn and drawn.visit and drawn.visit:IsShown(), "no visit drawn on the page")
 
--- The group finder's picture, by instance id, else by name; a drop cap
--- where the client has neither.
-Eq(ns.Style.InstanceArt({ instanceID = 47, name = "Razorfen Kraul" }),
-    "Interface\\LFGFrame\\LFGIcon-RazorfenKraul", "art by instance id")
-Eq(ns.Style.InstanceArt({ name = "The Deadmines" }), "Interface\\LFGFrame\\LFGIcon-Deadmines", "art by name")
-mock.missingFiles["Interface\\LFGFrame\\LFGIcon-TestVault"] = true
-Eq(ns.Style.InstanceArt({ instanceID = 99999, name = "The Test Vault" }), nil, "art for a missing file")
+-- Packaged art has no client file ID. A failed texture load still leaves
+-- a drop cap readable on the medallion.
+local glyph = ns.Style.Glyph("dungeon")
+mock.missingFiles[glyph] = true
 local medallion = ns.Style.Medallion(UIParent, 36)
-medallion:SetVisit({ instanceID = 99999, name = "The Test Vault" })
+local vault = { instanceID = 99999, name = "The Test Vault" }
+medallion:SetVisit(vault)
+Eq(medallion.how, "art", "a visit without a portrait uses the painted key")
+local painted
+for _, art in ipairs(mock.frames) do
+    local parent = art:GetParent()
+    if art.frameType == "Texture" and parent and parent:GetParent() == medallion
+        and art:GetTexture() == glyph then painted = art; break end
+end
+Check(painted, "the visit did not draw the packaged key")
+local setTexture = painted.SetTexture
+painted.SetTexture = function() return false end
+medallion:SetVisit(vault)
 Eq(medallion.initial:GetText(), "T", "the drop cap is not the name's initial")
-Check(medallion.initial:IsShown(), "no drop cap without the picture")
-medallion:SetVisit({ instanceID = 47, name = "Razorfen Kraul" })
-Check(not medallion.initial:IsShown(), "a drop cap over the picture")
+Check(medallion.initial:IsShown(), "no drop cap when the painted key cannot load")
+painted.SetTexture = setTexture
+medallion:SetVisit(vault)
+Check(not medallion.initial:IsShown(), "a drop cap over the painted key")
 local pips = ns.Style.Pips(UIParent, 12)
 Check(pips:Set(4, 6) > pips:Set(4, 4), "boss marks do not count the bosses left standing")
 

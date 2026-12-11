@@ -224,16 +224,17 @@ book:ApplyPaper()
 Check(paper:IsShown() and not book.paperStock[1]:IsShown(), "a valid paint load restores the leaf")
 Said(ns2.Style.NextPaper)
 Check(paper:IsShown(), "a trial paper texture is visible")
+Eq(paper:GetTexture(), ns2.Style.JOURNAL_ART.paperFibre, "the alternate spread uses painted fibres")
 Eq(paper.recorded.calls.AddMaskTexture[1], edge, "the trial paper doesn't follow the leaf")
 for _, grain in ipairs(book.leafGrain[1]) do
     Check(grain:IsShown(), "alternate paper restores the stationery grain")
 end
-Said(function()
-    for _ = 1, #ns2.Style.PAPER_TRIALS do ns2.Style.NextPaper() end
-end)
+Said(ns2.Style.NextPaper)
 Check(not paper:IsShown() and book.paperStock[1]:IsShown(), "flat paper hides the trial texture")
 Eq(book.paperStock[1]:GetMaskTexture(1), edge, "flat paper retains the shape of the leaf")
 Eq(paper.recorded.calls.RemoveMaskTexture[1], edge, "the hidden trial still holds the cutout")
+Said(ns2.Style.NextPaper)
+Eq(paper:GetTexture(), ns2.Style.JOURNAL_ART.parchment, "cycling returns to the illustrated spread")
 
 ns2.UI.CloseJournal()
 

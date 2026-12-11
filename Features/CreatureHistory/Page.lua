@@ -27,7 +27,7 @@ local ROW_WIDTH = CONTENT.RIGHT_W - SCROLLBAR_SPACE
 local ITEM_NAME_WIDTH = ROW_WIDTH - ICON - GAP - 58
 local COLUMNS = math.floor((ROW_WIDTH + GAP) / (ICON + GAP))
 local INK = Style.INK
-local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+local QUESTION_MARK = Style.Glyph("unknown")
 local outcome = { kill = L["Defeated"], attempt = L["Fought"], loot = L["Loot"] }
 local rank = { elite = L["Elite"], rare = L["Rare"], rareelite = L["Rare elite"],
     worldboss = L["Boss"], boss = L["Boss"] }
@@ -386,7 +386,7 @@ local function UpdateHistoryRow(row, line)
         local item = line.loot[line.lootStart + column - 1]
         if icon.item ~= item and tipOwner == icon then icon:GetScript("OnLeave")(icon) end
         icon.item = item
-        icon.art:SetTexture(item.icon or ItemBox.Icon(item.link) or QUESTION_MARK)
+        icon.art:SetTexture(ItemBox.KnownIcon(item.icon) or ItemBox.Icon(item.link) or QUESTION_MARK)
         local rgb = ItemBox.Edge(ItemBox.Quality(item.link))
         icon.edge:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.9)
         icon.count:SetText(not line.itemName and (item.count or 1) > 1 and tostring(item.count) or "")

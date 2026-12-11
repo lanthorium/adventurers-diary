@@ -3,6 +3,14 @@ local _, ns = ...
 local Style = ns.Style
 local Creatures = ns.UI.Journal.Creatures
 
+-- The stone passage is representative scenery for enclosed masonry.
+-- A visit ID alone says nothing about the look of an instance.
+local STONE_INTERIORS = {
+    [34] = true,  -- Stormwind Stockade
+    [230] = true, -- Blackrock Depths
+    [289] = true, -- Scholomance
+}
+
 -- Outdoor zones share scenery by terrain. The names also cover old records
 -- saved in English before a map ID was available.
 local HABITATS = {
@@ -65,7 +73,7 @@ function Creatures.Backdrop(encounters)
         local row = encounters[i]
         if row.visitID then
             local visit = ns.history.instances[row.visitID]
-            return visit and Style.InstanceArt(visit)
+            return visit and STONE_INTERIORS[visit.instanceID] and Style.JOURNAL_ART.creatureHabitats.dungeon or nil
         end
         if row.mapID or (row.zone and row.zone ~= "") then
             local id = HABITATS[row.mapID] and row.mapID or ns.ZoneOf(row.mapID)

@@ -234,5 +234,5 @@ function Chat.Colour(chatType, r, g, b)
     end
 end
 
-ns.Style.AddArt("whisper", { "Interface\\GossipFrame\\GossipGossipIcon" }, Chat.Colour("WHISPER", 1, 0.5, 1))
-ns.Style.AddArt("party", { "Interface\\GossipFrame\\GossipGossipIcon" }, Chat.Colour("PARTY", 0.667, 0.667, 1))
+ns.Style.AddArt("whisper", { ns.Style.Glyph("talk") }, Chat.Colour("WHISPER", 1, 0.5, 1))
+ns.Style.AddArt("party", { ns.Style.Glyph("talk") }, Chat.Colour("PARTY", 0.667, 0.667, 1))

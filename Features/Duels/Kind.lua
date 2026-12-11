@@ -197,7 +197,7 @@ ns.Rows.Register(KIND, { proximity = true, plate = 6, moment = Always, reason = 
 
 -- Its icon: Challenging Shout's, a raised war cry (15 Oct, not yet seen in
 -- the client: /sd art shows which file won).
-ns.Style.AddArt(KIND, { "Interface\\Icons\\Ability_Warrior_Challange", "Interface\\Icons\\INV_Sword_04" })
+ns.Style.AddArt(KIND, { ns.Style.Glyph("duel") })
 
 --------------------------------------------------------------------------
 -- The route's list: a series, where it started

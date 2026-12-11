@@ -31,6 +31,7 @@ local button = _G.AdventurersDiaryMinimapButton
 Check(button, "no button under its global name")
 Eq(button.parent, _G.Minimap, "the button is not the minimap's child")
 Check(button:IsShown(), "the button is not on by default")
+Eq(button.logo:GetTexture(), ns.Style.JOURNAL_ART.emblem, "the minimap uses the painted diary emblem")
 Eq(ns.Setting("minimapButton"), true, "the setting is not on by default")
 Eq(ns.Setting("minimapAngle"), 225, "the default angle")
 Check(not ns.IsAccountSetting("minimapButton") and not ns.IsAccountSetting("minimapAngle"),

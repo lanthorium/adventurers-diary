@@ -994,12 +994,6 @@ local function UpdateTimelineRow(row, line)
     row.icon:SetPoint("LEFT", row, "TOPLEFT", left, first)
     row.icon:SetShown(line.icon ~= nil and Style.SetTexture(row.icon, line.icon))
     row.icon:SetVertexColor(Style.ArtTint(line.icon))
-    -- Gossip icons are drawn to the edge; Interface\Icons ones have a frame.
-    if line.icon and Style.IsInventoryIcon(line.icon) then
-        row.icon:SetTexCoord(unpack(Style.ICON_CROP))
-    else
-        row.icon:SetTexCoord(0, 1, 0, 1)
-    end
 
     row.text:ClearAllPoints()
     row.text:SetMaxLines(line.uncut and 0 or WRAP_LINES)

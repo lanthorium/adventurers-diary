@@ -6,7 +6,7 @@
 ## SavedVariables: AdventurersDiaryDB, AdventurersDiaryCartographyDB
 ## SavedVariablesPerCharacter: AdventurersDiaryCharDB
 ## LoadSavedVariablesFirst: 1
-## IconTexture: Interface\Icons\INV_Misc_Book_09
+## IconTexture: Interface\AddOns\AdventurersDiary\Art\Minimap\logo.tga
 ## AddonCompartmentFunc: AdventurersDiary_OnCompartmentClick
 ## X-Category: Social
 ## OptionalDeps: QuestieDB, Questie, ForeverChronicle, OpenMap, Auctioneer, Auc-Advanced, Auctionator, TheFishingLog

@@ -12,6 +12,11 @@ For local rebuilds, keep editable masters under `Dev/ArtSources/`.
 | `weather/` | Weather source archives, `material-originals/` and `parchment-originals/` |
 | `creature-habitats/` | Source landscapes for the five habitat textures |
 | `illustrations/` | Drawing masters, reference captures and art direction research |
+| `glyphs/` | Built-in ImageGen masters for the journal marks, event marks and diary emblem |
+
+The ink drawings in `Art/Journal/Glyphs/` use the `diary-core.png` and `diary-events.png` masters. Crop along the transparent gutters, trim each isolated drawing to its alpha bounds and centre it on a 64 × 64 canvas with a 54 px maximum ink edge. Export as an uncompressed 32-bit TGA. The blue book emblem in `Art/Minimap/` uses `diary-emblem.png`, framed to 116 px on a 128 × 128 transparent canvas.
+
+The built-in ImageGen master `book/paper-fibre.png` supplies the 512 × 512 paper texture and the 1024 × 1024 wear overlay. Take the wear alpha from the darker fibres so the renderer can tint it. The generated stone interior in `creature-habitats/dungeon.png` supplies generic scenery for indoor creature prints. Export it at 256 × 256 to match the outdoor prints.
 
 See [book and weather rebuilds](DiaryWeather.md) and [faction-board rebuilds](BoardArt.md) for crops, dimensions and commands. The local development archive holds the original source files and their provenance.
 

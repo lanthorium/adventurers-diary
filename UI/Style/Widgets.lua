@@ -428,7 +428,6 @@ function Style.SideTab(parent, artKey, tip, onClick)
     tab.icon:SetSize(22, 22)
     tab.icon:SetPoint("RIGHT", -6, 0)
     Style.SetTexture(tab.icon, artKey, 0.3, 0.22, 0.12, 1)
-    tab.icon:SetTexCoord(unpack(Style.ICON_CROP))
 
     local hover = tab:CreateTexture(nil, "HIGHLIGHT")
     hover:SetAllPoints(tab.paper)
@@ -560,11 +559,7 @@ function Style.PageSearch(parent, x, y, width, hint, onChange, paper)
     local icon = holder:CreateTexture(nil, "ARTWORK")
     icon:SetSize(14, 14)
     icon:SetPoint("LEFT", 6, 0)
-    if Style.SetTexture(icon, "search") then
-        icon:SetVertexColor(INK[1], INK[2], INK[3], 0.8)
-    else
-        icon:Hide()
-    end
+    icon:SetShown(Style.SetTexture(icon, "search"))
 
     local box = CreateFrame("EditBox", nil, holder)
     -- The whole field, for a caller that places it itself (a loose sheet).

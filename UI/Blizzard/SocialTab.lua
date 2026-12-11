@@ -12,9 +12,7 @@ local L = ns.L
 
 local GAP = 3
 
--- The minimap button's logo, its art registered in UI/Blizzard/Minimap.lua. It
--- fills its file edge to edge and is a solid, pale disc, so it is drawn smaller
--- than the window's gold glyphs to weigh the same.
+-- The painted diary emblem sits beside the tab's label.
 local ICON_SIZE = 28
 
 local tab

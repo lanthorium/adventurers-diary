@@ -92,7 +92,7 @@ local FIGURE = { size = 18, word = 14, gap = 5, space = 3 }
 local ROWS = { gap = 7, word = 14, most = 20 }
 -- The stand-in where the item cannot be found, and the client's own
 -- "not known" icon, which is no icon here.
-local SACK = "Interface\\Icons\\INV_Misc_Bag_08"
+local SACK = Style.Glyph("sack")
 local UNKNOWN = { [134400] = true, ["Interface\\Icons\\INV_Misc_QuestionMark"] = true }
 -- The gold of the tooltip's lines under the item's own.
 local TIP = { colour = { 1, 0.82, 0 } }

@@ -9,7 +9,7 @@ local L, Fmt = ns.L, ns.Fmt
 
 local SLOT_SIZE, GAP, COLUMNS = 36, 6, 10
 local MARGIN = 16
-local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+local QUESTION_MARK = Style.Glyph("unknown")
 local tooltipOwner
 
 local function HideTooltip(slot)
@@ -127,7 +127,7 @@ function J.NewGearClipping(list, onChange)
                 slot:SetPoint("TOPLEFT", x, -y)
                 local changed = slot.link ~= item.link
                 slot.link = item.link
-                slot.icon:SetTexture(item.icon or ItemBox.Icon(item.link) or QUESTION_MARK)
+                slot.icon:SetTexture(ItemBox.KnownIcon(item.icon) or ItemBox.Icon(item.link) or QUESTION_MARK)
                 local rgb = ItemBox.Edge(ItemBox.Quality(item.link))
                 slot.edge:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.95)
                 slot:Show()

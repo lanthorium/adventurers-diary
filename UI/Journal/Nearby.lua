@@ -321,7 +321,6 @@ local function UpdateEntryRow(row, e)
     if row.dealt:IsShown() then marks[#marks + 1] = row.dealt end
     row.hostile:SetShown(e.hostile and Style.SetTexture(row.hostile, "hostile"))
     if row.hostile:IsShown() then
-        row.hostile:SetTexCoord(unpack(Style.ICON_CROP))
         marks[#marks + 1] = row.hostile
     end
     row.times:SetText(e.days > 1 and ("×" .. e.days) or "")
@@ -357,7 +356,6 @@ local function UpdateEntryRow(row, e)
 
     row.feather:ClearAllPoints()
     if inDiary and Style.SetTexture(row.feather, "added") then
-        row.feather:SetTexCoord(unpack(Style.ICON_CROP))
         row.feather:SetPoint("RIGHT", justAdded and row.added or row.open, "LEFT", -4, 0)
         row.feather:Show()
     else
@@ -407,9 +405,7 @@ local function PaintHeadings()
     else
         arrow:SetPoint("LEFT", current, "RIGHT", 2, 0)
     end
-    -- The texture points down; flipped for ascending.
-    if query.dir > 0 then arrow:SetTexCoord(0, 0.5625, 1, 0) else arrow:SetTexCoord(0, 0.5625, 0, 1) end
-    arrow:SetVertexColor(INK_STRONG[1], INK_STRONG[2], INK_STRONG[3], 1)
+    if query.dir < 0 then arrow:SetTexCoord(0, 1, 1, 0) end
     arrow:Show()
 end
 

@@ -986,4 +986,4 @@ ns.UI.TimelineText = { IsEpisode = IsEpisode, OtherMembers = OtherMembers, Descr
 
 -- A match's line on the timeline: crossed swords from the battlemasters'
 -- gossip, like the other gossip icons the timeline draws.
-ns.Style.AddArt("match", { "Interface\\GossipFrame\\BattleMasterGossipIcon", "Interface\\Icons\\Ability_DualWield" })
+ns.Style.AddArt("match", { ns.Style.Glyph("match") })

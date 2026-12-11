@@ -65,7 +65,7 @@ ns.Rows.Register("campfire", {
     end,
     icon = "campfire",
 })
-ns.Style.AddArt("campfire", { "Interface\\Icons\\Spell_Fire_Fire", "Interface\\Icons\\INV_Sword_04" })
+ns.Style.AddArt("campfire", { ns.Style.Glyph("campfire") })
 
 --------------------------------------------------------------------------
 -- The route's list: a minute sat by one, and its benefits had

@@ -634,26 +634,25 @@ ns.UI.OpenVisit(thanes.id, G)
 Check(view.floors[view.floorIndex].custom, "The Hall of Thanes is not on its drawn map")
 Whole(view, view.floors[view.floorIndex], "The Hall of Thanes")
 Eq(view.credit, nil, "a credit on a drawn map")
--- No picture of it in the client: the card's medallion wears its last
--- boss's face, as the map does, and no drop cap over it.
+-- The card's medallion shows the boss portrait, as the map does.
 ns.UI.OpenVisit(thanes.id, G)
 local thanesCard = Card(thanes)
 Check(thanesCard, "no Hall of Thanes card")
 local medal = thanesCard.visit.medallion
-Eq(ns.Style.InstanceArt(thanes), nil, "a picture of The Hall of Thanes")
-Eq(medal.how, "face", "no face on a dungeon the client has no picture of")
+Eq(medal.how, "face", "the boss portrait did not reach the medallion")
 Eq(medal.initial:IsShown(), false, "a drop cap over the face")
 local durgen = D.Boss(3065, "Durgen Dirgehammer")
 Eq(D.Bosses(3065)[#D.Bosses(3065)].name, "Durgen Dirgehammer", "the last boss")
 Eq(Page.Face(thanes).display, durgen.display, "the face is not the last boss's")
--- Neither picture nor face: the drop cap, on its own layer over the ring.
+-- A visit without a boss portrait shows the painted key. If the key cannot
+-- load, the drop cap has its own layer over the ring.
 local bare = ns.Style.Medallion(UIParent, 36)
 bare:SetVisit({ instanceID = 999999, name = "The Test Vault" }, nil)
-Eq(bare.how, "initial", "no drop cap without a picture or a face")
-Check(bare.initial:IsShown(), "the drop cap is hidden")
+Eq(bare.how, "art", "a visit without a boss portrait did not draw a key")
+Check(not bare.initial:IsShown(), "the drop cap covers the painted key")
 Check(bare.initial.parent:GetFrameLevel() > bare:GetFrameLevel() + 1, "the drop cap lies under the face")
 bare:SetVisit({ instanceID = 47, name = "Razorfen Kraul" }, nil)
-Eq(bare.how, "art", "the group finder's picture")
+Eq(bare.how, "art", "the painted key did not survive a change of visit")
 
 -- A kill the pull events missed, proven by its loot (MAP-16): a kill,
 -- with no number, and the tooltip says how the diary knows.

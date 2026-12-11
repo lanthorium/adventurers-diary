@@ -127,7 +127,6 @@ local function BookButton(parent, status, which)
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetAllPoints()
     Style.SetTexture(button.icon, macro.art, 0.3, 0.22, 0.12, 1)
-    button.icon:SetTexCoord(unpack(Style.ICON_CROP))
     Style.Hairline(button, "OVERLAY", 0, 0.65)
 
     local hover = button:CreateTexture(nil, "HIGHLIGHT")

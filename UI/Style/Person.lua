@@ -63,7 +63,6 @@ end
 function Style.SetPersonIcon(stock, face, record)
     if not (Style.SetRaceIcon(stock, record) or Style.SetClassIcon(stock, record and record.class)) then
         Style.SetTexture(stock, "book", 0.3, 0.22, 0.12, 1)
-        stock:SetTexCoord(unpack(Style.ICON_CROP))
     end
     if face then ns.PersonPortraits.Bind(face, record and record.guid) end
 end
@@ -143,14 +142,9 @@ local function SetFace(icon, display, portrait)
     end
 end
 
--- A dungeon run's medallion: the instance's own picture in a brass ring (gilt
--- for a raid), standing a little proud of the page, so it casts a small
--- shadow down and to the right. Without the picture (a Forever dungeon has
--- none; a file the client does not have sets nothing), the face it is
--- given (`face` = { display, portrait }: its last boss's, the caller's
--- choice), as the map's boss medallions show it; without either, the
--- name's initial as a drop cap in red, over the face, so it is never
--- hidden under it. `how` says which: "art", "face" or "initial".
+-- A dungeon run's brass medallion holds its boss portrait, or an engraved
+-- key when a portrait is unavailable. The visit's initial keeps the ring
+-- readable if the key texture cannot load.
 local MEDALLION_RINGS = {
     party = { { 0, BRASS_DARK }, { 1, BRASS_MID }, { 3, BRASS_DARK } },
     raid = { { 0, BRASS_DARK }, { 1, { 0.86, 0.68, 0.36 } }, { 2, BRASS_LIGHT }, { 3, BRASS_DARK } },
@@ -190,13 +184,12 @@ function Style.Medallion(parent, size)
     function medallion:SetVisit(visit, face)
         local kind = visit.instanceType == "raid" and "raid" or "party"
         for k, f in pairs(faces) do f:SetShown(k == kind) end
-        local icon, path = faces[kind].icon, Style.InstanceArt(visit)
+        local icon = faces[kind].icon
         icon:SetVertexColor(1, 1, 1, 1)
-        if path and icon:SetTexture(path) ~= false then
-            icon:SetTexCoord(0, 1, 0, 1)
-            self.how = "art"
-        elseif face and SetFace(icon, face.display, face.portrait) then
+        if face and SetFace(icon, face.display, face.portrait) then
             self.how = "face"
+        elseif Style.SetTexture(icon, "dungeon") then
+            self.how = "art"
         else
             icon:SetColorTexture(Style.PAPER[1] * 0.92, Style.PAPER[2] * 0.92, Style.PAPER[3] * 0.92, 1)
             local name = (visit.name or "?"):gsub("^The ", "")

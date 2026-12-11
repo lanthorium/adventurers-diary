@@ -1,5 +1,4 @@
--- The button on the minimap's edge: the logo in the ring every minimap button
--- wears, so it sits among the others. Left click is the journal, right click
+-- The diary's painted medallion on the minimap's edge. Left click is the journal, right click
 -- the settings, a drag moves it round the edge. Its one setting is
 -- `minimapButton` (UI/Settings/Sections/Interface.lua); where it lies is
 -- `minimapAngle`, both per character. Hand-rolled, with no library, under a
@@ -14,19 +13,9 @@ local Style = ns.Style
 ns.UI.MinimapButton = {}
 local MinimapButton = ns.UI.MinimapButton
 
-Style.AddArt("minimapLogo", { "Interface\\AddOns\\" .. addonName .. "\\Art\\Minimap\\logo",
-    "Interface\\Icons\\INV_Misc_Book_09" })
-Style.AddArt("minimapRing", { "Interface\\Minimap\\MiniMap-TrackingBorder" })
-Style.AddArt("minimapGround", { "Interface\\Minimap\\UI-Minimap-Background" })
-Style.AddArt("minimapHover", { "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight" })
-
--- The ring's art is drawn off-centre in its file: it lies from the button's
--- top left at RING, and its hole is about GROUND wide round the button's middle.
 local LOOK = {
     SIZE = 31,       -- the button, as other minimap buttons
-    RING = 50,
-    GROUND = 24,
-    LOGO = 20,       -- the logo's circle is in its art; it needs no mask
+    LOGO = 31,       -- the logo's circle is in its art; it needs no mask
     PRESS = 1,       -- how far the logo sinks when pressed, down and right
     PRESSED = 0.8,   -- and how much it dims
 }
@@ -105,22 +94,17 @@ local function Build()
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
 
-    local ground = button:CreateTexture(nil, "BACKGROUND")
-    ground:SetSize(LOOK.GROUND, LOOK.GROUND)
-    ground:SetPoint("CENTER", button, "CENTER")
-    ground:SetTexture(Style.Art("minimapGround"))
-
     button.logo = button:CreateTexture(nil, "ARTWORK")
     button.logo:SetSize(LOOK.LOGO, LOOK.LOGO)
-    button.logo:SetTexture(Style.Art("minimapLogo"))
+    if not Style.SetTexture(button.logo, "minimapLogo") then Style.SetTexture(button.logo, "book") end
     Press(false)
 
-    local ring = button:CreateTexture(nil, "OVERLAY")
-    ring:SetSize(LOOK.RING, LOOK.RING)
-    ring:SetPoint("TOPLEFT", button, "TOPLEFT")
-    ring:SetTexture(Style.Art("minimapRing"))
-
-    button:SetHighlightTexture(Style.Art("minimapHover"))
+    local hover = button:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints(button.logo)
+    if Style.SetTexture(hover, "minimapLogo") then
+        hover:SetAlpha(0.20)
+        button:SetHighlightTexture(hover, "ADD")
+    end
 
     Style.Tooltip(button, function()
         return Style.TipList(L["Adventurers Diary"], {

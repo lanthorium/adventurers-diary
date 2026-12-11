@@ -130,17 +130,23 @@ function ItemBox.Quality(link)
     return nil
 end
 
--- The item's icon (a file ID or path), from its ID, cache-free; nil where
--- the client cannot say.
+-- Leave unknown icons for the caller's fallback artwork.
+function ItemBox.KnownIcon(icon)
+    if ns.Plain then icon = ns.Plain(icon) end
+    if icon == 0 or icon == "" or icon == 134400 or icon == "Interface\\Icons\\INV_Misc_QuestionMark" then
+        return nil
+    end
+    return icon
+end
+
+-- The item's icon (a file ID or path) from its ID, without requesting it.
 function ItemBox.Icon(link)
     local id = ItemID(link)
     if not id then return nil end
     local icon = C_Item and Call(C_Item.GetItemIconByID, id)
     if not icon and C_Item then icon = select(5, Call(C_Item.GetItemInfoInstant, id)) end
     if not icon then icon = Call(_G.GetItemIcon, id) end
-    icon = ns.Plain and ns.Plain(icon) or icon
-    if icon == nil or icon == 0 or icon == "" then return nil end
-    return icon
+    return ItemBox.KnownIcon(icon)
 end
 
 -- The ink a name of quality `q` is written in on the box: plain ink for
