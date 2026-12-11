@@ -51,6 +51,10 @@
 - Recognise WoW character friends for sharing when the quick friend lookup misses them.
 - Published readings keep independent facts when a supporting record is erased.
 
+### Fixes
+
+- _Creatures_ recalls comebacks with a recorded gain in level.
+
 ## [1.0.0]
 
 Adventurers Diary begins its own release series. _Your Diary_ now records more of the work you do when you go out to gather or craft.

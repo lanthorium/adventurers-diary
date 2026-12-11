@@ -1,6 +1,5 @@
 local _, ns = ...
 local History, L, Fmt = ns.CreatureHistory, ns.L, ns.Fmt
-local Format = ns.UI.Format
 
 function History.LootName(link)
     return link:match("|h%[(.-)%]|h")
@@ -130,14 +129,6 @@ local function Place(row)
     if zone and zone ~= "" then return row.mapID, zone, "in" end
 end
 
-local function SamePlace(a, b)
-    local mapA, nameA = Place(a)
-    local mapB, nameB = Place(b)
-    return nameA and nameA == nameB and (not mapA or not mapB or mapA == mapB)
-        and (not a.mapID or not b.mapID or a.mapID == b.mapID)
-        and (not a.zone or not b.zone or a.zone == b.zone)
-end
-
 local Placed = ns.UI.RelationshipStory.PlaceWords(function(L)
     return {
         death = L["It slew me %s.##zone"],
@@ -149,16 +140,11 @@ local Placed = ns.UI.RelationshipStory.PlaceWords(function(L)
     }
 end)
 
-local function DeathNote(death, victory, typeSubject)
+local function DeathNote(death, typeSubject)
     local map, zone = Place(death)
     local placed = typeSubject and Placed.typeDeath or Placed.death
     local plain = typeSubject and L["One slew me."] or L["It slew me."]
-    local line = zone and Fmt(placed.text, ns.ZoneIn(map, zone, nil, placed.english)) or plain
-    if not victory then return line end
-    local days = Format.DaysBack(death.time, victory.time)
-    if days == 0 then return line .. " " .. L["Later that day I fought there again and won."] end
-    if days == 1 then return line .. " " .. L["The next day I fought there again and won."] end
-    return line .. " " .. L["I fought there again and won."]
+    return zone and Fmt(placed.text, ns.ZoneIn(map, zone, nil, placed.english)) or plain
 end
 
 local function FightNote(row, typeSubject)
@@ -233,20 +219,8 @@ function History.FieldNote(profile, owner, victims, checkpoint, forTooltip)
         end
     end
 
-    if death then
-        local victory
-        for i = #encounters, 1, -1 do
-            if checkpoint then checkpoint() end
-            local row = encounters[i]
-            if row.time > death.time and row.me == owner and row.kind == "kill" and row.personal
-                and (not victory or Later(victory, row)) and SamePlace(death, row) then
-                victory = row
-            end
-        end
-        if victory then return DeathNote(death, victory, typeSubject), "comeback" end
-    end
     if find then return find, "find" end
-    if death then return DeathNote(death, nil, typeSubject), "death" end
+    if death then return DeathNote(death, typeSubject), "death" end
     if forTooltip and not (kill and NOTEWORTHY_RANK[profile.rank]) then return end
     if kill or fight then return FightNote(kill or fight, typeSubject) end
 end
@@ -432,7 +406,7 @@ local function Standout(owner, id, encounters, victims, rank, stats, checkpoint)
     local note, kind = History.FieldNote({ encounters = encounters, rank = rank,
         npcID = type(id) == "number" and id or nil }, owner, victims, checkpoint, true)
     return (stats.combatHighlight == "comeback" and stats.combatMemory)
-        or (kind == "comeback" and note) or stats.equipmentMemory or stats.sharedLootMemory or (kind == "find" and note)
+        or stats.equipmentMemory or stats.sharedLootMemory or (kind == "find" and note)
         or (stats.combatHighlight == "survival" and stats.combatMemory) or note or StatMemory(owner, stats, checkpoint)
 end
 

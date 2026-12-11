@@ -311,11 +311,7 @@ local returnNote = { name = "Redbank Scout", encounters = {
     { time = base + ns.DAY, kind = "kill", personal = true, me = F.SELF.guid, subZone = "Dun Modr",
         source = scout.guid },
 } }
-Eq(Note(returnNote), "It slew me in Dun Modr. The next day I fought there again and won.",
-    "a personal return gets two grounded sentences")
-returnNote.encounters[2].time = base + 1
-Eq(Note(returnNote), "It slew me in Dun Modr. Later that day I fought there again and won.",
-    "a same-day return avoids implying both fights were against the same individual")
+Eq(Note(returnNote), "It slew me in Dun Modr.", "a routine later kill stays in the encounters")
 returnNote.encounters[2].personal = nil
 Eq(Note(returnNote), "It slew me in Dun Modr.", "a group kill cannot become a personal return")
 returnNote.encounters[1].subZone = nil
@@ -356,6 +352,23 @@ local function Tooltip(unit)
 end
 
 Section("Creature tooltips recall a scene worth keeping")
+local trogg = Unit(60133, "2", "Stonebank Trogg", "normal", true)
+local ownerGUID = F.SELF.guid
+History.Record({ npcID = 60133, name = trogg.name[1], rank = "normal" }, {
+    kind = "death", me = ownerGUID, time = base, zone = "Loch Modan", playerLevel = 12,
+})
+History.Record({ npcID = 60133, name = trogg.name[1], rank = "normal" }, {
+    kind = "kill", me = ownerGUID, time = base + 60, zone = "Loch Modan", playerLevel = 12,
+    partyKill = true, personal = true, source = trogg.guid,
+})
+Eq(Tooltip(trogg), "One slew me in Loch Modan.", "a same-day kill at the same level adds no comeback to the tooltip")
+local troggStats = History.Statistics(ownerGUID, 60133)
+Eq(troggStats.memory, "One slew me in Loch Modan.", "the creature portrait uses the same recollection")
+local combatRows = {}
+for _, row in ipairs(troggStats.sections[1].rows) do combatRows[row.key] = row.title end
+Eq(combatRows["combat-personal"], "1 personal defeat", "the personal kill still counts in Statistics")
+Eq(combatRows["combat-comeback"], nil, "Statistics reserves the comeback label for demonstrated progression")
+Eq(#History.Get(60133).encounters, 2, "the death and the kill are still in the creature history")
 local coyote = Unit(60110, "1", "Dustback Coyote", "normal", true)
 local nextCoyote = Unit(60110, "2", "Dustback Coyote", "normal", true)
 local fang = { link = "|cffffffff|Hitem:206:0|h[Dustback Fang]|h|r", sources = { nextCoyote.guid, 1 }, quest = true }
@@ -617,8 +630,7 @@ Archive(oldDialogue, route.chapterEvidence)
 local tameRef = Archive(oldTame, route.tames)
 local huntRef = Archive(slow, route.hunts)
 Eq(Tooltip(Unit(moth.npcID, "1", moth.name, "normal", false)),
-    "One slew me in Mulgore. The next day I fought there again and won.",
-    "an archived death and the first confirmed victory after it recall a comeback without repeating later fights")
+    "One slew me in Mulgore.", "an archived death is recalled without turning subsequent routine kills into a comeback")
 Eq(Memory(60108), "", "an archived offer still lacks an NPC milestone")
 Eq(Tooltip(oldPet), "I tamed one of these in Mulgore. I called it Thistle.",
     "an archived tame can recall a companion with the last retained name")

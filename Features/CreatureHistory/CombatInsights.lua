@@ -95,13 +95,19 @@ local function Comeback(wins, deaths, latest, checkpoint)
         if death.time < latest and (not setback or death.time > setback.time) then setback = death end
     end
     if not setback then return end
-    local victory
+    local victory, conflictingLevels
     for _, win in pairs(wins) do
         if checkpoint then checkpoint() end
-        if win.personal and ns.JourneyID(win.playerLevel) and At(win) > setback.time
-            and (not victory or At(win) < At(victory)) then victory = win end
+        local at = At(win)
+        if win.personal and at > setback.time then
+            if not victory or at < At(victory) then
+                victory, conflictingLevels = win, false
+            elseif at == At(victory) and win.playerLevel ~= victory.playerLevel then
+                conflictingLevels = true
+            end
+        end
     end
-    return setback, victory
+    if not conflictingLevels then return setback, victory end
 end
 
 function History.CombatInsights(owner, id, encounters, checkpoint)
@@ -115,7 +121,7 @@ function History.CombatInsights(owner, id, encounters, checkpoint)
                 local previous = wins[row.source]
                 if not previous or row.personal and not previous.personal
                     or row.personal == previous.personal and At(row) < At(previous) then wins[row.source] = row end
-            elseif row.kind == "death" and type(row.time) == "number" and ns.JourneyID(row.playerLevel) then
+            elseif row.kind == "death" and type(row.time) == "number" then
                 deaths[#deaths + 1] = row
             end
             local health, maximum = row.survivalHealth, row.survivalMaximum
@@ -139,9 +145,9 @@ function History.CombatInsights(owner, id, encounters, checkpoint)
         end
         if row.personal then
             own, entry.own = own + 1, entry.own + 1
+            latest = not latest and At(row) or math.max(latest, At(row))
             if ns.JourneyID(row.playerLevel) then
                 if not first or At(row) < At(first) then first = row end
-                latest = not latest and At(row) or math.max(latest, At(row))
             end
             local seconds = ns.JourneyID(row.soloSeconds)
             if seconds then
@@ -169,7 +175,9 @@ function History.CombatInsights(owner, id, encounters, checkpoint)
         Add("combat-health", L["Lowest recorded health after combat"], Fmt(L["%s health left"], Health(lowest)))
     end
     local setback, victory = Comeback(wins, deaths, latest, checkpoint)
-    if victory then
+    local cameBackAtHigherLevel = victory and ns.JourneyID(setback.playerLevel) and ns.JourneyID(victory.playerLevel)
+        and victory.playerLevel > setback.playerLevel
+    if cameBackAtHigherLevel then
         Add("combat-comeback", L["Comeback"], Fmt(L["Died at level %1$d, won at level %2$d"], setback.playerLevel, victory.playerLevel))
     end
     if #rows > 0 then sections[1] = { key = "combat", title = L["Combat records"], rows = rows } end
@@ -189,7 +197,7 @@ function History.CombatInsights(owner, id, encounters, checkpoint)
     end
 
     local line, highlight
-    if victory and setback.playerLevel ~= victory.playerLevel then
+    if cameBackAtHigherLevel then
         line = Fmt(L["One killed me at level %1$d. I brought one down at level %2$d."], setback.playerLevel, victory.playerLevel)
         highlight = "comeback"
     elseif lowest and lowest <= 15 then

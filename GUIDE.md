@@ -42,6 +42,9 @@ Ordinary trips and work can still turn up in search or their related histories.
 Related moments can share a sentence even on a busy day. Smaller receipts stay
 in Details. Your own notes keep the words you wrote.
 
+Check **Creatures** for ordinary kills. A tooltip may recall a death or a
+first win after a setback at a higher recorded level.
+
 ## Find and keep a memory
 
 Open **Date** from **Chapter** view to get the **Diary tools** button.

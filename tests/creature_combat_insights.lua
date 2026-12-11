@@ -96,6 +96,8 @@ mock.now = mock.now + 60
 mock.fire("PARTY_KILL", owner, Aim(wolf, 8, true))
 Eq(Stat(wolf, "combat-comeback").detail, "Died at level 30, won at level 34", "each level comes from the right encounter")
 Eq(Read(wolf).line, "One killed me at level 30. I brought one down at level 34.", "the documented reversal leads the tooltip")
+Eq(table.concat(mock.UnitTooltip(Source(wolf, 8))), Read(wolf).line,
+    "the unit tooltip still shows a comeback supported by progression")
 
 Section("the most-hunted creature earns a historical rank")
 for i = 1, 12 do
@@ -117,3 +119,23 @@ ns.History.Invalidate()
 Eq(Stat(hare, "combat-personal").title, "13 personal defeats", "the known count survives an unavailable archive")
 Check(not Stat(hare, "combat-rank") and not Read(hare).line, "incomplete species history cannot supply a comparative rank")
 ns.History.RetainedDomain = retained
+
+Section("an earlier victory with no saved level rules out a later progression claim")
+local boar = { npcID = 62103, name = "Briarfen Boar" }
+History.Record(boar, { kind = "death", me = owner, time = mock.now - 120, zone = "Redbank", playerLevel = 30 })
+History.Record(boar, { kind = "kill", me = owner, time = mock.now - 60, zone = "Redbank",
+    partyKill = true, personal = true, source = Source(boar, 1) })
+History.Record(boar, { kind = "kill", me = owner, time = mock.now, zone = "Redbank", playerLevel = 34,
+    partyKill = true, personal = true, source = Source(boar, 2) })
+Eq(table.concat(mock.UnitTooltip(Source(boar, 2))), "One slew me in Redbank.",
+    "a recorded win at a higher level cannot stand in for the earlier win")
+Eq(Stat(boar, "combat-personal").title, "2 personal defeats", "both victories count")
+Eq(Stat(boar, "combat-comeback"), nil, "the first victory needs its own recorded level")
+
+mock.now = mock.now + 600
+History.Record(boar, { kind = "death", me = owner, time = mock.now - 60, zone = "Redbank", playerLevel = 34 })
+History.Record(boar, { kind = "kill", me = owner, time = mock.now, zone = "Redbank",
+    partyKill = true, personal = true, source = Source(boar, 3) })
+History.Record(boar, { kind = "kill", me = owner, time = mock.now, zone = "Redbank", playerLevel = 35,
+    partyKill = true, personal = true, source = Source(boar, 4) })
+Eq(Stat(boar, "combat-comeback"), nil, "simultaneous victories with different level evidence cannot establish progression")

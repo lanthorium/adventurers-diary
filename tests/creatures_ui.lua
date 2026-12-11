@@ -384,8 +384,8 @@ page.search:SetText("")
 page.search:GetScript("OnTextChanged")(page.search, true)
 ns.Fire("SD_CREATURE_HISTORY_CHANGED", oldProfile.key)
 Eq(page.selected, oldProfile.key, "the archived creature spread is open")
-Eq(page.note:GetText(), "It slew me in Lantern Rest. I fought there again and won.",
-    "the field note pairs a recovered death with a later personal victory at the same place")
+Eq(page.note:GetText(), "It slew me in Lantern Rest.",
+    "the field note recalls the recovered death while the kill stays in the encounters")
 local function Outcome(index)
     local entry = page.records[index]
     list:Reveal(entry.index)
