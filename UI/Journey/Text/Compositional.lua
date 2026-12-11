@@ -138,7 +138,9 @@ function M.Realize(plan, stop)
                 -- A bounded repair capsule belongs to this published claim, not
                 -- to a second history. It is usable only while every surviving
                 -- source projection has exactly its certified digest.
-                arguments.cmVersion, arguments.cmID = 1, fact.id
+                arguments.cmVersion, arguments.cmID = fact.recipient and 2 or 1, fact.id
+                arguments.cmRecipientID = fact.recipient and fact.recipient.id or nil
+                arguments.cmRecipientLabel = fact.recipient and fact.recipient.label or nil
                 arguments.cmVerb, arguments.cmObject, arguments.cmLabel = fact.verb, fact.object.id, fact.object.label
                 arguments.cmQuantity, arguments.cmMode = fact.object.quantity, fact.object.mode
                 arguments.cmStart, arguments.cmRole = fact.startAt, fact.role
@@ -283,4 +285,78 @@ function M.PrepareForNarrative(beats, owner, journey, phase)
         end
     end
     return prepared
+end
+
+-- Selection has finished before this pass. It may combine adjacent visible
+-- facts, but cannot pull a receipt out of Details or change a scene's rank.
+-- In particular, a busy date no longer disables local sentence composition.
+function M.ComposeSelectedReading(reading, owner, journey, phase)
+    if not M.enabled or not English() or not (reading and journey and phase)
+        or reading.lineBlocks or reading.lineScenePlans then return false end
+    local paragraphs, lines, keys = reading.lineEvidence, reading.lines, reading.keys
+    if not (paragraphs and lines and keys) or #paragraphs < 2 or #paragraphs > M.limits.beats
+        or #lines ~= #paragraphs or #keys ~= #paragraphs then return false end
+
+    local inputs, positions = {}, {}
+    for i, paragraph in ipairs(paragraphs) do
+        local group, beat = paragraph.group, paragraph.beat
+        local eligible = group and #group == 1 and group[1] == beat and beat
+            and Plain(beat, owner) and lines[i] == paragraph.text and paragraph.text == beat.text
+            and not (paragraph.opening or paragraph.roadOpening or paragraph.noteAnchor or paragraph.scenePlan
+                or reading.lineNotes and reading.lineNotes[i])
+        -- Preserve the boundary at every unsupported or already-composed scene.
+        -- Do not try to reverse-engineer its meaning from the displayed words.
+        local input = eligible and beat or { authored = true, at = paragraph.startAt,
+            endAt = paragraph.endAt, order = i }
+        if positions[input] then return false end
+        inputs[i], positions[input] = input, i
+    end
+    local ok, prepared, trace = pcall(M.Prepare, inputs, owner, journey, phase, { requireGrouping = true })
+    if not ok then
+        M.failures = (M.failures or 0) + 1
+        return false, "preparation-error"
+    end
+    if not prepared then return false, trace end
+
+    local fields = { "lines", "keys", "lineStories", "lineGroups", "lineEvidence", "lineNotes" }
+    local nextReading, cursor, count, changed = {}, 1, 0, false
+    for _, field in ipairs(fields) do nextReading[field] = {} end
+    local function Keep(index)
+        count = count + 1
+        for _, field in ipairs(fields) do
+            nextReading[field][count] = reading[field] and reading[field][index]
+        end
+    end
+    for _, beat in ipairs(prepared) do
+        local index = positions[beat]
+        local members = not index and beat.compositionalTrace and beat.members
+        if index then
+            if index ~= cursor then return false, "changed-selection" end
+            Keep(index)
+            cursor = cursor + 1
+        elseif members and #members > 0 then
+            -- Verify exact ordered coverage before committing any changed arrays.
+            for i, member in ipairs(members) do
+                if positions[member] ~= cursor + i - 1 then return false, "changed-selection" end
+            end
+            if #members == 1 then
+                Keep(cursor)
+            else
+                local first, last = paragraphs[cursor], paragraphs[cursor + #members - 1]
+                local paragraph = { text = beat.text, beat = beat, group = members, claims = beat.claims,
+                    startAt = first.startAt, endAt = last.endAt }
+                count, changed = count + 1, true
+                nextReading.lines[count], nextReading.keys[count] = beat.text, keys[cursor]
+                nextReading.lineStories[count], nextReading.lineGroups[count] = beat, members
+                nextReading.lineEvidence[count] = paragraph
+            end
+            cursor = cursor + #members
+        else
+            return false, "unrecognised-replacement"
+        end
+    end
+    if cursor ~= #paragraphs + 1 then return false, "changed-selection" end
+    if not changed then return false, trace end
+    for _, field in ipairs(fields) do reading[field] = nextReading[field] end
+    return true, trace
 end

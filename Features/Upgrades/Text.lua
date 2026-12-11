@@ -353,16 +353,40 @@ local function ReceivedStory(name, source)
     end
 end
 
+local book = ns.PublishedBook
+book.RegisterErasureRepair("recorded-wear-with-trade-origin", function(owner, _, block, erased)
+    local worn, receipt = block.claims[1], block.claims[2]
+    local trade = worn.arguments.trade
+    if worn.predicate ~= "item.worn" or worn.first ~= 1 or worn.last ~= #block.text or #worn.sources ~= 1
+        or #block.claims > 2 or #block.stories > 1 or not (trade and block.support[trade] and erased(trade)) then return end
+    if receipt and (receipt.predicate ~= "item.received" or receipt.form ~= "recorded-receipt-of-exact-copy"
+        or receipt.first ~= worn.first or receipt.last ~= worn.last) then return end
+    local binding = worn.sources[1]
+    if erased(binding.ref) or book.SourceSignature(owner)(binding.ref, binding) ~= binding.digest then return end
+    local source = ns.History.Resolve(owner, binding.ref)
+    local name = source and Name(source.record)
+    if not name then return end
+    local words = Fmt(L["I put on %s."], name)
+    local retained = {}
+    for key, value in pairs(worn) do retained[key] = value end
+    retained.last, retained.form = #words, "recorded-wear-of-exact-copy"
+    retained.arguments = { item = worn.arguments.item, owner = owner }
+    local support = book.Dependencies(owner, { binding.ref })
+    return { { text = words, at = worn.at, support = support, people = {},
+        stories = block.stories, claims = { retained }, claimsComplete = true } }
+end)
+
 local function WearEpisodes(e, j, add)
     for _, list in ipairs({ e.upgrades or {}, e[Upgrades.PIECES] or {} }) do
         for _, rec in ipairs(list) do
             local name = Name(rec)
             if name and not (rec.custom or rec.customOf or rec.inserted) and rec.t >= e.from and rec.t < e.to then
                 local line, person, priority, receipt, claims
+                local sources, sourceClaims, sourceRecords
                 local automatic = true
-                local function Worn(words)
+                local function Worn(words, form)
                     local exact = rec.itemGUID
-                    return Text.Narrative.Claim("item.worn", exact and "recorded-wear-of-exact-copy" or "recorded-equipment-change",
+                    return Text.Narrative.Claim("item.worn", form or (exact and "recorded-wear-of-exact-copy" or "recorded-equipment-change"),
                         rec.t, words, { { record = rec, fields = { "t", "itemGUID", "link" } } },
                         { item = exact or rec.key })
                 end
@@ -371,7 +395,9 @@ local function WearEpisodes(e, j, add)
                     line, claims = worn, { Worn(worn) }
                     local story = rec.tradeId and rec.itemGUID and Upgrades.TradeStory(j, rec)
                     local trade = story and story.trade
-                    local trader = trade and rec.guid
+                    local tradeRef = trade and ns.History.Ref(trade, "interactions")
+                    local owner = e.me or ns.ownGUID
+                    local trader = trade and not (tradeRef and ns.History.IsErased(owner, tradeRef)) and rec.guid
                     local who = trader and ns.Characters.FullName(trader)
                     if who and trade.time <= rec.t then
                         receipt, person, priority = trade, trader, 90
@@ -390,6 +416,25 @@ local function WearEpisodes(e, j, add)
                             { record = trade, fields = { "$counterpart", "time", "context.tradeId", "context.received.*.link",
                                 "context.received.*.count", "context.received.*.itemGUID", "context.given.*.link", "context.moneyGiven" } },
                         }, { item = rec.itemGUID, person = trader })
+                        -- Keep the receipt and wear as independent facts even when
+                        -- provenance identifies the item in one sentence. A note
+                        -- between the actions keeps the older separate account.
+                        if #ns.JournalMemories.EncounterNotes(owner, trade.time, rec.t + 1) == 0 then
+                            local recorded, unit = claims[2], {}
+                            local detail = Fmt(paid and L["I traded for %1$s with %2$s on %3$s."]
+                                or L["I received %1$s from %2$s on %3$s."],
+                                name, who, ns.UI.Format.DayMonth(trade.time, rec.t))
+                            sources, sourceRecords = { detail }, { trade }
+                            sourceClaims = { { Text.Narrative.Claim(recorded.predicate, recorded.form,
+                                recorded.at, detail, recorded.sources, recorded.arguments) } }
+                            line = Fmt(paid and L["I equipped %1$s from my trade with %2$s."]
+                                or L["I equipped %1$s, which I’d received from %2$s."], name, who)
+                            claims[1] = Worn(line, "recorded-wear-with-trade-origin")
+                            claims[1].arguments.trade = tradeRef
+                            claims[1].unit = unit
+                            claims[2] = Text.Narrative.Claim(recorded.predicate, recorded.form,
+                                recorded.at, line, recorded.sources, recorded.arguments, unit)
+                        end
                     end
                 elseif rec.soloOrigin and Upgrades.Story.OutingOrigin(rec) then
                     local origin = ReceivedStory(name, Upgrades.Provenance(j, rec))
@@ -429,6 +474,8 @@ local function WearEpisodes(e, j, add)
                     add(Text.Story({ text = line, at = rec.t, item = rec, person = person,
                         itemAction = Upgrades.Story.Action, automatic = automatic,
                         records = { rec, receipt }, claims = claims, title = name,
+                        sources = sources, sourceClaims = sourceClaims, sourceRecords = sourceRecords,
+                        separateFromArrival = sources ~= nil,
                         thread = rec.itemGUID and ("item:" .. rec.itemGUID), priority = priority }))
                 end
             end

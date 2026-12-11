@@ -166,6 +166,8 @@ local MASS_ENDS = { "weed", "cloth", "meat", "silk", "dust", "moss", "wood", "fi
 local function ItemWord(n, item)
     if G.ItemWord then return G.ItemWord(n, item) end
     if n == 1 then return item end
+    local head, rest = item:match("^(.-)( [Oo][Ff] .+)$")
+    if head then return ItemWord(n, head) .. rest end
     local last = (item:match("(%a+)$") or ""):lower()
     local mass = MASS[last] or (last:sub(-1) == "s" and last:sub(-2) ~= "ss")
     for _, e in ipairs(MASS_ENDS) do mass = mass or last:sub(-#e) == e end

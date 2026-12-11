@@ -235,7 +235,8 @@ for i, recipe in ipairs(recipes) do
     Check(details:find(recipe[3], 1, true), "expanded Copy retains the completed batch for " .. recipe[4])
 end
 Check(not crafted:find(incidental[3], 1, true), "one routine recipe stays out of the main account")
-Check(crafted:find("I made Charred Wolf Meat at Red Rocks.", 1, true), "the batch is told with its place")
+Check(crafted:find("At Red Rocks, I made two Minor Healing Potions and two Copper Bars.", 1, true),
+    "the workshop story names the place and combines the batches: " .. crafted)
 Check(details:find("I made 2 × Charred Wolf Meat.", 1, true), "expanded Copy retains the exact batch output")
 Check(details:find("I made Roasted Boar Meat.", 1, true), "expanded Copy retains the smaller craft")
 Check(not details:find(unfinished[3], 1, true), "an abandoned recipe never becomes a craft in Copy")

@@ -17,8 +17,9 @@ function M.ForgetBlock(owner, part, block, erased)
     end
     for _, claim in ipairs(block.claims) do
         local a = claim.arguments
-        if not a or a.cmVersion ~= 1 or a.owner ~= owner or a.actor ~= owner
+        if not a or (a.cmVersion ~= 1 and a.cmVersion ~= 2) or a.owner ~= owner or a.actor ~= owner
             or not M.English.verbs[a.cmVerb] then return end
+        if a.cmVersion == 1 and (a.cmRecipientID or a.cmRecipientLabel) then return end
         local removed = false
         for _, binding in ipairs(claim.sources or {}) do if erased(binding.ref) then removed = true; break end end
         if not removed then
@@ -42,6 +43,7 @@ function M.ForgetBlock(owner, part, block, erased)
             local fact = { id = a.cmID, predicate = claim.predicate, verb = a.cmVerb, actor = owner,
                 startAt = a.cmStart, at = claim.at, object = { id = a.cmObject, label = a.cmLabel, quantity = a.cmQuantity, mode = a.cmMode },
                 aggregate = a.cmAggregate, salient = a.cmSalient, salience = a.cmSalience, role = a.cmRole,
+                recipient = a.cmVersion == 2 and { id = a.cmRecipientID, label = a.cmRecipientLabel } or nil,
                 sources = sources, location = { mapID = a.map, subZone = a.subzone }, arguments = M.Copy(a),
                 beat = { id = a.cmBeat } }
             if not M.Valid(fact, { owner = owner, from = part.from, to = part.to, knowledgeAt = part.to }) then return end

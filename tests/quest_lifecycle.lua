@@ -307,7 +307,7 @@ Eq(select(2, Recent(90007, "progress")), 1, "the writer still receives one first
 mock.now = mock.now + 5
 Supplies(3, 1)
 Update()
-local lastGoal = "I still needed two more for the “Oak Plank” objective in “Two Supplies”."
+local lastGoal = "I still needed two Oak Planks for “Two Supplies”."
 local nearEndAt = mock.now
 local nearEnd = Outing(nearEndAt, nearEndAt + 1)
 local ending = table.concat(Text.OutingStory(nearEnd, mock.now).lines, " ")
@@ -320,13 +320,19 @@ Eq(Recent(90007, "objectivesMet").cycle, Recent(90007, "accepted").cycle,
     "the original continuous acceptance supports the compatibility completion beat")
 local finished = Text.OutingStory(Outing(nearEndAt, mock.now + 1), mock.now)
 Check(not table.concat(finished.lines, " "):find(lastGoal, 1, true), "a same-outing resolution leads the story")
-local pastGoal = "Earlier, I still needed two more for the “Oak Plank” objective in “Two Supplies”."
+local pastGoal = "Earlier, I still needed two Oak Planks for “Two Supplies”."
 Check(table.concat(finished.details, " "):find(pastGoal, 1, true),
     "Details anchors the resolved objective before the completion already told above: " .. table.concat(finished.details, " "))
 local earlier = Text.OutingStory(nearEnd, mock.now)
 Check(table.concat(earlier.lines, " "):find(lastGoal, 1, true)
     and not table.concat(earlier.lines, " "):find(pastGoal, 1, true),
     "an earlier reading still ends on the open objective even after later completion")
+local bounded = Outing(nearEndAt, mock.now + 1)
+bounded.knowledgeAt = nearEndAt
+local boundedReading = Text.OutingStory(bounded, mock.now)
+Check(table.concat(boundedReading.lines, " "):find(lastGoal, 1, true)
+    and not table.concat(boundedReading.details, " "):find(pastGoal, 1, true),
+    "a resolution still in the gathered span cannot frame a reminder before it was known")
 local anotherAttempt = Outing(nearEndAt, mock.now + 1)
 local completion = anotherAttempt.questEpisodes[1]
 anotherAttempt.questEpisodes = { setmetatable({ cycle = ns.NewJourneyID() }, { __index = completion }) }

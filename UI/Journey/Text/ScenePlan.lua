@@ -181,6 +181,85 @@ function Text.FitsDatedSceneBudget(count)
     return count <= DENSE_DATE
 end
 
+-- A selected outcome must not lose the specific earlier observation needed
+-- to understand it. These edges change placement, never invent a connection.
+local function ExperienceRequirements(scenes, endings)
+    local required, byParagraph, deaths = {}, {}, {}
+    local function Need(scene, context)
+        if scene == context then return end
+        local list = required[scene]
+        if not list then list = {}; required[scene] = list end
+        for _, existing in ipairs(list) do if existing == context then return end end
+        list[#list + 1] = context
+    end
+    local function BoundDeath(claim)
+        local id = claim.arguments and ns.JourneyID(claim.arguments.death)
+        if not id then return end
+        local ref = ns.History.Ref({ id = id }, "deathHistory")
+        for _, source in ipairs(claim.sources or {}) do
+            local hasID, hasTime
+            for _, field in ipairs(source.fields or {}) do
+                hasID, hasTime = hasID or field == "id", hasTime or field == "t"
+            end
+            if hasID and hasTime then
+                local record = source.record and Narrative.Source(source.record)
+                if (source.ref or ns.History.Ref(record, "deathHistory")) == ref then return ref end
+            end
+        end
+    end
+    for _, scene in ipairs(scenes) do
+        byParagraph[scene.paragraph] = scene
+        for _, claim in ipairs(scene.paragraph.claims or {}) do
+            local fatal = claim.predicate == "death.died" or claim.predicate == "death.killed"
+                or claim.predicate == "death.environment"
+            local ref = fatal and BoundDeath(claim)
+            if ref then
+                local previous = deaths[ref]
+                if previous and previous.scene ~= scene then
+                    deaths[ref] = false -- ambiguous placement is not a new account
+                elseif previous == nil then
+                    deaths[ref] = { scene = scene, at = claim.at }
+                end
+            end
+        end
+    end
+    -- Keep every exactly bound collection/hand-in pair available as a unit,
+    -- not only the one preferred quest thread chosen for an interlude.
+    for _, ending in ipairs(endings) do
+        local first, last = byParagraph[ending.pickup], byParagraph[ending.handIn]
+        if first and last then Need(first, last); Need(last, first) end
+    end
+    for _, scene in ipairs(scenes) do
+        for _, claim in ipairs(scene.paragraph.claims or {}) do
+            local resumed = claim.predicate == "quest.finished-after-recovery"
+                or claim.predicate == "quest.resumed-after-death"
+            local death = resumed and deaths[BoundDeath(claim)]
+            if death and death.scene.order < scene.order and type(death.at) == "number"
+                and type(claim.at) == "number" and death.at < claim.at then
+                Need(scene, death.scene)
+            end
+        end
+    end
+    return required
+end
+
+local function RequiredBundle(scene, required, orientation, displaced)
+    local list, seen, cost, index = { scene }, { [scene] = true }, 0, 1
+    local function Add(other)
+        if other and not seen[other] then list[#list + 1], seen[other] = other, true end
+    end
+    while index <= #list do
+        local member = list[index]
+        if displaced[member.paragraph] and displaced[member.paragraph] ~= "dated-budget" then return end
+        if not (member.protected or member == orientation or member.kept) then cost = cost + 1 end
+        local quest = member.questPlan
+        if quest then Add(member == quest.pickup and quest.handIn or quest.pickup) end
+        for _, other in ipairs(required[member] or {}) do Add(other) end
+        index = index + 1
+    end
+    return list, cost
+end
+
 local function SelectForeground(scenes, orientation, endings, displaced)
     local ranked = {}
     for _, scene in ipairs(scenes) do
@@ -193,32 +272,44 @@ local function SelectForeground(scenes, orientation, endings, displaced)
         return a.order < b.order
     end)
     local selected, company = orientation and not orientation.protected and 1 or 0, orientation ~= nil
+    local required = ExperienceRequirements(scenes, endings)
+    local function Keep(bundle)
+        for _, member in ipairs(bundle) do
+            member.kept = true
+            member.requiredContext = #bundle > 1 or member.requiredContext
+            if displaced[member.paragraph] == "dated-budget" then displaced[member.paragraph] = nil end
+        end
+    end
+    -- Reader-kept scenes and notes retain their verified context even when
+    -- it needs room outside the soft automatic scene budget.
+    for _, scene in ipairs(ranked) do
+        if scene.protected then
+            local bundle, cost = RequiredBundle(scene, required, orientation, displaced)
+            if bundle then Keep(bundle); selected = selected + cost end
+        end
+    end
     for _, scene in ipairs(ranked) do
         local paragraph = scene.paragraph
         local roster = scene.companyOpening or paragraph.beat.key == "company"
         local quest = scene.questPlan
         if not (scene.protected or scene == orientation or scene.kept) then
-            local linked = quest and (scene == quest.pickup and quest.handIn or quest.pickup)
-            local cost = linked and not (linked.protected or linked.kept) and 2 or 1
-            if selected + cost <= FOREGROUND_SCENES and (scene.rank >= Interest.main or selected < 2)
+            local bundle, cost = RequiredBundle(scene, required, orientation, displaced)
+            if bundle and selected + cost <= FOREGROUND_SCENES and (scene.rank >= Interest.main or selected < 2)
                 and not (roster and company) then
                 selected, company = selected + cost, company or roster
-                scene.kept = true
-                if linked then linked.kept = true end
+                Keep(bundle)
             else
                 displaced[paragraph] = "dated-budget"
             end
         end
         local side = quest and quest.interlude
-        if side and not (side.protected or side.kept or displaced[side.paragraph]) and selected < FOREGROUND_SCENES
+        if side and not (side.protected or side.kept or displaced[side.paragraph])
             and (quest.pickup.protected or quest.pickup.kept) and (quest.handIn.protected or quest.handIn.kept) then
-            side.kept, selected = true, selected + 1
-        end
-    end
-    -- Named endings with a visible, verified pickup can keep their slot.
-    for _, ending in ipairs(endings) do
-        if not displaced[ending.pickup] and displaced[ending.handIn] == "dated-budget" then
-            displaced[ending.handIn] = nil
+            local bundle, cost = RequiredBundle(side, required, orientation, displaced)
+            if bundle and selected + cost <= FOREGROUND_SCENES then
+                Keep(bundle)
+                selected = selected + cost
+            end
         end
     end
 end
@@ -391,7 +482,7 @@ function Text.PlanDatedScenes(phases, readings, owner, sittings, stayedInZone, c
         end
         for _, scene in ipairs(scenes) do
             local paragraph = scene.paragraph
-            if not scene.protected and (hasScene and scene.incidental or resolved and paragraph.routineCombat
+            if not (scene.protected or scene.requiredContext) and (hasScene and scene.incidental or resolved and paragraph.routineCombat
                 or hasQuestDevelopment and scene.routineLoot) then
                 displaced[paragraph] = true
             end
@@ -403,7 +494,7 @@ function Text.PlanDatedScenes(phases, readings, owner, sittings, stayedInZone, c
         end
         for _, scene in ipairs(scenes) do
             local paragraph = scene.paragraph
-            if not (scene.protected or displaced[paragraph] or paragraph.opening) then
+            if not (scene.protected or scene.requiredContext or displaced[paragraph] or paragraph.opening) then
                 local routine = true
                 for _, beat in ipairs(paragraph.group) do
                     if not (beat.backgroundGathering and covered[Narrative.Source(beat.records[1])]) then

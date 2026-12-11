@@ -1932,24 +1932,32 @@ end
 
 Text.RegisterLines("quest", { at = 51, outing = false, lines = Lines, episodes = Episodes })
 
-local function LaterObjectiveChange(entry, record)
+local function LaterObjectiveChange(entry, record, dates)
     if not ns.JourneyID(record.cycle) then return end
     local owner = entry.me or ns.ownGUID
+    local date = dates and ns.JourneyDays.DateOf(dates, record.t)
+    local function WithinReading(later)
+        local at = later.t
+        if type(at) ~= "number" or at <= record.t or entry.to and at >= entry.to then return false end
+        local known = entry.knowledgeAt
+        if known and (at > known or type(later.observedAt) == "number" and later.observedAt > known) then return false end
+        return not date or ns.JourneyDays.DateOf(dates, at) == date
+    end
     for _, later in ipairs(entry.questEpisodes or {}) do
-        if (later.state == "objectivesMet" or EndsAttempt(later.state)) and later.t > record.t
-            and SameAttempt(record, later) and ObservedDevelopment(owner, later) then
+        if (later.state == "objectivesMet" or EndsAttempt(later.state))
+            and WithinReading(later) and SameAttempt(record, later) and ObservedDevelopment(owner, later) then
             return later, "state"
         end
     end
     for _, later in ipairs(entry.questObjectiveObservations or {}) do
-        if later.outcome == "readyAgain" and later.t > record.t and SameAttempt(record, later)
+        if later.outcome == "readyAgain" and WithinReading(later) and SameAttempt(record, later)
             and ObservedDevelopment(owner, later) then
             return later, "outcome"
         end
     end
 end
 
-local function ObjectiveReading(entry, record, passage)
+local function ObjectiveReading(entry, record, passage, dates)
     if record.outcome == "stillReady" then
         if entry.kind ~= "day" then return end
         local owner = entry.me or ns.ownGUID
@@ -1990,12 +1998,15 @@ local function ObjectiveReading(entry, record, passage)
     if title == "" or remaining == "" then return end
     local count = record.lastObjectiveCount
     local fields = { "questID", "cycle", "t", "title", "lastObjective" }
-    local resolution, field = LaterObjectiveChange(passage or entry, record)
+    local resolution, field = LaterObjectiveChange(passage or entry, record, dates)
     local words
     if type(count) == "number" and count > 0 and count % 1 == 0 then
         local amount = ns.Locale.Is("enUS") and Text.WORDS[count] or tostring(count)
-        words = Fmt(resolution and L["Earlier, I still needed %1$s more for the “%2$s” objective in “%3$s”."]
-            or L["I still needed %1$s more for the “%2$s” objective in “%3$s”."], amount, remaining, title)
+        -- Observe stores this count only for a typed item objective. It is
+        -- the amount still needed, not evidence that I found or looted it.
+        local item = Text.ItemWord(count, remaining)
+        words = Fmt(resolution and L["Earlier, I still needed %1$s %2$s for “%3$s”."]
+            or L["I still needed %1$s %2$s for “%3$s”."], amount, item, title)
         fields[#fields + 1] = "lastObjectiveCount"
     else
         words = Fmt(resolution and L["Earlier, I still had to finish the “%2$s” objective for “%1$s”."]
@@ -2025,25 +2036,18 @@ local function ObjectiveLines(entry, _, _, _, passage)
     if #blocks > 1 then return blocks end
 end
 
-local function LastObjectiveEpisodes(entry, _, add)
+local function LastObjectiveEpisodes(entry, journey, add)
     local owner = entry.me or ns.ownGUID
-    local completed = {}
-    for _, record in ipairs(entry.questEpisodes or {}) do
-        local cycle = ns.JourneyID(record.cycle)
-        if cycle and record.state ~= "accepted" and record.state ~= "progress" then
-            completed[cycle] = record.t
-        end
-    end
+    local dates = entry.kind == "day" and journey and { sittings = ns.Sittings.List(journey) }
     for _, record in ipairs(entry.questObjectiveObservations or {}) do
-        local words, claim, title, resolution = ObjectiveReading(entry, record)
+        local words, claim, title, resolution = ObjectiveReading(entry, record, nil, dates)
         if words then
             add(Text.Story({ id = ("quest-last-objective:%s:%s"):format(record.questID, record.diaryRecordID),
                 at = record.t, title = title, text = words, priority = 50,
                 records = { record }, claims = { claim },
                 questDevelopment = RecordedDevelopment(owner, record),
                 questContinuity = record.outcome == "stillReady" or nil,
-                automatic = record.outcome ~= nil or not resolution
-                    and (not completed[record.cycle] or completed[record.cycle] < record.t) }))
+                automatic = record.outcome ~= nil or not resolution }))
         end
     end
 end

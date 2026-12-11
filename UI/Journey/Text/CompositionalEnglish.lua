@@ -64,7 +64,25 @@ function E.VP(unit, aspect)
         words[#words + 1] = noun
     end
     if #words == 0 or #words > 4 then return nil, "noun-list" end
-    return Fmt(aspect == "ing" and spec.ing or spec.past, List(words))
+    local form = aspect == "ing" and spec.ing or spec.past
+    if spec.recipient then
+        local recipient = unit.recipient
+        local name = recipient and Text.Written(recipient.label)
+        if not name or name == "" or name:find("[\r\n]") then return nil, "missing-recipient" end
+        return Fmt(form, List(words), name)
+    end
+    if unit.recipient then return nil, "unexpected-recipient" end
+    return Fmt(form, List(words))
+end
+
+local function SharedVerb(units)
+    local verb, objects = units[1].verb, {}
+    if not E.verbs[verb].sharedObjects then return end
+    for _, unit in ipairs(units) do
+        if unit.verb ~= verb or unit.recipient then return end
+        for _, object in ipairs(unit.objects) do objects[#objects + 1] = object end
+    end
+    return E.VP({ verb = verb, objects = objects }, "past")
 end
 
 local function Sentence(units, kind, place, licenses)
@@ -76,8 +94,8 @@ local function Sentence(units, kind, place, licenses)
     end
     if kind == "coordinate" then
         if not licenses.coordinate then return end
-        return place and Fmt(L["%1$s, I %2$s."], Text.Capital(place), List(phrases))
-            or Fmt(L["I %s."], List(phrases))
+        local words = SharedVerb(units) or List(phrases)
+        return place and Fmt(L["%1$s, I %2$s."], Text.Capital(place), words) or Fmt(L["I %s."], words)
     elseif kind == "after" then
         if not licenses.after then return end
         local background = {}

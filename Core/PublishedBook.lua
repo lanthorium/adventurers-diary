@@ -999,6 +999,12 @@ local function Filter(home, remove, heading, subject, rebuild)
     end
 end
 
+local erasureRepairs = {}
+
+function Book.RegisterErasureRepair(form, repair)
+    erasureRepairs[form] = repair
+end
+
 function Book.InvalidateSource(owner, ref, erase)
     if type(ref) ~= "string" then return end
     if erase and ns.History.EraseRevision then ns.History.EraseRevision(owner, ref) end
@@ -1018,9 +1024,15 @@ function Book.InvalidateSource(owner, ref, erase)
             end
             return false
         end
-        -- Only a fully certified compositional passage can narrow itself.
+        -- A narrower reading must still have its own surviving certificate.
         -- Failures and old editions retain the original fail-closed removal.
         local function Rebuild(part, block)
+            local lead = block.claims and block.claims[1]
+            local repair = lead and erasureRepairs[lead.form]
+            if repair then
+                local ok, replacements = pcall(repair, owner, part, block, Matches)
+                if ok and type(replacements) == "table" then return replacements end
+            end
             local meaning = ns.CompositionalMeaning
             if meaning and meaning.ForgetBlock then
                 local ok, replacements = pcall(meaning.ForgetBlock, owner, part, block, Matches)

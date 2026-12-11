@@ -1182,6 +1182,8 @@ ns.Locale.Add("enUS", {
     -- Features/Quests/Meaning.lua
     ["turned in %s"] = "turned in %s",
     ["turning in %s"] = "turning in %s",
+    ["handed in %1$s to %2$s"] = "handed in %1$s to %2$s",
+    ["handing in %1$s to %2$s"] = "handing in %1$s to %2$s",
     -- Features/Quests/PassageData.lua
     ["Bounty on Garrick Padfoot"] = "Bounty on Garrick Padfoot",
     ["%s kobold vermin|%s kobold vermin##plural"] = "%s kobold vermin|%s kobold vermin",
@@ -4994,8 +4996,8 @@ ns.Locale.Add("enUS", {
     ["I was no longer ready to turn in “%s”."] = "I was no longer ready to turn in “%s”.",
     ["I was %1$s, ready once more to turn in “%2$s”.##zone"] = "I was %1$s, ready once more to turn in “%2$s”.",
     ["I was ready once more to turn in “%s”."] = "I was ready once more to turn in “%s”.",
-    ["Earlier, I still needed %1$s more for the “%2$s” objective in “%3$s”."] = "Earlier, I still needed %1$s more for the “%2$s” objective in “%3$s”.",
-    ["I still needed %1$s more for the “%2$s” objective in “%3$s”."] = "I still needed %1$s more for the “%2$s” objective in “%3$s”.",
+    ["Earlier, I still needed %1$s %2$s for “%3$s”."] = "Earlier, I still needed %1$s %2$s for “%3$s”.",
+    ["I still needed %1$s %2$s for “%3$s”."] = "I still needed %1$s %2$s for “%3$s”.",
     ["Earlier, I still had to finish the “%2$s” objective for “%1$s”."] = "Earlier, I still had to finish the “%2$s” objective for “%1$s”.",
     ["I still had to finish the “%2$s” objective for “%1$s”."] = "I still had to finish the “%2$s” objective for “%1$s”.",
     -- Features/Rares/Memorable.lua
@@ -5400,6 +5402,10 @@ ns.Locale.Add("enUS", {
     ["I’d traded for it with %1$s on %2$s."] = "I’d traded for it with %1$s on %2$s.",
     ["I’d received it from %s."] = "I’d received it from %s.",
     ["I’d traded for it with %s."] = "I’d traded for it with %s.",
+    ["I traded for %1$s with %2$s on %3$s."] = "I traded for %1$s with %2$s on %3$s.",
+    ["I received %1$s from %2$s on %3$s."] = "I received %1$s from %2$s on %3$s.",
+    ["I equipped %1$s from my trade with %2$s."] = "I equipped %1$s from my trade with %2$s.",
+    ["I equipped %1$s, which I’d received from %2$s."] = "I equipped %1$s, which I’d received from %2$s.",
     ["I wore the piece."] = "I wore the piece.",
     ["It was in my bags on %s."] = "It was in my bags on %s.",
     -- Features/Upgrades/Tooltip.lua

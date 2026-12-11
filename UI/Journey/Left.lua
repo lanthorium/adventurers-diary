@@ -1376,7 +1376,7 @@ local function ReadOuting(scope, chapter, now, fights, add, storyFont, recall, t
                 shown[key] = true
                 local at = #sources + 1
                 sources[at], sourceKeys[at] = line, "source:" .. at
-                sourceClaims[at], sourceTimes[at] = claims, record and record.t
+                sourceClaims[at], sourceTimes[at] = claims, record and (record.t or record.time)
             end
         end
         for _, episode in ipairs(#candidates > 0 and candidates or { story }) do

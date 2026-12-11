@@ -3,7 +3,7 @@
 -- notable catches and linked learning remain in the existing domain writer.
 local _, ns = ...
 local M, L = ns.CompositionalMeaning, ns.L
-M.English.Register("work.make", { past = L["made %s"], ing = L["making %s"] })
+M.English.Register("work.make", { past = L["made %s"], ing = L["making %s"], sharedObjects = true })
 M.English.Register("work.catch", { past = L["caught %s"], ing = L["catching %s"] })
 M.English.Register("work.learn", { past = L["learned %s"], ing = L["learning %s"] })
 local kinds = { craft = { "work.make", "work.made" }, fish = { "work.catch", "work.caught" }, learn = { "work.learn", "work.learned" } }

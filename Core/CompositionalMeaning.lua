@@ -65,6 +65,10 @@ function M.Valid(f, scope)
     end
     if type(f.object) ~= "table" or type(f.object.id) ~= "string"
         or type(f.object.label) ~= "string" or f.object.label == "" or #f.object.label > 180 then return false, "object" end
+    local recipient = f.recipient
+    if recipient ~= nil and (type(recipient) ~= "table" or type(recipient.id) ~= "string" or recipient.id == ""
+        or type(recipient.label) ~= "string" or recipient.label == "" or #recipient.label > 180
+        or recipient.label:find("[\r\n]")) then return false, "recipient" end
     local q = f.object.quantity
     if q ~= nil and not (Finite(q) and q >= 1 and q % 1 == 0 and q <= 1000000) then return false, "quantity" end
     if not f.location or not f.location.mapID or type(f.location.subZone) ~= "string"
@@ -78,7 +82,9 @@ function M.Fingerprint(f)
     local o, p = f.object, f.location
     return table.concat({ f.predicate, f.verb, f.actor, tostring(f.startAt), tostring(f.at),
         o.id, o.label, tostring(o.quantity or ""), tostring(o.mode or ""),
-        tostring(p.mapID), p.subZone, tostring(f.aggregate or ""), tostring(f.role or "") }, "\0")
+        tostring(p.mapID), p.subZone, tostring(f.aggregate or ""), tostring(f.role or ""),
+        tostring(f.qualifier or ""), f.recipient and f.recipient.id or "",
+        f.recipient and f.recipient.label or "" }, "\0")
 end
 
 function M.Deduplicate(facts)
@@ -97,7 +103,9 @@ end
 local function Compatible(a, b)
     if a.verb ~= b.verb or a.actor ~= b.actor or a.aggregate ~= b.aggregate
         or a.aggregate == nil or a.salient or b.salient then return false end
-    return a.object.mode == b.object.mode and a.qualifier == b.qualifier
+    local ar, br = a.recipient, b.recipient
+    local sameRecipient = not ar and not br or ar and br and ar.id == br.id and ar.label == br.label
+    return sameRecipient and a.object.mode == b.object.mode and a.qualifier == b.qualifier
 end
 
 -- Aggregate adjacent compatible meanings, never cross an independent action.
@@ -127,7 +135,8 @@ function M.Aggregate(facts, enabled)
         end
         if not u then
             units[#units + 1] = { verb = f.verb, actor = f.actor, objects = { Copy(f.object) }, facts = { f },
-                startAt = f.startAt, at = f.at, salience = f.salience or 0, role = f.role }
+                startAt = f.startAt, at = f.at, salience = f.salience or 0, role = f.role,
+                recipient = f.recipient and Copy(f.recipient) or nil }
         end
     end
     return units

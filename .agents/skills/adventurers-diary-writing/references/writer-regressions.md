@@ -174,6 +174,12 @@ guide. Check the actual reads and decisions in the desktop chat.
   `--quest-passage`, `--quest-delivery`, `--quest-endings`,
   `--quest-resumption`, `--archive-closure`, `--westfall-chain` and
   `--travel-sequence` for complete fictional diary and Details.
+- [Editorial contributions](../../../../tests/editorial_contributions.lua)
+  checks complete Copy for named recipients, a crowded page, dated receipt
+  and wear, a different item copy, and a reminder before the outcome. It also
+  checks settled corrections and erasures, plus exact setback and quest
+  dependencies under the date's foreground budget. Set
+  `AD_EDITORIAL_SAMPLE=1` for the chronological main and expanded readings.
 - [Tracked scenario cases](../../../../Dev/Replay/ReviewCases) include
   `same-stop-crafting` and `crafting-receipts`. Follow the decision trace.
   Use `node Dev/Replay/scenario.mjs review CASE --main` for one committed case

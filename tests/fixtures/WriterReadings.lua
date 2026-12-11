@@ -1535,17 +1535,21 @@ function Fixtures.ActivityScene(root, mock, activity, variant, addonRoot)
             for _, edition in pairs(editions) do
                 for _, part in ipairs(edition.parts) do
                     for _, block in ipairs(part.blocks) do
-                        if block.text:find("I put on Given Blade.", 1, true) then
+                        if block.text:find("I equipped Given Blade, which I’d received from Mira Reed.", 1, true) then
                             local wear, receipt = unpack(block.claims or {})
                             certified = block.claimsComplete and wear and wear.predicate == "item.worn" and receipt
-                                and receipt.predicate == "item.received" and wear.last < receipt.first
+                                and receipt.predicate == "item.received"
+                                and wear.first == receipt.first and wear.last == receipt.last
+                                and #wear.sources == 1 and #receipt.sources == 2
+                                and wear.sources[1].ref == receipt.sources[1].ref
+                                and wear.sources[1].ref ~= receipt.sources[2].ref
                         end
                     end
                 end
             end
             assert(certified, "published wear and receipt must bind independently")
             local before = Copy(ns, start, false)
-            assert(before:find("I’d received it from Mira Reed.", 1, true))
+            assert(before:find("I equipped Given Blade, which I’d received from Mira Reed.", 1, true))
             local receipt = ns.Interactions.For("Player-4707-00000708")[1]
             if variant == "correctedWear" then
                 j.upgrades[1].itemGUID = nil

@@ -173,6 +173,7 @@ local FILES = {
     "replay_mixed",
     "replay_review",
     "compositional_diary",
+    "editorial_contributions",
     "writer_proof",
     "writer_replay",
     "fight_strip",

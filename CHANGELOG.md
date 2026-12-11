@@ -9,6 +9,7 @@
 - _Your Diary_ remembers riding lessons and your first recorded ride.
 - _Your Diary_ tells when you put new class abilities to use.
 - _Your Diary_ remembers failed quests and counts your retries.
+  - Missing-item reminders name the items and respect when later results became known.
 - _Your Diary_ remembers new flight paths and Hearthstone homes.
 - _Your Diary_ remembers what you set out and gained at camp.
 - _Your Diary_ remembers sleeping-bag rests and who shared your campfire.
@@ -27,6 +28,7 @@
 - _Your Diary_ remembers open-world PvP encounters.
 - Profession histories show recorded auction income and spending.
 - Item stories can follow equipment through trades with permission.
+  - Wearing a received item can recall its trade in the same sentence.
 - Keep a snapshot of the equipment you wore at a milestone.
 
 ### Changes
@@ -35,11 +37,14 @@
 - The character sheet has a dedicated note field and a clearer Done button.
 - Bring your Social Diary saves over when you log in.
 - Quest stories follow recorded progress, interruptions, retries and hand-ins.
+  - Compatible hand-ins can share a sentence while keeping their recipients clear.
 - Travel stories can lead into the errand or discovery at the destination.
 - Shared fights and confirmed dungeon comebacks read as connected scenes.
+  - Busy dated readings keep verified setbacks with the recoveries that refer to them.
 - _People_ remembers gestures, explicit thanks and quest help.
 - _People_ tooltips recall a moment from your history together.
 - Search finds ordinary outings as well as marked or published memories.
+- Related actions can share a sentence on busy days. Smaller receipts stay in Details.
 - A crafted handoff in the _Memoir_ opens its dated passage.
 - Sightings maps highlight the places where you saw someone most often.
 - Choose who can exchange quest progress and item stories.

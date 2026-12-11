@@ -1213,23 +1213,24 @@ Check(Contains(bagOnly.main, "I had Woven Pouch in Mulgore. That was my first re
     "a nearby loot window establishes only that I had the bag: " .. bagOnly.main)
 local received = Fixtures.ActivityScene(root, T.mock, "wearTrade")
 CopyMatchesReading(received.main, received.readings[1], "the item copy follows the dated reading")
-Check(Contains(received.main, "I put on Given Blade. I’d received it from Mira Reed."),
-    "wear has its own sentence, with the receipt as earlier context: " .. received.main)
+Check(Contains(received.main, "I equipped Given Blade, which I’d received from Mira Reed."),
+    "the wear sentence recalls the receipt of the exact item: " .. received.main)
 for _, variant in ipairs({ "contradiction", "unidentifiedWear", "correctedReceipt", "correctedQuantity", "correctedWear" }) do
     local wear = Fixtures.ActivityScene(root, T.mock, "wearTrade", variant)
-    Check(Contains(wear.main, "I put on Given Blade.") and not Contains(wear.main, "I’d received it from"),
+    Check(Contains(wear.main, "I put on Given Blade.") and not Contains(wear.main, "Mira Reed"),
         variant .. " leaves the observed wear independent of the trade: " .. wear.main)
 end
 local interruptedWear = Fixtures.ActivityScene(root, T.mock, "wearTrade", "interleaved")
 Check(Contains(interruptedWear.main,
-    "I reached level 13.\n\nI put on Given Blade. I’d received it from Mira Reed."),
+    "I reached level 13.\n\nI equipped Given Blade, which I’d received from Mira Reed."),
     "the later wear does not move the receipt after an intervening level: " .. interruptedWear.main)
 local paid = Fixtures.ActivityScene(root, T.mock, "wearTrade", "exchange")
-Check(Contains(paid.main, "I put on Given Blade. I’d traded for it with Mira Reed."),
+Check(Contains(paid.main, "I equipped Given Blade from my trade with Mira Reed."),
     "a payment keeps the exchange wording: " .. paid.main)
 local earlier = Fixtures.ActivityScene(root, T.mock, "wearTrade", "earlier")
-Check(Contains(earlier.main, "I put on Given Blade. I’d received it from Mira Reed on 24 November."),
-    "the earlier transfer retains its separate date: " .. earlier.main)
+Check(Contains(earlier.main, "I equipped Given Blade, which I’d received from Mira Reed.")
+    and Contains(earlier.expanded, "I received Given Blade from Mira Reed on 24 November."),
+    "the earlier transfer retains its date in Details: " .. earlier.expanded)
 local barter = Fixtures.ActivityScene(root, T.mock, "trade")
 CopyMatchesReading(barter.main, barter.readings[1], "trade Copy follows the dated reading")
 Check(Contains(barter.main, "I gave Mira Reed 2 × Tin Bar for Trail Staff."),

@@ -1085,7 +1085,7 @@ local function ReadPlannedPassage(plan, phase, now, index)
     local active = episode and (not episode.fallback or #stories > 1) and stories or {}
     return ComposePassage(phase, now, index, active, plan.claimed, plan.priorArrivals[phase], plan.crossing,
         plan.hidden[phase] and #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
-        plan.companyIntroduced, plan.companyScope, plan.journey, plan.deferredJoins[phase], plan.priorPlaces[phase], plan.singlePassage)
+        plan.companyIntroduced, plan.companyScope, plan.journey, plan.deferredJoins[phase], plan.priorPlaces[phase], plan.earlyComposition)
 end
 
 local function RouteInDetails(paragraph, reading)
@@ -1225,7 +1225,7 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace
                             reading.details[detail] = line
                             reading.detailKeys[detail] = "background-source:" .. detail
                             local record = episode.sourceRecords and episode.sourceRecords[i]
-                            reading.detailTimes[detail] = record and record.t
+                            reading.detailTimes[detail] = record and (record.t or record.time)
                             local claims = episode.sourceClaims and episode.sourceClaims[i]
                             if type(claims) == "table" then reading.detailClaims[detail] = claims end
                             shown[line] = true
@@ -1562,7 +1562,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     local plan = { episodes = {}, stories = {}, claimed = {}, options = {}, hidden = {},
         phaseKeys = {}, priorArrivals = {}, priorPlaces = {}, companyIntroduced = {}, companyScope = companyScope, journey = journey,
         hiddenAccounts = {}, readings = {}, deferredJoins = {}, now = now, index = index,
-        singlePassage = #phases == 1 }
+        earlyComposition = not (now and planDatedStory) and #phases == 1 }
     local visible, available, hiddenRecords, hiddenOutcomes = {}, {}, {}, {}
     for _, phase in ipairs(phases) do
         plan.options[phase], plan.hidden[phase] = {}, {}
@@ -1832,7 +1832,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             if id and (hidden[id] or ((not primary or primary.outingMilestone) and #plan.hidden[phase] == 0)) then
                 reading = ComposePassage(phase, now, index, {}, plan.claimed, arrival, plan.crossing,
                     false, false, plan.options[phase], nil, plan.companyIntroduced, plan.companyScope, journey,
-                    plan.deferredJoins[phase], placeShown)
+                    plan.deferredJoins[phase], placeShown, plan.earlyComposition)
                 if #reading.lines > 0 then
                     local same
                     if not hidden[id] and reading.origin then
@@ -1871,7 +1871,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             if not reading or #active > 0 or #plan.hidden[phase] > 0 or plan.hiddenAccounts[phase] then
                 reading = ComposePassage(phase, now, index, active, plan.claimed, arrival, plan.crossing,
                     #plan.hidden[phase] > 0, plan.hiddenAccounts[phase], plan.options[phase], plan.background,
-                    plan.companyIntroduced, plan.companyScope, journey, plan.deferredJoins[phase], placeShown, plan.singlePassage)
+                    plan.companyIntroduced, plan.companyScope, journey, plan.deferredJoins[phase], placeShown, plan.earlyComposition)
             end
             plan.readings[phase] = reading
             for _, guid in ipairs(reading.companyPeople or {}) do
@@ -1886,6 +1886,16 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
     end
     if now and scope.kind == "day" and not scope.forRepair then
         ApplyOutdoorOutline(plan, scope, phases, scope.me or ns.ownGUID, checkpoint, trace)
+        -- Final selection owns foreground and Details. Only then combine
+        -- compatible visible actions within each independently dated passage.
+        local composition = ns.CompositionalMeaning
+        if composition and composition.ComposeSelectedReading then
+            for _, phase in ipairs(phases) do
+                if checkpoint then checkpoint() end
+                composition.ComposeSelectedReading(plan.readings[phase],
+                    scope.me or ns.ownGUID, journey, phase)
+            end
+        end
     end
     return plan
 end

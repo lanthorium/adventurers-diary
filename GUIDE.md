@@ -20,21 +20,27 @@ and who did what. Linked people, quests and items can show a tooltip or open a
 related history. What the diary can tell depends on what the game exposed,
 your recording settings and what the diary still has on record.
 
+The diary names the items you still needed and gives later results their own
+place in the story.
+
 ### What gets a story
+
+An equipment change can recall who supplied that exact item in a trade.
+Details keep the receipt date and distinguish an exchange from an unpaid handover.
 
 | Part of your journey | What the diary can remember |
 | --- | --- |
-| **Quests** | Accepting a quest or a share, named objectives and partial collections, readiness, setbacks, retries, hand-ins and rewards. The story can follow one attempt across travel and interruptions and return to it when you next make progress. |
+| **Quests** | Accepting a quest or a share, named objectives and partial collections, readiness, setbacks, retries, hand-ins and rewards. The story can follow one attempt across travel and interruptions and return to it when you next make progress. Hand-ins at the same stop can share a sentence while keeping each recipient clear. |
 | **The road** | Named discoveries, landmarks, routes, flights, ferries, new Hearthstone homes, riding and outdoor weather. An arrival can lead into the errand or discovery recorded there. Company is shown for the parts of the road where it was observed. |
 | **Camps** | Sleeping-bag rests, campfire stops and who was observed resting beside you. A regroup with the same companion within ten minutes can continue the story when no memorable event came in between. Details give the recorded regroup time. |
-| **Fights and runs** | Hunts, rare finds, shared outdoor fights, escapes, deaths, resurrections, dungeon and raid outcomes, battlegrounds and open-world PvP. A confirmed retry can carry the story from a setback to a later victory. Details can show your recorded contributions. |
+| **Fights and runs** | Hunts, rare finds, shared outdoor fights, escapes, deaths, resurrections, dungeon and raid outcomes, battlegrounds and open-world PvP. A confirmed retry can carry the story from a setback to a later victory. Details can show your recorded contributions. A recovery can keep its specifically recorded earlier setback in the main reading when both belong to the same date. |
 | **Work and belongings** | Gathering, fishing, recipes, batches, trades, auction receipts and equipment you wore. The diary can connect a confirmed craft to the later handoff of that item copy. Profession histories can show recorded auction income and spending. |
 | **People and places** | Favours, greetings, returned gestures, explicit thanks or quest help, and reunions that recall a shared deed. A kept companion or creature may have a short recollection in its tooltip. |
 | **Milestones and events** | Levels, firsts, profession and class milestones, festivals, Legacy challenges and PvP ranks. The Stranglethorn Fishing Extravaganza can keep catch counts, payouts and a winning place the diary can confirm. |
 
 Ordinary trips and work can still turn up in search or their related histories.
-The main reading brings related moments together and keeps smaller receipts in
-Details. Your own notes keep the words you wrote.
+Related moments can share a sentence even on a busy day. Smaller receipts stay
+in Details. Your own notes keep the words you wrote.
 
 ## Find and keep a memory
 
