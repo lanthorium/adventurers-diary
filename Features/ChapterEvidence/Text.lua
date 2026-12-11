@@ -3,6 +3,99 @@
 local _, ns = ...
 local Text, L, Fmt = ns.UI.JourneyText, ns.L, ns.Fmt
 
+function Text.QuestCompanySource(record)
+    return { record = record, fields = { "kind", "me", "guid", "questID", "cycle", "t", "state",
+        "nearby", "mapID", "step", "actionAt" } }
+end
+
+local function QuestSource(record)
+    return { record = record, fields = { "questID", "cycle", "t", "state", "mapID", "title" } }
+end
+
+local function AddQuestPartyReunion(entry, step, company, proof, name, story, add)
+    local at = proof.joined.time
+    if at < (entry.from or 0) then return end
+    local words = Fmt(L["I grouped with %s again."], Text.Written(name))
+    local partyFields = { "me", "time", "type", "context.observed", "context.party", "context.raid" }
+    local sources = {
+        { record = proof.earlierJoin, fields = partyFields },
+        { record = proof.left, fields = { "me", "time", "type", "context.observed", "context.partyRemaining" } },
+        { record = proof.joined, fields = partyFields },
+        Text.QuestCompanySource(proof.company), Text.QuestCompanySource(company),
+        QuestSource(proof.step), QuestSource(step),
+    }
+    add(Text.Story({ id = "quest-party-reunion:" .. proof.joined.diaryRecordID,
+        at = at, title = Text.Written(step.title), priority = 58, person = company.guid, records = { proof.joined },
+        text = words, followsStory = story, separateFromArrival = true,
+        claims = { Text.Narrative.Claim("party.reunited", "recorded-quest-party-reunion", at,
+            words, sources, { companion = company.guid }) } }))
+end
+
+function Text.PartyQuestCompany(entry, journey, step)
+    if entry.kind ~= "day" or not step.title or not step.diaryRecordID
+        or not (step.state == "progress" or step.state == "objectivesMet") then return end
+    local owner = entry.me or ns.ownGUID
+    local people = {}
+    for _, rec in ipairs(entry.chapterEvidence or {}) do
+        local work = rec.kind == "partyQuestWork" and rec.step == step.diaryRecordID
+        if work or ns.Journey.PartyQuestHeldAt(rec, step, owner) then
+            local join = not work and ns.ChapterEvidence.QuestPartyJoin(owner, rec)
+            if (work or join and join.time >= (entry.from or 0))
+                and ns.ChapterEvidence.QuestWorkStep(journey, owner, rec) == step then
+                local name = ns.Characters.FullName(rec.guid)
+                if name and (work or not people[rec.guid]) then
+                    people[rec.guid] = { rec = rec, name = name, joined = join or nil }
+                end
+            end
+        end
+    end
+    return next(people) and people or nil
+end
+
+local function PartyWork(entry, journey, add)
+    if entry.kind ~= "day" then return end
+    local owner = entry.me or ns.ownGUID
+    local told = {}
+    for _, step in ipairs(entry.questEpisodes or {}) do
+        local company = Text.PartyQuestCompany(entry, journey, step)
+        if company then
+            local guids = {}
+            for guid in pairs(company) do guids[#guids + 1] = guid end
+            table.sort(guids)
+            local title = Text.Written(step.title)
+            for _, guid in ipairs(guids) do
+                local actor = company[guid]
+                local rec, name = actor.rec, Text.Written(actor.name)
+                -- A companion needs one introduction per quest and party.
+                -- Use the named kill when both signals attest the same step.
+                local party = actor.joined or ns.ChapterEvidence.QuestPartyJoin(owner, rec)
+                local visit = party and party.diaryRecordID or step.diaryRecordID
+                local key = ("%d:%d:%s:%d"):format(step.questID, step.cycle, guid, visit)
+                if not told[key] then
+                    told[key] = true
+                    local story = "quest-party-work:" .. rec.diaryRecordID
+                    local helped = rec.kind == "partyQuestWork"
+                    local at = helped and rec.actionAt or step.t
+                    local words = helped and Fmt(L["%1$s helped me with “%2$s”."], name, title)
+                        or Fmt(L["I was on “%1$s” with %2$s."], title, name)
+                    local sources = { QuestSource(step), Text.QuestCompanySource(rec) }
+                    local predicate = helped and "quest.party-help" or "quest.same-quest"
+                    local form = helped and "observed-party-objective-credit" or "observed-party-quest-log"
+                    local synced = Text.PartyQuestObjectiveReports(entry, step)
+                    if not synced then
+                        add(Text.Story({ id = story, at = at, title = title, priority = 57, text = words,
+                            person = guid, records = { rec }, evidence = { step },
+                            claims = { Text.Narrative.Claim(predicate, form, at, words, sources,
+                                { quest = step.questID, cycle = step.cycle }) } }))
+                    end
+                    local reunion = ns.ChapterEvidence.QuestPartyReunion(journey, owner, rec, step)
+                    if reunion then AddQuestPartyReunion(entry, step, rec, reunion, actor.name, story, add) end
+                end
+            end
+        end
+    end
+end
+
 function Text.QuestRegroup(entry, record, candidate)
     local matches, time = {}, nil
     for _, rec in ipairs(entry.chapterEvidence or {}) do
@@ -210,7 +303,8 @@ Text.RegisterLines("chapter-evidence", {
         end
         if #lines > 0 then return table.concat(lines, " "), nil, claims end
     end,
-    episodes = function(entry, _, add)
+    episodes = function(entry, journey, add)
+        PartyWork(entry, journey, add)
         for _, rec in ipairs(entry.chapterEvidence or {}) do
             -- An invitation or open quest window supplies context. The
             -- companion's actual acceptance is a deed in its own right.

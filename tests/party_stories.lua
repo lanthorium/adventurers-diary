@@ -349,6 +349,95 @@ prose = CopyOuting(ns, quietCompany + 100, false)
 Check(prose:find("I was with Alder.", 1, true) and not prose:find("of the outing with", 1, true),
     "a quiet outing can still tell who was there without inferring any separation: " .. prose)
 
+Section("two brief quest parties with a two-hour gap")
+local Meetings = dofile("tests/fixtures/PartyQuestMeetings.lua")
+local meetings, heldCase = Meetings.Run(".", ".", mock)
+local again = "I grouped with Anwen Brook again."
+local main = meetings[1].main
+local firstWork = main:find("I was on “A Letter for the Watch” with Anwen Brook.", 1, true)
+local reunion = main:find(again, 1, true)
+local secondWork = main:find("I was on “A Parcel for the Mill” with Anwen Brook.", 1, true)
+Check(firstWork and reunion and firstWork < reunion and secondWork
+    and reunion < secondWork,
+    "the reunion follows the first quest and leads into the second: " .. main)
+local samples = heldCase.ns.ChapterEvidence.List(heldCase.journey)
+Eq(#samples, 4, "two objective samples survive close to their acceptances")
+Check(samples[2].step and samples[4].step and samples[2].step ~= samples[4].step,
+    "each quest's objective retains its exact party observation")
+local dates = Meetings.Run(".", ".", mock, "nextDay")
+Check(#dates == 2 and not dates[1].main:find(again, 1, true)
+    and dates[2].main:find(again, 1, true) and dates[2].main:find("A Parcel for the Mill", 1, true),
+    "an earlier dated meeting can support the new day's reunion")
+for _, variant in ipairs({ "continuous", "unrelated", "unmatchedKill" }) do
+    local contrast = Meetings.Run(".", ".", mock, variant)
+    Check(not contrast[1].main:find(again, 1, true), variant .. " lacks evidence for a new quest party")
+end
+
+Section("a party kill earns quest credit even with no shared quest-log answer")
+local combatMeetings, combatCase = Meetings.Run(".", ".", mock, "combat")
+local combatReading = combatMeetings[1]
+local firstHelp = "Anwen Brook helped me with “A Letter for the Watch”."
+local secondHelp = "Anwen Brook helped me with “A Parcel for the Mill”."
+local before = combatReading.main:find(firstHelp, 1, true)
+local returned = combatReading.main:find(again, 1, true)
+local after = combatReading.main:find(secondHelp, 1, true)
+Check(before and returned and after and before < returned and returned < after,
+    "the companion earns credit at each exact progression: " .. combatReading.main)
+Check(not combatReading.main:find("My party had brought down", 1, true)
+    and combatReading.expanded:find("My party had brought down", 1, true), "the kill breakdown belongs in Details")
+local partyNS, meetingAt = combatCase.ns, combatCase.start + 40
+partyNS.Diary.Add(combatCase.companion, { quiet = true })
+mock.now = mock.now + partyNS.Sittings.GAP + 320
+local diary = partyNS.UI.YourDiary
+diary.BookText.Settle(mock.now)
+local settled, page = CopyOuting(partyNS, meetingAt, false)
+Check(settled:find(again, 1, true), "settled Copy preserves the reunion")
+local outing = page.recap.entries[page.open].outings[page.piece]
+local edition = assert(partyNS.PublishedBook.Get(partyNS.ownGUID, partyNS.JourneyDays.OutingRef(outing)))
+local evidenceCount
+for _, part in ipairs(edition.parts) do
+    for _, block in ipairs(part.blocks) do
+        for _, claim in ipairs(block.claims or {}) do
+            if claim.form == "recorded-quest-party-reunion" then evidenceCount = #claim.sources end
+        end
+    end
+end
+Eq(evidenceCount, 7, "the settled named claim binds the three roster changes, two quest steps and two companion observations")
+for _, row in ipairs(partyNS.Interactions.For(combatCase.companion)) do
+    if row.type == "group_leave" then
+        Check(partyNS.Interactions.Remove(combatCase.companion, row), "withdraw the first observed departure")
+        break
+    end
+end
+local repaired
+repaired, page = CopyOuting(partyNS, meetingAt, false)
+Check(not repaired:find(again, 1, true) and repaired:find(secondHelp, 1, true),
+    "factual repair withdraws the reunion and preserves the new quest activity: " .. repaired)
+local rewrite = assert(diary.BookRewritePreview(page, page.recap.entries[page.open]))
+Check(diary.BookRewriteAccept(rewrite), "accept a regenerated edition")
+local rewritten = CopyOuting(partyNS, meetingAt, false)
+Check(not rewritten:find(again, 1, true) and rewritten:find(firstHelp, 1, true)
+    and rewritten:find(secondHelp, 1, true) and rewritten:find("turned it in at Greenwarden’s Grove", 1, true),
+    "the rewrite preserves both quest scenes and their independent outcomes")
+Check(partyNS.Characters.Forget(combatCase.companion), "forget the fictional helper")
+local anonymous = CopyOuting(partyNS, meetingAt, false)
+Check(not anonymous:find("Anwen Brook", 1, true) and anonymous:find("finished the objectives for “A Letter for the Watch”", 1, true)
+    and anonymous:find("finished the objectives for “A Parcel for the Mill”", 1, true)
+    and anonymous:find("turned it in at Greenwarden’s Grove", 1, true),
+    "forgetting the helper preserves the diarist's settled quest work and outcome: " .. anonymous)
+
+local _, heldForget = Meetings.Run(".", ".", mock)
+local heldNS, heldAt = heldForget.ns, heldForget.start + 40
+mock.now = mock.now + heldNS.Sittings.GAP + 320
+heldNS.UI.YourDiary.BookText.Settle(mock.now)
+Check(heldNS.Characters.Forget(heldForget.companion), "forget the uninked quest companion")
+local heldAnonymous = CopyOuting(heldNS, heldAt, false)
+Check(not heldAnonymous:find("Anwen Brook", 1, true)
+    and heldAnonymous:find("I collected Sealed letter for “A Letter for the Watch”", 1, true)
+    and heldAnonymous:find("I collected Sealed letter for “A Parcel for the Mill”", 1, true)
+    and heldAnonymous:find("I turned in “A Parcel for the Mill”", 1, true),
+    "forgetting a stranger keeps independent settled pickups and hand-ins: " .. heldAnonymous)
+
 Section("travel company in Copy requires range evidence in each zone")
 local readings = dofile("tests/fixtures/NearbyCompany.lua").Run(".", ".", mock)
 Eq(#readings[1].samples, 1, "checked out-of-range distance overrides the fallback interaction check")

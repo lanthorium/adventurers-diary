@@ -38,6 +38,7 @@
 - Bring your Social Diary saves over when you log in.
 - Quest stories follow recorded progress, interruptions, retries and hand-ins.
   - Compatible hand-ins can share a sentence while keeping their recipients clear.
+  - The diary remembers quest companions and when you grouped again.
 - Travel stories can lead into the errand or discovery at the destination.
 - Shared fights and confirmed dungeon comebacks read as connected scenes.
   - Busy dated readings keep verified setbacks with the recoveries that refer to them.

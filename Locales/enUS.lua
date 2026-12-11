@@ -243,6 +243,8 @@ ns.Locale.Add("enUS", {
     ["By a campfire %s##zone"] = "By a campfire %s",
     ["By campfires %s##zone"] = "By campfires %s",
     -- Features/ChapterEvidence/Text.lua
+    ["%1$s helped me with “%2$s”."] = "%1$s helped me with “%2$s”.",
+    ["I was on “%1$s” with %2$s."] = "I was on “%1$s” with %2$s.",
     ["I doubled back and found %1$s %2$s.##zone"] = "I doubled back and found %1$s %2$s.",
     ["I doubled back and found %s again."] = "I doubled back and found %s again.",
     ["%1$s and I both finished our objectives for “%2$s”."] = "%1$s and I both finished our objectives for “%2$s”.",

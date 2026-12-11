@@ -122,8 +122,8 @@ local function Name(id)
     end
 end
 
-local function Observed(record)
-    if record then ns.Fire("SD_QUEST_EPISODE_OBSERVED", record) end
+local function Observed(record, contributors)
+    if record then ns.Fire("SD_QUEST_EPISODE_OBSERVED", record, contributors) end
 end
 
 local function ObserveFailure(j, id, now, title)
@@ -297,7 +297,10 @@ local function MatchCombat(j, id, fight, first, detail, snapshot, displays)
     local build = tonumber(GetBuildInfo and select(2, GetBuildInfo()))
     if not build then return end
 
-    local proofs, template = {}, Quests.MonsterTemplate()
+    local proofs, contributors, template = {}, {}, Quests.MonsterTemplate()
+    local function Include(actors)
+        for guid, at in pairs(actors) do contributors[guid] = math.max(contributors[guid] or 0, at) end
+    end
     local objective = ns.QuestPassages.CombatObjective(id, build)
     for _, change in ipairs(detail.changes) do
         if template and change.kind == "monster" and change.from and change.to and change.to > change.from then
@@ -310,10 +313,11 @@ local function MatchCombat(j, id, fight, first, detail, snapshot, displays)
                 end
                 return true
             end
-            local own, party, npc, name = ns.CombatStories.QuestKills(fight, first, Matches, change.to - change.from)
+            local own, party, npc, name, actors = ns.CombatStories.QuestKills(fight, first, Matches, change.to - change.from)
             local known = objective and objective.index == index and objective.count == change.need
             if npc and (not known or objective.npc == npc) then
                 proofs[change] = { own = own, party = party, npc = npc, name = name, build = build }
+                Include(actors)
             end
         end
     end
@@ -321,8 +325,11 @@ local function MatchCombat(j, id, fight, first, detail, snapshot, displays)
     local catalogProof
     local change = objective and ns.QuestPassages.CombatChange(detail, objective)
     if change then
-        local own, party = ns.CombatStories.QuestKills(fight, first, objective.npc, change.to - change.from)
-        if own then catalogProof = { own = own, party = party, npc = objective.npc, build = build } end
+        local own, party, _, _, actors = ns.CombatStories.QuestKills(fight, first, objective.npc, change.to - change.from)
+        if own then
+            catalogProof = { own = own, party = party, npc = objective.npc, build = build }
+            Include(actors)
+        end
     end
     if not (catalogProof or next(proofs)) then return end
     local encounter = detail.encounter or ns.CombatStories.Reference(fight)
@@ -330,6 +337,7 @@ local function MatchCombat(j, id, fight, first, detail, snapshot, displays)
     detail.encounter, detail.combat = encounter, catalogProof
     for changed, proof in pairs(proofs) do changed.combat = proof end
     Journey.Revise(j, "questObjectiveObservations", detail)
+    return not fight.where.instanceID and next(contributors) and contributors or nil
 end
 
 local function Scene(where, at)
@@ -391,6 +399,7 @@ local function Scan(j, fight)
                 readyWork[entry.id] = { source = source, snapshot = snapshot, scene = origin }
             end
         end
+        local contributors
         if fight and prior and prior.fight == fight and cycle == prior.cycle and (record or detail) then
             -- A late read can corroborate an exact kill receipt. Its ordinary
             -- progress still belongs after the fight in the diary.
@@ -398,13 +407,13 @@ local function Scan(j, fight)
             if record then record.encounter = encounter end
             if detail then
                 detail.encounter = encounter
-                MatchCombat(j, entry.id, fight, prior.kills, detail, snapshot, displays)
+                contributors = MatchCombat(j, entry.id, fight, prior.kills, detail, snapshot, displays)
             end
         end
         readings[entry.id] = fight and {
             fight = fight, cycle = j.openQuests and j.openQuests[entry.id], kills = fight.killCount or 0,
         } or nil
-        Observed(record)
+        Observed(record, contributors)
     end
     if complete and reminder then Quests.RememberReady(j, reminder, now, where) end
     for id in pairs(readyWork) do

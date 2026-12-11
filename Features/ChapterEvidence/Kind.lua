@@ -11,8 +11,12 @@ local function QuestReport(rec)
     return rec.kind == "partyQuestHandIn" or rec.kind == "partyQuestObjectives"
 end
 
+local function QuestCompany(rec)
+    return rec.kind == "partyQuestWork" or rec.kind == "partyQuest" and rec.step
+end
+
 local function RetireSource(rec)
-    local named = QuestReport(rec) or rec.kind == "questRegroup" or rec.directContact == "in"
+    local named = QuestReport(rec) or rec.kind == "questRegroup" or QuestCompany(rec) or rec.directContact == "in"
     local owner = named and ns.SafeGUID(rec.me)
     local id = ns.JourneyID(rec.diaryRecordID)
     if owner and id then
@@ -60,7 +64,7 @@ Journey.RegisterList(LIST, {
     forget = function(j, guid)
         Drop(j, function(rec)
             if not (rec.guid and (guid == nil or guid == rec.guid)) then return end
-            if QuestReport(rec) or rec.kind == "questRegroup" then RetireSource(rec) end
+            if QuestReport(rec) or rec.kind == "questRegroup" or QuestCompany(rec) then RetireSource(rec) end
             return true
         end)
     end,
@@ -124,6 +128,84 @@ function Journey.PartyQuestHeldAt(fact, step, owner)
     return (not fact.me or fact.me == owner) and fact.kind == "partyQuest" and fact.state == "held"
         and fact.nearby and fact.questID == step.questID and fact.cycle == step.cycle
         and fact.t == step.t and fact.mapID == step.mapID
+        and (not fact.step or fact.step == step.diaryRecordID)
+end
+
+function Evidence.QuestWorkStep(j, owner, fact)
+    local ref = ns.History.Ref(fact, LIST)
+    if not ref or fact.hidden or fact.custom or ns.History.IsErased(owner, ref) then return end
+    local matched
+    for _, step in ipairs(Journey.Range(j, "questEpisodes", fact.t, fact.t + 1)) do
+        local helped = fact.kind == "partyQuestWork" and fact.state == "helped" and fact.me == owner
+            and fact.step and fact.step == step.diaryRecordID and fact.questID == step.questID
+            and fact.cycle == step.cycle and fact.mapID == step.mapID
+            and type(fact.actionAt) == "number" and fact.actionAt <= step.t
+        if helped or Journey.PartyQuestHeldAt(fact, step, owner) then
+            -- A legacy sample taken in the same second as acceptance
+            -- could have been read before any work happened.
+            if not (step.state == "progress" or step.state == "objectivesMet") or matched then return end
+            if ns.Quests.ObservedQuestStep(owner, step) then matched = step end
+        end
+    end
+    return matched
+end
+
+local function ObservedJoin(row)
+    local context = row.context
+    return row.type == "group_join" and context and context.observed and context.party
+        and not context.raid and ns.JourneyID(row.diaryRecordID)
+end
+
+function Evidence.QuestPartyJoin(owner, fact)
+    local rows = ns.Interactions.For(fact.guid) or {}
+    local at = fact.actionAt or fact.t
+    for i = #rows, 1, -1 do
+        local row = rows[i]
+        if row.me == owner and row.time <= at and (row.type == "group_join" or row.type == "group_leave") then
+            if ObservedJoin(row) and not ns.History.IsErased(owner, ns.History.Ref(row, "interactions")) then return row end
+            return
+        end
+    end
+end
+
+-- Use the actual party changes rather than treating a lapse in nearby
+-- observations or a second quest as a departure.
+function Evidence.QuestPartyReunion(j, owner, fact, current)
+    if Evidence.QuestWorkStep(j, owner, fact) ~= current then return end
+    local rows = ns.Interactions.For(fact.guid) or {}
+    local joined, left, earlierJoin
+    local activityAt = fact.actionAt or fact.t
+    for i = #rows, 1, -1 do
+        local row = rows[i]
+        if row.me == owner and row.time <= activityAt and (row.type == "group_join" or row.type == "group_leave") then
+            local ref = ns.History.Ref(row, "interactions")
+            if not ref or ns.History.IsErased(owner, ref) then return end
+            if not joined then
+                if not ObservedJoin(row) then return end
+                joined = row
+            elseif not left then
+                local context = row.context
+                if row.type ~= "group_leave" or row.time >= joined.time or not (context and context.observed
+                    and type(context.partyRemaining) == "number" and ns.JourneyID(row.diaryRecordID)) then return end
+                left = row
+            else
+                if row.time >= left.time or not ObservedJoin(row) then return end
+                earlierJoin = row
+                break
+            end
+        end
+    end
+    if not earlierJoin then return end
+    local evidence = Journey.Range(j, LIST, earlierJoin.time, left.time)
+    for i = #evidence, 1, -1 do
+        local earlier = evidence[i]
+        if earlier.guid == fact.guid and (earlier.actionAt or earlier.t) >= earlierJoin.time then
+            local step = Evidence.QuestWorkStep(j, owner, earlier)
+            if step then
+                return { earlierJoin = earlierJoin, left = left, joined = joined, company = earlier, step = step }
+            end
+        end
+    end
 end
 
 ns.On("SD_CLEAR_PARTY_QUESTS", function()
@@ -147,7 +229,7 @@ function Evidence.Append(j, rec, where)
         local last = list[i]
         if rec.t - last.t > 15 then break end
         if last.kind == rec.kind and last.guid == rec.guid and last.questID == rec.questID
-            and last.state == rec.state and last.cycle == rec.cycle and last.npcID == rec.npcID
+            and last.state == rec.state and last.cycle == rec.cycle and last.npcID == rec.npcID and last.step == rec.step
             and last.directContact == rec.directContact
             and last.giver == rec.giver and last.zone == where.zone and last.subZone == where.subZone
             and last.friend == rec.friend and last.nearby == rec.nearby then return end

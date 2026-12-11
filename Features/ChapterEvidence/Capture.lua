@@ -84,7 +84,7 @@ local function InParty()
     return Read(IsInGroup) == true and Read(IsInRaid) == false
 end
 
-local function PartyQuest(j, id, title, cycle)
+local function PartyQuest(j, id, title, cycle, step)
     local query = C_QuestLog and C_QuestLog.IsUnitOnQuest
     if not j or not query or not InParty() or not UnitIsVisible then return end
     local where = Place()
@@ -93,15 +93,27 @@ local function PartyQuest(j, id, title, cycle)
         local guid = ns.PlayerGUIDFromUnit(unit, Visible)
         if guid and not Excluded(guid) and Read(query, unit, id) == true then
             ns.Characters.ObserveUnit(unit)
-            Evidence.Append(j, { kind = "partyQuest", state = "held", t = ns.Now(), questID = id,
-                title = title, cycle = cycle, guid = guid, nearby = true }, where)
+            Evidence.Append(j, { kind = "partyQuest", state = "held", t = step and step.t or ns.Now(), questID = id,
+                title = title, cycle = cycle, guid = guid, nearby = true, me = ns.ownGUID,
+                step = step and step.diaryRecordID }, where)
         end
     end)
 end
 
-ns.On("SD_QUEST_EPISODE_OBSERVED", function(_, rec)
+ns.On("SD_QUEST_EPISODE_OBSERVED", function(_, rec, contributors)
     local j = Live()
-    if j then PartyQuest(j, rec.questID, rec.title, rec.cycle) end
+    if not j then return end
+    local work = rec.state == "progress" or rec.state == "objectivesMet"
+    if work and rec.mapID and contributors then
+        for guid, at in pairs(contributors) do
+            if not Excluded(guid) then
+                Evidence.Append(j, { kind = "partyQuestWork", state = "helped", t = rec.t, actionAt = at,
+                    questID = rec.questID, title = rec.title, cycle = rec.cycle, guid = guid,
+                    me = ns.ownGUID, step = rec.diaryRecordID }, rec)
+            end
+        end
+    end
+    PartyQuest(j, rec.questID, rec.title, rec.cycle, work and rec or nil)
 end)
 
 local function BeforeTurnIn()

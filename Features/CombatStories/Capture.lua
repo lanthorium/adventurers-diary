@@ -133,8 +133,9 @@ ns.On("PARTY_KILL", function(_, actor, victim)
     local unit = ns.CreatureNames.UnitForGUID(victim)
     local name = unit and ns.Plain(UnitName(unit)) or ns.CreatureNames.Of(fight.journey, npc)
     if name == UNKNOWNOBJECT or name == UNKNOWN then name = nil end
+    local partyActor = not own and ns.Group.VisibleParty()[actor] and actor or nil
     fight.kills[victim] = { at = ns.Now(), npc = npc, name = ns.Diary.Clean(name, 120), order = fight.killCount, own = own,
-        party = not own and ns.Group.VisibleParty()[actor] ~= nil }
+        party = partyActor ~= nil, partyActor = partyActor and not fight.forgotten[actor] and actor or nil }
 end)
 
 -- Compare event order within one live fight. Several callbacks and a quest
@@ -143,6 +144,7 @@ function Stories.QuestKills(fight, first, target, count)
     if fight.killsCapped then return end
     local byName = type(target) == "function"
     local own, party, npc, name = 0, 0
+    local contributors = {}
     for _, kill in pairs(fight.kills) do
         if kill.order > first then
             if byName and not kill.name then return end
@@ -151,12 +153,16 @@ function Stories.QuestKills(fight, first, target, count)
                 if npc and (npc ~= kill.npc or byName and name ~= kill.name) then return end
                 npc, name = kill.npc, kill.name
                 if kill.own then own = own + 1
-                elseif kill.party then party = party + 1
+                elseif kill.party then
+                    party = party + 1
+                    if kill.partyActor then
+                        contributors[kill.partyActor] = math.max(contributors[kill.partyActor] or 0, kill.at)
+                    end
                 else return end
             end
         end
     end
-    if own + party == count then return own, party, npc, name end
+    if own + party == count then return own, party, npc, name, contributors end
 end
 
 ns.On("SD_DEATH_RECAP", function(_, death, killer)
@@ -460,15 +466,22 @@ ns.On("SD_DIARY_CHANGED", Clear)
 ns.On("SD_SETTING_CHANGED", function(_, key)
     if key == "keepRoute" then Clear() end
 end)
+
+local function ForgetActor(fight, guid)
+    if not fight then return end
+    fight.forgotten[guid] = true
+    for _, kill in pairs(fight.kills) do
+        if kill.partyActor == guid then kill.partyActor = nil end
+    end
+end
+
 ns.RegisterStore("combat evidence in progress", function(guid)
     if not guid then Clear(); return end
     road[guid], seen[guid], partyRoad[guid] = nil, nil, nil
-    if active then
-        active.forgotten[guid] = true
-        if active.spellUses then
-            active.spellUses[guid] = nil
-            if not next(active.spellUses) then active.spellUses = nil end
-        end
+    ForgetActor(active, guid)
+    ForgetActor(last, guid)
+    if active and active.spellUses then
+        active.spellUses[guid] = nil
+        if not next(active.spellUses) then active.spellUses = nil end
     end
-    if last then last.forgotten[guid] = true end
 end)

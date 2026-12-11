@@ -339,32 +339,30 @@ end
 -- A passing party member earns a place in the quest's account when
 -- there is a matching observation during the player's own work.
 local function QuestGuests(entry, episode)
-    local companions = entry.partyCompanions
-    if not companions or entry.kind ~= "day" then return end
+    if not entry.partyCompanions or entry.kind ~= "day" then return end
+    local owner = entry.me or ns.ownGUID
+    local companions = entry.partyCompanions or {}
     local joins = {}
     for _, join in ipairs(entry.partyJoins or {}) do
         if not companions[join.guid] then joins[join.guid] = join.t end
     end
-    if next(joins) == nil then return end
     for i = #episode.records, 1, -1 do
         local step = episode.records[i]
         if not (step.custom or step.customOf or step.inserted)
             and (step.state == "progress" or step.state == "objectivesMet") then
             local guests, names = {}, {}
             for _, fact in ipairs(entry.chapterEvidence or {}) do
-                local joined = joins[fact.guid]
-                if joined and joined <= step.t and ns.Journey.PartyQuestHeldAt(fact, step, entry.me) then
-                    names[fact.guid] = ns.Characters.FullName(fact.guid)
-                    if names[fact.guid] then guests[fact.guid] = fact end
+                local guid = fact.guid
+                local joined = joins[guid]
+                if joined and joined <= step.t and ns.Journey.PartyQuestHeldAt(fact, step, owner)
+                    and not ns.ChapterEvidence.QuestPartyJoin(owner, fact) then
+                    names[guid] = ns.Characters.FullName(guid)
+                    if names[guid] then guests[guid] = fact end
                 end
             end
             if next(guests) then return step, guests, names end
         end
     end
-end
-
-local function QuestSnapshot(record)
-    return { record = record, fields = { "kind", "me", "guid", "questID", "cycle", "t", "state", "nearby", "mapID" } }
 end
 
 -- Keep the place and each person's role with the quest step until the
@@ -374,13 +372,13 @@ local function ProgressScene(candidate, entry, step, guestNames, guestPeople, gu
     if not place then return end
     local company, companySources, names = {}, {}, {}
     for _, fact in ipairs(entry.chapterEvidence or {}) do
-        if entry.partyCompanions[fact.guid] and not names[fact.guid]
+        if entry.partyCompanions and entry.partyCompanions[fact.guid] and not names[fact.guid]
             and ns.Journey.PartyQuestHeldAt(fact, step, entry.me) then
             local name = ns.Characters.FullName(fact.guid)
             if name then
                 names[fact.guid] = Text.Written(name)
                 company[#company + 1] = fact.guid
-                companySources[fact.guid] = QuestSnapshot(fact)
+                companySources[fact.guid] = Text.QuestCompanySource(fact)
             end
         end
     end
@@ -429,7 +427,7 @@ local function DescribeGuests(candidate, step, guests, names, entry, completionS
     for _, guid in ipairs(people) do
         local fact = guests[guid]
         words[#words + 1] = Text.Written(names[guid])
-        sources[#sources + 1] = QuestSnapshot(fact)
+        sources[#sources + 1] = Text.QuestCompanySource(fact)
         candidate.records[#candidate.records + 1] = fact
     end
     local list = ns.UI.Format.List(words)
@@ -1038,6 +1036,19 @@ local function DescribeCombat(candidate, entry, record)
     end
     local claim = Text.Narrative.Claim("quest.combat", "recorded-killing-blows", record.t, words, sources,
         { quest = record.questID, cycle = record.cycle })
+    if not own[1] then
+        local owner = entry.me or ns.ownGUID
+        for _, rec in ipairs(entry.chapterEvidence or {}) do
+            if rec.kind == "partyQuestWork" and rec.questID == record.questID and rec.cycle == record.cycle
+                and rec.t < record.t and ns.Characters.FullName(rec.guid)
+                and ns.ChapterEvidence.QuestWorkStep(ns.Journey.For(owner), owner, rec) then
+                candidate.sources, candidate.sourceClaims = candidate.sources or {}, candidate.sourceClaims or {}
+                candidate.sources[#candidate.sources + 1] = words
+                candidate.sourceClaims[#candidate.sources] = { claim }
+                return
+            end
+        end
+    end
     candidate.text = candidate.text .. " " .. words
     candidate.claims = candidate.claims or {}
     candidate.claims[#candidate.claims + 1] = claim
@@ -1470,6 +1481,15 @@ local function QuestEpisode(entry, journey, episode, dates, add)
         -- The share has its own story and receipt. The hand-in can use the
         -- relation when the planner has selected both facts.
         if share then companionFact = nil end
+        if companionFact and entry.kind == "day" then
+            for _, step in ipairs(episode.records) do
+                local company = Text.PartyQuestCompany(entry, journey, step)
+                if company and company[companionFact.guid] then
+                    companionFact = nil
+                    break
+                end
+            end
+        end
         local objectives = turnedIn and episode.metObjectives
         local earlierItem, earlierItemClaims, itemScene, itemWording
         if entry.kind == "day" and objectives and objectives.t < record.t and not finale then

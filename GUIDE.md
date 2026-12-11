@@ -22,6 +22,10 @@ your recording settings and what the diary still has on record.
 
 The diary names the items you still needed and gives later results their own
 place in the story.
+It can remember a short quest party when a companion is seen on the same
+quest as you make progress, or when their kill advances one of your
+objectives. An observed departure and return can connect two quest
+meetings with the same person.
 
 ### What gets a story
 
