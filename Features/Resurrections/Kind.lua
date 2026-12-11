@@ -104,3 +104,7 @@ function Resurrections.Recovered(record, row)
     Journey.Touch()
     ns.Touch()
 end
+
+function Resurrections.Reincarnated(j, spellID)
+    Journey.Append(j, Resurrections.list, { reincarnated = true, recovered = true, spellID = spellID }, ns.Where())
+end

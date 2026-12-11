@@ -26,6 +26,7 @@
 - Review your outing in order on its map.
 - Mark a moment with a screenshot and export a reviewed outing.
 - _Your Diary_ remembers open-world PvP encounters.
+- _Your Diary_ remembers when you return to life with the shaman’s Reincarnation.
 - Profession histories show recorded auction income and spending.
 - Item stories can follow equipment through trades with permission.
   - Wearing a received item can recall its trade in the same sentence.

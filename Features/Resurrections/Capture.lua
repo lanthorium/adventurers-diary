@@ -1,12 +1,14 @@
 -- Match own casts by cast GUID. A cast success identifies the spell
--- that finished, while an accepted incoming offer and a later living
--- player sample can establish the user's return.
+-- that finished. A resurrection choice and a later living player sample
+-- can establish how the user returned.
 local _, ns = ...
 local Resurrections, Journey = ns.Resurrections, ns.Journey
 local POINTED = { "target", "mouseover", "focus" }
 local SPELLS = { 2006, 2008, 7328, 20484 }
+-- Reincarnation's learned spell and the spell that performs the resurrection.
+local REINCARNATION = { [20608] = true, [21169] = true }
 local ASK_WINDOW, RETURN_WINDOW = 60, 8
-local cast, pending
+local cast, pending, reincarnation
 local offers = {}
 
 local function Live()
@@ -131,32 +133,56 @@ local function Accepted()
     end
 end
 
+local function ClearRecovery() pending, reincarnation = nil, nil end
+
+local function SelfResurrect(optionType, id)
+    local spell = ns.Plain(id)
+    local types = Enum and Enum.SelfResurrectOptionType
+    if not (types and ns.Plain(optionType) == types.Spell and REINCARNATION[spell]) then
+        return ClearRecovery()
+    end
+    local j = Live()
+    if j and ns.Plain(UnitIsDeadOrGhost("player")) == true and ns.Plain(UnitIsGhost("player")) == false then
+        reincarnation = { journey = j, spell = spell, at = Clock() }
+    end
+end
+
 local function Living()
+    if reincarnation and ns.Plain(UnitIsGhost("player")) == true then reincarnation = nil end
     if ns.Plain(UnitIsDeadOrGhost("player")) ~= false then return end
-    local accepted = pending
-    pending, offers = nil, {}
-    if accepted and accepted.accepted and Clock() - accepted.accepted <= RETURN_WINDOW
-        and accepted.proof.journey == Live() then
+    local accepted, selfRes = pending, reincarnation
+    pending, offers, reincarnation = nil, {}, nil
+    if not (accepted or selfRes) then return end
+    local j, now = Live(), Clock()
+    local offeredReturn = accepted and accepted.accepted and now - accepted.accepted <= RETURN_WINDOW
+        and accepted.proof.journey == j
+    local selfReturn = selfRes and now - selfRes.at <= RETURN_WINDOW and selfRes.journey == j
+    -- If both choices preceded the same recovery, the living sample cannot credit either one.
+    if offeredReturn and not selfReturn then
         Resurrections.Recovered(accepted.proof.record, accepted.proof.row)
+    elseif selfReturn and not offeredReturn then
+        Resurrections.Reincarnated(j, selfRes.spell)
     end
 end
 ns.On("PLAYER_ALIVE", Living)
 ns.On("PLAYER_UNGHOST", Living)
 
-local function ClearOffer() pending = nil end
-
 ns.On("PLAYER_LOGIN", function()
     if type(hooksecurefunc) ~= "function" then return end
     if type(AcceptResurrect) == "function" then hooksecurefunc("AcceptResurrect", Accepted) end
-    for _, name in ipairs({ "DeclineResurrect", "RepopMe", "RetrieveCorpse", "AcceptAreaSpiritHeal" }) do
-        if type(_G[name]) == "function" then hooksecurefunc(name, ClearOffer) end
+    if type(DeclineResurrect) == "function" then hooksecurefunc("DeclineResurrect", function() pending = nil end) end
+    for _, name in ipairs({ "RepopMe", "RetrieveCorpse", "AcceptAreaSpiritHeal" }) do
+        if type(_G[name]) == "function" then hooksecurefunc(name, ClearRecovery) end
     end
     if C_DeathInfo and type(C_DeathInfo.UseSelfResurrectOption) == "function" then
-        hooksecurefunc(C_DeathInfo, "UseSelfResurrectOption", ClearOffer)
+        hooksecurefunc(C_DeathInfo, "UseSelfResurrectOption", SelfResurrect)
     end
 end)
 
-local function Clear() cast, pending, offers = nil, nil, {} end
+local function Clear()
+    ClearRecovery()
+    cast, offers = nil, {}
+end
 ns.On("PLAYER_ENTERING_WORLD", Clear)
 ns.On("PLAYER_LEAVING_WORLD", Clear)
 ns.On("PLAYER_DEAD", Clear)

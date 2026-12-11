@@ -5017,6 +5017,7 @@ ns.Locale.Add("enUS", {
     ["I gained %1$d reputation with %2$s."] = "I gained %1$d reputation with %2$s.",
     ["I lost %1$d reputation with %2$s."] = "I lost %1$d reputation with %2$s.",
     -- Features/Resurrections/Text.lua
+    ["Reincarnation"] = "Reincarnation",
     ["{You} cast %1$s on %2$s."] = "{You} cast %1$s on %2$s.",
     ["{You} cast %s."] = "{You} cast %s.",
     ["{You} cast a resurrection spell for %s."] = "{You} cast a resurrection spell for %s.",
@@ -5025,6 +5026,7 @@ ns.Locale.Add("enUS", {
     ["{You were} brought back to life."] = "{You were} brought back to life.",
     ["%s offered to bring {you} back to life."] = "%s offered to bring {you} back to life.",
     ["{You} received a resurrection offer."] = "{You} received a resurrection offer.",
+    ["I returned to life with %s."] = "I returned to life with %s.",
     ["I cast %1$s on %2$s."] = "I cast %1$s on %2$s.",
     ["I cast %s."] = "I cast %s.",
     ["I cast a resurrection spell for %s."] = "I cast a resurrection spell for %s.",

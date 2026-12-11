@@ -163,6 +163,11 @@ guide. Check the actual reads and decisions in the desktop chat.
 
 ## Start with existing proof
 
+- [Reincarnation Copy](../../../../tests/reincarnation.lua) replays two shaman
+  recoveries and contrasts other self-resurrection options, corpse recovery,
+  and an accepted offer. The selected ability and the living sample establish
+  the method together. Competing choices leave the method open. Set
+  `AD_REINCARNATION_SAMPLE=1` to read the dated, expanded, and repaired Copy.
 - [Gathering incident Copy](../../../../tests/outing_copy.lua) replays consecutive
   mining and herb outings with a confirmed pursuit and escape, plus an herb
   harvest followed by a separately recorded fatal fight. Join a single

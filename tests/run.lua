@@ -99,6 +99,7 @@ local FILES = {
     "combat",
     "combat_stories",
     "resurrections",
+    "reincarnation",
     "bad_pulls",
     "questie",
     "quest_lifecycle",

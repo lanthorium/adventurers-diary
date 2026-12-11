@@ -17,6 +17,10 @@ local function Spell(record)
     return name ~= "" and name or nil
 end
 
+function Resurrections.ReincarnationName(record)
+    return Spell(record) or L["Reincarnation"]
+end
+
 local function Sentence(record, guid, owner)
     local name = Name(record, guid)
     local function Own(words)
@@ -40,6 +44,7 @@ local function Sentence(record, guid, owner)
 end
 
 local function JournalStory(record, guid)
+    if record.reincarnated then return Fmt(L["I returned to life with %s."], Resurrections.ReincarnationName(record)) end
     local name = Name(record, guid)
     if record.given then
         local spell = Spell(record)
@@ -53,6 +58,7 @@ local function JournalStory(record, guid)
 end
 
 local function Title(record)
+    if record.reincarnated then return Resurrections.ReincarnationName(record) end
     if record.recovered then return L["A resurrection"] end
     if record.given then return L["A resurrection spell"] end
     return L["A resurrection offer"]
@@ -84,7 +90,7 @@ end, episodes = Text.RecordEpisodes("resurrections", 80, function(record, entry)
     local name = entry.kind == "day" and record.given and Name(record)
     return { text = words, title = Title(record), at = record.recoveredAt or record.t,
         person = record.guid, actors = not record.given and record.guid and { [record.guid] = true } or nil,
-        relationshipDeed = record.recovered and not record.given and "aid" or nil,
+        relationshipDeed = record.recovered and not (record.given or record.reincarnated) and "aid" or nil,
         backgroundAction = record.given and not Name(record),
         priority = record.recovered and 86 or record.given and 80 or 68,
         observed = name and words or nil,
