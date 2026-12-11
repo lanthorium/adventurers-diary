@@ -53,6 +53,7 @@
 
 ### Fixes
 
+- _Your Diary_ trims repeated fight paragraphs and keeps each fight’s details.
 - _Creatures_ recalls comebacks with a recorded gain in level.
 
 ## [1.0.0]

@@ -278,7 +278,8 @@ function Text.PartyHunt(events, first, last, owner)
             shared and "recorded-party-kills" or "recorded-kills-with-party", event.at, words,
             { kill.source }, { creature = hunt.npc, companion = kill.guid }, unit)
     end
-    return words, claims
+    return words, claims, { npc = hunt.npc, foe = hunt.foe, mapID = events[first].encounter.mapID,
+        company = seenCompany, fighters = seenFighters }
 end
 
 local function Composition(group, scope, journey)

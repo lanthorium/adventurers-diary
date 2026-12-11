@@ -365,6 +365,43 @@ local function ResumeAfterInterludes(scenes, displaced, resumed, owner)
     end
 end
 
+local function SamePeople(first, second)
+    for guid in pairs(first) do if not second[guid] then return false end end
+    for guid in pairs(second) do if not first[guid] then return false end end
+    return true
+end
+
+local function RepeatedPartyHunt(previous, paragraph, owner, sittings, stayedInZone)
+    local first, second = previous.partyHunt, paragraph.partyHunt
+    if not first or previous.endAt >= paragraph.startAt
+        or first.npc ~= second.npc or first.foe ~= second.foe
+        or not first.mapID or Zone(first.mapID) ~= Zone(second.mapID)
+        or not SamePeople(first.company, second.company) or not SamePeople(first.fighters, second.fighters) then return end
+    for _, sitting in ipairs(sittings) do
+        if sitting.to >= previous.endAt and sitting.from <= paragraph.startAt
+            and (sitting.from > previous.endAt or sitting.to < paragraph.startAt) then return end
+    end
+    return stayedInZone({ t = previous.endAt, mapID = first.mapID, transport = true }, paragraph.startAt)
+        and #ns.JournalMemories.EncounterNotes(owner, previous.endAt, paragraph.startAt + 1) == 0
+end
+
+-- Only compare neighbours in the selected reading. Each fight has already
+-- supplied its own timed, attributed kills to Details.
+local function PlaceRecurringPartyHunts(scenes, displaced, owner, sittings, stayedInZone)
+    local previous
+    for _, scene in ipairs(scenes) do
+        local paragraph = scene.paragraph
+        if not displaced[paragraph] then
+            if previous and paragraph.partyHunt and not (scene.protected or scene.requiredContext or paragraph.roadOpening)
+                and RepeatedPartyHunt(previous, paragraph, owner, sittings, stayedInZone) then
+                displaced[paragraph] = "recurring-party-hunt"
+            else
+                previous = paragraph
+            end
+        end
+    end
+end
+
 -- If the visible hunt already tells the objective completion, bind the
 -- verified hand-in to it. An intervening scene keeps both paragraphs distinct.
 local function PlanHuntEndings(phases, readings, displaced)
@@ -507,6 +544,7 @@ function Text.PlanDatedScenes(phases, readings, owner, sittings, stayedInZone, c
         end
         OutlineRoute(scenes, displaced, stayedInZone, continuesPlace)
         KeepQuestShares(scenes, displaced)
+        PlaceRecurringPartyHunts(scenes, displaced, owner, sittings, stayedInZone)
         ResumeAfterInterludes(scenes, displaced, resumed, owner)
         local only
         for _, scene in ipairs(scenes) do

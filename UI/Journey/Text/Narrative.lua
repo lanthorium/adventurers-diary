@@ -602,9 +602,9 @@ local function ComposePartyHunts(events, details, detailClaims, detailMetadata, 
                 last = j
             end
         end
-        local words, claims
+        local words, claims, hunt
         if last > i and #ns.JournalMemories.EncounterNotes(owner, event.at, events[last].at + 1) == 0 then
-            words, claims = Text.PartyHunt(events, i, last, owner)
+            words, claims, hunt = Text.PartyHunt(events, i, last, owner)
         end
         if words then
             for j = i, last do
@@ -612,7 +612,7 @@ local function ComposePartyHunts(events, details, detailClaims, detailMetadata, 
             end
             -- A correction to the group account can then leave the independent
             -- objective and hand-in in their original settled paragraph.
-            local fact = { text = words, claims = claims, fightContext = true, partyHunt = true, endsScene = true }
+            local fact = { text = words, claims = claims, fightContext = true, partyHunt = hunt, endsScene = true }
             event = { fact = fact, beat = event.beat, at = events[last].at, scene = event.scene, encounter = event.encounter }
             i = last
         elseif event.fact.repairPartyKill and not directed[event.beat] and not Protected(event.beat, owner) then
@@ -747,6 +747,7 @@ local function Scenes(beats, details, detailClaims, detailMetadata, owner)
             scene.fatal = first == last and first.fact.fatal or nil
             scene.localDeed = first == last and first.fact.localDeed and #lead.events == 1 and first.fact.localDeed or nil
             scene.objectiveCompletion = first == last and first.fact.objectiveCompletion or nil
+            scene.partyHunt = first == last and first.fact.partyHunt or nil
             scene.backgroundCombat = backgroundCombat
             scene.routineCombat = routineCombat
             scene.meaningfulCombat = first.encounter ~= nil and not (routineCombat or progress or last.fact.objectiveCompletion)
@@ -1180,6 +1181,7 @@ function Narrative.Compose(beats, owner, context, journey, roadOpening, phase, a
             paragraphs[#paragraphs + 1] = { text = line, beat = primary or beat, group = members, opening = opening,
                 claims = claims, scenePlan = scenePlan,
                 startAt = (opening or group[1]).at, endAt = previousAt, noteAnchor = beat.noteAnchor,
+                partyHunt = #group == 1 and not opening and beat.partyHunt or nil,
                 backgroundCombat = #group == 1 and beat.backgroundCombat,
                 routineCombat = #group == 1 and beat.routineCombat,
                 meaningfulCombat = #group == 1 and beat.meaningfulCombat }

@@ -1,5 +1,5 @@
 -- Fictional Wetlands outing through the real addon and its Copy action.
--- luajit tests/fixtures/WetlandsCopy.lua [addonRoot] [main|details|facts] [inCombat|lateObjective|noHandIn|lateNoHandIn]
+-- luajit tests/fixtures/WetlandsCopy.lua [addonRoot] [main|details|facts] [variant]
 local Wetlands = {}
 
 local MAP = 1437
@@ -143,13 +143,16 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant, quest)
     At(100)
     mock.fire("QUEST_LOG_UPDATE")
     mock.RunTimers()
-    local creditedParty = variant == "partyHunt" or variant == "partyOnlyHunt"
+    local recurringHunt = variant and variant:match("^recurringHunt")
+    local changedFighters = variant == "recurringHuntDifferentCompanion"
+    local creditedParty = variant == "partyHunt" or variant == "partyOnlyHunt" or recurringHunt
     local changedParty = variant == "partyChanged"
     local overlap = variant == "partyOverlap"
     local noObjective = variant == "partyCompanyNoObjective"
     local partyFight = variant == "partyCompany" or noObjective or creditedParty or variant == "partyContrast" or changedParty or overlap
     if partyFight then
-        dwarf = { id = dwarf.id, name = dwarf.name, rank = "elite" }
+        dwarf = variant == "recurringHuntGuard" and { id = 1055, name = "Dark Iron Guard", rank = "elite" }
+            or { id = dwarf.id, name = dwarf.name, rank = "elite" }
         if creditedParty then
             Kill(106, dwarf, bram, player)
             Kill(107, dwarf, alder, player)
@@ -171,19 +174,35 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant, quest)
     local sourcePlan = variant == "sourcePlan"
     local lateObjective = variant == "lateObjective" or variant == "lateNoHandIn" or variant == "partyOnlyHunt" or sourcePlan
     if lateObjective then Finish(115) end
+    if recurringHunt then
+        Finish(115)
+        if variant == "recurringHuntDiscovery" then
+            At(119)
+            local template = _G.ERR_ZONE_EXPLORED
+            _G.ERR_ZONE_EXPLORED = "Discovered: %s"
+            mock.fire("CHAT_MSG_SYSTEM", "Discovered: The Marsh Path")
+            _G.ERR_ZONE_EXPLORED = template
+        end
+        Fight(123)
+        local foe = variant == "recurringHuntDifferentFoe" and { id = 1055, name = "Dark Iron Guard", rank = "elite" } or dwarf
+        Kill(125, foe, bram, player)
+        if not changedFighters then Kill(127, foe, alder, player) end
+        Kill(131, foe, player, alder)
+        Finish(137)
+    end
     if sourcePlan then
         At(118)
         assert(ns.ReadingSources.CaptureDialogue({}, { speaker = "Keeper Maren", locale = "enUS",
             where = { mapID = MAP, subZone = mock.subZone },
             text = "Saltspray Glen once served as a watch post for boats headed to Menethil." }))
     end
-    At(lateObjective and 120 or 111)
+    At(recurringHunt and 142 or lateObjective and 120 or 111)
     if not noObjective then
         objective.text, objective.numFulfilled, objective.finished = "Dispatch: 1/1", 1, true
         mock.fire("QUEST_LOG_UPDATE")
         mock.RunTimers()
     end
-    if not lateObjective then Finish(115) end
+    if not (lateObjective or recurringHunt) then Finish(115) end
 
     if variant == "publication" then
         Fight(124)
@@ -232,6 +251,7 @@ function Wetlands.Capture(mock, addonRoot, toolRoot, variant, quest)
     facts[#facts + 1] = ("fights=%d routine kills=%d directed kills=%d roster joins=%d")
         :format(#fights, routine, directed, grouped)
     local expectedRoutine = creditedParty and 7 or partyFight and 6 or 5
+    if recurringHunt then expectedRoutine = expectedRoutine + (changedFighters and 2 or 3) end
     local expectedDirected = partyFight and 0 or variant == "publication" and 3 or 1
     assert(routine == expectedRoutine and directed == expectedDirected and grouped == 3, facts[1])
     for _, quest in ipairs(journey.questEpisodes or {}) do

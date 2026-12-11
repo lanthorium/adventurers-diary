@@ -44,6 +44,8 @@ in Details. Your own notes keep the words you wrote.
 
 Check **Creatures** for ordinary kills. A tooltip may recall a death or a
 first win after a setback at a higher recorded level.
+The diary can describe nearby fights with the same quarry and companions once.
+**Show details** keeps the deeds from each fight in order.
 
 ## Find and keep a memory
 

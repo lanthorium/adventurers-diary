@@ -303,6 +303,50 @@ Check(not itemCopy:find(unfinished, 1, true) and not itemCopy:find(resumed, 1, t
 
 T.Section("dense Wetlands outing through Copy")
 local Wetlands = dofile(root .. "/tests/fixtures/WetlandsCopy.lua")
+T.Section("adjacent accounts of routine party fights")
+do
+    local function Count(text, phrase)
+        local n, at = 0, 1
+        while true do
+            local _, last = text:find(phrase, at, true)
+            if not last then return n end
+            n, at = n + 1, last + 1
+        end
+    end
+    local shared = "I fought Dark Iron Dwarves alongside Bram Ash and Alder Moss."
+    local other = "I fought Dark Iron Guards alongside Bram Ash and Alder Moss."
+    local repeated = Wetlands.Run(T.mock, root, root, "recurringHunt")
+    Eq(Count(repeated.main, shared), 1, "adjacent fights with the same quarry and companions need one foreground account")
+    Eq(Count(repeated.expanded, shared), 1, "expanded Copy keeps one summary")
+    Eq(Count(repeated.expanded, "Bram Ash brought down a Dark Iron Dwarf."), 2,
+        "both encounters retain individually credited deeds")
+    Eq(Count(repeated.expanded, "I brought down a Dark Iron Dwarf with Alder Moss in the party."), 2,
+        "both encounters retain the diarist's own individual deeds")
+    Check(repeated.main:find("turned the quest in there", 1, true), "the following quest result still closes the outing")
+
+    local comparable = Wetlands.Run(T.mock, root, root, "recurringHuntGuard")
+    Eq(Count(comparable.main, other), 1, "the same rule applies to another quarry")
+
+    local discovery = Wetlands.Run(T.mock, root, root, "recurringHuntDiscovery")
+    Check(discovery.main:find(shared .. "\n\nI discovered The Marsh Path.\n\n" .. shared, 1, true),
+        "a discovery keeps each fight in its own place in the reading")
+    local contrast = Wetlands.Run(T.mock, root, root, "recurringHuntDifferentFoe")
+    Check(contrast.main:find(shared .. "\n\n" .. other, 1, true), "a different quarry keeps its own account")
+    local companion = Wetlands.Run(T.mock, root, root, "recurringHuntDifferentCompanion")
+    Check(companion.main:find(shared .. "\n\nI fought Dark Iron Dwarves alongside Bram Ash.", 1, true),
+        "a change in individual combat credit keeps its own account")
+
+    local capture = Wetlands.Capture(T.mock, root, root, "recurringHunt")
+    local ns, at = capture.ns, capture.start
+    for _, guid in ipairs(capture.observations.people) do ns.Diary.Add(guid, { quiet = true }) end
+    T.mock.now = at + 230 + ns.Sittings.GAP + 120
+    local diary = ns.UI.YourDiary
+    diary.BookText.Settle(T.mock.now)
+    local settled, page = Wetlands.Copy(ns, at, false)
+    Eq(Count(settled, shared), 1, "settled Copy also tells the recurring fight once")
+    local proposal = diary.BookRewritePreview(page, page.recap.entries[page.open])
+    Check(proposal and Count(proposal.after, shared) == 1, "the built-in rewrite preview also uses the dated foreground rule")
+end
 T.Section("one fight tells who fought the same foes and who was grouped")
 do
     local company = Wetlands.Run(T.mock, root, root, "partyCompany")

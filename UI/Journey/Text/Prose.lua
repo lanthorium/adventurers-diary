@@ -1186,7 +1186,7 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace
                             or reason == "dated-budget" and "foreground-budget" or "background-scene")
                     end
                 end
-                if displaced[paragraph] ~= "joined-hunt"
+                if displaced[paragraph] ~= "joined-hunt" and displaced[paragraph] ~= "recurring-party-hunt"
                     and (displaced[paragraph] ~= "route" or not RouteInDetails(paragraph, reading)) then
                     local detail = #reading.details + 1
                     reading.details[detail], reading.detailKeys[detail] = paragraph.text, "background:" .. reading.keys[i]
