@@ -71,6 +71,11 @@ local L = ns.L
 --------------------------------------------------------------------------
 Section("the reverse lookup")
 
+-- Settled entries can display saved English without looking up its template.
+local savedEnglish = "I found Griniblix the Spectator above the Maul in Dire Maul."
+local fallbackHit = Suggest.Lookup(savedEnglish)
+Eq(fallbackHit and fallbackHit.key, savedEnglish, "saved English still resolves to its key")
+
 -- Words of the test's own, as a locale's would lie in ns.L.
 rawset(L, "Quested together all evening##test", "Den ganzen Abend gemeinsam gequestet")
 rawset(L, "Met %s in the wild##test", "%s in der Wildnis getroffen")

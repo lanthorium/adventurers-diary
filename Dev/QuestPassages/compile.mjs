@@ -228,17 +228,19 @@ function appendBatches(lines, statements, indent = "") {
 }
 
 function render({ quests, passages }) {
-    const lines = [HEADER, "local _, ns = ...", "local quests, passages = {}, {}"];
-    if (passages.size) lines.push("local L = ns.L");
+    const lines = [HEADER, "local _, ns = ...", "local L = ns.L", "local batches = {}", "local combat = {"];
+    for (const [quest, data] of [...quests].sort(([a], [b]) => a - b)) {
+        if (!data.combat) continue;
+        const { words, ...objective } = data.combat;
+        lines.push("    [" + quest + "] = { build = " + data.build + ", objective = { "
+            + lua(objective).slice(2, -2) + ", words = L[" + lua(words) + "] } },");
+    }
+    lines.push("}", "ns.QuestPassageCombat = combat");
     const statements = [];
     for (const [quest, data] of [...quests].sort(([a], [b]) => a - b)) {
         const { title, combat, build, unversioned } = data;
         const fields = lua({ build, ...(unversioned && { unversioned }) }).slice(2, -2);
-        let target = "";
-        if (combat) {
-            const { words, ...objective } = combat;
-            target = ", combat = { " + lua(objective).slice(2, -2) + ", words = L[" + lua(words) + "] }";
-        }
+        const target = combat ? ", combat = combat[" + quest + "].objective" : "";
         statements.push("quests[" + quest + "] = { " + fields + ", title = L[" + lua(title) + "]" + target + " }");
     }
     for (const [anchor, group] of [...passages].sort(([a], [b]) => a - b)) {
@@ -258,8 +260,17 @@ function render({ quests, passages }) {
                 + ", prose = L[" + lua(passage.prose) + "]" + ending + " }");
         }
     }
-    appendBatches(lines, statements);
-    lines.push('ns.QuestPassageData = { quests = quests, passages = passages, defaultRole = "questCompletion" }', "");
+    // Keep each chunk bounded without building the reading tables at login.
+    for (let index = 0; index < statements.length; index += 128) {
+        lines.push("do", "    batches[#batches + 1] = function(quests, passages)",
+            ...statements.slice(index, index + 128).map(line => "        " + line),
+            "    end", "end");
+    }
+    lines.push("", "function ns.LoadQuestPassageData()",
+        "    local quests, passages = {}, {}",
+        "    for _, batch in ipairs(batches) do batch(quests, passages) end",
+        '    return { quests = quests, passages = passages, defaultRole = "questCompletion" }',
+        "end", "");
     return lines.join("\n");
 }
 

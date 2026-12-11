@@ -36,6 +36,7 @@
 
 ### Changes
 
+- Reduced login and reload work by building the quest reading catalogue on first use and looking up English fallback text as needed.
 - _Settings_ highlights the current section in a separate sidebar.
 - The character sheet has a dedicated note field and a clearer Done button.
 - _Settings_ uses the illustrated book binding and parchment. The People note editor and _Link others_ use matching parchment with clearer controls and linked-person highlights.

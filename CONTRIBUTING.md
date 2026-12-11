@@ -84,7 +84,8 @@ positional `%1$s`, `ns.Plural` for counts, zones through `ns.ZoneIn`) are in
   Grammar the templates can't carry (plural rule, capitals, ordinals, the
   zone and dungeon phrases) goes in `Locales/<id>/Grammar.lua`, replacing
   the defaults in `Locales/Locale.lua`.
-- **After changing a string in the code,** regenerate the master list:
+- **After changing a string in the code,** regenerate the translators' master
+  list, `Locales/enUS.lua`:
 
   ```sh
   luajit Dev/Locale/extract.lua

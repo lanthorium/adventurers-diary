@@ -18,6 +18,15 @@ local ordinaryRope = "I brought a length of rope to the ferry."
 
 local root = ((arg[0] or ""):match("^(.*)[/\\]") or "tests") .. "/.."
 
+T.Section("quest combat capture can start before the reading catalogue is built")
+mock.fire("PLAYER_ENTERING_WORLD", true, false)
+Eq(ns.QuestPassageData, nil, "login and entering the world leave the reading catalogue cold")
+local objective = assert(ns.QuestPassages.CombatObjective(7, 71139))
+Eq(objective.npc, 6, "the live catalogue identifies the original combat target")
+Eq(ns.QuestPassages.CombatObjective(7, 71138), nil, "combat objectives still require the matching build")
+Eq(ns.QuestPassages.CombatObjective(6, 71139), nil, "other quests lack a catalogue combat objective")
+Eq(ns.QuestPassageData, nil, "live combat lookups leave the reading catalogue cold")
+
 local function Stop(at)
     return { kind = "stop", from = at, to = at + 600, seconds = 600, mapID = spot.mapID,
         subZone = spot.subZone, x = spot.x, y = spot.y, r = 20, levelFrom = 12, levelTo = 12 }
@@ -56,8 +65,11 @@ local draftHandIn = Record(bell, 100, later + 1, "The Ferry Bell", 69893)
 local generic = assert(Plan(draftHandIn))
 Check(not generic.researchPassage and generic.text ~= draftProse, "a draft is unavailable to the writer")
 
-local shippedCatalog = ns.QuestPassageData
-assert(loadfile(root .. "/tests/fixtures/QuestPassages.lua"))("AdventurersDiary", ns)
+local shippedCatalog = assert(ns.QuestPassageData, "the first dated quest reading loaded the catalogue")
+Eq(shippedCatalog.quests[7].combat, objective, "capture and reading share one combat objective")
+local fixture = { L = ns.L }
+assert(loadfile(root .. "/tests/fixtures/QuestPassages.lua"))("AdventurersDiary", fixture)
+ns.QuestPassageData = fixture.LoadQuestPassageData()
 
 T.Section("conditions choose one passage and require recorded evidence")
 local known = Record(bell, 1, day + 20, "The Ferry Bell", 69893, 41)

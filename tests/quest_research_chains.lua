@@ -567,14 +567,15 @@ end
 
 T.Section("every published quest has a readable passage after a matching event")
 local questIDs = {}
-for questID in pairs(ns.QuestPassageData.passages) do questIDs[#questIDs + 1] = questID end
+local catalog = assert(ns.QuestPassages.Catalog())
+for questID in pairs(catalog.passages) do questIDs[#questIDs + 1] = questID end
 table.sort(questIDs)
 at = Start(1429)
 mock.zone, mock.subZone = "Elwynn Forest", "Northshire Valley"
 mock.mapNames[1429] = mock.zone
 for index, questID in ipairs(questIDs) do
-    local data = ns.QuestPassageData.quests[questID]
-    local passage = ns.QuestPassageData.passages[questID][1]
+    local data = catalog.quests[questID]
+    local passage = catalog.passages[questID][1]
     local npcID, instanceID
     for _, fact in ipairs(passage.required or {}) do
         if fact.fact == "hand_in_npc" then npcID = fact.value end

@@ -81,9 +81,8 @@ local function Match(conditions, expected, owner, anchor, catalog, cache, source
 end
 
 function Passages.CombatObjective(questID, build)
-    local data = ns.QuestPassageData
-    local quest = data and data.quests[questID]
-    if quest and quest.build == build then return quest.combat end
+    local combat = ns.QuestPassageCombat and ns.QuestPassageCombat[questID]
+    if combat and combat.build == build then return combat.objective end
 end
 
 function Passages.CombatChange(detail, objective)
@@ -171,9 +170,20 @@ function Passages.Research(kind, id)
     return subjects and subjects[id]
 end
 
+-- The capture path only needs the combat index. Build the prose catalogue
+-- the first time a reading evaluates a hand-in.
+function Passages.Catalog()
+    if not ns.QuestPassageData and ns.LoadQuestPassageData then
+        ns.QuestPassageData = ns.LoadQuestPassageData()
+        ns.LoadQuestPassageData = nil
+    end
+    return ns.QuestPassageData
+end
+
 function Passages.Select(owner, anchor, from, afterItem)
-    local data = ns.QuestPassageData
-    if not data or anchor.state ~= "turnedIn" then return end
+    if anchor.state ~= "turnedIn" then return end
+    local data = Passages.Catalog()
+    if not data then return end
     local options, quest = data.passages[anchor.questID], data.quests[anchor.questID]
     if not options or not Compatible(quest, anchor) or not Observed(owner, anchor) then return end
 
@@ -223,7 +233,7 @@ function Passages.Completion(owner, anchor, passage, sources)
     local context, evidence = data.canon, sources
     if data.prior and ns.Quests.ObservedQuestStep(owner, anchor) then
         local prior = data.prior
-        local step = Earlier(owner, anchor, prior.quest, "turnedIn", ns.QuestPassageData.quests, {}, prior.recipient)
+        local step = Earlier(owner, anchor, prior.quest, "turnedIn", Passages.Catalog().quests, {}, prior.recipient)
         if step then
             context, evidence = prior.words, {}
             for i, source in ipairs(sources) do evidence[i] = source end

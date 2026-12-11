@@ -108,6 +108,11 @@ function M.Locale(root, id)
             return true
         end,
     }
+    if id == "enUS" then
+        assert(loadfile(root .. "/Locales/enUS.lua"))("AdventurersDiary", ns)
+        for _, key in ipairs(ns.Locale.EnglishKeys()) do words[key] = (key:gsub("##.*$", "")) end
+        return words, ns.Locale.grammar
+    end
     for line in io.lines(root .. "/AdventurersDiary.toc") do
         local file = line:match("^(Locales/[%w_/]+%.lua)%s*$")
         if file and file ~= "Locales/Locale.lua" then
@@ -159,7 +164,8 @@ local function Write(root, order, keys)
         "",
         "local addonName, ns = ...",
         "",
-        "ns.Locale.Add(\"enUS\", {",
+        "function ns.Locale.EnglishKeys()",
+        "    return {",
     }
     local sorted = {}
     for _, k in ipairs(order) do sorted[#sorted + 1] = k end
@@ -178,14 +184,14 @@ local function Write(root, order, keys)
     for _, key in ipairs(sorted) do
         local file = keys[key]:match("^(.-):")
         if file ~= last then
-            out[#out + 1] = "    -- " .. file
+            out[#out + 1] = "        -- " .. file
             last = file
         end
         local lit = ("%q"):format(key):gsub("\\\n", "\\n")
-        local en = ("%q"):format((key:gsub("##.*$", ""))):gsub("\\\n", "\\n")
-        out[#out + 1] = ("    [%s] = %s,"):format(lit, en)
+        out[#out + 1] = ("        %s,"):format(lit)
     end
-    out[#out + 1] = "})"
+    out[#out + 1] = "    }"
+    out[#out + 1] = "end"
     out[#out + 1] = ""
     local f = assert(io.open(root .. "/Locales/enUS.lua", "w"))
     f:write(table.concat(out, "\n"))

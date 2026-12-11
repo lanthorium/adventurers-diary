@@ -13,9 +13,9 @@
 --               nowhere else: only where the diary reads a translation, and
 --               not with the pad in hand (typing and copying want a keyboard)
 --
--- The reverse lookup is built only when a line is picked, from the words
--- the diary reads now (ns.L: every key, with the active locale's words laid
--- over the English, Locales/Locale.lua). In turn: the text exactly; then
+-- The reverse lookup is built when a line is picked, from the active
+-- translations and the English catalogue, including keys for saved text.
+-- In turn: the text exactly; then
 -- each template as a pattern (its %s, %d and %1$s as captures); then each
 -- form of a plural on its own ("a|b##plural"); gendered forms (<1:a/b>)
 -- expand to each of theirs. A line no single key wrote may be several put
@@ -130,7 +130,7 @@ end
 
 local function Build()
     local exact, patterns, joins, joined = {}, {}, {}, {}
-    for key, text in pairs(ns.L) do
+    local function Index(key, text)
         if type(key) == "string" and type(text) == "string" then
             local plural = key:find("##plural", 1, true) ~= nil
             local forms = plural and Locale.Forms(text) or { text }
@@ -164,6 +164,10 @@ local function Build()
                 end
             end
         end
+    end
+    for key, text in pairs(ns.L) do Index(key, text) end
+    for _, key in ipairs(Locale.EnglishKeys()) do
+        if rawget(ns.L, key) == nil then Index(key, Locale.Spaces(Locale.English(key))) end
     end
     -- The most particular template first: more of its own words to match.
     table.sort(patterns, function(a, b)
