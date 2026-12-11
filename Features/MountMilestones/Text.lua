@@ -38,11 +38,14 @@ Text.RegisterLines("mount-milestones", { at = 63, lines = function() end,
         local name = Text.Written(record.name)
         if name == "" then return end
 
-        local place = Narrative.Place(record)
+        local place = record.kind ~= "collect" and Narrative.Place(record)
         local words, predicate, fields
         if record.kind == "learn" then
             words = place and Fmt(L["I learned %1$s %2$s.##zone"], name, place) or Fmt(L["I learned %s."], name)
             predicate, fields = "riding.learned", { "t", "kind", "spellID", "name", "mapID", "subZone", "zone" }
+        elseif record.kind == "collect" then
+            words = Fmt(L["%s was the first mount in my collection."], name)
+            predicate, fields = "riding.first-collection-mount", { "t", "kind", "mountID", "name" }
         elseif record.kind == "ride" then
             local zone, landmark = Text.MapName(record.mapID), record.subZone
             if landmark and landmark ~= "" and landmark ~= zone then

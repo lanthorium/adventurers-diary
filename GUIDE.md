@@ -40,7 +40,11 @@ Details keep the receipt date and distinguish an exchange from an unpaid handove
 | **Fights and runs** | Hunts, rare finds, shared outdoor fights, escapes, deaths, resurrections, dungeon and raid outcomes, battlegrounds and open-world PvP. The diary remembers when you use the shaman’s Reincarnation to return to life. A confirmed retry can carry the story from a setback to a later victory. Details can show your recorded contributions. A recovery can keep its specifically recorded earlier setback in the main reading when both belong to the same date. |
 | **Work and belongings** | Gathering, fishing, recipes, batches, trades, auction receipts and equipment you wore. The diary can connect a confirmed craft to the later handoff of that item copy. Profession histories can show recorded auction income and spending. |
 | **People and places** | Favours, greetings, returned gestures, explicit thanks or quest help, and reunions that recall a shared deed. A kept companion or creature may have a short recollection in its tooltip. |
-| **Milestones and events** | Levels, firsts, profession and class milestones, festivals, Legacy challenges and PvP ranks. The Stranglethorn Fishing Extravaganza can keep catch counts, payouts and a winning place the diary can confirm. |
+| **Milestones and events** | Levels, Riding ranks, your first collection mount, other firsts, profession and class milestones, festivals, Legacy challenges and PvP ranks. The Stranglethorn Fishing Extravaganza can keep catch counts, payouts and a winning place the diary can confirm. |
+
+The diary remembers the first mount it sees added to an empty mount collection.
+It also remembers when you learn a Riding rank and your first recorded ride,
+including a ride on a mount already in the collection.
 
 Ordinary trips and work can still turn up in search or their related histories.
 Related moments can share a sentence even on a busy day. Smaller receipts stay

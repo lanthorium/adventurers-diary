@@ -3,8 +3,8 @@ local Journey = ns.Journey
 local Mounts = { list = "mountMilestones" }
 ns.MountMilestones = Mounts
 
--- Keep the two riding ranks and the first observed ride with the character's
--- route. The mount collection itself is shared across characters.
+-- Keep the two riding ranks, the first observed ride and the first confirmed
+-- collection addition with the diary that was open when they happened.
 Journey.RegisterList(Mounts.list, { retain = true })
 ns.JourneyRecap.RegisterMoment("mount-milestones", { order = 63, list = Mounts.list, readingOnly = true,
     searchTerms = function(record, add) add(record.name) end })

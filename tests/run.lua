@@ -89,6 +89,7 @@ local FILES = {
     "fishing_log",
     "travel_stories",
     "mount_milestones",
+    "mount_collection",
     "travel_milestones",
     "progression_milestones",
     "travel_stories_ui",

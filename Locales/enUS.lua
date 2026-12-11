@@ -1097,6 +1097,7 @@ ns.Locale.Add("enUS", {
     ["%1$s, I learned %2$s and %3$s, then rode %4$s.##riding scene"] = "%1$s, I learned %2$s and %3$s, then rode %4$s.",
     ["%1$s, I learned %2$s, rode %3$s and learned %4$s.##riding scene"] = "%1$s, I learned %2$s, rode %3$s and learned %4$s.",
     ["%1$s, I rode %2$s, then learned %3$s and %4$s.##riding scene"] = "%1$s, I rode %2$s, then learned %3$s and %4$s.",
+    ["%s was the first mount in my collection."] = "%s was the first mount in my collection.",
     ["I rode %1$s at %2$s."] = "I rode %1$s at %2$s.",
     ["I rode %1$s in %2$s."] = "I rode %1$s in %2$s.",
     ["I rode %s."] = "I rode %s.",
