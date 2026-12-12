@@ -15,7 +15,7 @@ addon with synthetic inputs and preserve the baseline's actual readings.
 | High, selection | **E04** | The Memoir includes a routine trade and lamp-making steps, yet omits Nella's verified rescue and the later renewed combat. The standout memory survives in the short tooltip and dated Copy. It falls outside the baseline Memoir's admitted domains. | Read a retrospective that selects a remarkable verified development across dates. Compare with an unconfirmed offer and keep earned milestones and authored words. [Memoir Copy](Baseline/main.md#memoir-copy) |
 | High, coherence | **E01** | The first-person crocolisk sentence and Nella's finishing blow repeat around death and resurrection on outing 11. Both fights have supporting facts. The repeated transactions make the distinct aftermath hard to recognize. | Preserve chronology and both participants' roles. Let the recovery and later action change the account, with exact deeds recoverable in Details. [Outing 11](Baseline/main.md#outing-11-main-copy) |
 | Medium, surface suitability | **E03** | The visible role is “Trading partner”, but its only recollections are aid in a fight and restoration to life. The trades are real. The heading sends the reader looking for the wrong thread. | Check the heading alongside both complete lines after adding later trades, and preserve explicit player labels. Adding a third receipt line can appease this heuristic while worsening the reading. [Companion tooltip](Baseline/main.md#companion-tooltip) |
-| Medium, surface suitability | **E02** | Elin's tooltip says “672 hours after I took it on”. The elapsed time is supported, but foregrounding a raw count makes the recollection read like statistics. The route and delay mean more as separate visits over weeks. | Keep the supported hand-in prominent, and use the minimum callback needed to recall the undertaking. Keep exact elapsed time in lookup. [Elin tooltip](Baseline/main.md#elin-tooltip) |
+| Resolved on main, surface suitability | **E02** | The pinned Elin tooltip says “672 hours after I took it on”. The elapsed time is supported, but foregrounding a raw count makes the recollection read like statistics. | The separate production change `95c21f4e` says “I handed in ‘The Signal at the Ford’ to them weeks after taking it on.” The exact hand-in stays visible, the time is proportional, and the erasure fallback still comes from its own receipt. Keep the contract active and the original report for comparison. [Pinned Elin tooltip](Baseline/main.md#elin-tooltip) |
 | Medium, editorial | Review | After erasure, Elin falls back to “My biggest purchase here was one Plans: Signal Lantern for 1s 40c.” The fallback is grounded in the plans receipt. It trades a recognisable undertaking for an awkward stock-and-price report. The main Memoir also repeats Signal Lantern across successive learning and crafting blocks. | Compare erasure with a merchant who has a meaningful lesson, an ordinary purchase and no verified exchange. For the Memoir, check that related learning and practice read as a development and retain their distinct sources. [Erasure fallback](Baseline/main.md#elin-tooltip-after-erasure), [Memoir](Baseline/main.md#memoir-copy) |
 
 ## Evidence of effective behavior
@@ -37,13 +37,17 @@ addon with synthetic inputs and preserve the baseline's actual readings.
 ## Verification record
 
 **Automated.** The pinned production export passed 19 contracts and
-reported five known failures. The `strict` check returned nonzero. The
+reported five known failures when these were recorded. The `strict` check
+returned nonzero. On `95c21f4e`, E02 clears and the remaining four
+findings stay open. Running the current expectations against the original
+export now reports its elapsed-hours finding as a failure. The
 existing pinned full Lua run hit pre-existing failures in `firsts`,
 `upgrades_ui` and `pad_life_history`, then reached the 120-second per-file
 guard in `writer_replay`. The separate `MultiDayClaims.lua` stopped at its
 existing Copy-versus-reader-rows assertion on the same pinned revision.
 These runs used TeX Live LuaJIT on Windows. Twelve focused existing suites
-passed 1,525 checks on the concurrent local checkout, including Copy,
+passed 1,498 checks on the pinned export and 1,525 checks on the concurrent
+local checkout, including Copy,
 relationships, NPC milestones and commerce, publication and repair,
 migration and recorder replay. The existing Node correction bundle passed.
 The existing scenario suite stopped at its exact Rivalthornm sentence
