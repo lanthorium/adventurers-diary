@@ -45,7 +45,7 @@ local function Trade(row, guid, add, verify, linkedOnly)
     local c = row.context or {}
     local links, journey
     if c.tradeId then links, journey = TradeLinks(row.me) end
-    local wear, title
+    local wear, title, exactCopy
     for _, candidate in ipairs(links and links.wear[c.tradeId] or {}) do
         if candidate.guid == guid and candidate.t >= row.time and not candidate.tradeTypeOnly
             and (not wear or candidate.t < wear.t) then
@@ -54,14 +54,16 @@ local function Trade(row, guid, add, verify, linkedOnly)
             local ref = ns.History.Ref(candidate)
             if name and count == 1 and (not incoming or incoming == candidate.itemGUID)
                 and (not ref or not ns.History.IsErased(row.me, ref)) and verify(journey, candidate, row) then
-                wear, title = candidate, name
+                -- Older receipts can support the existing account of a trade.
+                -- Only an identified copy should replace an established pattern.
+                wear, title, exactCopy = candidate, name, incoming == candidate.itemGUID
             end
         end
     end
     if wear then
         add({ kind = "trade", role = "actor", at = row.time, place = row, source = row, tie = c.tradeId,
             object = title, direction = "received", wear = wear, priority = 90, relationshipDeed = "shared",
-            recollectionLead = true, recollectionLink = {
+            recollectionLead = true, recollectionPatternExample = exactCopy, recollectionLink = {
                 reason = "traded", domain = "interactions", support = wear, supportAt = wear.t,
                 legacyInteractionKey = true },
             recollectionWords = function(fact)

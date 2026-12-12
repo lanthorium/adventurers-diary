@@ -1177,17 +1177,28 @@ local function ApplyOutdoorOutline(plan, scope, phases, owner, checkpoint, trace
         local reading = plan.readings[phase]
         local kept, visible, changed = 0, {}, false
         for i, paragraph in ipairs(reading.lineEvidence) do
-            if displaced[paragraph] then
+            local reason = displaced[paragraph]
+            if reason then
                 changed = true
                 if trace then
                     for _, beat in ipairs(paragraph.group) do
-                        local reason = displaced[paragraph]
                         trace:Composition(beat, reason == "route" and "route-context"
-                            or reason == "dated-budget" and "foreground-budget" or "background-scene")
+                            or reason == "dated-budget" and "foreground-budget"
+                            or reason == "closing-follow" and reason or "background-scene")
                     end
                 end
-                if displaced[paragraph] ~= "joined-hunt" and displaced[paragraph] ~= "recurring-party-hunt"
-                    and (displaced[paragraph] ~= "route" or not RouteInDetails(paragraph, reading)) then
+                if reason == "closing-follow" then
+                    -- Grouped observations already have individual receipts from the composer.
+                    if #paragraph.group == 1 then
+                        local beat = paragraph.group[1]
+                        local detail = #reading.details + 1
+                        reading.details[detail], reading.detailClaims[detail] = beat.individualDetail(beat)
+                        reading.detailKeys[detail] = "observation:" .. (beat.id or beat.order)
+                        reading.detailTimes[detail] = beat.at
+                        if trace then trace:Detail(phase, reading.detailKeys[detail], paragraph.group) end
+                    end
+                elseif reason ~= "joined-hunt" and reason ~= "recurring-party-hunt"
+                    and (reason ~= "route" or not RouteInDetails(paragraph, reading)) then
                     local detail = #reading.details + 1
                     reading.details[detail], reading.detailKeys[detail] = paragraph.text, "background:" .. reading.keys[i]
                     if trace then trace:Detail(phase, reading.detailKeys[detail], paragraph.group) end
@@ -1517,7 +1528,7 @@ function Text.PlanOuting(scope, journey, phases, preferences, now, index, checkp
             spec.episodes(scope, journey, function(episode)
                 Add(spec.key, episode)
                 if episode.extraStory then Add(spec.key, Text.Story(episode.extraStory)) end
-            end)
+            end, checkpoint)
         end
     end
     CompanionEpisodes(scope, Add)

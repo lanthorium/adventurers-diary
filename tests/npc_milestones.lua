@@ -21,6 +21,9 @@ local originalTitle = C_QuestLog.GetTitleForQuestID
 C_QuestLog.GetTitleForQuestID = function(id)
     if id == 91041 then return "The Warden's Ledger" end
     if id == 91042 then return "The Unclaimed Crate" end
+    if id == 91043 then return "A Bundle of Reeds" end
+    if id == 91044 then return "A Basket of Herbs" end
+    if id == 91045 then return "A Loose Hinge" end
     if originalTitle then return originalTitle(id) end
 end
 
@@ -121,6 +124,51 @@ mock.fire("LEARNED_SPELL_IN_SKILL_LINE", 1005, 1, false)
 Eq(#Milestones(9023), 2, "changing to another NPC invalidates the first trainer's proposal")
 Eq(#Milestones(9022), 0, "another NPC cannot inherit a pending lesson")
 
+T.Section("NPC recognition prefers a recorded outcome to a later acceptance")
+local function Accept(npc, id)
+    mock.now = mock.now + 60
+    questID = id
+    mock.SetUnit("questnpc", npc)
+    mock.fire("QUEST_DETAIL")
+    mock.fire("QUEST_ACCEPTED", questID)
+end
+Accept(instructor, 91043)
+Accept(trainer, 91044)
+Accept(namesake, 91045)
+
+ns.UI.ShowJournal(nil, "creatures")
+local creatures = ns.UI.Journal.Creatures
+local page = creatures.Page()
+local function Read(npc, line, label)
+    local tooltip = table.concat(mock.UnitTooltip(npc.guid), "\n")
+    Eq(tooltip, line, label .. " tooltip")
+    creatures.Select(ns.NpcID(npc.guid))
+    Check(page.showingStats, label .. " opens Statistics")
+    Eq(page.note:GetText(), line, label .. " caption")
+    local lines = {}
+    for i, data in ipairs(page.history.data) do
+        page.history:Reveal(i)
+        local row = page.history:RowOf(i)
+        if data.statTitle then lines[#lines + 1] = row.statTitle:GetText() end
+        if data.statDetail then lines[#lines + 1] = row.statDetail:GetText() end
+    end
+    local statistics = table.concat(lines, "\n")
+    if os.getenv("AD_NPC_SAMPLE") then
+        print(label .. "\n" .. tooltip .. "\n" .. page.note:GetText() .. "\n" .. statistics)
+    end
+    return statistics
+end
+local stats = Read(instructor, "I turned in “The Warden's Ledger” to them.", "The confirmed hand-in")
+Check(stats:find("Accepted “A Bundle of Reeds”", 1, true) and stats:find("Turned in “The Warden's Ledger”", 1, true),
+    "the recipient keeps both milestones visible in Statistics")
+stats = Read(trainer, "I learned Juniper Oil from them.", "The confirmed lesson")
+Check(stats:find("Accepted “A Basket of Herbs”", 1, true) and stats:find("Learned Juniper Oil", 1, true),
+    "the trainer keeps both the new errand and the lesson visible in Statistics")
+stats = Read(namesake, "I took on “A Loose Hinge” from them.", "The namesake with only an acceptance")
+Check(stats:find("Accepted “A Loose Hinge”", 1, true) and not stats:find("The Warden's Ledger", 1, true),
+    "the namesake has only their own quest record")
+ns.UI.CloseJournal()
+
 T.Section("Retained milestones still read after their live rows are absent")
 Check(j.npcTraining and #j.npcTraining == 2, "the confirmed trainer results use the diary's owner-scoped route")
 local savedRef = ns.History.Ref(j.npcTraining[2], "npcTraining")
@@ -128,9 +176,17 @@ local questRef = ns.History.Ref(j.questEpisodes[1], "questEpisodes")
 j.npcTraining = nil
 j.questEpisodes = nil
 ns.Journey.Touch()
-Eq(#Milestones(nil), 3, "the directory can find retained-only NPC records and exclude the unknown recipient")
-Eq(Milestones(9023)[1].title, "Juniper Oil", "retained training keeps its own title")
+Eq(#Milestones(nil), 6, "the directory can find retained-only NPC records and exclude the unknown recipient")
+Eq(table.concat(mock.UnitTooltip(trainer.guid), "\n"), "I learned Juniper Oil from them.",
+    "retained training still leads after its live row is gone")
 Check(ns.History.EraseRevision(owner, savedRef), "training has an erasable source reference")
-Eq(#Milestones(9023), 1, "an erased training result does not return through retained history")
+Eq(#Milestones(9023), 2, "an erased training result does not return through retained history")
+Eq(table.concat(mock.UnitTooltip(trainer.guid), "\n"), "I learned Alder Bolt (Rank 2) from them.",
+    "erasing the latest lesson reveals another confirmed outcome")
 Check(ns.History.EraseRevision(owner, questRef), "the hand-in has an erasable source reference")
-Eq(#Milestones(9021), 0, "an erased hand-in does not return through retained history")
+Eq(#Milestones(9021), 1, "an erased hand-in leaves the independent acceptance in retained history")
+ns.UI.ShowJournal(nil, "creatures")
+stats = Read(instructor, "I took on “A Bundle of Reeds” from them.", "The independent acceptance after erasure")
+Check(stats:find("Accepted “A Bundle of Reeds”", 1, true) and not stats:find("The Warden's Ledger", 1, true),
+    "the erased hand-in disappears from the ledger while its independent acceptance survives")
+ns.UI.CloseJournal()

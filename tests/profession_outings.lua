@@ -135,6 +135,7 @@ for i, recipe in ipairs(recipes) do
     Make(recipe, 100 + i)
     mock.fire("CHAT_MSG_LOOT", "You create: " .. Link(recipe[2], recipe[3]) .. ".")
     Make(recipe, 100 + i)
+    if i == 3 then mock.now = mock.now + 4 end
     Make(recipe, 200 + i)
     local records = W.List(journey)
     local batch = records[#records]
@@ -192,9 +193,10 @@ Section("dated Copy keeps the workshop story and all completed work")
 local sittings = {}
 journey.segments = {}
 for _, day in ipairs({ gatheringDay, craftDay, enchantDay, quietDay, mixedDay, chatDay }) do
-    journey.segments[#journey.segments + 1] = { kind = "stop", from = day, to = day + 300, seconds = 300,
+    local duration = day == gatheringDay and 360 or 300
+    journey.segments[#journey.segments + 1] = { kind = "stop", from = day, to = day + duration, seconds = duration,
         mapID = map, subZone = place, x = 0.4, y = 0.6, r = 20, levelFrom = 10, levelTo = 10 }
-    sittings[#sittings + 1] = { from = day, to = day + 300, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
+    sittings[#sittings + 1] = { from = day, to = day + duration, id = ns.NewJourneyID(), entryID = ns.NewJourneyID() }
 end
 journey.sittings = ns.Sittings.Lines(sittings)
 mock.now = chatDay + 300
@@ -258,3 +260,125 @@ for _, name in ipairs(otherEnchants) do
     Check(enchantDetails:find("I enchanted " .. name .. ".", 1, true), "expanded Copy retains " .. name .. " | " .. enchantDetails)
 end
 StaticPopup_Show = show
+
+Section("profession history and Memoir recall what was learned")
+local lessonsAt = chatDay + T.DAY
+local enchantRecipe, unreadableRecipe = 7418, 90001
+byID[enchantRecipe] = { enchantRecipe, nil, "Enchant Bracer - Minor Health", "Enchanting", 333 }
+local draught = { 90002, 90003, "Healing Draught", "Alchemy", 171 }
+byID[draught[1]] = draught
+local getItemName = C_Item.GetItemNameByID
+C_Item.GetItemNameByID = function(id)
+    if id == draught[2] then return draught[3] end
+    return getItemName and getItemName(id)
+end
+mock.now = lessonsAt
+mock.fire("NEW_RECIPE_LEARNED", enchantRecipe)
+local lesson = work[#work]
+Check(lesson.kind == "learn" and lesson.recipeID == enchantRecipe and not lesson.outputItemID,
+    "the enchant lesson has a recipe name and no recorded product")
+mock.now = lessonsAt + 5
+mock.fire("NEW_RECIPE_LEARNED", draught[1])
+local productLesson = work[#work]
+Check(productLesson.kind == "learn" and productLesson.outputItemID == draught[2],
+    "the product recipe retains its known output separately from its name")
+mock.now = lessonsAt + 10
+mock.fire("NEW_RECIPE_LEARNED", unreadableRecipe)
+for _ = 1, 2 do mock.now = mock.now + 1; mock.RunTimers() end
+Check(work[#work].kind == "learn" and work[#work].recipeID == unreadableRecipe and not work[#work].recipeName,
+    "the confirmed lesson can lack a readable name")
+
+local Subject, owner = diary.SubjectHistory, ns.ownGUID
+local enchanting = { kind = "profession", id = "Enchanting", label = "Enchanting" }
+local memoir = { kind = "memoir", id = owner }
+Check(Subject.Write(owner, enchanting) and Subject.Write(owner, memoir), "write both histories through their normal writer")
+local professionCopy = Subject.Copy(Subject.Reading(owner, enchanting))
+local memoirReading = Subject.Reading(owner, memoir)
+local memoirCopy = Subject.Copy(memoirReading)
+if os.getenv("DIARY_PROFESSION_COPY") then print(professionCopy); print(memoirCopy) end
+Check(memoirCopy:find("I skinned Plainstrider.", 1, true) and not memoirCopy:find("I gathered Plainstrider.", 1, true),
+    "Memoir uses the confirmed action on a skinned creature")
+Check(memoirCopy:find("I mined Copper Vein.", 1, true) and memoirCopy:find("I picked Briarthorn.", 1, true),
+    "Memoir gives mining and herbalism their recorded actions too")
+Check(memoirCopy:find("I made two", 1, true) and not memoirCopy:find("Copper Bars.", 1, true),
+    "one representative shows the common change of scale during the repeated workshop run")
+Check(memoirCopy:find("I made a Minor Healing Potion.", 1, true) and not memoirCopy:find("Copper Bar.", 1, true)
+    and details:find("I made 2 × Copper Bar", 1, true),
+    "Memoir chooses the first craft with its recorded later batch while dated Details keeps the other receipts")
+local enchantWords = "I learned the recipe “Enchant Bracer - Minor Health”."
+Check(professionCopy:find(enchantWords, 1, true) and memoirCopy:find(enchantWords, 1, true),
+    "learning the named enchant is not described as making an item")
+local productWords = "I learnt how to make a Healing Draught."
+Check(memoirCopy:find(productWords, 1, true), "when the output is confirmed, learning names what can be made")
+local lessonRef = assert(ns.History.RefFor(owner, lesson))
+local unlabelledRef = assert(ns.History.RefFor(owner, work[#work]))
+local blocks = {}
+for _, line in ipairs(Subject.Lines(memoirReading)) do
+    if line.source then blocks[line.source] = line.block end
+end
+Check(not blocks[unlabelledRef], "an unidentifiable lesson does not displace identifiable developments")
+local enchantBlock = blocks[lessonRef]
+Check(enchantBlock and enchantBlock.claimsComplete and enchantBlock.claims[1].predicate == "recipe.learned"
+    and enchantBlock.claims[1].arguments.recipe == enchantRecipe,
+    "the memoir's wording is bound to the exact lesson")
+local productBlock = blocks[ns.History.RefFor(owner, productLesson)]
+Check(productBlock and productBlock.claimsComplete and productBlock.claims[1].arguments.itemType == draught[2],
+    "the product wording is bound to the confirmed output of its lesson")
+
+lesson.recipeName = "Enchant Bracer - Minor Fortitude"
+J.Revise(journey, "workmanship", lesson)
+local repairedCopy = Subject.Copy(Subject.Reading(owner, memoir))
+Check(repairedCopy:find("I learned the recipe “Enchant Bracer - Minor Fortitude”.", 1, true)
+    and not repairedCopy:find(enchantWords, 1, true), "a corrected recipe label repairs the learned capability")
+Check(repairedCopy:find("I made two", 1, true) and repairedCopy:find(productWords, 1, true),
+    "repair preserves the earlier work and independent lesson")
+
+local workshop = journey.segments[2]
+local separate = {}
+for key, value in pairs(workshop) do separate[key] = value end
+workshop.to, workshop.seconds = craftDay + 50, 50
+separate.from, separate.seconds = craftDay + 60, 240
+table.insert(journey.segments, 3, separate)
+J.Touch()
+local noteAt = craftDay + 3 * 35
+local workshopNote = "Ask about |the small ones| next time."
+for _, record in ipairs(work) do
+    if record.t == noteAt and record.recipeID == recipes[3][1] then
+        Check(record.endedAt > noteAt + 2, "the note falls inside the recorded batch")
+        Check(ns.JournalMemories.SetEncounterNote(owner, { ref = "work:" .. record.diaryRecordID,
+            at = noteAt + 2, mapID = map, subZone = place }, workshopNote), "keep the player's note at its workshop source")
+        break
+    end
+end
+local separatedReading
+for _, proposal in ipairs(Subject.RewriteProposals(owner, mock.now + 1)) do
+    if proposal.key == "memoir" then separatedReading = proposal.after end
+end
+Check(separatedReading and separatedReading:find("Copper Bars.", 1, true) and separatedReading:find(productWords, 1, true),
+    "a separate recorded stop keeps its own batch without displacing the later lesson")
+Check(separatedReading:find(workshopNote, 1, true) and separatedReading:find("Rough Sharpening Stones.", 1, true),
+    "an authored occurrence interrupts the run and preserves its adjacent batch and original wording")
+if os.getenv("DIARY_PROFESSION_COPY") then print(separatedReading) end
+
+for _, harvest in ipairs(G.List(journey)) do
+    if harvest.skill == "skinning" then
+        harvest.subject = nil
+        J.Revise(journey, "gathering", harvest)
+    end
+end
+local unnamed = Subject.Copy(Subject.Reading(owner, memoir))
+Check(unnamed:find("I did some skinning.", 1, true) and not unnamed:find("here.", 1, true),
+    "an unnamed harvest in a dated chapter need not imply a place or a species: " .. unnamed)
+
+for _, record in ipairs(work) do
+    if record.kind == "craft" and record.recipeID == recipes[1][1] then
+        Eq(record.quantity, 1, "the initial potion is a single craft")
+        record.quantity = 3
+        J.Revise(journey, "workmanship", record)
+        break
+    end
+end
+local correctedBatch = Subject.Copy(Subject.Reading(owner, memoir))
+if os.getenv("DIARY_PROFESSION_COPY") then print(correctedBatch) end
+Check(correctedBatch:find("I made three", 1, true) and not correctedBatch:find("I made a Minor Healing Potion.", 1, true),
+    "correcting the quantity repairs a settled singular craft: " .. correctedBatch)

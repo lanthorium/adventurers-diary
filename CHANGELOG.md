@@ -36,6 +36,10 @@
 
 ### Changes
 
+- NPC tooltips can recall what you delivered or learned, even after you accept another errand.
+- Memoir can show a craft you returned to in larger batches. Profession histories distinguish learning a recipe from making its product.
+- Trading partners’ tooltips can recall gear you wore from a trade.
+- Outings can end on a discovery or delivery. Details still shows whom you followed afterwards.
 - Made dated outings and their Details quicker to open in long diaries.
 - Reduced login and reload work by building the quest reading catalogue on first use and looking up English fallback text as needed.
 - _Settings_ highlights the current section in a separate sidebar.

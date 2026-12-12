@@ -186,7 +186,8 @@ function StoryText.Recollections(item, guid, offer)
                 moment = fact.interestScore
             end
             offer(function() return writer(fact, name, owner) end, candidate.family,
-                candidate.weight, fact.at, fact.interestScore, nil, moment)
+                candidate.weight, fact.at, fact.interestScore, nil, moment,
+                candidate.lead and fact.recollectionPatternExample)
         end
     end
 end

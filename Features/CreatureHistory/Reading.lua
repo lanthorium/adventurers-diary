@@ -377,10 +377,19 @@ local function StatMemory(owner, stats, checkpoint)
     if stats.questMemory or stats.commerceMemory then return stats.questMemory or stats.commerceMemory end
     local milestone = stats.milestones[1]
     if milestone then
+        -- The ledger is newest first. An opening errand can introduce the NPC,
+        -- but a confirmed outcome recalls what changed with them.
+        for _, candidate in ipairs(stats.milestones) do
+            if checkpoint then checkpoint() end
+            if candidate.kind ~= "questAccepted" then
+                milestone = candidate
+                break
+            end
+        end
+        if milestone.kind == "questTurnIn" then return History.HandInMemory(milestone) end
         local title = ns.UI.JourneyText.Written(milestone.title)
         if milestone.kind == "training" then return Fmt(L["I learned %s from them."], title) end
         if milestone.kind == "questAccepted" then return Fmt(L["I took on “%s” from them."], title) end
-        return Fmt(L["I turned in “%s” to them."], title)
     end
     if stats.collectionMemory then return stats.collectionMemory end
     for _, quest in ipairs(stats.quests) do

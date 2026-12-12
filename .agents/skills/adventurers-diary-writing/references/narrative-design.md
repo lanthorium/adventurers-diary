@@ -29,6 +29,28 @@ frequency, proximity or sequence. A directed thank-you can establish thanks
 without establishing what prompted it. If removing one source breaks the
 pattern, fall back to the remaining deed or silence.
 
+## What has the journal already told?
+
+Keep three questions separate. What happened? What significance did it
+acquire for this character? What has this edition already said about it?
+The first comes from the history. The second can change as new experiences
+accumulate. For the third, check the selected claims in the preceding main
+reading. A candidate left in Details, an unrelated tooltip and the order in
+which someone opened pages cannot establish that the story introduced it.
+
+For example, the day I take on an errand can leave it open. Weeks later,
+the hand-in may need just enough of a reminder to recognise the errand.
+Read that page on its own too. If the object is unclear, name it again.
+If the journal never introduced the errand, let the delivery stand on its
+own. A later Memoir can show why a once ordinary stop mattered without
+giving the earlier entry hindsight.
+
+When a callback depends on an earlier introduction, bind it to that
+edition and the supporting sources. Derive context from the existing
+reading and publication machinery. On removal or correction, check the
+dependent wording as well as the facts. Preserve independent settled
+passages. Never turn mention history into a second collection of events.
+
 ## Choose for the reader
 
 | Surface | Editorial decision |

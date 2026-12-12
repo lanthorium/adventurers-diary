@@ -357,6 +357,10 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
         local decisions = trace:Finish()
         local handIn = j.questEpisodes and j.questEpisodes[#j.questEpisodes]
         local captured = handIn and handIn.handInItem
+        local function RecipientMemory()
+            return table.concat(mock.UnitTooltip(("Creature-0-0-0-0-%s-00000001"):format(npcID)), "\n")
+        end
+        local tooltip = RecipientMemory()
         local settled, regenerated, corrected, correctedDetails
         if variant == "ironforge" or variant == "pickup" or variant == "removedPickup" then
             mock.now = mock.now + ns.Sittings.GAP + 120
@@ -394,6 +398,7 @@ function Fixtures.QuestDelivery(root, mock, variant, addonRoot)
         end
         local brief = ns.Journey.QuestBrief(j, quest)
         return { label = variant, main = main, expanded = expanded, item = captured, brief = brief,
+            tooltip = tooltip, correctedTooltip = corrected and RecipientMemory(),
             trace = decisions, handInAt = handIn and handIn.t,
             settled = settled, regenerated = regenerated, corrected = corrected, correctedDetails = correctedDetails }
     end)
@@ -1130,7 +1135,22 @@ function Fixtures.TravelSequence(root, mock, variant, addonRoot)
         end
         local hearth = ns.Journey.Append(j, "travelMilestones", { t = start + 65, kind = "return", name = "Booty Bay",
             spellID = 8690 }, { mapID = 1434 })
-        if variant == "errand" or variant == "interruptedErrand" then
+        local function Discovery(at, name, xp)
+            mock.now = at
+            _G.ERR_ZONE_EXPLORED = "Discovered: %s"
+            _G.ERR_ZONE_EXPLORED_XP = "Discovered %s: %d experience gained"
+            if xp then
+                mock.subZone = "The Approach"
+                mock.fire("UI_INFO_MESSAGE", 408, "Discovered " .. name .. ": 55 experience gained")
+                mock.subZone = name
+                mock.fire("CHAT_MSG_COMBAT_XP_GAIN", "Discovered " .. name .. ": 55 experience gained")
+            else
+                mock.subZone = name
+                mock.fire("CHAT_MSG_SYSTEM", "Discovered: " .. name)
+            end
+            _G.ERR_ZONE_EXPLORED, _G.ERR_ZONE_EXPLORED_XP = nil, nil
+        end
+        if variant == "errand" or variant == "interruptedErrand" or variant == "notedErrand" then
             local quest, title = 90170, "Lanterns for the Harbour"
             j.segments[1].from = start + 10
             mock.mapID, mock.zone, mock.subZone = 1412, "Mulgore", "Red Rocks"
@@ -1151,25 +1171,10 @@ function Fixtures.TravelSequence(root, mock, variant, addonRoot)
                 j.travelMilestones = {}
                 mock.mapNames[1412] = "Mulgore"
             end
-            local function Discovery(at, name, xp)
-                mock.now = start + at
-                if xp then
-                    mock.subZone = "The Approach"
-                    mock.fire("UI_INFO_MESSAGE", 408, "Discovered " .. name .. ": 55 experience gained")
-                    mock.subZone = name
-                    mock.fire("CHAT_MSG_COMBAT_XP_GAIN", "Discovered " .. name .. ": 55 experience gained")
-                else
-                    mock.subZone = name
-                    mock.fire("CHAT_MSG_SYSTEM", "Discovered: " .. name)
-                end
-            end
-            _G.ERR_ZONE_EXPLORED = "Discovered: %s"
-            _G.ERR_ZONE_EXPLORED_XP = "Discovered %s: %d experience gained"
             mock.mapID, mock.zone = variant == "localExploring" and 1412 or 1437,
                 variant == "localExploring" and "Mulgore" or "Wetlands"
-            Discovery(128, variant == "localExploring" and "Red Rocks" or "Menethil Harbor", true)
-            Discovery(237, variant == "localExploring" and "Stonebrook Ford" or "Dun Modr")
-            _G.ERR_ZONE_EXPLORED, _G.ERR_ZONE_EXPLORED_XP = nil, nil
+            Discovery(start + 128, variant == "localExploring" and "Red Rocks" or "Menethil Harbor", true)
+            Discovery(start + 237, variant == "localExploring" and "Stonebrook Ford" or "Dun Modr")
         end
         if variant ~= "localExploring" then
             Follow(start + (variant == "exploring" and 250 or 140), mira)
@@ -1182,9 +1187,15 @@ function Fixtures.TravelSequence(root, mock, variant, addonRoot)
         elseif variant == "notes" then
             ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "travel-milestones:" .. hearth.diaryRecordID, at = hearth.t },
                 "I stopped to fix my boot.")
+        end
+        if variant == "notes" or variant == "notedErrand" then
             local follow = j.sharedTravel[1]
             ns.JournalMemories.SetEncounterNote(ns.ownGUID, { ref = "shared_travel:" .. follow.diaryRecordID, at = follow.t },
                 "I checked the road ahead.")
+        end
+        if variant == "nextExploring" then
+            mock.mapID, mock.zone = 1437, "Wetlands"
+            Discovery(nextDay + 8, "Dun Modr")
         end
         Follow(nextDay + 20, mira)
         j.sittings = ns.Sittings.Lines({ { from = start, to = start + 350 }, { from = nextDay, to = nextDay + 30 } })
@@ -1194,6 +1205,7 @@ function Fixtures.TravelSequence(root, mock, variant, addonRoot)
         local expanded = Copy(ns, start, true)
         local later = Copy(ns, nextDay, false)
         local result = { main = main, expanded = expanded, later = later }
+        if variant == "nextExploring" then result.laterExpanded = Copy(ns, nextDay, true) end
         if variant == "settled" or variant == "exploring" then
             mock.now = mock.now + ns.Sittings.GAP + 120
             local diary = ns.UI.YourDiary
@@ -1691,11 +1703,13 @@ if here then
     end
     if arg[1] == "--travel-sequence" then
         assert(not arg[3], "expected --travel-sequence [addonRoot]")
-        for _, variant in ipairs({ "errand", "exploring", "localExploring", "interruptedErrand", "settled", "flight", "differentPort", "leftPort", "ferryCompany",
+        for _, variant in ipairs({ "errand", "exploring", "localExploring", "interruptedErrand", "notedErrand", "nextExploring",
+                "settled", "flight", "differentPort", "leftPort", "ferryCompany",
             "differentCompanion", "notes", "sparse", "many" }) do
             local result = Fixtures.TravelSequence(root, mock, variant, arg[2])
             io.write("## ", variant, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded,
                 "\n\n### Next outing\n\n", result.later, "\n\n")
+            if result.laterExpanded then io.write("### Next outing Expanded Copy\n\n", result.laterExpanded, "\n\n") end
             if result.settled then
                 io.write("### Settled Copy\n\n", result.settled, "\n\n### Regenerated Copy\n\n", result.rewritten,
                     "\n\n### Regenerated Expanded Copy\n\n", result.rewrittenDetails, "\n\n")
@@ -1730,6 +1744,8 @@ if here then
             io.write("## ", variant, "\n\n", result.main, "\n\n### Expanded Copy\n\n", result.expanded, "\n\n",
                 "Captured brief: ", result.brief and result.brief.summary or "none", "\n",
                 "Confirmed dialog item: ", result.item and (result.item.count .. " × " .. result.item.name) or "none", "\n\n")
+            io.write("Recipient tooltip: ", result.tooltip, "\n\n")
+            if result.correctedTooltip then io.write("Repaired tooltip: ", result.correctedTooltip, "\n\n") end
             if result.settled then
                 io.write("### Settled Copy\n\n", result.settled, "\n\n")
                 if result.regenerated then io.write("### Regenerated Copy\n\n", result.regenerated, "\n\n") end

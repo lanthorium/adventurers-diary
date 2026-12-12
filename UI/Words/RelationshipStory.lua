@@ -432,12 +432,12 @@ end
 
 function RelationshipStory.Lines(guid, owner, profile)
     local candidates, latest = {}, 0
-    local function Offer(text, family, weight, at, interest, also, moment)
+    local function Offer(text, family, weight, at, interest, also, moment, example)
         if not text or type(at) ~= "number" then return end
         latest = math.max(latest, at)
         local order = #candidates + 1
         candidates[order] = { text = text, family = family, also = also,
-            weight = weight, at = at, interest = interest or 0, moment = moment, order = order }
+            weight = weight, at = at, interest = interest or 0, moment = moment, example = example, order = order }
     end
     local evidence = ns.Relationships.RecallEvidence(guid, owner, profile)
     local pools = WritePatterns(profile, evidence, Offer)
@@ -466,6 +466,16 @@ function RelationshipStory.Lines(guid, owner, profile)
         end
     end
     table.sort(candidates, Stronger)
+
+    -- A provider can mark a proved consequence as an example of its own
+    -- pattern. The example inherits that pattern's slot.
+    local examples = {}
+    for _, candidate in ipairs(candidates) do
+        if candidate.example and not examples[candidate.family] then
+            examples[candidate.family] = candidate
+        end
+    end
+
     local lines, covered = {}, {}
     local function Take(candidate)
         if covered[candidate.family] or (candidate.also and covered[candidate.also]) then return end
@@ -475,11 +485,13 @@ function RelationshipStory.Lines(guid, owner, profile)
         lines[#lines + 1] = text
         covered[candidate.family] = true
         if candidate.also then covered[candidate.also] = true end
+        return true
     end
 
     for _, candidate in ipairs(candidates) do
         if #lines == 2 or (#lines == 1 and candidate.score < 4 * PATTERN_POINTS) then break end
-        Take(candidate)
+        local example = candidate.pattern and examples[candidate.family]
+        if not (example and Take(example)) then Take(candidate) end
     end
     return lines
 end

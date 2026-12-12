@@ -30,6 +30,8 @@ meetings with the same person.
 ### What gets a story
 
 An equipment change can recall who supplied that exact item in a trade.
+When you hover over a regular trading partner, their tooltip can name
+an item from your trades that you later equipped.
 Details keep the receipt date and distinguish an exchange from an unpaid handover.
 
 | Part of your journey | What the diary can remember |
@@ -47,11 +49,17 @@ It also remembers when you learn a Riding rank or a profession, and your first
 recorded ride, including a ride on a mount already in the collection.
 
 Ordinary trips and work can still turn up in search or their related histories.
+If you follow someone after a hand-in or discovery, the outing can end
+on that achievement. **Show details** keeps the times you followed them.
 Related moments can share a sentence even on a busy day. Smaller receipts stay
 in Details. Your own notes keep the words you wrote.
 
 Check **Creatures** for ordinary kills. A tooltip may recall a death or a
 first win after a setback at a higher recorded level.
+When an NPC gives you another errand, their tooltip and **Creatures**
+caption can still recall what they taught you or a quest you turned in.
+If the quest dialogue confirmed what you delivered, you may see the item
+instead of the quest title. **Statistics** keeps the milestones and timing.
 The diary can describe nearby fights with the same quarry and companions once.
 **Show details** keeps the deeds from each fight in order.
 
@@ -66,7 +74,9 @@ Open **Date** from **Chapter** view to get the **Diary tools** button.
 - Use the **Date** calendar’s search to find a place, person, item, note or date.
   Select **Diary tools** from the Date calendar to open **Histories** or
   **Memoir**. Histories follows a subject across outings. Memoir gathers
-  selected moments over time. A linked crafted-item handoff opens its dated
+  selected moments over time. When you make several things at one stop,
+  Memoir can follow one of them from a first craft to a larger batch on
+  another day. A linked crafted-item handoff opens its dated
   passage. **Histories → My kit then** shows recorded equipment snapshots.
 - Use `/sd mark` to mark the current moment, or `/sd mark photo` to mark it and
   request a local screenshot. Add your words later. Choose **Diary tools →

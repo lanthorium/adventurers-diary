@@ -259,8 +259,8 @@ local function SubjectWords(row, subject, cutoff, priorForm)
                 return Fmt(L["I made %s and put it on later."], item), nil, nil, "crafted-and-worn", item
             end
             if subject.kind == "memoir" and feature and feature.memoirAmount
-                and ns.JourneyID(record.quantity) and record.quantity > 1 then
-                local goods = feature.memoirAmount(record, item)
+                and ns.JourneyID(record.quantity) and (record.quantity > 1 or not record.itemGUID) then
+                local goods = record.quantity == 1 and feature.craftGoods(item, 1) or feature.memoirAmount(record, item)
                 return Claim(Fmt(L["I made %s."], goods), "item.crafted", "recorded-craft-batch",
                     { "t", "kind", "itemID", "itemGUID", "item", "link", "name", "itemName", "recipeName", "quantity" },
                     { itemType = record.itemID, quantity = record.quantity })
@@ -271,16 +271,47 @@ local function SubjectWords(row, subject, cutoff, priorForm)
             { "t", "kind", "itemID", "item", "link", "name", "itemName", "recipeName" }, { itemType = record.itemID }) end
         if item and kind == "enchant" then return Claim(Fmt(L["I enchanted %s."], item), "item.enchanted", "recorded-enchantment",
             { "t", "kind", "itemID", "item", "link", "name", "itemName", "recipeName" }, { itemType = record.itemID }) end
-        if item and kind == "learn" then return Claim(Fmt(L["I learnt how to make %s."], item), "recipe.learned", "recorded-recipe-learning",
-            { "t", "kind", "recipeID", "itemID", "item", "link", "name", "itemName", "recipeName" }, { recipe = record.recipeID }) end
+        if kind == "learn" then
+            local recipe = Word(record.recipeName) or Word(record.name) or item
+            local output = ns.JourneyID(record.outputItemID)
+            local product
+            if output then
+                local link = Word(record.link)
+                local _, linkedID = ns.UI.JourneyText.ItemLinks.Payload(link)
+                if linkedID == output then product = link:match("|h%[(.-)%]|h") end
+                if not product and record.itemID == output then product = Word(record.itemName) end
+            end
+            if output and not product and C_Item and C_Item.GetItemNameByID then
+                local ok, name = pcall(C_Item.GetItemNameByID, output)
+                if ok then product = Word(name) end
+            end
+            if product and feature and feature.craftGoods then product = feature.craftGoods(product, 1) end
+            local words = product and Fmt(L["I learnt how to make %s."], product)
+                or recipe and Fmt(L["I learned the recipe “%s”."], recipe)
+            if words then
+                return Claim(words, "recipe.learned", "recorded-recipe-learning",
+                    { "t", "kind", "recipeID", "itemID", "item", "link", "name", "itemName", "recipeName", "outputItemID" },
+                    { recipe = record.recipeID, itemType = product and output or nil })
+            end
+        end
     elseif domain == "upgrades" then
         local item = ItemName(record)
         if item then return Claim(Fmt(L["I put on %s."], item), "item.worn", "recorded-equipment-change",
             { "t", "itemID", "itemGUID", "item", "link", "name", "itemName", "recipeName" }, { itemType = record.itemID }) end
     elseif domain == "gathering" and record.outcome == "gathered" then
         local name = Word(record.subject)
-        if name then return Claim(Fmt(L["I gathered %s."], name), "gathering.completed", "recorded-gathering-outcome",
-            { "t", "outcome", "subject" }, { substance = name }) end
+        local words
+        if record.skill == "mining" then
+            words = name and Fmt(L["I mined %s."], name) or L["I did some mining."]
+        elseif record.skill == "herbalism" then
+            words = name and Fmt(L["I picked %s."], name) or L["I gathered herbs."]
+        elseif record.skill == "skinning" then
+            words = name and Fmt(L["I skinned %s."], name) or L["I did some skinning."]
+        end
+        if words then
+            return Claim(words, "gathering.harvested", "recorded-gathering-outcome",
+                { "t", "gatheredAt", "skill", "outcome", "subject" }, { skill = record.skill, target = name })
+        end
     elseif domain == "skillTraining" or domain == "skillCaps" then
         local skill = Word(record.name)
         if skill and domain == "skillTraining" and type(record.limit) == "number" then
@@ -716,12 +747,13 @@ local function Writer(owner, subject, base, cutoff, fixedHorizon, pause)
         for _, row in ipairs(rows) do ReadingSources(owner, subject, row, ReadSource) end
     end
     local function Stage()
+        local notesOnly
         if candidates then
             DistinctMemoirWear(owner, subject, candidates, cutoff)
-            parts = ns.Memoir.Chapters(candidates)
+            local notes = Authored(owner, subject, base and base.through, cutoff, pause)
+            parts = ns.Memoir.Chapters(owner, cutoff, candidates, notes)
+            notesOnly = #parts == 0 and #notes > 0
         end
-        local notesOnly = candidates and #parts == 0
-            and #Authored(owner, subject, base and base.through, cutoff, pause) > 0
         if #parts == 0 and not notesOnly then return end
         local through = (candidates or fixedHorizon) and cutoff or parts[#parts].to
         if base then

@@ -16,6 +16,10 @@ local function Has(value, expected, why)
     Check(value:find(expected, 1, true), why .. ": " .. value)
 end
 
+local function PrintTooltip(label, reading)
+    if os.getenv("AD_PERSON_TOOLTIP_SAMPLE") == "1" then print(label .. "\n" .. reading .. "\n") end
+end
+
 T.Section("the tooltip remembers the shared place behind a history of questing")
 local tanarisFriend = "Player-1-0000A415"
 ns.Characters.Observe(tanarisFriend, { first = "Tansy" })
@@ -373,6 +377,7 @@ for _, day in ipairs({ 1, 1, 2, 3 }) do
     ns.Interactions.Add(party, "group_join", { time = t - day * T.DAY, session = false })
 end
 local regular = Tooltip(party)
+PrintTooltip("GARRICK  roster only", regular)
 Has(regular, "Regular party companion", "repeated grouping earns a neutral label")
 Eq(regular, "Regular party companion\nWe grouped up.", "a bare group join is the only supported memory")
 
@@ -622,6 +627,7 @@ for i = 1, 3 do
         context = { nearby = true } })
 end
 local quiet = Tooltip(willow)
+PrintTooltip("WILLOW  repeated shared deeds", quiet)
 Eq(quiet, "Combat companion\nWe’ve worked on quests together in Mulgore more than once.\n"
     .. "They’ve come to my aid in fights. I’ve rested by the fire with them nearby more than once.",
     "shared questing, directed aid and quiet campfire company describe the same companion")
@@ -639,7 +645,9 @@ local celebration = ns.Sessions.New({ source = "group", startedAt = t - 70, ende
     levelUps = { { t = t - 60, level = 27, zone = "Mulgore", participants = { [willow] = "nearby" } } },
 })
 ns.Interactions.Add(willow, "group_join", { time = t - 70, session = celebration.id })
-Eq(Tooltip(willow), quiet, "a trade, a boss win and a witnessed level do not displace characteristic company")
+local laterCompany = Tooltip(willow)
+PrintTooltip("WILLOW  after later trade, boss win and witnessed level", laterCompany)
+Eq(laterCompany, quiet, "a trade, a boss win and a witnessed level do not displace characteristic company")
 
 T.Section("separate diaries and observations do not make a recurrent shared experience")
 local alder = "Player-1-0000A491"
@@ -813,3 +821,57 @@ ns.History.EraseRevision(owner, ns.History.Ref(rivalMatch, "matches"))
 Check(Tooltip(rowan):find(battleground, 1, true), "an erased live match cannot influence the archived side")
 C_AddOns.IsAddOnLoaded, C_AddOns.LoadAddOn = previousLoaded, previousLoad
 _G[archiveName] = nil
+
+T.Section("an exact item worn after a trade can illustrate an established relationship")
+do
+    local function EarlierTrade(person, id, link, received, equipped)
+        local at = t - 45 * T.DAY
+        ns.Interactions.Add(person, "trade", { time = at, session = false, where = { zone = "Tanaris" },
+            context = { tradeId = id, received = { { link = link, itemGUID = received } } } })
+        return ns.Journey.Append(journey, "upgrades", { from = "trade", guid = person, tradeId = id,
+            itemGUID = equipped, t = at + T.DAY, link = link }, { mapID = 1446 })
+    end
+
+    local coat = "|cff1eff00|Hitem:80600|h[Valley Coat]|h|r"
+    local wear = EarlierTrade(merchant, 810, coat, "Item-0000-810", "Item-0000-810")
+    local coatMemory = Tooltip(merchant)
+    PrintTooltip("ELDER  earlier trade and exact copy worn", coatMemory)
+    ns.History.EraseRevision(owner, ns.History.Ref(wear, "upgrades"))
+    local afterErasure = Tooltip(merchant)
+    PrintTooltip("ELDER  after erasing wear evidence", afterErasure)
+
+    ns.Diary.Add(spar, { quiet = true, relationship = "Old friend", note = "Meet at the bridge" })
+    for i, daysAgo in ipairs({ 25, 22, 18, 12, 9 }) do
+        ns.Interactions.Add(spar, "trade", { time = t - daysAgo * T.DAY, session = false,
+            where = { zone = "Feralas" }, context = { tradeId = 820 + i } })
+    end
+    local sword = "|cff1eff00|Hitem:80609|h[Bronze Surveyor]|h|r"
+    EarlierTrade(spar, 811, sword, "Item-0000-811", "Item-0000-812")
+    local routine = Tooltip(spar)
+    PrintTooltip("ELM  same item name, different copy worn", routine)
+    EarlierTrade(spar, 812, sword, "Item-0000-813", "Item-0000-813")
+    local lines = mock.UnitTooltip(spar)
+    PrintTooltip("ELM  exact copy worn, with an independent duel history", table.concat(lines, "\n"))
+
+    Has(coatMemory, "I equipped Valley Coat from our trade.",
+        "a specific consequence represents the repeated trades despite its age")
+    Check(not coatMemory:find("We’ve kept trading", 1, true), "one trade memory is enough")
+    Eq(afterErasure, "Trading partner\nWe’ve kept trading over the weeks, including in Tanaris.",
+        "erasing the wear evidence restores the independently supported pattern")
+    Has(routine, "We’ve kept trading over the weeks, including in Feralas.",
+        "wearing a different copy does not illustrate the relationship")
+    Check(not routine:find("Bronze Surveyor", 1, true), "matching item names do not prove a linked outcome")
+    Eq(lines[1], "|cffffd100Diary:|r Old friend", "the player's own relationship stays in the heading")
+    Eq(lines[2], "Meet at the bridge", "the player's note remains verbatim")
+    local memories = table.concat(lines, "\n", 3)
+    Has(memories, "We’ve kept meeting for duels over the weeks, including in Feralas.",
+        "the independent pattern still has space")
+    Has(memories, "I equipped Bronze Surveyor from our trade.", "the exact item gives the trade history a specific cue")
+    Check(not memories:find("We’ve kept trading", 1, true), "the new memory takes the trade pattern's place")
+    Eq(#lines, 4, "the tooltip keeps its two-memory limit")
+
+    EarlierTrade(merchant, 813, coat, nil, "Item-0000-814")
+    local legacy = Tooltip(merchant)
+    PrintTooltip("ELDER  receipt missing the copy identity", legacy)
+    Eq(legacy, afterErasure, "a type-only receipt cannot replace the established trade pattern")
+end

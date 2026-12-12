@@ -816,6 +816,7 @@ local function DeliveryObject(delivery)
     local bare = ns.Locale.Is("enUS") and name:match("^[Tt]he (.+)$") or name
     return Fmt(L["the %s"], bare)
 end
+Quests.DeliveryObject = DeliveryObject
 
 local function WriteRecordedDelivery(quest, delivery)
     local record, acceptance = quest.record, delivery.acceptance
@@ -839,17 +840,24 @@ local function WriteRecordedDelivery(quest, delivery)
     return words, claims
 end
 
-local function ApplyRecordedDelivery(owner, candidate, acceptance, acceptanceInDetails)
-    local quest = candidate.quest
-    local record = quest.record
+function Quests.RecordedDelivery(owner, record)
+    if record.state ~= "turnedIn" then return end
     local item = record.handInItem
     if type(item) ~= "table" or type(item.name) ~= "string" or type(item.count) ~= "number"
         or item.count < 1 or item.count >= math.huge or item.count % 1 ~= 0
         or not Quests.ObservedQuestStep(owner, record) then return end
     local name = Text.Written(item.name)
     if name == "" then return end
+    return { name = name, count = item.count }
+end
+
+local function ApplyRecordedDelivery(owner, candidate, acceptance, acceptanceInDetails)
+    local quest = candidate.quest
+    local record = quest.record
+    local delivery = Quests.RecordedDelivery(owner, record)
+    if not delivery then return end
     if acceptance and (acceptance.title ~= record.title or acceptance.t >= record.t) then acceptance = nil end
-    local delivery = { name = name, count = item.count, acceptance = acceptance }
+    delivery.acceptance = acceptance
     candidate.recordedDelivery = delivery
     candidate.outline = { { write = function() return WriteRecordedDelivery(quest, delivery) end } }
     candidate.text, candidate.claims = nil, nil

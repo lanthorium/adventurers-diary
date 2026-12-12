@@ -162,6 +162,7 @@ local function ReadMilestones(owner, j, checkpoint)
         local row = { kind = kind, title = title, npcID = id, npcName = name, t = t, ref = ref,
             questID = quest, spellID = spell, attempt = attempt }
         if kind == "questTurnIn" then
+            row.delivery = ns.Quests.RecordedDelivery(owner, record)
             row.moneyReward, row.xpReward, row.acceptedAt = ns.JourneyID(record.moneyReward), ns.JourneyID(record.xpReward), record.acceptedAt
             for _, receipt in ipairs(record.itemRewards or {}) do
                 local name = type(receipt.link) == "string" and Creatures.LootName(receipt.link)
@@ -206,6 +207,17 @@ local function ReadMilestones(owner, j, checkpoint)
     return result
 end
 
+function Creatures.HandInMemory(row)
+    if row.delivery then return Fmt(L["I brought them %s."], ns.Quests.DeliveryObject(row.delivery)) end
+    local title = ns.UI.JourneyText.Written(row.title)
+    if row.elapsed and row.elapsed >= 14 * ns.DAY then
+        return Fmt(L["I handed in “%s” to them weeks after taking it on."], title)
+    elseif row.elapsed and row.elapsed >= 2 * ns.DAY then
+        return Fmt(L["I handed in “%s” to them days after taking it on."], title)
+    end
+    return Fmt(L["I turned in “%s” to them."], title)
+end
+
 function Creatures.NPCQuestInsights(owner, id, checkpoint, milestones)
     milestones = milestones or Creatures.NPCMilestones(owner, id, checkpoint)
     local summary = { accepted = 0, turnedIn = 0, sections = {} }
@@ -236,8 +248,8 @@ function Creatures.NPCQuestInsights(owner, id, checkpoint, milestones)
         local quest, elapsed = Text.Written(longest.title), Text.Spoken(longest.elapsed)
         rows[#rows + 1] = { key = "longest", title = L["Longest time to hand-in"],
             detail = Fmt(L["“%1$s” took %2$s from acceptance to hand-in."], quest, elapsed) }
-        if longest.elapsed >= ns.DAY then
-            summary.line = Fmt(L["I turned in “%1$s” to them %2$s after I took it on."], quest, elapsed)
+        if longest.elapsed >= 2 * ns.DAY then
+            summary.line = Creatures.HandInMemory(longest)
         end
     end
     if summary.topCoin then

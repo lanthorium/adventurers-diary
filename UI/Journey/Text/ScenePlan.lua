@@ -402,6 +402,41 @@ local function PlaceRecurringPartyHunts(scenes, displaced, owner, sittings, stay
     end
 end
 
+-- A routine follow can carry a quiet outing. After a discovery or delivery,
+-- the timed observations suffice when the follow is the final visible beat.
+local function PlaceClosingFollow(scenes, displaced, sittings)
+    local ending, last
+    for i = #scenes, 1, -1 do
+        local scene = scenes[i]
+        if not displaced[scene.paragraph] then
+            if last then ending = scene.paragraph; break end
+            last = scene
+        end
+    end
+    if not ending or last.protected or last.requiredContext then return end
+    local paragraph = last.paragraph
+    if paragraph.opening or paragraph.roadOpening or ending.endAt >= paragraph.startAt then return end
+    for _, beat in ipairs(paragraph.group) do
+        local claim = beat.claims and #beat.claims == 1 and beat.claims[1]
+        if not (beat.individualDetail and claim and claim.predicate == "social.travelled-together"
+            and claim.arguments and claim.arguments.activity == "follow") then return end
+    end
+    local outcome
+    for _, claim in ipairs(ending.claims or {}) do
+        if claim.predicate == "travel.discovered" or claim.predicate == "quest.turned-in" then
+            outcome = true
+            break
+        end
+    end
+    if not outcome then return end
+    for _, sitting in ipairs(sittings) do
+        if sitting.from <= ending.startAt and paragraph.endAt <= sitting.to then
+            displaced[paragraph] = "closing-follow"
+            return
+        end
+    end
+end
+
 -- If the visible hunt already tells the objective completion, bind the
 -- verified hand-in to it. An intervening scene keeps both paragraphs distinct.
 local function PlanHuntEndings(phases, readings, displaced)
@@ -546,6 +581,7 @@ function Text.PlanDatedScenes(phases, readings, owner, sittings, stayedInZone, c
         KeepQuestShares(scenes, displaced)
         PlaceRecurringPartyHunts(scenes, displaced, owner, sittings, stayedInZone)
         ResumeAfterInterludes(scenes, displaced, resumed, owner)
+        PlaceClosingFollow(scenes, displaced, sittings)
         local only
         for _, scene in ipairs(scenes) do
             if not displaced[scene.paragraph] then

@@ -318,6 +318,7 @@ local function CraftGoods(name, quantity)
     local plural = PluralCraftProduct(name)
     return quantity > 1 and plural or (plural ~= name and Text.IndefiniteItem(name) or name)
 end
+ns.Journey.LISTS.workmanship.craftGoods = CraftGoods
 
 local function StandaloneStory(rec, name, batch, dated)
     if rec.kind == "craft" and (rec.first or batch or dated and rec.itemGUID and rec.recipeID) then

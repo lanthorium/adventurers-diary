@@ -120,6 +120,14 @@ presentation can change what a player reads. Use the affected production
 path. An assertion, decision trace, proposed rewrite or developer preview
 alone cannot show the quality of that reading.
 
+For cross-surface work use the [narrative quality framework](../../../../Dev/NarrativeQuality/README.md)
+for commands, controlled comparisons and the editorial rubric. Read the
+affected sequence at the scale of the claim, from a single moment opened
+in isolation to several neighbouring outings and, for recurring patterns,
+the longer book. Check what the main account actually introduced before
+relying on a callback. Keep named failures visible. Report strict acceptance,
+the editorial verdict and native verification separately.
+
 1. **Establish the baseline.** Keep complete, unedited output from the
    previous production reader and the candidate on the same input, mock,
    locale, settings, time zone and knowledge boundary. Identify the revisions.
@@ -196,6 +204,24 @@ guide. Check the actual reads and decisions in the desktop chat.
 
 ## Start with existing proof
 
+- For a recurring relationship, compare a specific consequence with its
+  broader pattern. [Character tooltips](../../../../tests/relationships.lua)
+  use `AD_PERSON_TOOLTIP_SAMPLE=1` for exact and different item copies,
+  erasure, independent memories and authored labels.
+  [NPC milestones](../../../../tests/npc_milestones.lua) use `AD_NPC_SAMPLE=1`
+  for a lesson or hand-in followed by a newer errand, a namesake and erasure.
+  Read the tooltip alongside the caption and Statistics.
+- In `--quest-delivery`, compare the recipient's tooltip and the diary
+  before and after withdrawing the item proof. Contrast a quest brief,
+  a different recipient and a counted stack. An objective counter alone
+  cannot identify an acquisition or delivery.
+- Run [profession outings](../../../../tests/profession_outings.lua) with
+  `DIARY_PROFESSION_COPY=1` to read the lesson, first craft and later
+  practice. Compare repeated batches at one stop with separate stops and
+  a note written during the work. Check dated Details for omitted receipts.
+- In `--travel-sequence` compare the quiet return, a hand-in or discovery
+  followed by routine company, and a note on that company. Check the
+  closing sentence, timed Details, next date and repaired Copy together.
 - [Reincarnation Copy](../../../../tests/reincarnation.lua) replays two shaman
   recoveries and contrasts other self-resurrection options, corpse recovery,
   and an accepted offer. The selected ability and the living sample establish

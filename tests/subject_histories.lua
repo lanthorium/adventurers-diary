@@ -727,6 +727,7 @@ local function ExactTransfers()
     local function Copy() return Subject.Copy(Subject.Reading(owner, memoir)) end
     Check(Subject.Write(owner, memoir), "publish the memoir through its normal writer")
     local copied = Copy()
+    if os.getenv("DIARY_MEMOIR_COPY") then print(copied) end
     local a, b, c = copied:find(firstWords, 1, true), copied:find(secondWords, 1, true), copied:find(thirdWords, 1, true)
     Check(a and b and c and a < b and b < c,
         "Copy keeps the still-retained old handoff and two distinct same-product transfers in order: " .. copied)

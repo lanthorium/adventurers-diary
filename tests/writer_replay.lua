@@ -346,6 +346,9 @@ T.Section("Confirmed required items tell the story of a named quest hand-in")
 do
     local forge = Fixtures.QuestDelivery(root, T.mock, "ironforge")
     local delivery = "I brought the Copper Tablet to Warden Redstone in The High Seat."
+    Eq(forge.tooltip, "I brought them the Copper Tablet.", "the recipient recalls what was delivered")
+    Eq(forge.correctedTooltip, "I turned in “The Copper Accord” to them.",
+        "only the hand-in survives removal of the delivery proof")
     Check(Contains(forge.main, delivery), "the treaty-shaped hand-in names the tablet from the quest dialog: " .. forge.main)
     Check(Contains(forge.main, "“Heirlooms of the Hall” to Harper Wick and “Rest for the Watch” to Tamsin Deepwell"),
         "the neighboring routine hand-ins still group: " .. forge.main)
@@ -362,6 +365,7 @@ do
         and Contains(event.expanded, "I finished the objectives"),
         "readiness from the same stop supports the delivery from Details: " .. event.expanded)
     local supplies = Fixtures.QuestDelivery(root, T.mock, "supplies")
+    Eq(supplies.tooltip, "I brought them the Watch Lanterns.", "a counted delivery recalls the goods in the plural")
     Check(Contains(supplies.main, "I brought the Watch Lanterns to Keeper Finch at Thelsamar."),
         "a different quest and counted stack use the same writer: " .. supplies.main)
     local pickup = Fixtures.QuestDelivery(root, T.mock, "pickup")
@@ -410,6 +414,7 @@ do
         "the trace keeps the noted pickup separate from the confirmed delivery")
     for _, variant in ipairs({ "briefOnly", "noSubmission", "differentNpc", "differentCycle", "cancelled", "unconfirmed" }) do
         local thin = Fixtures.QuestDelivery(root, T.mock, variant)
+        Check(not Contains(thin.tooltip, "Copper Tablet"), variant .. " cannot prove a delivery on hover")
         Check(thin.brief and not thin.item and not Contains(thin.main, "I brought"),
             variant .. " cannot borrow a delivery from the brief or from another dialog: " .. thin.main)
         Eq(Contains(thin.main, "handed in “The Copper Accord”") or Contains(thin.main, "and handed it in"), variant ~= "unconfirmed",
@@ -1067,6 +1072,37 @@ do
         "a follow with an unknown window adds no claim about separate stretches: " .. sparse.main)
     local many = Fixtures.TravelSequence(root, T.mock, "many")
     Eq(select(2, many.main:gsub(repeated:gsub("%.", "%%."), "")), 1, "a longer sequence needs only one summary")
+
+    local errand = Fixtures.TravelSequence(root, T.mock, "errand")
+    local handIn = "I handed in “Lanterns for the Harbour” to Alder Moss at Menethil Harbor."
+    Check(errand.main:sub(-#handIn) == handIn and not Contains(errand.main, repeated),
+        "the delivered errand closes the outing: " .. errand.main)
+    Check(Contains(errand.expanded, "Followed Mira Reed at 14:02:20")
+        and Contains(errand.expanded, "Followed Mira Reed at 14:03:10") and not Contains(errand.expanded, repeated),
+        "expanded Copy keeps both timed observations once: " .. errand.expanded)
+    Check(Contains(errand.later, follow), "a quiet return still remembers the follow")
+
+    local exploring = Fixtures.TravelSequence(root, T.mock, "exploring")
+    local discovery = "I discovered Menethil Harbor and Dun Modr."
+    Check(exploring.main:sub(-#discovery) == discovery and not Contains(exploring.main, repeated),
+        "discoveries close the outing: " .. exploring.main)
+    Eq(Scene(exploring.settled), Scene(exploring.main), "settlement keeps the discovery ending")
+    Eq(exploring.rewritten, exploring.settled, "regeneration keeps the discovery ending")
+    Check(Contains(exploring.repaired, "I discovered Menethil Harbor.") and not Contains(exploring.repaired, "Dun Modr")
+        and not Contains(exploring.repaired, repeated) and Contains(exploring.repairedDetails, "Followed Mira Reed at 14:04:10")
+        and Contains(exploring.repairedDetails, "Followed Mira Reed at 14:05:00"),
+        "repair withdraws the erased discovery and preserves independent follow receipts: " .. exploring.repairedDetails)
+
+    local nextExploring = Fixtures.TravelSequence(root, T.mock, "nextExploring")
+    Check(Contains(nextExploring.main, repeated) and Contains(nextExploring.later, "I discovered Dun Modr.")
+        and not Contains(nextExploring.later, follow) and Contains(nextExploring.laterExpanded, "Followed Mira Reed at 14:00:20"),
+        "the same follow on a date with a discovery has a timed receipt: " .. nextExploring.laterExpanded)
+    CopyMatchesReading(nextExploring.later, nextExploring.readings[3], "the later discovery Copy follows the dated reading")
+    CopyMatchesReading(nextExploring.laterExpanded, nextExploring.readings[4], "later Details Copy follows the dated reading")
+
+    local notedErrand = Fixtures.TravelSequence(root, T.mock, "notedErrand")
+    Check(Contains(notedErrand.main, handIn) and Contains(notedErrand.main, follow .. "\n\nYour note\nI checked the road ahead."),
+        "a follow with an authored note keeps its place after the delivery: " .. notedErrand.main)
 end
 local quietRoad = Fixtures.ActivityScene(root, T.mock, "quietRoad", "covered")
 local crossing = "I went from Red Rocks to Stonebrook Ford."
