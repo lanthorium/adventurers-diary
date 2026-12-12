@@ -187,10 +187,10 @@ local function ResolveReading(index, position)
     return index.dates[position.day], 0
 end
 
-function YourDiary.DateBookmarks()
+function YourDiary.DateBookmarks(index)
     local book = BookReading()
     if not book.chapterRefs then return book.chapters end
-    local index = DayIndex(YourDiary.page)
+    index = index or DayIndex(YourDiary.page)
     local anchors, original = {}, {}
     for day, at in pairs(book.chapters) do
         if not book.chapterRefs[day] then anchors[day] = at end
@@ -1438,7 +1438,7 @@ local function OrderDestination(days, at)
     if at then day, chapter = Days.OutingAt(days, at) end
     if not day then
         day = (at and days.dates[Days.DateOf(days, at)]) or days.dates[BookReading().day] or days.entries[#days.entries]
-        if day then chapter = ResumeChapter(day) end
+        if day then chapter = ResumeChapter(day, days) end
     end
     return day, chapter
 end
@@ -1515,7 +1515,9 @@ local function RequestDates(archive, opened, retried)
         if checkpoint then checkpoint(true) end
         if archive then
             job.seedDay = page.daily and entry.day or at and Days.DateOf(dates, at)
-            YourDiary.Archive.Prepare(page, dates, job.seedDay, ResumeChapter, checkpoint, input)
+            YourDiary.Archive.Prepare(page, dates, job.seedDay, function(entry)
+                return ResumeChapter(entry, dates)
+            end, checkpoint, input)
         elseif input then
             local day, chapter = OrderDestination(dates, at)
             if day and chapter and chapter > 0 then
@@ -1831,8 +1833,8 @@ local function SetOrder(page, daily)
     page.recap = daily and DayIndex(page) or LevelIndex(page)
 end
 
-ResumeChapter = function(entry)
-    return YourDiary.ChapterIndex(entry, YourDiary.DateBookmarks()[entry.day]) or (entry.outings[1] and 1 or 0)
+ResumeChapter = function(entry, index)
+    return YourDiary.ChapterIndex(entry, YourDiary.DateBookmarks(index)[entry.day]) or (entry.outings[1] and 1 or 0)
 end
 
 local function RememberChapter(entry, k)

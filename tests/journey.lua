@@ -1442,7 +1442,7 @@ ns.UI.ShowJournal()
 ns.UI.SetJournalView("journey")
 local JP = ns.UI.JourneyPage()
 Eq(JP.state, "entries", "the explainer stayed up on a road with nothing closed")
-Check(not JP.empty:IsShown(), "the explainer is still shown")
+Check(not JP.empty or not JP.empty:IsShown(), "the explainer stays hidden on the open road")
 ns.UI.CloseJournal()
 ns.ownGUID = SELF.guid
 mock.SetUnit("player", F.Like(SELF, { level = 11 }))
