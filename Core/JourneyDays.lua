@@ -308,6 +308,7 @@ function Days.Build(j, ctx, recap)
     local prefixes = { route = "r", level = "r", mark = "r", card = "r", visit = "v", match = "m",
         note = "n", session = "s", ["own-death"] = "d" }
     local sittings = ns.Sittings.List(j)
+    local sittingDates, zones = {}, {}
     local loose = type(j.looseEntryRefs) == "table" and j.looseEntryRefs or {}
     local saveRefs = CanSaveRefs(j, ctx)
     local function ReadRef(source)
@@ -338,7 +339,13 @@ function Days.Build(j, ctx, recap)
         if checkpoint then checkpoint() end
         if type(at) ~= "number" or at > ctx.now then return end
         local sitting, gap = SittingAt(sittings, at)
-        local day = DateAt(sitting and sitting.from or at)
+        local day
+        if sitting then
+            day = sittingDates[sitting] or DateAt(sitting.from)
+            sittingDates[sitting] = day
+        else
+            day = DateAt(at)
+        end
         if not day then return end
         local entry = DateEntry(day)
         local outing = sitting and bySitting[sitting] or nil
@@ -370,7 +377,11 @@ function Days.Build(j, ctx, recap)
         end
         entry.from = math.min(entry.from or outing.from, outing.from)
         entry.to = math.max(entry.to or outing.to, outing.to)
-        local zone = mapID and ns.ZoneOf(mapID)
+        local zone
+        if mapID then
+            zone = zones[mapID] or ns.ZoneOf(mapID)
+            if zone then zones[mapID] = zone end
+        end
         -- Route intervals hand their endpoint to the next place observation.
         outing.events[#outing.events + 1] = { at = at, to = math.max(last or at, at + 1), zone = zone,
             subZone = subZone, fact = fact, reached = reached, source = source, chronicle = chronicle }
@@ -401,10 +412,11 @@ function Days.Build(j, ctx, recap)
         return outing
     end
 
-    local function Route(base, at, mapID)
+    local function Route(base, at, outdoor)
         if not base then return end
-        local zone = mapID and ns.ZoneOf(mapID)
-        if zone then base.events[#base.events].outdoor = true end
+        local event = base.events[#base.events]
+        local zone = outdoor and event.zone or nil
+        if zone then event.outdoor = true end
         local route = base.route or {}
         local last = route[#route]
         if not last or zone ~= last.zone then
@@ -414,13 +426,13 @@ function Days.Build(j, ctx, recap)
     end
     for _, seg in ipairs(Journey.All(j)) do
         if seg.kind == "flight" or seg.kind == "boat" then
-            Route(Observe(seg.from, seg.mapID1, seg.to, nil, nil, nil, Ref("route", seg.diaryRecordID)), seg.from, seg.mapID1)
-            Route(Observe(seg.to, seg.mapID2, nil, nil, nil, nil, Ref("arrival", seg.diaryRecordID)), seg.to, seg.mapID2)
+            Route(Observe(seg.from, seg.mapID1, seg.to, nil, nil, nil, Ref("route", seg.diaryRecordID)), seg.from, true)
+            Route(Observe(seg.to, seg.mapID2, nil, nil, nil, nil, Ref("arrival", seg.diaryRecordID)), seg.to, true)
         else
             local base = Observe(seg.from, seg.mapID, seg.to, seg.subZone, nil, nil, Ref("route", seg.diaryRecordID))
             if base and seg.kind == "stop" then base.events[#base.events].stop = true end
             local land = seg.kind == "road" or seg.kind == "stop"
-            Route(base, seg.from, land and seg.mapID)
+            Route(base, seg.from, land)
         end
     end
     for level, pin in pairs(j.levels or {}) do

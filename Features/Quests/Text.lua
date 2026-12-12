@@ -582,7 +582,7 @@ end
 -- that point. A reversal supersedes readiness, and a terminal event ends it.
 local function EarlierWork(journey, owner, record)
     local work
-    for _, step in ipairs(ns.Journey.Range(journey, "questEpisodes", record.acceptedAt or 0, record.t)) do
+    for _, step in ipairs(ns.Journey.RangeByKey(journey, "questEpisodes", record.questID, record.acceptedAt or 0, record.t)) do
         if SameAttempt(record, step) then
             if EndsAttempt(step.state) then
                 work = nil
@@ -592,7 +592,8 @@ local function EarlierWork(journey, owner, record)
         end
     end
     local milestone = work
-    for _, reading in ipairs(ns.Journey.Range(journey, "questObjectiveObservations", work and work.t or record.t, record.t)) do
+    for _, reading in ipairs(ns.Journey.RangeByKey(journey, "questObjectiveObservations",
+        record.questID, work and work.t or record.t, record.t)) do
         if SameAttempt(record, reading) and (reading.outcome == "reopened" or reading.outcome == "readyAgain") then
             -- A removed source cannot lend its words to a later passage,
             -- but deleting a reversal cannot establish that readiness lasted.
@@ -607,7 +608,7 @@ local function RecordedStart(journey, owner, record)
     local start = Quests.FindStart(journey, record.questID, record.cycle, record.acceptedAt)
     if not (start and start.title and start.t < record.t and SameAttempt(record, start)
         and Quests.ObservedQuestStep(owner, start)) then return end
-    for _, other in ipairs(ns.Journey.Range(journey, "questEpisodes", start.t, record.t)) do
+    for _, other in ipairs(ns.Journey.RangeByKey(journey, "questEpisodes", record.questID, start.t, record.t)) do
         if SameAttempt(record, other) and EndsAttempt(other.state) then return end
     end
     return start
@@ -622,7 +623,7 @@ local function QuestContinuation(journey, scope, record)
         local work = EarlierWork(journey, owner, record)
         if work and work.t < from and work.outcome ~= "reopened" then return work end
     elseif to and (state == "accepted" or state == "objectivesMet" or RecordedProgress(record)) then
-        for _, other in ipairs(ns.Journey.Range(journey, "questEpisodes", record.t, math.huge)) do
+        for _, other in ipairs(ns.Journey.RangeByKey(journey, "questEpisodes", record.questID, record.t, math.huge)) do
             if other.t > record.t and SameAttempt(record, other) then
                 if EndsAttempt(other.state) then
                     if (other.state == "turnedIn" or other.state == "unknown" and state ~= "accepted") and other.t >= to

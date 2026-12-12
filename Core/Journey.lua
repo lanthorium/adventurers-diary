@@ -1082,6 +1082,7 @@ Journey.Kept = Kept
 --            the diary)
 --   historyLabel / historyWords   optional label and account for Histories.
 --            historyWords(record, row) returns words, the named GUID, and claims.
+--   rangeKey   optional immutable record field used by RangeByKey.
 --   historyCreatures function(record, offer): calls offer(npcID, name) for
 --            creatures identified by the record's feature-specific evidence.
 --   historyTrade function(j, record, owner): the retained transaction and
@@ -1181,7 +1182,7 @@ function Journey.Append(j, name, rec, where)
         if not index.sparse and index.count == #list - 1 and index.tail == prior and type(rec.t) == "number"
             and rec.t >= 0 and rec.t < math.huge and (index.rows or rec.t >= prior.t) then
             if index.rows then table.insert(index.rows, LowerBound(index.rows, rec.t, true), rec) end
-            index.tail, index.count = rec, #list
+            index.tail, index.count, index.byKey = rec, #list, nil
         else
             byTime[list] = nil
         end
@@ -1243,7 +1244,9 @@ end
 local function IndexedRows(list)
     local count, head, tail = #list, list[1], list[#list]
     local index = byTime[list]
-    if index and index.count == count and index.head == head and index.tail == tail then return index.rows or list end
+    if index and index.count == count and index.head == head and index.tail == tail then
+        return index.rows or list, index
+    end
     local rows, earlier, numeric, sparse = list, -math.huge, 0, false
     for key in pairs(list) do
         if Slot(key) then
@@ -1272,8 +1275,23 @@ local function IndexedRows(list)
         end)
         for i, entry in ipairs(ordered) do rows[i] = entry.record end
     end
-    byTime[list] = { rows = rows ~= list and rows or nil, count = count, head = head, tail = tail, sparse = sparse }
-    return rows
+    index = { rows = rows ~= list and rows or nil, count = count, head = head, tail = tail, sparse = sparse }
+    byTime[list] = index
+    return rows, index
+end
+
+local function CollectRange(rows, from, to, recentLimit)
+    local out = {}
+    local first, last = LowerBound(rows, from), LowerBound(rows, to) - 1
+    if recentLimit then first = math.max(first, last - recentLimit + 1) end
+    for i = first, last do
+        out[#out + 1] = rows[i]
+    end
+    return out
+end
+
+local function ValidRange(from, to)
+    return type(from) == "number" and type(to) == "number" and from < to
 end
 
 -- Exact, owner-scoped point occurrences in [from, to). Equal timestamps
@@ -1281,15 +1299,32 @@ end
 -- A recent limit keeps only the last records in that range.
 function Journey.Range(j, name, from, to, recentLimit)
     local records = Journey.List(j, name)
-    local out = {}
-    if type(from) ~= "number" or type(to) ~= "number" or not (from < to) or next(records) == nil then return out end
-    local rows = IndexedRows(records)
-    local first, last = LowerBound(rows, from), LowerBound(rows, to) - 1
-    if recentLimit then first = math.max(first, last - recentLimit + 1) end
-    for i = first, last do
-        out[#out + 1] = rows[i]
+    if not ValidRange(from, to) or next(records) == nil then return {} end
+    return CollectRange(IndexedRows(records), from, to, recentLimit)
+end
+
+-- Use the same time order and invalidation as Range, but only copy rows
+-- for the requested value of the registered field.
+function Journey.RangeByKey(j, name, key, from, to)
+    local spec = LISTS[name]
+    local field = spec and spec.rangeKey
+    local records = Journey.List(j, name)
+    if not field or key == nil or not ValidRange(from, to) or next(records) == nil then return {} end
+    local rows, index = IndexedRows(records)
+    local grouped = index.byKey
+    if not grouped then
+        grouped = {}
+        for _, record in ipairs(rows) do
+            local value = record[field]
+            if value ~= nil and value == value then
+                local list = ns.ListFor(grouped, value)
+                list[#list + 1] = record
+            end
+        end
+        index.byKey = grouped
     end
-    return out
+    local list = grouped[key]
+    return list and CollectRange(list, from, to) or {}
 end
 
 function Journey.Retains(name)

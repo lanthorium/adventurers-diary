@@ -11,7 +11,7 @@ local DUPLICATE_WAIT = 3
 local HISTORY = "questEpisodes"
 local OBSERVATIONS = "questObjectiveObservations"
 
-Journey.RegisterList(HISTORY, { cap = 384, retain = true, prune = function(j)
+Journey.RegisterList(HISTORY, { cap = 384, retain = true, rangeKey = "questID", prune = function(j)
     if type(j.openQuests) ~= "table" then j.openQuests = nil end
     for id, cycle in pairs(j.openQuests or {}) do
         if type(id) ~= "number" or type(cycle) ~= "table" or type(cycle.seen) ~= "number" then
@@ -19,7 +19,7 @@ Journey.RegisterList(HISTORY, { cap = 384, retain = true, prune = function(j)
         end
     end
 end })
-Journey.RegisterList(OBSERVATIONS, { cap = 384, retain = true,
+Journey.RegisterList(OBSERVATIONS, { cap = 384, retain = true, rangeKey = "questID",
     historyCreatures = function(record, offer)
         Quests.EachRecordedKillObjective(record, function(npcID, _, proof) offer(npcID, proof.name) end)
     end,

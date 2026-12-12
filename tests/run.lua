@@ -106,6 +106,7 @@ local FILES = {
     "bad_pulls",
     "questie",
     "quest_lifecycle",
+    "diary_click_work",
     "reading_sources",
     "reading_sources_capture",
     "reading_sources_ui",

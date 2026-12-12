@@ -36,6 +36,7 @@
 
 ### Changes
 
+- Made dated outings and their Details quicker to open in long diaries.
 - Reduced login and reload work by building the quest reading catalogue on first use and looking up English fallback text as needed.
 - _Settings_ highlights the current section in a separate sidebar.
 - The character sheet has a dedicated note field and a clearer Done button.
