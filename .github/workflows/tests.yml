@@ -23,3 +23,7 @@ jobs:
 
       - name: Replay diary correction cases
         run: node Dev/Replay/review.test.mjs
+
+      - name: Check narrative quality contracts
+        if: ${{ !cancelled() }}
+        run: luajit Dev/NarrativeQuality/run.lua check

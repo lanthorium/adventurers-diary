@@ -208,8 +208,8 @@ end
 
 -- The generated trace owns its calendar. Existing recorder replays still use
 -- the mock's host-local clock. Convert local calendar tables without host DST.
-local function calendar(trace, mock)
-    local offset = trace.utcOffset * 60
+function Replay.SetCalendar(mock, utcOffset)
+    local offset = utcOffset * 60
     date = function(format, stamp)
         format = format or "%c"
         if format:sub(1, 1) == "!" then return os.date(format, stamp or mock.now) end
@@ -239,7 +239,7 @@ function Replay.Run(trace, addonRoot, toolRoot, client, beforeReading, traceDeci
         local name, faction, class, classID, race, raceID = unpack(trace.identity)
         player.guid, player.name, player.fullName = "Player-9999-00000000", { name }, { name }
         player.faction, player.class, player.race = { faction, faction }, { class, class, classID }, { race, race == "Undead" and "Scourge" or race, raceID }
-        calendar(trace, mock)
+        Replay.SetCalendar(mock, trace.utcOffset)
     end
     mock.SetUnit("player", player)
     local clock = timerClock(mock, trace.epoch)
