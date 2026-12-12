@@ -19,7 +19,7 @@ NPC milestones list NPC ID, action and quest. Purchases list NPC ID, item and co
 - 02 Dec / turnedIn / recipient unknown
 - Companion kill interaction rows: 2
 - Companion trade rows: 2
-- Observed discovery: Bluegill Marsh
+- Observed discovery: Reedbank Ford
 - Resurrection recovered: true
 
 ## At the time
@@ -255,9 +255,9 @@ I rested by a campfire at Menethil Harbor.
 ~~~text
 3 Dec 2026
 
-Bluegill Marsh
+Reedbank Ford
 
-I discovered Bluegill Marsh.
+I discovered Reedbank Ford.
 ~~~
 
 ### Outing 33 expanded Copy
@@ -265,15 +265,15 @@ I discovered Bluegill Marsh.
 ~~~text
 3 Dec 2026, 14:00
 
-Bluegill Marsh
+Reedbank Ford
 
-I discovered Bluegill Marsh.
+I discovered Reedbank Ford.
 
 Details
 
-I spent ten minutes at Bluegill Marsh.
+I spent ten minutes at Reedbank Ford.
 
-I rested by a campfire at Bluegill Marsh.
+I rested by a campfire at Reedbank Ford.
 ~~~
 
 ### Companion tooltip

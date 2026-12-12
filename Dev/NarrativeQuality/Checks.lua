@@ -116,7 +116,9 @@ function Checks.Run(run, check)
 
     local conflict = run("recipient-conflict")
     local conflicting = conflict.readings
-    check("F15", "fact", not conflict.receipts.handIn and HandIn(conflicting.outings[32].main)
+    local unattributed = conflict.receipts.questResult
+    check("F15", "fact", unattributed and not unattributed.handInNpcID and not unattributed.handInNpcName
+        and not conflict.receipts.handIn and HandIn(conflicting.outings[32].main)
         and not Has(conflicting.outings[32].main, "Elin")
         and not HandIn(conflicting.npc) and not HandIn(conflicting.namesake),
         "conflicting recipient identities preserve the hand-in without assigning credit")

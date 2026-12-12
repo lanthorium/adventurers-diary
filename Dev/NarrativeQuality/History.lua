@@ -25,6 +25,8 @@ function History.Run(root, addon, mock, options)
     local home = { mapID = 1453, zone = "Stormwind City", subZone = "Trade District", x = .5, y = .5 }
     local marsh = { mapID = 1437, zone = "Wetlands", subZone = "Bluegill Marsh", x = .5, y = .5 }
     local harbour = { mapID = 1437, zone = "Wetlands", subZone = "Menethil Harbor", x = .6, y = .6 }
+    local bank = { mapID = 1437, zone = "Wetlands", subZone = "Reedbank Ford", x = .48, y = .51 }
+    local stops = { [1] = home, [32] = harbour, [33] = bank }
     local errors, hooks, bags = {}, {}, {}
     local wallet, offerer, questID = 100000, nil, nil
     local stock = { [1] = { id = 94081, name = "Lamp Oil", price = 3 },
@@ -195,7 +197,7 @@ function History.Run(root, addon, mock, options)
     local retryKey
     for _, day in ipairs(DAYS) do
         local at = START + (day - 1) * DAY
-        local where = day == 1 and home or (day == 32 and harbour or marsh)
+        local where = stops[day] or marsh
         local level = day >= 25 and 19 or 18
         At(at, where)
         Stop(at, where, level)
@@ -334,6 +336,7 @@ function History.Run(root, addon, mock, options)
         if row.questID == QUEST then
             receipts.questStates[#receipts.questStates + 1] = ("%s / %s / recipient %s"):format(
                 date("%d %b", row.t), row.state, row.handInNpcID or "unknown")
+            if row.state == "turnedIn" then receipts.questResult = row end
         end
     end
     receipts.discovery = (route.travelMilestones or {})[1]

@@ -47,7 +47,8 @@ passed 1,525 checks on the concurrent local checkout, including Copy,
 relationships, NPC milestones and commerce, publication and repair,
 migration and recorder replay. The existing Node correction bundle passed.
 The existing scenario suite stopped at its exact Rivalthornm sentence
-assertion. The existing suites and assertions were preserved.
+assertion. Replaying the same trace against the pinned export reproduced
+that mismatch. The existing suites and assertions were preserved.
 
 **Editorial.** The complete pinned readings and key contrasts were inspected
 by the implementer and an independent review-only agent applying the diary
