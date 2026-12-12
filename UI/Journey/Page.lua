@@ -409,7 +409,7 @@ function YourDiary.ReturnFromPerson()
 end
 
 RefreshCue = function(page)
-    local changed = page.daily and page.recap and not (page.readHistory or page.routeMap)
+    local changed = page.daily and page.recap and not (page.readHistory or page.routeMap or page.calendarStatus:IsShown())
         and (page.readVersion ~= ns.dataVersion or page.roadVersion ~= ns.Journey.version
             or page.seenVersion ~= ns.seenVersion or page.day ~= ns.DayStart(ns.Now()))
     if page.refreshLink:IsShown() ~= not not changed then
@@ -884,14 +884,10 @@ local function BuildPage(parent, panel)
     page.rule:SetSize(HEAD.ruleW, 1)
     page.rule:SetPoint("TOPLEFT", LEFT_X, -HEAD.navigation)
     Style.Shade(page.rule, "HORIZONTAL", INK[1], INK[2], INK[3], Style.HAIRLINE, 0)
-    page.dateTab = ThumbTab(parent, function()
-        if YourDiary.ArchiveOpen(page) then return end
-        if page.routeMap then ToggleRouteMap() end
-        ToggleHistory()
-    end)
+    page.dateTab = ThumbTab(parent, function() YourDiary.OpenDateTab() end)
     page.order = ThumbTab(parent, function()
         if YourDiary.ArchiveOpen(page) then ToggleHistory() end
-        ToggleOrder()
+        YourDiary.RequestReadingOrder()
     end)
     page.orderCurrent = ThumbTab(parent, function()
         if YourDiary.ArchiveOpen(page) then ToggleHistory()
@@ -907,7 +903,7 @@ local function BuildPage(parent, panel)
     page.routeScope:SetPoint("TOPRIGHT", parent, "TOPLEFT", LEFT_X + HEADER_WIDTH, -HEAD.navigation)
     LinkTip(page.routeScope)
     page.routeScope:Hide()
-    page.dayHistory = ReaderLink(parent, function() ToggleHistory() end)
+    page.dayHistory = ReaderLink(parent, function() YourDiary.RequestHistory() end)
     page.historySearch = Style.Link(parent, FONT.small, function() YourDiary.EditMemorySearch(page) end)
     page.historySearch:SetPoint("TOPRIGHT", parent, "TOPLEFT", LEFT_X + HEADER_WIDTH, -HEAD.navigation)
     FitLink(page.historySearch, L["Find a memory"], TURN_WIDTH, FONT.small)
@@ -918,12 +914,17 @@ local function BuildPage(parent, panel)
     FitLink(page.refreshLink, L["Refresh this page"], ENTRIES_WIDTH, FONT.small)
     LinkTip(page.refreshLink)
     page.refreshLink:Hide()
+    page.calendarStatus = Style.Text(parent, FONT.faded)
+    page.calendarStatus:SetPoint("TOPRIGHT", parent, "TOPLEFT", LEFT_X + HEADER_WIDTH, -REFRESH_TOP)
+    page.calendarStatus:Hide()
     parent:HookScript("OnHide", function()
+        YourDiary.CancelHistoryRequest()
         SaveReadingPosition()
         local search = page.archive and page.archive.search
         if search and search:HasFocus() then search:ClearFocus() end
     end)
     panel:HookScript("OnHide", function()
+        YourDiary.CancelHistoryRequest()
         if ns.UI.JournalView() == "journey" then SaveReadingPosition() end
         if YourDiary.ArchiveOpen(page) then
             YourDiary.Archive.Hide(page)
@@ -1065,7 +1066,6 @@ local function BuildPage(parent, panel)
     page.keep:SetText(L["Keep it again"])
     PlaceOff(false)
 
-    page.empty = BuildEmpty(parent)
     return page
 end
 
@@ -1106,7 +1106,8 @@ local function ShowRoad(shown)
         page.rule:Show()
     end
     page.right:SetShown(shown and not page.readHistory)
-    page.empty:SetShown(not shown)
+    if not shown and not page.empty then page.empty = BuildEmpty(page.parent) end
+    if page.empty then page.empty:SetShown(not shown) end
 end
 
 local function CurrentMapView(page)
@@ -1224,6 +1225,7 @@ end
 
 local function Rebuild(keep, steady)
     local page = YourDiary.page
+    if not page.calendarRequest then page.calendarStatus:Hide() end
     if YourDiary.ArchiveOpen(page) then
         ShowArchive(page)
         YourDiary.MemoryHistory.RefreshSources()
@@ -1282,16 +1284,17 @@ YourDiary.Rebuild = Rebuild
 
 ToggleRouteMap = function()
     local page = YourDiary.page
-    if not (page and page.recap and page.recap.entries[page.open]) or page.readHistory then return false end
+    local entry = page and page.recap and page.recap.entries[page.open]
+    if not entry or page.readHistory then return false end
     GameTooltip:Hide()
     local route = page.routeMap
     if route then
         page.routeMap, page.fullView = nil, route.returnView
     else
-        local from = ReadingPosition(page)
         page.routeMap = {
-            offset = page.entries.offset, index = 1,
-            readerPosition = from,
+            offset = page.entries.offset, scroll = page.entries.smooth and page.entries.pos, index = 1,
+            readerPosition = ReadingPosition(page, true),
+            readingAt = not page.daily and ReadingMoment(page, entry, OpenPieceOf(entry)) or nil,
             returnView = page.mode == "full" and not page.faceReading and CurrentMapView(page) or nil,
         }
     end
@@ -1356,10 +1359,11 @@ local function RevealCurrentDate(page)
     end
 end
 
-ToggleHistory = function()
+ToggleHistory = function(prepared)
     local page = YourDiary.page
     local entry = page and page.recap and page.recap.entries[page.open]
-    if not entry or page.routeMap then return false end
+    local route = page and page.routeMap
+    if not entry or route and not prepared then return false end
     GameTooltip:Hide()
     local from = page.readHistory
     if from and from.manage then
@@ -1378,10 +1382,25 @@ ToggleHistory = function()
     if from then
         page.readHistory = nil
     else
-        local at = not page.daily and ReadingMoment(page, entry, OpenPieceOf(entry))
-        local seed = page.daily and entry.day or at and Days.DateOf(DayIndex(page), at)
-        page.readHistory = { offset = page.entries.offset, scroll = page.entries.smooth and page.entries.pos,
-            readerPosition = ReadingPosition(page, true), seedDay = seed }
+        local seed, position = prepared and prepared.seedDay, ReadingPosition(page, true)
+        if not prepared then
+            local at = not page.daily and ReadingMoment(page, entry, OpenPieceOf(entry))
+            seed = page.daily and entry.day or at and Days.DateOf(DayIndex(page), at)
+        end
+        local offset, scroll = page.entries.offset, page.entries.smooth and page.entries.pos
+        if route then
+            -- The calendar replaces the map directly. Return to the same
+            -- reading the map opened from, with focus on the opening control.
+            if route.readerPosition then
+                local reading = {}
+                for key, value in pairs(route.readerPosition) do reading[key] = value end
+                reading.focusKey, reading.focusGroup = position and position.focusKey, position and position.focusGroup
+                position = reading
+            end
+            offset, scroll = route.offset, route.scroll
+            page.routeMap, page.fullView = nil, route.returnView
+        end
+        page.readHistory = { offset = offset, scroll = scroll, readerPosition = position, seedDay = seed }
     end
     Rebuild(false)
     if from then
@@ -1393,6 +1412,181 @@ ToggleHistory = function()
     return true
 end
 YourDiary.ToggleHistory = ToggleHistory
+
+local CALENDAR_SLICE_MS = 3
+
+function YourDiary.CancelHistoryRequest()
+    local page = YourDiary.page
+    if not (page and page.calendarStatus) then return false end
+    local pending = page.calendarRequest ~= nil
+    page.calendarRequest = nil
+    if page.calendarStatus:IsShown() then
+        page.calendarStatus:Hide()
+        if page.parent:IsVisible() then RefreshCue(page) end
+    end
+    return pending
+end
+
+function YourDiary.OpenDateTab(opened)
+    local page = YourDiary.page
+    if not page or YourDiary.ArchiveOpen(page) then return false end
+    return YourDiary.RequestHistory(opened)
+end
+
+local function OrderDestination(days, at)
+    local day, chapter
+    if at then day, chapter = Days.OutingAt(days, at) end
+    if not day then
+        day = (at and days.dates[Days.DateOf(days, at)]) or days.dates[BookReading().day] or days.entries[#days.entries]
+        if day then chapter = ResumeChapter(day) end
+    end
+    return day, chapter
+end
+
+-- Keep the open reading interactive until the next dated view is ready.
+local function RequestDates(archive, opened, retried)
+    local page = YourDiary.page
+    local entry = page and page.recap and page.recap.entries[page.open]
+    local route = page and page.routeMap
+    if not entry or route and not archive then return false end
+    if page.calendarRequest then
+        if page.calendarRequest.archive == archive then
+            if opened then page.calendarRequest.opened = opened end
+            return true
+        end
+        YourDiary.CancelHistoryRequest()
+    end
+    GameTooltip:Hide()
+    local job = { archive = archive, opened = opened }
+    page.calendarRequest = job
+    page.calendarStatus:SetText(L["Preparing the diary…"])
+    local diary, owner, wipe = ns.db, ns.ownGUID, ns.wipeGeneration
+    local readVersion, routeVersion, seenVersion = ns.dataVersion, ns.Journey.version, ns.seenVersion
+    local revisions, editions = ns.History.InvalidationRevision(), ns.PublishedBook.ViewRevision()
+    local retention = ns.BufferDays()
+    local day = ns.DayStart(ns.Now())
+    local index, recap, ctx, piece = page.days, page.recap, page.ctx, page.piece
+    local journey = ns.Journey.Mine()
+    local padScope = ns.UI.Pad.Scope("yourdiary")
+    local focus = padScope and padScope.focus and padScope.focus:Current()
+    local focusKey, focusGroup = focus and focus.key, focus and focus.group
+    local at, encounter
+    if not page.daily then
+        if route then at = route.readingAt
+        else at, encounter = ReadingMoment(page, entry, OpenPieceOf(entry)) end
+    end
+    local function SameView()
+        return page.calendarRequest == job and ns.UI.JournalShowing("journey") and page.routeMap == route
+            and not page.readHistory and page.recap == recap and recap.entries[page.open] == entry and page.piece == piece
+            and page.ctx == ctx and page.days == index and journey == ns.Journey.Mine()
+            and not ns.dbReadOnly and ns.db == diary and ns.ownGUID == owner and ns.wipeGeneration == wipe
+    end
+    local function Current()
+        return SameView() and ns.dataVersion == readVersion and ns.Journey.version == routeVersion and ns.seenVersion == seenVersion
+            and ns.History.InvalidationRevision() == revisions and ns.PublishedBook.ViewRevision() == editions
+            and ns.BufferDays() == retention and ns.DayStart(ns.Now()) == day
+    end
+    local function Discard()
+        if page.calendarRequest ~= job then return end
+        local sameView = SameView()
+        YourDiary.CancelHistoryRequest()
+        if sameView then
+            if not retried and not index then
+                RequestDates(archive, job.opened, true)
+            else
+                page.calendarStatus:SetText(L["The diary changed. Try again."])
+                page.calendarStatus:Show()
+                RefreshCue(page)
+            end
+        end
+    end
+    local function Prepare(checkpoint)
+        local dates, input = index
+        if not dates then
+            -- A new date index is private to this job. Only this copy may
+            -- prepare chapters across yields, before a reader can see them.
+            input = {}
+            for key, value in pairs(ctx) do input[key] = value end
+            input.checkpoint = checkpoint
+            dates = Days.Build(journey, input, page.levelRecap)
+        end
+        if checkpoint then checkpoint(true) end
+        ns.History.PrepareIndex(owner, checkpoint)
+        if checkpoint then checkpoint(true) end
+        if archive then
+            job.seedDay = page.daily and entry.day or at and Days.DateOf(dates, at)
+            YourDiary.Archive.Prepare(page, dates, job.seedDay, ResumeChapter, checkpoint, input)
+        elseif input then
+            local day, chapter = OrderDestination(dates, at)
+            if day and chapter and chapter > 0 then
+                local reading = Days.Prepare(dates, day, journey, input).pieces[chapter]
+                if checkpoint then checkpoint(true) end
+                if reading then YourDiary.BookText.WarmChapterPlan(page, reading, input) end
+            end
+        end
+        if input then input.checkpoint = nil end
+        return dates
+    end
+    local function Publish(dates)
+        if page.calendarRequest ~= job then return end
+        if not Current() then Discard(); return end
+        YourDiary.CancelHistoryRequest()
+        page.days = dates
+        if archive then
+            if ToggleHistory(job) and job.opened then job.opened(focusKey, focusGroup) end
+        else
+            ToggleOrder({ at = at, encounter = encounter })
+        end
+    end
+    local after = C_Timer and C_Timer.After
+    if not after then
+        Publish(Prepare())
+        return true
+    end
+    local clock = debugprofilestop
+    local deadline, checks, waited
+    local function Checkpoint(force)
+        checks = checks + 1
+        if clock then
+            if (force or checks % 8 == 0) and clock() >= deadline then coroutine.yield() end
+        elseif checks >= 128 then
+            coroutine.yield()
+        end
+    end
+    local worker = coroutine.create(function() return Prepare(Checkpoint) end)
+    local function Step()
+        if page.calendarRequest ~= job then return end
+        if not Current() then Discard(); return end
+        deadline, checks = clock and clock() + CALENDAR_SLICE_MS, 0
+        local ok, dates = coroutine.resume(worker)
+        if not ok then
+            YourDiary.CancelHistoryRequest()
+            if geterrorhandler then geterrorhandler()(dates) else error(dates, 0) end
+        elseif coroutine.status(worker) == "dead" then
+            if waited then after(0, function() Publish(dates) end) else Publish(dates) end
+        else
+            waited = true
+            page.calendarStatus:Show()
+            RefreshCue(page)
+            after(0, Step)
+        end
+    end
+    Step()
+    return true
+end
+
+function YourDiary.RequestHistory(opened)
+    local page = YourDiary.page
+    if page and page.readHistory then return ToggleHistory() end
+    return RequestDates(true, opened)
+end
+
+function YourDiary.RequestReadingOrder()
+    local page = YourDiary.page
+    if not page then return false end
+    if page.days or page.routeMap or page.daily then return ToggleOrder() end
+    return RequestDates(false)
+end
 
 function YourDiary.OpenArchiveTools()
     local page = YourDiary.page
@@ -2204,7 +2398,7 @@ ReadingMoment = function(page, entry, piece)
     return at or piece and piece.from or entry.at or entry.from
 end
 
-ToggleOrder = function()
+ToggleOrder = function(prepared)
     local page = YourDiary.page
     local old = page.recap and page.recap.entries[page.open]
     if not old or #LevelIndex(page).entries == 0 then return end
@@ -2212,7 +2406,9 @@ ToggleOrder = function()
     if #days.entries == 0 then return end
     if page.routeMap then ToggleRouteMap() end
     local piece = OpenPieceOf(old)
-    local at, encounter = ReadingMoment(page, old, piece)
+    local at, encounter
+    if prepared then at, encounter = prepared.at, prepared.encounter
+    else at, encounter = ReadingMoment(page, old, piece) end
     if page.daily then
         SetOrder(page, false)
         if not InTour() and not ns.dbReadOnly then ns.DayReading().byDate = false end
@@ -2235,12 +2431,7 @@ ToggleOrder = function()
         SetOrder(page, true)
         local reading = ns.DayReading()
         if not InTour() and not ns.dbReadOnly then reading.byDate = true end
-        local day, k
-        if at then day, k = Days.OutingAt(days, at) end
-        if not day then
-            day = (at and days.dates[Days.DateOf(days, at)]) or days.dates[BookReading().day] or days.entries[#days.entries]
-            k = ResumeChapter(day)
-        end
+        local day, k = OrderDestination(days, at)
         OpenPiece(day.index, k)
         page.entries:SetOffset(0)
         if at then YourDiary.RevealPassageAt(day, k, at, true) else RevealDatePassage(day, k) end
@@ -2700,6 +2891,7 @@ function ns.UI.RefreshJourneyPage(opening)
         SetOrder(page, (#recap.entries == 0 and #LevelIndex(page).entries == 0) or (daily and #DayIndex(page).entries > 0))
         page.fights = ns.Journey.FightIndex()
         page.witnesses = ns.Journey.WitnessIndex()
+        page.chapterPlans = nil
         page.sheets, page.moments, page.chapterRoute, page.phaseRoutes = {}, {}, nil, {}
         if page.history then
             local history, index = page.history, DayIndex(page)

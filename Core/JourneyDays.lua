@@ -540,12 +540,14 @@ function Days.Build(j, ctx, recap)
     end
     table.sort(bases, function(a, b) return a.from < b.from end)
     for i, base in ipairs(bases) do
+        if checkpoint then checkpoint() end
         base.order = i
         base.ref = Ref("e", base.sitting and base.sitting.entryID or base.aliasID)
             or Allocate(base.anchor) or base.chronicleRef or base.publishedRef
     end
     local accepted = {}
     for _, signal in ipairs(signals) do
+        if checkpoint then checkpoint() end
         local opening = signal.cycle and starts[signal.id .. ":" .. signal.cycle]
         if opening and opening.key == signal.key and opening.at <= signal.at
             and (opening.base == signal.base or signal.at - opening.at <= ns.DAY) then
@@ -562,6 +564,7 @@ function Days.Build(j, ctx, recap)
     -- The diary date still follows the opening sitting. A crossed civil
     -- date has a link to that account, including before the diary's 5am turn.
     for _, range in ipairs(ranges) do
+        if checkpoint then checkpoint() end
         local sitting = range.sitting
         if sitting then
             local first, outing = range.entry.day, range.outing
@@ -593,6 +596,7 @@ function Days.Build(j, ctx, recap)
         elseif previous and previous.outing ~= destination.outing then byOuting[ref] = false end
     end
     for i, entry in ipairs(entries) do
+        if checkpoint then checkpoint() end
         entry.index = i
         entry.from, entry.to = entry.from or entry.day, entry.to or entry.day
         for k, outing in ipairs(entry.outings) do
@@ -613,6 +617,7 @@ function Days.Build(j, ctx, recap)
     end
     local bySittingRange, byGapRange = {}, {}
     for _, range in ipairs(ranges) do
+        if checkpoint then checkpoint() end
         local container = range.sitting and bySittingRange or byGapRange
         local key = range.sitting or range.entry.day
         if not container[key] then container[key] = {} end

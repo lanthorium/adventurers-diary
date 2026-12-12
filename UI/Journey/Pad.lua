@@ -701,17 +701,27 @@ local function ArchiveDateFocus(f, archive)
     if not f:EnterGroup("archiveDates") then f:EnterGroup("archiveControls") end
 end
 
+local function FocusOpenedArchive(page, f, key, group)
+    return function(initialKey, initialGroup)
+        local origin = page.readHistory.readerPosition
+        if not (origin and origin.focusKey == initialKey and origin.focusGroup == initialGroup
+            and ns.UI.Pad.Input.Active() and ns.UI.Pad.Top() == scope) then return end
+        origin.focusKey, origin.focusGroup = key, group
+        ArchiveDateFocus(f, page.archive)
+    end
+end
+
 local function AddReadingTab(f, page, group, key, tab)
     if not tab:IsShown() then return end
     f:Add(group, { key = key, frame = tab, words = tab.label, prompt = PROMPT.open, data = { reading = true },
         press = function()
+            if key == "reading-date" then
+                YourDiary.OpenDateTab(FocusOpenedArchive(page, f, key, group))
+                return
+            end
             local wasArchive = YourDiary.ArchiveOpen(page)
             tab:Click("LeftButton")
-            if not wasArchive and YourDiary.ArchiveOpen(page) then
-                local origin = page.readHistory.readerPosition
-                if origin then origin.focusKey, origin.focusGroup = key, group end
-                ArchiveDateFocus(f, page.archive)
-            elseif wasArchive and not YourDiary.ArchiveOpen(page) then
+            if wasArchive and not YourDiary.ArchiveOpen(page) then
                 if page.routeMap and f:Focus("route-map", "left") then return end
                 if not f:Focus("rubric", "left") then f:EnterGroup("left") end
             end
@@ -904,6 +914,10 @@ function scope.build(f)
     if page.dayHistory:IsShown() then
         f:Add("left", { key = "day-history", frame = page.dayHistory, words = page.dayHistory.label, prompt = PROMPT.open, data = { reading = true },
             press = function()
+                if not page.readHistory then
+                    YourDiary.RequestHistory(FocusOpenedArchive(page, f, "day-history", "left"))
+                    return
+                end
                 if not YourDiary.ToggleHistory() then return end
                 if YourDiary.ArchiveOpen(page) then
                     ArchiveDateFocus(f, page.archive)
@@ -1132,6 +1146,7 @@ function scope.back()
     local page = Road()
     local f = scope.focus
     if not (page and f) then return false end
+    if YourDiary.CancelHistoryRequest() then return true end
     local at = f:Current()
     if at and at.data and at.data.storyEditing then
         for _, item in ipairs(page.items) do

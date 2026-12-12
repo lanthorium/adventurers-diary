@@ -41,6 +41,7 @@
 - Trading partners’ tooltips can recall gear you wore from a trade.
 - Outings can end on a discovery or delivery. Details still shows whom you followed afterwards.
 - Made dated outings and their Details quicker to open in long diaries.
+- Opening _Date_ and switching to _Chapter_ are smoother in long diaries. Recent chapters reopen faster.
 - Reduced login and reload work by building the quest reading catalogue on first use and looking up English fallback text as needed.
 - _Settings_ highlights the current section in a separate sidebar.
 - The character sheet has a dedicated note field and a clearer Done button.

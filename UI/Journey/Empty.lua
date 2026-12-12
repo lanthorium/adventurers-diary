@@ -285,7 +285,7 @@ ns.UI.Pad.RegisterScope("journeyEmpty", {
     host = function() return ns.UI.Journal.journal end,
     active = function()
         local page = YourDiary.page
-        return page and page.empty:IsShown() and ns.UI.JournalShowing("journey")
+        return page and page.empty and page.empty:IsShown() and ns.UI.JournalShowing("journey")
     end,
     build = function(f)
         local e = YourDiary.page.empty

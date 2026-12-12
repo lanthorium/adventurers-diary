@@ -80,7 +80,7 @@ local function MainPlace(index, entry, instances, mark, mapName)
     end
 end
 
-function ArchiveData.Build(index, owner, now, previous)
+function ArchiveData.Build(index, owner, now, previous, checkpoint)
     if previous and previous.index == index and previous.owner == owner
         and previous.locale == ns.Locale.id and ArchiveData.Current(previous)
         and date("%Y-%m-%d", previous.now) == date("%Y-%m-%d", now) then return previous end
@@ -98,6 +98,7 @@ function ArchiveData.Build(index, owner, now, previous)
     data.savedDates = Memories.Dates(owner)
     for _, day in ipairs(data.savedDates) do savedDays[day] = true end
     for _, note in ipairs(Memories.EncounterNotes(owner)) do
+        if checkpoint then checkpoint() end
         if (note.marker or note.note) and note.at <= now then
             local day = Days.DateOf(index, note.at)
             savedDays[day], markedPlaces[day] = true, note
@@ -106,6 +107,7 @@ function ArchiveData.Build(index, owner, now, previous)
     end
     local visits = InstancePlaces(index, owner, now)
     for i = #index.entries, 1, -1 do
+        if checkpoint then checkpoint() end
         local entry = index.entries[i]
         local day = entry.day
         local clock = date("*t", day)
@@ -292,10 +294,10 @@ local function Excerpt(text, authored)
     return Text.Written(clipped)
 end
 
-local function ChapterExcerpt(page, entry, outing, chapter)
+local function ChapterExcerpt(page, entry, outing, chapter, checkpoint)
     local book = Diary.BookText
     local dated = book.DateScope(entry, outing)
-    local reading = book.Chapter(page, chapter, true)
+    local reading = book.Chapter(page, chapter, true, nil, checkpoint)
     for _, phase in ipairs(reading.phases) do
         local story = book.Passage(page, reading, phase, dated)
         if story then
@@ -324,7 +326,7 @@ local function AuthoredExcerpt(catalog, row)
     end
 end
 
-function ArchiveData.Details(page, catalog, row, preferredChapter)
+function ArchiveData.Details(page, catalog, row, preferredChapter, checkpoint, ctx)
     if not row then return { chapters = {}, preferred = 0 } end
     local entry = row.entry
     local preferred = (preferredChapter == 0 or entry.outings[preferredChapter]) and preferredChapter or #entry.outings
@@ -335,7 +337,8 @@ function ArchiveData.Details(page, catalog, row, preferredChapter)
     local journey = ns.Journey.For(catalog.owner)
     local details = { place = row.place, chapters = {}, preferred = preferred, revision = revision }
     if #entry.outings > 0 then
-        local pieces = Days.Prepare(catalog.index, entry, journey, page.ctx).pieces
+        if checkpoint then checkpoint(true) end
+        local pieces = Days.Prepare(catalog.index, entry, journey, ctx or page.ctx).pieces
         for i, piece in ipairs(pieces) do
             local outing = entry.outings[i]
             local from = Days.ChapterDate(entry, outing).from
@@ -344,20 +347,22 @@ function ArchiveData.Details(page, catalog, row, preferredChapter)
                 key = "chapter:" .. (Days.OutingRef(outing) or from) }
         end
         local i = preferred > 0 and preferred or #pieces
-        details.excerpt = ChapterExcerpt(page, entry, entry.outings[i], pieces[i])
+        if checkpoint then checkpoint(true) end
+        details.excerpt = ChapterExcerpt(page, entry, entry.outings[i], pieces[i], checkpoint)
             or (not pieces[i].multiDate and Excerpt(Text.DayPassage(pieces[i], page.now, page.fights)))
     end
     for _, link in ipairs(entry.continuations or {}) do
+        if checkpoint then checkpoint() end
         local origin, i = Days.OutingAt(catalog.index, link.from)
         if origin and origin.day == link.day and (not link.ref or Days.OutingRef(origin.outings[i]) == link.ref) then
-            local piece = Days.Prepare(catalog.index, origin, journey, page.ctx).pieces[i]
+            local piece = Days.Prepare(catalog.index, origin, journey, ctx or page.ctx).pieces[i]
             local heading = origin.chapterHeadings and origin.chapterHeadings[i]
             details.chapters[#details.chapters + 1] = {
                 key = "continued:" .. (Days.OutingRef(origin.outings[i]) or link.from), title = Diary.ChapterLabel(piece, true, heading),
                 from = link.from, continuation = link }
             if not details.continuation then
                 details.continuation = link
-                if #entry.outings == 0 then details.excerpt = ChapterExcerpt(page, origin, origin.outings[i], piece) end
+                if #entry.outings == 0 then details.excerpt = ChapterExcerpt(page, origin, origin.outings[i], piece, checkpoint) end
             end
         end
     end

@@ -13,9 +13,10 @@ local MATCH_TIME = 20 * 60
 -- A few incidental crafts, fights or quick matches are common during
 -- other work. Establish that activity within a sitting before using it
 -- to connect sittings or compete with another pursuit.
-local function Sustained(signals)
+local function Sustained(signals, checkpoint)
     local groups, questing, handIns = {}, {}, {}
     for _, signal in ipairs(signals) do
+        if checkpoint then checkpoint() end
         local area = signal.zone or signal.area
         if signal.kind == "quest" and area then
             if signal.progress then
@@ -41,6 +42,7 @@ local function Sustained(signals)
         end
     end
     for _, signal in ipairs(signals) do
+        if checkpoint then checkpoint() end
         local kind = signal.kind
         local questZones = questing[signal.base]
         -- Pickups can recur all the way through a quest outing. Local
@@ -62,6 +64,7 @@ local function Sustained(signals)
         end
     end
     for _, signal in ipairs(signals) do
+        if checkpoint then checkpoint() end
         local group = signal.group
         if group then
             if signal.kind == "battleground" then
@@ -145,17 +148,53 @@ local function FollowThrough(period, signal)
     return false
 end
 
+local function Before(a, b)
+    if a.at ~= b.at then return a.at < b.at end
+    if a.order ~= b.order then return a.order < b.order end
+    if a.key ~= b.key then return a.key < b.key end
+    return tostring(a.id) < tostring(b.id)
+end
+
+local function Sorted(signals, checkpoint)
+    if checkpoint and #signals > 256 then
+        -- Absolute days only partition the sort. Civil dates and the
+        -- grouping of pursuits are still decided from the actual evidence.
+        local buckets, days = {}, {}
+        for _, signal in ipairs(signals) do
+            checkpoint()
+            local day = math.floor(signal.at / ns.DAY)
+            local bucket = buckets[day]
+            if not bucket then bucket = {}; buckets[day] = bucket; days[#days + 1] = day end
+            bucket[#bucket + 1] = signal
+        end
+        table.sort(days)
+        local ordered, ties = {}, false
+        for _, day in ipairs(days) do
+            checkpoint()
+            local bucket = buckets[day]
+            table.sort(bucket, Before)
+            for i, signal in ipairs(bucket) do
+                checkpoint()
+                -- Preserve the existing order between equivalent signals.
+                -- Sorting separate buckets may order those ties differently.
+                if i > 1 and not Before(bucket[i - 1], signal) then ties = true; break end
+                ordered[#ordered + 1] = signal
+            end
+            if ties then break end
+        end
+        if not ties then return ordered end
+    end
+    table.sort(signals, Before)
+    return signals
+end
+
 function Periods.Find(signals, checkpoint)
-    table.sort(signals, function(a, b)
-        if a.at ~= b.at then return a.at < b.at end
-        if a.order ~= b.order then return a.order < b.order end
-        if a.key ~= b.key then return a.key < b.key end
-        return tostring(a.id) < tostring(b.id)
-    end)
-    Sustained(signals)
+    signals = Sorted(signals, checkpoint)
+    Sustained(signals, checkpoint)
     local periods, active, pending = {}, nil, {}
     local progress, handIns = {}, {}
     for _, signal in ipairs(signals) do
+        if checkpoint then checkpoint() end
         if signal.handIn and signal.cycle then handIns[signal.id .. ":" .. signal.at] = true end
     end
     for _, signal in ipairs(signals) do

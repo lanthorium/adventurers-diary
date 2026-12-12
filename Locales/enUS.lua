@@ -6598,6 +6598,8 @@ function ns.Locale.EnglishKeys()
         "Refresh this page",
         "Your road is not being kept just now.",
         "Keep it again",
+        "Preparing the diary…",
+        "The diary changed. Try again.",
         "Back to the run",
         -- UI/Journey/Plate.lua
         "Start and end of this road",

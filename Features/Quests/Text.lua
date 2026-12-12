@@ -1941,10 +1941,11 @@ local function QuestEpisode(entry, journey, episode, dates, add)
         end
 end
 
-local function Episodes(entry, journey, add)
+local function Episodes(entry, journey, add, checkpoint)
     local owner = entry.me or ns.ownGUID
     local dates = entry.kind == "day" and journey and { sittings = ns.Sittings.List(journey) }
     for _, episode in ipairs(EpisodesOf(entry)) do
+        if checkpoint then checkpoint(true) end
         local current = episode.current
         QuestEpisode(entry, journey, episode, dates, add)
         if dates and #episode.records > 1 then

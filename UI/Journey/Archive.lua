@@ -327,8 +327,8 @@ local function Picked(archive)
     end
 end
 
-local function RefreshCatalog(archive, index)
-    local catalog = Data.Build(index, ns.ownGUID, archive.now, archive.catalog)
+local function RefreshCatalog(archive, index, checkpoint)
+    local catalog = Data.Build(index, ns.ownGUID, archive.now, archive.catalog, checkpoint)
     if catalog ~= archive.catalog then archive.all = Data.Filter(catalog, "", false) end
     archive.catalog = catalog
     return catalog
@@ -336,7 +336,8 @@ end
 
 local function RefreshFilter(archive, alignCalendar)
     local state = archive.state
-    archive.results = Data.Filter(archive.catalog, state.query, state.saved)
+    archive.results = state.query == "" and not state.saved and archive.all
+        or Data.Filter(archive.catalog, state.query, state.saved)
     if alignCalendar then
         if not TodayPicked(archive) then
             local row = archive.results.byDay[state.day] or archive.results.rows[1]
@@ -624,11 +625,11 @@ end
 
 local function Build(page)
     local archive = { page = page, modeButtons = {}, weekdays = {}, grid = {} }
-    page.archive = archive
     local function Leaf(x, w)
         local leaf = CreateFrame("Frame", nil, page.parent)
         leaf:SetSize(w, HEIGHT)
         leaf:SetPoint("TOPLEFT", x, -CONTENT.TOP)
+        leaf:Hide()
         return leaf
     end
     local left, right = Leaf(CONTENT.LEFT_X, CONTENT.LEFT_W), Leaf(CONTENT.RIGHT_X, WIDTH)
@@ -732,7 +733,6 @@ local function Build(page)
         label:SetText((Style.TextPrefix(Format.Weekday(Stamp(2024, 1, i)), 3)))
         archive.weekdays[i] = label
     end
-    for i = 1, 42 do archive.grid[i] = BuildCell(archive) end
     archive.list = Journal.List(right, ROW_H, 10, BuildRow, UpdateRow, WIDTH, "TOPLEFT", 0, -78)
     archive.dayRows, archive.chapterRows = archive.list.rows, archive.chapters.rows
     return archive
@@ -799,12 +799,33 @@ local function Render(archive)
     ns.UI.Pad.Refresh()
 end
 
-function Archive.Show(page, index, seedDay, callbacks)
+local function PrepareShell(page, checkpoint)
     local archive = page.archive
     if not archive then
+        if checkpoint then checkpoint(true) end
         archive = Build(page)
         archive.Open, archive.Turn, archive.Render = Open, Turn, Render
+        page.archive = archive
     end
+    for i = #archive.grid + 1, 42 do
+        if checkpoint then checkpoint() end
+        archive.grid[i] = BuildCell(archive)
+    end
+    return archive
+end
+
+function Archive.Prepare(page, index, seedDay, preferred, checkpoint, ctx)
+    local archive = PrepareShell(page, checkpoint)
+    if checkpoint then checkpoint(true) end
+    UpdateToday(archive)
+    local catalog = RefreshCatalog(archive, index, checkpoint)
+    if checkpoint then checkpoint(true) end
+    local first = catalog.byDay[seedDay] or catalog.rows[1]
+    if first then Data.Details(page, catalog, first, preferred(first.entry), checkpoint, ctx) end
+end
+
+function Archive.Show(page, index, seedDay, callbacks)
+    local archive = PrepareShell(page)
     archive.callbacks = callbacks
     UpdateToday(archive)
     archive.bookmarks = Diary.DateBookmarks()

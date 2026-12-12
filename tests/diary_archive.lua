@@ -490,9 +490,17 @@ Check(focus:Focus("route-map", "left"), "Map is reachable from Chapter")
 Press("PAD1")
 Check(page.routeMap, "Map opens from the chapter reader")
 Check(focus:Focus("reading-date", "left"), "Date is reachable from Map")
+mock.clockStep = 5
 Press("PAD1")
+Check(page.routeMap and not Diary.ArchiveOpen(page), "Date keeps the current map visible while preparing")
+for i = 1, 150 do
+    mock.RunTimers()
+    if Diary.ArchiveOpen(page) then break end
+end
+mock.clockStep = 0
 Check(not page.routeMap and Diary.ArchiveOpen(page) and page.dateTab.current,
     "Date opens the calendar directly from Map")
+Eq(focus:Current().group, "archiveDates", "the delayed calendar focuses its selected date")
 Press("PAD2")
 Eq(focus:Current().key, "reading-date", "the controller returns to the Date tab")
 page.order:Click()
@@ -640,3 +648,13 @@ for _, item in ipairs(page.items) do
 end
 Check(foundNote, "the dated reader displays the authored note")
 Check(Diary.ReturnToOuting(), "the note can return to the same search")
+
+T.Section("Date from the Level map follows the selected encounter")
+archive.back:Click()
+Check(not page.daily, "the archive returns to the Level reader")
+page.entries:SetOffset(1)
+Diary.RememberReadingEncounter({ ref = "fixture:watchtower", at = latest + 60, mapID = 1412 })
+Check(Diary.ToggleRouteMap(), "Map opens from Level with an encounter selected")
+page.dateTab:Click()
+Check(Diary.ArchiveOpen(page), "Date opens the calendar from the Level map")
+Eq(archive.selected.day, ns.DayStart(latest), "the calendar opens on the selected encounter's date")

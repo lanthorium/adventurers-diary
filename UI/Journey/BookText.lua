@@ -637,18 +637,60 @@ function Reading.DateScope(entry, outing)
     end }
 end
 
-function Reading.ChapterPlan(page, chapter, journey, phases, trace)
+function Reading.ChapterPlan(page, chapter, journey, phases, trace, checkpoint)
     local key = ns.StoryChapters.Key(chapter)
     local preferences = key and ns.StoryChapters.ReadingPreferences(page.ctx.me, chapter, key)
-    local plan = Text.PlanOuting(chapter, journey, phases, preferences, page.now, page.fights, nil, trace)
+    local plan = Text.PlanOuting(chapter, journey, phases, preferences, page.now, page.fights, checkpoint, trace)
     return plan, key, preferences
 end
 
-function Reading.Chapter(page, chapter, preview, trace)
+-- Keep a few recent plans for display-only changes and turning back to a
+-- neighbouring chapter. Repairs and previews still check their own evidence.
+local function ReaderPlan(page, chapter, journey, phases, trace, checkpoint, cacheable)
+    if not cacheable or trace then
+        return Reading.ChapterPlan(page, chapter, journey, phases, trace, checkpoint)
+    end
+    local phaseKey = #phases == 1 and phases[1] == chapter and chapter or phases
+    local inputs = { chapter, phaseKey, page.ctx, journey or false, page.now or false, page.fights or false,
+        ns.history, ns.wipeGeneration, ns.dataVersion, ns.Journey.version, ns.Journey.readingRevision,
+        ns.seenVersion, ns.Locale.id, Book.ViewRevision(), ns.History.InvalidationRevision(), ns.BufferDays() }
+    local recent = page.chapterPlans
+    if not recent then recent = {}; page.chapterPlans = recent end
+    for position, cached in ipairs(recent) do
+        local same = true
+        for i = 1, #inputs do
+            if cached.inputs[i] ~= inputs[i] then same = false; break end
+        end
+        if same then
+            if position > 1 then table.remove(recent, position); table.insert(recent, 1, cached) end
+            return cached.plan
+        end
+    end
+    local plan = Reading.ChapterPlan(page, chapter, journey, phases, nil, checkpoint)
+    table.insert(recent, 1, { inputs = inputs, plan = plan })
+    recent[4] = nil
+    return plan
+end
+
+function Reading.WarmChapterPlan(page, chapter, ctx)
+    if #Covered(page.ctx.me, chapter.from, chapter.to) > 0 then return end
+    local journey = Journey.For(page.ctx.me)
+    local phases = Days.Passages(chapter, journey, ctx)
+    if ctx.checkpoint then ctx.checkpoint(true) end
+    ReaderPlan(page, chapter, journey, phases, nil, ctx.checkpoint, true)
+end
+
+function Reading.Chapter(page, chapter, preview, trace, checkpoint)
     local journey = Journey.For(page.ctx.me)
     local passages, covered
     if preview then
-        passages = Days.Passages(chapter, journey, page.ctx, true)
+        local ctx = page.ctx
+        if checkpoint then
+            ctx = {}
+            for key, value in pairs(page.ctx) do ctx[key] = value end
+            ctx.checkpoint = checkpoint
+        end
+        passages = Days.Passages(chapter, journey, ctx, true)
         covered = Reading.PreviewCoverage(chapter, page.ctx, page.fights, passages)
     else
         if chapter.kind == "day" and not chapter.estimateSlice then
@@ -661,7 +703,7 @@ function Reading.Chapter(page, chapter, preview, trace)
         phases, published = Reading.Phases(chapter, journey, page.ctx, covered, passages)
     end
     return { chapter = chapter, phases = phases, published = published,
-        plan = Reading.ChapterPlan(page, chapter, journey, phases, trace) }
+        plan = ReaderPlan(page, chapter, journey, phases, trace, checkpoint, not preview and phases == passages) }
 end
 
 -- A prose block belongs to its passage. Its evidence can recall an
