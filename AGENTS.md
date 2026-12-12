@@ -1,9 +1,9 @@
 # Adventurers Diary
 
-A World of Warcraft addon that remembers the people you meet in the open world —
-groups, trades, whispers, fights, deaths, sightings, reunions — and presents them,
-plus your own journey (levels, firsts, zones, sessions), as a hand-written,
-paper-styled journal. Open with `/sd`.
+Adventurer’s Diary is the personal journal of an adventurer living in
+Azeroth. Open it with `/sd`. Months later, the player should recognise
+the experience, how they know someone and what changed. A list of accurate
+first-person actions still fails if the reader has to reconstruct the story.
 
 ## Read before working
 
@@ -20,13 +20,14 @@ If the game API cannot support the requested behaviour, report the limitation
 and keep any supported work in the addon. Offline replay and fixtures may
 verify that behaviour through the production addon.
 
-For work or read-only review that concerns what an entry captures, selects,
-says, or shows, read the [diary writing skill](.agents/skills/adventurers-diary-writing/SKILL.md)
-and its [writer regression guide](.agents/skills/adventurers-diary-writing/references/writer-regressions.md)
-before assessing a finding or proposing a fix. This includes headings,
-chapter boundaries, archive and settled readings, Details, and Copy. Every
-diary-writing or review handoff must point to these files and the applicable role skill.
-Report which regression checks apply and what the replay established.
+Before planning, reviewing or delegating work affecting any generated
+recollection, read the [writing skill](.agents/skills/adventurers-diary-writing/SKILL.md),
+[design guide](.agents/skills/adventurers-diary-writing/references/narrative-design.md)
+and [regression guide](.agents/skills/adventurers-diary-writing/references/writer-regressions.md).
+Include these and the relevant role skill in handoffs. This covers capture
+through presentation, including diary headings and chapters, archive,
+settled readings, Details, Copy, character and NPC tooltips, Memoir,
+profession, travel and other histories. Report the applicable checks.
 Use the guide's [instruction discovery check](.agents/skills/adventurers-diary-writing/references/writer-regressions.md#verify-instruction-discovery)
 when changing or verifying how agents find these rules.
 
@@ -100,84 +101,36 @@ player-visible release changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.
 
 ## Fix generated diary writing in the addon
 
-**Every piece of feedback on a generated entry is feedback on the writing system.** Treat the entry as a reproduction case. Ask what shared rule would produce the intended result for this entry and every other entry with comparable evidence across the diary. Never tune an individual entry, hard-code a preferred story, or add a special case to match a reviewed example.
+- **Reconstruct the experience first.** Distinguish observation, attributed
+  action, episode, development and grounded interpretation. Decide what
+  matters on this surface and plan the account before choosing words.
+  Show relationships through shared experiences. Suppress unsupported or
+  uninteresting detail. Write diary prose in the adventurer's first person,
+  clearly crediting any guest author speaking in their own voice.
+- **Keep one history.** Reuse the selected book's graph, canonical references
+  and source-bound claims. Share meanings across readers while preserving
+  each reader's purpose. Generated prose is never factual evidence. Preserve
+  ownership, knowledge boundaries, migration, correction and deletion.
+- **Fix the system.** Treat a reported entry as a reproduction case. Change
+  the earliest failing shared rule. Never tailor a fix to a name, entry,
+  date, quest ID or sample phrase. Prefer composable facts and decisions
+  over scenario paragraphs, template collections or parallel stores.
+- **Protect the original.** Leave all game client operation and inspection
+  to the player. Never manually rewrite or backfill collected entries,
+  SavedVariables, settled text, exports or replay output. Keep authored notes
+  verbatim at their anchors. Use isolated private copies for repair tests.
+- **Prove the reading.** Follow the [completion checks](.agents/skills/adventurers-diary-writing/references/writer-regressions.md#evidence-of-completion).
+  Show real generated before and after readings on representative histories
+  through the affected production surfaces. Assess factual support and
+  editorial quality separately. Explain regressions and verification gaps.
+  Green assertions alone cannot establish a narrative improvement.
 
-Identify the earliest failing stage before changing code. Keep observation
-reconciliation in the feature, scene selection and ordering in the planner,
-and phrasing in the shared locale-aware writer. Use typed facts and exact
-source bindings for claims and repair. Keep capture identity, chapter
-boundaries, dated headings and rendered receipt groups independent where
-their evidence differs. Reuse shared reading and navigation rules across
-the journal, archive and Copy.
-
-When you generate a [scenario sample](Dev/Replay/README.md#generate-a-fictional-outing) to evaluate diary writing, delegate to [`diary_player_reviewer`](.codex/agents/diary_player_reviewer.toml) as soon as the first rendered sample is available. Give the reviewer the bundle path so they can read the complete diary and expanded Details in order and check them against the encounter evidence and trace. Use the feedback to guide the next revision or report the findings when the task is review only. Send the revised reading back after any fixes to the shared writing rules.
-
-Use the same independent reviewer for requested reviews of generated entries and before completing changes that affect their story. Give the reviewer the user's request, the actual encounter evidence, and the complete generated reading in sequence, with before and after readings for a change. The same reviewer can fulfil the existing copywriter review requirement by also applying the copywriter skill. If the session cannot select named personas, give a review-only subagent the [player review skill](.agents/skills/adventurers-diary-player-review/SKILL.md). If subagents are unavailable, use the player review skill yourself and disclose that the review was not independent.
-
-Write all generated diary prose in first person. The player character is the
-default author. When the circumstances support it, another person may contribute
-an entry to the player character's diary. Clearly credit the guest author and
-write the contribution in their first-person voice.
-
-On companion pages and in diary prose, describe the recorded action or
-relationship that matters. Say "while we were grouped" when party membership
-is known. Use proximity wording only when physical closeness matters to what
-happened. Credit each person's action by name when it helps the reader and
-write "we both" only when the diary has evidence for both people's actions.
-
-Keep the names of other addons out of generated diary prose, titles, Details, and copied diary text in every locale. State confirmed actions directly. Keep the receipt or source channel in Details unless it matters to the story. Tell each auction sale in one concise sentence.
-
-**Treat collected entries as read-only evidence.** Leave the game client to
-the player. Keep client launch, inspection, and interaction outside agent
-work. Never manually rewrite or backfill a collected
-entry, including text in SavedVariables, settled editions, exports, or
-replay output. Use a private, isolated copy for regeneration or repair
-tests. Keep player-authored notes verbatim and attached to the right moment.
-
-1. Reproduce the problem through the normal diary writer using synthetic
-   records or a private read-only replay. Identify which stage needs a
-   change: evidence capture, fact eligibility, scene selection, ordering
-   and grouping, or localized realization.
-2. Fix that stage with a shared rule driven by the kind of event and the
-   evidence available. Never select a narrative fix by entry, character,
-   date, quest ID, or example wording. Use factual metadata to supply
-   supported names and relationships through the same shared rules.
-   Keep item and enemy references tied to the records that support them.
-   Keep routine details in Details when they do not carry the scene.
-3. Keep the correction reproducible in Git. For scenario replay, add or
-   extend a [review case](Dev/Replay/README.md#verify-a-diary-correction)
-   with the original outing or a fictional reproduction, a different
-   qualifying outing, and a contrasting outing. Keep a focused Copy
-   assertion for observable regressions. Use the existing WriterProof
-   fixtures when the scenario runner cannot express the evidence.
-4. Verify the complete readings on the integrated local `main` revision
-   before closing the correction. Run `node Dev/Replay/scenario.mjs review
-   CASE --main` for scenario cases. For other fixtures, record the exact
-   commit and the commands that produced the complete journal or Copy
-   readings. Give the reviewer the ordered main diary, expanded Details,
-   and evidence for the original, qualifying and contrasting cases.
-   For repetition or pacing, include consecutive outings with recurring
-   company or activity. Identify related story types, evidence variants and
-   reading paths. Replay each relevant variant that can exercise the shared
-   rule, including sparse evidence and any legacy or settled path it affects.
-   Review that integrated result, or reuse the earlier review when the
-   complete Copy and relevant evidence match. Report the case or fixture,
-   integrated commit, and outstanding native-client or saved-edition
-   checks. Keep real records and all private outputs out of Git.
-   Exercise the addon's built-in regeneration and factual repair of settled
-   text in fixtures or private read-only replays. Preserve the collected
-   original. Any refresh of a real settled entry happens through the
-   player's existing in-addon workflow.
-
-Read the affected entry with its neighbouring readings before judging
-repetition or the flow of a quest. A polished example, feature test, merge,
-or installed build speaks to a different stage. Completion requires the
-requested production result and the evidence and review that establish it.
-Record durable lessons in the existing guide and keep their fictional
-reproductions available to the next agent.
-
-The completed dungeon generator is one example. `UI/Journey/Text/DungeonStory.lua`
-checks recorded evidence and builds an ordered outline of sentence roles
-and paragraph breaks. `UI/Journey/Text/Run.lua` realizes the outline with
-localized forms and source-linked labels. `UI/Journey/Text/Chapters.lua`
-passes the current reading's evidence to the normal story selection path.
+For requested reviews of generated writing and changes affecting the story,
+use [diary_player_reviewer](.codex/agents/diary_player_reviewer.toml).
+Send the first rendered [scenario sample](Dev/Replay/README.md#generate-a-fictional-outing)
+bundle immediately. Supply the request, evidence and complete readings in
+context. Return substantive revisions to the same reviewer. They may also
+apply the copywriter skill for the independent copy review. If the named
+role is unavailable, give a review-only subagent the [player review skill](.agents/skills/adventurers-diary-player-review/SKILL.md).
+If subagents are unavailable, apply it yourself and disclose the lack of
+independence. Verify the reviewed result on integrated local `main`.

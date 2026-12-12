@@ -1,6 +1,6 @@
 ---
 name: new-feature
-description: Add a new detection to Adventurers Diary — something the addon notices in the game (a duel, a campfire, a rare kill) and writes into a person's timeline, the route, Your Diary's plates or the journal. Runs the whole pipeline: feasibility, scope in player terms, probe, UI proposal, copy, build, verification, in-client rounds, and folding what was learnt back into this skill.
+description: Add a detection to Adventurers Diary, from evidence and capture through selection, presentation and verification. Use for new game moments that can contribute to a timeline, route, plate or recollection.
 argument-hint: "[the game moment to detect, in a sentence]"
 disable-model-invocation: true
 ---
@@ -14,7 +14,8 @@ names it. A new feature touches only these places:
 - its folder;
 - `AdventurersDiary.toc` (its lines in the features block and the Dev block);
 - `tests/<name>.lua`, `tests/<name>_ui.lua` and `tests/run.lua`'s `FILES`;
-- `CHANGELOG.md`.
+- `CHANGELOG.md`, affected player documentation, locale catalogue and
+  relevant replay cases or existing fixtures.
 
 Anything else is a **core hook** (phase 4b), done on purpose and on its own.
 
@@ -30,6 +31,11 @@ goes back into this file and `folder.md`, edited in place.
 ## Standing rules
 
 - Read `AGENTS.md` and `.impeccable.md` first.
+- For generated recollections follow [Read before working](../../../AGENTS.md#read-before-working)
+  from feasibility through independent review. Carry the request, evidence,
+  writing guides and relevant role skills into narrative handoffs.
+  Leave client checks to the player. Apply approval rounds below only
+  where required by the task or a decision the user needs to make.
 - **Who does what.**
   - The main session does feasibility, the probe, `Kind.lua`, `Data.lua`,
     `Capture.lua`, `Dev.lua`, the capture tests, verification, the
@@ -40,14 +46,13 @@ goes back into this file and `folder.md`, edited in place.
     exception is words the user locked: these go in exactly as given.
   - The changelog is written by the main session, per
     `.claude/rules/changelog.md`.
-- **Ask in player terms.** "Should it show on the person's timeline?", not
-  "register a row kind?". The user decides what a player sees. You decide
-  the code, and report it.
+- **Describe decisions in player terms.** Explain where the moment will
+  appear and why. Use the request and existing conventions to choose
+  defaults. Ask only for an unresolved material decision.
 - **Other sessions edit between turns.** Re-read a file right before
   editing it. Use Edit, not whole-file rewrites. Never revert changes you
   didn't make.
-- **Never commit.** The user commits. Offer a natural commit point after
-  phase 4b and after phase 9.
+- Follow the workspace and user's instructions for local commits and integration.
 - **Invented names only.** Tests, test data, comments and this skill use
   made-up names, never anything recorded from real players. Probe logs and
   the dossier stay local and untracked.
@@ -82,16 +87,16 @@ Started <date>. Status: <phase>.
 |---|---|---|---|
 | 1 | Describe | user | the moment in a sentence |
 | 2 | Feasibility | main (+ Explore) | signal table, neighbours, nearest example |
-| 3 | Scope | **user** | surface sheet signed |
+| 3 | Scope | main | supported surfaces and limits recorded |
 | 4 | Probe | main + user | every signal relied on is confirmed; loop to 3 if the scope moves |
 | 4b | Core hook (only if needed) | main | hook in, its break-it test fails and passes |
-| 5 | Scaffold ∥ UI proposal | main ∥ subagent | capture side green ∥ proposal written |
-| 6 | Sign-off | **user** | proposal signed |
+| 5 | Scaffold ∥ UI proposal if needed | main ∥ subagent | capture checked and design prepared |
+| 6 | Design decision | main or user when needed | choices recorded |
 | 7 | Copy | subagent | words in place |
 | 8 | UI build | subagent | UI tests green, render checked |
 | 9 | Verification | main | every check below passes |
-| 10 | Wrap-up and in-client rounds | main + user | checklist answered |
-| 11 | Fold back | main, **user** approves | skill updated |
+| 10 | Wrap-up and in-client rounds | main + player | confirmed and pending checks distinguished |
+| 11 | Fold back | main | reusable findings recorded within scope |
 
 ### 1. Describe
 
@@ -105,10 +110,8 @@ The question: which signals does the current client allow, and how
 robustly can we detect the moment from them?
 
 **Sources.** Use these before anything remembered:
-- `.claude/api_resource.md` (where the current API docs are, and the
-  secret-values rules);
-- `.claude/feasability_report.md` (earlier verdicts by area: units,
-  groups, location, deaths, loot, trades, duels, emotes, …);
+- the current capture code and [replay capabilities](../../../Dev/Replay/Capabilities.md)
+  for existing evidence and its limits,
 - the current build's generated API docs.
 
 This is a classic-era game on the **retail** API (12.x). The combat log is
@@ -143,8 +146,11 @@ instances. Advice written before 2026 is suspect.
 
 ### 3. Scope: the surface sheet
 
-**Build the choices from the signal table, not from a fixed menu.** A
-surface is offered only if the signals carry what it needs:
+For each surface, distinguish what can be recorded from what deserves
+retelling. Identify the supported action, episode or development, what
+would make it recognisable here, and when it belongs only in lookup.
+Reuse existing history references and check whether another feature
+already supplies the fact.
 
 | A player would see… | Needs from the signal | Lands in | Example |
 |---|---|---|---|
@@ -156,7 +162,7 @@ surface is offered only if the signals carry what it needs:
 | a mark on the plate's map | a place (map + x, y) | `Mark.lua` | Hunts' tally and star |
 | a note or card in the plate's margin, and its size | a moment on a plate | `Slip.lua` / `Card.lua` | Hunts' cards, Campfire's slip |
 | words in a plate's caption | a moment on a plate | `Text.lua`: `RegisterCaption` | Deaths, Hunts |
-| a paragraph in a level's entry on the left page | a route record | `Text.lua`: `RegisterLines` | Close calls + Hunts ("combat") |
+| a candidate for the diary | supported episode and sources | `Text.lua` via `RegisterLines` | shared fight |
 | something drawn over the plate's picture | a moment on a plate | `RegisterPass` | Hunts' lucky print |
 | a journal page, a setting, a toast, a slash command | — | the page/section registries, `Slash.Register`; a toast is a core hook | — |
 
@@ -166,8 +172,7 @@ Each surface asks something different of the signal:
 - An aura gives place and duration (Campfire).
 - Another player in range gives a row and, possibly, Nearby.
 
-Ask with AskUserQuestion: a multi-select of the surfaces the signals allow,
-each described as the player sees it. Then settle:
+Record the relevant choices for each supported surface.
 - **Weight.** Does it open a plate, or only fill one ("filler if we have
   nothing better")? Compare it with moments the user knows: "above a
   dungeon, below a death".
@@ -185,12 +190,12 @@ each described as the player sees it. Then settle:
 
   A card that matters supports L and M at least, or it gets left off on
   most pages. Filler is S.
-- **Locked words.** Any wording the user gives verbatim. It is written into
-  the dossier as locked, and no one changes it (Campfire's "sat by a
-  campfire", lower-case s included).
+- **Locked words.** Preserve explicitly required wording. Treat illustrative
+  sentences and examples of weak generated writing as evidence of intent.
+  Never hard-code them into the generator.
 - **Non-goals**, confirmed.
 
-The signed list is the **surface sheet**. It fixes the folder's file list.
+This list is the **surface sheet**. It determines the folder's file list.
 
 ### 4. Probe
 
@@ -239,7 +244,7 @@ Then, in the main session, before the folder:
   restore the file byte for byte.
 - Add a line to [folder.md](folder.md)'s registry or message tables.
 
-Stop for the user to commit this before the feature itself.
+Verify the hook before building the feature on it.
 
 ### 5. Scaffold ∥ UI proposal (in parallel)
 
@@ -262,29 +267,23 @@ The suite must be green, `tests/kinds.lua` included. A moment registered
 with no mark yet fails kinds.lua. If so, leave the moment's registration
 for phase 8 and say so.
 
-**5b. Subagent: the UI proposal.** Use the "UI proposal" brief below. It
+**5b. UI proposal when requested or needed to resolve design uncertainty.**
+Use the "UI proposal" brief below. It
 writes `.claude/ui-proposal/<name>.md` and `<name>-mockup.html`, the mockup
 copied from the plates skill's template: three variants, each at the sizes
 decided in scope, nothing more; the .md short (decisions and open
 questions). It writes no Lua.
 
-### 6. Sign-off
+### 6. Design decision
 
-Relay the proposal and the mockup's path. The user picks one of the three
-variants and its sizes and comments in the mockup itself, then pastes its **"Copy
-handover"** text back. Pass that text on unchanged to **the same
-subagent** (SendMessage to its id, so it keeps its context). Each
-round's handover and decisions go into the dossier, then the user's
-sign-off.
+Record the chosen design and continue. When user sign-off is required,
+share the proposal and mockup path. Pass any **Copy handover** text
+unchanged to the same subagent and record the decisions in the dossier.
 
 ### 7. Copy
 
-Subagent, "Copy" brief. It writes every string a player reads:
-- the row's line and the picker's reason;
-- tooltips;
-- caption words;
-- the prose paragraph;
-- the margin note's words.
+Use the copy brief for the row, picker, tooltips, caption, margin note
+and localised forms for supported facts the planner can select.
 
 They go into `Kind.lua` and `Text.lua`, replacing each `-- COPY:`
 placeholder. Locked words go in exactly as given. Copy comes before the UI
@@ -325,6 +324,9 @@ reached, and that the look is given back when the mouse takes over.
 
 ### 9. Verification (main session, independently of the subagents)
 
+- For generated writing apply the [completion checks](../../../.agents/skills/adventurers-diary-writing/references/writer-regressions.md#evidence-of-completion).
+  Check selection and omission in the actual readings, including when a
+  new contribution competes with an existing story.
 - `luajit tests/run.lua` is green. `tests/kinds.lua` passes, which means:
   - every kind reads;
   - every moment is ranked, gathered and marked;
@@ -372,16 +374,16 @@ Compare what happened with what this skill said:
 - a check that would have caught something earlier;
 - a step that turned out useless.
 
-Write the proposed edits as a short list in the dossier's "For the skill"
-section. Show them to the user, and apply the approved ones to `SKILL.md` /
-`folder.md` **in place**: change the instruction, don't add a diary of runs.
+Record reusable findings in the dossier's "For the skill" section.
+Apply in-scope guidance changes directly to `SKILL.md` or `folder.md`.
 If the feature became the best example of a pattern, update the example in
 [folder.md](folder.md).
 
 ## Subagent briefs
 
-Each brief points the subagent at the dossier. The dossier is its context.
-It doesn't get the conversation. All briefs share these rules:
+Include the relevant user instructions, corrections and dossier in each
+brief. Give independent reviewers the full relevant user messages, diff,
+actual readings, evidence and verification results. All briefs share these rules:
 - never commit;
 - don't touch `CHANGELOG.md`;
 - re-read before editing;
@@ -435,7 +437,7 @@ It doesn't get the conversation. All briefs share these rules:
 
 > Load the skills `plates`, `frontend-design` and `controller-support`.
 > Read `.claude/rules/ui.md`,
-> the dossier (the signed proposal and its decisions) and
+> the dossier (including any proposal and decisions) and
 > `.claude/skills/new-feature/folder.md`.
 >
 > Build in `Features/<Name>/` only: `Text.lua`'s registrations, `Mark.lua`,

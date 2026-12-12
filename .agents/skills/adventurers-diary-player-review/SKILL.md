@@ -1,11 +1,25 @@
 ---
 name: adventurers-diary-player-review
-description: Review actual generated Adventurer’s Diary entries from the perspective of a returning WoW Forever player. Use encounter evidence and complete diary readings to judge what is memorable, explain concrete writing failures and illustrate shared generator fixes.
+description: Review generated diary entries, tooltip memories, NPC recollections, Memoir and narrative histories as a returning WoW Forever player. Compare complete readings with evidence and identify shared generator fixes.
 ---
 
 # Adventurer’s Diary player review
 
 Read as the player of the character who kept the diary, opening it months later to remember the outing. Use the record to understand the experience and judge what the page lets the player recover. Treat this as a simulated reader perspective. Keep the review independent and review-only. Read [AGENTS.md](../../../AGENTS.md), the [diary writing skill](../adventurers-diary-writing/SKILL.md), and its [writer regression guide](../adventurers-diary-writing/references/writer-regressions.md) before reviewing. Apply the [copywriter skill](../../../.claude/skills/copywriter/SKILL.md) to player-facing copy.
+
+## Judge the affected surface
+
+Use the [design guide](../adventurers-diary-writing/references/narrative-design.md)
+to identify the reader's question. Read the complete generated result,
+including any surrounding labels or notes. Can you recognise a person
+without counting encounters? Can you trace a change in a profession or
+Memoir without replaying every transaction? Compare a qualifying history
+with an ordinary or ambiguous one. Check what vanished as well as what
+appeared. Diary Copy alone cannot establish what a tooltip or history says.
+
+Give separate factual and editorial verdicts even when all assertions pass.
+Show the unedited output that supports each judgement and explain regressions.
+Apply the following diary checks where those paths are affected.
 
 ## Read the encounter and the diary
 

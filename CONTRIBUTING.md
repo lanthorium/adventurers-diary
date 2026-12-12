@@ -25,11 +25,23 @@ luajit tests/run.lua people.lua # only the files you name
 ```
 
 A new test file only runs once it is listed in `FILES` in `tests/run.lua`.
-CI runs the suite on every push to `main` and on every pull request
+CI runs the suite and tracked replay checks on every push to `main` and on every pull request
 (`.github/workflows/tests.yml`).
 
-The mock does not do layout. For anything a player sees, try it in the game
-client as well.
+The mock cannot establish native layout or capture. Players perform client
+checks. Report what they verified and what remains open. AI assistants
+must leave the client to the player.
+
+## Changes to generated memories
+
+Follow the [narrative design guide](.agents/skills/adventurers-diary-writing/references/narrative-design.md)
+and [reading checks](.agents/skills/adventurers-diary-writing/references/writer-regressions.md#evidence-of-completion).
+Start with what the adventurer would remember and why it belongs on that
+surface. Fix the shared decision behind a weak passage. Show actual generated
+before and after readings on comparable fictional histories, including a
+contrast. Review factual support and editorial quality separately. Passing
+tests alone cannot tell us whether the result reads like a personal journal.
+Keep real histories, names, chat and private readings out of contributions.
 
 ## Finding your way round
 
@@ -157,8 +169,10 @@ screenshots to your pull request or issue.
 
 - [ ] `luajit tests/run.lua` passes, new code has tests, and new test files
       are in `FILES` in `tests/run.lua`.
-- [ ] Tried in the game client. Say what you did, and attach a screenshot for
-      UI changes.
+- [ ] Reported player-run client checks and remaining gaps. Include a
+      privacy-safe screenshot for UI changes when available.
+- [ ] For generated memories, included comparative readings, independent
+      review, regressions and fixture limits.
 - [ ] Player-facing text follows the copywriter skill.
 - [ ] `CHANGELOG.md` has a line under `## [Unreleased]` for anything a player
       would notice.

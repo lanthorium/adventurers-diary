@@ -16,7 +16,7 @@ earlier ones made at load time, and anything at call time.
 |---|---|---|
 | `Kind.lua` | The header: the folder's files, one line each, and **what stays core** (the diary's substrate the feature uses but doesn't own). Makes the namespace: `local X = {}; ns.X = X`, the only table the feature owns. The row kinds, the route list with its writers and readers, the recap moment (with the reasoning for its rank and lightness in a comment), its art. | `ns.Rows.Register`, `ns.Journey.RegisterList`, `ns.JourneyRecap.RegisterMoment`, `ns.Style.AddArt` |
 | `Data.lua` | Static tables, with a comment saying where they came from (`ns.QuestFinales.CHAINS`). Read at call time only. | — |
-| `Text.lua` | Words a player reads on the plates and the left page: `X.WORDS`, tooltips (`X.Tip`), caption words, the level's paragraph. Shared helpers are taken at load time from `ns.UI.JourneyText` / `ns.UI.TimelineText`. | `RegisterCaption`, `RegisterLines` |
+| `Text.lua` | Tooltip and caption words, source-backed episode contributions and localised forms. Reuse shared helpers from `ns.UI.JourneyText` / `ns.UI.TimelineText`. | `RegisterCaption`, `RegisterLines` |
 | `Mark.lua` | The mark's look table (`X.MARK`, commented field by field, with dated render notes) and its shape, drawn only through the kit. | `ns.UI.JourneyPlate.RegisterMark` |
 | `Slip.lua` / `Card.lua` (or named cards: `HuntCard.lua`) | The margin note's frame, and its margin registration at the file's foot. Or a face worn on another feature's card. Or a pass over the picture. | `ns.UI.JourneyMargin.Register`, `ns.UI.JourneyPlate.RegisterPass`, `ns.Deaths.Card.RegisterFace` |
 | `Capture.lua` | Event listeners. Takes the namespace (`local X = ns.X`), never makes it. Writes through `X.Added(...)` (gated by `ns.Journey.Kept()`) and `ns.Interactions.Add(guid, kind, ...)`. Test hooks go on `ns._test.X`. | `ns.On(event or SD_*)` |
@@ -50,7 +50,7 @@ shared.
 | `ns.UI.JourneyMargin.Register(kind, spec)` | `UI/Journey/Margin.lua` | `order`, `pool`, `count`, `item`/`items`, `new`, `write`, `mark`, `assume`, `say`, `filler`, `flag`, `wants`, `fits`, `after`. |
 | `ns.Deaths.Card.RegisterFace(key, face)` | `Features/Deaths/Card.lua` | Wear the killer card (Close calls). |
 | `ns.UI.JourneyText.RegisterCaption(key, spec)` | `UI/Journey/Text/Caption.lua` | `lead` / `tail` / `coda`, each `{ at, say }`, with the `said` table shared between kinds. |
-| `ns.UI.JourneyText.RegisterLines(key, spec)` | `UI/Journey/Text/Prose.lua` | `at`, `lines(e, now, index)`, `run` (several kinds share one paragraph: "combat"). Reads `e[entry]`, never another feature's. |
+| `ns.UI.JourneyText.RegisterLines(key, spec)` | [Prose.lua](../../../UI/Journey/Text/Prose.lua) | Check the current contract for `episodes`, source records, grouping and Details as well as `at`, `lines` and `run`. Offer supported material to the shared planner. Registration never guarantees a paragraph. |
 | `ns.Style.AddArt(key, paths, tint)` | `UI/Style/Art.lua` | The feature's own art. Art shared with a core activity stays core. |
 | `ns.TestData.Register(point, fn)` | `Dev/TestData.lua` | See "Test data" below. |
 | `ns.UI.Journal.RegisterPage`, `ns.UI.Settings.RegisterSection`, `Slash.Register` | `UI/Journal/Pages.lua`, `UI/Settings/Page.lua`, `Core/Slash.lua` | Rarely a feature's. A setting follows `.claude/rules/settings.md`. |

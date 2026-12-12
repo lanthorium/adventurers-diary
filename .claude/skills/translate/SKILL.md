@@ -28,8 +28,9 @@ does not exist, write it first and have the user settle it:
 
 - **Address**: how the diary speaks to the player (German *du*, French
   *tu*, Spanish *tú*, Russian *ты*), and how it names other players.
-- **Tense**: prose (Your Diary, the profile, the tour) and ledger lines
-  (tooltips, timeline rows) may differ.
+- **Tense** can differ between narrative memories and ledger labels, even
+  within a tooltip. For generated recollections follow [AGENTS.md](../../../AGENTS.md#read-before-working).
+  Check the translated reading in context for actor, time, certainty and voice.
 - **Typography**: quotes, apostrophe, ellipsis, date and time forms,
   numbers in words up to which number. **No middle dots**, ever
   (`tests/copy_rules.lua` scans `Locales/` too).
@@ -159,7 +160,7 @@ not a failure: they read in English.
   than its English.
 - **Sense.** A value that passes every check can still say the wrong
   thing. Reread each batch against its context once it is whole.
-- **The game.** One round on a client in that language: the tour, a
+- **The game.** Leave this round to a player using that language. Check the tour, a
   profile, Your Diary's plates and tooltips, the toast, Settings, a
   shared diary seen from a second character.
 

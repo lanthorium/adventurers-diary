@@ -1,6 +1,8 @@
 # Diary writer regression guide
 
-Read this guide before changing or reviewing generated diary writing. The rules
+Use [From history to recollection](narrative-design.md) to decide what an
+experience means on each affected surface. Check the relevant rows below
+before changing or reviewing generated recollections. The rules
 come from the twelve diary implementation audits, the review of manually
 improved entries, and the later architecture and full-book replays. Use the
 replay cases to carry each lesson to a different outing and across features
@@ -20,8 +22,8 @@ treating it as a current defect.
    and main and Details placement. Inspect the
    [decision trace](../../../../Dev/Replay/README.md#run-the-example-or-compare-versions)
    before changing wording to compensate for a missing or displaced fact.
-3. **Realisation and repair.** Write from typed facts with the shared locale
-   grammar and whole-sentence templates. Bind each claim to the exact emitted
+3. **Realisation and repair.** Compose selected facts with shared locale
+   grammar and forms. Bind each claim to the exact emitted
    span and source records as it is written. Keep feature dependencies in the
    owning feature and use existing shared writer contracts. Extend an existing
    plan or data contract when several fixtures demonstrate the same limitation.
@@ -113,44 +115,73 @@ treating it as a current defect.
 
 ## Evidence of completion
 
-1. Use the same input, mock and time zone for before and after comparisons.
-   Reproduce the issue through the normal reader or Copy. Check that the
-   scenario's emitted trace matches its intended event order before changing
-   the writer. Trace the earliest failing stage and record where the fix lives.
-   A hand-written example can describe the goal. The generated reading proves
-   whether the addon can produce it. Ship any supported behaviour through the
-   in-game addon using its readable APIs. Keep harness output as evidence for
-   verification.
-2. Keep the original or a fictional reproduction, a different qualifying case,
-   and a contrast in the
-   [scenario review runner](../../../../Dev/Replay/README.md#verify-a-diary-correction)
-   or the [production Copy fixtures](../../../../Dev/WriterProof/README.md).
-   Include consequential variants such as missing evidence, separate attempts,
-   genuine interruptions, quiet repeats, or a settled repair as appropriate.
-   Assert the visible outcome through a normal entry point.
-   When a defect depends on an interaction between layers, exercise them in
-   the same fixture. Separate tests for source binding and ordinary repair can
-   both pass while repair still changes the wrong occurrence in a reading.
-3. Give the independent reviewer the user’s actual request, the before and
-   after complete readings, the relevant adjoining entries and source evidence.
-   Ask them to verify the applicable rows above, including events that could
-   disappear behind a heading, grouping or ranking change. Give them the first
-   rendered sample and send substantive changes back. On integrated `main`,
-   compare the complete output and relevant evidence with the reviewed candidate.
-   Reuse matching review evidence and have the reviewer check meaningful deltas.
-4. Report the exact committed revision, fixture or case, affected surfaces,
-   review, and remaining gaps. Identify whether a bug report shows the installed
-   build, current writer, or retained edition. Offline replay can prove what
-   the addon wrote with the supplied inputs. Distinguish native capture,
-   rendering, install state, and what the user verified in their client.
-   Leave the client to the player. Preserve unrelated work and keep real
-   inputs, notes, exports and generated reports private and out of Git.
-5. Keep source exports and raw Lua inputs out of directories scanned by
-   source-wide gates. Git ignore alone does not exclude them from a filesystem
-   scan. Verify on a pinned clean source snapshot when the working tree has
-   other agents’ changes. Reproduce baseline failures on comparable input and
-   rerun affected checks after the fix. Never let a successful feature test
-   stand in for the integrated reading and review.
+Apply these checks whenever capture, history, ranking, localisation or
+presentation can change what a player reads. Use the affected production
+path. An assertion, decision trace, proposed rewrite or developer preview
+alone cannot show the quality of that reading.
+
+1. **Establish the baseline.** Keep complete, unedited output from the
+   previous production reader and the candidate on the same input, mock,
+   locale, settings, time zone and knowledge boundary. Identify the revisions.
+   Check the emitted observations against scenario intent, then the retained
+   facts against the observations. Locate the earliest failing decision.
+   For a new surface show the prior fallback or absence. If comparison is
+   impossible, state why and limit the claim.
+2. **Exercise the rule.** Keep a fictional reproduction, a different
+   qualifying history and a contrast in Git. For diary changes use a
+   [tracked scenario case](../../../../Dev/Replay/README.md#verify-a-diary-correction)
+   with a focused Copy assertion or [WriterProof](../../../../Dev/WriterProof/README.md)
+   when the runner cannot express the evidence. For other surfaces use
+   their normal entry points and fixtures. Guard observable meaning and
+   attribution. Avoid locking incidental wording. Replay relevant variants
+   across affected features, including sparse, interrupted, legacy and
+   conflicting cases. Test interacting behaviours together.
+3. **Inspect the actual result.** Read complete dated entries in sequence,
+   then expanded Copy and Details. Include consecutive recurring outings
+   for pacing. Check the displayed headings, boundaries and alternative
+   paths affected. For recognition inspect all lines on the unit tooltip
+   ([people](../../../../tests/relationships.lua),
+   [NPCs](../../../../tests/creature_history.lua)). For [Memoir and histories](../../../../tests/subject_histories.lua)
+   read the surrounding developments and follow the source back. Compare
+   shared claims across surfaces, allowing different selections. Exercise
+   affected settled rereads, factual repair, erasure and explicit regeneration
+   in fixtures or isolated copies. Preserve the collected original.
+4. **Review independently.** Send the actual request, first generated
+   sample, complete readings for all three cases, neighbouring context,
+   trace and relevant evidence to the [player reviewer](../../adventurers-diary-player-review/SKILL.md).
+   Ask what the reader can recover without lookup and what the evidence
+   supports. Check for displaced outcomes and regressions elsewhere.
+   Return substantive revisions for review. Fix in-scope regressions and
+   recheck affected paths.
+5. **Verify integration.** Reproduce the readings on the integrated local
+   `main` commit. Run `node Dev/Replay/scenario.mjs review CASE --main`
+   for tracked cases. Record equivalent commands for other fixtures.
+   Reuse review only when the complete output and relevant evidence match.
+   Return meaningful differences to the reviewer. Preserve concurrent work,
+   using a pinned clean snapshot when needed. Compare failures with the
+   baseline. Keep private recordings, exports and reports outside Git and
+   raw inputs outside directories scanned by source-wide checks.
+
+In the handoff include the cases, commands, baseline and integrated commit,
+and **show the generated result**. Quote representative unedited before
+and after passages with context or link the complete private readings for
+the authorised reader. Identify intentional omissions. Use fictional
+reproductions for anything shared publicly.
+
+- **Factual verdict.** Identify what supports the claims, what remains
+  unknown and how the contrast limits the inference. Report relevant
+  repair, deletion and ownership results.
+- **Editorial verdict.** Explain what now stands out, why it is worth
+  remembering here and whether it reads naturally in sequence. Name
+  remaining weaknesses and explain any losses or regressions. Label
+  subjective judgement and simulated review separately from player feedback.
+- **Verification limits.** Identify the production path actually exercised,
+  fixture coverage and gaps, review status, retained editions, installation
+  and player-reported native capture or rendering separately. Leave the client
+  to the player. A mock cannot establish native behaviour. State which outcomes
+  remain unverified instead of declaring the improvement complete.
+
+Record reusable lessons here with their fictional reproductions.
 
 ## Verify instruction discovery
 

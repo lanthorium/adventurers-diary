@@ -373,8 +373,9 @@ is `UI/Journey/Run.lua` (`DrawRun`, blank `PaperStrip`s written on through
 pieces meet at 0–5+ keepsakes, with and without a map, one- and two-line
 titles, many seeds (it found the boss strip meeting K2's slip once: keep
 that test running after any change to `RUN`). Its words are
-`UI/Journey/Text/Run.lua` (the user's own, no copywriter pass). A plate
-that is only a recorded run's door is dropped in `Recap.Plates`
+`UI/Journey/Text/Run.lua`. Preserve authored wording. For changes to
+generated accounts follow the [writing and review rules](../../../AGENTS.md#read-before-working).
+A plate that is only a recorded run's door is dropped in `Recap.Plates`
 (`Recap.DOOR_ONLY`). The spec: `.claude/ui-proposal/super-plate.md`.
 
 ## 5. Decisions already made (don't reopen without asking the user)

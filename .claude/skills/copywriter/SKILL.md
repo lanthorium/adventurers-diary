@@ -17,13 +17,13 @@ Every string a player reads goes through the translation table
 
 ## 1. Find the register first
 
-Every surface belongs to one of four registers. Read the strings next to
-yours in the same file before writing, and match them.
+Choose the register by the job of the text. A tooltip can contain a
+recollection, a factual label and an action hint. Read each in context.
 
 | Register | Where | Sounds like |
 |---|---|---|
-| **Book prose** | Your Diary and Together Diary accounts, including linked quest, travel and fight passages | “We came back to the mine and got through on our second attempt.” |
-| **Book ledger** | Timeline rows (`UI/Words/Timeline.lua`), People list, Nearby page, tooltips, card tags and margin words | “Quested together for 1 h 5 min”, “killed you twice” |
+| **Book prose** | Diary accounts, tooltip memories, NPC recollections, Memoir and narrative histories | “We came back to the mine and got through on our second attempt.” |
+| **Book ledger** | Timeline rows, lists, statistics, factual tooltip labels and card tags | “Quested together for 1 h 5 min”, “killed you twice” |
 | **Book furniture** | Settings, keybinds, link-choices, confirms, the Blizzard settings stub | “Keep my own route” / “Applies to every character.” |
 | **Chat** | `ns.Print` output, `/sd` help (`Core/Slash.lua`) | `Adventurers Diary added Thex to the diary.` |
 
@@ -55,9 +55,9 @@ goblin shopkeeper humour on the envelope.
   “Every meeting is remembered”, or with more room, “Each meeting is
   automatically noted down”. This holds for headings, toasts, the
   introduction's tour and the addon's own description too.
-- **Vary the prose** that repeats per level or per row. Use the existing
-  seeded variant tables (`STOPS` etc. in `UI/Journey/Text/Prose.lua`) rather than
-  one fixed template.
+- **Vary the account with the history.** Check selection, repeated claims,
+  grouping and references before changing wording. Let a new development
+  change the emphasis. Avoid rotating synonyms or adding stock openings.
 - **Quiet.** No exclamation marks. The only exceptions, both chosen by
   the user: the find card's “Your first green!” and the dungeon sheet's
   “Finally! After two drops, it’s yours” (an item lost on a Need roll
@@ -137,8 +137,9 @@ Use the helpers; don't hand-format numbers or dates.
   setting's hint says “Applies to every character.” (`.claude/rules/settings.md`).
 - **Toasts**: a heading of a few words, one sentence of story, two lines at
   most. Give the longest variant first so the fitter can fall back.
-- **Tooltips**: one fact per line, ledger register; a click hint names the
-  result (“Click to open their page in the diary”).
+- **Tooltips.** Help the player recognise someone through a shared experience
+  or a distinctive interaction. Keep lookup facts compact and separate.
+  A click hint names the result (“Click to open their page in the diary”).
 - **Errors and refusals**: what happened, then what to do. “Not during a
   fight. Try again after it.”
 - **Chat**: after the coloured prefix, start lowercase, end with a full
@@ -168,7 +169,10 @@ Use the helpers; don't hand-format numbers or dates.
 
 ## 6. How to work
 
-For generated book prose, read the [Adventurer’s Diary writing skill](../../../.agents/skills/adventurers-diary-writing/SKILL.md) and its [writer regression guide](../../../.agents/skills/adventurers-diary-writing/references/writer-regressions.md). Follow **Fix generated diary writing in the addon** in `AGENTS.md`. Review the generated passage within its outing and alongside neighbouring entries. Use this skill for the register, house terms and localisation.
+For generated recollections, follow [AGENTS.md](../../../AGENTS.md#read-before-working)
+and the [writing skill](../../../.agents/skills/adventurers-diary-writing/SKILL.md).
+Review the actual generated surface in context. For an audit, locate the
+shared decision behind the reading. Suggested copy cannot demonstrate a fix.
 
 **Writing new copy**
 
@@ -180,8 +184,10 @@ For generated book prose, read the [Adventurer’s Diary writing skill](../../..
    rewrite it as the diary would say it.
 4. Check fit: long names and translations of zones are long; test with the
    longest realistic values (“Hillsbrad Foothills”, an 18-character name).
-5. Search `tests/` for the old string. The suite asserts copy; update the
-   assertions with it, then run `luajit tests/run.lua`. On Windows, see the
+5. Check what existing assertions protect before changing expectations.
+   Preserve the behaviour and verify the reading under the
+   [completion checks](../../../.agents/skills/adventurers-diary-writing/references/writer-regressions.md#evidence-of-completion)
+   for narrative changes. Run `luajit tests/run.lua`. On Windows, see the
    [offline runner instructions](../../../Dev/WriterProof/README.md#settle-and-repair-published-wording).
 
 **`audit <file or area>`**

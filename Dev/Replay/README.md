@@ -208,6 +208,9 @@ for each role. `review.json` records the producing revision, trace hashes,
 selection counts, and failed Copy checks. The command exits unsuccessfully
 when a tracked assertion fails. CI runs the same tracked checks on its checkout.
 
+Apply the [writing completion checks](../../.agents/skills/adventurers-diary-writing/references/writer-regressions.md#evidence-of-completion).
+Tracked assertions guard specific behaviours. Assess the generated account
+separately and inspect any affected recollection outside Copy directly.
 Review the main text as a continuous reading, then inspect Details and the
 evidence. Include the same company or activity across consecutive outings
 when judging repetition. Compare the integrated reading and evidence with
